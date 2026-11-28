@@ -993,9 +993,9 @@ void PCSX::GUI::startFrame() {
     };
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_MOUSE_WHEEL) {
-            if (hasPendingWheel && (pendingWheel.wheel.windowID != event.wheel.windowID ||
-                                    pendingWheel.wheel.which != event.wheel.which ||
-                                    pendingWheel.wheel.direction != event.wheel.direction)) {
+            if (hasPendingWheel &&
+                (pendingWheel.wheel.windowID != event.wheel.windowID || pendingWheel.wheel.which != event.wheel.which ||
+                 pendingWheel.wheel.direction != event.wheel.direction)) {
                 flushWheel();
             }
             if (!hasPendingWheel) {
