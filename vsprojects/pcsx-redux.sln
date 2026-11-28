@@ -150,6 +150,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\sstate-spucnt.lua = ..\tests\lua\sstate-spucnt.lua
 		..\tests\lua\sstate-v4.lua = ..\tests\lua\sstate-v4.lua
 		..\tests\lua\startup-error.lua = ..\tests\lua\startup-error.lua
+		..\tests\lua\strict-cdrom-stall.lua = ..\tests\lua\strict-cdrom-stall.lua
 		..\tests\lua\texttable.lua = ..\tests\lua\texttable.lua
 		..\tests\lua\webserver.lua = ..\tests\lua\webserver.lua
 	EndProjectSection
