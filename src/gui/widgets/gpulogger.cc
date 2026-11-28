@@ -31,11 +31,17 @@
 namespace {
 
 // Draws the outline of a command's write footprint. The footprint comes as triangles, and an edge shared by two
-// of them is the inside diagonal of a quad or a rectangle, so only the edges seen once are drawn.
+// triangles lying on opposite sides of it is the inside diagonal of a quad or a rectangle, so it is skipped. Two
+// triangles on the same side of an edge overlap (a degenerate quad), and that edge is drawn once.
 template <typename ToScreen, typename Emit>
 void outlineNode(PCSX::GPU::Logged& logged, ToScreen&& toScreen, Emit&& emit) {
     struct Edge {
-        PCSX::OpenGL::ivec2 a, b;
+        PCSX::OpenGL::ivec2 a, b, opposite;
+        // Which side of the edge the rest of its triangle lies on.
+        int side() {
+            const int s = (b.x() - a.x()) * (opposite.y() - a.y()) - (b.y() - a.y()) * (opposite.x() - a.x());
+            return (s > 0) - (s < 0);
+        }
         bool same(const Edge& o) const {
             auto eq = [](PCSX::OpenGL::ivec2 p, PCSX::OpenGL::ivec2 q) { return p.x() == q.x() && p.y() == q.y(); };
             return (eq(a, o.a) && eq(b, o.b)) || (eq(a, o.b) && eq(b, o.a));
@@ -47,7 +53,7 @@ void outlineNode(PCSX::GPU::Logged& logged, ToScreen&& toScreen, Emit&& emit) {
     bool overflow = false;
     logged.getVertices(
         [&](auto v1, auto v2, auto v3) {
-            for (auto& e : {Edge{v1, v2}, Edge{v2, v3}, Edge{v3, v1}}) {
+            for (auto& e : {Edge{v1, v2, v3}, Edge{v2, v3, v1}, Edge{v3, v1, v2}}) {
                 if (count < std::size(edges)) {
                     edges[count++] = e;
                 } else {
@@ -58,14 +64,19 @@ void outlineNode(PCSX::GPU::Logged& logged, ToScreen&& toScreen, Emit&& emit) {
         },
         PCSX::GPU::Logged::PixelOp::WRITE);
     for (unsigned i = 0; i < count; i++) {
-        bool shared = false;
+        bool skip = false;
         for (unsigned j = 0; j < count; j++) {
-            if (i != j && edges[i].same(edges[j])) {
-                shared = true;
+            if (i == j || !edges[i].same(edges[j])) continue;
+            // Sides are compared in the same edge direction.
+            const int si = edges[i].side();
+            const int sj = (edges[i].a.x() == edges[j].a.x() && edges[i].a.y() == edges[j].a.y()) ? edges[j].side()
+                                                                                                  : -edges[j].side();
+            if (si * sj < 0 || j < i) {
+                skip = true;
                 break;
             }
         }
-        if (!shared || overflow) emit(toScreen(edges[i].a), toScreen(edges[i].b));
+        if (!skip || overflow) emit(toScreen(edges[i].a), toScreen(edges[i].b));
     }
 }
 
