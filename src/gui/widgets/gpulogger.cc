@@ -86,6 +86,7 @@ PCSX::Widgets::GPULogger::GPULogger(bool& show) : m_show(show), m_listener(g_sys
 }
 
 void PCSX::Widgets::GPULogger::draw(PCSX::GPULogger* logger, const char* title, bool replayAllowed) {
+    m_hoveredNode = nullptr;
     if (!ImGui::Begin(title, &m_show, ImGuiWindowFlags_MenuBar)) {
         ImGui::End();
         return;
@@ -254,7 +255,8 @@ void PCSX::Widgets::GPULogger::drawOutputOptions() {
     m_outputOutlines = static_cast<OutputOutlines>(outlines);
     ImGuiHelpers::ShowHelpMarker(
         _("Draws the edges of the logged commands over the Output window. Listed draws every command shown in the "
-          "logger view below, Highlighted only the selected ones and the one under the mouse when highlight on hover "
+          "logger view below, in yellow when highlighted, Highlighted only the selected ones and the one under the "
+          "mouse when highlight on hover "
           "is enabled. Busy frames can have thousands of commands."));
     const char* maps[] = {_("Auto"), _("Display area"), _("Drawing area")};
     int map = static_cast<int>(m_outputMap);
@@ -282,7 +284,11 @@ auto PCSX::Widgets::GPULogger::getOutputMapping(PCSX::GPULogger* logger) -> Outp
         const float x0 = logger->m_drawingAreaX0, y0 = logger->m_drawingAreaY0;
         const float x1 = logger->m_drawingAreaX1 + 1.0f, y1 = logger->m_drawingAreaY1 + 1.0f;
         const bool valid = (x1 > x0) && (y1 > y0);
-        const bool overlaps = (x0 < map.x + map.w) && (map.x < x1) && (y0 < map.y + map.h) && (map.y < y1);
+        // A display running past the right edge of VRAM wraps around to x = 0.
+        auto overlapsAt = [&](float mx) {
+            return (x0 < mx + map.w) && (mx < x1) && (y0 < map.y + map.h) && (map.y < y1);
+        };
+        const bool overlaps = overlapsAt(map.x) || overlapsAt(map.x - 1024.0f);
         useDrawing = valid && !overlaps;
     }
     if (useDrawing) {
@@ -317,9 +323,13 @@ void PCSX::Widgets::GPULogger::drawOutputOverlay(PCSX::GPULogger* logger, ImVec2
         }
     }
 
+    // A display running past the right edge of VRAM shows x = 0 onwards in its right part, so the outlines are
+    // drawn a second time shifted by the VRAM width.
+    float shift = 0.0f;
     auto toScreen = [&](OpenGL::ivec2 v) {
-        return ImVec2(pos.x + (v.x() - map.x) * scale.x, pos.y + (v.y() - map.y) * scale.y);
+        return ImVec2(pos.x + (v.x() + shift - map.x) * scale.x, pos.y + (v.y() - map.y) * scale.y);
     };
+    const bool wraps = map.x + map.w > 1024.0f;
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(pos, end, true);
     if (m_outputOutlines != OutputOutlines::Off) {
@@ -327,11 +337,18 @@ void PCSX::Widgets::GPULogger::drawOutputOverlay(PCSX::GPULogger* logger, ImVec2
         const ImU32 highlightColor = IM_COL32(255, 255, 0, 255);
         for (auto& logged : logger->m_list) {
             const bool highlighted = logged.highlight || (&logged == m_hoveredNode);
-            if (!highlighted) {
-                if (m_outputOutlines == OutputOutlines::Highlighted) continue;
-                if (m_filterEnabled && !logged.isInside(m_filter.x, m_filter.y)) continue;
+            if ((m_outputOutlines == OutputOutlines::Highlighted) && !highlighted) continue;
+            if ((m_outputOutlines == OutputOutlines::Listed) && m_filterEnabled &&
+                !logged.isInside(m_filter.x, m_filter.y)) {
+                continue;
             }
-            outlineNode(drawList, logged, toScreen, highlighted ? highlightColor : listedColor);
+            const ImU32 color = highlighted ? highlightColor : listedColor;
+            shift = 0.0f;
+            outlineNode(drawList, logged, toScreen, color);
+            if (wraps) {
+                shift = 1024.0f;
+                outlineNode(drawList, logged, toScreen, color);
+            }
         }
     }
     if (showFilter) {
