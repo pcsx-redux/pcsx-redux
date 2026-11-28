@@ -173,7 +173,8 @@ local script = coroutine.create(function()
     expect(3, 60, 'ReadN')
     if scenario == 'pick' then
         -- Whatever the seed picks: sectors until the drive goes quiet for half a second.
-        local quiet = 0
+        -- Bounded too: if nothing is ever picked, sectors keep resetting the quiet count.
+        local quiet, frames = 0, 0
         while quiet < 30 do
             local r = nextResponse()
             if r then
@@ -181,6 +182,8 @@ local script = coroutine.create(function()
                 quiet = 0
             else
                 quiet = quiet + 1
+                frames = frames + 1
+                if frames > 3600 then fail(3, 'still reading after 3600 frames') end
                 coroutine.yield()
             end
         end

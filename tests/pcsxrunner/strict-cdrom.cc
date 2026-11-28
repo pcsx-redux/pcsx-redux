@@ -219,7 +219,10 @@ TimeoutRun checkTimeout() {
     const size_t locL = findEvent(events, getlocL, PCSX::HWEvents::CDResponse, 3);
     EXPECT_LT(locL, events.size());
     if (locL < events.size()) {
-        EXPECT_GE(events[locL].bytes.size(), 3u);
+        if (events[locL].bytes.size() < 3) {
+            ADD_FAILURE() << "GetlocL answered " << events[locL].bytes.size() << " bytes";
+            return run;
+        }
         EXPECT_EQ(std::vector<uint8_t>(events[locL].bytes.begin(), events[locL].bytes.begin() + 3),
                   (std::vector<uint8_t>{0x00, 0x02, 0x18}));
     }
@@ -232,8 +235,9 @@ TimeoutRun checkTimeout() {
     const size_t pause = findEvent(events, nopAck, PCSX::HWEvents::CDCommand, 9);
     const size_t pauseAck = findEvent(events, pause, PCSX::HWEvents::CDResponse, 3);
     const size_t pauseDone = findEvent(events, pause, PCSX::HWEvents::CDResponse, 2);
+    EXPECT_LT(pauseAck, events.size());
     EXPECT_LT(pauseDone, events.size());
-    if (pauseDone < events.size()) {
+    if ((pauseAck < events.size()) && (pauseDone < events.size())) {
         EXPECT_EQ(events[pauseAck].bytes, std::vector<uint8_t>{0x00});
         EXPECT_EQ(events[pauseDone].bytes, std::vector<uint8_t>{0x00});
     }

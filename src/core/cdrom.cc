@@ -385,10 +385,12 @@ class CDRomImpl final : public PCSX::CDRom {
         m_status = Status::Idle;
         m_readingState = ReadingState::None;
         m_readingType = ReadingType::None;
-        if (m_currentPosition.toLBA() >= 6) {
-            m_iso->readTrack(m_currentPosition - MSF{6u});
+        // Positions count from 00:00:00 and the image starts at 00:02:00 (150).
+        if ((m_currentPosition.toLBA() >= 156) && m_iso->readTrack(m_currentPosition - MSF{6u})) {
             memcpy(m_lastLocL, m_iso->getBuffer(), sizeof(m_lastLocL));
             m_invalidLocL = false;
+        } else {
+            m_invalidLocL = true;
         }
         maybeEnqueueError(4, 4);
         m_strictSpinDownPending = true;
