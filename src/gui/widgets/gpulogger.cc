@@ -32,8 +32,8 @@ namespace {
 
 // Draws the outline of a command's write footprint. The footprint comes as triangles, and an edge shared by two
 // of them is the inside diagonal of a quad or a rectangle, so only the edges seen once are drawn.
-template <typename ToScreen>
-void outlineNode(ImDrawList* drawList, PCSX::GPU::Logged& logged, ToScreen&& toScreen, ImU32 color) {
+template <typename ToScreen, typename Emit>
+void outlineNode(PCSX::GPU::Logged& logged, ToScreen&& toScreen, Emit&& emit) {
     struct Edge {
         PCSX::OpenGL::ivec2 a, b;
         bool same(const Edge& o) const {
@@ -52,7 +52,7 @@ void outlineNode(ImDrawList* drawList, PCSX::GPU::Logged& logged, ToScreen&& toS
                     edges[count++] = e;
                 } else {
                     overflow = true;
-                    drawList->AddLine(toScreen(e.a), toScreen(e.b), color);
+                    emit(toScreen(e.a), toScreen(e.b));
                 }
             }
         },
@@ -65,7 +65,7 @@ void outlineNode(ImDrawList* drawList, PCSX::GPU::Logged& logged, ToScreen&& toS
                 break;
             }
         }
-        if (!shared || overflow) drawList->AddLine(toScreen(edges[i].a), toScreen(edges[i].b), color);
+        if (!shared || overflow) emit(toScreen(edges[i].a), toScreen(edges[i].b));
     }
 }
 
@@ -332,8 +332,12 @@ void PCSX::Widgets::GPULogger::drawOutputOverlay(PCSX::GPULogger* logger, ImVec2
     const bool wraps = map.x + map.w > 1024.0f;
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(pos, end, true);
+    // Every line gets a dark edge drawn under it first, so it stays readable on bright and dark frames alike. All
+    // the edges go before all the lines, so the edge of one command never covers the line of another.
+    m_outlineLines.clear();
+    auto addLine = [this](ImVec2 a, ImVec2 b, ImU32 color) { m_outlineLines.push_back({a, b, color}); };
     if (m_outputOutlines != OutputOutlines::Off) {
-        const ImU32 listedColor = IM_COL32(0, 255, 128, 160);
+        const ImU32 listedColor = IM_COL32(0, 255, 128, 255);
         const ImU32 highlightColor = IM_COL32(255, 255, 0, 255);
         for (auto& logged : logger->m_list) {
             const bool highlighted = logged.highlight || (&logged == m_hoveredNode);
@@ -343,11 +347,12 @@ void PCSX::Widgets::GPULogger::drawOutputOverlay(PCSX::GPULogger* logger, ImVec2
                 continue;
             }
             const ImU32 color = highlighted ? highlightColor : listedColor;
+            auto emit = [&](ImVec2 a, ImVec2 b) { addLine(a, b, color); };
             shift = 0.0f;
-            outlineNode(drawList, logged, toScreen, color);
+            outlineNode(logged, toScreen, emit);
             if (wraps) {
                 shift = 1024.0f;
-                outlineNode(drawList, logged, toScreen, color);
+                outlineNode(logged, toScreen, emit);
             }
         }
     }
@@ -358,9 +363,11 @@ void PCSX::Widgets::GPULogger::drawOutputOverlay(PCSX::GPULogger* logger, ImVec2
         const ImVec2 c(pos.x + (px - map.x) * scale.x, pos.y + (m_filter.y + 0.5f - map.y) * scale.y);
         const float r = std::max(4.0f, std::max(scale.x, scale.y) * 2.0f);
         const ImU32 color = IM_COL32(255, 64, 255, 255);
-        drawList->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), color);
-        drawList->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), color);
+        addLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), color);
+        addLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), color);
     }
+    for (auto& line : m_outlineLines) drawList->AddLine(line.a, line.b, IM_COL32(0, 0, 0, 200), 3.0f);
+    for (auto& line : m_outlineLines) drawList->AddLine(line.a, line.b, line.color);
     drawList->PopClipRect();
 }
 

@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <limits>
+#include <vector>
 
 #include "core/gpu.h"
 #include "imgui.h"
@@ -94,6 +95,11 @@ class GPULogger {
     OutputMap m_outputMap = OutputMap::Auto;
     // Only compared against live nodes, never dereferenced: the list can change between two GUI frames.
     const GPU::Logged* m_hoveredNode = nullptr;
+    struct OutlineLine {
+        ImVec2 a, b;
+        ImU32 color;
+    };
+    std::vector<OutlineLine> m_outlineLines;
     EventBus::Listener m_listener;
     GPU::Logged::DrawLogSettings m_settings;
 };
