@@ -31,7 +31,9 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -325,11 +327,12 @@ TEST(UvFile, WriteAtGrowsSize) {
     slice.copy("ef", 2);
     file->writeAt(std::move(slice), 4);
     EXPECT_EQ(file->size(), 6u);
-    char b[6] = {};
-    EXPECT_EQ(file->readAt(b, 6, 0), 6);
-    EXPECT_EQ(std::string(b, 6), "abcdef");
     EXPECT_EQ(file->closeAndWait(), 0);
     EXPECT_EQ(std::filesystem::file_size(path), 6u);
+    std::ifstream in(path, std::ios::binary);
+    std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    EXPECT_EQ(contents, "abcdef");
     std::filesystem::remove(path);
 }
 
