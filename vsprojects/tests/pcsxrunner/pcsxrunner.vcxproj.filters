@@ -243,6 +243,9 @@
     <ClCompile Include="..\..\..\tests\core\callstacks-paths.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\cdriso-sbi.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\multitap.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
