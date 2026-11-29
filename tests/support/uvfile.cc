@@ -134,6 +134,40 @@ TEST(UvFile, CloseCancelsStalledDownload) {
     delete file;
     ::close(listener);
 }
+
+// The same with a completion callback on another loop: once close() lets the file be deleted, that
+// loop's pending notification frees its handle without calling back into the file.
+TEST(UvFile, CloseCancelsStalledDownloadWithCallback) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 4), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    std::string url = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port)) + "/";
+
+    uv_loop_t other;
+    ASSERT_EQ(uv_loop_init(&other), 0);
+    bool called = false;
+    {
+        UvThreadOp::UvThread uvThread;
+        auto file = new UvFile(url, [&called]() { called = true; }, &other, UvFile::DOWNLOAD_URL);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        file->close();
+        delete file;
+        for (int i = 0; i < 50; i++) {
+            uv_run(&other, UV_RUN_NOWAIT);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    EXPECT_FALSE(called);
+    uv_run(&other, UV_RUN_DEFAULT);
+    EXPECT_EQ(uv_loop_close(&other), 0);
+    ::close(listener);
+}
 #endif
 
 TEST(PosixFile, CloseCheckedReportsSuccess) {

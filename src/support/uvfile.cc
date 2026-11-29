@@ -212,13 +212,19 @@ void PCSX::UvThreadOp::stopThread() {
 void PCSX::UvFile::closeInternal() {
     if (m_download && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
         m_cancelDownload.store(true, std::memory_order_release);
-        // The flag only reaches curl through its callbacks, which a stalled transfer never calls.
-        request([this](auto loop) {
-            if (!m_curlHandle) return;
-            m_failed = true;
-            finishDownload();
+        // The flag only reaches curl through its callbacks, which a stalled transfer never calls. Wait on
+        // this request, not the barrier: a transfer finishing first sets the barrier while the request
+        // is still queued, and the request touches this file when it runs.
+        std::promise<void> cancelled;
+        auto done = cancelled.get_future();
+        request([this, &cancelled](auto loop) {
+            if (m_curlHandle) {
+                m_failed = true;
+                finishDownload(true);
+            }
+            cancelled.set_value();
         });
-        m_cacheBarrier.get_future().wait();
+        done.wait();
     } else if (m_cache && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
         request([this](auto loop) { m_cachePtr = m_size; });
         m_cacheBarrier.get_future().wait();
@@ -450,12 +456,15 @@ void PCSX::UvFile::downloadDone(CURLMsg *message) {
     finishDownload();
 }
 
-void PCSX::UvFile::finishDownload() {
+void PCSX::UvFile::finishDownload(bool closing) {
     curl_multi_remove_handle(s_curlMulti, m_curlHandle);
     curl_easy_cleanup(m_curlHandle);
     m_curlHandle = nullptr;
     m_cacheProgress.store(1.0f, std::memory_order_release);
     if (m_cachingDoneCB) {
+        // A close may delete the file before the other loop runs this: let the handler free the handle
+        // without calling back into the file.
+        if (closing) m_cbAsync->data = nullptr;
         uv_async_send(m_cbAsync);
     }
     m_cacheBarrier.set_value();
@@ -753,7 +762,7 @@ void PCSX::UvFile::cacheCallbackSetup(std::function<void()> &&callbackDone, uv_l
                 uv_async_t *handle = reinterpret_cast<uv_async_t *>(handle_);
                 delete handle;
             });
-            self->m_cachingDoneCB();
+            if (self) self->m_cachingDoneCB();
         });
         m_cbAsync->data = this;
         if (failed()) uv_async_send(m_cbAsync);
