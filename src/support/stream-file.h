@@ -71,6 +71,8 @@ class BasicFileStreamBuf : public std::basic_streambuf<CharType, traits> {
     virtual typename traits::int_type underflow() {
         if (this->gptr() == this->egptr()) {
             auto amountRead = m_file->read(m_buffer, sizeof(m_buffer));
+            // read() returns -1 at end of file.
+            if (amountRead < 0) amountRead = 0;
             this->setg(m_buffer, m_buffer, m_buffer + amountRead);
         }
         return this->gptr() == this->egptr() ? std::char_traits<char>::eof()
