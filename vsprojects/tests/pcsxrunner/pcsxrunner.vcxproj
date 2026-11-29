@@ -335,6 +335,7 @@
     <ClCompile Include="..\..\..\tests\core\stream-file-eof.cc" />
     <ClCompile Include="..\..\..\tests\core\ffmpeg-audio-seek.cc" />
     <ClCompile Include="..\..\..\tests\core\ppf-diz.cc" />
+    <ClCompile Include="..\..\..\tests\core\zfile-seek.cc" />
     <ClCompile Include="..\..\..\tests\core\i18n.cc" />
     <ClCompile Include="..\..\..\tests\core\memory-ramsize.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-displaystack.cc" />
