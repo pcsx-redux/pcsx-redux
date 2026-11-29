@@ -217,7 +217,7 @@ class UvFile : public File, public UvThreadOp {
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
     virtual void downloadDone(CURLMsg* message) override;
-    void finishDownload(bool closing = false);
+    void finishDownload();
     size_t curlWriteFunction(char* ptr, size_t size);
     int curlXferInfoFunction(curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow);
 
@@ -229,7 +229,14 @@ class UvFile : public File, public UvThreadOp {
     bool m_failed = true;
     bool m_download = false;
     std::atomic<bool> m_cancelDownload = false;
-    std::function<void()> m_cachingDoneCB = nullptr;
+    // Shared with the completion handler on the caller's loop. close() clears file under the lock, so a
+    // handler either finished its callback before close() went on, or sees null and skips it.
+    struct CachingDone {
+        std::recursive_mutex lock;
+        UvFile* file = nullptr;
+        std::function<void()> callback;
+    };
+    std::shared_ptr<CachingDone> m_cachingDone;
     uv_async_t* m_cbAsync = nullptr;
     const std::filesystem::path m_filename;
     size_t m_ptrR = 0;
