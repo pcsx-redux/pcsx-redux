@@ -69,6 +69,7 @@ class FFmpegAudioFile : public File {
     int m_audioStreamIndex = -1;
     ssize_t m_totalOut = 0;
     size_t m_packetPtr = 0;
+    int64_t m_inputPtr = 0;
 };
 
 }  // namespace PCSX
