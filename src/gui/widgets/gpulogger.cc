@@ -39,7 +39,9 @@ void outlineNode(PCSX::GPU::Logged& logged, ToScreen&& toScreen, Emit&& emit) {
         PCSX::OpenGL::ivec2 a, b, opposite;
         // Which side of the edge the rest of its triangle lies on.
         int side() {
-            const int s = (b.x() - a.x()) * (opposite.y() - a.y()) - (b.y() - a.y()) * (opposite.x() - a.x());
+            // A logged variable size rectangle keeps its unmasked 16 bits size, so the products can pass 32 bits.
+            const int64_t s =
+                int64_t(b.x() - a.x()) * (opposite.y() - a.y()) - int64_t(b.y() - a.y()) * (opposite.x() - a.x());
             return (s > 0) - (s < 0);
         }
         bool same(const Edge& o) const {
