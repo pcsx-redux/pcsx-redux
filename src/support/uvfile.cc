@@ -230,7 +230,9 @@ void PCSX::UvFile::closeInternal() {
         }
         closeUVHandle(handle, loop, pendingCloseInfo);
     });
+    // The uv thread owns pendingCloseInfo from here, and a write after close is refused on m_handle.
     m_handle = -1;
+    m_pendingCloseInfo = nullptr;
 }
 
 int PCSX::UvFile::closeAndWait() {
@@ -536,7 +538,7 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
 }
 
 ssize_t PCSX::UvFile::write(const void *src, size_t size) {
-    if (!writable()) return -1;
+    if (!writable() || (m_handle < 0)) return -1;
     if (m_cache) {
         while (m_cacheProgress.load(std::memory_order_relaxed) != 1.0);
         size_t newSize = m_ptrW + size;
@@ -562,7 +564,7 @@ ssize_t PCSX::UvFile::write(const void *src, size_t size) {
 }
 
 void PCSX::UvFile::write(Slice &&slice) {
-    if (!writable()) return;
+    if (!writable() || (m_handle < 0)) return;
     if (m_cache) {
         while (m_cacheProgress.load(std::memory_order_relaxed) != 1.0);
         size_t newSize = m_ptrW + slice.size();
@@ -640,7 +642,7 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
 }
 
 ssize_t PCSX::UvFile::writeAt(const void *src, size_t size, size_t ptr) {
-    if (!writable()) return -1;
+    if (!writable() || (m_handle < 0)) return -1;
     if (m_cache) {
         while (m_cacheProgress.load(std::memory_order_acquire) != 1.0);
         size_t newSize = ptr + size;
@@ -662,7 +664,7 @@ ssize_t PCSX::UvFile::writeAt(const void *src, size_t size, size_t ptr) {
 }
 
 void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
-    if (!writable()) return;
+    if (!writable() || (m_handle < 0)) return;
     if (m_cache) {
         while (m_cacheProgress.load(std::memory_order_acquire) != 1.0);
         size_t newSize = ptr + slice.size();

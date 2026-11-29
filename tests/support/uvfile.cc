@@ -66,6 +66,35 @@ TEST(PosixFile, CloseCheckedReportsWriteError) {
 }
 #endif
 
+// Writing to a file that did not open is an error, not a crash on the uv thread.
+TEST(UvFile, WriteAfterFailedOpen) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-no-such-dir" / "x.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_TRUE(file->failed());
+    EXPECT_EQ(file->write("abcd", 4), -1);
+    EXPECT_EQ(file->writeAt("abcd", 4, 0), -1);
+    Slice slice;
+    slice.copy("abcd", 4);
+    file->write(std::move(slice));
+}
+
+// So is writing to one already closed.
+TEST(UvFile, WriteAfterClose) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-write-closed.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_FALSE(file->failed());
+    file->write("abcd", 4);
+    EXPECT_EQ(file->closeAndWait(), 0);
+    EXPECT_EQ(file->write("efgh", 4), -1);
+    EXPECT_EQ(file->writeAt("efgh", 4, 0), -1);
+    Slice slice;
+    slice.copy("efgh", 4);
+    file->writeAt(std::move(slice), 0);
+    std::filesystem::remove(path);
+}
+
 TEST(PosixFile, CloseCheckedReportsSuccess) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-posixfile-close-ok.bin";
     IO<PosixFile> file(new PosixFile(path, FileOps::TRUNCATE));
