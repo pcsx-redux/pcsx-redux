@@ -313,6 +313,26 @@ TEST(UvFile, RedirectDownloadSizedToTarget) {
 }
 #endif
 
+// writeAt past the end grows the file, as write() does, with or without a cache.
+TEST(UvFile, WriteAtGrowsSize) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-writeat.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_FALSE(file->failed());
+    EXPECT_EQ(file->writeAt("abcd", 4, 0), 4);
+    EXPECT_EQ(file->size(), 4u);
+    Slice slice;
+    slice.copy("ef", 2);
+    file->writeAt(std::move(slice), 4);
+    EXPECT_EQ(file->size(), 6u);
+    char b[6] = {};
+    EXPECT_EQ(file->readAt(b, 6, 0), 6);
+    EXPECT_EQ(std::string(b, 6), "abcdef");
+    EXPECT_EQ(file->closeAndWait(), 0);
+    EXPECT_EQ(std::filesystem::file_size(path), 6u);
+    std::filesystem::remove(path);
+}
+
 TEST(PosixFile, CloseCheckedReportsSuccess) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-posixfile-close-ok.bin";
     IO<PosixFile> file(new PosixFile(path, FileOps::TRUNCATE));
