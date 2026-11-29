@@ -463,6 +463,8 @@ void PCSX::UvFile::downloadDone(CURLMsg *message) {
 }
 
 void PCSX::UvFile::finishDownload() {
+    // dltotal can name a redirect's body or a length the server never sent; the file is what arrived.
+    m_size = m_cachePtr;
     curl_multi_remove_handle(s_curlMulti, m_curlHandle);
     curl_easy_cleanup(m_curlHandle);
     m_curlHandle = nullptr;
