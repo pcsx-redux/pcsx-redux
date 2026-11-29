@@ -288,6 +288,16 @@ bool waitDownloaded(UvFile* file) {
 }
 }  // namespace
 
+namespace {
+bool waitCached(IO<UvFile>& file) {
+    for (int i = 0; i < 500; i++) {
+        if (file->cacheProgress() == 1.0f) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+}
+}  // namespace
+
 // A transfer cut short reads as failed, sized to what arrived.
 TEST(UvFile, TruncatedDownloadSizedToData) {
     CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n0123456789"});
@@ -327,6 +337,33 @@ TEST(UvFile, SimultaneousDownloadFailuresAllComplete) {
     ASSERT_TRUE(allDone);
     for (auto& f : files) EXPECT_TRUE(f->failed());
 }
+
+#if defined(__linux__)
+// A directory opens, but reading it fails: caching stops and the file reads as failed.
+TEST(UvFile, CachingReadErrorFailsTheFile) {
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(std::filesystem::temp_directory_path()));
+    if (file->failed()) GTEST_SKIP() << "this libuv refuses to open a directory";
+    file->startCaching();
+    ASSERT_TRUE(waitCached(file));
+    EXPECT_TRUE(file->failed());
+    EXPECT_EQ(file->size(), 0u);
+}
+
+// A sysfs file reports a 4096-byte size and holds a few bytes: caching ends at its real end.
+TEST(UvFile, CachingStopsAtShortRead) {
+    UvThreadOp::UvThread uvThread;
+    const char* path = "/sys/devices/system/cpu/online";
+    if (!std::filesystem::exists(path)) GTEST_SKIP() << path << " is absent";
+    IO<UvFile> file(new UvFile(path));
+    ASSERT_FALSE(file->failed());
+    file->startCaching();
+    ASSERT_TRUE(waitCached(file));
+    EXPECT_FALSE(file->failed());
+    EXPECT_GT(file->size(), 0u);
+    EXPECT_LT(file->size(), 4096u);
+}
+#endif
 
 TEST(PosixFile, CloseCheckedReportsSuccess) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-posixfile-close-ok.bin";
