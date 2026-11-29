@@ -217,6 +217,7 @@ class UvFile : public File, public UvThreadOp {
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
     virtual void downloadDone(CURLMsg* message) override;
+    void finishDownload();
     size_t curlWriteFunction(char* ptr, size_t size);
     int curlXferInfoFunction(curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow);
 

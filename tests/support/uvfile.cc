@@ -21,8 +21,19 @@
 
 #include <uv.h>
 
+#if defined(__linux__)
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+#include <chrono>
 #include <filesystem>
+#include <future>
+#include <memory>
 #include <string>
+#include <thread>
 
 #include "gtest/gtest.h"
 #include "support/zfile.h"
@@ -94,6 +105,36 @@ TEST(UvFile, WriteAfterClose) {
     file->writeAt(std::move(slice), 0);
     std::filesystem::remove(path);
 }
+
+#if defined(__linux__)
+// A server that takes the connection and never answers: close() cancels the download and returns.
+TEST(UvFile, CloseCancelsStalledDownload) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 4), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    std::string url = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port)) + "/";
+
+    UvThreadOp::UvThread uvThread;
+    auto file = new UvFile(url, UvFile::DOWNLOAD_URL);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    auto closed = std::make_shared<std::promise<void>>();
+    auto done = closed->get_future();
+    std::thread([file, closed]() {
+        file->close();
+        closed->set_value();
+    }).detach();
+    ASSERT_EQ(done.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    EXPECT_TRUE(file->failed());
+    delete file;
+    ::close(listener);
+}
+#endif
 
 TEST(PosixFile, CloseCheckedReportsSuccess) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-posixfile-close-ok.bin";

@@ -212,6 +212,12 @@ void PCSX::UvThreadOp::stopThread() {
 void PCSX::UvFile::closeInternal() {
     if (m_download && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
         m_cancelDownload.store(true, std::memory_order_release);
+        // The flag only reaches curl through its callbacks, which a stalled transfer never calls.
+        request([this](auto loop) {
+            if (!m_curlHandle) return;
+            m_failed = true;
+            finishDownload();
+        });
         m_cacheBarrier.get_future().wait();
     } else if (m_cache && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
         request([this](auto loop) { m_cachePtr = m_size; });
@@ -441,6 +447,10 @@ void PCSX::UvThreadOp::processCurlMultiInfo() {
 
 void PCSX::UvFile::downloadDone(CURLMsg *message) {
     if (message->data.result != CURLE_OK) m_failed = true;
+    finishDownload();
+}
+
+void PCSX::UvFile::finishDownload() {
     curl_multi_remove_handle(s_curlMulti, m_curlHandle);
     curl_easy_cleanup(m_curlHandle);
     m_curlHandle = nullptr;
