@@ -226,7 +226,8 @@ StrictStallListener = PCSX.Events.createEventListener('GPU::Vsync', function()
             if ffi.string(PCSX.getMemPtr() + bit.band(tAddr, 0x1fffff), tSize) == text then
                 started = true
                 for i = 0, 0x3ff do ram[box + i] = 0 end
-                PCSX.Assembler.New():parse(resolveLabels(loop, 0x80100000)):compileToMemory(PCSX.getMemPtr(), 0x80100000, 0x80000000)
+                PCSX.Assembler.New():parse(resolveLabels(loop, 0x80100000)):compileToMemory(PCSX.getMemPtr(),
+                                                                                            0x80100000, 0x80000000)
                 PCSX.getRegisters().pc = 0x80100000
             end
         end
