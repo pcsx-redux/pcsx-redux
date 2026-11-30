@@ -202,6 +202,9 @@ class OpenGL_GPU final : public GPU {
     void clearVRAM(float r, float g, float b, float a = 0.0);
     void updateDrawArea();
     void setScissorArea();
+    // Copies SettingPolygonMode into m_polygonMode/m_polygonModeIndex. Called at init and at the end of each
+    // frame, after the fill mode was reset for the GUI, so the mode never changes mid-frame.
+    void latchPolygonMode();
     void setDrawOffset(uint32_t cmd);
     void setTexWindow(uint32_t cmd);
     void setTexWindowUnchecked(uint32_t cmd);
