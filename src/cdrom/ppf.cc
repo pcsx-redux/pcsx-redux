@@ -153,13 +153,19 @@ bool PCSX::PPF::load(std::filesystem::path iso) {
         constexpr std::string_view beginMarker = "@BEGIN_FILE_ID.DIZ";
         constexpr std::string_view endMarker = "@END_FILE_ID.DIZ";
 
-        ppf->rSeek(endMarker.size() + idLen - patchDataLen, SEEK_END);
-        if (ppf->readString(endMarker.size()) == endMarker) {
-            uint32_t len = version == 2 ? ppf->read<uint16_t>() : ppf->read<uint32_t>();
-            ppf->rSeek(len + idLen - patchDataLen, SEEK_END);
-            if (ppf->readString(beginMarker.size()) == beginMarker) {
-                patchDataLen -= idLen + len;
-                m_fileIdDiz = ppf->readString(len - beginMarker.size() - endMarker.size());
+        // The trailer is the begin marker, the text, the end marker, then the length of the text alone.
+        size_t markers = beginMarker.size() + endMarker.size() + idLen;
+        if (patchDataLen >= markers) {
+            ppf->rSeek(-ssize_t(endMarker.size() + idLen), SEEK_END);
+            if (ppf->readString(endMarker.size()) == endMarker) {
+                size_t len = version == 2 ? ppf->read<uint16_t>() : ppf->read<uint32_t>();
+                if (len <= patchDataLen - markers) {
+                    ppf->rSeek(-ssize_t(markers + len), SEEK_END);
+                    if (ppf->readString(beginMarker.size()) == beginMarker) {
+                        patchDataLen -= markers + len;
+                        m_fileIdDiz = ppf->readString(len);
+                    }
+                }
             }
         }
     }
