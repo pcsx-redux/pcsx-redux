@@ -76,6 +76,11 @@ PCSX::CDRIso::CDRIso() {
     if (ret != Z_OK) throw("Unable to initialize zlib context");
 }
 
+PCSX::CDRIso::~CDRIso() {
+    close();
+    inflateEnd(&m_zstr);
+}
+
 // this function tries to get the .sub file of the given .img
 bool PCSX::CDRIso::opensubfile(const char *isoname) {
     char subname[MAXPATHLEN];
@@ -273,26 +278,37 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
         i = {};
     }
 
-    if (parsecue(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
-        PCSX::g_system->printf("[+cue]");
-    } else if (parsetoc(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
-        PCSX::g_system->printf("[+toc]");
-    } else if (parseccd(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
-        PCSX::g_system->printf("[+ccd]");
-    } else if (parsemds(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
-        PCSX::g_system->printf("[+mds]");
+    auto chdResult = handlechd();
+    if (chdResult == ChdResult::FAILED) {
+        close();
+        return false;
     }
-    // TODO Is it possible that cue/ccd+ecm? otherwise use else if below to supressn extra checks
-    if (handlepbp(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
-        PCSX::g_system->printf("[pbp]");
-        m_useCompressed = true;
-        m_cdimg_read_func = &CDRIso::cdread_compressed;
-    } else if (handlecbin(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
-        PCSX::g_system->printf("[cbin]");
-        m_useCompressed = true;
-        m_cdimg_read_func = &CDRIso::cdread_compressed;
-    } else if ((handleecm(reinterpret_cast<const char *>(m_isoPath.string().c_str()), m_cdHandle, NULL))) {
-        PCSX::g_system->printf("[+ecm]");
+
+    if (chdResult == ChdResult::OK) {
+        PCSX::g_system->printf("[chd]");
+        m_cdimg_read_func = &CDRIso::cdread_chd;
+    } else {
+        if (parsecue(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
+            PCSX::g_system->printf("[+cue]");
+        } else if (parsetoc(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
+            PCSX::g_system->printf("[+toc]");
+        } else if (parseccd(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
+            PCSX::g_system->printf("[+ccd]");
+        } else if (parsemds(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
+            PCSX::g_system->printf("[+mds]");
+        }
+        // TODO Is it possible that cue/ccd+ecm? otherwise use else if below to supressn extra checks
+        if (handlepbp(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
+            PCSX::g_system->printf("[pbp]");
+            m_useCompressed = true;
+            m_cdimg_read_func = &CDRIso::cdread_compressed;
+        } else if (handlecbin(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
+            PCSX::g_system->printf("[cbin]");
+            m_useCompressed = true;
+            m_cdimg_read_func = &CDRIso::cdread_compressed;
+        } else if ((handleecm(reinterpret_cast<const char *>(m_isoPath.string().c_str()), m_cdHandle, NULL))) {
+            PCSX::g_system->printf("[+ecm]");
+        }
     }
 
     if (!m_subChanMixed && opensubfile(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
@@ -302,7 +318,7 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
         PCSX::g_system->printf("[+sbi]");
     }
 
-    if (!m_ecm_file_detected) {
+    if (!m_ecm_file_detected && !m_chd) {
         // guess whether it is mode1/2048
         if (m_cdHandle->size() % 2048 == 0) {
             unsigned int modeTest = m_cdHandle->readAt<uint32_t>(0);
@@ -349,6 +365,7 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
 }
 
 void PCSX::CDRIso::close() {
+    m_chd.reset();
     m_cdHandle.reset();
     m_subHandle.reset();
 

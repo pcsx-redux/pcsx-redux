@@ -119,3 +119,6 @@
 [submodule "src/pocketstation"]
 	path = src/pocketstation
 	url = https://github.com/pcsx-redux/pocketstation.git
+[submodule "third_party/libchdr"]
+	path = third_party/libchdr
+	url = https://github.com/rtissera/libchdr.git

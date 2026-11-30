@@ -151,6 +151,7 @@
   <ItemGroup>
     <ClCompile Include="..\..\src\cdrom\cdriso-cbin.cc" />
     <ClCompile Include="..\..\src\cdrom\cdriso-ccd.cc" />
+    <ClCompile Include="..\..\src\cdrom\cdriso-chd.cc" />
     <ClCompile Include="..\..\src\cdrom\cdriso-cue.cc" />
     <ClCompile Include="..\..\src\cdrom\cdriso-ecm.cc" />
     <ClCompile Include="..\..\src\cdrom\cdriso-mds.cc" />

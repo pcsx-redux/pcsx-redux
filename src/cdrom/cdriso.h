@@ -23,6 +23,7 @@
 #include <zlib.h>
 
 #include <filesystem>
+#include <memory>
 
 #include "cdrom/ppf.h"
 #include "core/psxemulator.h"
@@ -40,10 +41,7 @@ class CDRIso {
         m_isoPath = isoFile->filename();
         open(isoFile);
     }
-    ~CDRIso() {
-        close();
-        inflateEnd(&m_zstr);
-    }
+    ~CDRIso();
     enum class TrackType { CLOSED = 0, DATA = 1, CDDA = 2 };
     TrackType getTrackType(unsigned track) { return m_ti[track].type; }
     const std::filesystem::path& getIsoPath() { return m_isoPath; }
@@ -157,7 +155,16 @@ class CDRIso {
     uint8_t sbitime[256][3], sbicount;
     PPF m_ppf;
 
+    struct ChdState;
+    struct ChdStateDeleter {
+        void operator()(ChdState* state) const;
+    };
+    std::unique_ptr<ChdState, ChdStateDeleter> m_chd;
+
+    enum class ChdResult { NOT_CHD, OK, FAILED };
+
     void decodeRawSubData();
+    ChdResult handlechd();
     bool parsetoc(const char* isofile);
     bool parsecue(const char* isofile);
     bool parseccd(const char* isofile);
@@ -174,6 +181,7 @@ class CDRIso {
     ssize_t cdread_sub_mixed(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t cdread_compressed(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t cdread_2048(IO<File> f, unsigned int base, void* dest, int sector);
+    ssize_t cdread_chd(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t ecmDecode(IO<File> f, unsigned int base, void* dest, int sector);
 
     void printTracks();

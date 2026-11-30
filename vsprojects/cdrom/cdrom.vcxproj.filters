@@ -30,6 +30,9 @@
     <ClCompile Include="..\..\src\cdrom\cdriso-ccd.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\cdrom\cdriso-chd.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\cdrom\cdriso-cue.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

@@ -215,6 +215,9 @@
     <ProjectReference Include="..\..\main\main.vcxproj">
       <Project>{36d6f879-f4cb-477e-bb87-33d867eddb0a}</Project>
     </ProjectReference>
+    <ProjectReference Include="..\..\libchdr\libchdr.vcxproj">
+      <Project>{7c4e8f31-62b9-4e1a-9d5c-8a3f2e7b4109}</Project>
+    </ProjectReference>
     <ProjectReference Include="..\..\md4c\md4c.vcxproj">
       <Project>{b90d7510-9ab2-47e9-a1d8-bc307902a0a6}</Project>
     </ProjectReference>

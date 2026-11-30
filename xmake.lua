@@ -114,6 +114,45 @@ target("ftxui", function()
     end
 end)
 
+target("libchdr", function()
+    set_kind("static")
+    add_files(
+        "third_party/libchdr/src/libchdr_bitstream.c",
+        "third_party/libchdr/src/libchdr_cdrom.c",
+        "third_party/libchdr/src/libchdr_chd.c",
+        "third_party/libchdr/src/libchdr_codec_avhuff.c",
+        "third_party/libchdr/src/libchdr_codec_cdfl.c",
+        "third_party/libchdr/src/libchdr_codec_cdlz.c",
+        "third_party/libchdr/src/libchdr_codec_cdzl.c",
+        "third_party/libchdr/src/libchdr_codec_cdzs.c",
+        "third_party/libchdr/src/libchdr_codec_flac.c",
+        "third_party/libchdr/src/libchdr_codec_huff.c",
+        "third_party/libchdr/src/libchdr_codec_lzma.c",
+        "third_party/libchdr/src/libchdr_codec_zlib.c",
+        "third_party/libchdr/src/libchdr_codec_zstd.c",
+        "third_party/libchdr/src/libchdr_flac.c",
+        "third_party/libchdr/src/libchdr_huffman.c",
+        "third_party/libchdr/deps/lzma-26.02/src/LzmaDec.c",
+        "third_party/libchdr/deps/zstd-1.6.0/zstddeclib.c",
+        nil
+    )
+    add_includedirs("third_party/libchdr/include", { public = true })
+    add_includedirs("third_party/libchdr/deps/lzma-26.02/include", "third_party/libchdr/deps/zstd-1.6.0")
+    add_packages("zlib")
+    add_defines(
+        "CHDR_SYSTEM_ZLIB",
+        "WANT_RAW_DATA_SECTOR=1",
+        "WANT_SUBCODE=1",
+        "VERIFY_BLOCK_CRC=1",
+        "ZSTDLIB_VISIBLE=ZSTDLIB_HIDDEN",
+        "ZSTDERRORLIB_VISIBLE=ZSTDERRORLIB_HIDDEN",
+        nil
+    )
+    if is_plat("wasm") then
+        add_cxflags("-pthread", "-sSUPPORT_LONGJMP=wasm", {force = true})
+    end
+end)
+
 target("pcsx-redux", function()
     add_includedirs(
         ".",
@@ -162,7 +201,7 @@ target("pcsx-redux", function()
     add_files("third_party/implot/*.cpp", { cxxflags = "-include src/forced-includes/implot.h" })
 
     if is_plat("wasm") then
-        add_deps("thorvg", "ftxui")
+        add_deps("thorvg", "ftxui", "libchdr")
         add_packages("capstone", "fmt", "freetype", "libsdl3", "zlib")
 
         -- ===== THE SECOND LUA BACKEND =====
@@ -351,7 +390,7 @@ target("pcsx-redux", function()
                 "--preload-file=$(buildir)/version.json@/version.json",
                 {force = true})
     else
-    add_deps("luajit", "thorvg", "ftxui")
+    add_deps("luajit", "thorvg", "ftxui", "libchdr")
     add_packages("capstone", "fmt", "freetype", "libcurl", "libsdl3", "libuv", "zlib",
                  "pkgconfig::libavcodec", "pkgconfig::libavformat",
                  "pkgconfig::libavutil", "pkgconfig::libswresample")

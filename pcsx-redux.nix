@@ -21,6 +21,7 @@
   elfio,
   tracy,
   md4c,
+  libchdr,
   uriparser,
   ucl,
   llhttp,
@@ -170,6 +171,7 @@ in stdenv.mkDerivation {
   buildInputs = [
     ucl
     md4c
+    libchdr
     luajitPackages.libluv
     multipart-parser-c
     fmt

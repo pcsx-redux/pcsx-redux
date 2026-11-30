@@ -10,7 +10,7 @@ CC_IS_CLANG := $(shell $(CC) --version | grep -q clang && echo true || echo fals
 MACOS_MIN_VERSION := 11
 
 PACKAGES := capstone freetype2 libavcodec libavformat libavutil libswresample libcurl libuv sdl3 zlib
-OPTIONAL_PACKAGES := md4c fmt libllhttp libluv liburiparser
+OPTIONAL_PACKAGES := md4c fmt libchdr libllhttp libluv liburiparser
 OPTIONAL_LIBRARIES := multipart ucl
 
 LOCALES := de el es_ES fr ja pt_BR sv uk zh_CN
@@ -59,6 +59,7 @@ CPPFLAGS += -Ithird_party/imgui/backends
 CPPFLAGS += -Ithird_party/imgui/examples
 CPPFLAGS += -Ithird_party/imgui/misc/cpp
 CPPFLAGS += -Ithird_party/libelfin
+CPPFLAGS_pkg_libchdr += -Ithird_party/libchdr/include
 CPPFLAGS_pkg_libllhttp += -Ithird_party/llhttp
 CPPFLAGS += -Ithird_party/luajit/src
 CPPFLAGS_pkg_libluv += -Ithird_party/luv/src
@@ -168,6 +169,34 @@ SRCS += third_party/imgui/misc/freetype/imgui_freetype.cpp
 SRCS += third_party/imgui_lua_bindings/imgui_lua_bindings.cpp
 SRCS += third_party/imgui_md/imgui_md.cpp
 SRCS += third_party/imgui_memory_editor/imgui_memory_editor.cpp
+LIBCHDR_SRCS := \
+    third_party/libchdr/src/libchdr_bitstream.c \
+    third_party/libchdr/src/libchdr_cdrom.c \
+    third_party/libchdr/src/libchdr_chd.c \
+    third_party/libchdr/src/libchdr_codec_avhuff.c \
+    third_party/libchdr/src/libchdr_codec_cdfl.c \
+    third_party/libchdr/src/libchdr_codec_cdlz.c \
+    third_party/libchdr/src/libchdr_codec_cdzl.c \
+    third_party/libchdr/src/libchdr_codec_cdzs.c \
+    third_party/libchdr/src/libchdr_codec_flac.c \
+    third_party/libchdr/src/libchdr_codec_huff.c \
+    third_party/libchdr/src/libchdr_codec_lzma.c \
+    third_party/libchdr/src/libchdr_codec_zlib.c \
+    third_party/libchdr/src/libchdr_codec_zstd.c \
+    third_party/libchdr/src/libchdr_flac.c \
+    third_party/libchdr/src/libchdr_huffman.c \
+    third_party/libchdr/deps/lzma-26.02/src/LzmaDec.c \
+    third_party/libchdr/deps/zstd-1.6.0/zstddeclib.c
+LIBCHDR_CPPFLAGS := \
+    -Ithird_party/libchdr/deps/lzma-26.02/include \
+    -Ithird_party/libchdr/deps/zstd-1.6.0 \
+    -DCHDR_SYSTEM_ZLIB \
+    -DWANT_RAW_DATA_SECTOR=1 \
+    -DWANT_SUBCODE=1 \
+    -DVERIFY_BLOCK_CRC=1 \
+    -DZSTDLIB_VISIBLE=ZSTDLIB_HIDDEN \
+    -DZSTDERRORLIB_VISIBLE=ZSTDERRORLIB_HIDDEN
+SRCS_pkg_libchdr += $(LIBCHDR_SRCS)
 SRCS_pkg_libllhttp += $(wildcard third_party/llhttp/*.c)
 SRCS += $(wildcard third_party/lpeg/*.c)
 SRCS += third_party/lua-protobuf/pb.c
@@ -293,6 +322,9 @@ $(addprefix deps/$(BUILD)/,$(patsubst %.cpp,%.dep,$(THORVG_SRCS))): EXTRA_CPPFLA
 FTXUI_OBJECTS := $(addprefix objs/$(BUILD)/,$(patsubst %.cpp,%.o,$(FTXUI_SRCS)))
 $(FTXUI_OBJECTS): EXTRA_CPPFLAGS := $(FTXUI_CPPFLAGS)
 $(addprefix deps/$(BUILD)/,$(patsubst %.cpp,%.dep,$(FTXUI_SRCS))): EXTRA_CPPFLAGS := $(FTXUI_CPPFLAGS)
+LIBCHDR_OBJECTS := $(addprefix objs/$(BUILD)/,$(patsubst %.c,%.o,$(LIBCHDR_SRCS)))
+$(LIBCHDR_OBJECTS): EXTRA_CPPFLAGS := $(LIBCHDR_CPPFLAGS)
+$(addprefix deps/$(BUILD)/,$(patsubst %.c,%.dep,$(LIBCHDR_SRCS))): EXTRA_CPPFLAGS := $(LIBCHDR_CPPFLAGS)
 
 TESTS_SRC := $(call rwildcard,tests/,*.cc)
 TESTS_OBJECTS := $(addprefix objs/$(BUILD)/,$(patsubst %.cc,%.o,$(TESTS_SRC)))

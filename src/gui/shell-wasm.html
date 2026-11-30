@@ -233,7 +233,9 @@
         FS.mkdir(dir);
         Promise.all(list.map((f) => f.arrayBuffer().then((b) => FS.writeFile(dir + '/' + f.name, new Uint8Array(b)))))
           .then(() => {
-            var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
+            var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) ||
+                       list.find((f) => f.name.toLowerCase().endsWith('.chd')) ||
+                       list[0];
             Module.ccall('pcsxOpenFile', null, ['string'], [dir + '/' + pick.name]);
           })
           .catch((e) => console.error('Loading ' + list.map((f) => f.name).join(', ') + ' failed:', e));

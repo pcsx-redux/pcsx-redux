@@ -79,6 +79,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "support", "support\support.
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "cdrom", "cdrom\cdrom.vcxproj", "{026AECDD-EB41-4AFD-866C-59F9FE886FF6}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "libchdr", "libchdr\libchdr.vcxproj", "{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "md4c", "md4c\md4c.vcxproj", "{B90D7510-9AB2-47E9-A1D8-BC307902A0A6}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "sqlite", "sqlite\sqlite.vcxproj", "{66FE20A8-3BD7-5AE5-B930-1306E6C0426A}"
@@ -111,6 +113,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\cdrom-disc-boot.lua = ..\tests\lua\cdrom-disc-boot.lua
 		..\tests\lua\cdrom-lid-slots.lua = ..\tests\lua\cdrom-lid-slots.lua
 		..\tests\lua\cdromapi.lua = ..\tests\lua\cdromapi.lua
+		..\tests\lua\chd.lua = ..\tests\lua\chd.lua
 		..\tests\lua\compression.lua = ..\tests\lua\compression.lua
 		..\tests\lua\cuepregap.lua = ..\tests\lua\cuepregap.lua
 		..\tests\lua\file.lua = ..\tests\lua\file.lua
@@ -685,6 +688,16 @@ Global
 		{026AECDD-EB41-4AFD-866C-59F9FE886FF6}.ReleaseWithClangCL|x64.Build.0 = ReleaseWithClangCL|x64
 		{026AECDD-EB41-4AFD-866C-59F9FE886FF6}.ReleaseWithTracy|x64.ActiveCfg = ReleaseWithTracy|x64
 		{026AECDD-EB41-4AFD-866C-59F9FE886FF6}.ReleaseWithTracy|x64.Build.0 = ReleaseWithTracy|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.Debug|x64.ActiveCfg = Debug|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.Debug|x64.Build.0 = Debug|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.Release|x64.ActiveCfg = Release|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.Release|x64.Build.0 = Release|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.ReleaseCLI|x64.ActiveCfg = ReleaseWithClangCL|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.ReleaseCLI|x64.Build.0 = ReleaseWithClangCL|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.ReleaseWithClangCL|x64.ActiveCfg = ReleaseWithClangCL|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.ReleaseWithClangCL|x64.Build.0 = ReleaseWithClangCL|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.ReleaseWithTracy|x64.ActiveCfg = ReleaseWithTracy|x64
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109}.ReleaseWithTracy|x64.Build.0 = ReleaseWithTracy|x64
 		{B90D7510-9AB2-47E9-A1D8-BC307902A0A6}.Debug|x64.ActiveCfg = Debug|x64
 		{B90D7510-9AB2-47E9-A1D8-BC307902A0A6}.Debug|x64.Build.0 = Debug|x64
 		{B90D7510-9AB2-47E9-A1D8-BC307902A0A6}.Release|x64.ActiveCfg = Release|x64
@@ -959,6 +972,7 @@ Global
 		{432D6160-7127-4005-BFA6-7C301C0CF3D3} = {64A05F50-3203-42CC-B632-09D6EE6EA856}
 		{0E621321-093C-4D60-BD8B-027FDC2B0F63} = {008A2872-432F-480B-828D-FF9AAA4846BC}
 		{026AECDD-EB41-4AFD-866C-59F9FE886FF6} = {008A2872-432F-480B-828D-FF9AAA4846BC}
+		{7C4E8F31-62B9-4E1A-9D5C-8A3F2E7B4109} = {64A05F50-3203-42CC-B632-09D6EE6EA856}
 		{B90D7510-9AB2-47E9-A1D8-BC307902A0A6} = {64A05F50-3203-42CC-B632-09D6EE6EA856}
 		{66FE20A8-3BD7-5AE5-B930-1306E6C0426A} = {64A05F50-3203-42CC-B632-09D6EE6EA856}
 		{9BA68B05-13A3-4D61-82A3-F6BC4F87C48E} = {64A05F50-3203-42CC-B632-09D6EE6EA856}

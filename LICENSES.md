@@ -41,6 +41,7 @@ find a link to the vendored version itself.
  - [ImPlot](https://github.com/epezent/implot)
  - [json](https://github.com/nlohmann/json) ([vendored](https://github.com/pcsx-redux/pcsx-redux/blob/main/third_party/json.hpp))
  - [libcester](https://github.com/exoticlibraries/libcester)
+ - [libchdr](https://github.com/rtissera/libchdr)
  - [libuv](https://github.com/libuv/libuv)
  - [llhttp](https://github.com/nodejs/llhttp) ([vendored](https://github.com/pcsx-redux/pcsx-redux/tree/main/third_party/llhttp))
  - [LPeg](http://www.inf.puc-rio.br/~roberto/lpeg/)
