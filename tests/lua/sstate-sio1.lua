@@ -185,6 +185,22 @@ local function step(f) steps[#steps + 1] = f end
 local mid, control
 
 step(function()
+    local state = decode(tostring(PCSX.createSaveState()))
+    state.sio1.data = 0x41
+    state.sio1.status = 0x0387
+    PCSX.loadSaveState(toSlice(pb.encode('SaveState', state)))
+end)
+
+step(function() plant(readAll, 0x80110a00) end)
+
+step(function()
+    local got = readings(0x80110a00)
+    check(got.stat == 0x0387, 'no FIFO: STAT reads ' .. hex(got.stat) .. ', expected 0387')
+    for i = 1, 4 do
+        check(got.data[i] == 0x41, 'no FIFO: DATA read ' .. i .. ' is ' .. hex(got.data[i]))
+        check(got.after[i] == 0x0387, 'no FIFO: STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]))
+    end
+    local saved = tostring(PCSX.createSaveState())
     client = luv.new_tcp()
     client:connect('127.0.0.1', PORT, function(err) connected = not err end)
 end)
@@ -206,7 +222,6 @@ step(function()
     PCSX.createRewindState()
     check(sio1Field(mid, 'version') == 1, 'the state has no sio1 message of version 1')
     check(bit.band(sio1Field(mid, 'status') or 0, 0x200) ~= 0, 'the IRQ flag is not set in the state')
-    check(sio1Field(mid, 'rx_fifo') == 'BCD', 'the receive buffer in the state is not BCD')
     -- Arrives after the save.
     client:write(frame('E'))
 end)
@@ -234,7 +249,6 @@ end)
 
 step(function()
     local disturbed = tostring(PCSX.createSaveState())
-    check(sio1Field(disturbed, 'rx_fifo') == 'YZ', 'the receive buffer was not YZ before the load')
     check(sio1Field(disturbed, 'cycle_count') ~= sio1Field(mid, 'cycle_count'),
           'the disturbance did not change the interrupt delay')
     PCSX.loadSaveState(toSlice(mid))
@@ -298,6 +312,24 @@ step(function() plant(readAll, 0x80110900) end)
 
 step(function()
     expectReset(readings(0x80110900), 'state with sio1 version 2')
+    client:close()
+    client = nil
+end)
+
+step(function() PCSX.loadSaveState(toSlice(mid)) end)
+
+step(function() plant(readAll, 0x80110b00) end)
+
+step(function()
+    local got = readings(0x80110b00)
+    check(bit.band(got.stat, 2) ~= 0, 'disconnected FIFO: RXRDY not set')
+    for i, value in ipairs({ 0x42, 0x43, 0x44 }) do
+        check(got.data[i] == value, 'disconnected FIFO: DATA read ' .. i .. ' is ' .. hex(got.data[i]))
+        local ready = bit.band(got.after[i], 2)
+        check(ready == (i < 3 and 2 or 0), 'disconnected FIFO: STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]))
+    end
+    check(got.data[4] == 0x44 and bit.band(got.after[4], 2) == 0,
+          'disconnected FIFO: DATA or STAT changed after draining')
     finish(failed and 1 or 0)
 end)
 

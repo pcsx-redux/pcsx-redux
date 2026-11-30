@@ -562,11 +562,9 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("misc"), 7> SIO1StateMisc;
 // The delay used to schedule interrupts, in CPU cycles, and the baud rate it was derived from
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("cycle_count"), 8> SIO1StateCycleCount;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("baud_rate"), 9> SIO1StateBaudRate;
-// The bytes waiting in the receive buffer, oldest first
-typedef Protobuf::Field<Protobuf::Bytes, TYPESTRING("rx_fifo"), 10> SIO1StateRxFifo;
+// skip id 10
 typedef Protobuf::Message<TYPESTRING("SIO1State"), SIO1StateVersion, SIO1StateData, SIO1StateStatus, SIO1StateMode,
-                          SIO1StateControl, SIO1StateBaud, SIO1StateMisc, SIO1StateCycleCount, SIO1StateBaudRate,
-                          SIO1StateRxFifo>
+                          SIO1StateControl, SIO1StateBaud, SIO1StateMisc, SIO1StateCycleCount, SIO1StateBaudRate>
     SIO1State;
 typedef Protobuf::MessageField<SIO1State, TYPESTRING("sio1"), 18> SIO1StateField;
 
