@@ -629,7 +629,7 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
         return;
     }
     m_regs.data = sio1.get<SIO1StateData>().value;
-    m_regs.status = sio1.get<SIO1StateStatus>().value;
+    m_regs.status = sio1.get<SIO1StateStatus>().value & ~SR_RXRDY;
     m_regs.mode = sio1.get<SIO1StateMode>().value;
     m_regs.control = sio1.get<SIO1StateControl>().value;
     m_regs.baud = sio1.get<SIO1StateBaud>().value;
