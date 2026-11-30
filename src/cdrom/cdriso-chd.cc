@@ -371,8 +371,9 @@ PCSX::CDRIso::ChdResult PCSX::CDRIso::handlechd() {
         uint64_t logicalTrackLen64 = static_cast<uint64_t>(pregapVirtual) + pt.frames + pt.postgap;
         uint64_t discEndLba64 = static_cast<uint64_t>(currentDiscLba) + logicalTrackLen64;
 
-        if (discEndLba64 + 150 > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
-            PCSX::g_system->printf(_("\nCHD error: track %u disc LBA overflows supported range.\n"), pt.trackNo);
+        const uint64_t maxMsfLba = IEC60908b::MSF(99, 59, 74).toLBA();
+        if (discEndLba64 + 150 > maxMsfLba) {
+            PCSX::g_system->printf(_("\nCHD error: track %u disc LBA overflows supported MSF range.\n"), pt.trackNo);
             return ChdResult::FAILED;
         }
 

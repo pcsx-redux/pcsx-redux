@@ -361,17 +361,21 @@ function TestChd:test_rejectInvalidNonCdAndDeltaChds()
     overLogicalBuf:rSeek(0)
     lu.assertTrue(PCSX.openIso(overLogicalBuf):failed())
 
-    -- 7. 32-bit LBA wraparound from extreme POSTGAP
-    local wrapBytes = buildChdV5({
-        {
-            tag = 'CHT2',
-            data = 'TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:1 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:4294967295',
-        },
-    }, { zeroFrame })
-    local wrapBuf = Support.File.buffer()
-    wrapBuf:write(wrapBytes)
-    wrapBuf:rSeek(0)
-    lu.assertTrue(PCSX.openIso(wrapBuf):failed())
+    -- 7. 32-bit LBA wraparound and 8-bit MSF minute wraparound from extreme POSTGAP
+    for _, postgap in ipairs({ 1151999, 4294967295 }) do
+        local wrapBytes = buildChdV5({
+            {
+                tag = 'CHT2',
+                data = string.format(
+                    'TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:1 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:%u',
+                    postgap),
+            },
+        }, { zeroFrame })
+        local wrapBuf = Support.File.buffer()
+        wrapBuf:write(wrapBytes)
+        wrapBuf:rSeek(0)
+        lu.assertTrue(PCSX.openIso(wrapBuf):failed())
+    end
 end
 
 function TestChd:test_subchannelAndPpfSidecar()
