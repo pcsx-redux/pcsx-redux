@@ -333,7 +333,7 @@ class Memory {
     static constexpr uint32_t c_biuDS = 1 << 7;    // DS: data cache (scratchpad) enable
     static constexpr uint32_t c_biuIS1 = 1 << 11;  // IS1: i-cache enable
     // The running configuration: i-cache and scratchpad on, tag test mode off. RAM stores take the
-    // write LUT, and an isolated store keeps reaching memory, which is not modelled.
+    // write LUT, unless SR.IsC isolates them into the i-cache (Memory::isolatedStore).
     static bool biuRunning(uint32_t biu) { return (biu & (c_biuTag | c_biuDS | c_biuIS1)) == (c_biuDS | c_biuIS1); }
     // The i-cache on outside the running configuration, the way cache flush routines set it up before
     // raising SR.IsC: tag test mode armed, or the scratchpad off.
@@ -348,7 +348,8 @@ class Memory {
     // Asks the read LUT whether every page of a span is RAM or BIOS ROM, and whether a span in
     // RAM is no larger than the RAM behind the window. Returns why not, if it isn't.
     std::optional<std::string> checkLoadSpan(uint32_t address, uint64_t size) const;
-    bool isolatedToICache(uint32_t address) const;
+    bool isolatedLoad(uint32_t address) const;
+    bool isolatedStore(uint32_t address) const;
     uint8_t *unisolatedRamStore(uint32_t page) const;
     uint32_t getBIU() const { return m_BIU; }
     // For save states: the guest's own write to 0xfffe0130 also invalidates the code cache on
