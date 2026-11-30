@@ -83,7 +83,7 @@ class UvThreadOp : public UvThreadOpListType::Node {
         throw std::runtime_error("Not cachable");
     }
     bool caching() { return m_cache; }
-    float cacheProgress() { return m_cacheProgress.load(std::memory_order_relaxed); }
+    float cacheProgress() { return m_cacheProgress.load(std::memory_order_acquire); }
     void waitCache() { m_cacheBarrier.get_future().get(); }
 
     static void iterateOverAllOps(std::function<void(UvThreadOp*)> walker) {

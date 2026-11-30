@@ -515,6 +515,9 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
     if (size == 0) return -1;
 
     if (progress == 1.0f) {
+        // A cache that ended short has shrunk m_size since the length above was taken.
+        size = std::min(m_size - m_ptrR, size);
+        if (size == 0) return -1;
         if ((m_handle >= 0) && !writable()) {
             request([handle = m_handle, pendingCloseInfo = m_pendingCloseInfo](auto loop) {
                 closeUVHandle(handle, loop, pendingCloseInfo);
@@ -628,6 +631,8 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
             });
             m_handle = -1;
         }
+        if (ptr >= m_size) return -1;
+        size = std::min(m_size - ptr, size);
         memcpy(dest, m_cache + ptr, size);
         return size;
     }
