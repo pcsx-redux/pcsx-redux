@@ -151,14 +151,16 @@ end
 
 local function hex(v) return string.format('%04x', v or 0) end
 
--- The state doesn't hold the receive buffer, and RXRDY follows it, so that bit is left out of the comparisons.
+-- The state doesn't hold the receive buffer, and RXRDY follows it, so that STAT bit is left out of the comparisons.
 local RXRDY = 0x0002
 local function noRxrdy(v) return bit.band(v, bit.bnot(RXRDY)) end
 
 -- The guest has to read after a load what it read at the save, as far as the state goes.
 local function sameAsControl(control, got, what)
-    for _, name in ipairs({ 'stat', 'mode', 'ctrl', 'misc', 'baud' }) do
-        check(noRxrdy(got[name]) == noRxrdy(control[name]),
+    check(noRxrdy(got.stat) == noRxrdy(control.stat),
+          what .. ': stat reads ' .. hex(got.stat) .. ', expected ' .. hex(control.stat))
+    for _, name in ipairs({ 'mode', 'ctrl', 'misc', 'baud' }) do
+        check(got[name] == control[name],
               what .. ': ' .. name .. ' reads ' .. hex(got[name]) .. ', expected ' .. hex(control[name]))
     end
     for i = 1, 4 do
