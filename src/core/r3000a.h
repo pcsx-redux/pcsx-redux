@@ -684,23 +684,25 @@ Formula One 2001
         return g_emulator->m_mem->read32(pc, Memory::ReadType::Instr);
     }
 
-    /* A 32-bit load or store with COP0 SR.IsC set and BIU_CONFIG.IS1 set reaches the i-cache
-       instead of memory. With BIU_CONFIG.TAG (bit 2) set it reaches the line's tag: a store sets
+    /* A load or store isolated by COP0 SR.IsC with BIU_CONFIG.IS1 set reaches the i-cache instead
+       of memory. With BIU_CONFIG.TAG (bit 2) set it reaches the line's tag: a store of any width sets
        the tag to the store address' page and the low four bits of the data, and a load returns the
-       valid bits, bit 4 set when the tag's page matches the load address' page, and the upper bits
-       of the addressed code word. Without TAG it reaches the addressed code word, and a store
-       leaves the valid bits alone. */
+       valid bits with bit 4 set when the tag's page matches the load address' page, every other bit
+       reading 0. A store through KSEG1 writes the tag too, but no KSEG0 load matches the page it
+       leaves, so the tag keeps address bit 29 and no cached fetch matches it either. Without TAG a
+       32-bit access reaches the addressed code word and leaves the valid bits alone; codeWord is
+       false for the stores that don't (nugget tests/cpu/bcc-store has the measurements). */
+    static constexpr uint32_t c_iCacheIsolatedPageMask = 0x3ffff000;
     uint32_t readICacheIsolated(uint32_t addr, bool tagMode) {
-        const uint32_t code = SWAP_LE32(iCacheLine(addr)[(addr >> 2) & 3]);
-        if (!tagMode) return code;
+        if (!tagMode) return SWAP_LE32(iCacheLine(addr)[(addr >> 2) & 3]);
         const uint32_t tag = SWAP_LE32(*iCacheTag(addr));
         const uint32_t match = (tag & ~0xfff) == (addr & c_iCachePageMask) ? 0x10 : 0;
-        return (code & ~0x1f) | match | (tag & 0xf);
+        return match | (tag & 0xf);
     }
-    void writeICacheIsolated(uint32_t addr, uint32_t value, bool tagMode) {
+    void writeICacheIsolated(uint32_t addr, uint32_t value, bool tagMode, bool codeWord) {
         if (tagMode) {
-            *iCacheTag(addr) = SWAP_LE32((addr & c_iCachePageMask) | (value & 0xf));
-        } else {
+            *iCacheTag(addr) = SWAP_LE32((addr & c_iCacheIsolatedPageMask) | (value & 0xf));
+        } else if (codeWord) {
             iCacheLine(addr)[(addr >> 2) & 3] = SWAP_LE32(value);
         }
     }
