@@ -231,9 +231,25 @@ void PCSX::UvFile::closeInternal() {
             cancelled.set_value();
         });
         done.wait();
-    } else if (m_cache && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
-        request([this](auto loop) { m_cachePtr = m_size; });
-        m_cacheBarrier.get_future().wait();
+    } else if (m_cache) {
+        // Same for a cache: a read that just finished can still be inside readCacheChunk() after it
+        // stored the final progress, and the stop request touches this file when it runs.
+        std::promise<bool> stopped;
+        auto done = stopped.get_future();
+        request([this, &stopped](auto loop) {
+            bool finished = m_cacheProgress.load(std::memory_order_acquire) == 1.0;
+            if (!finished) m_cachePtr = m_size;
+            stopped.set_value(finished);
+        });
+        if (!done.get()) {
+            // A read was in flight: it ends the cache when it lands. Wait for that, then for the uv
+            // thread to be done with this file.
+            m_cacheBarrier.get_future().wait();
+            std::promise<void> flushed;
+            auto flush = flushed.get_future();
+            request([&flushed](auto loop) { flushed.set_value(); });
+            flush.wait();
+        }
     }
     free(m_cache);
     m_cache = nullptr;

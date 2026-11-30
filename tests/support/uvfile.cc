@@ -365,6 +365,33 @@ TEST(UvFile, CachingStopsAtShortRead) {
 }
 #endif
 
+// Closing while a local cache is finishing, at every point of it: close() must not return while the uv
+// thread can still touch the file. Run under asan to see the race this covers.
+TEST(UvFile, CloseRacesCacheCompletion) {
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-cache-race.bin";
+    {
+        IO<PosixFile> out(new PosixFile(path, FileOps::TRUNCATE));
+        std::string payload(64 * 1024 * 3 + 17, 'x');
+        out->write(payload.data(), payload.size());
+        ASSERT_EQ(out->closeChecked(), 0);
+    }
+    UvThreadOp::UvThread uvThread;
+    for (int i = 0; i < 200; i++) {
+        auto file = new UvFile(path);
+        ASSERT_FALSE(file->failed());
+        file->startCaching();
+        if (i % 2) {
+            std::this_thread::sleep_for(std::chrono::microseconds((i % 20) * 25));
+        } else {
+            // The moment the uv thread publishes the final progress, before it is done with the file.
+            while (file->cacheProgress() != 1.0f) std::this_thread::yield();
+        }
+        file->close();
+        delete file;
+    }
+    std::filesystem::remove(path);
+}
+
 TEST(PosixFile, CloseCheckedReportsSuccess) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-posixfile-close-ok.bin";
     IO<PosixFile> file(new PosixFile(path, FileOps::TRUNCATE));
