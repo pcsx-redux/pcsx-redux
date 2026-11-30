@@ -210,9 +210,27 @@ void PCSX::UvThreadOp::stopThread() {
 }
 
 void PCSX::UvFile::closeInternal() {
-    if (m_download && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
+    if (m_cachingDone) {
+        std::lock_guard<std::recursive_mutex> guard(m_cachingDone->lock);
+        m_cachingDone->file = nullptr;
+    }
+    // A download that just finished can still be inside finishDownload() on the uv thread after it
+    // stored the final progress, so a finished download takes the same round trip as a running one.
+    if (m_download) {
         m_cancelDownload.store(true, std::memory_order_release);
-        m_cacheBarrier.get_future().wait();
+        // The flag only reaches curl through its callbacks, which a stalled transfer never calls. Wait on
+        // this request, not the barrier: a transfer finishing first sets the barrier while the request
+        // is still queued, and the request touches this file when it runs.
+        std::promise<void> cancelled;
+        auto done = cancelled.get_future();
+        request([this, &cancelled](auto loop) {
+            if (m_curlHandle) {
+                m_failed = true;
+                finishDownload();
+            }
+            cancelled.set_value();
+        });
+        done.wait();
     } else if (m_cache && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
         request([this](auto loop) { m_cachePtr = m_size; });
         m_cacheBarrier.get_future().wait();
@@ -441,13 +459,15 @@ void PCSX::UvThreadOp::processCurlMultiInfo() {
 
 void PCSX::UvFile::downloadDone(CURLMsg *message) {
     if (message->data.result != CURLE_OK) m_failed = true;
+    finishDownload();
+}
+
+void PCSX::UvFile::finishDownload() {
     curl_multi_remove_handle(s_curlMulti, m_curlHandle);
     curl_easy_cleanup(m_curlHandle);
     m_curlHandle = nullptr;
     m_cacheProgress.store(1.0f, std::memory_order_release);
-    if (m_cachingDoneCB) {
-        uv_async_send(m_cbAsync);
-    }
+    if (m_cbAsync) uv_async_send(m_cbAsync);
     m_cacheBarrier.set_value();
 }
 
@@ -690,9 +710,7 @@ bool PCSX::UvFile::eof() { return m_size == m_ptrR; }
 void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
     if (m_cachePtr >= m_size) {
         m_cacheProgress.store(1.0f, std::memory_order_release);
-        if (m_cachingDoneCB) {
-            uv_async_send(m_cbAsync);
-        }
+        if (m_cbAsync) uv_async_send(m_cbAsync);
         m_cacheBarrier.set_value();
         return;
     }
@@ -735,17 +753,22 @@ void PCSX::UvFile::startCaching(std::function<void()> &&completed, uv_loop_t *lo
 
 void PCSX::UvFile::cacheCallbackSetup(std::function<void()> &&callbackDone, uv_loop_t *otherLoop) {
     if (otherLoop && callbackDone) {
-        m_cachingDoneCB = std::move(callbackDone);
+        m_cachingDone = std::make_shared<CachingDone>();
+        m_cachingDone->file = this;
+        m_cachingDone->callback = std::move(callbackDone);
         m_cbAsync = new uv_async_t();
         uv_async_init(otherLoop, m_cbAsync, [](uv_async_t *handle) -> void {
-            UvFile *self = reinterpret_cast<UvFile *>(handle->data);
+            auto holder = reinterpret_cast<std::shared_ptr<CachingDone> *>(handle->data);
+            auto done = std::move(*holder);
+            delete holder;
             uv_close(reinterpret_cast<uv_handle_t *>(handle), [](uv_handle_t *handle_) {
                 uv_async_t *handle = reinterpret_cast<uv_async_t *>(handle_);
                 delete handle;
             });
-            self->m_cachingDoneCB();
+            std::lock_guard<std::recursive_mutex> guard(done->lock);
+            if (done->file) done->callback();
         });
-        m_cbAsync->data = this;
+        m_cbAsync->data = new std::shared_ptr<CachingDone>(m_cachingDone);
         if (failed()) uv_async_send(m_cbAsync);
     }
 }
