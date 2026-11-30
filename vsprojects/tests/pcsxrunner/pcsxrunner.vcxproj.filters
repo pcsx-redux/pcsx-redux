@@ -222,6 +222,9 @@
     <ClCompile Include="..\..\..\tests\core\ppf-diz.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\zfile-seek.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\i18n.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

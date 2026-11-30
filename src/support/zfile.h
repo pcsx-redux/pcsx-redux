@@ -52,6 +52,8 @@ class ZReader : public File {
 
   private:
     virtual void closeInternal() final override { inflateEnd(&m_zstream); }
+    // Raw deflate, or zlib and gzip told apart by their header.
+    int windowBits() const { return m_raw ? -MAX_WBITS : MAX_WBITS + 32; }
     enum Internal { INTERNAL };
     ZReader(Internal, IO<File> file, ssize_t size, bool raw)
         : File(RO_SEEKABLE), m_file(file), m_size(size), m_raw(raw) {
@@ -60,13 +62,7 @@ class ZReader : public File {
         z->zfree = Z_NULL;
         z->opaque = Z_NULL;
         z->avail_in = 0;
-        int wbits = MAX_WBITS;
-        if (raw) {
-            wbits = -wbits;
-        } else {
-            wbits += 32;
-        }
-        auto res = inflateInit2(z, wbits);
+        auto res = inflateInit2(z, windowBits());
         if (res != Z_OK) throw std::runtime_error("inflateInit2 didn't work");
     }
     IO<File> m_file;
