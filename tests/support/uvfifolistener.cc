@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -44,6 +45,8 @@ constexpr unsigned c_notifyPort = 47825;
 constexpr unsigned c_deadPort = 47827;
 constexpr unsigned c_flushPort = 47829;
 constexpr unsigned c_dropPort = 47831;
+constexpr unsigned c_cyclePort = 47833;
+constexpr unsigned c_clientDropPort = 47835;
 
 // Pump the caller-side loop for a while, giving the uv worker thread time to
 // service the queued request() and hand anything back through the async.
@@ -132,6 +135,26 @@ void closeAndWait(uv_loop_t* loop, uv_handle_t* handle) {
     handle->data = &closed;
     uv_close(handle, [](uv_handle_t* handle) { *static_cast<bool*>(handle->data) = true; });
     pumpUntil(loop, closed, "a handle to close");
+}
+
+// Pumps until `ready()` holds or the time runs out, and says which. For waits
+// a test can fail on, as opposed to pumpUntil's waits it cannot walk away from.
+template <typename Pred>
+bool pumpFor(uv_loop_t* loop, Pred ready, int milliseconds) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+    while (!ready() && (std::chrono::steady_clock::now() < deadline)) pump(loop, 5);
+    return ready();
+}
+
+// The teardown the guards below share: stop, wait for the listener's last
+// callback, then for the worker to have run everything queued before it.
+void stopAndDrain(uv_loop_t* loop, UvFifoListener& listener, uv_async_t& async, const bool& done) {
+    listener.stop();
+    pumpUntil(loop, done, "the listener to stop");
+    std::atomic<bool> drained = false;
+    WorkerBarrier::post(drained);
+    pumpUntil(loop, drained, "the worker to drain");
+    closeAndWait(loop, reinterpret_cast<uv_handle_t*>(&async));
 }
 
 }  // namespace
@@ -508,4 +531,92 @@ TEST(UvFifo, PeerTrafficAfterDropIsSafe) {
     // unread data on it, which also throws away what the peer had not read yet.
     EXPECT_STREQ(uv_err_name(static_cast<int>(peer.m_endCode)), "EOF");
     EXPECT_EQ(peer.m_received, c_payloadSize);
+}
+
+// Start and stop a listener over and over, half the time with a live connection
+// still open when it stops. stop() runs on the worker against a listener the
+// test may already be tearing down, which is where a lifetime bug would show,
+// most reliably under ASan.
+TEST(UvFifoListener, StartStopCycles) {
+    UvThreadOp::UvThread uvThread;
+    Loop loop;
+
+    for (int i = 0; i < 50; i++) {
+        const bool withClient = i & 1;
+        UvFifo* accepted = nullptr;
+        IO<File> serverSide;
+        UvFifoListener listener;
+        uv_async_t listenerAsync = {};
+        bool listenerDone = false;
+        listener.start(c_cyclePort, &loop, &listenerAsync, [&](UvFifo* fifo) {
+            if (!fifo) {
+                listenerDone = true;
+                return;
+            }
+            accepted = fifo;
+            serverSide.setFile(fifo);
+        });
+        IO<File> client;
+        AtScopeExit stopListener([&]() {
+            client.reset();
+            stopAndDrain(&loop, listener, listenerAsync, listenerDone);
+            serverSide.reset();
+        });
+        ASSERT_TRUE(pumpFor(&loop, [&]() { return listener.isListening(); }, 2000)) << "cycle " << i;
+        if (withClient) {
+            client.setFile(new UvFifo("127.0.0.1", c_cyclePort));
+            ASSERT_TRUE(pumpFor(&loop, [&]() { return accepted != nullptr; }, 2000)) << "cycle " << i;
+        }
+        listener.stop();
+        ASSERT_TRUE(pumpFor(&loop, [&]() { return listenerDone; }, 2000)) << "cycle " << i;
+        EXPECT_EQ(listener.status(), UvFifoListener::Status::Stopped) << "cycle " << i;
+        if (withClient) {
+            // The connection outlives its listener.
+            client->write("xyz", 3);
+            EXPECT_TRUE(pumpFor(&loop, [&]() { return serverSide->size() == 3; }, 2000)) << "cycle " << i;
+        }
+    }
+}
+
+// A client fifo whose peer hangs up mid-stream, destroyed either before or after
+// the hangup reaches it. Its read and close callbacks race its own deletion;
+// under ASan a callback reaching a freed fifo is a use-after-free.
+TEST(UvFifo, ClientPeerDropCycles) {
+    UvThreadOp::UvThread uvThread;
+    Loop loop;
+
+    UvFifo* accepted = nullptr;
+    IO<File> serverSide;
+    UvFifoListener listener;
+    uv_async_t listenerAsync = {};
+    bool listenerDone = false;
+    listener.start(c_clientDropPort, &loop, &listenerAsync, [&](UvFifo* fifo) {
+        if (!fifo) {
+            listenerDone = true;
+            return;
+        }
+        accepted = fifo;
+        serverSide.setFile(fifo);
+    });
+    AtScopeExit stopListener([&]() {
+        stopAndDrain(&loop, listener, listenerAsync, listenerDone);
+        serverSide.reset();
+    });
+    ASSERT_TRUE(pumpFor(&loop, [&]() { return listener.isListening(); }, 2000));
+
+    static const std::string c_blob(64 * 1024, 'x');
+    for (int i = 0; i < 50; i++) {
+        accepted = nullptr;
+        IO<File> client(new UvFifo("127.0.0.1", c_clientDropPort));
+        ASSERT_TRUE(pumpFor(&loop, [&]() { return accepted != nullptr; }, 2000)) << "cycle " << i;
+        serverSide->write(c_blob.data(), c_blob.size());
+        // Vary how much has arrived before the drop.
+        pump(&loop, i % 3);
+        serverSide.reset();
+        // Odd cycles let the hangup reach the client first; even ones destroy
+        // the client racing it.
+        if (i & 1) pump(&loop, 5);
+        client.reset();
+        pump(&loop, 10);
+    }
 }
