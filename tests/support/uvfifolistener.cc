@@ -154,8 +154,7 @@ void stopAndDrain(uv_loop_t* loop, UvFifoListener& listener, uv_async_t& async, 
     std::atomic<bool> drained = false;
     WorkerBarrier::post(drained);
     pumpUntil(loop, drained, "the worker to drain");
-    closeHandle(reinterpret_cast<uv_handle_t*>(&async));
-    pump(loop, 20);
+    closeAndWait(loop, reinterpret_cast<uv_handle_t*>(&async));
 }
 
 }  // namespace
