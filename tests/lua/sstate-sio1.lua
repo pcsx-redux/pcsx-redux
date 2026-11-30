@@ -211,10 +211,10 @@ step(function() plant(readAll, 0x80110a00) end)
 
 step(function()
     local got = readings(0x80110a00)
-    check(got.stat == 0x0387, 'no FIFO: STAT reads ' .. hex(got.stat) .. ', expected 0387')
+    check(got.stat == 0x0385, 'no FIFO: STAT reads ' .. hex(got.stat) .. ', expected 0385')
     for i = 1, 4 do
         check(got.data[i] == 0x41, 'no FIFO: DATA read ' .. i .. ' is ' .. hex(got.data[i]))
-        check(got.after[i] == 0x0387, 'no FIFO: STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]))
+        check(got.after[i] == 0x0385, 'no FIFO: STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]))
     end
     client = luv.new_tcp()
     client:connect('127.0.0.1', PORT, function(err) connected = not err end)
