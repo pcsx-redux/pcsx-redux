@@ -350,6 +350,22 @@ TEST(UvFile, CachingReadErrorFailsTheFile) {
     EXPECT_EQ(file->size(), 0u);
 }
 
+// A cursor placed at the stat size before caching sits past the short real end afterwards: end of file.
+TEST(UvFile, ReadPastShortCacheEnd) {
+    UvThreadOp::UvThread uvThread;
+    const char* path = "/sys/devices/system/cpu/online";
+    if (!std::filesystem::exists(path)) GTEST_SKIP() << path << " is absent";
+    IO<UvFile> file(new UvFile(path));
+    ASSERT_FALSE(file->failed());
+    auto statSize = file->size();
+    file->rSeek(statSize, SEEK_SET);
+    file->startCaching();
+    ASSERT_TRUE(waitCached(file));
+    ASSERT_LT(file->size(), statSize);
+    char b[64];
+    EXPECT_EQ(file->read(b, sizeof(b)), -1);
+}
+
 // A sysfs file reports a 4096-byte size and holds a few bytes: caching ends at its real end.
 TEST(UvFile, CachingStopsAtShortRead) {
     UvThreadOp::UvThread uvThread;
