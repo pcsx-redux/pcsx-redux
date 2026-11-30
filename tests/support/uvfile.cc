@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -227,6 +228,9 @@ namespace {
 class CannedServer {
   public:
     explicit CannedServer(std::vector<std::string> responses) {
+        // A proxy from the environment would take the request away from the listener.
+        if (auto old = getenv("no_proxy")) m_oldNoProxy = old;
+        setenv("no_proxy", "127.0.0.1", 1);
         m_listener = socket(AF_INET, SOCK_STREAM, 0);
         sockaddr_in addr = {};
         addr.sin_family = AF_INET;
@@ -256,6 +260,11 @@ class CannedServer {
         shutdown(m_listener, SHUT_RDWR);
         ::close(m_listener);
         m_thread.join();
+        if (m_oldNoProxy) {
+            setenv("no_proxy", m_oldNoProxy->c_str(), 1);
+        } else {
+            unsetenv("no_proxy");
+        }
     }
     std::string url(const char* path = "/") { return "http://127.0.0.1:" + std::to_string(m_port) + path; }
 
@@ -263,11 +272,16 @@ class CannedServer {
     int m_listener;
     int m_port;
     std::thread m_thread;
+    std::optional<std::string> m_oldNoProxy;
 };
 
 bool waitDownloaded(UvFile* file) {
     for (int i = 0; i < 500; i++) {
-        if (file->cacheProgress() == 1.0f) return true;
+        if (file->cacheProgress() == 1.0f) {
+            // The barrier is what orders the final size and status before the test reads them.
+            file->waitCache();
+            return true;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     return false;
