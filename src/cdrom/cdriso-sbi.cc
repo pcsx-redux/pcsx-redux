@@ -17,6 +17,8 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <cstring>
+
 #include "cdrom/cdriso.h"
 #include "support/uvfile.h"
 
@@ -32,11 +34,30 @@ bool PCSX::CDRIso::LoadSBI(const char *filename) {
     // init
     sbicount = 0;
 
-    // 4-byte SBI header
+    // 4-byte SBI header, then records of a 3-byte MSF, a format byte, and a payload whose size the format
+    // picks: 10 bytes of SubQ for format 1, a 3-byte MSF for formats 2 and 3.
     sbihandle->read(buffer, 4);
-    while (!sbihandle->eof()) {
-        sbihandle->read(sbitime[sbicount++], 3);
-        sbihandle->read(buffer, 11);
+    while (sbicount < 255) {
+        uint8_t record[4];
+        if (sbihandle->read(record, 4) != 4) break;
+        size_t payload;
+        switch (record[3]) {
+            case 1:
+                payload = 10;
+                break;
+            case 2:
+            case 3:
+                payload = 3;
+                break;
+            default:
+                PCSX::g_system->printf(_("Unknown SBI record format %u in %s, ignoring the rest of the file.\n"),
+                                       record[3], filename);
+                payload = 0;
+                break;
+        }
+        if (payload == 0) break;
+        if (sbihandle->read(buffer, payload) != static_cast<ssize_t>(payload)) break;
+        memcpy(sbitime[sbicount++], record, 3);
     }
 
     PCSX::g_system->printf(_("Loaded SBI file: %s.\n"), filename);
