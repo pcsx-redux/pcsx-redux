@@ -20,9 +20,11 @@
 // GetlocP's SubQ comes from CDRIso::getLocP. A sector listed in the image's SBI file must not
 // report its position, which is what LibCrypt reads its key from.
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <memory>
 #include <string>
 
@@ -95,6 +97,16 @@ class CDRIsoSBI : public ::testing::Test {
         std::ofstream(m_dir / "disc.sbi", std::ios::binary) << sbi;
     }
 
+    // Several entries in one file, each {m, s, f, format}, with the payload size the format defines.
+    void writeSBI(std::initializer_list<std::array<uint8_t, 4>> entries) {
+        std::string sbi("SBI\0", 4);
+        for (auto& e : entries) {
+            sbi += std::string{char(e[0]), char(e[1]), char(e[2]), char(e[3])};
+            sbi += std::string(e[3] == 1 ? 10 : 3, '\x41');
+        }
+        std::ofstream(m_dir / "disc.sbi", std::ios::binary) << sbi;
+    }
+
     // CDRIso reads through UvFile, which needs the uv thread.
     PCSX::UvThreadOp::UvThread m_uvThread;
     TestSystem m_system;
@@ -136,4 +148,19 @@ TEST_F(CDRIsoSBI, NoSBIFileReportsEveryPosition) {
     EXPECT_EQ(locP[5], 0x00);
     EXPECT_EQ(locP[6], 0x02);
     EXPECT_EQ(locP[7], 0x16);
+}
+
+TEST_F(CDRIsoSBI, ShortFormatRecordsKeepTheFileAligned) {
+    // Formats 2 and 3 carry 3 payload bytes, not 10: every entry after them must still be found.
+    writeSBI({{0x00, 0x02, 0x10, 2}, {0x00, 0x02, 0x20, 3}, {0x00, 0x02, 0x30, 1}, {0x00, 0x02, 0x40, 2}});
+    PCSX::CDRIso iso(m_dir / "disc.bin");
+    ASSERT_FALSE(iso.failed());
+
+    uint8_t locP[8];
+    for (uint8_t f : {0x10, 0x20, 0x30, 0x40}) {
+        ASSERT_TRUE(iso.getLocP(PCSX::IEC60908b::MSF{0, 2, uint8_t((f >> 4) * 10)}, locP));
+        for (unsigned i = 2; i < 8; i++) EXPECT_EQ(locP[i], 0) << "frame " << int(f) << " byte " << i;
+    }
+    ASSERT_TRUE(iso.getLocP(PCSX::IEC60908b::MSF{0, 2, 11}, locP));
+    EXPECT_EQ(locP[7], 0x11);
 }
