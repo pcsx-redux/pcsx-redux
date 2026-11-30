@@ -344,6 +344,34 @@ function TestChd:test_rejectInvalidNonCdAndDeltaChds()
     badBuf:write('MComprHD' .. string.rep('\0', 64))
     badBuf:rSeek(0)
     lu.assertTrue(PCSX.openIso(badBuf):failed())
+
+    -- 5. Truncated 7-byte signature on a .chd file on disk (must NOT mount as raw ISO)
+    local shortChdPath = self:addTemp(self.base .. '.short.chd', 'MComprH')
+    lu.assertTrue(PCSX.openIso(shortChdPath):failed())
+
+    -- 6. Track declaring more frames than logicalbytes (within final hunk padding)
+    local overLogicalBytes = buildChdV5({
+        {
+            tag = 'CHT2',
+            data = 'TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:8 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0',
+        },
+    }, { zeroFrame, zeroFrame })
+    local overLogicalBuf = Support.File.buffer()
+    overLogicalBuf:write(overLogicalBytes)
+    overLogicalBuf:rSeek(0)
+    lu.assertTrue(PCSX.openIso(overLogicalBuf):failed())
+
+    -- 7. 32-bit LBA wraparound from extreme POSTGAP
+    local wrapBytes = buildChdV5({
+        {
+            tag = 'CHT2',
+            data = 'TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:1 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:4294967295',
+        },
+    }, { zeroFrame })
+    local wrapBuf = Support.File.buffer()
+    wrapBuf:write(wrapBytes)
+    wrapBuf:rSeek(0)
+    lu.assertTrue(PCSX.openIso(wrapBuf):failed())
 end
 
 function TestChd:test_subchannelAndPpfSidecar()

@@ -22,10 +22,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "cdrom/cdriso.h"
@@ -67,6 +69,13 @@ bool parseTrackType(const char* typeStr, int& outType) {
         return false;
     }
     return true;
+}
+
+bool hasChdExtension(const std::filesystem::path& path) {
+    auto ext = path.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext == ".chd";
 }
 
 bool parseSubType(const char* subTypeStr, int& outSubType) {
@@ -216,6 +225,10 @@ PCSX::CDRIso::ChdResult PCSX::CDRIso::handlechd() {
     char magic[sizeof(c_chdMagic)];
     if (m_cdHandle->readAt(magic, sizeof(magic), 0) != static_cast<ssize_t>(sizeof(magic)) ||
         memcmp(magic, c_chdMagic, sizeof(c_chdMagic)) != 0) {
+        if (hasChdExtension(m_isoPath)) {
+            PCSX::g_system->printf(_("\nCHD error: invalid or truncated CHD header.\n"));
+            return ChdResult::FAILED;
+        }
         return ChdResult::NOT_CHD;
     }
 
@@ -345,8 +358,9 @@ PCSX::CDRIso::ChdResult PCSX::CDRIso::handlechd() {
         }
     }
 
-    uint64_t totalAvailableFrames = static_cast<uint64_t>(state->totalHunks) * state->framesPerHunk;
-    uint32_t currentChdFrame = 0;
+    uint64_t totalAvailableFrames =
+        std::min(static_cast<uint64_t>(state->totalHunks) * state->framesPerHunk, header->logicalbytes / CD_FRAME_SIZE);
+    uint64_t currentChdFrame = 0;
     uint32_t currentDiscLba = 0;
     bool hasSubchannels = false;
     bool hasRawSubchannels = false;
@@ -354,22 +368,31 @@ PCSX::CDRIso::ChdResult PCSX::CDRIso::handlechd() {
     for (const auto& pt : parsedTracks) {
         uint32_t pregapInFile = pt.pregapInFile ? pt.pregap : 0;
         uint32_t pregapVirtual = pt.pregapInFile ? 0 : pt.pregap;
-        uint32_t logicalTrackLen = pregapVirtual + pt.frames + pt.postgap;
+        uint64_t logicalTrackLen64 = static_cast<uint64_t>(pregapVirtual) + pt.frames + pt.postgap;
+        uint64_t discEndLba64 = static_cast<uint64_t>(currentDiscLba) + logicalTrackLen64;
 
-        if (static_cast<uint64_t>(currentChdFrame) + pt.frames > totalAvailableFrames) {
+        if (discEndLba64 + 150 > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
+            PCSX::g_system->printf(_("\nCHD error: track %u disc LBA overflows supported range.\n"), pt.trackNo);
+            return ChdResult::FAILED;
+        }
+
+        if (currentChdFrame > totalAvailableFrames || pt.frames > totalAvailableFrames - currentChdFrame ||
+            currentChdFrame + pt.frames > std::numeric_limits<uint32_t>::max()) {
             PCSX::g_system->printf(_("\nCHD error: track %u extends past end of CHD data.\n"), pt.trackNo);
             return ChdResult::FAILED;
         }
 
+        uint32_t logicalTrackLen = static_cast<uint32_t>(logicalTrackLen64);
+
         auto& trk = state->tracks[pt.trackNo];
         trk.trackType = pt.trackType;
         trk.subType = pt.subType;
-        trk.chdStartFrame = currentChdFrame;
+        trk.chdStartFrame = static_cast<uint32_t>(currentChdFrame);
         trk.chdFrames = pt.frames;
         trk.postgap = pt.postgap;
         trk.discIndex0Lba = currentDiscLba;
         trk.discStoredStartLba = currentDiscLba + pregapVirtual;
-        trk.discEndLba = currentDiscLba + logicalTrackLen;
+        trk.discEndLba = static_cast<uint32_t>(discEndLba64);
 
         auto& ti = m_ti[pt.trackNo];
         ti.type = (pt.trackType == CD_TRACK_AUDIO) ? TrackType::CDDA : TrackType::DATA;
@@ -387,8 +410,9 @@ PCSX::CDRIso::ChdResult PCSX::CDRIso::handlechd() {
             if (pt.subType == CD_SUB_RAW) hasRawSubchannels = true;
         }
 
-        currentDiscLba += logicalTrackLen;
-        uint32_t paddedFrames = (pt.frames + CD_TRACK_PADDING - 1) & ~(CD_TRACK_PADDING - 1);
+        currentDiscLba = static_cast<uint32_t>(discEndLba64);
+        uint64_t paddedFrames =
+            (static_cast<uint64_t>(pt.frames) + CD_TRACK_PADDING - 1) & ~static_cast<uint64_t>(CD_TRACK_PADDING - 1);
         currentChdFrame += paddedFrames;
     }
 

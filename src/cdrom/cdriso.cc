@@ -538,8 +538,13 @@ unsigned PCSX::CDRIso::readSectors(uint32_t lba, void *buffer_, unsigned count) 
         if (lba < m_ti[1].length.toLBA()) {
             IEC60908b::MSF time(lba + 150);
             long ret = (*this.*m_cdimg_read_func)(m_cdHandle, 0, ptr, lba++);
-            m_ppf.maybePatchSector(ptr, time);
             if (ret < 0) return actual;
+            if (m_ti[1].type == TrackType::CDDA && m_cddaBigEndian) {
+                for (int j = 0; j < IEC60908b::FRAMESIZE_RAW / 2; j++) {
+                    std::swap(ptr[j * 2], ptr[j * 2 + 1]);
+                }
+            }
+            m_ppf.maybePatchSector(ptr, time);
         } else {
             if (!readCDDA(IEC60908b::MSF(lba++), ptr)) return actual;
         }

@@ -155,9 +155,10 @@ ssize_t PCSX::CDRIsoFile::read(void* buffer_, size_t size) {
 
     while (toCopy != 0) {
         if (m_cachedLBA != lba) {
-            m_cachedLBA = lba;
+            m_cachedLBA = -1;
             auto res = m_iso->readSectors(lba, m_cachedSector, 1);
             if (res != 1) return -1;
+            m_cachedLBA = lba;
         }
         size_t blocSize = std::min(toCopy, c_sectorSizes[modeIndex] - sectorOffset);
         memcpy(buffer + actualSize, m_cachedSector + c_sectorOffsets[modeIndex] + sectorOffset, blocSize);
@@ -189,9 +190,10 @@ ssize_t PCSX::CDRIsoFile::write(const void* buffer_, size_t size) {
 
     while (toCopy != 0) {
         if (m_cachedLBA != lba) {
-            m_cachedLBA = lba;
+            m_cachedLBA = -1;
             auto res = m_iso->readSectors(lba, m_cachedSector, 1);
             if (res != 1) return -1;
+            m_cachedLBA = lba;
         }
         uint8_t patched[2352];
         memcpy(patched, m_cachedSector, 2352);
