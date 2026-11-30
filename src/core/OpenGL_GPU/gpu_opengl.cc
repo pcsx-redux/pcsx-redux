@@ -662,7 +662,10 @@ bool PCSX::OpenGL_GPU::configure() {
         static std::function<const char *()> const c_polygonModeNames[] = {l_("Fill polygons"), l_("Wireframe"),
                                                                            l_("Vertices only")};
 
-        if (ImGui::BeginCombo(_("Polygon rendering mode"), c_polygonModeNames[m_polygonModeIndex]())) {
+        // The preview shows the saved setting: the renderer only picks it up at the next vblank.
+        int polygonModeIndex = g_emulator->settings.get<Emulator::SettingPolygonMode>();
+        if (polygonModeIndex < 0 || polygonModeIndex > 2) polygonModeIndex = 0;
+        if (ImGui::BeginCombo(_("Polygon rendering mode"), c_polygonModeNames[polygonModeIndex]())) {
             for (auto i = 0; i < 3; i++) {
                 if (ImGui::Selectable(c_polygonModeNames[i]())) {
                     g_emulator->settings.get<Emulator::SettingPolygonMode>() = i;
@@ -767,7 +770,6 @@ void PCSX::OpenGL_GPU::latchPolygonMode() {
     constexpr OpenGL::FillMode polygonModes[] = {OpenGL::FillPoly, OpenGL::DrawWire, OpenGL::DrawPoints};
     int index = g_emulator->settings.get<Emulator::SettingPolygonMode>();
     if (index < 0 || index > 2) index = 0;
-    m_polygonModeIndex = index;
     m_polygonMode = polygonModes[index];
 }
 
