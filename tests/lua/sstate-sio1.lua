@@ -151,19 +151,37 @@ end
 
 local function hex(v) return string.format('%04x', v or 0) end
 
--- The guest has to read after a load what it read at the save.
+-- The state doesn't hold the receive buffer, and RXRDY follows it, so that STAT bit is left out of the comparisons.
+local RXRDY = 0x0002
+local function noRxrdy(v) return bit.band(v, bit.bnot(RXRDY)) end
+
+-- The guest has to read after a load what it read at the save, as far as the state goes.
 local function sameAsControl(control, got, what)
-    for _, name in ipairs({ 'stat', 'mode', 'ctrl', 'misc', 'baud' }) do
+    check(noRxrdy(got.stat) == noRxrdy(control.stat),
+          what .. ': stat reads ' .. hex(got.stat) .. ', expected ' .. hex(control.stat))
+    for _, name in ipairs({ 'mode', 'ctrl', 'misc', 'baud' }) do
         check(got[name] == control[name],
               what .. ': ' .. name .. ' reads ' .. hex(got[name]) .. ', expected ' .. hex(control[name]))
     end
     for i = 1, 4 do
-        check(got.after[i] == control.after[i], what .. ': STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]) ..
-                  ', expected ' .. hex(control.after[i]))
+        check(noRxrdy(got.after[i]) == noRxrdy(control.after[i]),
+              what .. ': STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]) .. ', expected ' ..
+                  hex(control.after[i]))
     end
-    for i = 1, 3 do
-        check(got.data[i] == control.data[i],
-              what .. ': DATA read ' .. i .. ' is ' .. hex(got.data[i]) .. ', expected ' .. hex(control.data[i]))
+end
+
+-- The receive buffer is live, and the reads drain it a byte at a time. Once it is empty, DATA keeps
+-- the last byte and RXRDY stays down.
+local function expectBuffer(got, content, what)
+    check(bit.band(got.stat, RXRDY) ~= 0, what .. ': RXRDY not set')
+    for i = 1, 4 do
+        local expected = content:byte(math.min(i, #content))
+        check(got.data[i] == expected, what .. ': DATA read ' .. i .. ' is ' .. hex(got.data[i]) .. ', expected ' ..
+                  hex(expected))
+        local ready = bit.band(got.after[i], RXRDY) ~= 0
+        check(ready == (i < #content),
+              what .. ': STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]) .. ', RXRDY should be ' ..
+                  tostring(i < #content))
     end
 end
 
@@ -185,6 +203,21 @@ local function step(f) steps[#steps + 1] = f end
 local mid, control
 
 step(function()
+    local state = decode(tostring(PCSX.createSaveState()))
+    state.sio1.data = 0x41
+    state.sio1.status = 0x0387
+    PCSX.loadSaveState(toSlice(pb.encode('SaveState', state)))
+end)
+
+step(function() plant(readAll, 0x80110a00) end)
+
+step(function()
+    local got = readings(0x80110a00)
+    check(got.stat == 0x0385, 'no FIFO: STAT reads ' .. hex(got.stat) .. ', expected 0385')
+    for i = 1, 4 do
+        check(got.data[i] == 0x41, 'no FIFO: DATA read ' .. i .. ' is ' .. hex(got.data[i]))
+        check(got.after[i] == 0x0385, 'no FIFO: STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]))
+    end
     client = luv.new_tcp()
     client:connect('127.0.0.1', PORT, function(err) connected = not err end)
 end)
@@ -206,7 +239,7 @@ step(function()
     PCSX.createRewindState()
     check(sio1Field(mid, 'version') == 1, 'the state has no sio1 message of version 1')
     check(bit.band(sio1Field(mid, 'status') or 0, 0x200) ~= 0, 'the IRQ flag is not set in the state')
-    check(sio1Field(mid, 'rx_fifo') == 'BCD', 'the receive buffer in the state is not BCD')
+    check(bit.band(sio1Field(mid, 'status') or 0, RXRDY) == 0, 'RXRDY is in the state')
     -- Arrives after the save.
     client:write(frame('E'))
 end)
@@ -216,31 +249,28 @@ step(function()
     plant(readAll, 0x80110300)
 end)
 
--- What the guest reads from the state as it was saved, with E on top of what the state holds.
+-- What the guest reads from the live registers and receive buffer: B, C and D from before the save, and E.
 step(function()
     control = readings(0x80110300)
     check(bit.band(control.stat, 0x200) ~= 0, 'control: IRQ flag not set')
-    check(bit.band(control.stat, 0x002) ~= 0, 'control: RXRDY not set')
     check(control.mode ~= 0 and control.ctrl ~= 0 and control.misc ~= 0 and control.baud ~= 0,
           'control: registers are not set up')
-    local expected = { string.byte('B'), string.byte('C'), string.byte('D'), string.byte('E') }
-    for i = 1, 4 do
-        check(control.data[i] == expected[i], 'control: DATA read ' .. i .. ' is ' .. hex(control.data[i]))
-    end
+    expectBuffer(control, 'BCDE', 'control')
     plant(disturb, 0x80110400)
-    -- Y and Z are to be gone after the load, and the socket stops in the middle of a message.
+    -- Y and Z are in the receive buffer, and stay there after the load. The socket stops in the middle of
+    -- a message.
     client:write(frame('Y') .. frame('Z') .. frame('F'):sub(1, 3))
 end)
 
 step(function()
     local disturbed = tostring(PCSX.createSaveState())
-    check(sio1Field(disturbed, 'rx_fifo') == 'YZ', 'the receive buffer was not YZ before the load')
     check(sio1Field(disturbed, 'cycle_count') ~= sio1Field(mid, 'cycle_count'),
           'the disturbance did not change the interrupt delay')
     PCSX.loadSaveState(toSlice(mid))
 end)
 
--- The decoder was in the middle of the message for F, and has to carry on with the rest of it.
+-- The decoder was in the middle of the message for F, and has to carry on with the rest of it. The load
+-- leaves the receive buffer alone, so the guest reads Y, Z, and F.
 step(function() client:write(frame('F'):sub(4)) end)
 
 step(function() plant(readAll, 0x80110500) end)
@@ -248,7 +278,7 @@ step(function() plant(readAll, 0x80110500) end)
 step(function()
     local got = readings(0x80110500)
     sameAsControl(control, got, 'save state')
-    check(got.data[4] == string.byte('F'), 'save state: the fourth byte is ' .. hex(got.data[4]) .. ', expected F')
+    expectBuffer(got, 'YZF', 'save state')
     local after = tostring(PCSX.createSaveState())
     check(sio1Field(after, 'cycle_count') == sio1Field(mid, 'cycle_count'),
           'save state: the interrupt delay did not come back')
@@ -270,7 +300,7 @@ step(function() plant(readAll, 0x80110700) end)
 step(function()
     local got = readings(0x80110700)
     sameAsControl(control, got, 'rewind')
-    check(got.data[4] == string.byte('G'), 'rewind: the fourth byte is ' .. hex(got.data[4]) .. ', expected G')
+    expectBuffer(got, 'YZG', 'rewind')
     PCSX.loadSaveState(toSlice(mid))
 end)
 
@@ -298,6 +328,24 @@ step(function() plant(readAll, 0x80110900) end)
 
 step(function()
     expectReset(readings(0x80110900), 'state with sio1 version 2')
+    client:close()
+    client = nil
+end)
+
+-- With the peer gone and the receive buffer empty, the load brings the registers back and nothing
+-- more: the guest has no bytes to read, and DATA keeps the byte it held at the save.
+step(function() PCSX.loadSaveState(toSlice(mid)) end)
+
+step(function() plant(readAll, 0x80110b00) end)
+
+step(function()
+    local got = readings(0x80110b00)
+    sameAsControl(control, got, 'disconnected')
+    check(bit.band(got.stat, RXRDY) == 0, 'disconnected: RXRDY is set')
+    for i = 1, 4 do
+        check(got.data[i] == string.byte('A'), 'disconnected: DATA read ' .. i .. ' is ' .. hex(got.data[i]))
+        check(bit.band(got.after[i], RXRDY) == 0, 'disconnected: STAT after DATA read ' .. i .. ' has RXRDY set')
+    end
     finish(failed and 1 or 0)
 end)
 

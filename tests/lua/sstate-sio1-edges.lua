@@ -181,25 +181,6 @@ local function compareRegs(code, label, got)
     end
     return true
 end
-local function checkFifo(code, label, got)
-    for i, want in ipairs({ 0x41, 0x42, 0x43 }) do
-        if got.pops[i].data ~= want then
-            fail(code,
-                 string.format('%s: RX byte %d reads %02x, %02x was in the FIFO at save time (FIFO replaced? merged?)',
-                               label, i, got.pops[i].data, want))
-            return false
-        end
-    end
-    if bit.band(got.pops[2].stat, 2) == 0 then
-        fail(code, label .. ': RXRDY clear with a byte still in the FIFO')
-        return false
-    end
-    if bit.band(got.pops[3].stat, 2) ~= 0 then
-        fail(code, label .. ': RXRDY still set after the three saved bytes: the FIFO has more than it had at save time')
-        return false
-    end
-    return true
-end
 local function checkReset(code, label, got)
     local want = { [0x1054] = 0x0185, [0x1058] = 0, [0x105a] = 0, [0x105c] = 0, [0x105e] = 0 }
     for _, reg in ipairs(REGS) do
@@ -280,7 +261,6 @@ step(4, function() layout = readback(3) end)
 step(2, function()
     local got = collect(layout)
     if not compareRegs(10, 'load', got) then return end
-    if not checkFifo(11, 'load', got) then return end
     local a = assembler()
     layout = a.timeTx(CTRL + 0x10, 0x5a)
     run(a)
@@ -310,7 +290,6 @@ step(4, function() layout = readback(3) end)
 step(2, function()
     local got = collect(layout)
     if not compareRegs(21, 'rewind', got) then return end
-    if not checkFifo(22, 'rewind', got) then return end
     local a = assembler()
     layout = a.timeTx(CTRL + 0x10, 0x5a)
     run(a)

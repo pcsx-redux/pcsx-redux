@@ -106,6 +106,8 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             SRAM{g_emulator->m_mem->m_sram},
             BIU{},
             HasBIU{},
+            BIUWritten{},
+            HasBIUWritten{},
         },
         Registers{
             GPR{g_emulator->m_cpu->m_regs.GPR.r},
@@ -336,6 +338,10 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDXARight{CDADPCM{CDADPCMY0{cd->m_xa.right.y0}, CDADPCMY1{cd->m_xa.right.y1}}},
             CDSectorReadSinceSeek{cd->m_sectorReadSinceSeek},
             CDScexCountersReset{cd->m_scexCountersReset},
+            CDStrictReadCount{cd->m_strictReadCount},
+            CDStrictStalled{cd->m_strictStalled},
+            CDStrictReadStartCycle{cd->m_strictReadStartCycle},
+            CDStrictSpinDownPending{cd->m_strictSpinDownPending},
         },
         PocketStationSlot{},
         PocketStationSlot{},
@@ -359,6 +365,8 @@ std::string PCSX::SaveStates::save() {
 
     state.get<MemoryField>().get<BIU>().value = g_emulator->m_mem->getBIU();
     state.get<MemoryField>().get<HasBIU>().value = true;
+    state.get<MemoryField>().get<BIUWritten>().value = g_emulator->m_mem->getBIUWritten();
+    state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
@@ -395,6 +403,8 @@ void PCSX::SaveStates::capture(SaveState& state) {
        separate layer on top. */
     state.get<MemoryField>().get<BIU>().value = g_emulator->m_mem->getBIU();
     state.get<MemoryField>().get<HasBIU>().value = true;
+    state.get<MemoryField>().get<BIUWritten>().value = g_emulator->m_mem->getBIUWritten();
+    state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
@@ -439,6 +449,8 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
     if (state.get<MemoryField>().get<HasBIU>().value)
         g_emulator->m_mem->setBIU(state.get<MemoryField>().get<BIU>().value);
+    if (state.get<MemoryField>().get<HasBIUWritten>().value)
+        g_emulator->m_mem->setBIUWritten(state.get<MemoryField>().get<BIUWritten>().value);
     if (!state.get<RegistersField>().get<ICacheLineTags>().value) g_emulator->m_cpu->convertLegacyICache();
     g_emulator->m_gpu->deserialize(&wrapper);
     g_emulator->m_spu->load(state.get<SPUField>());
@@ -597,17 +609,16 @@ void PCSX::Counters::serialize(SaveStateWrapper* w) {
 void PCSX::SIO1::serialize(SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& sio1 = w->state.get<SIO1StateField>();
+    auto status = m_regs.status & ~SR_RXRDY;
     sio1.get<SIO1StateVersion>().value = 1;
     sio1.get<SIO1StateData>().value = m_regs.data;
-    sio1.get<SIO1StateStatus>().value = currentStatus();
+    sio1.get<SIO1StateStatus>().value = status;
     sio1.get<SIO1StateMode>().value = m_regs.mode;
     sio1.get<SIO1StateControl>().value = m_regs.control;
     sio1.get<SIO1StateBaud>().value = m_regs.baud;
     sio1.get<SIO1StateMisc>().value = m_regs.guizmo;
     sio1.get<SIO1StateCycleCount>().value = m_cycleCount;
     sio1.get<SIO1StateBaudRate>().value = m_baudRate;
-    // Only the protobuf mode owns a receive buffer; in raw mode the bytes are still on the socket.
-    sio1.get<SIO1StateRxFifo>().value = m_sio1fifo.isA<Fifo>() ? m_sio1fifo.asA<Fifo>()->contents() : std::string();
 }
 
 void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
@@ -618,25 +629,13 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
         return;
     }
     m_regs.data = sio1.get<SIO1StateData>().value;
-    m_regs.status = sio1.get<SIO1StateStatus>().value;
+    m_regs.status = sio1.get<SIO1StateStatus>().value & ~SR_RXRDY;
     m_regs.mode = sio1.get<SIO1StateMode>().value;
     m_regs.control = sio1.get<SIO1StateControl>().value;
     m_regs.baud = sio1.get<SIO1StateBaud>().value;
     m_regs.guizmo = sio1.get<SIO1StateMisc>().value;
     m_cycleCount = sio1.get<SIO1StateCycleCount>().value;
     m_baudRate = sio1.get<SIO1StateBaudRate>().value;
-
-    // Replaced, not merged: whatever arrived since the save is gone.
-    if (m_sio1fifo.isA<Fifo>()) {
-        auto fifo = m_sio1fifo.asA<Fifo>();
-        fifo->reset();
-        const auto& rx = sio1.get<SIO1StateRxFifo>().value;
-        if (!rx.empty()) {
-            Slice slice;
-            slice.copy(rx);
-            fifo->pushSlice(std::move(slice));
-        }
-    }
 }
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {
@@ -673,6 +672,8 @@ bool PCSX::SaveStates::load(std::string_view data) {
     if (g_emulator->m_cpu->m_gtePendingCount > 3) g_emulator->m_cpu->m_gtePendingCount = 0;
     if (state.get<MemoryField>().get<HasBIU>().value)
         g_emulator->m_mem->setBIU(state.get<MemoryField>().get<BIU>().value);
+    if (state.get<MemoryField>().get<HasBIUWritten>().value)
+        g_emulator->m_mem->setBIUWritten(state.get<MemoryField>().get<BIUWritten>().value);
     if (!state.get<RegistersField>().get<ICacheLineTags>().value) g_emulator->m_cpu->convertLegacyICache();
     g_emulator->m_gpu->deserialize(&wrapper);
     g_emulator->m_spu->load(state.get<SPUField>());
