@@ -26,21 +26,35 @@ SOFTWARE.
 
 #include "support/zfile.h"
 
+#include <limits>
+
 ssize_t PCSX::ZReader::rSeek(ssize_t pos, int wheel) {
+    ssize_t base;
     switch (wheel) {
         case SEEK_SET:
-            m_filePtr = pos;
+            base = 0;
             break;
         case SEEK_END:
             if (m_size < 0) {
                 throw std::runtime_error("Unable to seek from end without knowing full size");
             }
-            m_filePtr = m_size + pos;
+            base = m_size;
             break;
         case SEEK_CUR:
-            m_filePtr += pos;
+            base = m_filePtr;
             break;
+        default:
+            return m_filePtr;
     }
+    // base is never negative, so neither sum can overflow.
+    ssize_t target;
+    if (pos < 0) {
+        target = pos < -base ? 0 : base + pos;
+    } else {
+        target = pos > std::numeric_limits<ssize_t>::max() - base ? std::numeric_limits<ssize_t>::max() : base + pos;
+    }
+    if ((m_size >= 0) && (target > m_size)) target = m_size;
+    m_filePtr = target;
     return m_filePtr;
 }
 
@@ -53,9 +67,13 @@ ssize_t PCSX::ZReader::read(void *dest_, size_t size) {
         m_filePtr = 0;
         m_hitEOF = false;
         inflateEnd(&m_zstream);
-        m_zstream.avail_in = sizeof(m_inBuffer);
+        // Restart from the first byte of the compressed stream, with the same window bits.
+        m_zstream.avail_in = 0;
         m_zstream.next_in = m_inBuffer;
-        inflateInit2(&m_zstream, m_raw ? -MAX_WBITS : MAX_WBITS);
+        if (inflateInit2(&m_zstream, windowBits()) != Z_OK) return -1;
+    } else if (!m_hitEOF) {
+        // decompSome advances m_filePtr from where inflate is, and the dump below walks it to the target.
+        m_filePtr = m_zstream.total_out;
     }
     if (m_hitEOF) return -1;
     auto decompSome = [this](void *dest, ssize_t size) -> ssize_t {

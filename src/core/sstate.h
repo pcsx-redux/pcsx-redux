@@ -51,7 +51,13 @@ typedef Protobuf::FieldPtr<Protobuf::FixedBytes<0x00200000>, TYPESTRING("sram"),
 // before it was saved don't have has_biu, and leave it as it is.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("biu"), 6> BIU;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("has_biu"), 7> HasBIU;
-typedef Protobuf::Message<TYPESTRING("Memory"), RAM, ROM, EXP1, HardwareMemory, SRAM, BIU, HasBIU> Memory;
+// Whether the guest has written 0xfffe0130 since reset, so a written 0 differs from cold start. States
+// without has_biu_written infer it from biu.
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("biu_written"), 8> BIUWritten;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("has_biu_written"), 9> HasBIUWritten;
+typedef Protobuf::Message<TYPESTRING("Memory"), RAM, ROM, EXP1, HardwareMemory, SRAM, BIU, HasBIU, BIUWritten,
+                          HasBIUWritten>
+    Memory;
 typedef Protobuf::MessageField<Memory, TYPESTRING("memory"), 3> MemoryField;
 
 typedef Protobuf::RepeatedFieldRef<Protobuf::UInt32, 34, TYPESTRING("gpr"), 1> GPR;
@@ -511,6 +517,10 @@ typedef Protobuf::MessageField<CDADPCM, TYPESTRING("xaLeft"), 48> CDXALeft;
 typedef Protobuf::MessageField<CDADPCM, TYPESTRING("xaRight"), 49> CDXARight;
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("sectorReadSinceSeek"), 50> CDSectorReadSinceSeek;
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("scexCountersReset"), 51> CDScexCountersReset;
+typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("strictReadCount"), 52> CDStrictReadCount;
+typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("strictStalled"), 53> CDStrictStalled;
+typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("strictReadStartCycle"), 54> CDStrictReadStartCycle;
+typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("strictSpinDownPending"), 55> CDStrictSpinDownPending;
 typedef Protobuf::Message<
     TYPESTRING("CDRom"), CDDataFIFO, CDDataFIFOIndex, CDDataFIFOSize, CDDataFIFOPending, CDRegisterAddress, CDMotorOn,
     CDSpeedChanged, CDInvalidLocL, CDDataRequested, CDSubheaderFilter, CDRealtime, CDReadingState, CDStartPlaying,
@@ -518,7 +528,8 @@ typedef Protobuf::Message<
     CDSpeed, CDReadSpan, CDInterruptCauseMask, CDATV, CDATVPending, CDADPCMMuted, CDMode, CDFilterFile, CDFilterChannel,
     CDXAEnded, CDXAFirstSector, CDSoundMapEnabled, CDCurrentPosition, CDSeekPosition, CDLastLocP, CDLastLocL, CDSeed,
     CDLidOpen, CDWasLidOpened, CDLidCloseScheduled, CDLidCloseAtCycles, CDCommandFifo, CDCommandExecuting,
-    CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset>
+    CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset,
+    CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending>
     CDRom;
 typedef Protobuf::MessageField<CDRom, TYPESTRING("cdrom"), 15> CDRomField;
 
@@ -551,11 +562,9 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("misc"), 7> SIO1StateMisc;
 // The delay used to schedule interrupts, in CPU cycles, and the baud rate it was derived from
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("cycle_count"), 8> SIO1StateCycleCount;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("baud_rate"), 9> SIO1StateBaudRate;
-// The bytes waiting in the receive buffer, oldest first
-typedef Protobuf::Field<Protobuf::Bytes, TYPESTRING("rx_fifo"), 10> SIO1StateRxFifo;
+// skip id 10
 typedef Protobuf::Message<TYPESTRING("SIO1State"), SIO1StateVersion, SIO1StateData, SIO1StateStatus, SIO1StateMode,
-                          SIO1StateControl, SIO1StateBaud, SIO1StateMisc, SIO1StateCycleCount, SIO1StateBaudRate,
-                          SIO1StateRxFifo>
+                          SIO1StateControl, SIO1StateBaud, SIO1StateMisc, SIO1StateCycleCount, SIO1StateBaudRate>
     SIO1State;
 typedef Protobuf::MessageField<SIO1State, TYPESTRING("sio1"), 18> SIO1StateField;
 
