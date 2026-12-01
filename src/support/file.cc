@@ -82,35 +82,38 @@ void PCSX::BufferFile::closeInternal() {
     m_ptrW = 0;
 }
 
-ssize_t PCSX::BufferFile::rSeek(ssize_t pos, int wheel) {
+size_t PCSX::File::seekTarget(size_t current, size_t size, ssize_t pos, int wheel, size_t limit) {
+    size_t base;
     switch (wheel) {
         case SEEK_SET:
-            m_ptrR = pos;
-            break;
-        case SEEK_END:
-            m_ptrR = m_size - pos;
+            base = 0;
             break;
         case SEEK_CUR:
-            m_ptrR += pos;
+            base = current;
             break;
+        case SEEK_END:
+            base = size;
+            break;
+        default:
+            return current;
     }
-    m_ptrR = std::max(std::min(m_ptrR, m_size), size_t(0));
+    size_t target;
+    if (pos < 0) {
+        size_t back = size_t(-(pos + 1)) + 1;
+        target = back > base ? 0 : base - back;
+    } else {
+        target = size_t(pos) > limit - std::min(base, limit) ? limit : base + size_t(pos);
+    }
+    return std::min(target, limit);
+}
+
+ssize_t PCSX::BufferFile::rSeek(ssize_t pos, int wheel) {
+    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
     return m_ptrR;
 }
 
 ssize_t PCSX::BufferFile::wSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrW = pos;
-            break;
-        case SEEK_END:
-            m_ptrW = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrW += pos;
-            break;
-    }
-    m_ptrW = std::max(m_ptrW, size_t(0));
+    m_ptrW = seekTarget(m_ptrW, m_size, pos, wheel, c_unboundedSeek);
     return m_ptrW;
 }
 
@@ -289,18 +292,7 @@ int PCSX::PosixFile::closeChecked() {
 }
 
 ssize_t PCSX::SubFile::rSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrR = pos;
-            break;
-        case SEEK_END:
-            m_ptrR = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrR += pos;
-            break;
-    }
-    m_ptrR = std::max(std::min(m_ptrR, m_size), size_t(0));
+    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
     return m_ptrR;
 }
 
@@ -326,18 +318,7 @@ ssize_t PCSX::SubFile::readAt(void *dest, size_t size, size_t ptr) {
 }
 
 ssize_t PCSX::SubFile::wSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrW = pos;
-            break;
-        case SEEK_END:
-            m_ptrW = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrW += pos;
-            break;
-    }
-    m_ptrW = std::max(std::min(m_ptrW, m_size), size_t(0));
+    m_ptrW = seekTarget(m_ptrW, m_size, pos, wheel, m_size);
     return m_ptrW;
 }
 
