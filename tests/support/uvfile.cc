@@ -33,8 +33,10 @@
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "support/zfile.h"
@@ -217,6 +219,97 @@ TEST(UvFile, CloseAfterFinishedDownloadWithCallback) {
     ::shutdown(listener, SHUT_RDWR);
     server.join();
     ::close(listener);
+}
+#endif
+
+#if defined(__linux__)
+namespace {
+// Serves each canned HTTP response to one connection, in order, then closes it.
+class CannedServer {
+  public:
+    explicit CannedServer(std::vector<std::string> responses) {
+        // A proxy from the environment would take the request away from the listener.
+        if (auto old = getenv("no_proxy")) m_oldNoProxy = old;
+        setenv("no_proxy", "127.0.0.1", 1);
+        m_listener = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in addr = {};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(m_listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+        listen(m_listener, 4);
+        socklen_t len = sizeof(addr);
+        getsockname(m_listener, reinterpret_cast<sockaddr*>(&addr), &len);
+        m_port = ntohs(addr.sin_port);
+        m_thread = std::thread([this, responses = std::move(responses)]() {
+            for (auto& response : responses) {
+                int c = accept(m_listener, nullptr, nullptr);
+                if (c < 0) return;
+                char buf[4096];
+                std::string request;
+                while (request.find("\r\n\r\n") == std::string::npos) {
+                    auto n = recv(c, buf, sizeof(buf), 0);
+                    if (n <= 0) break;
+                    request.append(buf, n);
+                }
+                send(c, response.data(), response.size(), MSG_NOSIGNAL);
+                ::close(c);
+            }
+        });
+    }
+    ~CannedServer() {
+        shutdown(m_listener, SHUT_RDWR);
+        ::close(m_listener);
+        m_thread.join();
+        if (m_oldNoProxy) {
+            setenv("no_proxy", m_oldNoProxy->c_str(), 1);
+        } else {
+            unsetenv("no_proxy");
+        }
+    }
+    std::string url(const char* path = "/") { return "http://127.0.0.1:" + std::to_string(m_port) + path; }
+
+  private:
+    int m_listener;
+    int m_port;
+    std::thread m_thread;
+    std::optional<std::string> m_oldNoProxy;
+};
+
+bool waitDownloaded(UvFile* file) {
+    for (int i = 0; i < 500; i++) {
+        if (file->cacheProgress() == 1.0f) {
+            // The barrier is what orders the final size and status before the test reads them.
+            file->waitCache();
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+}
+}  // namespace
+
+// A transfer cut short reads as failed, sized to what arrived.
+TEST(UvFile, TruncatedDownloadSizedToData) {
+    CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n0123456789"});
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
+    ASSERT_TRUE(waitDownloaded(file.operator->()));
+    EXPECT_TRUE(file->failed());
+    EXPECT_EQ(file->size(), 10u);
+}
+
+// A redirect's own body does not size the file it leads to.
+TEST(UvFile, RedirectDownloadSizedToTarget) {
+    std::string body302(300, 'r');
+    std::string target(50, 't');
+    CannedServer server({"HTTP/1.1 302 Found\r\nLocation: /target\r\nContent-Length: 300\r\n\r\n" + body302,
+                         "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n" + target});
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
+    ASSERT_TRUE(waitDownloaded(file.operator->()));
+    EXPECT_FALSE(file->failed());
+    ASSERT_EQ(file->size(), 50u);
+    EXPECT_EQ(file->readString(50), target);
 }
 #endif
 

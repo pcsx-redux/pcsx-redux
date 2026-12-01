@@ -463,6 +463,8 @@ void PCSX::UvFile::downloadDone(CURLMsg *message) {
 }
 
 void PCSX::UvFile::finishDownload() {
+    // dltotal can name a redirect's body or a length the server never sent; the file is what arrived.
+    m_size = m_cachePtr;
     curl_multi_remove_handle(s_curlMulti, m_curlHandle);
     curl_easy_cleanup(m_curlHandle);
     m_curlHandle = nullptr;
@@ -504,10 +506,7 @@ ssize_t PCSX::UvFile::wSeek(ssize_t pos, int wheel) {
 }
 
 ssize_t PCSX::UvFile::read(void *dest, size_t size) {
-    size = std::min(m_size - m_ptrR, size);
-    if (size == 0) return -1;
-
-    float progress = m_cacheProgress.load(std::memory_order_relaxed);
+    float progress = m_cacheProgress.load(std::memory_order_acquire);
 
     if (progress != 1.0f) {
         if (m_download) {
@@ -515,6 +514,11 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
             progress = 1.0f;
         }
     }
+
+    // A finished download can be shorter than the size it announced, and the cursor may sit past it.
+    if (m_ptrR >= m_size) return -1;
+    size = std::min(m_size - m_ptrR, size);
+    if (size == 0) return -1;
 
     if (progress == 1.0f) {
         if ((m_handle >= 0) && !writable()) {
@@ -610,9 +614,6 @@ void PCSX::UvFile::write(Slice &&slice) {
 }
 
 ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
-    if (ptr >= m_size) return -1;
-    size = std::min(m_size - ptr, size);
-    if (size == 0) return -1;
     float progress = m_cacheProgress.load(std::memory_order_acquire);
 
     if (progress != 1.0f) {
@@ -621,6 +622,10 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
             progress = 1.0f;
         }
     }
+
+    if (ptr >= m_size) return -1;
+    size = std::min(m_size - ptr, size);
+    if (size == 0) return -1;
 
     if (progress == 1.0f) {
         if ((m_handle >= 0) && !writable()) {
