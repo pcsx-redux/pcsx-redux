@@ -685,6 +685,7 @@ ssize_t PCSX::UvFile::writeAt(const void *src, size_t size, size_t ptr) {
     info->handle = m_handle;
     info->pendingCloseInfo = m_pendingCloseInfo;
     request([info, offset = ptr](auto loop) { queueWrite(loop, info, offset); });
+    if (ptr + size > m_size) m_size = ptr + size;
     return size;
 }
 
@@ -708,6 +709,7 @@ void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
     info->handle = m_handle;
     info->pendingCloseInfo = m_pendingCloseInfo;
     request([info, offset = ptr](auto loop) { queueWrite(loop, info, offset); });
+    if (ptr + size > m_size) m_size = ptr + size;
 }
 
 bool PCSX::UvFile::eof() { return m_size == m_ptrR; }
