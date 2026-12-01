@@ -130,3 +130,29 @@ test('a shared head commit gets the failing verdict', async () => {
     await rfc.run({ github, context, core: { info() {}, warning() {} }, now: t0 + DAY });
     assert.deepStrictEqual(statuses, [['same', 'failure']]);
 });
+
+test('the hourly run does not overwrite a newer verdict on a shared head', async () => {
+    const statuses = [];
+    const b = { number: 2, title: 'b', labels: [], head: { sha: 's' }, user: { login: 'x' } };
+    const a = { number: 1, title: 'a', labels: [{ name: 'rfc' }], head: { sha: 's' }, user: { login: 'x' } };
+    // The run starts with only B on the commit; RFC pull request A moves there
+    // and its own run writes failure before the hourly run gets to publish.
+    const lists = [[b], [a, b]];
+    let n = 0;
+    const github = {
+        paginate: async (fn, args) => fn(args),
+        rest: {
+            pulls: { list: () => lists[Math.min(n++, lists.length - 1)] },
+            issues: { listEvents: () => [on(t0)], listForRepo: () => [] },
+            repos: {
+                listCommitStatusesForRef: async () => ({
+                    data: [{ context: 'rfc-moratorium', state: 'failure', description: 'stale' }],
+                }),
+                createCommitStatus: async (a) => statuses.push([a.sha, a.state]),
+            },
+        },
+    };
+    const context = { repo: { owner: 'o', repo: 'r' }, eventName: 'schedule', payload: {} };
+    await rfc.run({ github, context, core: { info() {}, warning() {} }, now: t0 + DAY });
+    assert.deepStrictEqual(statuses.map((x) => x[1]).filter((x) => x !== 'failure'), []);
+});

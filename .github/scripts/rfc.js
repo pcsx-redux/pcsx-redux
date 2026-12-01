@@ -95,11 +95,23 @@ async function evaluate(github, owner, repo, prs, now) {
     return { rows, bySha };
 }
 
-async function publishStatuses(github, core, owner, repo, bySha, target) {
-    for (const [sha, v] of bySha) {
+async function openPrs(github, owner, repo) {
+    return github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 });
+}
+
+async function publishStatuses(github, core, owner, repo, bySha, target, now) {
+    const same = (last, v) => last && last.state === v.state && last.description === v.description;
+    for (const [sha, snapshot] of bySha) {
         const { data: current } = await github.rest.repos.listCommitStatusesForRef({ owner, repo, ref: sha, per_page: 100 });
         const last = current.find((s) => s.context === CONTEXT);
-        if (last && last.state === v.state && last.description === v.description) continue;
+        if (same(last, snapshot)) continue;
+        // The snapshot can be older than a status another run wrote since, for
+        // a pull request that moved to this commit or was relabeled. Read the
+        // pull requests again and write the verdict they give now.
+        const prs = (await openPrs(github, owner, repo)).filter((pr) => pr.head.sha === sha);
+        if (prs.length === 0) continue;
+        const v = (await evaluate(github, owner, repo, prs, now)).bySha.get(sha);
+        if (same(last, v)) continue;
         await github.rest.repos.createCommitStatus({
             owner, repo, sha, state: v.state, context: CONTEXT, description: v.description, target_url: target,
         });
@@ -134,16 +146,16 @@ async function updateIndex(github, core, owner, repo, rows) {
 async function run({ github, context, core, now = Date.now(), stakeholdersText }) {
     const { owner, repo } = context.repo;
     const target = `https://github.com/${owner}/${repo}/blob/main/RFC.md`;
-    const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 });
+    const prs = await openPrs(github, owner, repo);
     const { rows, bySha } = await evaluate(github, owner, repo, prs, now);
     const payload = context.payload;
-    // A pull request event runs in that pull request's concurrency group, so
-    // it only writes the status of its own head commit. Statuses on other
-    // pull requests are left to the serialized hourly run (see rfc.yml).
+    // A pull request event runs in its head commit's concurrency group, so it
+    // only writes the status of that commit. Statuses on other commits are
+    // left to the serialized hourly run (see rfc.yml).
     const own = context.eventName === 'pull_request_target'
         ? new Map([...bySha].filter(([sha]) => sha === payload.pull_request.head.sha))
         : bySha;
-    await publishStatuses(github, core, owner, repo, own, target);
+    await publishStatuses(github, core, owner, repo, own, target, now);
     if (context.eventName === 'pull_request_target' && payload.action === 'labeled' && payload.label.name === LABEL) {
         await announce(github, owner, repo, payload.pull_request, rows, target, stakeholdersText);
     }
