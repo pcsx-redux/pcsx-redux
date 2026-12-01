@@ -195,6 +195,15 @@ class Emulator {
     typedef Setting<bool, TYPESTRING("FastBoot"), false> SettingFastBoot;
     typedef Setting<bool, TYPESTRING("CDRomEntropySeed"), false> SettingCDRomEntropySeed;
     typedef Setting<bool, TYPESTRING("RCntFix")> SettingRCntFix;
+    // Strict hardware: opt-in behaviours that make the emulator fail where a real console
+    // fails, instead of always succeeding. Off by default.
+    typedef Setting<bool, TYPESTRING("StrictHardware"), false> SettingStrictHardware;
+    // With StrictHardware on, each data sector the CD-ROM controller fetches during ReadN/ReadS
+    // is treated as unreadable with a probability of 1 in this value; 0 never injects.
+    typedef Setting<uint32_t, TYPESTRING("StrictCDReadErrorRate"), 0> SettingStrictCDReadErrorRate;
+    // Seed of the generator that picks the unreadable sectors: the same seed and the same read
+    // sequence pick the same sectors, so a failing run replays.
+    typedef Setting<uint32_t, TYPESTRING("StrictCDReadErrorSeed"), 0> SettingStrictCDReadErrorSeed;
     typedef SettingPath<TYPESTRING("IsoPath")> SettingIsoPath;
     typedef SettingString<TYPESTRING("Locale")> SettingLocale;
     typedef Setting<bool, TYPESTRING("Mcd1Inserted"), true> SettingMcd1Inserted;
@@ -222,6 +231,8 @@ class Emulator {
     typedef Setting<int, TYPESTRING("ReportGLErrorsSeverity"), 1> SettingGLErrorReportingSeverity;
     typedef Setting<bool, TYPESTRING("FullCaching"), false> SettingFullCaching;
     typedef Setting<bool, TYPESTRING("HardwareRenderer"), false> SettingHardwareRenderer;
+    // OpenGL renderer only: 0 fills polygons, 1 draws them as wireframe, 2 draws their vertices.
+    typedef Setting<int, TYPESTRING("PolygonMode"), 0> SettingPolygonMode;
     typedef Setting<bool, TYPESTRING("ShownAutoUpdateConfig"), false> SettingShownAutoUpdateConfig;
     typedef Setting<bool, TYPESTRING("AutoUpdate"), false> SettingAutoUpdate;
     typedef Setting<int, TYPESTRING("MSAA"), 1> SettingMSAA;
@@ -242,14 +253,15 @@ class Emulator {
              SettingIsoPath, SettingLocale, SettingMcd1Inserted, SettingMcd2Inserted, SettingDynarec, Setting8MB,
              SettingMemoryFillValue, Setting2MBVRAM, SettingGUITheme, SettingDither, SettingCachedDithering,
              SettingSoftGPUThreaded, SettingDeinterlace, SettingGLErrorReporting, SettingGLErrorReportingSeverity,
-             SettingFullCaching, SettingHardwareRenderer, SettingShownAutoUpdateConfig, SettingAutoUpdate, SettingMSAA,
+             SettingFullCaching, SettingHardwareRenderer, SettingPolygonMode, SettingShownAutoUpdateConfig,
+             SettingAutoUpdate, SettingMSAA,
              SettingLinearFiltering, SettingKioskMode, SettingMcd1Pocketstation, SettingMcd2Pocketstation,
              SettingPocketstationBios, SettingBiosBrowsePath, SettingEXP1Filepath, SettingEXP1BrowsePath,
              SettingPIOConnected, SettingMapBrowsePath, SettingOpenDialogFavorites, SettingRewindInterval,
              SettingRewindCount, SettingCDRomEntropySeed, SettingMcd1B, SettingMcd1C, SettingMcd1D, SettingMcd2B,
              SettingMcd2C, SettingMcd2D, SettingMcd1BInserted, SettingMcd1CInserted, SettingMcd1DInserted,
              SettingMcd2BInserted, SettingMcd2CInserted, SettingMcd2DInserted, SettingScreenshotDir,
-             SettingSaveStateDir>
+             SettingSaveStateDir, SettingStrictHardware, SettingStrictCDReadErrorRate, SettingStrictCDReadErrorSeed>
         settings;
     class PcsxConfig {
       public:

@@ -210,9 +210,27 @@ void PCSX::UvThreadOp::stopThread() {
 }
 
 void PCSX::UvFile::closeInternal() {
-    if (m_download && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
+    if (m_cachingDone) {
+        std::lock_guard<std::recursive_mutex> guard(m_cachingDone->lock);
+        m_cachingDone->file = nullptr;
+    }
+    // A download that just finished can still be inside finishDownload() on the uv thread after it
+    // stored the final progress, so a finished download takes the same round trip as a running one.
+    if (m_download) {
         m_cancelDownload.store(true, std::memory_order_release);
-        m_cacheBarrier.get_future().wait();
+        // The flag only reaches curl through its callbacks, which a stalled transfer never calls. Wait on
+        // this request, not the barrier: a transfer finishing first sets the barrier while the request
+        // is still queued, and the request touches this file when it runs.
+        std::promise<void> cancelled;
+        auto done = cancelled.get_future();
+        request([this, &cancelled](auto loop) {
+            if (m_curlHandle) {
+                m_failed = true;
+                finishDownload();
+            }
+            cancelled.set_value();
+        });
+        done.wait();
     } else if (m_cache && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
         request([this](auto loop) { m_cachePtr = m_size; });
         m_cacheBarrier.get_future().wait();
@@ -230,7 +248,9 @@ void PCSX::UvFile::closeInternal() {
         }
         closeUVHandle(handle, loop, pendingCloseInfo);
     });
+    // The uv thread owns pendingCloseInfo from here, and a write after close is refused on m_handle.
     m_handle = -1;
+    m_pendingCloseInfo = nullptr;
 }
 
 int PCSX::UvFile::closeAndWait() {
@@ -439,13 +459,17 @@ void PCSX::UvThreadOp::processCurlMultiInfo() {
 
 void PCSX::UvFile::downloadDone(CURLMsg *message) {
     if (message->data.result != CURLE_OK) m_failed = true;
+    finishDownload();
+}
+
+void PCSX::UvFile::finishDownload() {
+    // dltotal can name a redirect's body or a length the server never sent; the file is what arrived.
+    m_size = m_cachePtr;
     curl_multi_remove_handle(s_curlMulti, m_curlHandle);
     curl_easy_cleanup(m_curlHandle);
     m_curlHandle = nullptr;
     m_cacheProgress.store(1.0f, std::memory_order_release);
-    if (m_cachingDoneCB) {
-        uv_async_send(m_cbAsync);
-    }
+    if (m_cbAsync) uv_async_send(m_cbAsync);
     m_cacheBarrier.set_value();
 }
 
@@ -482,10 +506,7 @@ ssize_t PCSX::UvFile::wSeek(ssize_t pos, int wheel) {
 }
 
 ssize_t PCSX::UvFile::read(void *dest, size_t size) {
-    size = std::min(m_size - m_ptrR, size);
-    if (size == 0) return -1;
-
-    float progress = m_cacheProgress.load(std::memory_order_relaxed);
+    float progress = m_cacheProgress.load(std::memory_order_acquire);
 
     if (progress != 1.0f) {
         if (m_download) {
@@ -493,6 +514,11 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
             progress = 1.0f;
         }
     }
+
+    // A finished download can be shorter than the size it announced, and the cursor may sit past it.
+    if (m_ptrR >= m_size) return -1;
+    size = std::min(m_size - m_ptrR, size);
+    if (size == 0) return -1;
 
     if (progress == 1.0f) {
         if ((m_handle >= 0) && !writable()) {
@@ -536,7 +562,7 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
 }
 
 ssize_t PCSX::UvFile::write(const void *src, size_t size) {
-    if (!writable()) return -1;
+    if (!writable() || (m_handle < 0)) return -1;
     if (m_cache) {
         while (m_cacheProgress.load(std::memory_order_relaxed) != 1.0);
         size_t newSize = m_ptrW + size;
@@ -562,7 +588,7 @@ ssize_t PCSX::UvFile::write(const void *src, size_t size) {
 }
 
 void PCSX::UvFile::write(Slice &&slice) {
-    if (!writable()) return;
+    if (!writable() || (m_handle < 0)) return;
     if (m_cache) {
         while (m_cacheProgress.load(std::memory_order_relaxed) != 1.0);
         size_t newSize = m_ptrW + slice.size();
@@ -588,9 +614,6 @@ void PCSX::UvFile::write(Slice &&slice) {
 }
 
 ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
-    if (ptr >= m_size) return -1;
-    size = std::min(m_size - ptr, size);
-    if (size == 0) return -1;
     float progress = m_cacheProgress.load(std::memory_order_acquire);
 
     if (progress != 1.0f) {
@@ -599,6 +622,10 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
             progress = 1.0f;
         }
     }
+
+    if (ptr >= m_size) return -1;
+    size = std::min(m_size - ptr, size);
+    if (size == 0) return -1;
 
     if (progress == 1.0f) {
         if ((m_handle >= 0) && !writable()) {
@@ -640,7 +667,7 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
 }
 
 ssize_t PCSX::UvFile::writeAt(const void *src, size_t size, size_t ptr) {
-    if (!writable()) return -1;
+    if (!writable() || (m_handle < 0)) return -1;
     if (m_cache) {
         while (m_cacheProgress.load(std::memory_order_acquire) != 1.0);
         size_t newSize = ptr + size;
@@ -662,7 +689,7 @@ ssize_t PCSX::UvFile::writeAt(const void *src, size_t size, size_t ptr) {
 }
 
 void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
-    if (!writable()) return;
+    if (!writable() || (m_handle < 0)) return;
     if (m_cache) {
         while (m_cacheProgress.load(std::memory_order_acquire) != 1.0);
         size_t newSize = ptr + slice.size();
@@ -688,9 +715,7 @@ bool PCSX::UvFile::eof() { return m_size == m_ptrR; }
 void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
     if (m_cachePtr >= m_size) {
         m_cacheProgress.store(1.0f, std::memory_order_release);
-        if (m_cachingDoneCB) {
-            uv_async_send(m_cbAsync);
-        }
+        if (m_cbAsync) uv_async_send(m_cbAsync);
         m_cacheBarrier.set_value();
         return;
     }
@@ -733,17 +758,22 @@ void PCSX::UvFile::startCaching(std::function<void()> &&completed, uv_loop_t *lo
 
 void PCSX::UvFile::cacheCallbackSetup(std::function<void()> &&callbackDone, uv_loop_t *otherLoop) {
     if (otherLoop && callbackDone) {
-        m_cachingDoneCB = std::move(callbackDone);
+        m_cachingDone = std::make_shared<CachingDone>();
+        m_cachingDone->file = this;
+        m_cachingDone->callback = std::move(callbackDone);
         m_cbAsync = new uv_async_t();
         uv_async_init(otherLoop, m_cbAsync, [](uv_async_t *handle) -> void {
-            UvFile *self = reinterpret_cast<UvFile *>(handle->data);
+            auto holder = reinterpret_cast<std::shared_ptr<CachingDone> *>(handle->data);
+            auto done = std::move(*holder);
+            delete holder;
             uv_close(reinterpret_cast<uv_handle_t *>(handle), [](uv_handle_t *handle_) {
                 uv_async_t *handle = reinterpret_cast<uv_async_t *>(handle_);
                 delete handle;
             });
-            self->m_cachingDoneCB();
+            std::lock_guard<std::recursive_mutex> guard(done->lock);
+            if (done->file) done->callback();
         });
-        m_cbAsync->data = this;
+        m_cbAsync->data = new std::shared_ptr<CachingDone>(m_cachingDone);
         if (failed()) uv_async_send(m_cbAsync);
     }
 }
@@ -862,7 +892,15 @@ void PCSX::UvFifo::setNotifier(uv_loop_t *loop, uv_async_t *async, std::function
         UvFifo *fifo = reinterpret_cast<UvFifo *>(async->data);
         if (fifo->m_notifyCb) fifo->m_notifyCb();
     });
-    m_notifyAsync.store(async, std::memory_order_release);
+    {
+        // Publish under the lock the worker's read callback holds while it
+        // queues data and calls notify(). Without it, the release store here
+        // and the m_size load below can pass the worker's increment and its
+        // load of m_notifyAsync, so both sides miss and the request sits
+        // unread until the peer hangs up.
+        std::lock_guard lock(m_control->m_lock);
+        m_notifyAsync.store(async, std::memory_order_release);
+    }
     // The fifo may have been readable since before we were installed - an
     // accepted connection starts reading on the worker thread the instant it
     // exists, well before the consumer gets it back through the listener's

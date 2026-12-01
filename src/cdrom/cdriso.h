@@ -154,7 +154,7 @@ class CDRIso {
     struct trackinfo m_ti[MAXTRACKS];
 
     // redump.org SBI files
-    uint8_t sbitime[256][3], sbicount;
+    uint8_t sbitime[256][3], sbicount = 0;
     PPF m_ppf;
 
     void decodeRawSubData();
