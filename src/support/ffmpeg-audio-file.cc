@@ -32,6 +32,7 @@ SOFTWARE.
 #include <stdint.h>
 
 #include <bit>
+#include <limits>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -87,7 +88,12 @@ unsigned PCSX::FFmpegAudioFile::getSampleSize() const {
 
 PCSX::FFmpegAudioFile::FFmpegAudioFile(IO<File> file, Channels channels, Endianness endianess,
                                        SampleFormat sampleFormat, unsigned frequency)
-    : File(RO_SEEKABLE), m_file(file), m_channels(channels), m_endianess(endianess), m_sampleFormat(sampleFormat) {
+    : File(RO_SEEKABLE),
+      m_file(file),
+      m_channels(channels),
+      m_endianess(endianess),
+      m_sampleFormat(sampleFormat),
+      m_frequency(frequency) {
     m_priv = new Private();
     av_log_set_level(AV_LOG_QUIET);
 
@@ -99,11 +105,10 @@ PCSX::FFmpegAudioFile::FFmpegAudioFile(IO<File> file, Channels channels, Endiann
         [](void *opaque, uint8_t *buf, int bufSize) -> int {
             FFmpegAudioFile *f = reinterpret_cast<FFmpegAudioFile *>(opaque);
             if (f->m_file->failed()) return AVERROR_STREAM_NOT_FOUND;
-            auto ret = f->m_file->read(buf, bufSize);
-            if (ret <= 0) {
-                if (f->m_file->eof()) return AVERROR_EOF;
-                return AVERROR_UNKNOWN;
-            }
+            // Positional, so that a dup() reading the same input does not move this one's place in it.
+            auto ret = f->m_file->readAt(buf, bufSize, f->m_inputPtr);
+            if (ret <= 0) return AVERROR_EOF;
+            f->m_inputPtr += ret;
             return ret;
         },
         nullptr,
@@ -113,9 +118,23 @@ PCSX::FFmpegAudioFile::FFmpegAudioFile(IO<File> file, Channels channels, Endiann
             if ((whence & AVSEEK_SIZE) == AVSEEK_SIZE) {
                 return f->m_file->size();
             }
-            auto ret = f->m_file->rSeek(offset, whence & 0xffff);
-            if (ret < 0) return AVERROR_UNKNOWN;
-            return ret;
+            int64_t target;
+            switch (whence & 0xffff) {
+                case SEEK_SET:
+                    target = offset;
+                    break;
+                case SEEK_CUR:
+                    target = f->m_inputPtr + offset;
+                    break;
+                case SEEK_END:
+                    target = int64_t(f->m_file->size()) + offset;
+                    break;
+                default:
+                    return AVERROR(EINVAL);
+            }
+            if (target < 0) return AVERROR(EINVAL);
+            f->m_inputPtr = target;
+            return target;
         });
 
     if (!m_priv->ioContext) {
@@ -214,29 +233,44 @@ void PCSX::FFmpegAudioFile::closeInternal() {
 }
 
 ssize_t PCSX::FFmpegAudioFile::rSeek(ssize_t pos, int wheel) {
+    ssize_t base;
     switch (wheel) {
         case SEEK_SET:
-            m_filePtr = pos;
+            base = 0;
             break;
         case SEEK_END:
-            m_filePtr = m_size + pos;
+            base = m_size;
             break;
         case SEEK_CUR:
-            m_filePtr += pos;
+            base = m_filePtr;
             break;
+        default:
+            return m_filePtr;
+    }
+    // base is never negative, so neither sum can overflow.
+    if (pos < 0) {
+        m_filePtr = pos < -base ? 0 : base + pos;
+    } else {
+        m_filePtr = pos > std::numeric_limits<ssize_t>::max() - base ? std::numeric_limits<ssize_t>::max() : base + pos;
     }
     return m_filePtr;
 }
 
 ssize_t PCSX::FFmpegAudioFile::read(void *dest_, size_t size) {
     uint8_t *dest = reinterpret_cast<uint8_t *>(dest_);
+    if (m_failed) return -1;
 
     ssize_t dumpDelta = m_filePtr - m_totalOut;
     if (dumpDelta < 0) {
+        // Decode again from the start, dropping every frame and sample buffered for the old position.
         dumpDelta = m_filePtr;
-        m_filePtr = 0;
         m_hitEOF = false;
         if (av_seek_frame(m_priv->formatContext, m_audioStreamIndex, 0, AVSEEK_FLAG_BYTE) < 0) return -1;
+        avcodec_flush_buffers(m_priv->codecContext);
+        swr_close(m_priv->resamplerContext);
+        if (swr_init(m_priv->resamplerContext) < 0) return -1;
+        m_priv->resampledFrame->nb_samples = 0;
+        m_packetPtr = 0;
         m_totalOut = 0;
     }
     if (m_hitEOF) return -1;

@@ -21,8 +21,22 @@
 
 #include <uv.h>
 
+#if defined(__linux__)
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+#include <chrono>
 #include <filesystem>
+#include <future>
+#include <memory>
+#include <optional>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "support/zfile.h"
@@ -63,6 +77,239 @@ TEST(PosixFile, CloseCheckedReportsWriteError) {
     std::string payload(200000, 'x');
     file->write(payload.data(), payload.size());
     EXPECT_EQ(file->closeChecked(), -1);
+}
+#endif
+
+// Writing to a file that did not open is an error, not a crash on the uv thread.
+TEST(UvFile, WriteAfterFailedOpen) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-no-such-dir" / "x.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_TRUE(file->failed());
+    EXPECT_EQ(file->write("abcd", 4), -1);
+    EXPECT_EQ(file->writeAt("abcd", 4, 0), -1);
+    Slice slice;
+    slice.copy("abcd", 4);
+    file->write(std::move(slice));
+}
+
+// So is writing to one already closed.
+TEST(UvFile, WriteAfterClose) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-write-closed.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_FALSE(file->failed());
+    file->write("abcd", 4);
+    EXPECT_EQ(file->closeAndWait(), 0);
+    EXPECT_EQ(file->write("efgh", 4), -1);
+    EXPECT_EQ(file->writeAt("efgh", 4, 0), -1);
+    Slice slice;
+    slice.copy("efgh", 4);
+    file->writeAt(std::move(slice), 0);
+    std::filesystem::remove(path);
+}
+
+#if defined(__linux__)
+// A server that takes the connection and never answers: close() cancels the download and returns.
+TEST(UvFile, CloseCancelsStalledDownload) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 4), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    std::string url = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port)) + "/";
+
+    UvThreadOp::UvThread uvThread;
+    auto file = new UvFile(url, UvFile::DOWNLOAD_URL);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    auto closed = std::make_shared<std::promise<void>>();
+    auto done = closed->get_future();
+    std::thread([file, closed]() {
+        file->close();
+        closed->set_value();
+    }).detach();
+    ASSERT_EQ(done.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    EXPECT_TRUE(file->failed());
+    delete file;
+    ::close(listener);
+}
+
+// The same with a completion callback on another loop: once close() lets the file be deleted, that
+// loop's pending notification frees its handle without calling back into the file.
+TEST(UvFile, CloseCancelsStalledDownloadWithCallback) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 4), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    std::string url = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port)) + "/";
+
+    uv_loop_t other;
+    ASSERT_EQ(uv_loop_init(&other), 0);
+    bool called = false;
+    {
+        UvThreadOp::UvThread uvThread;
+        auto file = new UvFile(url, [&called]() { called = true; }, &other, UvFile::DOWNLOAD_URL);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        file->close();
+        delete file;
+        for (int i = 0; i < 50; i++) {
+            uv_run(&other, UV_RUN_NOWAIT);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    EXPECT_FALSE(called);
+    uv_run(&other, UV_RUN_DEFAULT);
+    EXPECT_EQ(uv_loop_close(&other), 0);
+    ::close(listener);
+}
+
+// A download that finished before close() still has its notification pending on the other loop when
+// the file is deleted: the handler must not call back into the deleted file.
+TEST(UvFile, CloseAfterFinishedDownloadWithCallback) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 4), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    std::thread server([listener]() {
+        int c = accept(listener, nullptr, nullptr);
+        if (c < 0) return;
+        char buf[4096];
+        std::string request;
+        while (request.find("\r\n\r\n") == std::string::npos) {
+            auto n = recv(c, buf, sizeof(buf), 0);
+            if (n <= 0) break;
+            request.append(buf, n);
+        }
+        std::string response = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabcd";
+        send(c, response.data(), response.size(), MSG_NOSIGNAL);
+        ::close(c);
+    });
+    std::string url = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port)) + "/";
+    setenv("no_proxy", "127.0.0.1", 1);
+
+    uv_loop_t other;
+    ASSERT_EQ(uv_loop_init(&other), 0);
+    bool called = false;
+    {
+        UvThreadOp::UvThread uvThread;
+        auto file = new UvFile(url, [&called]() { called = true; }, &other, UvFile::DOWNLOAD_URL);
+        // The download sends its notification before it releases this wait.
+        file->waitCache();
+        EXPECT_FALSE(file->failed());
+        file->close();
+        delete file;
+    }
+    uv_run(&other, UV_RUN_DEFAULT);
+    EXPECT_FALSE(called);
+    EXPECT_EQ(uv_loop_close(&other), 0);
+    ::shutdown(listener, SHUT_RDWR);
+    server.join();
+    ::close(listener);
+}
+#endif
+
+#if defined(__linux__)
+namespace {
+// Serves each canned HTTP response to one connection, in order, then closes it.
+class CannedServer {
+  public:
+    explicit CannedServer(std::vector<std::string> responses) {
+        // A proxy from the environment would take the request away from the listener.
+        if (auto old = getenv("no_proxy")) m_oldNoProxy = old;
+        setenv("no_proxy", "127.0.0.1", 1);
+        m_listener = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in addr = {};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(m_listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+        listen(m_listener, 4);
+        socklen_t len = sizeof(addr);
+        getsockname(m_listener, reinterpret_cast<sockaddr*>(&addr), &len);
+        m_port = ntohs(addr.sin_port);
+        m_thread = std::thread([this, responses = std::move(responses)]() {
+            for (auto& response : responses) {
+                int c = accept(m_listener, nullptr, nullptr);
+                if (c < 0) return;
+                char buf[4096];
+                std::string request;
+                while (request.find("\r\n\r\n") == std::string::npos) {
+                    auto n = recv(c, buf, sizeof(buf), 0);
+                    if (n <= 0) break;
+                    request.append(buf, n);
+                }
+                send(c, response.data(), response.size(), MSG_NOSIGNAL);
+                ::close(c);
+            }
+        });
+    }
+    ~CannedServer() {
+        shutdown(m_listener, SHUT_RDWR);
+        ::close(m_listener);
+        m_thread.join();
+        if (m_oldNoProxy) {
+            setenv("no_proxy", m_oldNoProxy->c_str(), 1);
+        } else {
+            unsetenv("no_proxy");
+        }
+    }
+    std::string url(const char* path = "/") { return "http://127.0.0.1:" + std::to_string(m_port) + path; }
+
+  private:
+    int m_listener;
+    int m_port;
+    std::thread m_thread;
+    std::optional<std::string> m_oldNoProxy;
+};
+
+bool waitDownloaded(UvFile* file) {
+    for (int i = 0; i < 500; i++) {
+        if (file->cacheProgress() == 1.0f) {
+            // The barrier is what orders the final size and status before the test reads them.
+            file->waitCache();
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+}
+}  // namespace
+
+// A transfer cut short reads as failed, sized to what arrived.
+TEST(UvFile, TruncatedDownloadSizedToData) {
+    CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n0123456789"});
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
+    ASSERT_TRUE(waitDownloaded(file.operator->()));
+    EXPECT_TRUE(file->failed());
+    EXPECT_EQ(file->size(), 10u);
+}
+
+// A redirect's own body does not size the file it leads to.
+TEST(UvFile, RedirectDownloadSizedToTarget) {
+    std::string body302(300, 'r');
+    std::string target(50, 't');
+    CannedServer server({"HTTP/1.1 302 Found\r\nLocation: /target\r\nContent-Length: 300\r\n\r\n" + body302,
+                         "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n" + target});
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
+    ASSERT_TRUE(waitDownloaded(file.operator->()));
+    EXPECT_FALSE(file->failed());
+    ASSERT_EQ(file->size(), 50u);
+    EXPECT_EQ(file->readString(50), target);
 }
 #endif
 

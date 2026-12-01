@@ -22,8 +22,10 @@
 #include <stdint.h>
 
 #include <limits>
+#include <vector>
 
 #include "core/gpu.h"
+#include "imgui.h"
 #include "support/eventbus.h"
 
 namespace PCSX {
@@ -35,6 +37,9 @@ class GPULogger {
     GPULogger(bool& show);
     // replayAllowed: whether the GPU the logger records is stopped, so a replay will not be overwritten.
     void draw(PCSX::GPULogger* logger, const char* title, bool replayAllowed);
+    // Called from inside the Output window, right after the frame image was drawn at pos with the given size.
+    // Feeds the pixel probe from the mouse and outlines the logged commands over the image.
+    void drawOutputOverlay(PCSX::GPULogger* logger, ImVec2 pos, ImVec2 size, bool hovered);
 
     bool& m_show;
 
@@ -57,6 +62,12 @@ class GPULogger {
     void drawFrameStats(PCSX::GPULogger* logger);
     void drawOrigin(GPU::Logged& logged);
     void drawNode(PCSX::GPULogger* logger, GPU::Logged& logged, int n, NodeFlags& flags);
+    void drawOutputOptions();
+    // The VRAM rectangle the Output window image stands for, in 16 bits pixels.
+    struct OutputMapping {
+        float x, y, w, h;
+    };
+    OutputMapping getOutputMapping(PCSX::GPULogger* logger);
 
     bool m_replay = false;
     bool m_showOrigins = false;
@@ -75,6 +86,20 @@ class GPULogger {
     } m_filter = {0, 0};
     bool m_filterEnabled = false;
     bool m_filterProbing = false;
+    enum class OutputOutlines { Off, Listed, Highlighted };
+    OutputOutlines m_outputOutlines = OutputOutlines::Off;
+    // Display area: the image shows the VRAM area being displayed. Drawing area: the same spot of the buffer the
+    // logged frame drew into, for double buffered games that display one buffer while drawing the other. Auto picks
+    // the drawing area when it does not overlap the displayed area.
+    enum class OutputMap { Auto, Display, Drawing };
+    OutputMap m_outputMap = OutputMap::Auto;
+    // Only compared against live nodes, never dereferenced: the list can change between two GUI frames.
+    const GPU::Logged* m_hoveredNode = nullptr;
+    struct OutlineLine {
+        ImVec2 a, b;
+        ImU32 color;
+    };
+    std::vector<OutlineLine> m_outlineLines;
     EventBus::Listener m_listener;
     GPU::Logged::DrawLogSettings m_settings;
 };

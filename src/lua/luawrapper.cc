@@ -197,6 +197,7 @@ void PCSX::Lua::push(std::function<int(Lua)>&& f) {
 
 void PCSX::Lua::call(std::string_view f, int i, int nargs) {
     checkstack(1);
+    i = getabsolute(i);
     lua_pushlstring(L, f.data(), f.size());
     lua_gettable(L, i);
     lua_insert(L, -1 - nargs);
@@ -253,7 +254,7 @@ int PCSX::Lua::pcall(int nargs) {
         gettable(t);
         if (isnil()) {
             pop();
-            remove();
+            remove(t);
             break;
         }
     }
@@ -376,6 +377,7 @@ int PCSX::Lua::error(std::string_view msg) {
 
 bool PCSX::Lua::isobject(int i) {
     bool r = false;
+    i = getabsolute(i);
     if (istable(i)) {
         push("__obj");
         gettable(i);
@@ -484,9 +486,13 @@ void PCSX::Lua::displayStack(bool error) {
         } else {
             push("Stack empty");
         }
-        pcall(1);
-        push(false);
-        setfield("IN_DISPLAY_STACK", LUA_REGISTRYINDEX);
+        try {
+            pcall(1);
+        } catch (...) {
+            clearInDisplayStack();
+            throw;
+        }
+        clearInDisplayStack();
         return;
     }
 
@@ -494,7 +500,7 @@ void PCSX::Lua::displayStack(bool error) {
     bool useLuaPrinter = false;
     bool hasLuaPrinter = true;
 
-    if ((!normalPrinter && error) || (!errorPrinter && !error)) {
+    if ((!errorPrinter && error) || (!normalPrinter && !error)) {
         useLuaPrinter = true;
         lua_pushstring(L, error ? "printError" : "print");
         lua_gettable(L, LUA_GLOBALSINDEX);
@@ -535,11 +541,13 @@ void PCSX::Lua::displayStack(bool error) {
                 break;
             case LUA_TUSERDATA:
                 push("(Userdata) ");
-                lua_pushfstring(L, "%08x", lua_touserdata(L, i));
+                lua_pushfstring(L, "%p", lua_touserdata(L, i));
+                c++;
                 break;
             case LUA_TLIGHTUSERDATA:
                 push("(Lightuserdata) ");
-                lua_pushfstring(L, "%08x", lua_touserdata(L, i));
+                lua_pushfstring(L, "%p", lua_touserdata(L, i));
+                c++;
                 break;
             case LUA_TTHREAD:
                 push("(Thread)");
@@ -548,8 +556,9 @@ void PCSX::Lua::displayStack(bool error) {
                 push("(Proto)");
                 break;
             case 10:
-                push("(CData)");
-                lua_pushfstring(L, "%08x", lua_topointer(L, i));
+                push("(CData) ");
+                lua_pushfstring(L, "%p", lua_topointer(L, i));
+                c++;
                 break;
             default:
                 push("Unknown");
@@ -559,14 +568,19 @@ void PCSX::Lua::displayStack(bool error) {
         if (useLuaPrinter) {
             if (isInDisplayStackAlready || !hasLuaPrinter) {
                 std::string msg = tostring();
-                pop();
+                // The message, then the copy of the printer pushed for this entry.
+                pop(2);
                 printf("%s\n", msg.c_str());
             } else {
                 push(true);
                 setfield("IN_DISPLAY_STACK", LUA_REGISTRYINDEX);
-                pcall(1);
-                push(false);
-                setfield("IN_DISPLAY_STACK", LUA_REGISTRYINDEX);
+                try {
+                    pcall(1);
+                } catch (...) {
+                    clearInDisplayStack();
+                    throw;
+                }
+                clearInDisplayStack();
             }
         } else {
             std::string msg = tostring();
@@ -578,7 +592,12 @@ void PCSX::Lua::displayStack(bool error) {
             }
         }
     }
-    pop();
+    if (useLuaPrinter) pop();
+}
+
+void PCSX::Lua::clearInDisplayStack() {
+    push(false);
+    setfield("IN_DISPLAY_STACK", LUA_REGISTRYINDEX);
 }
 
 json PCSX::Lua::toJson(int t) {
@@ -605,8 +624,9 @@ json PCSX::Lua::toJson(int t) {
                 auto num = tonumber(-1);
                 double fractpart, intpart;
                 fractpart = modf(num, &intpart);
-                if (fractpart == 0.0) {
-                    val = static_cast<int>(intpart);
+                // Integral values within int64_t range are stored as JSON integers; anything else stays a double.
+                if ((fractpart == 0.0) && (intpart >= -9223372036854775808.0) && (intpart < 9223372036854775808.0)) {
+                    val = static_cast<int64_t>(intpart);
                 } else {
                     val = num;
                 }
@@ -641,14 +661,18 @@ void PCSX::Lua::fromJson(const json& j, int t) {
     for (auto it = j.begin(); it != j.end(); it++) {
         switch (it.value().type()) {
             case json::value_t::number_integer:
+                push(it.key());
+                push(lua_Number(it.value().get<int64_t>()));
+                settable(t);
+                break;
             case json::value_t::number_unsigned:
                 push(it.key());
-                push(lua_Number(it.value().get<int>()));
+                push(lua_Number(it.value().get<uint64_t>()));
                 settable(t);
                 break;
             case json::value_t::number_float:
                 push(it.key());
-                push(it.value().get<float>());
+                push(lua_Number(it.value().get<double>()));
                 settable(t);
                 break;
             case json::value_t::boolean:
