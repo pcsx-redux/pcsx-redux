@@ -451,8 +451,8 @@ void PCSX::UvThreadOp::processCurlMultiInfo() {
             UvThreadOp *self;
 
             curl_easy_getinfo(easy_handle, CURLINFO_PRIVATE, &self);
+            // Several transfers can finish in one tick; each one's barrier is set here or never.
             self->downloadDone(message);
-            break;
         }
     }
 }
