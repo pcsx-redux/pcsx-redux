@@ -704,7 +704,7 @@ void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
     request([info, offset = ptr](auto loop) { queueWrite(loop, info, offset); });
 }
 
-bool PCSX::UvFile::eof() { return m_size == m_ptrR; }
+bool PCSX::UvFile::eof() { return m_ptrR >= m_size; }
 
 void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
     if (m_cachePtr >= m_size) {

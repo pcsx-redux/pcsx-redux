@@ -364,6 +364,7 @@ TEST(UvFile, ReadPastShortCacheEnd) {
     ASSERT_LT(file->size(), statSize);
     char b[64];
     EXPECT_EQ(file->read(b, sizeof(b)), -1);
+    EXPECT_TRUE(file->eof());
 }
 
 // A sysfs file reports a 4096-byte size and holds a few bytes: caching ends at its real end.
