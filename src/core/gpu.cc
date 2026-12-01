@@ -696,7 +696,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
-            m_dataRet = 0x400;
+            // GPUREAD keeps its value across GP1(00h).
+            m_readLatchPending = false;
         } break;
         case 1: {
             // GP1(01h) ends an unfinished GP0(A0h) upload; a v2 GPU writes the row it was holding.
@@ -785,7 +786,9 @@ uint32_t PCSX::GPU::readData() {
     if (m_readFifo->size() == 0) {
         return m_dataRet;
     }
-    return m_readFifo.asA<File>()->read<uint32_t>();
+    uint32_t ret = m_readFifo.asA<File>()->read<uint32_t>();
+    drainReadLatch();
+    return ret;
 }
 
 void PCSX::GPU::write1(CtrlQuery *ctrl) {
@@ -841,6 +844,7 @@ void PCSX::GPU::directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr)
     if (got < 0) got = 0;
     transferSize -= got / 4;
     dest += got / 4;
+    drainReadLatch();
     while (transferSize != 0) {
         *dest++ = m_dataRet;
         transferSize--;
@@ -1304,6 +1308,17 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             m_gpu->m_defaultProcessor.setActive();
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             m_gpu->m_vramReadSlice = m_gpu->getVRAM();
+            // Silicon: a read of two words or more leaves its first word in GPUREAD once drained.
+            // A one-word read leaves an older word there instead, which is not modelled.
+            uint8_t first[4];
+            unsigned firstLen = 0;
+            auto push = [&](Slice &&slice) {
+                auto take = std::min<size_t>(4 - firstLen, slice.size());
+                memcpy(first + firstLen, slice.data<uint8_t>(), take);
+                firstLen += take;
+                m_gpu->m_readFifo->pushSlice(std::move(slice));
+            };
+            m_gpu->m_readLatchPending = false;
             for (auto l = y; l < y + h; l++) {
                 Slice slice;
                 if (m_gpu->vramOpenBus(l)) {
@@ -1315,11 +1330,15 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                         return a;
                     }();
                     slice.borrow(openBus.data(), w * 2);
-                    m_gpu->m_readFifo->pushSlice(std::move(slice));
+                    push(std::move(slice));
                     continue;
                 }
                 slice.borrow(m_gpu->m_vramReadSlice, (m_gpu->resolveVramY(l) * 1024 + x) * 2, w * 2);
-                m_gpu->m_readFifo->pushSlice(std::move(slice));
+                push(std::move(slice));
+            }
+            if (w * h >= 3) {
+                memcpy(&m_gpu->m_readLatchNext, first, 4);
+                m_gpu->m_readLatchPending = true;
             }
             return;
     }

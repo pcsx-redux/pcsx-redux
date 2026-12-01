@@ -247,6 +247,7 @@ class GPU {
         m_dma2Waiting = false;
         vramConfigChanged();
         m_dataRet = 0;
+        m_readLatchPending = false;
         m_readFifo->reset();
         m_processor->reset();
         m_defaultProcessor.setActive();
@@ -1181,6 +1182,15 @@ class GPU {
     DrawingOffset m_lastOffset;
 
     uint32_t m_dataRet = 0;
+    // Once a VRAM read of two words or more is drained, GPUREAD holds its first word.
+    uint32_t m_readLatchNext = 0;
+    bool m_readLatchPending = false;
+    void drainReadLatch() {
+        if (m_readLatchPending && (m_readFifo->size() == 0)) {
+            m_dataRet = m_readLatchNext;
+            m_readLatchPending = false;
+        }
+    }
     uint32_t m_textureWindowRaw = 0;
     uint32_t m_drawingStartRaw = 0;
     uint32_t m_drawingEndRaw = 0;
