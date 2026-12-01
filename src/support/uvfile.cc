@@ -505,6 +505,16 @@ ssize_t PCSX::UvFile::wSeek(ssize_t pos, int wheel) {
     return m_ptrW;
 }
 
+// m_size of a download is written by the uv thread until the barrier; nothing reads it before then.
+void PCSX::UvFile::waitDownload() {
+    if (m_download && (m_cacheProgress.load(std::memory_order_acquire) != 1.0f)) m_cacheBarrier.get_future().wait();
+}
+
+size_t PCSX::UvFile::size() {
+    waitDownload();
+    return m_size;
+}
+
 ssize_t PCSX::UvFile::read(void *dest, size_t size) {
     float progress = m_cacheProgress.load(std::memory_order_acquire);
 
@@ -710,7 +720,10 @@ void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
     request([info, offset = ptr](auto loop) { queueWrite(loop, info, offset); });
 }
 
-bool PCSX::UvFile::eof() { return m_size == m_ptrR; }
+bool PCSX::UvFile::eof() {
+    waitDownload();
+    return m_size == m_ptrR;
+}
 
 void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
     if (m_cachePtr >= m_size) {

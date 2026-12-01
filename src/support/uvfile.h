@@ -156,7 +156,7 @@ class UvFile : public File, public UvThreadOp {
     virtual ssize_t rTell() final override { return m_ptrR; }
     virtual ssize_t wSeek(ssize_t pos, int wheel) final override;
     virtual ssize_t wTell() final override { return m_ptrW; }
-    virtual size_t size() final override { return m_size; }
+    virtual size_t size() final override;
     virtual ssize_t read(void* dest, size_t size) final override;
     virtual ssize_t write(const void* dest, size_t size) final override;
     virtual void write(Slice&& slice) final override;
@@ -216,6 +216,7 @@ class UvFile : public File, public UvThreadOp {
     void openwrapper(const char* filename, int flags);
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
+    void waitDownload();
     virtual void downloadDone(CURLMsg* message) override;
     void finishDownload();
     size_t curlWriteFunction(char* ptr, size_t size);

@@ -313,6 +313,53 @@ TEST(UvFile, RedirectDownloadSizedToTarget) {
 }
 #endif
 
+#if defined(__linux__)
+// Reading a download before it finished waits for it, so the size and the data are the final ones.
+TEST(UvFile, ReadBeforeDownloadFinishes) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 4), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    std::string body = "0123456789abcdefghij";
+    std::thread server([listener, &body]() {
+        int c = accept(listener, nullptr, nullptr);
+        if (c < 0) return;
+        char buf[4096];
+        std::string request;
+        while (request.find("\r\n\r\n") == std::string::npos) {
+            auto n = recv(c, buf, sizeof(buf), 0);
+            if (n <= 0) break;
+            request.append(buf, n);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        std::string response = "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n" + body;
+        send(c, response.data(), response.size(), MSG_NOSIGNAL);
+        ::close(c);
+    });
+    std::string url = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port)) + "/";
+    // A proxy from the environment would take the request away from the listener.
+    setenv("no_proxy", "127.0.0.1", 1);
+    {
+        UvThreadOp::UvThread uvThread;
+        IO<UvFile> file(new UvFile(url, UvFile::DOWNLOAD_URL));
+        EXPECT_FALSE(file->eof());
+        char b[20] = {};
+        EXPECT_EQ(file->read(b, 20), 20);
+        EXPECT_EQ(std::string(b, 20), body);
+        EXPECT_EQ(file->size(), 20u);
+    }
+    // Wakes the accept() if curl never connected, so the join cannot hang.
+    ::shutdown(listener, SHUT_RDWR);
+    server.join();
+    ::close(listener);
+}
+#endif
+
 TEST(PosixFile, CloseCheckedReportsSuccess) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-posixfile-close-ok.bin";
     IO<PosixFile> file(new PosixFile(path, FileOps::TRUNCATE));
