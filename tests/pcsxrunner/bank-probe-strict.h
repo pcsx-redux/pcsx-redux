@@ -39,7 +39,14 @@ static constexpr char kBankProbe2MB[] = " gate0=mirror gate1=real";
 
 static void runBankProbeStrict(MainInvoker& invoker, const char* expected) {
     testing::internal::CaptureStdout();
-    int ret = invoker.invoke();
+    int ret;
+    try {
+        ret = invoker.invoke();
+    } catch (...) {
+        // A second CaptureStdout() aborts the binary, so end this one before the exception leaves.
+        fputs(testing::internal::GetCapturedStdout().c_str(), stdout);
+        throw;
+    }
     std::string out = testing::internal::GetCapturedStdout();
     // Hand the run's log back to the test output, as the other probes leave it.
     fputs(out.c_str(), stdout);
