@@ -313,6 +313,19 @@ TEST(UvFile, RedirectDownloadSizedToTarget) {
 }
 #endif
 
+// The UvFiles widget offers a Cache button on canCache(); a download caches itself and must not offer one.
+TEST(UvFile, DownloadCannotStartCaching) {
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile("bogus://x/", UvFile::DOWNLOAD_URL));
+    EXPECT_FALSE(static_cast<UvThreadOp*>(file.operator->())->canCache());
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-cancache.bin";
+    {
+        IO<UvFile> local(new UvFile(path, FileOps::TRUNCATE));
+        EXPECT_TRUE(static_cast<UvThreadOp*>(local.operator->())->canCache());
+    }
+    std::filesystem::remove(path);
+}
+
 TEST(PosixFile, CloseCheckedReportsSuccess) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-posixfile-close-ok.bin";
     IO<PosixFile> file(new PosixFile(path, FileOps::TRUNCATE));

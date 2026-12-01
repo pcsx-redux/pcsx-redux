@@ -212,7 +212,8 @@ class UvFile : public File, public UvThreadOp {
 
   private:
     virtual void closeInternal() final override;
-    virtual bool canCache() const override { return true; }
+    // A download fills its own cache; startCaching() on one throws.
+    virtual bool canCache() const override { return !m_download; }
     void openwrapper(const char* filename, int flags);
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
