@@ -160,6 +160,7 @@
     <ClCompile Include="..\..\src\supportpsx\str.cc" />
     <ClCompile Include="..\..\src\supportpsx\ucl-glue.c" />
     <ClCompile Include="..\..\src\supportpsx\ucl-utils.cc" />
+    <ClCompile Include="..\..\third_party\iec-60908b\correct.c" />
     <ClCompile Include="..\..\third_party\iec-60908b\edcecc.c" />
     <ClCompile Include="..\..\third_party\iec-60908b\tables.c" />
     <ClCompile Include="..\..\third_party\ucl\src\alloc.c" />
@@ -200,6 +201,7 @@
     <ClInclude Include="..\..\src\supportpsx\spusample.h" />
     <ClInclude Include="..\..\src\supportpsx\str.h" />
     <ClInclude Include="..\..\src\supportpsx\ucl-utils.h" />
+    <ClInclude Include="..\..\third_party\iec-60908b\correct.h" />
     <ClInclude Include="..\..\third_party\iec-60908b\edcecc.h" />
     <ClInclude Include="..\..\third_party\iec-60908b\tables.h" />
   </ItemGroup>
