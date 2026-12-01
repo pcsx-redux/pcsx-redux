@@ -231,7 +231,7 @@ class Emulator {
     typedef Setting<int, TYPESTRING("ReportGLErrorsSeverity"), 1> SettingGLErrorReportingSeverity;
     typedef Setting<bool, TYPESTRING("FullCaching"), false> SettingFullCaching;
     typedef Setting<bool, TYPESTRING("HardwareRenderer"), false> SettingHardwareRenderer;
-    // OpenGL renderer only: 0 fills polygons, 1 draws them as wireframe, 2 draws their vertices.
+    // Both renderers: 0 fills polygons, 1 draws them as wireframe, 2 draws their vertices.
     typedef Setting<int, TYPESTRING("PolygonMode"), 0> SettingPolygonMode;
     typedef Setting<bool, TYPESTRING("ShownAutoUpdateConfig"), false> SettingShownAutoUpdateConfig;
     typedef Setting<bool, TYPESTRING("AutoUpdate"), false> SettingAutoUpdate;
