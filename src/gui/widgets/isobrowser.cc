@@ -810,13 +810,17 @@ recomputed.)"));
         auto selected = m_saveFileDialog.selected();
         if (!selected.empty() && m_edcEccValidator.done()) {
             auto destPath = reinterpret_cast<const char*>(selected[0].c_str());
-            IO<File> out(new UvFile(std::string(destPath), FileOps::TRUNCATE));
-            if (out->failed()) {
-                g_system->printf(_("Repair: failed to open destination file.\n"));
+            if (iso->isEquivalent(destPath).value_or(false)) {
+                g_system->printf(_("Repair: destination file is the same as the source file.\n"));
             } else {
-                m_edcEccProgress = 0.0f;
-                m_edcEccValidated = false;
-                m_edcEccValidator = validateEdcEcc(iso, m_pendingCorrection.value(), out);
+                IO<File> out(new UvFile(std::string(destPath), FileOps::TRUNCATE));
+                if (out->failed()) {
+                    g_system->printf(_("Repair: failed to open destination file.\n"));
+                } else {
+                    m_edcEccProgress = 0.0f;
+                    m_edcEccValidated = false;
+                    m_edcEccValidator = validateEdcEcc(iso, m_pendingCorrection.value(), out);
+                }
             }
         }
     }
