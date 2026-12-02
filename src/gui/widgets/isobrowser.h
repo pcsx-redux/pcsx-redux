@@ -69,6 +69,28 @@ class IsoBrowser {
     float m_crcProgress = 0.0f;
     Coroutine<> computeCRC(CDRIso*);
 
+    struct BrokenSector {
+        uint32_t lba;
+        uint8_t mode;
+        uint8_t form;
+        bool badSync;
+        bool badMSF;
+        bool edcBad;
+        bool eccBad;
+        bool uncorrectable;
+    };
+    std::vector<BrokenSector> m_brokenSectors;
+    Coroutine<> m_edcEccValidator;
+    float m_edcEccProgress = 0.0f;
+    bool m_edcEccValidated = false;
+    enum class CorrectionType {
+        Resync,
+        Recompute,
+        Repair,
+    };
+    std::optional<CorrectionType> m_pendingCorrection;
+    Coroutine<> validateEdcEcc(CDRIso*, CorrectionType = CorrectionType::Resync, IO<File> out = IO<File>());
+
     std::unique_ptr<ISO9660Reader> m_reader;
     std::weak_ptr<CDRIso> m_cachedIso;
     std::string m_selectedPath;
