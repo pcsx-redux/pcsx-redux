@@ -36,6 +36,7 @@
 #include "core/system.h"
 #include "core/ui.h"
 #include "fmt/printf.h"
+#include "gui/widgets/about.h"
 #include "gui/widgets/alloc_tracker.h"
 #include "gui/widgets/assembly.h"
 #include "gui/widgets/breakpoints.h"
@@ -367,11 +368,9 @@ class GUI final : public UI {
     void initMemoryEditors();
     void drawMemoryEditors();
 
-    bool about();
-    void aboutFFmpegTab();
-
   public:
     const ImVec2 &getRenderSize() { return m_renderSize; }
+    void aboutFFmpegTab();
 
   private:
     SDL_Window *m_window = nullptr;
@@ -539,6 +538,7 @@ class GUI final : public UI {
     Widgets::AllocTrackerViewer m_allocTrackerViewer{settings.get<ShowAllocTracker>().value};
     Widgets::HWRegs m_hwRegs{settings.get<ShowHWRegs>().value};
     Widgets::MsanViewer m_msanViewer{settings.get<ShowMsanViewer>().value};
+    Widgets::About m_about{m_showAbout};
 
     EventBus::Listener m_listener;
 
@@ -559,6 +559,8 @@ class GUI final : public UI {
     std::string buildSaveStateFilename(std::string name);
     bool saveStateExists(std::filesystem::path filename);
     void saveScreenShot();
+    bool reportGLErrors() { return m_reportGLErrors; }
+    bool hasCoreProfile() { return m_hasCoreProfile; }
 
   private:
     void applyTheme(int theme);
@@ -589,7 +591,6 @@ class GUI final : public UI {
     Widgets::ShaderEditor m_outputShaderEditor = {"output"};
 
     Widgets::Updater m_updater;
-    bool m_aboutSelectAuthors = false;
     bool m_enableSplashScreen = true;
 
     void setDefaultShaders();
