@@ -166,6 +166,8 @@ class UvFile : public File, public UvThreadOp {
     virtual bool failed() final override { return m_failed; }
     virtual bool eof() final override;
     virtual std::filesystem::path filename() final override { return m_filename; }
+    virtual std::optional<bool> isEquivalent(IO<File> other) final override;
+    virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override;
     virtual File* dup() final override {
         return m_download   ? new UvFile(m_filename.string(), DOWNLOAD_URL)
                : writable() ? new UvFile(m_filename, FileOps::READWRITE)
@@ -279,6 +281,9 @@ class UvFifo : public File, public UvThreadOp {
     virtual size_t size() final override { return m_size.load(); }
     virtual bool eof() final override { return m_closed.load() && (m_size.load() == 0); }
     virtual bool failed() final override { return m_control->m_failed.test(); }
+    using File::isEquivalent;
+    // A network socket: no path names it.
+    virtual std::optional<bool> isEquivalent(std::filesystem::path) final override { return false; }
     bool isConnecting() { return m_control->m_connecting.test(); }
     // uv error code of a failed connect, or 0. Meaningful once failed() is set.
     // Without this a failed outgoing connection is a bare bool, which is enough

@@ -24,6 +24,13 @@
 #include "cdrom/cdriso.h"
 #include "iec-60908b/edcecc.h"
 
+std::optional<bool> PCSX::CDRIsoFile::isEquivalent(IO<File> other) {
+    if (other.holds(this)) return true;
+    return m_iso->isEquivalent(other);
+}
+
+std::optional<bool> PCSX::CDRIsoFile::isEquivalent(std::filesystem::path path) { return m_iso->isEquivalent(path); }
+
 PCSX::CDRIsoFile::CDRIsoFile(std::shared_ptr<CDRIso> iso, uint32_t lba, int32_t size, IEC60908b::SectorMode mode)
     : File(RW_SEEKABLE), m_iso(iso), m_lba(lba) {
     uint8_t* sector = m_cachedSector;

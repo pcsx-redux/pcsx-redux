@@ -49,6 +49,13 @@ class FFmpegAudioFile : public File {
         return new FFmpegAudioFile(m_file, m_channels, m_endianess, m_sampleFormat, m_frequency);
     };
     virtual bool failed() final override { return m_failed || m_file->failed(); }
+    virtual std::optional<bool> isEquivalent(IO<File> other) final override {
+        if (other.holds(this)) return true;
+        return m_file->isEquivalent(other);
+    }
+    virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override {
+        return m_file->isEquivalent(path);
+    }
 
   private:
     struct Private;

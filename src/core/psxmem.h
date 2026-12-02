@@ -296,6 +296,9 @@ class Memory {
         ssize_t wSeek(ssize_t pos, int wheel) final override;
         ssize_t wTell() final override { return m_ptrW; }
         size_t size() final override { return c_size; }
+        using File::isEquivalent;
+        // The emulated address space: no path names it.
+        virtual std::optional<bool> isEquivalent(std::filesystem::path) final override { return false; }
         ssize_t read(void *dest, size_t size) final override {
             auto ret = readAt(dest, size, m_ptrR);
             m_ptrR += ret;

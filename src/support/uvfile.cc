@@ -362,6 +362,19 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
     }
 }
 
+std::optional<bool> PCSX::UvFile::isEquivalent(PCSX::IO<PCSX::File> other) {
+    if (other.holds(this)) return true;
+    // A download's bytes come from the network, and its name is a URL, not a path.
+    if (m_failed || m_download || !other) return std::nullopt;
+    return other->isEquivalent(m_filename);
+}
+
+std::optional<bool> PCSX::UvFile::isEquivalent(std::filesystem::path path) {
+    if (m_failed) return std::nullopt;
+    if (m_download) return false;
+    return equivalentPaths(m_filename, path);
+}
+
 PCSX::UvFile::UvFile(const char *filename) : File(RO_SEEKABLE), m_filename(filename) {
     openwrapper(filename, UV_FS_O_RDONLY);
 }

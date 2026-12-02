@@ -31,8 +31,35 @@ SOFTWARE.
 #include "support/slice.h"
 #include "support/windowswrapper.h"
 
-std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File>) { return std::nullopt; }
+std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File> other) {
+    if (other.holds(this)) return true;
+    return std::nullopt;
+}
 std::optional<bool> PCSX::File::isEquivalent(std::filesystem::path) { return std::nullopt; }
+
+std::optional<bool> PCSX::File::equivalentPaths(const std::filesystem::path& mine, const std::filesystem::path& other) {
+    if (mine.empty() || other.empty()) return std::nullopt;
+    std::error_code ec;
+    auto mineStatus = std::filesystem::status(mine, ec);
+    if (ec || !std::filesystem::exists(mineStatus)) return std::nullopt;
+    auto otherStatus = std::filesystem::status(other, ec);
+    if (otherStatus.type() == std::filesystem::file_type::not_found) return false;
+    if (ec) return std::nullopt;
+    bool equivalent = std::filesystem::equivalent(mine, other, ec);
+    if (ec) return std::nullopt;
+    return equivalent;
+}
+
+std::optional<bool> PCSX::PosixFile::isEquivalent(PCSX::IO<PCSX::File> other) {
+    if (other.holds(this)) return true;
+    if (failed() || !other) return std::nullopt;
+    return other->isEquivalent(m_filename);
+}
+
+std::optional<bool> PCSX::PosixFile::isEquivalent(std::filesystem::path path) {
+    if (failed()) return std::nullopt;
+    return equivalentPaths(m_filename, path);
+}
 
 uint8_t PCSX::BufferFile::m_internalBuffer = 0;
 
