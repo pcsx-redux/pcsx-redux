@@ -139,6 +139,7 @@
     <ClCompile Include="..\..\src\gui\resources-win32.cc" />
     <ClCompile Include="..\..\src\gui\shaders\crt-lottes.cc" />
     <ClCompile Include="..\..\src\gui\themes\imgui_themes.cc" />
+    <ClCompile Include="..\..\src\gui\widgets\about.cc" />
     <ClCompile Include="..\..\src\gui\widgets\assembly.cc" />
     <ClCompile Include="..\..\src\gui\widgets\breakpoints.cc" />
     <ClCompile Include="..\..\src\gui\widgets\callstacks.cc" />
@@ -198,6 +199,7 @@
     <ClInclude Include="..\..\src\gui\luatvg.h" />
     <ClInclude Include="..\..\src\gui\resources.h" />
     <ClInclude Include="..\..\src\gui\shaders\crt-lottes.h" />
+    <ClInclude Include="..\..\src\gui\widgets\about.h" />
     <ClInclude Include="..\..\src\gui\widgets\assembly.h" />
     <ClInclude Include="..\..\src\gui\widgets\breakpoints.h" />
     <ClInclude Include="..\..\src\gui\widgets\callstacks.h" />

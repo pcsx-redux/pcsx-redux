@@ -115,6 +115,8 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
         m_vao.enableAttribute(5 + i);
     }
 
+    latchPolygonMode();
+
     // Make VRAM texture and attach it to draw frambuffer
     const int msaaSampleCount = g_emulator->settings.get<Emulator::SettingMSAA>();
     if (msaaSampleCount > 1 && glTexStorage2DMultisample != nullptr) {
@@ -659,13 +661,15 @@ bool PCSX::OpenGL_GPU::configure() {
     if (ImGui::Begin(_("OpenGL GPU configuration"), &m_showCfg)) {
         static std::function<const char *()> const c_polygonModeNames[] = {l_("Fill polygons"), l_("Wireframe"),
                                                                            l_("Vertices only")};
-        constexpr OpenGL::FillMode polygonModes[] = {OpenGL::FillPoly, OpenGL::DrawWire, OpenGL::DrawPoints};
 
-        if (ImGui::BeginCombo(_("Polygon rendering mode"), c_polygonModeNames[m_polygonModeIndex]())) {
+        // The preview shows the saved setting: the renderer only picks it up at the next vblank.
+        int polygonModeIndex = g_emulator->settings.get<Emulator::SettingPolygonMode>();
+        if (polygonModeIndex < 0 || polygonModeIndex > 2) polygonModeIndex = 0;
+        if (ImGui::BeginCombo(_("Polygon rendering mode"), c_polygonModeNames[polygonModeIndex]())) {
             for (auto i = 0; i < 3; i++) {
                 if (ImGui::Selectable(c_polygonModeNames[i]())) {
-                    m_polygonMode = polygonModes[i];
-                    m_polygonModeIndex = i;
+                    g_emulator->settings.get<Emulator::SettingPolygonMode>() = i;
+                    changed = true;
                 }
             }
             ImGui::EndCombo();
@@ -762,6 +766,13 @@ void PCSX::OpenGL_GPU::updateDrawArea() {
     setScissorArea();
 }
 
+void PCSX::OpenGL_GPU::latchPolygonMode() {
+    constexpr OpenGL::FillMode polygonModes[] = {OpenGL::FillPoly, OpenGL::DrawWire, OpenGL::DrawPoints};
+    int index = g_emulator->settings.get<Emulator::SettingPolygonMode>();
+    if (index < 0 || index > 2) index = 0;
+    m_polygonMode = polygonModes[index];
+}
+
 // Set the OpenGL scissor based on our PS1's drawing area.
 void PCSX::OpenGL_GPU::setScissorArea() {
     OpenGL::setScissor(m_scissorBox.x, m_scissorBox.y, m_scissorBox.width, m_scissorBox.height);
@@ -783,6 +794,7 @@ void PCSX::OpenGL_GPU::vblank(bool fromGui) {
     if (m_polygonMode != OpenGL::FillPoly) {
         OpenGL::setFillMode(OpenGL::FillPoly);
     }
+    latchPolygonMode();
 
     // Disable scissor before passing the GPU to the frontend. This is also necessary as scissor testing affects
     // glBlitFramebuffer
@@ -1536,12 +1548,12 @@ void PCSX::OpenGL_GPU::write0(BlitVramVram *prim) {
     width = ((width - 1) & 0x3ff) + 1;
     height = ((height - 1) & 0x1ff) + 1;
 
-    // Source and destination Y each wrap per row through resolveVramY(), and rows landing on an
-    // unpopulated upper bank (open bus on a 1MB fitment) are dropped. A single blit only covers a copy
-    // that is contiguous on both ends.
+    // Source and destination X each wrap at 1024 and Y per row through resolveVramY(), and rows
+    // landing on an unpopulated upper bank (open bus on a 1MB fitment) are dropped. A single blit
+    // only covers a copy that is contiguous on both ends.
     const unsigned srcY0 = resolveVramY(srcY);
     const unsigned destY0 = resolveVramY(destY);
-    bool contiguous = true;
+    bool contiguous = (srcX + width <= unsigned(vramWidth)) && (destX + width <= unsigned(vramWidth));
     for (uint32_t j = 0; contiguous && (j < height); j++) {
         contiguous =
             !vramOpenBus(destY + j) && (resolveVramY(srcY + j) == srcY0 + j) && (resolveVramY(destY + j) == destY0 + j);

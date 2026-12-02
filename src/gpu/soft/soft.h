@@ -209,6 +209,9 @@ struct SoftRenderer {
     // Row parity drawing primitives must not write (see RasterState::skipParity), or -1. Set from the
     // emulation thread, in primitive order, by impl::updateSkipParity().
     int8_t m_skipParity = -1;
+    // emulator.PolygonMode as latched at the last vblank: 0 fills polygons, 1 draws their edges with the
+    // line rasterizer, 2 plots their vertices. Set by impl::latchPolygonMode(), in primitive order.
+    int8_t m_polygonMode = 0;
     int16_t m_m1 = 255, m_m2 = 255, m_m3 = 255;
     GPU::TexDepth m_globalTextTP;
 

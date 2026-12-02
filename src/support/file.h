@@ -36,6 +36,7 @@ SOFTWARE.
 #include <concepts>
 #include <deque>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <queue>
 #include <string>
@@ -259,6 +260,10 @@ class File {
   protected:
     File(FileType filetype) : m_filetype(filetype) {}
     const FileType m_filetype;
+    // Where a seek lands. SEEK_END adds pos to size, as fseek does, and the target is held to
+    // [0, limit]; an unknown wheel leaves current unchanged.
+    static size_t seekTarget(size_t current, size_t size, ssize_t pos, int wheel, size_t limit);
+    constexpr static size_t c_unboundedSeek = size_t(std::numeric_limits<ssize_t>::max());
 
   private:
     void addRef() { ++m_refCount; }
@@ -418,6 +423,10 @@ class PosixFile : public File {
     virtual std::filesystem::path filename() final override { return m_filename; }
     virtual int getc() final override {
         if (failed()) throw std::runtime_error("Invalid file");
+        if (!m_atReadPtr) {
+            if (fseek(m_handle, m_ptrR, SEEK_SET) < 0) throw std::runtime_error("Error seeking file...");
+            m_atReadPtr = true;
+        }
         int r = fgetc(m_handle);
         if (r >= 0) m_ptrR++;
         return r;
@@ -463,6 +472,8 @@ class PosixFile : public File {
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
     bool m_writeFailed = false;
+    // Whether the stdio cursor sits at m_ptrR with no write since, so getc() can read without a seek.
+    bool m_atReadPtr = true;
 };
 
 class SubFile : public File {

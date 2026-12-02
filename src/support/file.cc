@@ -85,35 +85,38 @@ void PCSX::BufferFile::closeInternal() {
     m_ptrW = 0;
 }
 
-ssize_t PCSX::BufferFile::rSeek(ssize_t pos, int wheel) {
+size_t PCSX::File::seekTarget(size_t current, size_t size, ssize_t pos, int wheel, size_t limit) {
+    size_t base;
     switch (wheel) {
         case SEEK_SET:
-            m_ptrR = pos;
-            break;
-        case SEEK_END:
-            m_ptrR = m_size - pos;
+            base = 0;
             break;
         case SEEK_CUR:
-            m_ptrR += pos;
+            base = current;
             break;
+        case SEEK_END:
+            base = size;
+            break;
+        default:
+            return current;
     }
-    m_ptrR = std::max(std::min(m_ptrR, m_size), size_t(0));
+    size_t target;
+    if (pos < 0) {
+        size_t back = size_t(-(pos + 1)) + 1;
+        target = back > base ? 0 : base - back;
+    } else {
+        target = size_t(pos) > limit - std::min(base, limit) ? limit : base + size_t(pos);
+    }
+    return std::min(target, limit);
+}
+
+ssize_t PCSX::BufferFile::rSeek(ssize_t pos, int wheel) {
+    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
     return m_ptrR;
 }
 
 ssize_t PCSX::BufferFile::wSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrW = pos;
-            break;
-        case SEEK_END:
-            m_ptrW = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrW += pos;
-            break;
-    }
-    m_ptrW = std::max(m_ptrW, size_t(0));
+    m_ptrW = seekTarget(m_ptrW, m_size, pos, wheel, c_unboundedSeek);
     return m_ptrW;
 }
 
@@ -230,6 +233,7 @@ ssize_t PCSX::PosixFile::rSeek(ssize_t pos, int wheel) {
     }
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     m_ptrR = ftell(m_handle);
+    m_atReadPtr = true;
     return m_ptrR;
 }
 
@@ -247,6 +251,7 @@ ssize_t PCSX::PosixFile::wSeek(ssize_t pos, int wheel) {
     }
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     m_ptrW = ftell(m_handle);
+    m_atReadPtr = false;
     return m_ptrW;
 }
 
@@ -254,6 +259,7 @@ size_t PCSX::PosixFile::size() {
     if (failed()) throw std::runtime_error("Invalid file");
     ssize_t ret = fseek(m_handle, 0, SEEK_END);
     if (ret < 0) throw std::runtime_error("Can't seek file...");
+    m_atReadPtr = false;
     return ftell(m_handle);
 }
 
@@ -265,6 +271,7 @@ ssize_t PCSX::PosixFile::read(void *dest, size_t size) {
     ret = fread(dest, 1, size, m_handle);
     if (ret < 0) throw std::runtime_error("Error reading file...");
     m_ptrR += ret;
+    m_atReadPtr = true;
     return ret;
 }
 
@@ -273,6 +280,7 @@ ssize_t PCSX::PosixFile::write(const void *src, size_t size) {
     ssize_t ret = fseek(m_handle, m_ptrW, SEEK_SET);
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     ret = fwrite(src, 1, size, m_handle);
+    m_atReadPtr = false;
     if (ret < 0) throw std::runtime_error("Error writing file...");
     if (size_t(ret) != size) m_writeFailed = true;
     m_ptrW += ret;
@@ -292,18 +300,7 @@ int PCSX::PosixFile::closeChecked() {
 }
 
 ssize_t PCSX::SubFile::rSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrR = pos;
-            break;
-        case SEEK_END:
-            m_ptrR = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrR += pos;
-            break;
-    }
-    m_ptrR = std::max(std::min(m_ptrR, m_size), size_t(0));
+    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
     return m_ptrR;
 }
 
@@ -329,18 +326,7 @@ ssize_t PCSX::SubFile::readAt(void *dest, size_t size, size_t ptr) {
 }
 
 ssize_t PCSX::SubFile::wSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrW = pos;
-            break;
-        case SEEK_END:
-            m_ptrW = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrW += pos;
-            break;
-    }
-    m_ptrW = std::max(std::min(m_ptrW, m_size), size_t(0));
+    m_ptrW = seekTarget(m_ptrW, m_size, pos, wheel, m_size);
     return m_ptrW;
 }
 
