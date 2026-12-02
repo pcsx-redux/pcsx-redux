@@ -84,16 +84,17 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
         iso->readSectors(lba, buffer, 1);
         bool sync = buffer[0] == 0 && buffer[11] == 0;
         for (unsigned i = 1; i < 11 && sync; i++) sync = buffer[i] == 0xff;
-        uint8_t msf[3] = {buffer[12], buffer[13], buffer[14]};
-        IEC60908b::MSF sectorMSF;
-        sectorMSF.fromBCD(msf);
-        bool badMSF = sectorMSF.toLBA() != (lba + 150);
+        IEC60908b::MSF sectorMSF(lba + 150);
+        uint8_t msf[3];
+        sectorMSF.toBCD(msf);
+        bool badMSF = buffer[12] != msf[0] || buffer[13] != msf[1] || buffer[14] != msf[2];
         bool edcBad = false;
         bool eccBad = false;
         buffer[0] = buffer[11] = 0;
         for (unsigned i = 1; i < 11; i++) buffer[i] = 0xff;
-        sectorMSF = IEC60908b::MSF(lba + 150);
-        sectorMSF.toBCD(buffer + 12);
+        buffer[12] = msf[0];
+        buffer[13] = msf[1];
+        buffer[14] = msf[2];
         if (!out && (buffer[15] == 2)) {
             std::memcpy(computed, buffer, sizeof(computed));
             compute_edcecc(computed);
