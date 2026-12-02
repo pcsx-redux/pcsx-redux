@@ -1271,6 +1271,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
     switch (m_state) {
         case READ_COMMAND:
             m_gpu->m_readFifo->reset();
+            m_gpu->m_readLatchPending = false;
             m_state = READ_XY;
             if (buf.isEmpty()) return;
             [[fallthrough]];
@@ -1308,7 +1309,6 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                 firstLen += take;
                 m_gpu->m_readFifo->pushSlice(std::move(slice));
             };
-            m_gpu->m_readLatchPending = false;
             for (auto l = y; l < y + h; l++) {
                 Slice slice;
                 if (m_gpu->vramOpenBus(l)) {
