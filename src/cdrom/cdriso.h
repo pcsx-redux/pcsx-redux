@@ -69,6 +69,16 @@ class CDRIso {
 
     bool CheckSBI(const uint8_t* time);
 
+    std::optional<bool> isEquivalent(IO<File> isoFile) {
+        if (!m_cdHandle) return false;
+        if (!isoFile) return false;
+        return m_cdHandle->isEquivalent(isoFile);
+    }
+    std::optional<bool> isEquivalent(std::filesystem::path isoPath) {
+        if (!m_cdHandle) return false;
+        return m_cdHandle->isEquivalent(isoPath);
+    }
+
   private:
     CDRIso();
     bool open(IO<File> isoFile);
