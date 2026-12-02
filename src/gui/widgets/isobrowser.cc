@@ -761,7 +761,7 @@ recomputed.)"));
                 while (clipper.Step()) {
                     for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
                         const auto& sector = m_brokenSectors[i];
-                        auto line = fmt::format("{} ({}) MODE{} FORM{}- {}{}{}{}{}", IEC60908b::MSF(sector.lba),
+                        auto line = fmt::format("{} ({}) MODE{} FORM{}- {}{}{}{}{}", IEC60908b::MSF(sector.lba + 150),
                                                 sector.lba, sector.mode, sector.form, sector.edcBad ? " - EDC" : "",
                                                 sector.eccBad ? " - ECC" : "", sector.badSync ? " - Sync" : "",
                                                 sector.badMSF ? " - MSF" : "",
