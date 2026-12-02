@@ -31,6 +31,8 @@ SOFTWARE.
 #include "support/slice.h"
 #include "support/windowswrapper.h"
 
+std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File>) { return std::nullopt; }
+
 uint8_t PCSX::BufferFile::m_internalBuffer = 0;
 
 PCSX::BufferFile::BufferFile(void *data, size_t size) : File(RO_SEEKABLE) {
