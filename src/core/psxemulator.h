@@ -254,14 +254,14 @@ class Emulator {
              SettingMemoryFillValue, Setting2MBVRAM, SettingGUITheme, SettingDither, SettingCachedDithering,
              SettingSoftGPUThreaded, SettingDeinterlace, SettingGLErrorReporting, SettingGLErrorReportingSeverity,
              SettingFullCaching, SettingHardwareRenderer, SettingPolygonMode, SettingShownAutoUpdateConfig,
-             SettingAutoUpdate, SettingMSAA,
-             SettingLinearFiltering, SettingKioskMode, SettingMcd1Pocketstation, SettingMcd2Pocketstation,
-             SettingPocketstationBios, SettingBiosBrowsePath, SettingEXP1Filepath, SettingEXP1BrowsePath,
-             SettingPIOConnected, SettingMapBrowsePath, SettingOpenDialogFavorites, SettingRewindInterval,
-             SettingRewindCount, SettingCDRomEntropySeed, SettingMcd1B, SettingMcd1C, SettingMcd1D, SettingMcd2B,
-             SettingMcd2C, SettingMcd2D, SettingMcd1BInserted, SettingMcd1CInserted, SettingMcd1DInserted,
-             SettingMcd2BInserted, SettingMcd2CInserted, SettingMcd2DInserted, SettingScreenshotDir,
-             SettingSaveStateDir, SettingStrictHardware, SettingStrictCDReadErrorRate, SettingStrictCDReadErrorSeed>
+             SettingAutoUpdate, SettingMSAA, SettingLinearFiltering, SettingKioskMode, SettingMcd1Pocketstation,
+             SettingMcd2Pocketstation, SettingPocketstationBios, SettingBiosBrowsePath, SettingEXP1Filepath,
+             SettingEXP1BrowsePath, SettingPIOConnected, SettingMapBrowsePath, SettingOpenDialogFavorites,
+             SettingRewindInterval, SettingRewindCount, SettingCDRomEntropySeed, SettingMcd1B, SettingMcd1C,
+             SettingMcd1D, SettingMcd2B, SettingMcd2C, SettingMcd2D, SettingMcd1BInserted, SettingMcd1CInserted,
+             SettingMcd1DInserted, SettingMcd2BInserted, SettingMcd2CInserted, SettingMcd2DInserted,
+             SettingScreenshotDir, SettingSaveStateDir, SettingStrictHardware, SettingStrictCDReadErrorRate,
+             SettingStrictCDReadErrorSeed>
         settings;
     class PcsxConfig {
       public:
