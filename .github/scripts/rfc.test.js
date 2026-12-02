@@ -56,7 +56,7 @@ test('the real stakeholders file parses', () => {
     }
 });
 
-test('run sets statuses, comments on labeling, rewrites the index', async () => {
+test('run sets its own status, comments on labeling, rewrites the index', async () => {
     const calls = [];
     const prs = [
         { number: 37, title: 'monitor: protocol v3', labels: [{ name: 'rfc' }], head: { sha: 'aaa' }, user: { login: 'rixnobis' } },
@@ -94,7 +94,7 @@ test('run sets statuses, comments on labeling, rewrites the index', async () => 
     await rfc.run({ github, context, core, now: t0 + DAY, stakeholdersText: '* @nicolasnoble\nmonitor/ @spicyjpeg\n' });
 
     const statuses = calls.filter((c) => c[0] === 'status').map((c) => [c[1].sha, c[1].state]);
-    assert.deepStrictEqual(statuses, [['aaa', 'failure'], ['bbb', 'success']]);
+    assert.deepStrictEqual(statuses, [['aaa', 'failure']]);
     const comment = calls.find((c) => c[0] === 'comment')[1];
     assert.match(comment.body, /2026-09-08 12:00 UTC/);
     assert.match(comment.body, /@nicolasnoble @spicyjpeg/);
@@ -129,4 +129,30 @@ test('a shared head commit gets the failing verdict', async () => {
     const context = { repo: { owner: 'o', repo: 'r' }, eventName: 'schedule', payload: {} };
     await rfc.run({ github, context, core: { info() {}, warning() {} }, now: t0 + DAY });
     assert.deepStrictEqual(statuses, [['same', 'failure']]);
+});
+
+test('the hourly run does not overwrite a newer verdict on a shared head', async () => {
+    const statuses = [];
+    const b = { number: 2, title: 'b', labels: [], head: { sha: 's' }, user: { login: 'x' } };
+    const a = { number: 1, title: 'a', labels: [{ name: 'rfc' }], head: { sha: 's' }, user: { login: 'x' } };
+    // The run starts with only B on the commit; RFC pull request A moves there
+    // and its own run writes failure before the hourly run gets to publish.
+    const lists = [[b], [a, b]];
+    let n = 0;
+    const github = {
+        paginate: async (fn, args) => fn(args),
+        rest: {
+            pulls: { list: () => lists[Math.min(n++, lists.length - 1)] },
+            issues: { listEvents: () => [on(t0)], listForRepo: () => [] },
+            repos: {
+                listCommitStatusesForRef: async () => ({
+                    data: [{ context: 'rfc-moratorium', state: 'failure', description: 'stale' }],
+                }),
+                createCommitStatus: async (a) => statuses.push([a.sha, a.state]),
+            },
+        },
+    };
+    const context = { repo: { owner: 'o', repo: 'r' }, eventName: 'schedule', payload: {} };
+    await rfc.run({ github, context, core: { info() {}, warning() {} }, now: t0 + DAY });
+    assert.deepStrictEqual(statuses.map((x) => x[1]).filter((x) => x !== 'failure'), []);
 });
