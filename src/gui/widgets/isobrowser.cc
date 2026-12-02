@@ -41,6 +41,9 @@
 PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::computeCRC(std::shared_ptr<CDRIso> iso) {
     auto time = std::chrono::steady_clock::now();
 
+    // Clear the previous results, so a pass that stops on a read error does not leave them displayed.
+    m_fullCRC = 0;
+    for (auto& crc : m_crcs) crc = 0;
     uint32_t fullCRC = crc32(0L, Z_NULL, 0);
     uint32_t lba = 0;
     for (unsigned t = 1; t <= iso->getTN(); t++) {
@@ -861,66 +864,65 @@ recomputed.)"));
         }
     }
 
+    // Handle extract dialog result here, so a collapsed filesystem panel does not drop it.
+    if (saveDialogDone && !repairDialogDone) {
+        auto selected = m_saveFileDialog.selected();
+        if (!selected.empty() && m_hasSelection) {
+            auto destPath = reinterpret_cast<const char*>(selected[0].c_str());
+            uint32_t lba = m_selectedLBA;
+            uint32_t size = m_selectedSize;
+            IEC60908b::SectorMode mode = m_selectedMode;
+            auto isoPtr = m_cachedIso.lock();
+            if (isoPtr) {
+                m_extractionProgress = 0.0f;
+                m_extractionCoroutine = [](IsoBrowser* self, std::shared_ptr<CDRIso> iso, uint32_t lba, uint32_t size,
+                                           IEC60908b::SectorMode mode, std::string dest) -> Coroutine<> {
+                    auto time = std::chrono::steady_clock::now();
+                    IO<File> src(new CDRIsoFile(iso, lba, size, mode));
+                    if (src->failed()) {
+                        g_system->printf(_("ISO extract: failed to open source region.\n"));
+                        co_return;
+                    }
+                    IO<File> out(new UvFile(dest, FileOps::TRUNCATE));
+                    if (out->failed()) {
+                        g_system->printf(_("ISO extract: failed to open destination file.\n"));
+                        co_return;
+                    }
+                    uint8_t buffer[2048];
+                    uint32_t remaining = size;
+                    uint32_t written = 0;
+                    while (remaining > 0) {
+                        uint32_t chunk = std::min(remaining, (uint32_t)sizeof(buffer));
+                        auto read = src->read(buffer, chunk);
+                        if (read <= 0) {
+                            g_system->printf(_("ISO extract: failed while reading ISO data.\n"));
+                            co_return;
+                        }
+                        auto wrote = out->write(buffer, read);
+                        if (wrote != read) {
+                            g_system->printf(_("ISO extract: failed while writing destination file.\n"));
+                            co_return;
+                        }
+                        remaining -= static_cast<uint32_t>(read);
+                        written += static_cast<uint32_t>(read);
+                        if (std::chrono::steady_clock::now() - time > std::chrono::milliseconds(50)) {
+                            self->m_extractionProgress = (float)written / (float)size;
+                            co_yield self->m_extractionCoroutine.awaiter();
+                            time = std::chrono::steady_clock::now();
+                        }
+                    }
+                    self->m_extractionProgress = 1.0f;
+                }(this, isoPtr, lba, size, mode, destPath);
+            }
+        }
+    }
+
     if (m_reader && ImGui::CollapsingHeader(_("Filesystem"), ImGuiTreeNodeFlags_DefaultOpen)) {
         bool extracting = !m_extractionCoroutine.done();
 
         if (extracting) {
             ImGui::ProgressBar(m_extractionProgress);
             m_extractionCoroutine.resume();
-        }
-
-        // Handle extract dialog result
-        if (saveDialogDone && !repairDialogDone) {
-            auto selected = m_saveFileDialog.selected();
-            if (!selected.empty() && m_hasSelection) {
-                auto destPath = reinterpret_cast<const char*>(selected[0].c_str());
-                uint32_t lba = m_selectedLBA;
-                uint32_t size = m_selectedSize;
-                IEC60908b::SectorMode mode = m_selectedMode;
-                auto isoPtr = m_cachedIso.lock();
-                if (isoPtr) {
-                    m_extractionProgress = 0.0f;
-                    m_extractionCoroutine = [](IsoBrowser* self, std::shared_ptr<CDRIso> iso, uint32_t lba,
-                                               uint32_t size, IEC60908b::SectorMode mode,
-                                               std::string dest) -> Coroutine<> {
-                        auto time = std::chrono::steady_clock::now();
-                        IO<File> src(new CDRIsoFile(iso, lba, size, mode));
-                        if (src->failed()) {
-                            g_system->printf(_("ISO extract: failed to open source region.\n"));
-                            co_return;
-                        }
-                        IO<File> out(new UvFile(dest, FileOps::TRUNCATE));
-                        if (out->failed()) {
-                            g_system->printf(_("ISO extract: failed to open destination file.\n"));
-                            co_return;
-                        }
-                        uint8_t buffer[2048];
-                        uint32_t remaining = size;
-                        uint32_t written = 0;
-                        while (remaining > 0) {
-                            uint32_t chunk = std::min(remaining, (uint32_t)sizeof(buffer));
-                            auto read = src->read(buffer, chunk);
-                            if (read <= 0) {
-                                g_system->printf(_("ISO extract: failed while reading ISO data.\n"));
-                                co_return;
-                            }
-                            auto wrote = out->write(buffer, read);
-                            if (wrote != read) {
-                                g_system->printf(_("ISO extract: failed while writing destination file.\n"));
-                                co_return;
-                            }
-                            remaining -= static_cast<uint32_t>(read);
-                            written += static_cast<uint32_t>(read);
-                            if (std::chrono::steady_clock::now() - time > std::chrono::milliseconds(50)) {
-                                self->m_extractionProgress = (float)written / (float)size;
-                                co_yield self->m_extractionCoroutine.awaiter();
-                                time = std::chrono::steady_clock::now();
-                            }
-                        }
-                        self->m_extractionProgress = 1.0f;
-                    }(this, isoPtr, lba, size, mode, destPath);
-                }
-            }
         }
 
         // Handle replace dialog result
