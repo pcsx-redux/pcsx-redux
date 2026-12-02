@@ -95,6 +95,7 @@ int32_t PCSX::SoftGPU::impl::initBackend(UI *ui) {
     m_statusRet |= GPUSTATUS_READYFORCOMMANDS;
 
     setThreaded(g_emulator->settings.get<Emulator::SettingSoftGPUThreaded>());
+    latchPolygonMode();
 
     return 0;
 }
@@ -270,6 +271,9 @@ void PCSX::SoftGPU::impl::vblank(bool fromGui) {
     }
 
     m_doVSyncUpdate = false;  // vsync done
+
+    // After the frame, so a frame is never drawn in two modes.
+    latchPolygonMode();
 }
 
 void PCSX::SoftGPU::impl::presentFromGui() {
@@ -437,6 +441,45 @@ void PCSX::SoftGPU::impl::exec(FastFill *prim) {
     m_doVSyncUpdate = true;
 }
 
+// emulator.PolygonMode 1 and 2 for GP0(20h-3Fh). The polygon's edges go through the line rasterizer, so
+// they honour the drawing area, the drawing offset (already applied to xs/ys), the mask bits and the
+// semi-transparency of the polygon exactly like a GP0(40h-5Fh) line does; they are never textured. Flat
+// polygons use the first vertex colour, gouraud ones interpolate the vertex colours along each edge, and
+// textured polygons without modulation (no usable vertex colour) are drawn white. Quads are drawn as the
+// two triangles (0,1,2) and (1,3,2) the fill path splits them into, diagonal included, matching the OpenGL
+// renderer's wireframe. Mode 2 plots one pixel per vertex. Rectangles and sprites (GP0 60h-7Fh) and VRAM
+// fills (GP0 02h) are 2D UI and stay filled in every mode.
+template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured,
+          PCSX::GPU::Modulation modulation, typename Prim>
+void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs, const int16_t *ys) {
+    constexpr int n = shape == Shape::Quad ? 4 : 3;
+    // Keep the texpage side effect of a textured polygon (it sets the blend equation later primitives use).
+    if constexpr (textured == Textured::Yes) {
+        if (!m_disableTexturesInPolygons) texturePage(&prim->tpage);
+    }
+    int32_t colors[4];
+    for (int i = 0; i < n; i++) {
+        if constexpr ((textured == Textured::Yes) && (modulation == Modulation::Off)) {
+            colors[i] = 0xffffff;
+        } else if constexpr (shading == Shading::Flat) {
+            colors[i] = prim->colors[0];
+        } else {
+            colors[i] = prim->colors[i];
+        }
+    }
+    if (m_polygonMode == 2) {
+        for (int i = 0; i < n; i++) drawLine<Shading::Flat>(xs[i], ys[i], xs[i], ys[i], colors[i], colors[i]);
+        return;
+    }
+    // Triangle edges, then for a quad the two outer edges of its second triangle (1,3,2).
+    static constexpr int edges[5][2] = {{0, 1}, {1, 2}, {2, 0}, {1, 3}, {3, 2}};
+    constexpr int edgeCount = shape == Shape::Quad ? 5 : 3;
+    for (int e = 0; e < edgeCount; e++) {
+        const int a = edges[e][0], b = edges[e][1];
+        drawLine<shading>(xs[a], ys[a], xs[b], ys[b], colors[a], colors[b]);
+    }
+}
+
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
           PCSX::GPU::Modulation modulation>
 void PCSX::SoftGPU::impl::exec(Poly<shading, shape, textured, blend, modulation> *prim) {
@@ -479,6 +522,13 @@ void PCSX::SoftGPU::impl::exec(Poly<shading, shape, textured, blend, modulation>
             m_m3 = (prim->colors[0] >> 16) & 0xff;
         } else {
             m_m1 = m_m2 = m_m3 = 128;
+        }
+
+        if (m_polygonMode != 0) {
+            const int16_t xs[4] = {x0, x1, x2, x3};
+            const int16_t ys[4] = {y0, y1, y2, y3};
+            drawPolygonWireOrPoints<shading, shape, textured, modulation>(prim, xs, ys);
+            return;
         }
 
         if constexpr (shading == Shading::Flat) {
@@ -1089,6 +1139,20 @@ void PCSX::SoftGPU::VramWriteOp::run(PCSX::SoftGPU::impl &r) {
 }
 
 void PCSX::SoftGPU::SkipParityOp::run(PCSX::SoftGPU::impl &r) { r.m_skipParity = parity; }
+
+void PCSX::SoftGPU::PolygonModeOp::run(PCSX::SoftGPU::impl &r) { r.m_polygonMode = mode; }
+
+void PCSX::SoftGPU::impl::latchPolygonMode() {
+    int mode = g_emulator->settings.get<Emulator::SettingPolygonMode>();
+    if (mode < 0 || mode > 2) mode = 0;
+    if (mode == m_pushedPolygonMode) return;
+    m_pushedPolygonMode = mode;
+    if (m_queue.running()) {
+        m_queue.push(std::make_unique<PolygonModeOp>(mode));
+    } else {
+        m_polygonMode = mode;
+    }
+}
 
 // clang-format off
 void PCSX::SoftGPU::impl::write0(Poly<Shading::Flat, Shape::Tri, Textured::No, Blend::Off, Modulation::Off> *prim) { dispatchPoly(prim); }

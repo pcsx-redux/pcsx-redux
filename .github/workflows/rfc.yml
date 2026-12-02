@@ -16,10 +16,18 @@ permissions:
   pull-requests: write
   statuses: write
 
-# A labeled run posts the announcement, so it gets its own group: a pending
-# run in a shared group is replaced by the next one and would be lost.
+# A group keeps one pending run and cancels the one it replaces. A labeled run
+# posts the announcement, so it gets a group of its own and is never lost.
+# Other pull request runs only write their own head commit's status, so they
+# group per head commit: two pull requests on one commit run in turn, and runs
+# on other commits never wait behind them. The hourly and manual runs write
+# every status and stay serialized in 'rfc'; they read the pull requests again
+# before each write, so a newer verdict from a pull request run stands.
 concurrency:
-  group: ${{ github.event.action == 'labeled' && format('rfc-labeled-{0}', github.run_id) || 'rfc' }}
+  group: >-
+    ${{ github.event.action == 'labeled' && format('rfc-labeled-{0}', github.run_id)
+    || github.event_name == 'pull_request_target' && format('rfc-sha-{0}', github.event.pull_request.head.sha)
+    || 'rfc' }}
   cancel-in-progress: false
 
 jobs:
