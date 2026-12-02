@@ -73,6 +73,15 @@ struct SkipParityOp final : SoftOp {
     void run(impl &r) override;
 };
 
+// The emulator.PolygonMode setting (0 fill, 1 wireframe, 2 points), latched by the
+// emulation thread at vblank and handed to the renderer in primitive order, so a
+// frame is never drawn in two modes.
+struct PolygonModeOp final : SoftOp {
+    int8_t mode;
+    explicit PolygonModeOp(int8_t m) : mode(m) {}
+    void run(impl &r) override;
+};
+
 // Single producer (the emulation thread), single consumer (the renderer
 // thread). The renderer is the only thread touching VRAM and render state
 // while it runs; the producer calls sync() before anything that reads them.
