@@ -417,6 +417,10 @@ class PosixFile : public File {
     virtual std::filesystem::path filename() final override { return m_filename; }
     virtual int getc() final override {
         if (failed()) throw std::runtime_error("Invalid file");
+        if (!m_atReadPtr) {
+            if (fseek(m_handle, m_ptrR, SEEK_SET) < 0) throw std::runtime_error("Error seeking file...");
+            m_atReadPtr = true;
+        }
         int r = fgetc(m_handle);
         if (r >= 0) m_ptrR++;
         return r;
@@ -462,6 +466,8 @@ class PosixFile : public File {
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
     bool m_writeFailed = false;
+    // Whether the stdio cursor sits at m_ptrR with no write since, so getc() can read without a seek.
+    bool m_atReadPtr = true;
 };
 
 class SubFile : public File {

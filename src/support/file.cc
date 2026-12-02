@@ -230,6 +230,7 @@ ssize_t PCSX::PosixFile::rSeek(ssize_t pos, int wheel) {
     }
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     m_ptrR = ftell(m_handle);
+    m_atReadPtr = true;
     return m_ptrR;
 }
 
@@ -247,6 +248,7 @@ ssize_t PCSX::PosixFile::wSeek(ssize_t pos, int wheel) {
     }
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     m_ptrW = ftell(m_handle);
+    m_atReadPtr = false;
     return m_ptrW;
 }
 
@@ -254,6 +256,7 @@ size_t PCSX::PosixFile::size() {
     if (failed()) throw std::runtime_error("Invalid file");
     ssize_t ret = fseek(m_handle, 0, SEEK_END);
     if (ret < 0) throw std::runtime_error("Can't seek file...");
+    m_atReadPtr = false;
     return ftell(m_handle);
 }
 
@@ -265,6 +268,7 @@ ssize_t PCSX::PosixFile::read(void *dest, size_t size) {
     ret = fread(dest, 1, size, m_handle);
     if (ret < 0) throw std::runtime_error("Error reading file...");
     m_ptrR += ret;
+    m_atReadPtr = true;
     return ret;
 }
 
@@ -273,6 +277,7 @@ ssize_t PCSX::PosixFile::write(const void *src, size_t size) {
     ssize_t ret = fseek(m_handle, m_ptrW, SEEK_SET);
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     ret = fwrite(src, 1, size, m_handle);
+    m_atReadPtr = false;
     if (ret < 0) throw std::runtime_error("Error writing file...");
     if (size_t(ret) != size) m_writeFailed = true;
     m_ptrW += ret;
