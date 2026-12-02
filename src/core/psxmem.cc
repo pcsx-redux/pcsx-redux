@@ -888,13 +888,24 @@ std::string_view PCSX::Memory::getBiosVersionString() {
     return it->second;
 }
 
+// A position in this file is a guest address, often straight from a register. Where ssize_t is
+// 32 bits (wasm32) a KSEG0 or KSEG1 address arrives negative, so a SEEK_SET takes the bits as
+// the unsigned address they are. A 64-bit ssize_t holds every 32-bit address as is.
 ssize_t PCSX::Memory::MemoryAsFile::rSeek(ssize_t pos, int wheel) {
-    m_ptrR = seekTarget(m_ptrR, c_size, pos, wheel, c_size);
+    if (sizeof(ssize_t) == 4 && wheel == SEEK_SET) {
+        m_ptrR = size_t(pos);
+    } else {
+        m_ptrR = seekTarget(m_ptrR, c_size, pos, wheel, c_size);
+    }
     return m_ptrR;
 }
 
 ssize_t PCSX::Memory::MemoryAsFile::wSeek(ssize_t pos, int wheel) {
-    m_ptrW = seekTarget(m_ptrW, c_size, pos, wheel, c_size);
+    if (sizeof(ssize_t) == 4 && wheel == SEEK_SET) {
+        m_ptrW = size_t(pos);
+    } else {
+        m_ptrW = seekTarget(m_ptrW, c_size, pos, wheel, c_size);
+    }
     return m_ptrW;
 }
 
