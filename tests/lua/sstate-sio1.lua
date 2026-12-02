@@ -164,9 +164,8 @@ local function sameAsControl(control, got, what)
               what .. ': ' .. name .. ' reads ' .. hex(got[name]) .. ', expected ' .. hex(control[name]))
     end
     for i = 1, 4 do
-        check(noRxrdy(got.after[i]) == noRxrdy(control.after[i]),
-              what .. ': STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]) .. ', expected ' ..
-                  hex(control.after[i]))
+        check(noRxrdy(got.after[i]) == noRxrdy(control.after[i]), what .. ': STAT after DATA read ' .. i .. ' is ' ..
+                  hex(got.after[i]) .. ', expected ' .. hex(control.after[i]))
     end
 end
 
@@ -176,12 +175,11 @@ local function expectBuffer(got, content, what)
     check(bit.band(got.stat, RXRDY) ~= 0, what .. ': RXRDY not set')
     for i = 1, 4 do
         local expected = content:byte(math.min(i, #content))
-        check(got.data[i] == expected, what .. ': DATA read ' .. i .. ' is ' .. hex(got.data[i]) .. ', expected ' ..
-                  hex(expected))
+        check(got.data[i] == expected,
+              what .. ': DATA read ' .. i .. ' is ' .. hex(got.data[i]) .. ', expected ' .. hex(expected))
         local ready = bit.band(got.after[i], RXRDY) ~= 0
-        check(ready == (i < #content),
-              what .. ': STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]) .. ', RXRDY should be ' ..
-                  tostring(i < #content))
+        check(ready == (i < #content), what .. ': STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]) ..
+                  ', RXRDY should be ' .. tostring(i < #content))
     end
 end
 

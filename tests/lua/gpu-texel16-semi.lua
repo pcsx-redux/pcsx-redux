@@ -47,8 +47,8 @@ local function append(list, words) for _, w in ipairs(words) do list[#list + 1] 
 local function texelCommands()
     local words = {
         0xe1000000 + TPAGE + bit.lshift(1, 10), -- drawing to the display area allowed
-        0xe2000000, 0xe3000000, 0xe4000000 + bit.lshift(511, 10) + 1023, 0xe5000000, 0xe6000000,
-        0x02808080, xy(0, 0), xy(80, 64), -- fill with 0x4210
+        0xe2000000, 0xe3000000, 0xe4000000 + bit.lshift(511, 10) + 1023, 0xe5000000, 0xe6000000, 0x02808080, xy(0, 0),
+        xy(80, 64), -- fill with 0x4210
         0xa0000000, xy(TEX_X, 0), xy(TEX_W, TEX_H),
     }
     for _ = 1, TEX_H do
