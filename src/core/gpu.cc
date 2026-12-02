@@ -708,7 +708,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
-            m_dataRet = 0x400;
+            // GPUREAD keeps its value across GP1(00h).
+            m_readLatchPending = false;
         } break;
         case 1: {
             // GP1(01h) ends an unfinished GP0(A0h) upload; a v2 GPU writes the row it was holding.
@@ -797,7 +798,9 @@ uint32_t PCSX::GPU::readData() {
     if (m_readFifo->size() == 0) {
         return m_dataRet;
     }
-    return m_readFifo.asA<File>()->read<uint32_t>();
+    uint32_t ret = m_readFifo.asA<File>()->read<uint32_t>();
+    drainReadLatch();
+    return ret;
 }
 
 void PCSX::GPU::write1(CtrlQuery *ctrl) {
@@ -853,6 +856,7 @@ void PCSX::GPU::directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr)
     if (got < 0) got = 0;
     transferSize -= got / 4;
     dest += got / 4;
+    drainReadLatch();
     while (transferSize != 0) {
         *dest++ = m_dataRet;
         transferSize--;
@@ -1267,6 +1271,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
     switch (m_state) {
         case READ_COMMAND:
             m_gpu->m_readFifo->reset();
+            m_gpu->m_readLatchPending = false;
             m_state = READ_XY;
             if (buf.isEmpty()) return;
             [[fallthrough]];
@@ -1294,6 +1299,16 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             m_gpu->m_defaultProcessor.setActive();
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             m_gpu->m_vramReadSlice = m_gpu->getVRAM();
+            // Silicon: a read of two words or more leaves its first word in GPUREAD once drained.
+            // A one-word read leaves an older word there instead, which is not modelled.
+            uint8_t first[4];
+            unsigned firstLen = 0;
+            auto push = [&](Slice &&slice) {
+                auto take = std::min<size_t>(4 - firstLen, slice.size());
+                memcpy(first + firstLen, slice.data<uint8_t>(), take);
+                firstLen += take;
+                m_gpu->m_readFifo->pushSlice(std::move(slice));
+            };
             for (auto l = y; l < y + h; l++) {
                 Slice slice;
                 if (m_gpu->vramOpenBus(l)) {
@@ -1305,18 +1320,18 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                         return a;
                     }();
                     slice.borrow(openBus.data(), w * 2);
-                    m_gpu->m_readFifo->pushSlice(std::move(slice));
+                    push(std::move(slice));
                     continue;
                 }
                 // Columns past 1023 wrap to the start of the same row.
                 const size_t row = size_t(m_gpu->resolveVramY(l)) * 1024;
-                const unsigned first = std::min(w, 1024 - x);
-                slice.borrow(m_gpu->m_vramReadSlice, (row + x) * 2, first * 2);
-                m_gpu->m_readFifo->pushSlice(std::move(slice));
-                if (first < w) {
+                const unsigned cols = std::min(w, 1024 - x);
+                slice.borrow(m_gpu->m_vramReadSlice, (row + x) * 2, cols * 2);
+                push(std::move(slice));
+                if (cols < w) {
                     Slice rest;
-                    rest.borrow(m_gpu->m_vramReadSlice, row * 2, (w - first) * 2);
-                    m_gpu->m_readFifo->pushSlice(std::move(rest));
+                    rest.borrow(m_gpu->m_vramReadSlice, row * 2, (w - cols) * 2);
+                    push(std::move(rest));
                 }
             }
             // An odd pixel count still ends on a whole GPUREAD word. Its upper halfword is the next
@@ -1332,7 +1347,11 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                     const size_t at = size_t(m_gpu->resolveVramY(l)) * 1024 + ((x + w) & c_Coord10Mask);
                     pad.borrow(m_gpu->m_vramReadSlice, at * 2, 2);
                 }
-                m_gpu->m_readFifo->pushSlice(std::move(pad));
+                push(std::move(pad));
+            }
+            if (w * h >= 3) {
+                memcpy(&m_gpu->m_readLatchNext, first, 4);
+                m_gpu->m_readLatchPending = true;
             }
             return;
     }
