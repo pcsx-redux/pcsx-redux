@@ -48,7 +48,11 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::computeCRC(std::shared_ptr<CDRIso> 
         uint32_t crc = crc32(0L, Z_NULL, 0);
         uint8_t buffer[2352];
         for (unsigned s = 0; s < len; s++) {
-            iso->readSectors(lba++, buffer, 1);
+            if (iso->readSectors(lba, buffer, 1) != 1) {
+                g_system->printf(_("CRC: failed to read sector %u.\n"), lba);
+                co_return;
+            }
+            lba++;
             fullCRC = crc32(fullCRC, buffer, 2352);
             crc = crc32(crc, buffer, 2352);
             if (std::chrono::steady_clock::now() - time > std::chrono::milliseconds(50)) {
