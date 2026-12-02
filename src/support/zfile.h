@@ -56,6 +56,7 @@ class ZReader : public File {
     virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override {
         return m_file->isEquivalent(path);
     }
+    virtual std::optional<Identity> identity() final override { return m_file->identity(); }
 
   private:
     virtual void closeInternal() final override { inflateEnd(&m_zstream); }
@@ -97,6 +98,7 @@ class ZWriter : public File {
     virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override {
         return m_file->isEquivalent(path);
     }
+    virtual std::optional<Identity> identity() final override { return m_file->identity(); }
 
   private:
     virtual void closeInternal() final override;

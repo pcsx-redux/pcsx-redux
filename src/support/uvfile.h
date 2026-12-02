@@ -168,6 +168,10 @@ class UvFile : public File, public UvThreadOp {
     virtual std::filesystem::path filename() final override { return m_filename; }
     virtual std::optional<bool> isEquivalent(IO<File> other) final override;
     virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override;
+    virtual std::optional<Identity> identity() final override {
+        if (m_failed || m_download) return std::nullopt;
+        return m_identity;
+    }
     virtual File* dup() final override {
         return m_download   ? new UvFile(m_filename.string(), DOWNLOAD_URL)
                : writable() ? new UvFile(m_filename, FileOps::READWRITE)
@@ -241,6 +245,8 @@ class UvFile : public File, public UvThreadOp {
     std::shared_ptr<CachingDone> m_cachingDone;
     uv_async_t* m_cbAsync = nullptr;
     const std::filesystem::path m_filename;
+    // Taken at open, so it still holds once caching has closed the handle.
+    std::optional<Identity> m_identity;
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
     size_t m_size = 0;

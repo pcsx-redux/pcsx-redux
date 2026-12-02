@@ -27,6 +27,13 @@
 #include "support/uvfile.h"
 #include "support/zfile.h"
 
+#ifdef _WIN32
+#include <process.h>
+#define getpid _getpid
+#else
+#include <unistd.h>
+#endif
+
 using namespace PCSX;
 
 namespace {
@@ -34,7 +41,7 @@ namespace {
 class IsEquivalent : public ::testing::Test {
   protected:
     void SetUp() override {
-        m_dir = std::filesystem::temp_directory_path() / "pcsx-redux-isequivalent";
+        m_dir = std::filesystem::temp_directory_path() / ("pcsx-redux-isequivalent-" + std::to_string(::getpid()));
         std::filesystem::remove_all(m_dir);
         std::filesystem::create_directories(m_dir);
         m_source = m_dir / "source.bin";
@@ -101,6 +108,25 @@ TEST_F(IsEquivalent, DifferentFiles) {
 TEST_F(IsEquivalent, MissingDestinationIsNotTheSource) {
     IO<File> posix(new PosixFile(m_source));
     EXPECT_EQ(posix->isEquivalent(m_dir / "does-not-exist.bin"), std::optional<bool>(false));
+}
+
+TEST_F(IsEquivalent, FollowsTheOpenFileThroughARename) {
+    UvThreadOp::UvThread uvThread;
+    IO<File> uv(new UvFile(m_source));
+    IO<File> posix(new PosixFile(m_source));
+    auto renamed = m_dir / "renamed.bin";
+    std::error_code ec;
+    std::filesystem::rename(m_source, renamed, ec);
+    if (ec) GTEST_SKIP() << "cannot rename an open file here: " << ec.message();
+    EXPECT_EQ(uv->isEquivalent(renamed), std::optional<bool>(true));
+    EXPECT_EQ(uv->isEquivalent(m_source), std::optional<bool>(false));
+    writeFile(m_source, "a new file under the old name");
+    EXPECT_EQ(uv->isEquivalent(m_source), std::optional<bool>(false));
+    EXPECT_EQ(uv->isEquivalent(posix), std::optional<bool>(true));
+#if !defined(_WIN32)
+    EXPECT_EQ(posix->isEquivalent(renamed), std::optional<bool>(true));
+    EXPECT_EQ(posix->isEquivalent(m_source), std::optional<bool>(false));
+#endif
 }
 
 TEST_F(IsEquivalent, SubFileOverSource) {

@@ -112,6 +112,14 @@ class File {
     // it can't be told, which callers must not read as false. Wrappers ask what they wrap.
     virtual std::optional<bool> isEquivalent(IO<File>);
     virtual std::optional<bool> isEquivalent(std::filesystem::path);
+    // Which file this is on its volume, taken from the open handle so it survives a rename:
+    // device and inode, or the volume serial and file index on Windows.
+    struct Identity {
+        uint64_t device = 0;
+        uint64_t inode = 0;
+        bool operator==(const Identity&) const = default;
+    };
+    virtual std::optional<Identity> identity() { return std::nullopt; }
 
     File(const File&) = delete;
     File(File&&) = delete;
@@ -438,6 +446,7 @@ class PosixFile : public File {
     virtual std::filesystem::path filename() final override { return m_filename; }
     virtual std::optional<bool> isEquivalent(IO<File> other) final override;
     virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override;
+    virtual std::optional<Identity> identity() final override;
     virtual int getc() final override {
         if (failed()) throw std::runtime_error("Invalid file");
         if (!m_atReadPtr) {
@@ -524,6 +533,7 @@ class SubFile : public File {
     virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override {
         return m_file->isEquivalent(path);
     }
+    virtual std::optional<Identity> identity() final override { return m_file->identity(); }
 
   private:
     IO<File> m_file;

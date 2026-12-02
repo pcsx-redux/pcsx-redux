@@ -320,6 +320,7 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
     struct Info {
         std::promise<uv_file> handle;
         std::promise<size_t> size;
+        std::optional<Identity> identity;
         uv_fs_t req;
     };
     Info info;
@@ -338,6 +339,9 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
             int ret = uv_fs_fstat(loop, req, handle, [](uv_fs_t *req) {
                 auto info = reinterpret_cast<Info *>(req->data);
                 auto size = req->statbuf.st_size;
+                if (req->statbuf.st_dev || req->statbuf.st_ino) {
+                    info->identity = Identity{req->statbuf.st_dev, req->statbuf.st_ino};
+                }
                 uv_fs_req_cleanup(req);
                 info->size.set_value(size);
             });
@@ -356,6 +360,7 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
     }
     m_handle = handle;
     m_size = size;
+    m_identity = info.identity;
     if (handle >= 0) {
         m_failed = false;
         m_pendingCloseInfo = new PendingCloseInfo();
@@ -366,13 +371,27 @@ std::optional<bool> PCSX::UvFile::isEquivalent(PCSX::IO<PCSX::File> other) {
     if (other.holds(this)) return true;
     // A download's bytes come from the network, and its name is a URL, not a path.
     if (m_failed || m_download || !other) return std::nullopt;
+    auto theirs = other->identity();
+    if (m_identity && theirs) return *m_identity == *theirs;
     return other->isEquivalent(m_filename);
 }
 
 std::optional<bool> PCSX::UvFile::isEquivalent(std::filesystem::path path) {
     if (m_failed) return std::nullopt;
     if (m_download) return false;
-    return equivalentPaths(m_filename, path);
+    if (!m_identity) return equivalentPaths(m_filename, path);
+    if (path.empty()) return std::nullopt;
+    auto u8path = path.u8string();
+    uv_fs_t req;
+    int ret = uv_fs_stat(nullptr, &req, reinterpret_cast<const char*>(u8path.c_str()), nullptr);
+    std::optional<bool> result;
+    if (ret == 0) {
+        result = *m_identity == Identity{req.statbuf.st_dev, req.statbuf.st_ino};
+    } else if ((ret == UV_ENOENT) || (ret == UV_ENOTDIR)) {
+        result = false;
+    }
+    uv_fs_req_cleanup(&req);
+    return result;
 }
 
 PCSX::UvFile::UvFile(const char *filename) : File(RO_SEEKABLE), m_filename(filename) {
