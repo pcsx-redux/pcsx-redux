@@ -278,6 +278,12 @@
         var isExe = (path) => /\.(ps-?exe|exe|elf|psx|cpe)$/i.test(path);
 
         var boot = () => {
+          // An exe can boot with a disc in the drive, but a bundle brings its own boot file and
+          // PCdrv directory, and there is one drive.
+          var given = ['exe', 'iso', 'cue', 'pcdrv', 'bundle'].filter((k) => params.get(k));
+          if ((params.get('bundle') && given.length > 1) || (params.get('iso') && params.get('cue')))
+            return Promise.reject(new Error('These cannot be combined: ' + given.join(', ') +
+                                            '. A bundle= goes alone, and a page takes one iso= or cue=.'));
           var pcdrvBase = null, tasks = [];
           if (params.get('bundle')) {
             tasks.push(unpack(params.get('bundle'), '/web/bundle').then((names) => {
