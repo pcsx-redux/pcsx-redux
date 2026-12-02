@@ -313,6 +313,21 @@ TEST(UvFile, RedirectDownloadSizedToTarget) {
 }
 #endif
 
+// Downloads that fail in the same uv tick all complete, so none is left waiting on its barrier.
+TEST(UvFile, SimultaneousDownloadFailuresAllComplete) {
+    UvThreadOp::UvThread uvThread;
+    std::vector<IO<UvFile>> files;
+    for (int i = 0; i < 4; i++) files.emplace_back(new UvFile("bogus://x/", UvFile::DOWNLOAD_URL));
+    bool allDone = false;
+    for (int i = 0; (i < 300) && !allDone; i++) {
+        allDone = true;
+        for (auto& f : files) allDone = allDone && (f->cacheProgress() == 1.0f);
+        if (!allDone) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_TRUE(allDone);
+    for (auto& f : files) EXPECT_TRUE(f->failed());
+}
+
 TEST(PosixFile, CloseCheckedReportsSuccess) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-posixfile-close-ok.bin";
     IO<PosixFile> file(new PosixFile(path, FileOps::TRUNCATE));

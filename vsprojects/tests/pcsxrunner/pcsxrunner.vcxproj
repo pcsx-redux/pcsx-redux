@@ -308,6 +308,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpustat-480i.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpustat-timeline.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-polyline.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-texel16-semi.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-vram-move.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\msan.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\spu.cc" />
@@ -336,6 +337,7 @@
     <ClCompile Include="..\..\..\tests\core\ffmpeg-audio-seek.cc" />
     <ClCompile Include="..\..\..\tests\core\ppf-diz.cc" />
     <ClCompile Include="..\..\..\tests\core\zfile-seek.cc" />
+    <ClCompile Include="..\..\..\tests\core\file-seek.cc" />
     <ClCompile Include="..\..\..\tests\core\i18n.cc" />
     <ClCompile Include="..\..\..\tests\core\memory-ramsize.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-displaystack.cc" />

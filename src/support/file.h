@@ -36,6 +36,7 @@ SOFTWARE.
 #include <concepts>
 #include <deque>
 #include <filesystem>
+#include <limits>
 #include <queue>
 #include <string>
 #include <string_view>
@@ -253,6 +254,10 @@ class File {
   protected:
     File(FileType filetype) : m_filetype(filetype) {}
     const FileType m_filetype;
+    // Where a seek lands. SEEK_END adds pos to size, as fseek does, and the target is held to
+    // [0, limit]; an unknown wheel leaves current unchanged.
+    static size_t seekTarget(size_t current, size_t size, ssize_t pos, int wheel, size_t limit);
+    constexpr static size_t c_unboundedSeek = size_t(std::numeric_limits<ssize_t>::max());
 
   private:
     void addRef() { ++m_refCount; }
