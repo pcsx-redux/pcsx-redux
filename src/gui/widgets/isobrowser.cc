@@ -128,9 +128,9 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
 
                     break;
                 }
-                slice.copy(buffer, sizeof(buffer));
                 cursor++;
             }
+            slice.copy(buffer, sizeof(buffer));
             out->writeAt(std::move(slice), lba * 2352);
         }
         if (std::chrono::steady_clock::now() - time > std::chrono::milliseconds(50)) {
