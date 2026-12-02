@@ -67,7 +67,7 @@ class IsoBrowser {
     uint32_t m_crcs[100] = {0};
     Coroutine<> m_crcCalculator;
     float m_crcProgress = 0.0f;
-    Coroutine<> computeCRC(CDRIso*);
+    Coroutine<> computeCRC(std::shared_ptr<CDRIso>);
 
     struct BrokenSector {
         uint32_t lba;
@@ -89,7 +89,8 @@ class IsoBrowser {
         Repair,
     };
     std::optional<CorrectionType> m_pendingCorrection;
-    Coroutine<> validateEdcEcc(CDRIso*, CorrectionType = CorrectionType::Resync, IO<File> out = IO<File>());
+    Coroutine<> validateEdcEcc(std::shared_ptr<CDRIso>, CorrectionType = CorrectionType::Resync,
+                               IO<File> out = IO<File>());
 
     std::unique_ptr<ISO9660Reader> m_reader;
     std::weak_ptr<CDRIso> m_cachedIso;

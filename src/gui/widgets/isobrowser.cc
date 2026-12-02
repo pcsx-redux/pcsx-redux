@@ -38,7 +38,7 @@
 #include "support/imgui-helpers.h"
 #include "support/uvfile.h"
 
-PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::computeCRC(PCSX::CDRIso* iso) {
+PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::computeCRC(std::shared_ptr<CDRIso> iso) {
     auto time = std::chrono::steady_clock::now();
 
     uint32_t fullCRC = crc32(0L, Z_NULL, 0);
@@ -63,7 +63,7 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::computeCRC(PCSX::CDRIso* iso) {
     m_fullCRC = fullCRC;
 };
 
-PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, CorrectionType correctionType,
+PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(std::shared_ptr<CDRIso> iso, CorrectionType correctionType,
                                                             IO<File> out) {
     auto time = std::chrono::steady_clock::now();
 
@@ -79,9 +79,13 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
     uint32_t len = iso->getLength(1).toLBA();
     uint8_t buffer[2352];
     uint8_t computed[2352];
-    auto cursor = m_brokenSectors.begin();
+    bool readFailed = false;
     for (unsigned s = 0; s < len; s++, lba++) {
-        iso->readSectors(lba, buffer, 1);
+        if (iso->readSectors(lba, buffer, 1) != 1) {
+            g_system->printf(_("EDC/ECC: failed to read sector %u.\n"), lba);
+            readFailed = true;
+            break;
+        }
         bool sync = buffer[0] == 0 && buffer[11] == 0;
         for (unsigned i = 1; i < 11 && sync; i++) sync = buffer[i] == 0xff;
         IEC60908b::MSF sectorMSF(lba + 150);
@@ -95,7 +99,7 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
         buffer[12] = msf[0];
         buffer[13] = msf[1];
         buffer[14] = msf[2];
-        if (!out && (buffer[15] == 2)) {
+        if (buffer[15] == 2) {
             std::memcpy(computed, buffer, sizeof(computed));
             compute_edcecc(computed);
             if (std::memcmp(computed, buffer, sizeof(computed)) != 0) {
@@ -111,26 +115,25 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
                 }
             }
         }
-        if (!out && (!sync || badMSF || edcBad || eccBad)) {
+        if (!sync || badMSF || edcBad || eccBad) {
             m_brokenSectors.push_back(
                 {lba, buffer[15], buffer[18] & 0x20 ? uint8_t(2) : uint8_t(1), !sync, badMSF, edcBad, eccBad});
-        }
-        if (out) {
-            Slice slice;
-            if (cursor != m_brokenSectors.end() && cursor->lba == lba) {
+            if (out) {
                 switch (correctionType) {
                     case CorrectionType::Recompute:
                         compute_edcecc(buffer);
                         break;
-                    case CorrectionType::Repair: {
-                        auto repaired = correct_sector(buffer);
-                        if (!repaired) cursor->uncorrectable = true;
-                    }
-
-                    break;
+                    case CorrectionType::Resync:
+                        break;
+                    case CorrectionType::Repair:
+                        // The sync and MSF are already rewritten above; only the EDC and ECC need the corrector.
+                        if ((edcBad || eccBad) && !correct_sector(buffer)) m_brokenSectors.back().uncorrectable = true;
+                        break;
                 }
-                cursor++;
             }
+        }
+        if (out) {
+            Slice slice;
             slice.copy(buffer, sizeof(buffer));
             out->writeAt(std::move(slice), lba * 2352);
         }
@@ -141,7 +144,14 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
         }
     }
 
-    m_edcEccValidated = true;
+    // The writes are queued; only the close reports whether they landed.
+    if (out) {
+        auto file = out.asA<UvFile>();
+        if (file && (file->closeAndWait() != 0)) {
+            g_system->printf(_("Repair: failed while writing destination file.\n"));
+        }
+    }
+    if (!readFailed) m_edcEccValidated = true;
 };
 
 void PCSX::Widgets::IsoBrowser::drawFilesystemTree(const ISO9660LowLevel::DirEntry& entry, const std::string& path,
@@ -693,7 +703,7 @@ void PCSX::Widgets::IsoBrowser::draw(CDRom* cdrom, const char* title) {
     if (m_crcCalculator.done()) {
         if (ImGui::Button(_("Compute CRCs"))) {
             m_crcProgress = 0.0f;
-            m_crcCalculator = computeCRC(iso);
+            m_crcCalculator = computeCRC(cdrom->getIso());
         }
 
         ImGuiHelpers::ShowHelpMarker(_(R"(Computes the CRC32 of each track, and of
@@ -713,7 +723,7 @@ significantly by caching the files beforehand.)"));
             m_edcEccProgress = 0.0f;
             m_edcEccValidated = false;
             m_brokenSectors.clear();
-            m_edcEccValidator = validateEdcEcc(iso);
+            m_edcEccValidator = validateEdcEcc(cdrom->getIso());
         }
 
         ImGuiHelpers::ShowHelpMarker(_(R"(Validates the EDC and ECC of every mode 2
@@ -820,7 +830,8 @@ recomputed.)"));
                 } else {
                     m_edcEccProgress = 0.0f;
                     m_edcEccValidated = false;
-                    m_edcEccValidator = validateEdcEcc(iso, m_pendingCorrection.value(), out);
+                    m_brokenSectors.clear();
+                    m_edcEccValidator = validateEdcEcc(cdrom->getIso(), m_pendingCorrection.value(), out);
                 }
             }
         }
