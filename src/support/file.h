@@ -108,6 +108,7 @@ class File {
         return byte();
     }
     virtual std::optional<bool> isEquivalent(IO<File>);
+    virtual std::optional<bool> isEquivalent(std::filesystem::path);
 
     File(const File&) = delete;
     File(File&&) = delete;

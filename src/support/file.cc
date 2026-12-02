@@ -32,6 +32,7 @@ SOFTWARE.
 #include "support/windowswrapper.h"
 
 std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File>) { return std::nullopt; }
+std::optional<bool> PCSX::File::isEquivalent(std::filesystem::path) { return std::nullopt; }
 
 uint8_t PCSX::BufferFile::m_internalBuffer = 0;
 
