@@ -231,9 +231,25 @@ void PCSX::UvFile::closeInternal() {
             cancelled.set_value();
         });
         done.wait();
-    } else if (m_cache && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
-        request([this](auto loop) { m_cachePtr = m_size; });
-        m_cacheBarrier.get_future().wait();
+    } else if (m_cache) {
+        // Same for a cache: a read that just finished can still be inside readCacheChunk() after it
+        // stored the final progress, and the stop request touches this file when it runs.
+        std::promise<bool> stopped;
+        auto done = stopped.get_future();
+        request([this, &stopped](auto loop) {
+            bool finished = m_cacheProgress.load(std::memory_order_acquire) == 1.0;
+            if (!finished) m_cachePtr = m_size;
+            stopped.set_value(finished);
+        });
+        if (!done.get()) {
+            // A read was in flight: it ends the cache when it lands. Wait for that, then for the uv
+            // thread to be done with this file.
+            m_cacheBarrier.get_future().wait();
+            std::promise<void> flushed;
+            auto flush = flushed.get_future();
+            request([&flushed](auto loop) { flushed.set_value(); });
+            flush.wait();
+        }
     }
     free(m_cache);
     m_cache = nullptr;
@@ -493,7 +509,7 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
         }
     }
 
-    // A finished download can be shorter than the size it announced, and the cursor may sit past it.
+    // A cache or download that ended short leaves m_size below where the cursor may already sit.
     if (m_ptrR >= m_size) return -1;
     size = std::min(m_size - m_ptrR, size);
     if (size == 0) return -1;
@@ -688,7 +704,7 @@ void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
     request([info, offset = ptr](auto loop) { queueWrite(loop, info, offset); });
 }
 
-bool PCSX::UvFile::eof() { return m_size == m_ptrR; }
+bool PCSX::UvFile::eof() { return m_ptrR >= m_size; }
 
 void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
     if (m_cachePtr >= m_size) {
@@ -706,7 +722,18 @@ void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
         auto file = reinterpret_cast<UvFile *>(req->data);
         file->readCacheChunkResult();
     });
-    if (ret != 0) throw std::runtime_error("uv_fs_read failed while caching");
+    if (ret != 0) {
+        uv_fs_req_cleanup(&m_cacheReq);
+        stopCaching(loop, true);
+    }
+}
+
+// This runs on the uv thread, where a throw is std::terminate. The cache ends at what was read, so a
+// file shorter than its stat size reads to its real end, and a read error also fails the file.
+void PCSX::UvFile::stopCaching(uv_loop_t* loop, bool error) {
+    if (error) m_failed = true;
+    m_size = m_cachePtr;
+    readCacheChunk(loop);
 }
 
 void PCSX::UvFile::readCacheChunkResult() {
@@ -715,7 +742,10 @@ void PCSX::UvFile::readCacheChunkResult() {
 
     uv_fs_req_cleanup(&m_cacheReq);
 
-    if (res < 0) throw std::runtime_error("uv_fs_read failed while caching");
+    if (res <= 0) {
+        stopCaching(loop, res < 0);
+        return;
+    }
 
     s_dataReadTotal += res;
 

@@ -288,6 +288,16 @@ bool waitDownloaded(UvFile* file) {
 }
 }  // namespace
 
+namespace {
+bool waitCached(IO<UvFile>& file) {
+    for (int i = 0; i < 500; i++) {
+        if (file->cacheProgress() == 1.0f) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+}
+}  // namespace
+
 // A transfer cut short reads as failed, sized to what arrived.
 TEST(UvFile, TruncatedDownloadSizedToData) {
     CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n0123456789"});
@@ -326,6 +336,77 @@ TEST(UvFile, SimultaneousDownloadFailuresAllComplete) {
     }
     ASSERT_TRUE(allDone);
     for (auto& f : files) EXPECT_TRUE(f->failed());
+}
+
+#if defined(__linux__)
+// A directory opens, but reading it fails: caching stops and the file reads as failed.
+TEST(UvFile, CachingReadErrorFailsTheFile) {
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(std::filesystem::temp_directory_path()));
+    if (file->failed()) GTEST_SKIP() << "this libuv refuses to open a directory";
+    file->startCaching();
+    ASSERT_TRUE(waitCached(file));
+    EXPECT_TRUE(file->failed());
+    EXPECT_EQ(file->size(), 0u);
+}
+
+// A cursor placed at the stat size before caching sits past the short real end afterwards: end of file.
+TEST(UvFile, ReadPastShortCacheEnd) {
+    UvThreadOp::UvThread uvThread;
+    const char* path = "/sys/devices/system/cpu/online";
+    if (!std::filesystem::exists(path)) GTEST_SKIP() << path << " is absent";
+    IO<UvFile> file(new UvFile(path));
+    ASSERT_FALSE(file->failed());
+    auto statSize = file->size();
+    file->rSeek(statSize, SEEK_SET);
+    file->startCaching();
+    ASSERT_TRUE(waitCached(file));
+    ASSERT_LT(file->size(), statSize);
+    char b[64];
+    EXPECT_EQ(file->read(b, sizeof(b)), -1);
+    EXPECT_TRUE(file->eof());
+}
+
+// A sysfs file reports a 4096-byte size and holds a few bytes: caching ends at its real end.
+TEST(UvFile, CachingStopsAtShortRead) {
+    UvThreadOp::UvThread uvThread;
+    const char* path = "/sys/devices/system/cpu/online";
+    if (!std::filesystem::exists(path)) GTEST_SKIP() << path << " is absent";
+    IO<UvFile> file(new UvFile(path));
+    ASSERT_FALSE(file->failed());
+    file->startCaching();
+    ASSERT_TRUE(waitCached(file));
+    EXPECT_FALSE(file->failed());
+    EXPECT_GT(file->size(), 0u);
+    EXPECT_LT(file->size(), 4096u);
+}
+#endif
+
+// Closing while a local cache is finishing, at every point of it: close() must not return while the uv
+// thread can still touch the file. Run under asan to see the race this covers.
+TEST(UvFile, CloseRacesCacheCompletion) {
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-cache-race.bin";
+    {
+        IO<PosixFile> out(new PosixFile(path, FileOps::TRUNCATE));
+        std::string payload(64 * 1024 * 3 + 17, 'x');
+        out->write(payload.data(), payload.size());
+        ASSERT_EQ(out->closeChecked(), 0);
+    }
+    UvThreadOp::UvThread uvThread;
+    for (int i = 0; i < 200; i++) {
+        auto file = new UvFile(path);
+        ASSERT_FALSE(file->failed());
+        file->startCaching();
+        if (i % 2) {
+            std::this_thread::sleep_for(std::chrono::microseconds((i % 20) * 25));
+        } else {
+            // The moment the uv thread publishes the final progress, before it is done with the file.
+            while (file->cacheProgress() != 1.0f) std::this_thread::yield();
+        }
+        file->close();
+        delete file;
+    }
+    std::filesystem::remove(path);
 }
 
 TEST(PosixFile, CloseCheckedReportsSuccess) {
