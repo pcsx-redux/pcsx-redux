@@ -1074,27 +1074,27 @@ msgstr "32-bitars skrivning till oanvändbart msan-minne: %8.8lx\n"
 msgid "32-bit write to unknown address: %8.8lx\n"
 msgstr "32-bitars skrivning till okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:993
+#: src/core/psxmem.cc:1004
 #, c-format
 msgid "MSAN system was already initialized.\n"
 msgstr "MSAN-systemet var redan initialiserat.\n"
 
-#: src/core/psxmem.cc:1018
+#: src/core/psxmem.cc:1029
 #, c-format
 msgid "Out of memory in MsanAlloc\n"
 msgstr "Minnet är slut i MsanAlloc\n"
 
-#: src/core/psxmem.cc:1042 src/core/psxmem.cc:1049
+#: src/core/psxmem.cc:1053 src/core/psxmem.cc:1060
 #, c-format
 msgid "Invalid pointer passed to MsanFree: %08x\n"
 msgstr "Ogiltig pekare överförd till MsanFree: %08x\n"
 
-#: src/core/psxmem.cc:1071 src/core/psxmem.cc:1078
+#: src/core/psxmem.cc:1082 src/core/psxmem.cc:1089
 #, c-format
 msgid "Invalid pointer passed to MsanRealloc: %08x\n"
 msgstr "Ogiltig pekare överförd till MsanRealloc: %08x\n"
 
-#: src/core/psxmem.cc:1121
+#: src/core/psxmem.cc:1132
 #, c-format
 msgid "Unregistered msan chain header at %08x\n"
 msgstr "Oregistrerad msan-kedjerubrik vid %08x\n"
@@ -1423,13 +1423,13 @@ msgstr "SPU-RAM"
 
 #: src/gui/gui-menubar.cc:44 src/gui/widgets/assembly.cc:530
 #: src/gui/widgets/call_profiler.cc:72 src/gui/widgets/dalos.cc:584
-#: src/gui/widgets/isobrowser.cc:596 src/gui/widgets/isobrowser.cc:632
+#: src/gui/widgets/isobrowser.cc:613 src/gui/widgets/isobrowser.cc:649
 #: src/gui/widgets/memcard_manager.cc:69 src/gui/widgets/vram-viewer.cc:635
 msgid "File"
 msgstr "Arkiv"
 
 #: src/gui/gui-menubar.cc:45 src/gui/gui.cc:173
-#: src/gui/widgets/isobrowser.cc:633 src/gui/widgets/isobrowser.h:52
+#: src/gui/widgets/isobrowser.cc:650 src/gui/widgets/isobrowser.h:52
 msgid "Open Disk Image"
 msgstr "Öppna diskavbildning"
 
@@ -1437,7 +1437,7 @@ msgstr "Öppna diskavbildning"
 msgid "Reload Disk Image"
 msgstr "Läs in skivavbilden igen"
 
-#: src/gui/gui-menubar.cc:53 src/gui/widgets/isobrowser.cc:634
+#: src/gui/gui-menubar.cc:53 src/gui/widgets/isobrowser.cc:651
 msgid "Close Disk Image"
 msgstr "Stäng diskavbildning"
 
@@ -1600,7 +1600,7 @@ msgstr "Nätverk"
 msgid "UI"
 msgstr "Användargränssnitt"
 
-#: src/gui/gui-menubar.cc:227 src/gui/widgets/isobrowser.cc:614
+#: src/gui/gui-menubar.cc:227 src/gui/widgets/isobrowser.cc:631
 msgid "System"
 msgstr "System"
 
@@ -1860,7 +1860,7 @@ msgstr "Om"
 msgid "CPU: %s"
 msgstr "CPU: %s"
 
-#: src/gui/gui-menubar.cc:368 src/gui/widgets/isobrowser.cc:668
+#: src/gui/gui-menubar.cc:368 src/gui/widgets/isobrowser.cc:685
 #, c-format
 msgid "GAME ID: %s"
 msgstr "SPEL-ID: %s"
@@ -2659,7 +2659,7 @@ msgstr "Ta bort"
 msgid "Add Breakpoint..."
 msgstr "Lägg till brytpunkt…"
 
-#: src/gui/widgets/breakpoints.cc:183 src/gui/widgets/isobrowser.cc:493
+#: src/gui/widgets/breakpoints.cc:183 src/gui/widgets/isobrowser.cc:510
 #: src/gui/widgets/typed_debugger.cc:828 src/gui/widgets/typed_debugger.cc:874
 msgid "Type"
 msgstr "Typ"
@@ -2878,8 +2878,8 @@ msgstr "Callstacks"
 msgid "CD-ROM Viewer"
 msgstr "CD-ROM-visare"
 
-#: src/gui/widgets/cdrom-viewer.cc:361 src/gui/widgets/isobrowser.cc:214
-#: src/gui/widgets/isobrowser.cc:572 src/gui/widgets/ram-viewer.cc:496
+#: src/gui/widgets/cdrom-viewer.cc:361 src/gui/widgets/isobrowser.cc:231
+#: src/gui/widgets/isobrowser.cc:589 src/gui/widgets/ram-viewer.cc:496
 #: src/gui/widgets/vram-viewer.cc:639 src/spu/debug.cc:754
 msgid "View"
 msgstr "Visa"
@@ -3060,7 +3060,7 @@ msgstr "Ingen spårning har fångats. Aktivera Fånga och kör."
 msgid "%zu bytes"
 msgstr "%zu byte"
 
-#: src/gui/widgets/dalos.cc:68 src/gui/widgets/isobrowser.cc:490
+#: src/gui/widgets/dalos.cc:68 src/gui/widgets/isobrowser.cc:507
 msgid "Path"
 msgstr "Sökväg"
 
@@ -3076,8 +3076,8 @@ msgstr "Det gick inte att öppna"
 msgid "Offset (hex)"
 msgstr "Förskjutning (hex)"
 
-#: src/gui/widgets/dalos.cc:101 src/gui/widgets/isobrowser.cc:492
-#: src/gui/widgets/isobrowser.cc:1001 src/gui/widgets/typed_debugger.cc:829
+#: src/gui/widgets/dalos.cc:101 src/gui/widgets/isobrowser.cc:509
+#: src/gui/widgets/isobrowser.cc:1020 src/gui/widgets/typed_debugger.cc:829
 #: src/gui/widgets/typed_debugger.cc:875
 msgid "Size"
 msgstr "Storlek"
@@ -3159,7 +3159,7 @@ msgid "Save this node's setup under a name. It then shows up in the add menu."
 msgstr ""
 "Spara nodens inställningar under ett namn. Den visas sedan i menyn Lägg till."
 
-#: src/gui/widgets/dalos.cc:627 src/gui/widgets/isobrowser.cc:999
+#: src/gui/widgets/dalos.cc:627 src/gui/widgets/isobrowser.cc:1018
 #: src/gui/widgets/typed_debugger.cc:827 src/gui/widgets/typed_debugger.cc:873
 #: src/gui/widgets/typed_debugger.cc:930
 msgid "Name"
@@ -4062,76 +4062,91 @@ msgstr "Skalning för schemaläggaren"
 msgid "Reset all"
 msgstr "Nollställ allt"
 
-#: src/gui/widgets/isobrowser.cc:168 src/gui/widgets/isobrowser.cc:599
+#: src/gui/widgets/isobrowser.cc:55
+#, c-format
+msgid "CRC: failed to read sector %u.\n"
+msgstr ""
+
+#: src/gui/widgets/isobrowser.cc:92
+#, c-format
+msgid "EDC/ECC: failed to read sector %u.\n"
+msgstr ""
+
+#: src/gui/widgets/isobrowser.cc:158
+#, fuzzy, c-format
+msgid "Repair: failed while writing destination file.\n"
+msgstr "ISO-extrahering: fel vid skrivning av målfilen.\n"
+
+#: src/gui/widgets/isobrowser.cc:185 src/gui/widgets/isobrowser.cc:616
 msgid "<DIR>"
 msgstr "<KAT>"
 
-#: src/gui/widgets/isobrowser.cc:192 src/gui/widgets/isobrowser.cc:550
+#: src/gui/widgets/isobrowser.cc:209 src/gui/widgets/isobrowser.cc:567
 msgid "Extract"
 msgstr "Extrahera"
 
-#: src/gui/widgets/isobrowser.cc:200 src/gui/widgets/isobrowser.cc:558
+#: src/gui/widgets/isobrowser.cc:217 src/gui/widgets/isobrowser.cc:575
 msgid "Replace"
 msgstr "Ersätt"
 
-#: src/gui/widgets/isobrowser.cc:208 src/gui/widgets/isobrowser.cc:566
+#: src/gui/widgets/isobrowser.cc:225 src/gui/widgets/isobrowser.cc:583
 msgid "Hex Edit"
 msgstr "Redigera hexadecimalt"
 
-#: src/gui/widgets/isobrowser.cc:218 src/gui/widgets/isobrowser.cc:579
+#: src/gui/widgets/isobrowser.cc:235 src/gui/widgets/isobrowser.cc:596
 msgid "Send to Dalos"
 msgstr "Skicka till Dalos"
 
-#: src/gui/widgets/isobrowser.cc:282 src/gui/widgets/isobrowser.cc:306
-#: src/gui/widgets/isobrowser.cc:385 src/gui/widgets/isobrowser.cc:443
-#: src/gui/widgets/isobrowser.cc:459
+#: src/gui/widgets/isobrowser.cc:299 src/gui/widgets/isobrowser.cc:323
+#: src/gui/widgets/isobrowser.cc:402 src/gui/widgets/isobrowser.cc:460
+#: src/gui/widgets/isobrowser.cc:476
 #, c++-format
 msgid "<gap {} sectors>"
 msgstr "<mellanrum {} sektorer>"
 
-#: src/gui/widgets/isobrowser.cc:327
+#: src/gui/widgets/isobrowser.cc:344
 #, c++-format
 msgid "<hidden M1 {} sectors>"
 msgstr "<dold M1 {} sektorer>"
 
-#: src/gui/widgets/isobrowser.cc:362
+#: src/gui/widgets/isobrowser.cc:379
 #, c++-format
 msgid "<hidden {} f={} ch={} {} sectors>"
 msgstr "<dold {} f={} ch={} {} sektorer>"
 
-#: src/gui/widgets/isobrowser.cc:402
+#: src/gui/widgets/isobrowser.cc:419
 msgid "<License/System Area>"
 msgstr "<Licens-/systemområde>"
 
-#: src/gui/widgets/isobrowser.cc:406
+#: src/gui/widgets/isobrowser.cc:423
 msgid "<Volume Descriptors>"
 msgstr "<Volymbeskrivningar>"
 
-#: src/gui/widgets/isobrowser.cc:411
+#: src/gui/widgets/isobrowser.cc:428
 msgid "<L Path Table>"
 msgstr "<L-sökvägstabell>"
 
-#: src/gui/widgets/isobrowser.cc:415
+#: src/gui/widgets/isobrowser.cc:432
 msgid "<L Path Table (opt)>"
 msgstr "<L-sökvägstabell (valfri)>"
 
-#: src/gui/widgets/isobrowser.cc:419
+#: src/gui/widgets/isobrowser.cc:436
 msgid "<M Path Table>"
 msgstr "<M-sökvägstabell>"
 
-#: src/gui/widgets/isobrowser.cc:423
+#: src/gui/widgets/isobrowser.cc:440
 msgid "<M Path Table (opt)>"
 msgstr "<M-sökvägstabell (valfri)>"
 
-#: src/gui/widgets/isobrowser.cc:429
+#: src/gui/widgets/isobrowser.cc:446
 msgid "<Root Directory>"
 msgstr "<Rotkatalog>"
 
-#: src/gui/widgets/isobrowser.cc:469
+#: src/gui/widgets/isobrowser.cc:486
 msgid "Scan gaps for hidden files"
 msgstr "Sök efter dolda filer i mellanrum"
 
-#: src/gui/widgets/isobrowser.cc:476
+#: src/gui/widgets/isobrowser.cc:493
 msgid ""
 "Reads sector headers in gap regions to detect\n"
 "hidden files that were removed from the ISO9660\n"
@@ -4143,28 +4158,28 @@ msgstr ""
 "katalogen men fortfarande har intakta sektorrubriker\n"
 "för läge 1/2 och filgränsmarkörer i underrubrikerna."
 
-#: src/gui/widgets/isobrowser.cc:602
+#: src/gui/widgets/isobrowser.cc:619
 msgid "Gap"
 msgstr "Mellanrum"
 
-#: src/gui/widgets/isobrowser.cc:663
+#: src/gui/widgets/isobrowser.cc:680
 msgid "No iso or invalid iso loaded."
 msgstr "Ingen iso eller ogiltig iso inläst."
 
-#: src/gui/widgets/isobrowser.cc:669
+#: src/gui/widgets/isobrowser.cc:686
 #, c-format
 msgid "GAME Label: %s"
 msgstr "SPEL-etikett: %s"
 
-#: src/gui/widgets/isobrowser.cc:685
+#: src/gui/widgets/isobrowser.cc:702
 msgid "Cache files"
 msgstr "Cache-filer"
 
-#: src/gui/widgets/isobrowser.cc:694
+#: src/gui/widgets/isobrowser.cc:711
 msgid "Compute CRCs"
 msgstr "Beräkna CRC"
 
-#: src/gui/widgets/isobrowser.cc:699
+#: src/gui/widgets/isobrowser.cc:716
 msgid ""
 "Computes the CRC32 of each track, and of\n"
 "the whole disk. The CRC32 is computed on the raw data,\n"
@@ -4182,11 +4197,11 @@ msgstr ""
 "Beräkningen kan vara långsam och kan påskyndas\n"
 "avsevärt genom att mellanlagra filerna i förväg."
 
-#: src/gui/widgets/isobrowser.cc:712
+#: src/gui/widgets/isobrowser.cc:729
 msgid "Validate EDC/ECC"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:719
+#: src/gui/widgets/isobrowser.cc:736
 #, fuzzy
 msgid ""
 "Validates the EDC and ECC of every mode 2\n"
@@ -4204,28 +4219,28 @@ msgstr ""
 "Beräkningen kan vara långsam och kan påskyndas\n"
 "avsevärt genom att mellanlagra filerna i förväg."
 
-#: src/gui/widgets/isobrowser.cc:732
+#: src/gui/widgets/isobrowser.cc:749
 msgid "No broken sectors found."
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:735
+#: src/gui/widgets/isobrowser.cc:752
 #, fuzzy
 msgid "Recompute EDC/ECC"
 msgstr "Beräkna CRC"
 
-#: src/gui/widgets/isobrowser.cc:739
+#: src/gui/widgets/isobrowser.cc:756
 msgid ""
 "Writes the data track (track 1) to a new file,\n"
 "with the sync, MSF, EDC, and ECC of every broken sector\n"
 "recomputed."
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:742
+#: src/gui/widgets/isobrowser.cc:759
 #, fuzzy
 msgid "Repair sectors"
 msgstr "<mellanrum {} sektorer>"
 
-#: src/gui/widgets/isobrowser.cc:746
+#: src/gui/widgets/isobrowser.cc:763
 msgid ""
 "Writes the data track (track 1) to a new file,\n"
 "with the sync and MSF of every broken sector\n"
@@ -4233,118 +4248,118 @@ msgid ""
 "repaired using a correction code."
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:750
+#: src/gui/widgets/isobrowser.cc:767
 msgid "Resync sectors"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:754
+#: src/gui/widgets/isobrowser.cc:771
 msgid ""
 "Writes the data track (track 1) to a new file,\n"
 "with the sync and MSF of every broken sector\n"
 "recomputed."
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:758
+#: src/gui/widgets/isobrowser.cc:775
 #, c-format
 msgid "Broken sectors: %d"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:778
+#: src/gui/widgets/isobrowser.cc:795
 #, c++-format
 msgid "Disc size: {} ({}) - CRC32: {:08x}"
 msgstr "Skivstorlek: {} ({}) - CRC32: {:08x}"
 
-#: src/gui/widgets/isobrowser.cc:781
+#: src/gui/widgets/isobrowser.cc:798
 msgid "Track"
 msgstr "Spåra"
 
-#: src/gui/widgets/isobrowser.cc:782
+#: src/gui/widgets/isobrowser.cc:799
 msgctxt "Track position"
 msgid "Start"
 msgstr "Start"
 
-#: src/gui/widgets/isobrowser.cc:783 src/gui/widgets/spulogger.cc:78
+#: src/gui/widgets/isobrowser.cc:800 src/gui/widgets/spulogger.cc:78
 msgid "Length"
 msgstr "Längd"
 
-#: src/gui/widgets/isobrowser.cc:784
+#: src/gui/widgets/isobrowser.cc:801
 msgid "Pregap"
 msgstr "Pregap"
 
-#: src/gui/widgets/isobrowser.cc:815
+#: src/gui/widgets/isobrowser.cc:832
 #, c-format
 msgid "Repair: destination file is the same as the source file.\n"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:819
+#: src/gui/widgets/isobrowser.cc:836
 #, fuzzy, c-format
 msgid "Repair: failed to open destination file.\n"
 msgstr "ISO-extrahering: kunde inte öppna målfilen.\n"
 
-#: src/gui/widgets/isobrowser.cc:849
-msgid "Filesystem"
-msgstr "Filsystem"
-
-#: src/gui/widgets/isobrowser.cc:874
+#: src/gui/widgets/isobrowser.cc:886
 #, c-format
 msgid "ISO extract: failed to open source region.\n"
 msgstr "ISO-extrahering: kunde inte öppna källområdet.\n"
 
-#: src/gui/widgets/isobrowser.cc:879
+#: src/gui/widgets/isobrowser.cc:891
 #, c-format
 msgid "ISO extract: failed to open destination file.\n"
 msgstr "ISO-extrahering: kunde inte öppna målfilen.\n"
 
-#: src/gui/widgets/isobrowser.cc:889
+#: src/gui/widgets/isobrowser.cc:901
 #, c-format
 msgid "ISO extract: failed while reading ISO data.\n"
 msgstr "ISO-extrahering: fel vid läsning av ISO-data.\n"
 
-#: src/gui/widgets/isobrowser.cc:894
+#: src/gui/widgets/isobrowser.cc:906
 #, c-format
 msgid "ISO extract: failed while writing destination file.\n"
 msgstr "ISO-extrahering: fel vid skrivning av målfilen.\n"
 
-#: src/gui/widgets/isobrowser.cc:928
+#: src/gui/widgets/isobrowser.cc:927
+msgid "Filesystem"
+msgstr "Filsystem"
+
+#: src/gui/widgets/isobrowser.cc:947
 #, c-format
 msgid "ISO replace: failed to open replacement file.\n"
 msgstr "ISO-ersättning: kunde inte öppna ersättningsfilen.\n"
 
-#: src/gui/widgets/isobrowser.cc:937
+#: src/gui/widgets/isobrowser.cc:956
 #, c-format
 msgid ""
 "ISO replace: replacement file is larger than target (%zu > %u). Truncating.\n"
 msgstr ""
 "ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Kortar av.\n"
 
-#: src/gui/widgets/isobrowser.cc:947
+#: src/gui/widgets/isobrowser.cc:966
 #, c-format
 msgid "ISO replace: failed while reading replacement file.\n"
 msgstr "ISO-ersättning: fel vid läsning av ersättningsfilen.\n"
 
-#: src/gui/widgets/isobrowser.cc:952
+#: src/gui/widgets/isobrowser.cc:971
 #, c-format
 msgid "ISO replace: failed while writing to ISO.\n"
 msgstr "ISO-ersättning: fel vid skrivning till ISO.\n"
 
-#: src/gui/widgets/isobrowser.cc:972
+#: src/gui/widgets/isobrowser.cc:991
 #, c-format
 msgid "ISO replace: failed while zero-padding ISO.\n"
 msgstr "ISO-ersättning: fel vid nollutfyllnad av ISO.\n"
 
-#: src/gui/widgets/isobrowser.cc:990
+#: src/gui/widgets/isobrowser.cc:1009
 msgid "Flat view (by sector)"
 msgstr "Platt vy (efter sektor)"
 
-#: src/gui/widgets/isobrowser.cc:1012
+#: src/gui/widgets/isobrowser.cc:1031
 msgid "Clear Patches"
 msgstr "Rensa ändringar"
 
-#: src/gui/widgets/isobrowser.cc:1016
+#: src/gui/widgets/isobrowser.cc:1035
 msgid "Save PPF"
 msgstr "Spara PPF"
 
-#: src/gui/widgets/isobrowser.cc:1058
+#: src/gui/widgets/isobrowser.cc:1077
 #, c++-format
 msgid "Hex Editor - {}"
 msgstr "Hexredigerare: {}"
