@@ -115,19 +115,20 @@ inline void PCSX::SPU::impl::VoiceChangeFrequency(SPUCHAN *voice) {
 
 ////////////////////////////////////////////////////////////////////////
 
-inline void PCSX::SPU::impl::FModChangeFrequency(SPUCHAN *voice, int ns) {
+inline void PCSX::SPU::impl::FModChangeFrequency(SPUCHAN *voice, int factor) {
     int NP = voice->data.get<Chan::RawPitch>().value;
 
-    NP = ((32768L + fmodInput[ns]) * NP) / 32768L;
+    NP = ((32768L + factor) * NP) / 32768L;
     NP = std::clamp(NP, 0x1, 0x3fff);
-    // Calculate the frequency.
-    NP = (44100L * NP) / (4096L);
 
-    voice->data.get<Chan::ActFreq>().value = NP;
-    voice->data.get<Chan::UsedFreq>().value = NP;
-    setPitchStep(voice, ((NP / 10) << 16) / 4410);
-
-    fmodInput[ns] = 0;
+    // Frequency in Hz, kept for the debugger.
+    const int freq = (44100L * NP) / 4096L;
+    voice->data.get<Chan::ActFreq>().value = freq;
+    voice->data.get<Chan::UsedFreq>().value = freq;
+    // The step is the register pitch in 16.16, as VoiceChangeFrequency installs it. Only a
+    // change is passed on: telling the interpolator restarts its linear ramp.
+    const int32_t step = NP << 4;
+    if (step != voice->interp.step()) setPitchStep(voice, step);
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -173,8 +174,8 @@ void PCSX::SPU::impl::captureVoiceSample(int ch, int32_t &capVoice1Index, int32_
 ////////////////////////////////////////////////////////////////////////
 // Synthesize one channel's contribution to this NSSIZE-sample batch: start a
 // pending voice, advance and decode its ADPCM stream, interpolate, apply the
-// ADSR envelope, mirror voices 1 and 3 into the capture buffer, and either
-// accumulate into the stereo mix or, for an FMod source, into fmodInput. Returns
+// ADSR envelope, mirror voices 1 and 3 into the capture buffer, accumulate into
+// the stereo mix, and for an FMod source also into fmodInput. Returns
 // early when the voice is idle or stops mid-batch. The two capture write
 // cursors are shared across the batch, so they are passed by reference.
 //
@@ -280,11 +281,14 @@ void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n) {
 
 template <PCSX::SPU::FModRole Role, PCSX::SPU::SampleSource Src>
 void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1Index, int32_t &capVoice3Index, int n) {
-    // Being the frequency-modulator SOURCE decides three things at once: the
-    // voice bypasses the resampler, it skips the volume and reverb stage, and
-    // its output goes to fmodInput rather than the stereo mix.
-    constexpr bool kIsFModSource = Role == FModRole::Source;
+    // A pitch-mod source hands its post-ADSR, pre-volume output to the next voice
+    // through fmodInput, and is mixed like any other voice. A voice in a chain is
+    // both: it reads the voice below before overwriting the buffer for the one above.
+    constexpr bool kIsFModTarget = (static_cast<int>(Role) & static_cast<int>(FModRole::Target)) != 0;
+    constexpr bool kIsFModSource = (static_cast<int>(Role) & static_cast<int>(FModRole::Source)) != 0;
 
+    int modulator[NSSIZE];
+    if constexpr (kIsFModTarget) std::copy(std::begin(fmodInput), std::end(fmodInput), std::begin(modulator));
     // A source that is off, in its key-on delay, or stops mid-batch writes no sample for
     // those slots; zero the whole batch up front so the target never reads a stale one.
     if constexpr (kIsFModSource) std::fill(std::begin(fmodInput), std::end(fmodInput), 0);
@@ -348,9 +352,10 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             continue;
         }
 
-        if constexpr (Role == FModRole::Target) {
-            // Modulated by the voice below us.
-            if (fmodInput[ns]) FModChangeFrequency(voice, ns);
+        if constexpr (kIsFModTarget) {
+            // Modulated by the voice below us. A silent modulator is a factor of 1,
+            // which puts the voice back on its programmed pitch.
+            FModChangeFrequency(voice, modulator[ns]);
         }
 
         // A noise voice still walks its ADPCM stream. The decoded samples are
@@ -375,8 +380,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             rawSample = voice->adpcm.takeSample();
 
             // Store the value for interpolation.
-            voice->interp.storeVal(rawSample, settings.get<Interpolation>(), kIsFModSource,
-                                   (spuCtrl & ControlFlags::Mute) != 0);
+            voice->interp.storeVal(rawSample, settings.get<Interpolation>(), (spuCtrl & ControlFlags::Mute) != 0);
 
             voice->interp.tookSample();
         }
@@ -386,7 +390,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             rawSample = noiseLevel[ns];
             voice->interp.parkExternalSample(rawSample, settings.get<Interpolation>());
         } else {
-            rawSample = voice->interp.getVal(settings.get<Interpolation>(), kIsFModSource);
+            rawSample = voice->interp.getVal(settings.get<Interpolation>());
         }
 
         // Apply the ADSR envelope (hardware: sample*env>>15).
@@ -400,34 +404,31 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         mixedSample = std::clamp(mixedSample, kCaptureSampleMin, kCaptureSampleMax);
         captureVoiceSample(ch, capVoice1Index, capVoice3Index, mixedSample);
 
-        if constexpr (Role == FModRole::Source) {
-            // Hand the sample to the voice above us to modulate with.
-            fmodInput[ns] = sval;
-        } else {
-            // An overlaid voice is heard through its replacement from here on; the capture
-            // mirror above keeps the original sample.
-            if constexpr (Src == SampleSource::Adpcm) {
-                if (voice->overlay.active()) {
-                    sval = (envelope * voice->overlay.next(voice->interp.step())) >> kAdsrEnvelopeShift;
-                }
+        // Hand the sample to the voice above us to modulate with (VxOUTX, 16 bits).
+        if constexpr (kIsFModSource) fmodInput[ns] = mixedSample;
+        // An overlaid voice is heard through its replacement from here on; the capture
+        // mirror above keeps the original sample.
+        if constexpr (Src == SampleSource::Adpcm) {
+            if (voice->overlay.active()) {
+                sval = (envelope * voice->overlay.next(voice->interp.step())) >> kAdsrEnvelopeShift;
             }
-            // Left/right sound volume (PSX volume goes from 0 to 0x3fff).
-            const int32_t left = (sval * voice->volume.left()) / kVoiceVolumeUnity;
-            const int32_t right = (sval * voice->volume.right()) / kVoiceVolumeUnity;
-            // The scope shows what the voice sends, whatever the debug mute says.
-            recordScope(ScopeLeft, ch, ns, left);
-            recordScope(ScopeRight, ch, ns, right);
-            if (mute && !solo) {
-                // Debug mute.
-                sval = 0;
-            } else {
-                SSumL[ns] += left;
-                SSumR[ns] += right;
-            }
-
-            // Store for reverb.
-            if (rvbActive) m_reverb.store(voice, ns);
         }
+        // Left/right sound volume (PSX volume goes from 0 to 0x3fff).
+        const int32_t left = (sval * voice->volume.left()) / kVoiceVolumeUnity;
+        const int32_t right = (sval * voice->volume.right()) / kVoiceVolumeUnity;
+        // The scope shows what the voice sends, whatever the debug mute says.
+        recordScope(ScopeLeft, ch, ns, left);
+        recordScope(ScopeRight, ch, ns, right);
+        if (mute && !solo) {
+            // Debug mute.
+            sval = 0;
+        } else {
+            SSumL[ns] += left;
+            SSumR[ns] += right;
+        }
+
+        // Store for reverb.
+        if (rvbActive) m_reverb.store(voice, ns);
 
         voice->interp.advance();
     }
@@ -435,9 +436,8 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
 
 // Read the voice's two mode flags and pick the matching instantiation. This is
 // the only place the runtime flags become compile-time axes; everything below it
-// sees them as template arguments. Anything other than 1 or 2 in the FMod field
-// means the voice is not part of a modulation pair, which is exactly what the
-// per-sample equality tests this replaced did with it.
+// sees them as template arguments. Anything other than 1, 2 or 3 in the FMod
+// field means the voice takes no part in pitch modulation.
 void PCSX::SPU::impl::synthesizeChannel(int ch, SPUCHAN *voice, int32_t &capVoice1Index, int32_t &capVoice3Index,
                                         int n) {
     const bool noise = voice->data.get<Chan::Noise>().value;
@@ -455,6 +455,15 @@ void PCSX::SPU::impl::synthesizeChannel(int ch, SPUCHAN *voice, int32_t &capVoic
                 synthesizeVoice<FModRole::Source, SampleSource::Noise>(ch, voice, capVoice1Index, capVoice3Index, n);
             } else {
                 synthesizeVoice<FModRole::Source, SampleSource::Adpcm>(ch, voice, capVoice1Index, capVoice3Index, n);
+            }
+            break;
+        case static_cast<int>(FModRole::TargetAndSource):
+            if (noise) {
+                synthesizeVoice<FModRole::TargetAndSource, SampleSource::Noise>(ch, voice, capVoice1Index,
+                                                                                capVoice3Index, n);
+            } else {
+                synthesizeVoice<FModRole::TargetAndSource, SampleSource::Adpcm>(ch, voice, capVoice1Index,
+                                                                                capVoice3Index, n);
             }
             break;
         default:

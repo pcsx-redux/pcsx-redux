@@ -896,7 +896,6 @@ void PCSX::SPU::impl::FModOn(int start, int end, uint16_t val, uint64_t cycle) {
                 if (cp.keyedOn && !cp.untracked && m_fmodShadow[ch] != 1) reconstructEnvelope(ch, cycle);
                 m_fmodShadow[ch] = 1;
                 if (cp.keyedOn) cp.untracked = true;
-                m_fmodShadow[ch - 1] = 2;
             }
         } else {
             // A target that was modulated during this play stays untracked until its next KEY ON.
@@ -905,26 +904,32 @@ void PCSX::SPU::impl::FModOn(int start, int end, uint16_t val, uint64_t cycle) {
     }
 }
 
-// Set pitch modulation for voices [start, end] depending on val.
+// Set pitch modulation for voices [start, end] depending on val. The FMod field is a
+// bit set (see FModRole): bit 0 is this voice's own PMON bit, bit 1 says the next voice
+// has its PMON bit set and reads this voice's output. A voice in the middle of a chain
+// carries both. Each PMON write only covers half the voices, so the source bits are
+// rebuilt from the target bits of all voices afterwards.
 void PCSX::SPU::impl::FModOnApply(int start, int end, uint16_t val) {
     for (int ch = start; ch < end; ch++, val >>= 1) {
-        // Check if modulation should be enabled for this voice.
-        if (val & 1) {
-            // Pitch modulation does not work for voice 0.
-            if (ch > 0) {
-                if (s_chan[ch].data.get<Chan::FMod>().value != 1) {
-                }
-                // Sound channel.
-                s_chan[ch].data.get<Chan::FMod>().value = 1;
-                // Frequency channel.
-                s_chan[ch - 1].data.get<Chan::FMod>().value = 2;
-            }
-        } else {
-            if (s_chan[ch].data.get<Chan::FMod>().value != 0) {
-            }
-            // Turn off frequency modulation.
-            s_chan[ch].data.get<Chan::FMod>().value = 0;
+        auto& fmod = s_chan[ch].data.get<Chan::FMod>().value;
+        // Pitch modulation does not work for voice 0.
+        const bool target = (val & 1) && ch > 0;
+        if (!target && (fmod & static_cast<int>(FModRole::Target))) {
+            // Back to the programmed pitch: the modulated one would otherwise stick
+            // until the next pitch write.
+            auto& voice = s_chan[ch];
+            int NP = (44100L * voice.data.get<Chan::RawPitch>().value) / 4096L;
+            if (NP < 1) NP = 1;
+            voice.data.get<Chan::ActFreq>().value = NP;
+            voice.data.get<Chan::UsedFreq>().value = 0;
         }
+        fmod = (fmod & ~static_cast<int>(FModRole::Target)) | (target ? static_cast<int>(FModRole::Target) : 0);
+    }
+    for (unsigned ch = 0; ch < MAXCHAN; ch++) {
+        auto& fmod = s_chan[ch].data.get<Chan::FMod>().value;
+        const bool source =
+            ch + 1 < MAXCHAN && (s_chan[ch + 1].data.get<Chan::FMod>().value & static_cast<int>(FModRole::Target));
+        fmod = (fmod & static_cast<int>(FModRole::Target)) | (source ? static_cast<int>(FModRole::Source) : 0);
     }
 }
 
@@ -995,7 +1000,7 @@ void PCSX::SPU::impl::rebuildShadows() {
     for (unsigned ch = 0; ch < MAXCHAN; ch++) {
         m_adsrShadow[ch] = s_chan[ch].adsr;
         m_pitchShadow[ch] = s_chan[ch].data.get<Chan::RawPitch>().value;
-        m_fmodShadow[ch] = s_chan[ch].data.get<Chan::FMod>().value;
+        m_fmodShadow[ch] = s_chan[ch].data.get<Chan::FMod>().value & static_cast<int>(FModRole::Target);
     }
     m_ctrlShadow = spuCtrl;
     m_ctrlWritesPending = 0;
