@@ -50,11 +50,12 @@ namespace SPU {
 // sample it was stamped with.
 //
 // FModRole - this voice's part in frequency modulation. The values match the
-//   Chan::FMod encoding, which registers.cc writes in PAIRS: setting the
-//   pitch-mod bit for voice N makes N the Target and N-1 the Source. Hoisting
-//   this hoists the ROLE only; the modulation data itself (fmodInput[ns]) stays
-//   per-sample.
-enum class FModRole { None = 0, Target = 1, Source = 2 };
+//   Chan::FMod encoding, a bit set: setting the pitch-mod bit for voice N makes
+//   N a Target and N-1 a Source. A voice in a chain is both (TargetAndSource):
+//   its pitch follows N-1 and its own output drives N+1. A source is still
+//   heard through its own volume. Hoisting this hoists the ROLE only; the
+//   modulation data itself (fmodInput[ns]) stays per-sample.
+enum class FModRole { None = 0, Target = 1, Source = 2, TargetAndSource = 3 };
 
 // SampleSource - where the pre-envelope sample comes from. Note that a Noise
 //   voice still runs the ADPCM decode loop: the decoded samples are discarded,
@@ -290,7 +291,7 @@ class impl final : public SPUInterface {
     // Installs a new 16.16 pitch step, clamping zero, and notifies the interpolator.
     void setPitchStep(SPUCHAN *voice, int32_t step);
     void VoiceChangeFrequency(SPUCHAN *voice);
-    void FModChangeFrequency(SPUCHAN *voice, int ns);
+    void FModChangeFrequency(SPUCHAN *voice, int factor);
 
     // Emulated time.
     //

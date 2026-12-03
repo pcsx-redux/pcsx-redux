@@ -326,6 +326,7 @@
     <ClCompile Include="..\..\..\tests\spu\overlay.cc" />
     <ClCompile Include="..\..\..\tests\modconv-stretch.cc" />
     <ClCompile Include="..\..\..\tests\spu\speed.cc" />
+    <ClCompile Include="..\..\..\tests\spu\pitchmod.cc" />
     <ClCompile Include="..\..\..\tests\spu\syncmix.cc" />
     <ClCompile Include="..\..\..\tests\spu\transferaddr.cc" />
     <ClCompile Include="..\..\..\tests\spu\envelopeload.cc" />

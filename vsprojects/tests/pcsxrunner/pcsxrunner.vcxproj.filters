@@ -195,6 +195,9 @@
     <ClCompile Include="..\..\..\tests\spu\speed.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\spu\pitchmod.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\spu\syncmix.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

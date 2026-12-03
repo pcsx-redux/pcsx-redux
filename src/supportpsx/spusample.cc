@@ -21,6 +21,8 @@
 
 #include <stdio.h>
 
+#include <algorithm>
+
 #include "support/md5.h"
 
 PCSX::SPUSample::Extent PCSX::SPUSample::walk(const uint8_t* spuRam, uint32_t start) {
@@ -61,6 +63,8 @@ uint64_t PCSX::SPUSample::signature(const uint8_t* spuRam, const Extent& extent)
 
 std::string PCSX::SPUSample::recordLine(uint64_t signature, uint32_t size, double note) {
     char buf[80];
+    // records() only accepts 0 <= note < 128, and %.4f rounds anything above 127.99995 up to 128.0000.
+    note = std::clamp(note, 0.0, 127.9999);
     snprintf(buf, sizeof(buf), "spu-sample %016llx %u %.4f", static_cast<unsigned long long>(signature), size, note);
     return buf;
 }
