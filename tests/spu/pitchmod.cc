@@ -83,8 +83,8 @@ class SPUPitchMod : public ::testing::Test {
 
     // Keys on voices 0..N-1 (those in keyMask) together, each looping a square wave, with
     // the given PMON bits. If split is set, PMON is rewritten to pmonAfter after split frames.
-    std::vector<int16_t> mix(const std::vector<Voice>& voices, uint16_t pmon, size_t split = 0,
-                             uint16_t pmonAfter = 0, uint16_t keyMask = 0xffff, int interpolation = 2) {
+    std::vector<int16_t> mix(const std::vector<Voice>& voices, uint16_t pmon, size_t split = 0, uint16_t pmonAfter = 0,
+                             uint16_t keyMask = 0xffff, int interpolation = 2) {
         m_emulator->m_cpu->m_regs.cycle = 0;
         auto spu = std::make_unique<PCSX::SPU::impl>();
         spu->init();

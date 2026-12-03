@@ -40,7 +40,7 @@ std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File> other) {
 }
 std::optional<bool> PCSX::File::isEquivalent(std::filesystem::path) { return std::nullopt; }
 
-std::optional<bool> PCSX::File::equivalentPaths(const std::filesystem::path& mine, const std::filesystem::path& other) {
+std::optional<bool> PCSX::File::equivalentPaths(const std::filesystem::path &mine, const std::filesystem::path &other) {
     if (mine.empty() || other.empty()) return std::nullopt;
     std::error_code ec;
     auto mineStatus = std::filesystem::status(mine, ec);
