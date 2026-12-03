@@ -26,13 +26,69 @@ SOFTWARE.
 
 #include "support/file.h"
 
+#include <sys/stat.h>
+
 #include <algorithm>
+#include <cerrno>
 
 #include "support/slice.h"
 #include "support/windowswrapper.h"
 
-std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File>) { return std::nullopt; }
+std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File> other) {
+    if (other.holds(this)) return true;
+    return std::nullopt;
+}
 std::optional<bool> PCSX::File::isEquivalent(std::filesystem::path) { return std::nullopt; }
+
+std::optional<bool> PCSX::File::equivalentPaths(const std::filesystem::path& mine, const std::filesystem::path& other) {
+    if (mine.empty() || other.empty()) return std::nullopt;
+    std::error_code ec;
+    auto mineStatus = std::filesystem::status(mine, ec);
+    if (ec || !std::filesystem::exists(mineStatus)) return std::nullopt;
+    auto otherStatus = std::filesystem::status(other, ec);
+    if (otherStatus.type() == std::filesystem::file_type::not_found) return false;
+    if (ec) return std::nullopt;
+    bool equivalent = std::filesystem::equivalent(mine, other, ec);
+    if (ec) return std::nullopt;
+    if (equivalent) return true;
+    // The open file may have been renamed, and something else put under its old name.
+    return std::nullopt;
+}
+
+std::optional<bool> PCSX::PosixFile::isEquivalent(PCSX::IO<PCSX::File> other) {
+    if (other.holds(this)) return true;
+    if (failed() || !other) return std::nullopt;
+    auto mine = identity();
+    auto theirs = other->identity();
+    if (mine && theirs) return *mine == *theirs;
+    return other->isEquivalent(m_filename);
+}
+
+std::optional<bool> PCSX::PosixFile::isEquivalent(std::filesystem::path path) {
+    if (failed()) return std::nullopt;
+#if !defined(_WIN32)
+    if (auto mine = identity()) {
+        if (path.empty()) return std::nullopt;
+        struct stat st;
+        if (::stat(path.c_str(), &st) == 0) return *mine == Identity{uint64_t(st.st_dev), uint64_t(st.st_ino)};
+        if ((errno == ENOENT) || (errno == ENOTDIR)) return false;
+        return std::nullopt;
+    }
+#endif
+    return equivalentPaths(m_filename, path);
+}
+
+// The CRT's fstat has no file index on Windows, so the path is all there is to compare there.
+std::optional<PCSX::File::Identity> PCSX::PosixFile::identity() {
+#if defined(_WIN32)
+    return std::nullopt;
+#else
+    if (failed()) return std::nullopt;
+    struct stat st;
+    if (fstat(fileno(m_handle), &st) != 0) return std::nullopt;
+    return Identity{uint64_t(st.st_dev), uint64_t(st.st_ino)};
+#endif
+}
 
 uint8_t PCSX::BufferFile::m_internalBuffer = 0;
 

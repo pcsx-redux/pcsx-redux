@@ -49,6 +49,14 @@ class ZReader : public File {
     virtual bool eof() final override { return m_hitEOF; }
     virtual File* dup() final override { return new ZReader(INTERNAL, m_file, m_size, m_raw); };
     virtual bool failed() final override { return m_file->failed(); }
+    virtual std::optional<bool> isEquivalent(IO<File> other) final override {
+        if (other.holds(this)) return true;
+        return m_file->isEquivalent(other);
+    }
+    virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override {
+        return m_file->isEquivalent(path);
+    }
+    virtual std::optional<Identity> identity() final override { return m_file->identity(); }
 
   private:
     virtual void closeInternal() final override { inflateEnd(&m_zstream); }
@@ -83,6 +91,14 @@ class ZWriter : public File {
     ZWriter(IO<File> file, GZip) : ZWriter(INTERNAL, file, false, true) {}
     virtual ssize_t write(const void* dest, size_t size) final override;
     virtual bool failed() final override { return m_file->failed(); }
+    virtual std::optional<bool> isEquivalent(IO<File> other) final override {
+        if (other.holds(this)) return true;
+        return m_file->isEquivalent(other);
+    }
+    virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override {
+        return m_file->isEquivalent(path);
+    }
+    virtual std::optional<Identity> identity() final override { return m_file->identity(); }
 
   private:
     virtual void closeInternal() final override;

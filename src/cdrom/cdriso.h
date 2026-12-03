@@ -72,14 +72,33 @@ class CDRIso {
     std::optional<bool> isEquivalent(IO<File> isoFile) {
         if (!m_cdHandle) return false;
         if (!isoFile) return false;
-        return m_cdHandle->isEquivalent(isoFile);
+        return anyHandle([&isoFile](IO<File>& handle) { return handle->isEquivalent(isoFile); });
     }
     std::optional<bool> isEquivalent(std::filesystem::path isoPath) {
         if (!m_cdHandle) return false;
-        return m_cdHandle->isEquivalent(isoPath);
+        return anyHandle([&isoPath](IO<File>& handle) { return handle->isEquivalent(isoPath); });
     }
 
   private:
+    // A multi-file image reads its later tracks through their own handles, and subchannel data
+    // through the .sub sidecar, so it is any of them.
+    template <typename F>
+    std::optional<bool> anyHandle(F&& check) {
+        std::optional<bool> ret = check(m_cdHandle);
+        if (ret.value_or(false)) return true;
+        auto fold = [&ret, &check](IO<File>& handle) {
+            if (!handle) return false;
+            auto r = check(handle);
+            if (r.value_or(false)) return true;
+            if (!r) ret = std::nullopt;
+            return false;
+        };
+        if (fold(m_subHandle)) return true;
+        for (unsigned i = 1; (i <= m_numtracks) && (i < MAXTRACKS); i++) {
+            if (fold(m_ti[i].handle)) return true;
+        }
+        return ret;
+    }
     CDRIso();
     bool open(IO<File> isoFile);
     void close();
