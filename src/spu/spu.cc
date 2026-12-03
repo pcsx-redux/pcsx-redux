@@ -120,12 +120,15 @@ inline void PCSX::SPU::impl::FModChangeFrequency(SPUCHAN *voice, int factor) {
 
     NP = ((32768L + factor) * NP) / 32768L;
     NP = std::clamp(NP, 0x1, 0x3fff);
-    // Calculate the frequency.
-    NP = (44100L * NP) / (4096L);
 
-    voice->data.get<Chan::ActFreq>().value = NP;
-    voice->data.get<Chan::UsedFreq>().value = NP;
-    setPitchStep(voice, ((NP / 10) << 16) / 4410);
+    // Frequency in Hz, kept for the debugger.
+    const int freq = (44100L * NP) / 4096L;
+    voice->data.get<Chan::ActFreq>().value = freq;
+    voice->data.get<Chan::UsedFreq>().value = freq;
+    // The step is the register pitch in 16.16, as VoiceChangeFrequency installs it. Only a
+    // change is passed on: telling the interpolator restarts its linear ramp.
+    const int32_t step = NP << 4;
+    if (step != voice->interp.step()) setPitchStep(voice, step);
 }
 
 ////////////////////////////////////////////////////////////////////////

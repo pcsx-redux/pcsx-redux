@@ -81,13 +81,14 @@ class SPUPitchMod : public ::testing::Test {
 
     static constexpr size_t c_frames = 8820;
 
-    // Keys on voices 0..N-1 together, each looping a square wave block, with the given
-    // PMON bits. If pmonAfter is set, PMON is rewritten to it after `split` frames.
+    // Keys on voices 0..N-1 (those in keyMask) together, each looping a square wave, with
+    // the given PMON bits. If split is set, PMON is rewritten to pmonAfter after split frames.
     std::vector<int16_t> mix(const std::vector<Voice>& voices, uint16_t pmon, size_t split = 0,
-                             uint16_t pmonAfter = 0) {
+                             uint16_t pmonAfter = 0, uint16_t keyMask = 0xffff, int interpolation = 2) {
         m_emulator->m_cpu->m_regs.cycle = 0;
         auto spu = std::make_unique<PCSX::SPU::impl>();
         spu->init();
+        spu->setCfg(nlohmann::json{{"SPU", {{"Interp", interpolation}}}});
         EXPECT_TRUE(spu->openSynchronous());
         spu->writeRegister(H_SPUctrl, 0xc000);
         spu->writeRegister(H_SPUmvolL, 0x3fff);
@@ -115,7 +116,7 @@ class SPUPitchMod : public ::testing::Test {
             keys |= 1 << v;
         }
         spu->writeRegister(H_FMod1, pmon);
-        spu->writeRegister(H_SPUon1, keys);
+        spu->writeRegister(H_SPUon1, keys & keyMask);
         std::vector<int16_t> out(c_frames * 2);
         if (split) {
             spu->mixSynchronous(out.data(), split);
@@ -180,4 +181,18 @@ TEST_F(SPUPitchMod, ClearingPmonRestoresPitch) {
     // And the window can see modulation at all: with PMON left on it reads differently.
     const auto held = mix(voices, 0x0002);
     EXPECT_GT(std::abs(crossings(held, 4500, c_frames) - crossings(reference, 4500, c_frames)), 10);
+}
+
+// A modulator that is not playing is a factor of 1: the target sounds exactly as without PMON,
+// at the same pitch step and with its interpolation undisturbed.
+TEST_F(SPUPitchMod, SilentModulatorLeavesTargetUntouched) {
+    for (int interpolation : {0, 1, 2, 3}) {
+        for (uint16_t pitch : {0x0040, 0x0800, 0x1000}) {
+            const std::vector<Voice> voices = {{0x0040, 0x0000}, {pitch, 0x2000}};
+            const auto plain = mix(voices, 0x0000, 0, 0, 0x0002, interpolation);
+            ASSERT_FALSE(silent(plain));
+            EXPECT_EQ(mix(voices, 0x0002, 0, 0, 0x0002, interpolation), plain)
+                << "interpolation " << interpolation << " pitch " << pitch;
+        }
+    }
 }
