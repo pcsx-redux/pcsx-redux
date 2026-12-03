@@ -339,7 +339,7 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
             int ret = uv_fs_fstat(loop, req, handle, [](uv_fs_t *req) {
                 auto info = reinterpret_cast<Info *>(req->data);
                 auto size = req->statbuf.st_size;
-                if (req->statbuf.st_dev || req->statbuf.st_ino) {
+                if ((req->result == 0) && (req->statbuf.st_dev || req->statbuf.st_ino)) {
                     info->identity = Identity{req->statbuf.st_dev, req->statbuf.st_ino};
                 }
                 uv_fs_req_cleanup(req);

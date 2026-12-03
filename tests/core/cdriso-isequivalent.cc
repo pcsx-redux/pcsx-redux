@@ -18,7 +18,7 @@
  ***************************************************************************/
 
 // The ISO browser's repair refuses a destination the loaded image reads from. A multi-file
-// CUE image reads its later tracks from their own files, so each of them counts.
+// CUE image reads its later tracks and its subchannel data from their own files, so each counts.
 
 #include <filesystem>
 #include <fstream>
@@ -80,6 +80,7 @@ class CDRIsoEquivalent : public ::testing::Test {
         std::ofstream(m_dir / "track1.bin", std::ios::binary) << std::string(300 * 2352, '\0');
         std::ofstream(m_dir / "track2.bin", std::ios::binary) << std::string(300 * 2352, '\0');
         std::ofstream(m_dir / "other.bin", std::ios::binary) << std::string(2352, '\0');
+        std::ofstream(m_dir / "disc.sub", std::ios::binary) << std::string(600 * 96, '\0');
         std::ofstream(m_dir / "disc.cue") << "FILE \"track1.bin\" BINARY\n"
                                              "  TRACK 01 MODE2/2352\n"
                                              "    INDEX 01 00:00:00\n"
@@ -106,11 +107,12 @@ class CDRIsoEquivalent : public ::testing::Test {
 
 }  // namespace
 
-TEST_F(CDRIsoEquivalent, EveryTrackFileOfAMultiFileCue) {
+TEST_F(CDRIsoEquivalent, EveryFileOfAMultiFileCue) {
     PCSX::CDRIso iso(m_dir / "disc.cue");
     ASSERT_FALSE(iso.failed());
     ASSERT_EQ(iso.getTN(), 2);
     EXPECT_EQ(iso.isEquivalent(m_dir / "track1.bin"), std::optional<bool>(true));
     EXPECT_EQ(iso.isEquivalent(m_dir / "track2.bin"), std::optional<bool>(true));
+    EXPECT_EQ(iso.isEquivalent(m_dir / "disc.sub"), std::optional<bool>(true));
     EXPECT_EQ(iso.isEquivalent(m_dir / "other.bin"), std::optional<bool>(false));
 }

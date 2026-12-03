@@ -80,16 +80,22 @@ class CDRIso {
     }
 
   private:
-    // A multi-file image reads its later tracks through their own handles, so it is any of them.
+    // A multi-file image reads its later tracks through their own handles, and subchannel data
+    // through the .sub sidecar, so it is any of them.
     template <typename F>
     std::optional<bool> anyHandle(F&& check) {
         std::optional<bool> ret = check(m_cdHandle);
         if (ret.value_or(false)) return true;
-        for (unsigned i = 1; (i <= m_numtracks) && (i < MAXTRACKS); i++) {
-            if (!m_ti[i].handle) continue;
-            auto r = check(m_ti[i].handle);
+        auto fold = [&ret, &check](IO<File>& handle) {
+            if (!handle) return false;
+            auto r = check(handle);
             if (r.value_or(false)) return true;
             if (!r) ret = std::nullopt;
+            return false;
+        };
+        if (fold(m_subHandle)) return true;
+        for (unsigned i = 1; (i <= m_numtracks) && (i < MAXTRACKS); i++) {
+            if (fold(m_ti[i].handle)) return true;
         }
         return ret;
     }
