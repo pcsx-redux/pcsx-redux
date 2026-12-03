@@ -208,6 +208,134 @@
           if (text) console.error('[post-exception status] ' + text);
         };
       };
+
+      // Booting from the address: ?exe=, ?iso= or ?cue= name what to boot, ?pcdrv= a zip unpacked as
+      // the PCdrv directory, and ?bundle= a single zip holding both, booting ?boot= inside it, or
+      // else the one .ps-exe, .exe or .cue at its root. URLs are relative to this page, and another
+      // origin has to send Access-Control-Allow-Origin. Everything is fetched into /web before main()
+      // runs, since main() refuses command line paths that do not exist yet.
+      (() => {
+        var params = new URLSearchParams(location.search);
+        if (!['exe', 'iso', 'cue', 'pcdrv', 'bundle'].some((k) => params.get(k))) return;
+        // emscripten takes this array as argv when the runtime script loads, well before preRun,
+        // and with ASSERTIONS it then guards Module.arguments against being replaced or written.
+        // main() is handed this same array, so the arguments are pushed into it once fetched.
+        var argv = Module.arguments = [];
+
+        var fetchBytes = (url) => {
+          var where = new URL(url, location.href).href;
+          var fail = (why) => { throw new Error('Could not load ' + where + ': ' + why); };
+          return fetch(where).then(
+            (r) => r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : fail('HTTP ' + r.status + ' ' + r.statusText),
+            () => fail('network error, or the server does not allow cross-origin requests'));
+        };
+        var write = (path, data) => {
+          FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
+          FS.writeFile(path, data);
+        };
+
+        // Reads a zip's central directory and inflates its entries: stored and deflate only,
+        // no zip64, which covers anything a ps1dev project ships.
+        var unzip = (zip) => {
+          var view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+          var end = zip.length - 22;
+          while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+          if (end < 0) return Promise.reject(new Error('not a zip file'));
+          var count = view.getUint16(end + 10, true), at = view.getUint32(end + 16, true);
+          var entries = [];
+          for (var i = 0; i < count; i++) {
+            if (view.getUint32(at, true) !== 0x02014b50) return Promise.reject(new Error('damaged zip directory'));
+            var method = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true);
+            var nameLength = view.getUint16(at + 28, true), local = view.getUint32(at + 42, true);
+            var name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength)).replace(/\\/g, '/');
+            at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+            if (name.endsWith('/')) continue;
+            if (name.split('/').some((part) => part === '..' || part === '') || method & ~8)
+              return Promise.reject(new Error('unsupported zip entry ' + name));
+            var start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+            var data = zip.subarray(start, start + size);
+            entries.push(Promise.resolve(method ? new Response(new Blob([data]).stream()
+              .pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer().then((b) => new Uint8Array(b)) : data)
+              .then(((name) => (data) => ({ name, data }))(name)));
+          }
+          return Promise.all(entries);
+        };
+        var unpack = (url, dir) => fetchBytes(url).then(unzip).then((files) => {
+          files.forEach((f) => write(dir + '/' + f.name, f.data));
+          return files.map((f) => f.name);
+        });
+        // A .cue brings the track files it names, fetched from next to it.
+        var fetchDisc = (url) => fetchBytes(url).then((data) => {
+          var base = new URL(url, location.href);
+          var name = base.pathname.split('/').pop() || 'disc.iso';
+          write('/web/disc/' + name, data);
+          if (!/\.cue$/i.test(name)) return '/web/disc/' + name;
+          var tracks = Array.from(new TextDecoder().decode(data).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim),
+                                  (m) => m[1]);
+          return Promise.all(tracks.map((t) => fetchBytes(new URL(t, base).href).then((b) => write('/web/disc/' + t, b))))
+            .then(() => '/web/disc/' + name);
+        });
+        var isExe = (path) => /\.(ps-?exe|exe|elf|psx|cpe)$/i.test(path);
+
+        var boot = () => {
+          // An exe can boot with a disc in the drive, but a bundle brings its own boot file and
+          // PCdrv directory, and there is one drive.
+          var given = ['exe', 'iso', 'cue', 'pcdrv', 'bundle'].filter((k) => params.get(k));
+          if ((params.get('bundle') && given.length > 1) || (params.get('iso') && params.get('cue')))
+            return Promise.reject(new Error('These cannot be combined: ' + given.join(', ') +
+                                            '. A bundle= goes alone, and a page takes one iso= or cue=.'));
+          var pcdrvBase = null, tasks = [];
+          if (params.get('bundle')) {
+            tasks.push(unpack(params.get('bundle'), '/web/bundle').then((names) => {
+              var pick = params.get('boot');
+              if (!pick) {
+                var roots = names.filter((n) => !n.includes('/') && /\.(ps-?exe|exe|cue)$/i.test(n));
+                if (roots.length !== 1)
+                  throw new Error('The bundle ' + params.get('bundle') + ' needs a boot= parameter: it has ' +
+                                  (roots.length ? roots.join(', ') : 'no .ps-exe, .exe or .cue') + ' at its root.');
+                pick = roots[0];
+              } else if (!names.includes(pick)) {
+                throw new Error('The bundle ' + params.get('bundle') + ' has no ' + pick + '.');
+              }
+              pcdrvBase = '/web/bundle';
+              return [isExe(pick) ? '-loadexe' : '-iso', '/web/bundle/' + pick];
+            }));
+          }
+          if (params.get('exe')) {
+            tasks.push(fetchBytes(params.get('exe')).then((data) => {
+              write('/web/boot.ps-exe', data);
+              return ['-loadexe', '/web/boot.ps-exe'];
+            }));
+          }
+          if (params.get('iso') || params.get('cue')) {
+            tasks.push(fetchDisc(params.get('cue') || params.get('iso')).then((path) => ['-iso', path]));
+          }
+          if (params.get('pcdrv')) {
+            tasks.push(unpack(params.get('pcdrv'), '/web/pcdrv').then(() => { pcdrvBase = '/web/pcdrv'; return []; }));
+          }
+          return Promise.all(tasks).then((lists) => {
+            var args = ['-run'].concat(...lists);
+            if (pcdrvBase) args.push('-pcdrv', '-pcdrvbase', pcdrvBase);
+            return args;
+          });
+        };
+
+        Module.preRun = [() => {
+          addRunDependency('web-boot');
+          boot().then((args) => {
+            argv.push(...args);
+            console.log('Booting with ' + args.join(' '));
+          }).catch((e) => {
+            // The emulator still starts, with nothing loaded, so the file picker keeps working.
+            console.error(e);
+            var note = document.createElement('p');
+            note.className = 'note bad';
+            note.id = 'bootError';
+            note.textContent = e.message;
+            document.getElementById('controls').before(note);
+          }).finally(() => removeRunDependency('web-boot'));
+        }];
+      })();
     </script>
     {{{ SCRIPT }}}
 #if MODULARIZE && !EXPORT_ES6
