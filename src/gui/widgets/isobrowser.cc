@@ -917,13 +917,12 @@ recomputed.)"));
         }
     }
 
-    if (m_reader && ImGui::CollapsingHeader(_("Filesystem"), ImGuiTreeNodeFlags_DefaultOpen)) {
-        bool extracting = !m_extractionCoroutine.done();
+    // Keep an extraction or replacement running while the filesystem panel is collapsed.
+    bool extracting = !m_extractionCoroutine.done();
+    if (extracting) m_extractionCoroutine.resume();
 
-        if (extracting) {
-            ImGui::ProgressBar(m_extractionProgress);
-            m_extractionCoroutine.resume();
-        }
+    if (m_reader && ImGui::CollapsingHeader(_("Filesystem"), ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (extracting) ImGui::ProgressBar(m_extractionProgress);
 
         // Handle replace dialog result
         if (m_openReplaceFileDialog.draw()) {
