@@ -158,7 +158,8 @@ std::vector<std::pair<std::string, std::string>> testCases(const std::string& do
 
 void checkReport(const char* core) {
     auto dir = std::filesystem::temp_directory_path() / (std::string("psyqo-report-") + core);
-    std::filesystem::remove_all(dir);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir);
     int ret;
     {
@@ -171,11 +172,14 @@ void checkReport(const char* core) {
     EXPECT_EQ(ret, 1);
 
     auto path = dir / "guest" / (std::string("report-fixture.") + core + ".xml");
-    std::ifstream in(path, std::ios::binary);
-    ASSERT_TRUE(in.good()) << "no report at " << path.string();
-    std::stringstream buffer;
-    buffer << in.rdbuf();
-    std::string doc = buffer.str();
+    std::string doc;
+    {
+        std::ifstream in(path, std::ios::binary);
+        ASSERT_TRUE(in.good()) << "no report at " << path.string();
+        std::stringstream buffer;
+        buffer << in.rdbuf();
+        doc = buffer.str();
+    }
 
     EXPECT_EQ(wellFormed(doc), "") << doc;
     auto cases = testCases(doc);
@@ -201,7 +205,7 @@ void checkReport(const char* core) {
     EXPECT_NE(doc.find("<OverallResultsCases successes=\"2\" failures=\"2\" expectedFailures=\"0\" skips=\"1\""),
               std::string::npos)
         << doc;
-    std::filesystem::remove_all(dir);
+    std::filesystem::remove_all(dir, ec);
 }
 
 void checkNoReport(const char* core) {
