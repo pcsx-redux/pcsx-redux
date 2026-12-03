@@ -38,9 +38,12 @@
 #include "support/imgui-helpers.h"
 #include "support/uvfile.h"
 
-PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::computeCRC(PCSX::CDRIso* iso) {
+PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::computeCRC(std::shared_ptr<CDRIso> iso) {
     auto time = std::chrono::steady_clock::now();
 
+    // Clear the previous results, so a pass that stops on a read error does not leave them displayed.
+    m_fullCRC = 0;
+    for (auto& crc : m_crcs) crc = 0;
     uint32_t fullCRC = crc32(0L, Z_NULL, 0);
     uint32_t lba = 0;
     for (unsigned t = 1; t <= iso->getTN(); t++) {
@@ -48,7 +51,11 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::computeCRC(PCSX::CDRIso* iso) {
         uint32_t crc = crc32(0L, Z_NULL, 0);
         uint8_t buffer[2352];
         for (unsigned s = 0; s < len; s++) {
-            iso->readSectors(lba++, buffer, 1);
+            if (iso->readSectors(lba, buffer, 1) != 1) {
+                g_system->printf(_("CRC: failed to read sector %u.\n"), lba);
+                co_return;
+            }
+            lba++;
             fullCRC = crc32(fullCRC, buffer, 2352);
             crc = crc32(crc, buffer, 2352);
             if (std::chrono::steady_clock::now() - time > std::chrono::milliseconds(50)) {
@@ -63,7 +70,7 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::computeCRC(PCSX::CDRIso* iso) {
     m_fullCRC = fullCRC;
 };
 
-PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, CorrectionType correctionType,
+PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(std::shared_ptr<CDRIso> iso, CorrectionType correctionType,
                                                             IO<File> out) {
     auto time = std::chrono::steady_clock::now();
 
@@ -79,9 +86,13 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
     uint32_t len = iso->getLength(1).toLBA();
     uint8_t buffer[2352];
     uint8_t computed[2352];
-    auto cursor = m_brokenSectors.begin();
+    bool readFailed = false;
     for (unsigned s = 0; s < len; s++, lba++) {
-        iso->readSectors(lba, buffer, 1);
+        if (iso->readSectors(lba, buffer, 1) != 1) {
+            g_system->printf(_("EDC/ECC: failed to read sector %u.\n"), lba);
+            readFailed = true;
+            break;
+        }
         bool sync = buffer[0] == 0 && buffer[11] == 0;
         for (unsigned i = 1; i < 11 && sync; i++) sync = buffer[i] == 0xff;
         IEC60908b::MSF sectorMSF(lba + 150);
@@ -95,7 +106,7 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
         buffer[12] = msf[0];
         buffer[13] = msf[1];
         buffer[14] = msf[2];
-        if (!out && (buffer[15] == 2)) {
+        if (buffer[15] == 2) {
             std::memcpy(computed, buffer, sizeof(computed));
             compute_edcecc(computed);
             if (std::memcmp(computed, buffer, sizeof(computed)) != 0) {
@@ -111,26 +122,25 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
                 }
             }
         }
-        if (!out && (!sync || badMSF || edcBad || eccBad)) {
+        if (!sync || badMSF || edcBad || eccBad) {
             m_brokenSectors.push_back(
                 {lba, buffer[15], buffer[18] & 0x20 ? uint8_t(2) : uint8_t(1), !sync, badMSF, edcBad, eccBad});
-        }
-        if (out) {
-            Slice slice;
-            if (cursor != m_brokenSectors.end() && cursor->lba == lba) {
+            if (out) {
                 switch (correctionType) {
                     case CorrectionType::Recompute:
                         compute_edcecc(buffer);
                         break;
-                    case CorrectionType::Repair: {
-                        auto repaired = correct_sector(buffer);
-                        if (!repaired) cursor->uncorrectable = true;
-                    }
-
-                    break;
+                    case CorrectionType::Resync:
+                        break;
+                    case CorrectionType::Repair:
+                        // The sync and MSF are already rewritten above; only the EDC and ECC need the corrector.
+                        if ((edcBad || eccBad) && !correct_sector(buffer)) m_brokenSectors.back().uncorrectable = true;
+                        break;
                 }
-                cursor++;
             }
+        }
+        if (out) {
+            Slice slice;
             slice.copy(buffer, sizeof(buffer));
             out->writeAt(std::move(slice), lba * 2352);
         }
@@ -141,7 +151,14 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(PCSX::CDRIso* iso, C
         }
     }
 
-    m_edcEccValidated = true;
+    // The writes are queued; only the close reports whether they landed.
+    if (out) {
+        auto file = out.asA<UvFile>();
+        if (file && (file->closeAndWait() != 0)) {
+            g_system->printf(_("Repair: failed while writing destination file.\n"));
+        }
+    }
+    if (!readFailed) m_edcEccValidated = true;
 };
 
 void PCSX::Widgets::IsoBrowser::drawFilesystemTree(const ISO9660LowLevel::DirEntry& entry, const std::string& path,
@@ -693,7 +710,7 @@ void PCSX::Widgets::IsoBrowser::draw(CDRom* cdrom, const char* title) {
     if (m_crcCalculator.done()) {
         if (ImGui::Button(_("Compute CRCs"))) {
             m_crcProgress = 0.0f;
-            m_crcCalculator = computeCRC(iso);
+            m_crcCalculator = computeCRC(cdrom->getIso());
         }
 
         ImGuiHelpers::ShowHelpMarker(_(R"(Computes the CRC32 of each track, and of
@@ -713,7 +730,7 @@ significantly by caching the files beforehand.)"));
             m_edcEccProgress = 0.0f;
             m_edcEccValidated = false;
             m_brokenSectors.clear();
-            m_edcEccValidator = validateEdcEcc(iso);
+            m_edcEccValidator = validateEdcEcc(cdrom->getIso());
         }
 
         ImGuiHelpers::ShowHelpMarker(_(R"(Validates the EDC and ECC of every mode 2
@@ -820,7 +837,8 @@ recomputed.)"));
                 } else {
                     m_edcEccProgress = 0.0f;
                     m_edcEccValidated = false;
-                    m_edcEccValidator = validateEdcEcc(iso, m_pendingCorrection.value(), out);
+                    m_brokenSectors.clear();
+                    m_edcEccValidator = validateEdcEcc(cdrom->getIso(), m_pendingCorrection.value(), out);
                 }
             }
         }
@@ -836,6 +854,9 @@ recomputed.)"));
         m_selectedPath.clear();
         m_flatEntriesDirty = true;
         m_gapScanCoroutine = {};
+        m_crcCalculator = {};
+        m_fullCRC = 0;
+        for (auto& crc : m_crcs) crc = 0;
         m_edcEccValidator = {};
         m_edcEccValidated = false;
         m_brokenSectors.clear();
@@ -846,67 +867,65 @@ recomputed.)"));
         }
     }
 
-    if (m_reader && ImGui::CollapsingHeader(_("Filesystem"), ImGuiTreeNodeFlags_DefaultOpen)) {
-        bool extracting = !m_extractionCoroutine.done();
-
-        if (extracting) {
-            ImGui::ProgressBar(m_extractionProgress);
-            m_extractionCoroutine.resume();
-        }
-
-        // Handle extract dialog result
-        if (saveDialogDone && !repairDialogDone) {
-            auto selected = m_saveFileDialog.selected();
-            if (!selected.empty() && m_hasSelection) {
-                auto destPath = reinterpret_cast<const char*>(selected[0].c_str());
-                uint32_t lba = m_selectedLBA;
-                uint32_t size = m_selectedSize;
-                IEC60908b::SectorMode mode = m_selectedMode;
-                auto isoPtr = m_cachedIso.lock();
-                if (isoPtr) {
-                    m_extractionProgress = 0.0f;
-                    m_extractionCoroutine = [](IsoBrowser* self, std::shared_ptr<CDRIso> iso, uint32_t lba,
-                                               uint32_t size, IEC60908b::SectorMode mode,
-                                               std::string dest) -> Coroutine<> {
-                        auto time = std::chrono::steady_clock::now();
-                        IO<File> src(new CDRIsoFile(iso, lba, size, mode));
-                        if (src->failed()) {
-                            g_system->printf(_("ISO extract: failed to open source region.\n"));
+    // Handle extract dialog result here, so a collapsed filesystem panel does not drop it.
+    if (saveDialogDone && !repairDialogDone) {
+        auto selected = m_saveFileDialog.selected();
+        if (!selected.empty() && m_hasSelection) {
+            auto destPath = reinterpret_cast<const char*>(selected[0].c_str());
+            uint32_t lba = m_selectedLBA;
+            uint32_t size = m_selectedSize;
+            IEC60908b::SectorMode mode = m_selectedMode;
+            auto isoPtr = m_cachedIso.lock();
+            if (isoPtr) {
+                m_extractionProgress = 0.0f;
+                m_extractionCoroutine = [](IsoBrowser* self, std::shared_ptr<CDRIso> iso, uint32_t lba, uint32_t size,
+                                           IEC60908b::SectorMode mode, std::string dest) -> Coroutine<> {
+                    auto time = std::chrono::steady_clock::now();
+                    IO<File> src(new CDRIsoFile(iso, lba, size, mode));
+                    if (src->failed()) {
+                        g_system->printf(_("ISO extract: failed to open source region.\n"));
+                        co_return;
+                    }
+                    IO<File> out(new UvFile(dest, FileOps::TRUNCATE));
+                    if (out->failed()) {
+                        g_system->printf(_("ISO extract: failed to open destination file.\n"));
+                        co_return;
+                    }
+                    uint8_t buffer[2048];
+                    uint32_t remaining = size;
+                    uint32_t written = 0;
+                    while (remaining > 0) {
+                        uint32_t chunk = std::min(remaining, (uint32_t)sizeof(buffer));
+                        auto read = src->read(buffer, chunk);
+                        if (read <= 0) {
+                            g_system->printf(_("ISO extract: failed while reading ISO data.\n"));
                             co_return;
                         }
-                        IO<File> out(new UvFile(dest, FileOps::TRUNCATE));
-                        if (out->failed()) {
-                            g_system->printf(_("ISO extract: failed to open destination file.\n"));
+                        auto wrote = out->write(buffer, read);
+                        if (wrote != read) {
+                            g_system->printf(_("ISO extract: failed while writing destination file.\n"));
                             co_return;
                         }
-                        uint8_t buffer[2048];
-                        uint32_t remaining = size;
-                        uint32_t written = 0;
-                        while (remaining > 0) {
-                            uint32_t chunk = std::min(remaining, (uint32_t)sizeof(buffer));
-                            auto read = src->read(buffer, chunk);
-                            if (read <= 0) {
-                                g_system->printf(_("ISO extract: failed while reading ISO data.\n"));
-                                co_return;
-                            }
-                            auto wrote = out->write(buffer, read);
-                            if (wrote != read) {
-                                g_system->printf(_("ISO extract: failed while writing destination file.\n"));
-                                co_return;
-                            }
-                            remaining -= static_cast<uint32_t>(read);
-                            written += static_cast<uint32_t>(read);
-                            if (std::chrono::steady_clock::now() - time > std::chrono::milliseconds(50)) {
-                                self->m_extractionProgress = (float)written / (float)size;
-                                co_yield self->m_extractionCoroutine.awaiter();
-                                time = std::chrono::steady_clock::now();
-                            }
+                        remaining -= static_cast<uint32_t>(read);
+                        written += static_cast<uint32_t>(read);
+                        if (std::chrono::steady_clock::now() - time > std::chrono::milliseconds(50)) {
+                            self->m_extractionProgress = (float)written / (float)size;
+                            co_yield self->m_extractionCoroutine.awaiter();
+                            time = std::chrono::steady_clock::now();
                         }
-                        self->m_extractionProgress = 1.0f;
-                    }(this, isoPtr, lba, size, mode, destPath);
-                }
+                    }
+                    self->m_extractionProgress = 1.0f;
+                }(this, isoPtr, lba, size, mode, destPath);
             }
         }
+    }
+
+    // Keep an extraction or replacement running while the filesystem panel is collapsed.
+    bool extracting = !m_extractionCoroutine.done();
+    if (extracting) m_extractionCoroutine.resume();
+
+    if (m_reader && ImGui::CollapsingHeader(_("Filesystem"), ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (extracting) ImGui::ProgressBar(m_extractionProgress);
 
         // Handle replace dialog result
         if (m_openReplaceFileDialog.draw()) {
