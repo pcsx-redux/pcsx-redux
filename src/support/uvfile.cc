@@ -730,7 +730,7 @@ void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
 
 // This runs on the uv thread, where a throw is std::terminate. The cache ends at what was read, so a
 // file shorter than its stat size reads to its real end, and a read error also fails the file.
-void PCSX::UvFile::stopCaching(uv_loop_t* loop, bool error) {
+void PCSX::UvFile::stopCaching(uv_loop_t *loop, bool error) {
     if (error) m_failed = true;
     m_size = m_cachePtr;
     readCacheChunk(loop);
