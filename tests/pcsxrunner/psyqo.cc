@@ -131,10 +131,12 @@ std::string wellFormed(std::string_view s) {
         if (closing) {
             if (open.empty() || open.back() != name) return "mismatched </" + std::string(name) + ">";
             open.pop_back();
-        } else if (!selfClosing) {
-            if (open.empty() && sawRoot) return "second root element";
-            open.push_back(name);
-            sawRoot = true;
+        } else {
+            if (open.empty()) {
+                if (sawRoot) return "second root element";
+                sawRoot = true;
+            }
+            if (!selfClosing) open.push_back(name);
         }
         i = k + 1;
     }
@@ -160,6 +162,7 @@ void checkReport(const char* core) {
     auto dir = std::filesystem::temp_directory_path() / (std::string("psyqo-report-") + core);
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
+    ASSERT_FALSE(ec) << "cannot clear " << dir.string() << ": " << ec.message();
     std::filesystem::create_directories(dir);
     int ret;
     {
@@ -229,6 +232,9 @@ TEST(PSYQo, ReportWellFormedCheck) {
     EXPECT_NE(wellFormed("<a b=\"x & y\"/>"), "");
     EXPECT_NE(wellFormed("<a><b></a>"), "");
     EXPECT_NE(wellFormed("<a>"), "");
+    EXPECT_EQ(wellFormed("<a/>"), "");
+    EXPECT_NE(wellFormed("<a></a><b/>"), "");
+    EXPECT_NE(wellFormed("<a/><b/>"), "");
 }
 
 TEST(PSYQo, ReportInterpreter) { checkReport("interpreter"); }
