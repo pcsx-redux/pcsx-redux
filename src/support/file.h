@@ -276,8 +276,8 @@ class File {
     constexpr static size_t c_unboundedSeek = size_t(std::numeric_limits<ssize_t>::max());
 
   protected:
-    // std::filesystem::equivalent without throwing. nullopt when mine is unknown or gone,
-    // false when other does not exist, since an absent path can't name an open file.
+    // For a file with no identity: std::filesystem::equivalent on the name it was opened under,
+    // without throwing. Only a match or an absent destination are known; anything else is nullopt.
     static std::optional<bool> equivalentPaths(const std::filesystem::path& mine, const std::filesystem::path& other);
 
   private:

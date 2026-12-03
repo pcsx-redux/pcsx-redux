@@ -50,7 +50,9 @@ std::optional<bool> PCSX::File::equivalentPaths(const std::filesystem::path& min
     if (ec) return std::nullopt;
     bool equivalent = std::filesystem::equivalent(mine, other, ec);
     if (ec) return std::nullopt;
-    return equivalent;
+    if (equivalent) return true;
+    // The open file may have been renamed, and something else put under its old name.
+    return std::nullopt;
 }
 
 std::optional<bool> PCSX::PosixFile::isEquivalent(PCSX::IO<PCSX::File> other) {

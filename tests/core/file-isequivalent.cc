@@ -61,6 +61,14 @@ class IsEquivalent : public ::testing::Test {
     std::filesystem::path m_dir, m_source, m_other;
 };
 
+// Without a file index, a PosixFile on Windows can only tell a different name apart by
+// declining to answer.
+#if defined(_WIN32)
+const std::optional<bool> c_posixElsewhere = std::nullopt;
+#else
+const std::optional<bool> c_posixElsewhere = false;
+#endif
+
 }  // namespace
 
 TEST_F(IsEquivalent, SamePath) {
@@ -97,9 +105,9 @@ TEST_F(IsEquivalent, Symlink) {
 
 TEST_F(IsEquivalent, DifferentFiles) {
     IO<File> posix(new PosixFile(m_source));
-    EXPECT_EQ(posix->isEquivalent(m_other), std::optional<bool>(false));
+    EXPECT_EQ(posix->isEquivalent(m_other), c_posixElsewhere);
     IO<File> other(new PosixFile(m_other));
-    EXPECT_EQ(posix->isEquivalent(other), std::optional<bool>(false));
+    EXPECT_EQ(posix->isEquivalent(other), c_posixElsewhere);
     UvThreadOp::UvThread uvThread;
     IO<File> uv(new UvFile(m_source));
     EXPECT_EQ(uv->isEquivalent(m_other), std::optional<bool>(false));
@@ -133,18 +141,18 @@ TEST_F(IsEquivalent, SubFileOverSource) {
     IO<File> source(new PosixFile(m_source));
     IO<File> sub(new SubFile(source, 1, 2));
     EXPECT_EQ(sub->isEquivalent(m_source), std::optional<bool>(true));
-    EXPECT_EQ(sub->isEquivalent(m_other), std::optional<bool>(false));
+    EXPECT_EQ(sub->isEquivalent(m_other), c_posixElsewhere);
     EXPECT_EQ(sub->isEquivalent(source), std::optional<bool>(true));
     EXPECT_EQ(source->isEquivalent(sub), std::optional<bool>(true));
     IO<File> other(new PosixFile(m_other));
-    EXPECT_EQ(sub->isEquivalent(other), std::optional<bool>(false));
+    EXPECT_EQ(sub->isEquivalent(other), c_posixElsewhere);
 }
 
 TEST_F(IsEquivalent, ZReaderOverSource) {
     IO<File> source(new PosixFile(m_source));
     IO<File> z(new ZReader(source));
     EXPECT_EQ(z->isEquivalent(m_source), std::optional<bool>(true));
-    EXPECT_EQ(z->isEquivalent(m_other), std::optional<bool>(false));
+    EXPECT_EQ(z->isEquivalent(m_other), c_posixElsewhere);
 }
 
 TEST_F(IsEquivalent, OwnedBufferIsNoPath) {
