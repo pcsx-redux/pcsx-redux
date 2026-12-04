@@ -399,7 +399,7 @@ std::optional<bool> PCSX::UvFile::isEquivalent(std::filesystem::path path) {
     if (path.empty()) return std::nullopt;
     auto u8path = path.u8string();
     uv_fs_t req;
-    int ret = uv_fs_stat(nullptr, &req, reinterpret_cast<const char*>(u8path.c_str()), nullptr);
+    int ret = uv_fs_stat(nullptr, &req, reinterpret_cast<const char *>(u8path.c_str()), nullptr);
     std::optional<bool> result;
     if (ret == 0) {
         result = *m_identity == Identity{req.statbuf.st_dev, req.statbuf.st_ino};
