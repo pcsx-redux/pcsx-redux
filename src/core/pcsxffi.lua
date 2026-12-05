@@ -56,6 +56,13 @@ uint8_t* getParPtr();
 uint8_t* getRomPtr();
 uint8_t* getScratchPtr();
 psxRegisters* getRegisters();
+typedef struct {
+    bool enabled;
+    float yaw, pitch, roll;
+    float x, y, z;
+    float pivot;
+} FreeCamera;
+FreeCamera* getFreeCamera();
 void setPC(uint32_t pc);
 void setGPR(unsigned index, uint32_t value);
 uint8_t** getReadLUT();
@@ -293,6 +300,7 @@ PCSX = {
     getRomPtr = function() return C.getRomPtr() end,
     getScratchPtr = function() return C.getScratchPtr() end,
     getRegisters = function() return C.getRegisters() end,
+    getFreeCamera = function() return C.getFreeCamera() end,
     -- Unlike a store into getRegisters().GPR, also drops a load still pending for that register.
     setGPR = function(index, value)
         if type(index) ~= 'number' or index < 0 or index > 33 or index % 1 ~= 0 then

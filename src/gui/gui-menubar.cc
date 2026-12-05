@@ -271,6 +271,7 @@ in Configuration->Emulation, restart PCSX-Redux, then try again.)"));
                 ImGui::MenuItem(_("Show Typed Debugger"), nullptr, &m_typedDebugger.m_show);
                 ImGui::MenuItem(_("Show Patches"), nullptr, &m_patches.m_show);
                 ImGui::MenuItem(_("Show Interrupts Scaler"), nullptr, &m_showInterruptsScaler);
+                ImGui::MenuItem(_("Show Free Camera"), nullptr, &m_showFreeCamera);
                 if (ImGui::BeginMenu(_("First Chance Exceptions"))) {
                     ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
                     constexpr auto& exceptions = magic_enum::enum_entries<PCSX::R3000Acpu::Exception>();
