@@ -30,9 +30,9 @@ void PCSX::Widgets::FreeCamera::draw() {
         return;
     }
     auto& cam = g_emulator->m_gte->m_freeCamera;
-    ImGui::TextWrapped(
-        _("Applies an extra camera transform to every RTPS and RTPT. The game still culls and sorts "
-          "from its own camera, so large moves can make objects pop or draw out of order."));
+    ImGui::TextWrapped("%s",
+                       _("Applies an extra camera transform to every RTPS and RTPT. The game still culls and sorts "
+                         "from its own camera, so large moves can make objects pop or draw out of order."));
     ImGui::Checkbox(_("Enabled"), &cam.enabled);
     ImGui::SameLine();
     if (ImGui::Button(_("Reset"))) {
