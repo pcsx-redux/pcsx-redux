@@ -30,6 +30,7 @@
 #include "core/gpu.h"
 #include "core/gpudump.h"
 #include "core/gpulogger.h"
+#include "core/gte.h"
 #include "core/hwevents.h"
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
@@ -51,6 +52,7 @@ void* getParPtr() { return PCSX::g_emulator->m_mem->m_exp1; }
 void* getRomPtr() { return PCSX::g_emulator->m_mem->m_bios; }
 void* getScratchPtr() { return PCSX::g_emulator->m_mem->m_hard; }
 void* getRegisters() { return &PCSX::g_emulator->m_cpu->m_regs; }
+void* getFreeCamera() { return &PCSX::g_emulator->m_gte->m_freeCamera; }
 void setPC(uint32_t pc) { PCSX::g_emulator->m_cpu->setPC(pc); }
 void setGPR(unsigned index, uint32_t value) { PCSX::g_emulator->m_cpu->setGPR(index, value); }
 void* getReadLUT() { return PCSX::g_emulator->m_mem->m_readLUT; }
@@ -411,6 +413,7 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, getRomPtr);
     REGISTER(L, getScratchPtr);
     REGISTER(L, getRegisters);
+    REGISTER(L, getFreeCamera);
     REGISTER(L, setPC);
     REGISTER(L, setGPR);
     REGISTER(L, getReadLUT);
