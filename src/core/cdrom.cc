@@ -606,7 +606,7 @@ class CDRomImpl final : public PCSX::CDRom {
         // RD DATA
         uint8_t ret = 0;
         if (!dataFIFOHasData()) {
-            ret = 0;
+            if (!dataFIFOPadding(ret)) ret = 0;
         } else {
             ret = m_dataFIFO[m_dataFIFOIndex++];
             // Draining the whole sector drops the data request: with BFRD left set, the next
@@ -880,12 +880,20 @@ class CDRomImpl final : public PCSX::CDRom {
         uint32_t size = bcr & 0xffff;
         size *= 4;
         if (size == 0) size = 0xffffffff;
-        size = std::min(m_dataFIFOSize - m_dataFIFOIndex, size);
+        const uint32_t available = m_dataFIFOSize - m_dataFIFOIndex;
+        const uint32_t fromFIFO = std::min(available, size);
+        uint8_t padding = 0;
+        // A transfer running past the end of the sector gets the padding byte, see dataFIFOPadding.
+        const uint32_t padded = (size != 0xffffffff) && (size > available) && dataFIFOPadding(padding)
+                                    ? size - available
+                                    : 0;
         PCSX::IO<PCSX::File> memFile = PCSX::g_emulator->m_mem->getMemoryAsFile();
         memFile->wSeek(madr);
-        memFile->write(m_dataFIFO + m_dataFIFOIndex, size);
-        m_dataFIFOIndex += size;
-        if ((size != 0) && (m_dataFIFOIndex == m_dataFIFOSize)) m_dataRequested = false;
+        memFile->write(m_dataFIFO + m_dataFIFOIndex, fromFIFO);
+        for (uint32_t i = 0; i < padded; i++) memFile->write<uint8_t>(padding);
+        m_dataFIFOIndex += fromFIFO;
+        if ((fromFIFO != 0) && (m_dataFIFOIndex == m_dataFIFOSize)) m_dataRequested = false;
+        size = fromFIFO + padded;
         PCSX::g_emulator->m_cpu->Clear(madr, size / 4);
         PCSX::g_emulator->m_mem->msanDmaWrite(madr, size);
         if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
