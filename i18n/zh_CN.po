@@ -138,17 +138,17 @@ msgstr ""
 msgid "Allocator tracker return"
 msgstr ""
 
-#: src/core/cdrom.cc:2067
+#: src/core/cdrom.cc:2081
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "CD-ROM 标签：%.32s\n"
 
-#: src/core/cdrom.cc:2068
+#: src/core/cdrom.cc:2082
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "CD-ROM ID: %.9s\n"
 
-#: src/core/cdrom.cc:2069
+#: src/core/cdrom.cc:2083
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "CD-ROM EXE 名字：%.255s\n"
@@ -1584,11 +1584,11 @@ msgstr "控制"
 msgid "Manage Memory Cards"
 msgstr "管理记忆卡"
 
-#: src/gui/gui-menubar.cc:221 src/gui/gui-menubar.cc:293
+#: src/gui/gui-menubar.cc:221 src/gui/gui-menubar.cc:294
 msgid "GPU"
 msgstr "GPU"
 
-#: src/gui/gui-menubar.cc:222 src/gui/gui-menubar.cc:310
+#: src/gui/gui-menubar.cc:222 src/gui/gui-menubar.cc:311
 msgid "SPU"
 msgstr "SPU"
 
@@ -1596,7 +1596,7 @@ msgstr "SPU"
 msgid "PIO Cartridge"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:224 src/gui/gui.cc:1493
+#: src/gui/gui-menubar.cc:224 src/gui/gui.cc:1494
 msgid "Network"
 msgstr ""
 
@@ -1709,214 +1709,219 @@ msgid "Show Interrupts Scaler"
 msgstr "显示中断定标器"
 
 #: src/gui/gui-menubar.cc:274
+#, fuzzy
+msgid "Show Free Camera"
+msgstr "打开日志"
+
+#: src/gui/gui-menubar.cc:275
 msgid "First Chance Exceptions"
 msgstr "First Chance Exceptions"
 
-#: src/gui/gui-menubar.cc:294
+#: src/gui/gui-menubar.cc:295
 msgid "VRAM viewers"
 msgstr "显存（VRAM）查看器"
 
-#: src/gui/gui-menubar.cc:295
+#: src/gui/gui-menubar.cc:296
 msgid "Show main VRAM viewer"
 msgstr "打开主显存（VRAM）查看器"
 
-#: src/gui/gui-menubar.cc:296
+#: src/gui/gui-menubar.cc:297
 msgid "Show CLUT VRAM viewer"
 msgstr "打开显存颜色表（CLUT）查看器"
 
-#: src/gui/gui-menubar.cc:299
+#: src/gui/gui-menubar.cc:300
 msgid "Show VRAM viewer #"
 msgstr "打开显存查看器 #"
 
-#: src/gui/gui-menubar.cc:305
+#: src/gui/gui-menubar.cc:306
 #, fuzzy
 msgid "Show GPU logger"
 msgstr "打开 GPU 调试"
 
-#: src/gui/gui-menubar.cc:306
+#: src/gui/gui-menubar.cc:307
 msgid "Show GPU dump recorder / player"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:307
+#: src/gui/gui-menubar.cc:308
 msgid "Show GPU debug"
 msgstr "打开 GPU 调试"
 
-#: src/gui/gui-menubar.cc:311
-msgid "Show SPU debug"
-msgstr "打开 SPU 调试"
-
 #: src/gui/gui-menubar.cc:312
-#, fuzzy
-msgid "Show SPU voice scopes"
+msgid "Show SPU debug"
 msgstr "打开 SPU 调试"
 
 #: src/gui/gui-menubar.cc:313
 #, fuzzy
+msgid "Show SPU voice scopes"
+msgstr "打开 SPU 调试"
+
+#: src/gui/gui-menubar.cc:314
+#, fuzzy
 msgid "Show SPU logger"
 msgstr "打开 GPU 调试"
 
-#: src/gui/gui-menubar.cc:314
+#: src/gui/gui-menubar.cc:315
 #, fuzzy
 msgid "Show SPU samples"
 msgstr "打开 SPU 调试"
 
-#: src/gui/gui-menubar.cc:317
+#: src/gui/gui-menubar.cc:318
 #, fuzzy
 msgid "Show Network"
 msgstr "打开 Lua 编辑器"
 
-#: src/gui/gui-menubar.cc:318
+#: src/gui/gui-menubar.cc:319
 msgid "CD-Rom"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:319
+#: src/gui/gui-menubar.cc:320
 msgid "Show Iso Browser"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:320
+#: src/gui/gui-menubar.cc:321
 #, fuzzy
 msgid "Show CD-ROM viewer"
 msgstr "打开显存查看器 #"
 
-#: src/gui/gui-menubar.cc:323
+#: src/gui/gui-menubar.cc:324
 msgid "Misc hardware"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:324
+#: src/gui/gui-menubar.cc:325
 #, fuzzy
 msgid "Show HW Registers"
 msgstr "打开寄存器"
 
-#: src/gui/gui-menubar.cc:325
+#: src/gui/gui-menubar.cc:326
 msgid "Show SIO1 debug"
 msgstr "打开 SIO1 调试"
 
-#: src/gui/gui-menubar.cc:328
+#: src/gui/gui-menubar.cc:329
 #, fuzzy
 msgid "Show PSYQo heap viewer"
 msgstr "打开主显存（VRAM）查看器"
 
-#: src/gui/gui-menubar.cc:329
+#: src/gui/gui-menubar.cc:330
 #, fuzzy
 msgid "Show PSYQo scope profiler"
 msgstr "打开主显存（VRAM）查看器"
 
-#: src/gui/gui-menubar.cc:330
+#: src/gui/gui-menubar.cc:331
 #, fuzzy
 msgid "Show PocketStation LCD"
 msgstr "Draw Pocketstation icons"
 
-#: src/gui/gui-menubar.cc:331
+#: src/gui/gui-menubar.cc:332
 #, fuzzy
 msgid "Show allocator tracker"
 msgstr "显示调用堆栈"
 
-#: src/gui/gui-menubar.cc:333
+#: src/gui/gui-menubar.cc:334
 #, fuzzy
 msgid "Kernel"
 msgstr "内核调用"
 
-#: src/gui/gui-menubar.cc:334
+#: src/gui/gui-menubar.cc:335
 msgid "Kernel Events"
 msgstr "内核事件"
 
-#: src/gui/gui-menubar.cc:335
+#: src/gui/gui-menubar.cc:336
 msgid "Kernel Handlers"
 msgstr "内核处理程序"
 
-#: src/gui/gui-menubar.cc:336 src/gui/gui.cc:1409
+#: src/gui/gui-menubar.cc:337 src/gui/gui.cc:1409
 msgid "Kernel Calls"
 msgstr "内核调用"
 
-#: src/gui/gui-menubar.cc:339
+#: src/gui/gui-menubar.cc:340
 #, fuzzy
 msgid "Rendering"
 msgstr "渲染器"
 
-#: src/gui/gui-menubar.cc:340
+#: src/gui/gui-menubar.cc:341
 msgid "Show Output Shader Editor"
 msgstr "打开渲染器输出编辑器"
 
-#: src/gui/gui-menubar.cc:341
+#: src/gui/gui-menubar.cc:342
 msgid "Show Offscreen Shader Editor"
 msgstr "显示离屏着色器编辑器"
 
-#: src/gui/gui-menubar.cc:342
+#: src/gui/gui-menubar.cc:343
 #, fuzzy
 msgid "Reset shaders"
 msgstr "重置 Scaler"
 
-#: src/gui/gui-menubar.cc:350
+#: src/gui/gui-menubar.cc:351
 msgid "Dalos"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:351
+#: src/gui/gui-menubar.cc:352
 #, fuzzy
 msgid "Show Canvas"
 msgstr "显示调用堆栈"
 
-#: src/gui/gui-menubar.cc:355
+#: src/gui/gui-menubar.cc:356
 msgid "Help"
 msgstr "帮助"
 
-#: src/gui/gui-menubar.cc:356
+#: src/gui/gui-menubar.cc:357
 msgid "Show ImGui Demo"
 msgstr "打开 ImGUI Demo"
 
-#: src/gui/gui-menubar.cc:357
+#: src/gui/gui-menubar.cc:358
 #, fuzzy
 msgid "Show ImPlot Demo"
 msgstr "打开 ImGUI Demo"
 
-#: src/gui/gui-menubar.cc:359
+#: src/gui/gui-menubar.cc:360
 msgid "Show UvFile information"
 msgstr "显示 UvFile 信息"
 
-#: src/gui/gui-menubar.cc:361 src/gui/gui.cc:1463
+#: src/gui/gui-menubar.cc:362 src/gui/gui.cc:1463
 msgid "About"
 msgstr "关于"
 
-#: src/gui/gui-menubar.cc:366
+#: src/gui/gui-menubar.cc:367
 #, c-format
 msgid "CPU: %s"
 msgstr "CPU:%s"
 
-#: src/gui/gui-menubar.cc:368 src/gui/widgets/isobrowser.cc:685
+#: src/gui/gui-menubar.cc:369 src/gui/widgets/isobrowser.cc:685
 #, c-format
 msgid "GAME ID: %s"
 msgstr "游戏光盘ID：%s"
 
-#: src/gui/gui-menubar.cc:371
+#: src/gui/gui-menubar.cc:372
 #, c-format
 msgid "%.2f FPS (%.2f ms)"
 msgstr "%.2f FPS (%.2f ms)"
 
-#: src/gui/gui-menubar.cc:373
+#: src/gui/gui-menubar.cc:374
 #, c-format
 msgid "%.2f guest FPS"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:376
+#: src/gui/gui-menubar.cc:377
 #, c-format
 msgid "%.2f ms audio buffer (%i frames)"
 msgstr "%.2f ms 音频缓冲器 (%i 帧)"
 
-#: src/gui/gui-menubar.cc:378
+#: src/gui/gui-menubar.cc:379
 #, fuzzy
 msgctxt "Audio status"
 msgid "Idle"
 msgstr "闲置中"
 
-#: src/gui/gui-menubar.cc:382
+#: src/gui/gui-menubar.cc:383
 msgid "Turbo"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:392 src/gui/gui-menubar.cc:395
+#: src/gui/gui-menubar.cc:393 src/gui/gui-menubar.cc:396
 #, fuzzy
 msgid "Reset settings"
 msgstr "重置 Scaler"
 
-#: src/gui/gui-menubar.cc:397
+#: src/gui/gui-menubar.cc:398
 msgid ""
 "This will restore every setting to its default value, including the window "
 "layout, the input bindings, the paths to the BIOS and the memory cards, and "
@@ -1927,12 +1932,12 @@ msgid ""
 "The emulator will reboot to complete the operation."
 msgstr ""
 
-#: src/gui/gui-menubar.cc:402
+#: src/gui/gui-menubar.cc:403
 #, fuzzy
 msgid "Reset and reboot"
 msgstr "重置 Scaler"
 
-#: src/gui/gui-menubar.cc:407 src/gui/widgets/assembly.cc:1095
+#: src/gui/gui-menubar.cc:408 src/gui/widgets/assembly.cc:1095
 #: src/gui/widgets/dalos.cc:630 src/gui/widgets/gpudump.cc:101
 #: src/gui/widgets/sio1.cc:202 src/gui/widgets/updater.cc:134
 msgid "Cancel"
@@ -2071,136 +2076,136 @@ msgstr "主显存（VRAM）查看器"
 msgid "Typed Debugger"
 msgstr "Typed 调试"
 
-#: src/gui/gui.cc:1466
+#: src/gui/gui.cc:1467
 msgid "Output Video"
 msgstr "输出视频"
 
-#: src/gui/gui.cc:1471
+#: src/gui/gui.cc:1472
 msgid "Offscreen Render"
 msgstr "离屏渲染器"
 
-#: src/gui/gui.cc:1477
+#: src/gui/gui.cc:1478
 #, fuzzy
 msgid "PIO Cartridge Configuration"
 msgstr "手柄配置"
 
-#: src/gui/gui.cc:1481
+#: src/gui/gui.cc:1482
 #, fuzzy
 msgid "HW Registers"
 msgstr "寄存器"
 
-#: src/gui/gui.cc:1485
+#: src/gui/gui.cc:1486
 msgid "SIO1 Debug"
 msgstr "SIO1 调试"
 
-#: src/gui/gui.cc:1489
+#: src/gui/gui.cc:1490
 msgid "ISO Browser"
 msgstr ""
 
-#: src/gui/gui.cc:1495
+#: src/gui/gui.cc:1496
 msgid "Dalos Canvas"
 msgstr ""
 
-#: src/gui/gui.cc:1506
+#: src/gui/gui.cc:1507
 msgid "GPU Logger"
 msgstr ""
 
-#: src/gui/gui.cc:1507
+#: src/gui/gui.cc:1508
 #, fuzzy
 msgid "GPU Dump"
 msgstr "停止转储（Dump）GPU"
 
-#: src/gui/gui.cc:1510
+#: src/gui/gui.cc:1511
 #, fuzzy
 msgid "SPU Logger"
 msgstr "打开 GPU 调试"
 
-#: src/gui/gui.cc:1512
+#: src/gui/gui.cc:1513
 msgid "SPU Samples"
 msgstr ""
 
-#: src/gui/gui.cc:1514
+#: src/gui/gui.cc:1515
 msgid "PSYQo Heap Viewer"
 msgstr ""
 
-#: src/gui/gui.cc:1515
+#: src/gui/gui.cc:1516
 msgid "PSYQo Scope Profiler"
 msgstr ""
 
-#: src/gui/gui.cc:1516
+#: src/gui/gui.cc:1517
 msgid "Allocator Tracker"
 msgstr ""
 
-#: src/gui/gui.cc:1525
+#: src/gui/gui.cc:1526
 #, fuzzy
 msgid "PocketStation LCD"
 msgstr "卡 1 Pocketstation"
 
-#: src/gui/gui.cc:1621
+#: src/gui/gui.cc:1622
 #, fuzzy
 msgid "Unknown controller"
 msgstr "手柄"
 
-#: src/gui/gui.cc:1623
+#: src/gui/gui.cc:1624
 #, c++-format
 msgid "Controller connected: {} (port {})"
 msgstr ""
 
-#: src/gui/gui.cc:1624
+#: src/gui/gui.cc:1625
 #, c++-format
 msgid "Controller disconnected: {} (port {})"
 msgstr ""
 
-#: src/gui/gui.cc:1628
+#: src/gui/gui.cc:1629
 #, fuzzy, c++-format
 msgid "Controller connected: {}"
 msgstr "控制器类型"
 
-#: src/gui/gui.cc:1628
+#: src/gui/gui.cc:1629
 #, c++-format
 msgid "Controller disconnected: {}"
 msgstr ""
 
-#: src/gui/gui.cc:1810
+#: src/gui/gui.cc:1811
 #, fuzzy, c++-format
 msgid "State saved to {}"
 msgstr "作弊码已保存至：%s\n"
 
-#: src/gui/gui.cc:1812
+#: src/gui/gui.cc:1813
 #, fuzzy, c++-format
 msgid "Failed to save state to {}"
 msgstr "找不到%s解码器\n"
 
-#: src/gui/gui.cc:1823 src/gui/gui.cc:1845
+#: src/gui/gui.cc:1824 src/gui/gui.cc:1846
 #, fuzzy, c++-format
 msgid "Failed to load state from {}"
 msgstr "找不到%s解码器\n"
 
-#: src/gui/gui.cc:1848
+#: src/gui/gui.cc:1849
 #, fuzzy, c++-format
 msgid "State loaded from {}"
 msgstr "已从%s处加载作弊码\n"
 
-#: src/gui/gui.cc:2111
+#: src/gui/gui.cc:2112
 #, fuzzy, c++-format
 msgid "Screenshot saved to {}\n"
 msgstr "作弊码已保存至：%s\n"
 
-#: src/gui/gui.cc:2113
+#: src/gui/gui.cc:2114
 #, fuzzy, c++-format
 msgid "Screenshot saved to {}"
 msgstr "作弊码已保存至：%s\n"
 
-#: src/gui/gui.cc:2115
+#: src/gui/gui.cc:2116
 #, fuzzy
 msgid "Failed to save screenshot"
 msgstr "找不到%s解码器\n"
 
-#: src/gui/gui.h:297
+#: src/gui/gui.h:298
 msgid "Ok"
 msgstr "好"
 
-#: src/gui/gui.h:572
+#: src/gui/gui.h:575
 msgid "Notification"
 msgstr "通知"
 
@@ -3480,7 +3485,7 @@ msgstr "BIOS 文件"
 msgid "(settings folder)"
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:197
+#: src/gui/widgets/emulation-config.cc:197 src/gui/widgets/free-camera.cc:38
 #, fuzzy
 msgid "Reset"
 msgstr "全部重置"
@@ -3541,6 +3546,50 @@ msgstr "视图"
 
 #: src/gui/widgets/fileviewers.cc:80
 msgid "The viewer failed, see the Lua console."
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:28
+msgid "Free Camera"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:34
+msgid ""
+"Applies an extra camera transform to every RTPS and RTPT. The game still "
+"culls and sorts from its own camera, so large moves can make objects pop or "
+"draw out of order."
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:36 src/gui/widgets/log.cc:68
+msgid "Enabled"
+msgstr "启用"
+
+#: src/gui/widgets/free-camera.cc:43
+#, fuzzy
+msgid "Yaw"
+msgstr "Raw"
+
+#: src/gui/widgets/free-camera.cc:44
+msgid "Pitch"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:45
+msgid "Roll"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:46
+msgid "Offset X"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:47
+msgid "Offset Y"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:48
+msgid "Offset Z"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:49
+msgid "Orbit depth"
 msgstr ""
 
 #: src/gui/widgets/gpudump.cc:32
@@ -4368,10 +4417,6 @@ msgstr ""
 #: src/gui/widgets/isobrowser.h:54
 msgid "Replace File"
 msgstr ""
-
-#: src/gui/widgets/log.cc:68
-msgid "Enabled"
-msgstr "启用"
 
 #: src/gui/widgets/log.cc:70
 msgid "Enable all"
