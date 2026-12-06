@@ -55,15 +55,20 @@ class CDRom {
         if (m_seed == 0) m_seed = m_powerOnSeed;
     }
     bool isLidOpen();
+    // Closing the shell on a disc spins the motor back up. Metal Gear Solid checks a swapped
+    // disc with GetStat alone and rejects it while the motor bit stays clear.
     void closeLid() {
+        const bool wasOpen = isLidOpen();
         m_lidOpen = false;
         m_lidCloseScheduled = false;
+        if (wasOpen) m_motorOn = m_iso && !m_iso->failed();
     }
     void openLid() {
         const bool wasOpen = isLidOpen();
         m_lidOpen = true;
         m_wasLidOpened = true;
         m_lidCloseScheduled = false;
+        m_strictSpinDownPending = false;
         if (!wasOpen) lidOpened();
     }
     void scheduleCloseLid() {
@@ -71,6 +76,7 @@ class CDRom {
         m_lidOpen = true;
         m_wasLidOpened = true;
         m_lidCloseScheduled = true;
+        m_strictSpinDownPending = false;
         using namespace std::chrono_literals;
         m_lidCloseAtCycles = g_emulator->m_cpu->m_regs.getFutureCycle(1s);
         if (!wasOpen) lidOpened();

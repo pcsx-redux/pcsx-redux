@@ -992,6 +992,8 @@ class CDRomImpl final : public PCSX::CDRom {
             events.record(PCSX::HWEvents::CDCommand, command | (m_commandFifo.payloadSize << 8), params[0], params[1],
                           params[2]);
         }
+        // A scheduled lid close that is due takes effect before the command looks at the motor.
+        isLidOpen();
         if (auto code = commandRejection(command)) {
             maybeEnqueueError(1, code);
             maybeScheduleNextCommand();
@@ -2089,6 +2091,7 @@ bool PCSX::CDRom::isLidOpen() {
         if (((int32_t)(m_lidCloseAtCycles - cycle)) <= 0) {
             m_lidCloseScheduled = false;
             m_lidOpen = false;
+            m_motorOn = m_iso && !m_iso->failed();
         }
     }
     return m_lidOpen;
