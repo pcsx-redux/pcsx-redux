@@ -2089,6 +2089,7 @@ bool PCSX::CDRom::isLidOpen() {
         if (((int32_t)(m_lidCloseAtCycles - cycle)) <= 0) {
             m_lidCloseScheduled = false;
             m_lidOpen = false;
+            m_motorOn = m_iso && !m_iso->failed();
         }
     }
     return m_lidOpen;
