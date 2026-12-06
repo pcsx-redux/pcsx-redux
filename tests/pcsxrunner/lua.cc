@@ -188,3 +188,11 @@ TEST(LuaStartup, DofileError) {
                      "PCSX.quit(0)");
     EXPECT_EQ(next.invoke(), 0);
 }
+
+// Lua listeners that pause and resume from inside other listeners, with every path compiled. No
+// -luacov: its line hook keeps LuaJIT from compiling anything.
+TEST(LuaEvents, ReentryFromCompiledFFI) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/ffi-event-reentry.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
