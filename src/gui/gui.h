@@ -50,6 +50,7 @@
 #include "gui/widgets/emulation-config.h"
 #include "gui/widgets/events.h"
 #include "gui/widgets/filedialog.h"
+#include "gui/widgets/free-camera.h"
 #include "gui/widgets/gpudump.h"
 #include "gui/widgets/gpulogger.h"
 #include "gui/widgets/handlers.h"
@@ -419,6 +420,8 @@ class GUI final : public UI {
     bool m_showAbout = false;
     bool m_showInterruptsScaler = false;
     Widgets::InterruptsScaler m_interruptsScaler = {m_showInterruptsScaler};
+    bool m_showFreeCamera = false;
+    Widgets::FreeCamera m_freeCamera = {m_showFreeCamera};
     bool m_turboEnabled = false;
     bool m_outputWindowFocused = false;
     Widgets::Log m_log = {settings.get<ShowLog>().value};

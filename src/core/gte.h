@@ -79,6 +79,22 @@ class GTE {
         return std::countl_zero<uint32_t>(static_cast<uint32_t>(value)) - 16;
     }
 
+    // Debug free camera. When enabled, RTPS and RTPT run with an extra view-space transform applied
+    // on top of the game's rotation matrix and translation vector: R' = D * R and
+    // T' = D * (T - P) + P + offset, where D is built from yaw, pitch and roll and P = (0, 0, pivot).
+    // The game-visible control registers are restored after each instruction.
+    struct FreeCamera {
+        bool enabled = false;
+        float yaw = 0.0f;    // radians, around the view Y axis
+        float pitch = 0.0f;  // radians, around the view X axis
+        float roll = 0.0f;   // radians, around the view Z axis
+        float x = 0.0f;      // view-space offset, in the same units as the TR registers
+        float y = 0.0f;
+        float z = 0.0f;
+        float pivot = 0.0f;  // view-space depth the rotation orbits around; 0 rotates around the eye
+    };
+    FreeCamera m_freeCamera;
+
   private:
     // Template instruction implementations, parameterized on sf (shift factor) and lm (limit mode).
     // Defined in gte-instructions.cc. The public methods dispatch to these based on the encoding.

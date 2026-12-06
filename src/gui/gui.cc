@@ -1462,6 +1462,7 @@ void PCSX::GUI::endFrame() {
 
     if (m_showAbout) changed |= m_about.draw(_("About"), this);
     if (m_showInterruptsScaler) m_interruptsScaler.draw();
+    if (m_showFreeCamera) m_freeCamera.draw();
 
     if (m_outputShaderEditor.m_show && m_outputShaderEditor.draw(this, _("Output Video"))) {
         // maybe throttle this?
