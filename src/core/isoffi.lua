@@ -150,6 +150,12 @@ uint8_t dirTreeGetDateDay(IsoDirTree* node);
 
 local C = ffi.load 'CORE_ISO'
 
+-- Mounting signals IsoMounted, whose Lua listeners run inside the call: see noJit in pcsxffi.lua.
+local function noJit(f)
+    if type(rawget(_G, 'jit')) == 'table' and jit.off then jit.off(f) end
+    return f
+end
+
 local function createIsoReaderWrapper(isoReader)
     local reader = {
         _wrapper = ffi.gc(isoReader, C.deleteIsoReader),
@@ -454,11 +460,11 @@ PCSX.openIso = function(arg)
 end
 PCSX.CDRom = {
     -- Takes a path, a File, or an iso returned by PCSX.openIso.
-    setIso = function(arg)
+    setIso = noJit(function(arg)
         if type(arg) ~= 'table' or arg._wrapper == nil or arg.createReader == nil then arg = PCSX.openIso(arg) end
         C.cdromSetIso(arg._wrapper)
-    end,
-    ejectIso = function() C.cdromEjectIso() end,
+    end),
+    ejectIso = noJit(function() C.cdromEjectIso() end),
     openLid = function() C.cdromOpenLid() end,
     closeLid = function() C.cdromCloseLid() end,
     -- Opens the lid now and closes it one emulated second later.
