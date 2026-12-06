@@ -122,7 +122,7 @@ class CDRom {
     bool dataFIFOHasData() { return m_dataFIFOIndex != m_dataFIFOSize; }
     // Reading past the end of an 800h or 924h byte sector repeats the byte at [800h-8] or
     // [924h-4]. Returns false for any other sector size, whose padding is not characterised.
-    bool dataFIFOPadding(uint8_t &value) const {
+    bool dataFIFOPadding(uint8_t& value) const {
         if (m_dataFIFOSize == 0x800) {
             value = m_dataFIFO[0x800 - 8];
             return true;

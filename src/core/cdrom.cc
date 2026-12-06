@@ -884,9 +884,7 @@ class CDRomImpl final : public PCSX::CDRom {
         const uint32_t fromFIFO = std::min(available, size);
         uint8_t padding = 0;
         // A transfer running past the end of the sector gets the padding byte, see dataFIFOPadding.
-        uint32_t padded = (size != 0xffffffff) && (size > available) && dataFIFOPadding(padding)
-                              ? size - available
-                              : 0;
+        uint32_t padded = (size != 0xffffffff) && (size > available) && dataFIFOPadding(padding) ? size - available : 0;
         // The padding never runs past the end of RAM: Clear below invalidates one block per word.
         const uint32_t ramSize = PCSX::g_emulator->m_mem->ramSize();
         const uint32_t ramLeft = ramSize - (madr & (ramSize - 1));
