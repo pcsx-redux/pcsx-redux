@@ -992,6 +992,8 @@ class CDRomImpl final : public PCSX::CDRom {
             events.record(PCSX::HWEvents::CDCommand, command | (m_commandFifo.payloadSize << 8), params[0], params[1],
                           params[2]);
         }
+        // A scheduled lid close that is due takes effect before the command looks at the motor.
+        isLidOpen();
         if (auto code = commandRejection(command)) {
             maybeEnqueueError(1, code);
             maybeScheduleNextCommand();
@@ -1021,7 +1023,10 @@ class CDRomImpl final : public PCSX::CDRom {
     // spindle runs: GetStat with the motor off takes 481-1199 us on SCPH-1000 through SCPH-9002;
     // spinning, SCPH-7001 / SCPH-9002 acknowledge GetID and ReadN in 1.0-1.4 ms at the median,
     // with a tail to 5 ms not modelled here.
-    std::chrono::nanoseconds pickupDelay() { return m_motorOn ? jitter(1150us, 350us) : jitter(797us, 250us); }
+    std::chrono::nanoseconds pickupDelay() {
+        isLidOpen();
+        return m_motorOn ? jitter(1150us, 350us) : jitter(797us, 250us);
+    }
 
     void maybeScheduleNextCommand() {
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
@@ -2089,6 +2094,7 @@ bool PCSX::CDRom::isLidOpen() {
         if (((int32_t)(m_lidCloseAtCycles - cycle)) <= 0) {
             m_lidCloseScheduled = false;
             m_lidOpen = false;
+            lidClosed();
         }
     }
     return m_lidOpen;
