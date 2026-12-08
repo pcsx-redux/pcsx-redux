@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "core/gpu.h"
+#include "core/gte.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/system.h"
@@ -419,6 +420,20 @@ uint64_t PCSX::GPULogger::getOverdrawSum(bool read, int x, int y, int w, int h) 
 }
 
 PCSX::GPU* PCSX::GPULogger::gpu() const { return m_owner ? m_owner : g_emulator->m_gpu.get(); }
+
+void PCSX::GPULogger::clearFrameIfRequested() {
+    if (!m_followEmulator || !g_emulator->m_gte->m_freeCamera.clearFrame) return;
+    if (m_drawingAreaX1 < m_drawingAreaX0 || m_drawingAreaY1 < m_drawingAreaY0) return;
+    GPU::FastFill fill(gpu());
+    fill.color = 0;
+    fill.x = m_drawingAreaX0;
+    fill.y = m_drawingAreaY0;
+    // A fill rounds its width up to 16 pixels, so round down to stay inside the drawing area.
+    fill.w = (m_drawingAreaX1 - m_drawingAreaX0 + 1) & ~15u;
+    fill.h = m_drawingAreaY1 - m_drawingAreaY0 + 1;
+    if (fill.w == 0) return;
+    fill.draw(gpu());
+}
 
 void PCSX::GPULogger::startNewFrame() { m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE); }
 

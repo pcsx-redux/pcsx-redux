@@ -23,6 +23,7 @@
 
 #include <array>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "core/gpu.h"
@@ -104,9 +105,13 @@ class GPULogger {
                              std::is_same_v<T, GPU::DrawingOffset>) {
             if (m_primitivesSinceDrawEnv) {
                 m_primitivesSinceDrawEnv = false;
+                // The first draw environment of a frame: its drawing area is the frame being built.
+                if (!m_drawEnvFrameThisVSync) m_frameStartPending = true;
                 m_drawEnvFrameThisVSync = true;
             }
         } else if constexpr (requires { data.offset; }) {
+            // The drawing area is complete by the first primitive drawn into it.
+            if (std::exchange(m_frameStartPending, false)) clearFrameIfRequested();
             m_primitivesSinceDrawEnv = true;
         }
         // Track the drawing area even while disabled, so the heatmap clips correctly as soon as it is enabled.
@@ -120,6 +125,7 @@ class GPULogger {
             m_drawingAreaX0 = m_drawingAreaY0 = m_drawingAreaX1 = m_drawingAreaY1 = 0;
             m_interlaced480 = false;
             m_primitivesSinceDrawEnv = false;
+            m_frameStartPending = false;
         }
         if (m_enabled) {
             // Only primitives are clipped to the drawing area; fills and blits ignore it.
@@ -154,6 +160,9 @@ class GPULogger {
     void bindReadHighlight() { m_readHighlightTex.bind(); }
 
   private:
+    // Fills the drawing area with black at the start of a frame when the free camera asks for it, so
+    // the parts of the screen the game never draws show black instead of older frames.
+    void clearFrameIfRequested();
     void startNewFrame();
     void dropFramesBefore(uint64_t frame);
     void addNodeInternal(GPU::Logged* node, GPU::Logged::Origin, uint32_t value, uint32_t length, bool clipped);
@@ -179,6 +188,7 @@ class GPULogger {
     bool m_interlaced480 = false;
     bool m_primitivesSinceDrawEnv = false;
     bool m_drawEnvFrameThisVSync = false;
+    bool m_frameStartPending = false;
     unsigned m_drawEnvFrames = 0;
     unsigned m_fpsVSyncs = 0;
     float m_guestFPS = 0.0f;

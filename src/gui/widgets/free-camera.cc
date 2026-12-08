@@ -37,8 +37,10 @@ void PCSX::Widgets::FreeCamera::draw() {
     ImGui::SameLine();
     if (ImGui::Button(_("Reset"))) {
         bool enabled = cam.enabled;
+        bool clearFrame = cam.clearFrame;
         cam = {};
         cam.enabled = enabled;
+        cam.clearFrame = clearFrame;
     }
     ImGui::SliderAngle(_("Yaw"), &cam.yaw, -180.0f, 180.0f);
     ImGui::SliderAngle(_("Pitch"), &cam.pitch, -90.0f, 90.0f);
@@ -47,5 +49,6 @@ void PCSX::Widgets::FreeCamera::draw() {
     ImGui::DragFloat(_("Offset Y"), &cam.y, 1.0f);
     ImGui::DragFloat(_("Offset Z"), &cam.z, 1.0f);
     ImGui::DragFloat(_("Orbit depth"), &cam.pivot, 1.0f);
+    ImGui::Checkbox(_("Clear the frame before drawing"), &cam.clearFrame);
     ImGui::End();
 }
