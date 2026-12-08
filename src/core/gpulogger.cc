@@ -438,6 +438,13 @@ void PCSX::GPULogger::clearFrameIfRequested() {
     if (fill.y >= fill.wrapHeight) return;
     fill.h = std::min<unsigned>(m_drawingAreaY1 - m_drawingAreaY0 + 1, fill.wrapHeight - fill.y);
     if (fill.w == 0) return;
+    // The soft renderer widens a 1023-row fill to 1024 rows, so a 1023-row area is cleared in two fills.
+    if (fill.h == 1023) {
+        fill.h = 1022;
+        fill.draw(gpu());
+        fill.y += 1022;
+        fill.h = 1;
+    }
     fill.draw(gpu());
 }
 
