@@ -160,8 +160,8 @@ class GPULogger {
     void bindReadHighlight() { m_readHighlightTex.bind(); }
 
   private:
-    // Fills the drawing area with black at the start of a frame when the free camera asks for it, so
-    // the parts of the screen the game never draws show black instead of older frames.
+    // Fills the drawing area with the clear color at the start of a frame when the free camera asks for it, so
+    // the parts of the screen the game never draws show that color instead of older frames.
     void clearFrameIfRequested();
     void startNewFrame();
     void dropFramesBefore(uint64_t frame);

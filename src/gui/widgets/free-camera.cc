@@ -50,5 +50,6 @@ void PCSX::Widgets::FreeCamera::draw() {
     ImGui::DragFloat(_("Offset Z"), &cam.z, 1.0f);
     ImGui::DragFloat(_("Orbit depth"), &cam.pivot, 1.0f);
     ImGui::Checkbox(_("Clear the frame before drawing"), &cam.clearFrame);
+    ImGui::ColorEdit3(_("Clear color"), cam.clearColor);
     ImGui::End();
 }

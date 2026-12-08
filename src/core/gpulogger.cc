@@ -425,7 +425,9 @@ void PCSX::GPULogger::clearFrameIfRequested() {
     if (!m_followEmulator || !g_emulator->m_gte->m_freeCamera.clearFrame) return;
     if (m_drawingAreaX1 < m_drawingAreaX0 || m_drawingAreaY1 < m_drawingAreaY0) return;
     GPU::FastFill fill(gpu());
-    fill.color = 0;
+    auto channel = [](float c) { return uint32_t(std::clamp(c, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    const auto& rgb = g_emulator->m_gte->m_freeCamera.clearColor;
+    fill.color = channel(rgb[0]) | (channel(rgb[1]) << 8) | (channel(rgb[2]) << 16);
     fill.x = m_drawingAreaX0;
     fill.y = m_drawingAreaY0;
     // A fill rounds its width up to 16 pixels, so round down to stay inside the drawing area.
