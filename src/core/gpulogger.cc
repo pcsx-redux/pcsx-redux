@@ -434,7 +434,9 @@ void PCSX::GPULogger::clearFrameIfRequested() {
     fill.wrapHeight = gpu()->vram2MBGateOpen() ? 1024 : 512;
     // A fill rounds its width up to 16 pixels, so round down to stay inside the drawing area.
     fill.w = (m_drawingAreaX1 - m_drawingAreaX0 + 1) & ~15u;
-    fill.h = m_drawingAreaY1 - m_drawingAreaY0 + 1;
+    // Primitives stop at the last row of the drawable VRAM, so the clear must not wrap past it either.
+    if (fill.y >= fill.wrapHeight) return;
+    fill.h = std::min<unsigned>(m_drawingAreaY1 - m_drawingAreaY0 + 1, fill.wrapHeight - fill.y);
     if (fill.w == 0) return;
     fill.draw(gpu());
 }
