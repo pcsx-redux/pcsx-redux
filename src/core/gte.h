@@ -92,7 +92,7 @@ class GTE {
         float y = 0.0f;
         float z = 0.0f;
         float pivot = 0.0f;  // view-space depth the rotation orbits around; 0 rotates around the eye
-        // Fill the drawing area with clearColor at the start of every frame, for games that rely on their
+        // While enabled, fill the drawing area with clearColor at the start of every frame, for games that rely on their
         // own geometry covering the whole screen and never clear it.
         bool clearFrame = false;
         float clearColor[3] = {0.0f, 0.0f, 0.0f};  // red, green, blue, 0 to 1
