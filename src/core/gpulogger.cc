@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "core/gpu.h"
+#include "core/gte.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/system.h"
@@ -419,6 +420,33 @@ uint64_t PCSX::GPULogger::getOverdrawSum(bool read, int x, int y, int w, int h) 
 }
 
 PCSX::GPU* PCSX::GPULogger::gpu() const { return m_owner ? m_owner : g_emulator->m_gpu.get(); }
+
+void PCSX::GPULogger::clearFrameIfRequested() {
+    const auto& cam = g_emulator->m_gte->m_freeCamera;
+    if (!m_followEmulator || !cam.enabled || !cam.clearFrame) return;
+    if (m_drawingAreaX1 < m_drawingAreaX0 || m_drawingAreaY1 < m_drawingAreaY0) return;
+    GPU::FastFill fill(gpu());
+    auto channel = [](float c) { return uint32_t(std::clamp(c, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    const auto& rgb = cam.clearColor;
+    fill.color = channel(rgb[0]) | (channel(rgb[1]) << 8) | (channel(rgb[2]) << 16);
+    fill.x = m_drawingAreaX0;
+    fill.y = m_drawingAreaY0;
+    fill.wrapHeight = gpu()->vram2MBGateOpen() ? 1024 : 512;
+    // A fill rounds its width up to 16 pixels, so round down to stay inside the drawing area.
+    fill.w = (m_drawingAreaX1 - m_drawingAreaX0 + 1) & ~15u;
+    // Primitives stop at the last row of the drawable VRAM, so the clear must not wrap past it either.
+    if (fill.y >= fill.wrapHeight) return;
+    fill.h = std::min<unsigned>(m_drawingAreaY1 - m_drawingAreaY0 + 1, fill.wrapHeight - fill.y);
+    if (fill.w == 0) return;
+    // The soft renderer widens a 1023-row fill to 1024 rows, so a 1023-row area is cleared in two fills.
+    if (fill.h == 1023) {
+        fill.h = 1022;
+        fill.draw(gpu());
+        fill.y += 1022;
+        fill.h = 1;
+    }
+    fill.draw(gpu());
+}
 
 void PCSX::GPULogger::startNewFrame() { m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE); }
 

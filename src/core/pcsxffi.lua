@@ -61,6 +61,8 @@ typedef struct {
     float yaw, pitch, roll;
     float x, y, z;
     float pivot;
+    bool clearFrame;
+    float clearColor[3];
 } FreeCamera;
 FreeCamera* getFreeCamera();
 void setPC(uint32_t pc);
