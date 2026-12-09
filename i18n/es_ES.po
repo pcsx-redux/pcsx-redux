@@ -322,19 +322,19 @@ msgstr "Un DMA de la GPU ha ido a memoria de msan no utilizable: %8.8lx\n"
 msgid "Color"
 msgstr "Color"
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:550
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:578
 msgid "100% Back + 100% Front"
 msgstr "100 % de fondo + 100 % de frente"
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:553
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:581
 msgid "100% Back - 100% Front"
 msgstr "100 % de fondo - 100 % de frente"
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:547
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:575
 msgid "50% Back + 50% Front"
 msgstr "50 % de fondo + 50 % de frente"
 
-#: src/core/gpu.cc:1505 src/core/gpulogger.cc:556
+#: src/core/gpu.cc:1505 src/core/gpulogger.cc:584
 msgid "100% Back + 25% Front"
 msgstr "100 % de fondo + 25 % de frente"
 
@@ -383,15 +383,15 @@ msgstr "Ir a CLUT##{}"
 msgid "Line %i"
 msgstr "Línea %i"
 
-#: src/core/gpulogger.cc:220
+#: src/core/gpulogger.cc:221
 msgid "write"
 msgstr "escritura"
 
-#: src/core/gpulogger.cc:223
+#: src/core/gpulogger.cc:224
 msgid "read"
 msgstr "lectura"
 
-#: src/core/gpulogger.cc:255
+#: src/core/gpulogger.cc:256
 #, c-format
 msgid ""
 "VRAM breakpoint %i triggered: %.*s did a %s intersecting %ix%i at %i,%i - PC "
@@ -400,133 +400,133 @@ msgstr ""
 "Activado punto de interrupción de VRAM %i: %.*s hizo una %s que se cruza en "
 "%i×%i en %i,%i - PC = 0x%08x\n"
 
-#: src/core/gpulogger.cc:542
+#: src/core/gpulogger.cc:570
 #, c-format
 msgid "Texture Page X: %i, Texture Page Y: %i"
 msgstr "Página X de texturas: %i, página Y de texturas: %i"
 
-#: src/core/gpulogger.cc:543
+#: src/core/gpulogger.cc:571
 msgid "Blending:"
 msgstr "Mezcla:"
 
-#: src/core/gpulogger.cc:559
+#: src/core/gpulogger.cc:587
 msgid "Texture depth:"
 msgstr "Profundidad de color de textura:"
 
-#: src/core/gpulogger.cc:563
+#: src/core/gpulogger.cc:591
 msgid "4 bits"
 msgstr "4 bits"
 
-#: src/core/gpulogger.cc:566
+#: src/core/gpulogger.cc:594
 msgid "8 bits"
 msgstr "8 bits"
 
-#: src/core/gpulogger.cc:569
+#: src/core/gpulogger.cc:597
 msgid "16 bits"
 msgstr "16 bits"
 
-#: src/core/gpulogger.cc:576
+#: src/core/gpulogger.cc:604
 #, c-format
 msgid "Dithering: %s"
 msgstr "Tramado: %s"
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 msgid "No"
 msgstr "No"
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 msgid "Yes"
 msgstr "Sí"
 
-#: src/core/gpulogger.cc:592
+#: src/core/gpulogger.cc:620
 #, c++-format
 msgid "Set: {}, Check: {}"
 msgstr "  Activo: {}, comprobar: {}"
 
-#: src/core/gpulogger.cc:601
+#: src/core/gpulogger.cc:629
 msgid "Display Enabled"
 msgstr "Mostrar activados"
 
-#: src/core/gpulogger.cc:603
+#: src/core/gpulogger.cc:631
 msgid "Display Disabled"
 msgstr "Mostrar desactivados"
 
-#: src/core/gpulogger.cc:610
+#: src/core/gpulogger.cc:638
 msgid "DMA Off"
 msgstr "DMA desactivado"
 
-#: src/core/gpulogger.cc:613
+#: src/core/gpulogger.cc:641
 msgid "FIFO Query"
 msgstr "Consulta FIFO"
 
-#: src/core/gpulogger.cc:616
+#: src/core/gpulogger.cc:644
 msgid "DMA Read"
 msgstr "Lectura del DMA"
 
-#: src/core/gpulogger.cc:619
+#: src/core/gpulogger.cc:647
 msgid "DMA Write"
 msgstr "Escritura al DMA"
 
-#: src/core/gpulogger.cc:633
+#: src/core/gpulogger.cc:661
 msgid "Horizontal resolution:"
 msgstr "Resolución horizontal:"
 
-#: src/core/gpulogger.cc:655
+#: src/core/gpulogger.cc:683
 #, c-format
 msgid "Extended width mode: %s"
 msgstr "Modo de ancho extendido: %s"
 
-#: src/core/gpulogger.cc:656
+#: src/core/gpulogger.cc:684
 msgid "Vertical resolution:"
 msgstr "Resolución vertical:"
 
-#: src/core/gpulogger.cc:666
+#: src/core/gpulogger.cc:694
 #, c-format
 msgid "Output mode: %s"
 msgstr "Modo de salida: %s"
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "15 bits"
 msgstr "15 bits"
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "24 bits"
 msgstr "24 bits"
 
-#: src/core/gpulogger.cc:667
+#: src/core/gpulogger.cc:695
 #, c-format
 msgid "Display depth: %s"
 msgstr "Profundidad de colores de imagen: %s"
 
-#: src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:696
 #, c-format
 msgid "Interlaced: %s"
 msgstr "Entrelazado: %s"
 
-#: src/core/gpulogger.cc:674
+#: src/core/gpulogger.cc:702
 msgid "Texture Window"
 msgstr "Ventana de texturas"
 
-#: src/core/gpulogger.cc:677
+#: src/core/gpulogger.cc:705
 msgid "Draw Area Start"
 msgstr "Inicio de área de dibujado"
 
-#: src/core/gpulogger.cc:680
+#: src/core/gpulogger.cc:708
 msgid "Draw Area End"
 msgstr "Fin de área de dibujado"
 
-#: src/core/gpulogger.cc:683
+#: src/core/gpulogger.cc:711
 msgid "Draw Offset"
 msgstr "Desplazamiento de dibujado"
 
-#: src/core/gpulogger.cc:686
+#: src/core/gpulogger.cc:714
 #, fuzzy
 msgid "GPU Type"
 msgstr "Tipo"
 
-#: src/core/gpulogger.cc:689 src/gui/widgets/breakpoints.cc:50
+#: src/core/gpulogger.cc:717 src/gui/widgets/breakpoints.cc:50
 msgid "Unknown"
 msgstr "Elemento desconocido"
 
@@ -3588,37 +3588,46 @@ msgstr ""
 msgid "Enabled"
 msgstr "Activados"
 
-#: src/gui/widgets/free-camera.cc:43
+#: src/gui/widgets/free-camera.cc:45
 #, fuzzy
 msgid "Yaw"
 msgstr "Sin procesar"
 
-#: src/gui/widgets/free-camera.cc:44
+#: src/gui/widgets/free-camera.cc:46
 msgid "Pitch"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:45
+#: src/gui/widgets/free-camera.cc:47
 msgid "Roll"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:46
+#: src/gui/widgets/free-camera.cc:48
 #, fuzzy
 msgid "Offset X"
 msgstr "Desplazamiento (hexa)"
 
-#: src/gui/widgets/free-camera.cc:47
+#: src/gui/widgets/free-camera.cc:49
 #, fuzzy
 msgid "Offset Y"
 msgstr "Desplazamiento (hexa)"
 
-#: src/gui/widgets/free-camera.cc:48
+#: src/gui/widgets/free-camera.cc:50
 #, fuzzy
 msgid "Offset Z"
 msgstr "Desplazamiento (hexa)"
 
-#: src/gui/widgets/free-camera.cc:49
+#: src/gui/widgets/free-camera.cc:51
 msgid "Orbit depth"
 msgstr ""
+
+#: src/gui/widgets/free-camera.cc:52
+msgid "Clear the frame before drawing"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:53
+#, fuzzy
+msgid "Clear color"
+msgstr "Eliminar color"
 
 #: src/gui/widgets/gpudump.cc:32
 msgid "Save GPU dump"

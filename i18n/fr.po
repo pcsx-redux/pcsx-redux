@@ -308,19 +308,19 @@ msgstr "Le DMA du GPU a accédé à de la mémoire msan inutilisable : %8.8lx\n"
 msgid "Color"
 msgstr ""
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:550
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:578
 msgid "100% Back + 100% Front"
 msgstr "100% Arrière-plan + 100% Avant-plan"
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:553
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:581
 msgid "100% Back - 100% Front"
 msgstr "100% Arrière-plan - 100% Avant-plan"
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:547
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:575
 msgid "50% Back + 50% Front"
 msgstr "50% Arrière-plan + 50% Avant-plan"
 
-#: src/core/gpu.cc:1505 src/core/gpulogger.cc:556
+#: src/core/gpu.cc:1505 src/core/gpulogger.cc:584
 msgid "100% Back + 25% Front"
 msgstr "100% Arrière-plan + 25% Avant-plan"
 
@@ -370,15 +370,15 @@ msgstr "Aller à la palette##{}"
 msgid "Line %i"
 msgstr "Ligne %i"
 
-#: src/core/gpulogger.cc:220
+#: src/core/gpulogger.cc:221
 msgid "write"
 msgstr "écriture"
 
-#: src/core/gpulogger.cc:223
+#: src/core/gpulogger.cc:224
 msgid "read"
 msgstr "lecture"
 
-#: src/core/gpulogger.cc:255
+#: src/core/gpulogger.cc:256
 #, c-format
 msgid ""
 "VRAM breakpoint %i triggered: %.*s did a %s intersecting %ix%i at %i,%i - PC "
@@ -387,133 +387,133 @@ msgstr ""
 "Point d'arrêt VRAM %i déclenché : %.*s a fait une %s intersectant %ix%i à %i,"
 "%i - PC = 0x%08x\n"
 
-#: src/core/gpulogger.cc:542
+#: src/core/gpulogger.cc:570
 #, c-format
 msgid "Texture Page X: %i, Texture Page Y: %i"
 msgstr "Page de texture: %i, %i"
 
-#: src/core/gpulogger.cc:543
+#: src/core/gpulogger.cc:571
 msgid "Blending:"
 msgstr "Mélange:"
 
-#: src/core/gpulogger.cc:559
+#: src/core/gpulogger.cc:587
 msgid "Texture depth:"
 msgstr "Profondeur de texture:"
 
-#: src/core/gpulogger.cc:563
+#: src/core/gpulogger.cc:591
 msgid "4 bits"
 msgstr "4 bits"
 
-#: src/core/gpulogger.cc:566
+#: src/core/gpulogger.cc:594
 msgid "8 bits"
 msgstr "8 bits"
 
-#: src/core/gpulogger.cc:569
+#: src/core/gpulogger.cc:597
 msgid "16 bits"
 msgstr "16 bits"
 
-#: src/core/gpulogger.cc:576
+#: src/core/gpulogger.cc:604
 #, c-format
 msgid "Dithering: %s"
 msgstr "Tramage: %s"
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 msgid "No"
 msgstr "Non"
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 msgid "Yes"
 msgstr "Oui"
 
-#: src/core/gpulogger.cc:592
+#: src/core/gpulogger.cc:620
 #, c++-format
 msgid "Set: {}, Check: {}"
 msgstr "Positionné : {}, Vérifié : {}"
 
-#: src/core/gpulogger.cc:601
+#: src/core/gpulogger.cc:629
 msgid "Display Enabled"
 msgstr "Affichage Actif"
 
-#: src/core/gpulogger.cc:603
+#: src/core/gpulogger.cc:631
 msgid "Display Disabled"
 msgstr "Affichage Inactif"
 
-#: src/core/gpulogger.cc:610
+#: src/core/gpulogger.cc:638
 msgid "DMA Off"
 msgstr "DMA Désactivé"
 
-#: src/core/gpulogger.cc:613
+#: src/core/gpulogger.cc:641
 msgid "FIFO Query"
 msgstr "Requête FIFO"
 
-#: src/core/gpulogger.cc:616
+#: src/core/gpulogger.cc:644
 msgid "DMA Read"
 msgstr "Lecture DMA"
 
-#: src/core/gpulogger.cc:619
+#: src/core/gpulogger.cc:647
 msgid "DMA Write"
 msgstr "Écriture DMA"
 
-#: src/core/gpulogger.cc:633
+#: src/core/gpulogger.cc:661
 msgid "Horizontal resolution:"
 msgstr "Résolution horizontale:"
 
-#: src/core/gpulogger.cc:655
+#: src/core/gpulogger.cc:683
 #, c-format
 msgid "Extended width mode: %s"
 msgstr "Mode horizontal étendu: %s"
 
-#: src/core/gpulogger.cc:656
+#: src/core/gpulogger.cc:684
 msgid "Vertical resolution:"
 msgstr "Résolution verticale:"
 
-#: src/core/gpulogger.cc:666
+#: src/core/gpulogger.cc:694
 #, c-format
 msgid "Output mode: %s"
 msgstr "Format de sortie: %s"
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "15 bits"
 msgstr "15 bits"
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "24 bits"
 msgstr "24 bits"
 
-#: src/core/gpulogger.cc:667
+#: src/core/gpulogger.cc:695
 #, c-format
 msgid "Display depth: %s"
 msgstr "Profondeur d'affichage: %s"
 
-#: src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:696
 #, c-format
 msgid "Interlaced: %s"
 msgstr "Entrelacé: %s"
 
-#: src/core/gpulogger.cc:674
+#: src/core/gpulogger.cc:702
 msgid "Texture Window"
 msgstr "Fenêtre de texture"
 
-#: src/core/gpulogger.cc:677
+#: src/core/gpulogger.cc:705
 msgid "Draw Area Start"
 msgstr "Début de la zone de travail"
 
-#: src/core/gpulogger.cc:680
+#: src/core/gpulogger.cc:708
 msgid "Draw Area End"
 msgstr "Fin de la zone de travail"
 
-#: src/core/gpulogger.cc:683
+#: src/core/gpulogger.cc:711
 msgid "Draw Offset"
 msgstr "Décalage de la zone de travail"
 
-#: src/core/gpulogger.cc:686
+#: src/core/gpulogger.cc:714
 #, fuzzy
 msgid "GPU Type"
 msgstr "Type"
 
-#: src/core/gpulogger.cc:689 src/gui/widgets/breakpoints.cc:50
+#: src/core/gpulogger.cc:717 src/gui/widgets/breakpoints.cc:50
 msgid "Unknown"
 msgstr "Inconnu"
 
@@ -3553,37 +3553,46 @@ msgstr ""
 msgid "Enabled"
 msgstr "Activé"
 
-#: src/gui/widgets/free-camera.cc:43
+#: src/gui/widgets/free-camera.cc:45
 #, fuzzy
 msgid "Yaw"
 msgstr "Brut"
 
-#: src/gui/widgets/free-camera.cc:44
+#: src/gui/widgets/free-camera.cc:46
 msgid "Pitch"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:45
+#: src/gui/widgets/free-camera.cc:47
 msgid "Roll"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:46
+#: src/gui/widgets/free-camera.cc:48
 #, fuzzy
 msgid "Offset X"
 msgstr "Décalage de la zone de travail"
 
-#: src/gui/widgets/free-camera.cc:47
+#: src/gui/widgets/free-camera.cc:49
 #, fuzzy
 msgid "Offset Y"
 msgstr "Décalage de la zone de travail"
 
-#: src/gui/widgets/free-camera.cc:48
+#: src/gui/widgets/free-camera.cc:50
 #, fuzzy
 msgid "Offset Z"
 msgstr "Décalage de la zone de travail"
 
-#: src/gui/widgets/free-camera.cc:49
+#: src/gui/widgets/free-camera.cc:51
 msgid "Orbit depth"
 msgstr ""
+
+#: src/gui/widgets/free-camera.cc:52
+msgid "Clear the frame before drawing"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:53
+#, fuzzy
+msgid "Clear color"
+msgstr "Couleur de remplissage"
 
 #: src/gui/widgets/gpudump.cc:32
 msgid "Save GPU dump"
