@@ -167,6 +167,10 @@ When Sony released the Playstation Classic recently, I came to realize two thing
 ## Status?
 The codebase still requires a lot of cleanup, and while the product is usable in its current state and lots can be achieved with it, there is still ways to go for reaching the first stable release. If you want to help with localization, you can find the translation project [on transifex](https://explore.transifex.com/grumpycoders/pcsx-redux/).
 
+### A quick note on generative AI
+
+The current discourse around generative AI is quite frankly exhausting, and I do not wish to engage with it in any shape or form. Yes, generative AI is used extensively now. That's just how it is. However, I have seen a few calls to forking this repository to "pre-slop", so let me help people here quite directly: the earliest version of the codebase that didn't get touched by generative AI probably needs to be rollback to when I got access to the technical preview of Github Copilot. According to my emails, this was on the 8th of July 2022, and I remember using it extensively from this moment forward. This means the earliest commit someone can fork the repository from that doesn't have any sort of generative AI influence is https://github.com/pcsx-redux/pcsx-redux/commit/ae52fa97695d99780c06f0a4db3541f9eda96ae1 - hope this helps.
+
 ### What works?
 - Dynamic Recompiler (x86-64, experimental arm64 support)
 - interpreted CPU
