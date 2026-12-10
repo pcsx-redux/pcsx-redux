@@ -81,13 +81,15 @@ int64_t area2(int x0, int y0, int x1, int y1, int x2, int y2) {
 
 }  // namespace
 
+bool GPU::drawTiming() const { return !m_detached && g_emulator->settings.get<Emulator::SettingGpuDrawTiming>(); }
+
 void GPU::addDrawCycles(uint32_t cycles) {
-    if (m_detached) return;
     const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
     m_drawBusyUntil = std::max(m_drawBusyUntil, now) + cycles;
 }
 
-bool GPU::drawing() const { return !m_detached && (g_emulator->m_cpu->m_regs.cycle < m_drawBusyUntil); }
+// m_drawBusyUntil only moves while SettingGpuDrawTiming is on, so with it off this is always false.
+bool GPU::drawing() const { return g_emulator->m_cpu->m_regs.cycle < m_drawBusyUntil; }
 
 uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t* rows) const {
     const int left = m_drawingStartRaw & 0x3ff, top = (m_drawingStartRaw >> 10) & 0x3ff;
@@ -162,7 +164,7 @@ void GPU::Poly<shading, shape, textured, blend, modulation>::processWrite(Buffer
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     m_gpu->m_logger->addNode(*this, origin, origvalue, length);
-    m_gpu->addDrawCycles(drawCycles());
+    if (m_gpu->drawTiming()) m_gpu->addDrawCycles(drawCycles());
     m_gpu->write0(this);
 }
 
@@ -272,7 +274,7 @@ void GPU::Line<shading, lineType, blend>::processWrite(Buffer & buf, Logged::Ori
     m_gpu->m_defaultProcessor.setActive();
     if ((colors.size() >= 2) && ((colors.size() == x.size()))) {
         m_gpu->m_logger->addNode(*this, origin, origvalue, length);
-        m_gpu->addDrawCycles(drawCycles());
+        if (m_gpu->drawTiming()) m_gpu->addDrawCycles(drawCycles());
         m_gpu->write0(this);
     } else {
         g_system->log(LogClass::GPU, "Got an invalid line command...\n");
@@ -341,7 +343,7 @@ void GPU::Rect<size, textured, blend, modulation>::processWrite(Buffer & buf, Lo
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     m_gpu->m_logger->addNode(*this, origin, origvalue, length);
-    m_gpu->addDrawCycles(drawCycles());
+    if (m_gpu->drawTiming()) m_gpu->addDrawCycles(drawCycles());
     m_gpu->write0(this);
 }
 // clang-format on
@@ -1224,7 +1226,7 @@ void PCSX::GPU::FastFill::processWrite(Buffer &buf, Logged::Origin origin, uint3
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             if (w == 0 || h == 0) return;  // Xsiz=0 or Ysiz=0: no fill
             // 10 cycles, 5 per row and 0.08 per pixel.
-            m_gpu->addDrawCycles(10 + h * 5 + (w * h * 8) / 100);
+            if (m_gpu->drawTiming()) m_gpu->addDrawCycles(10 + h * 5 + (w * h * 8) / 100);
             clipped = draw(m_gpu);
             return;
     }
@@ -1303,7 +1305,7 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             m_gpu->m_defaultProcessor.setActive();
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             // 50 cycles, 21 per row and 1.26 per pixel.
-            m_gpu->addDrawCycles(50 + h * 21 + (w * h * 126) / 100);
+            if (m_gpu->drawTiming()) m_gpu->addDrawCycles(50 + h * 21 + (w * h * 126) / 100);
             m_gpu->write0(this);
             return;
     }

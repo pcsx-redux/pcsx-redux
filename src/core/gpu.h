@@ -1175,9 +1175,11 @@ class GPU {
     uint32_t m_dmaDirection = 0;     // GP1(04h).0-1
     // DMA2 sync-1 holding its remaining blocks in MADR/BCR until GP1(04h) gives it a DREQ.
     bool m_dma2Waiting = false;
-    // CPU cycle at which the GPU finishes drawing what it has been sent. GPUSTAT.26 reads 0 until
-    // then. Commands are still executed at once; only the status bit is held.
+    // With SettingGpuDrawTiming on, the CPU cycle at which the GPU finishes drawing what it has
+    // been sent. GPUSTAT.26 reads 0 until then. Commands are still executed at once; only the
+    // status bit is held.
     uint64_t m_drawBusyUntil = 0;
+    bool drawTiming() const;
     void addDrawCycles(uint32_t cycles);
     bool drawing() const;
     // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area.
