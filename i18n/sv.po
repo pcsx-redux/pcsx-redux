@@ -2409,8 +2409,8 @@ msgid ""
 "When two instructions are detected to be a single pseudo-instruction, "
 "combine them into the actual pseudo-instruction."
 msgstr ""
-"När två instruktioner identifieras som en pseudoinstruktion ska de\n"
-"slås samman till den motsvarande pseudoinstruktionen."
+"När två instruktioner identifieras som en pseudoinstruktion ska de slås "
+"samman till den motsvarande pseudoinstruktionen."
 
 #: src/gui/widgets/assembly.cc:558
 msgid "Pseudo-instructions filling"
@@ -3705,9 +3705,9 @@ msgid ""
 " will be logged and displayed here. This will contain only a single frame "
 "worth of commands. The feature can be pretty demanding in CPU and memory."
 msgstr ""
-"Loggar ritkommandona för varje bildruta. När funktionen är aktiverad loggas alla kommandon\n"
-"som skickas till GPU:n och visas här. Endast en bildrutas kommandon visas åt gången.\n"
-"Funktionen kan belasta CPU:n och minnet."
+"Loggar ritkommandona för varje bildruta. När funktionen är aktiverad loggas "
+"alla kommandon som skickas till GPU:n och visas här. Endast en bildrutas "
+"kommandon visas åt gången. Funktionen kan belasta CPU:n och minnet."
 
 #: src/gui/widgets/gpulogger.cc:195
 msgid "Breakpoint on vsync"
@@ -6074,7 +6074,8 @@ msgid ""
 "from the main CPU to the SPU. This includes\n"
 "XA audio and audio tracks."
 msgstr ""
-"Avmarkera för att tysta ljudströmmen från huvudprocessorn till SPU:n. Detta omfattar\n"
+"Avmarkera för att tysta ljudströmmen\n"
+"från huvudprocessorn till SPU:n. Detta omfattar\n"
 "XA-ljud och ljudspår."
 
 #: src/spu/cfg.cc:73
