@@ -164,6 +164,15 @@ class GUI final : public UI {
     typedef Setting<bool, TYPESTRING("ShowAllocTracker")> ShowAllocTracker;
     typedef Setting<bool, TYPESTRING("ShowHWRegs")> ShowHWRegs;
     typedef Setting<bool, TYPESTRING("ShowMsanViewer")> ShowMsanViewer;
+    typedef Setting<bool, TYPESTRING("ShowEmulationConfig")> ShowEmulationConfig;
+    typedef Setting<bool, TYPESTRING("ShowUIConfig")> ShowUIConfig;
+    typedef Setting<bool, TYPESTRING("ShowSystemConfig")> ShowSystemConfig;
+    typedef Setting<bool, TYPESTRING("ShowInterruptsScaler")> ShowInterruptsScaler;
+    typedef Setting<bool, TYPESTRING("ShowFreeCamera")> ShowFreeCamera;
+    typedef Setting<bool, TYPESTRING("ShowUvFiles")> ShowUvFiles;
+    typedef Setting<bool, TYPESTRING("ShowAbout")> ShowAbout;
+    typedef Setting<bool, TYPESTRING("ShowImGuiDemo")> ShowImGuiDemo;
+    typedef Setting<bool, TYPESTRING("ShowImPlotDemo")> ShowImPlotDemo;
     typedef Setting<int, TYPESTRING("WindowPosX"), 0> WindowPosX;
     typedef Setting<int, TYPESTRING("WindowPosY"), 0> WindowPosY;
     typedef Setting<int, TYPESTRING("WindowSizeX"), 1280> WindowSizeX;
@@ -221,7 +230,9 @@ class GUI final : public UI {
              MemoryEditor2Addr, MemoryEditor3Addr, MemoryEditor4Addr, MemoryEditor5Addr, MemoryEditor6Addr,
              MemoryEditor7Addr, MemoryEditor8Addr, ParallelPortEditorAddr, ScratchpadEditorAddr, HWRegsEditorAddr,
              BiosEditorAddr, VRAMEditorAddr, ShowSPURAMEditor, SPURAMEditorAddr, ShowSPULogger, SPULoggerEnabled,
-             ShowSPUSamples, ShowDalos, ShowMsanViewer, WindowTitle, WindowIcon, ShowCallProfiler>
+             ShowSPUSamples, ShowDalos, ShowMsanViewer, WindowTitle, WindowIcon, ShowCallProfiler, ShowEmulationConfig,
+             ShowUIConfig, ShowSystemConfig, ShowInterruptsScaler, ShowFreeCamera, ShowUvFiles, ShowAbout,
+             ShowImGuiDemo, ShowImPlotDemo>
         settings;
 
     // imgui can't handle more than one "instance", so...
@@ -368,14 +379,14 @@ class GUI final : public UI {
     bool &m_showMenu = {settings.get<ShowMenu>().value};
     int &m_idleSwapInterval = {settings.get<IdleSwapInterval>().value};
     bool m_showThemes = false;
-    bool m_showDemo = false;
-    bool m_showImPlotDemo = false;
-    bool m_showHandles = false;
+    bool &m_showDemo = {settings.get<ShowImGuiDemo>().value};
+    bool &m_showImPlotDemo = {settings.get<ShowImPlotDemo>().value};
+    bool &m_showHandles = {settings.get<ShowUvFiles>().value};
     Widgets::UvFiles m_uvFiles = {m_showHandles};
-    bool m_showAbout = false;
-    bool m_showInterruptsScaler = false;
+    bool &m_showAbout = {settings.get<ShowAbout>().value};
+    bool &m_showInterruptsScaler = {settings.get<ShowInterruptsScaler>().value};
     Widgets::InterruptsScaler m_interruptsScaler = {m_showInterruptsScaler};
-    bool m_showFreeCamera = false;
+    bool &m_showFreeCamera = {settings.get<ShowFreeCamera>().value};
     Widgets::FreeCamera m_freeCamera = {m_showFreeCamera};
     bool m_turboEnabled = false;
     bool m_outputWindowFocused = false;
@@ -459,10 +470,10 @@ class GUI final : public UI {
     Widgets::Network m_network = {settings.get<ShowNetwork>().value};
     Widgets::Dalos m_dalos = {settings.get<ShowDalos>().value};
 
-    bool m_showCfg = false;
+    bool &m_showCfg = {settings.get<ShowEmulationConfig>().value};
     Widgets::EmulationConfig m_emulationConfig;
-    bool m_showUiCfg = false;
-    bool m_showSysCfg = false;
+    bool &m_showUiCfg = {settings.get<ShowUIConfig>().value};
+    bool &m_showSysCfg = {settings.get<ShowSystemConfig>().value};
     Widgets::UIConfig m_uiConfig;
     Widgets::SystemConfig m_systemConfig;
 
