@@ -1325,7 +1325,7 @@ msgstr "Rita till visningsområdet (E1h.10): %s"
 #: src/gpu/soft/gpu.cc:379
 #, c-format
 msgid "Dither (E1h.9): %s"
-msgstr "Gitter (E1h.9):"
+msgstr "Gitter (E1h.9): %s"
 
 #: src/gpu/soft/gpu.cc:380
 #, c-format
@@ -4420,7 +4420,7 @@ msgstr "ISO-ersättning: fel vid skrivning till ISO.\n"
 #: src/gui/widgets/isobrowser.cc:991
 #, c-format
 msgid "ISO replace: failed while zero-padding ISO.\n"
-msgstr "ISO-ersättning: det gick inte att fylla ut ISO-filen med nollor."
+msgstr "ISO-ersättning: det gick inte att fylla ut ISO-filen med nollor.\n"
 
 #: src/gui/widgets/isobrowser.cc:1009
 msgid "Flat view (by sector)"
