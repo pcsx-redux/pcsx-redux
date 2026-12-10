@@ -608,7 +608,7 @@ msgstr ""
 #: src/core/memorycard.cc:588
 #, c-format
 msgid "The memory card %s doesn't exist - creating it\n"
-msgstr "Minneskortet %s finns inte. Skapar det nu.\n"
+msgstr "Minneskortet %s finns inte. Skapar det nu\n"
 
 #: src/core/memorycard.cc:595
 #, c-format
