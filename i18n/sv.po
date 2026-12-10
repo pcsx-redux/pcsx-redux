@@ -531,7 +531,7 @@ msgstr "Ojusterad adress 0x%08x i SWC2 från 0x%08x\n"
 #: src/core/guest-command.cc:118
 #, c-format
 msgid "Rejected allocator descriptor at %8.8lx: %s\n"
-msgstr "Avvisade allokeringsbeskrivning vid %8.8lx: %s\n"
+msgstr "Allokeringsbeskrivning vid %8.8lx avvisades: %s\n"
 
 #: src/core/guest-command.cc:195
 #, c-format
@@ -639,7 +639,7 @@ msgstr "Okänt handkontrollkommando: %02X\n"
 
 #: src/core/pad.cc:1525
 msgid "Pad configuration"
-msgstr "Pad-konfiguration"
+msgstr "Handkontrollsinställningar"
 
 #: src/core/pad.cc:1531
 msgid "Pad 1"
@@ -669,7 +669,7 @@ msgstr ""
 
 #: src/core/pad.cc:1558
 msgid "Allow mouse capture toggle"
-msgstr "Tillåt musfångst"
+msgstr "Tillåt att musfångsten slås på och av"
 
 #: src/core/pad.cc:1560
 msgid ""
@@ -834,7 +834,7 @@ msgstr "Tangentbordsmappning"
 
 #: src/core/pad.cc:1732
 msgid "Computer button mapping"
-msgstr "Mappning av datorknappar"
+msgstr "Mappning av tangentbordsknappar"
 
 #: src/core/pad.cc:1733
 msgid "Gamepad button"
@@ -902,7 +902,8 @@ msgstr ""
 #: src/core/psxinterpreter.cc:969
 #, c-format
 msgid "Attempted unaligned JALR to 0x%08x from 0x%08x, firing exception!\n"
-msgstr "Försök till ojusterad JALR till 0x%08x från 0x%08x, utlöser undantag!\n"
+msgstr ""
+"Försökte utföra ojusterad JALR till 0x%08x från 0x%08x; undantag utlöses!\n"
 
 #: src/core/psxinterpreter.cc:1031
 #, c-format
@@ -952,7 +953,8 @@ msgstr "Försökte komma åt COP3 från 0x%08x. Ignorerades\n"
 msgid ""
 "SharedMem failed to share memory for wram, falling back to memory alloc\n"
 msgstr ""
-"SharedMem kunde inte dela minne för wram, återgick till minnesallokering\n"
+"SharedMem kunde inte dela minnet för wram; använder minnesallokering i "
+"stället\n"
 
 #: src/core/psxmem.cc:119
 msgid "Error allocating memory!"
@@ -1220,15 +1222,15 @@ msgstr "Gitter"
 
 #: src/gpu/soft/gpu.cc:312
 msgid "Use cached dithering tables"
-msgstr "Använd cachade ditheringtabeller"
+msgstr "Använd mellanlagrade gittertabeller"
 
 #: src/gpu/soft/gpu.cc:318
 msgid ""
 "Dithering tables are cached in memory for faster processing. Dithering will "
 "be done much faster, at the cost of a 512MB cache."
 msgstr ""
-"Ditheringtabeller cachas i minnet för snabbare bearbetning. Dithering kommer"
-" att utföras mycket snabbare, till priset av 512 MB cache."
+"Gittertabeller lagras i minnet för snabbare bearbetning. Gitterberäkningen "
+"går då mycket snabbare, men det kräver 512 MB cacheminne."
 
 #: src/gpu/soft/gpu.cc:327
 msgid "Render on a separate thread"
@@ -2080,7 +2082,7 @@ msgstr "Konfiguration för PIO-kassett"
 
 #: src/gui/gui.cc:1482
 msgid "HW Registers"
-msgstr "Hårdvaruregister"
+msgstr "Maskinvaruregister"
 
 #: src/gui/gui.cc:1486
 msgid "SIO1 Debug"
@@ -2803,7 +2805,7 @@ msgstr "Bryt vid halvordsläsning enligt minneskartan"
 
 #: src/gui/widgets/breakpoints.cc:414
 msgid "Break on word read map"
-msgstr "Avbryt vid mappning av läsningar av ord"
+msgstr "Bryt vid läsning av ord utanför minneskartan"
 
 #: src/gui/widgets/breakpoints.cc:416
 msgid "Break on byte write map"
@@ -3524,7 +3526,7 @@ msgstr "Visa: {}"
 
 #: src/gui/widgets/fileviewers.cc:80
 msgid "The viewer failed, see the Lua console."
-msgstr "Visaren misslyckades, se Lua-konsolen."
+msgstr "Visningsverktyget misslyckades. Se Lua-konsolen."
 
 #: src/gui/widgets/free-camera.cc:28
 msgid "Free Camera"
@@ -3784,11 +3786,11 @@ msgid ""
 "the second checkbox in the logger view. The [B] and [E] buttons can be used "
 "to specify the beginning and the end of a span of commands to highlight."
 msgstr ""
-"När denna funktion är aktiverad markeras kommandot i VRAM-displayen när du "
-"håller muspekaren över det i loggvisningen. Enskilda kommandon kan markeras "
-"genom att använda den andra kryssrutan i loggvisningen. Knapparna [B] och "
-"[E] kan användas för att ange början och slutet på ett intervall av "
-"kommandon som ska markeras."
+"När det här är aktiverat markeras ett kommando i VRAM-visningen när du "
+"håller muspekaren över det i loggvisningen. Du kan markera enskilda "
+"kommandon med den andra kryssrutan i loggvisningen. Knapparna [B] och [E] "
+"anger början respektive slutet på ett intervall av kommandon som ska "
+"markeras."
 
 #: src/gui/widgets/gpulogger.cc:244
 msgid "Filter by pixel"
@@ -4042,7 +4044,7 @@ msgstr "Ogiltiga data vid 0x100"
 #: src/gui/widgets/handlers.cc:44
 #, c-format
 msgid "Handlers info at %08x"
-msgstr "Handlers info på %08x"
+msgstr "Information om hanterarna vid %08x"
 
 #: src/gui/widgets/handlers.cc:49
 #, c++-format
@@ -4502,7 +4504,7 @@ msgstr "> Kör"
 
 #: src/gui/widgets/luainspector.cc:95
 msgid "Display"
-msgstr "Visa"
+msgstr "Visning"
 
 #: src/gui/widgets/luainspector.cc:104
 msgid "Raw"
@@ -5423,7 +5425,7 @@ msgstr ""
 
 #: src/gui/widgets/spusamples.cc:314
 msgid "The SPU is not initialized."
-msgstr "SPU är inte initierad."
+msgstr "SPU:n är inte initierad."
 
 #: src/gui/widgets/spusamples.cc:321
 msgid "Auto refresh"
@@ -5748,7 +5750,7 @@ msgstr "Konfiguration av användargränssnittet"
 
 #: src/gui/widgets/ui-config.cc:39
 msgid "Locale"
-msgstr "Locale"
+msgstr "Språk"
 
 #: src/gui/widgets/ui-config.cc:54
 msgid "Reload locales"
