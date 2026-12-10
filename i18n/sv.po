@@ -378,7 +378,7 @@ msgstr "skriv"
 
 #: src/core/gpulogger.cc:224
 msgid "read"
-msgstr "läs"
+msgstr "läsning"
 
 #: src/core/gpulogger.cc:256
 #, c-format
@@ -692,7 +692,7 @@ msgstr "Uppåtpil"
 
 #: src/core/pad.cc:1589
 msgid "Keyboard Right"
-msgstr "Tangentbord höger"
+msgstr "Högerpil"
 
 #: src/core/pad.cc:1591
 msgid "Keyboard Down"
@@ -781,7 +781,7 @@ msgstr "Pistol (inte implementerad)"
 
 #: src/core/pad.cc:1663
 msgid "Guncon (Unimplemented)"
-msgstr "Guncon (inte implementerat)"
+msgstr "Guncon (saknar stöd)"
 
 #: src/core/pad.cc:1667 src/gui/widgets/pio-cart.cc:55
 msgid "Connected"
@@ -1008,7 +1008,7 @@ msgstr "Känt BIOS upptäckt: %s (%08x)\n"
 #: src/core/psxmem.cc:280
 #, c-format
 msgid "OpenBIOS detected (%08x)\n"
-msgstr "OpenBIOS upptäckt (%08x)\n"
+msgstr "OpenBIOS identifierades (%08x)\n"
 
 #: src/core/psxmem.cc:282
 #, c-format
@@ -1263,7 +1263,7 @@ msgstr "GP1(08h): %06x"
 #: src/gpu/soft/gpu.cc:358
 #, c-format
 msgid "Resolution: %s x %s, %s, %s"
-msgstr "Upplösning: %s x %s, %s, %s"
+msgstr "Upplösning: %s × %s, %s, %s"
 
 #: src/gpu/soft/gpu.cc:362
 #, c-format
@@ -1576,7 +1576,7 @@ msgstr "Helskärm"
 
 #: src/gui/gui-menubar.cc:173
 msgid "Full window render"
-msgstr "Fullständig fönsterrendering"
+msgstr "Rendera över hela fönstret"
 
 #: src/gui/gui-menubar.cc:179
 msgid "Shader presets"
@@ -1748,7 +1748,7 @@ msgstr "Visa GPU-loggar"
 
 #: src/gui/gui-menubar.cc:307
 msgid "Show GPU dump recorder / player"
-msgstr "Visa GPU-dumpinspelare/-spelare"
+msgstr "Visa verktyg för inspelning och uppspelning av GPU-fångster"
 
 #: src/gui/gui-menubar.cc:308
 msgid "Show GPU debug"
@@ -2069,7 +2069,7 @@ msgstr "Typad felsökare"
 
 #: src/gui/gui.cc:1467
 msgid "Output Video"
-msgstr "Utgångsvideo"
+msgstr "Videoutmatning"
 
 #: src/gui/gui.cc:1472
 msgid "Offscreen Render"
@@ -2154,7 +2154,7 @@ msgstr "Handkontroll frånkopplad: {}"
 #: src/gui/gui.cc:1811
 #, c++-format
 msgid "State saved to {}"
-msgstr "Tillstånd sparat till {}"
+msgstr "Tillståndet sparades i {}"
 
 #: src/gui/gui.cc:1813
 #, c++-format
@@ -2187,7 +2187,7 @@ msgstr "Det gick inte att spara skärmbilden"
 
 #: src/gui/gui.h:298
 msgid "Ok"
-msgstr "Ok"
+msgstr "OK"
 
 #: src/gui/gui.h:575
 msgid "Notification"
@@ -2686,7 +2686,7 @@ msgstr "Halv"
 #: src/gui/widgets/breakpoints.cc:197
 msgctxt "Memory access width"
 msgid "Word"
-msgstr "Word"
+msgstr "Ord"
 
 #: src/gui/widgets/breakpoints.cc:198
 msgid "Range"
@@ -2776,7 +2776,7 @@ msgstr "Mappa läsningar av halvord"
 
 #: src/gui/widgets/breakpoints.cc:397
 msgid "Map word reads"
-msgstr "Mappa läsningar av ord"
+msgstr "Mappa ordläsningar"
 
 #: src/gui/widgets/breakpoints.cc:399
 msgid "Map byte writes"
@@ -2796,7 +2796,7 @@ msgstr "Bryt vid exekveringskartan"
 
 #: src/gui/widgets/breakpoints.cc:410
 msgid "Break on byte read map"
-msgstr "Avbryt vid mappning av läsningar av byte"
+msgstr "Bryt vid byteläsning enligt minneskartan"
 
 #: src/gui/widgets/breakpoints.cc:412
 msgid "Break on half read map"
@@ -2932,7 +2932,7 @@ msgstr "Välj sökfärg"
 
 #: src/gui/widgets/cdrom-viewer.cc:381 src/gui/widgets/ram-viewer.cc:519
 msgid "Decay half-life (ms)"
-msgstr "Halveringstid för avklingning (ms)"
+msgstr "Avklingningens halveringstid (ms)"
 
 #: src/gui/widgets/cdrom-viewer.cc:403 src/gui/widgets/cdrom-viewer.cc:404
 msgid "Data Color Picker"
@@ -3588,7 +3588,7 @@ msgstr "Spara GPU-fångst"
 
 #: src/gui/widgets/gpudump.cc:33
 msgid "Open GPU dump"
-msgstr "Öppna GPU-dump"
+msgstr "Öppna GPU-fångst"
 
 #: src/gui/widgets/gpudump.cc:58
 msgid "GPU Dump Logger"
@@ -3893,12 +3893,13 @@ msgid ""
 " unclipped, so a primitive that ends up entirely outside the drawing area "
 "still counts as a write."
 msgstr ""
-"Pausar emuleringen när ett kommando läser från eller skriver till en av "
-"dessa VRAM-rektanglar. Praktiskt för att fånga den texturuppladdning som "
-"skrev över ett område, eftersom den är svår att upptäcka i en bildruta som "
-"ritar om allt. Kommandot som utlöstes markeras i loggvisningen nedan. "
-"Observera att avtrycken inte klipps, så en primitiv som hamnar helt utanför "
-"ritområdet räknas ändå som en skrivning."
+"Pausar emuleringen när ett kommando läser från eller skriver till någon av "
+"dessa VRAM-rektanglar. Det är användbart för att hitta texturuppladdningen "
+"som skrev över ett område, eftersom det annars kan vara svårt att upptäcka i"
+" en bildruta som ritas om helt. Kommandot som utlöste pausen markeras i "
+"loggvisningen nedan. Observera att rektanglarnas gränser inte klipps mot "
+"ritområdet, så även en primitiv som hamnar helt utanför ritområdet räknas "
+"som en skrivning."
 
 #: src/gui/widgets/gpulogger.cc:396 src/gui/widgets/memory_observer.cc:402
 msgid "Add breakpoint"
@@ -4174,7 +4175,7 @@ msgstr "Skicka till Dalos"
 #: src/gui/widgets/isobrowser.cc:476
 #, c++-format
 msgid "<gap {} sectors>"
-msgstr "<mellanrum {} sektorer>"
+msgstr "<lucka: {} sektorer>"
 
 #: src/gui/widgets/isobrowser.cc:344
 #, c++-format
@@ -4387,7 +4388,7 @@ msgstr "ISO-extrahering: kunde inte öppna målfilen.\n"
 #: src/gui/widgets/isobrowser.cc:901
 #, c-format
 msgid "ISO extract: failed while reading ISO data.\n"
-msgstr "ISO-extrahering: fel vid läsning av ISO-data.\n"
+msgstr "ISO-extrahering misslyckades vid läsning av ISO-data.\n"
 
 #: src/gui/widgets/isobrowser.cc:906
 #, c-format
@@ -4705,7 +4706,7 @@ msgstr "Importera en minneskortfil"
 
 #: src/gui/widgets/memcard_manager.h:44
 msgid "Export Memory Card file"
-msgstr "Exportera minneskortfil"
+msgstr "Exportera minneskortsfil"
 
 #: src/gui/widgets/memcard_manager.h:45
 msgid "Select Pocketstation BIOS"
@@ -5743,7 +5744,7 @@ msgstr "Lägg till brytpunkt##{}"
 
 #: src/gui/widgets/ui-config.cc:33
 msgid "UI Configuration"
-msgstr "Grafisk gränssnittskonfiguration"
+msgstr "Konfiguration av användargränssnittet"
 
 #: src/gui/widgets/ui-config.cc:39
 msgid "Locale"
