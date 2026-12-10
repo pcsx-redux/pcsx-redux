@@ -118,7 +118,12 @@ static bool dma4Sync1(uint32_t chcr) {
 
 void dmaBusyCleared(unsigned n) {
     if (n == 2) PCSX::g_emulator->m_gpu->dmaStopped();
-    if (n == 4) PCSX::g_emulator->m_spu->setDMAWaiting(false);
+    if (n == 4) {
+        // A transfer that software stops does not complete later: drop its pending completion so it
+        // cannot end the next transfer on this channel.
+        PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::SPUDMA);
+        PCSX::g_emulator->m_spu->setDMAWaiting(false);
+    }
 }
 
 void dma4Resume() {
@@ -139,6 +144,8 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
     // A CHCR write that keeps bit 24 while the channel waits between blocks does not start a new
     // transfer: the remaining blocks take its direction and step when the transfer mode asks.
     if (PCSX::g_emulator->m_spu->getDMAWaiting()) return true;
+    // A new transfer: whatever completion an earlier one scheduled is not its own.
+    PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::SPUDMA);
     // Sync 1 that is forced (bit 28), steps backwards (bit 1), or that the SPU is not asking for yet.
     if ((chcr & 0x00000600) == 0x00000200 && ((chcr & 0x10000002) || !spuRequests(chcr))) {
         return dma4Sync1(chcr);
