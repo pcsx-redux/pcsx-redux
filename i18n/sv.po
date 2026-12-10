@@ -59,7 +59,7 @@ msgstr "Fyll polygoner"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:662
 msgid "Wireframe"
-msgstr "Trådramar"
+msgstr "Trådram"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:663
 msgid "Vertices only"
@@ -170,7 +170,7 @@ msgstr "Karta över 8-bitars läsningar"
 
 #: src/core/debug.cc:200
 msgid "Read 16 map"
-msgstr "Läs 16 karta"
+msgstr "Karta över 16-bitars läsningar"
 
 #: src/core/debug.cc:207
 msgid "Read 32 map"
@@ -313,7 +313,7 @@ msgstr "Färg"
 
 #: src/core/gpu.cc:1504 src/core/gpulogger.cc:578
 msgid "100% Back + 100% Front"
-msgstr "100 % Bak + 100 % Fram"
+msgstr "100 % bakgrund + 100 % förgrund"
 
 #: src/core/gpu.cc:1504 src/core/gpulogger.cc:581
 msgid "100% Back - 100% Front"
@@ -325,7 +325,7 @@ msgstr "50 % bakgrund + 50 % förgrund"
 
 #: src/core/gpu.cc:1505 src/core/gpulogger.cc:584
 msgid "100% Back + 25% Front"
-msgstr "100 % Bak + 25 % Fram"
+msgstr "100 % bakgrund + 25 % förgrund"
 
 #: src/core/gpu.cc:1507
 msgid "Blending"
@@ -708,7 +708,7 @@ msgstr "Backstegstangent"
 
 #: src/core/pad.cc:1597
 msgid "Keyboard Enter"
-msgstr "Tangentbord Enter"
+msgstr "Tangentbordets returtangent"
 
 #: src/core/pad.cc:1599
 msgid "Keyboard Space"
@@ -1584,7 +1584,7 @@ msgstr "Förinställningar för skuggprogram"
 
 #: src/gui/gui-menubar.cc:180
 msgid "Default shader"
-msgstr "Standardshader"
+msgstr "Standardskuggprogram"
 
 #: src/gui/gui-menubar.cc:183
 msgid "CRT-lottes shader"
@@ -1712,7 +1712,7 @@ msgstr "Visa typad felsökare"
 
 #: src/gui/gui-menubar.cc:272
 msgid "Show Patches"
-msgstr "Visa ändringar"
+msgstr "Visa minneskorrigeringar"
 
 #: src/gui/gui-menubar.cc:273
 msgid "Show Interrupts Scaler"
@@ -1732,7 +1732,7 @@ msgstr "VRAM-visare"
 
 #: src/gui/gui-menubar.cc:296
 msgid "Show main VRAM viewer"
-msgstr "Visa huvudsaklig VRAM-visare"
+msgstr "Visa huvudvisaren för VRAM"
 
 #: src/gui/gui-menubar.cc:297
 msgid "Show CLUT VRAM viewer"
@@ -2312,7 +2312,7 @@ msgstr "Texturenheter: %d"
 
 #: src/gui/widgets/about.cc:145
 msgid "Extensions:"
-msgstr "Utökningar:"
+msgstr "Filändelser:"
 
 #: src/gui/widgets/assembly.cc:351
 msgid "Go to in Parallel Port Editor"
@@ -2437,8 +2437,8 @@ msgid ""
 "Add a small visible notch to indicate instructions that are on the delay "
 "slot of a branch."
 msgstr ""
-"Lägg till ett litet synligt märke för att markera instruktioner som finns i "
-"fördröjningsfacket på en gren."
+"Lägg till ett litet synligt hack som markerar instruktioner i "
+"fördröjningsplatsen efter ett hopp."
 
 #: src/gui/widgets/assembly.cc:577
 msgid "Draw arrows for jumps"
@@ -2549,7 +2549,7 @@ msgstr "Ta bort Return-ändring"
 
 #: src/gui/widgets/assembly.cc:887
 msgid "Delete NOP Patch"
-msgstr "Ta bort NOP-ändring"
+msgstr "Ta bort NOP-korrigering"
 
 #: src/gui/widgets/assembly.cc:894 src/gui/widgets/assembly.cc:1102
 #: src/gui/widgets/assembly.cc:1104 src/gui/widgets/assembly.cc:1110
@@ -2727,7 +2727,7 @@ msgstr "Brytpunktsvillkor uppfyllt! Typ:%s, skrivning:%d, villkorsvärde:%d\n"
 #: src/gui/widgets/breakpoints.cc:311
 #, c-format
 msgid "Breakpoint condition met! Type:%s reading:%d condVal:%d\n"
-msgstr "Brytpunktsvillkor uppfyllt! Typ:%s läsning:%d condVal:%d\n"
+msgstr "Brytpunktsvillkor uppfyllt! Typ: %s, läsning: %d, villkorsvärde: %d\n"
 
 #: src/gui/widgets/breakpoints.cc:356 src/gui/widgets/patches.cc:97
 msgid "Activate All"
@@ -3287,7 +3287,7 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:83
 msgid "Memory Fill Value"
-msgstr "Utfyllnadsvärde för minne"
+msgstr "Fyllvärde för minne"
 
 #: src/gui/widgets/emulation-config.cc:86
 msgid ""
@@ -3600,7 +3600,7 @@ msgstr "Det gick inte att skapa dumpfilen."
 
 #: src/gui/widgets/gpudump.cc:85
 msgid "Not a GPU dump file."
-msgstr "Inte en GPU-dumpfil."
+msgstr "Filen är inte en GPU-fångstfil."
 
 #: src/gui/widgets/gpudump.cc:93
 msgid "Recorder"
@@ -3671,7 +3671,7 @@ msgstr "Steg"
 #: src/gui/widgets/gpudump.cc:140 src/gui/widgets/spusamples.cc:366
 #: src/gui/widgets/spusamples.cc:451
 msgid "Loop"
-msgstr "Slinga"
+msgstr "Upprepa"
 
 #: src/gui/widgets/gpudump.cc:142
 msgid "Logger"
@@ -3760,7 +3760,7 @@ msgstr "Fäll in alla noder"
 
 #: src/gui/widgets/gpulogger.cc:222
 msgid "Keep collapsed"
-msgstr "Håll infällda"
+msgstr "Behåll infällda"
 
 #: src/gui/widgets/gpulogger.cc:225
 msgid "Expand all nodes"
@@ -3776,7 +3776,7 @@ msgstr "Ta bort alla markeringar"
 
 #: src/gui/widgets/gpulogger.cc:239
 msgid "Highlight on hover"
-msgstr "Markera vid muspekning"
+msgstr "Markera när pekaren förs över"
 
 #: src/gui/widgets/gpulogger.cc:241
 msgid ""
@@ -4216,7 +4216,7 @@ msgstr "<Rotkatalog>"
 
 #: src/gui/widgets/isobrowser.cc:486
 msgid "Scan gaps for hidden files"
-msgstr "Sök efter dolda filer i mellanrum"
+msgstr "Sök igenom sektorglapp efter dolda filer"
 
 #: src/gui/widgets/isobrowser.cc:493
 msgid ""
@@ -4936,7 +4936,7 @@ msgstr ""
 
 #: src/gui/widgets/network.cc:129
 msgid "GDB Server Trace"
-msgstr "GDB-servertrace"
+msgstr "GDB-server-spårning"
 
 #: src/gui/widgets/network.cc:130
 msgid ""
@@ -5306,7 +5306,7 @@ msgstr "Hörnskuggprogram"
 
 #: src/gui/widgets/shader-editor.cc:545
 msgid "Pixel Shader"
-msgstr "Pixel Shader"
+msgstr "Pixelskuggprogram"
 
 #: src/gui/widgets/shader-editor.cc:551
 msgid "Lua Invoker"
@@ -6048,7 +6048,7 @@ msgstr "SPU-konfiguration"
 
 #: src/spu/cfg.cc:39
 msgid "Backend"
-msgstr "Backend"
+msgstr "Bakände"
 
 #: src/spu/cfg.cc:48
 msgid "Device"
@@ -6122,7 +6122,7 @@ msgstr "Kubisk interpolering: bättre diskant"
 
 #: src/spu/cfg.cc:78
 msgid "Interpolation"
-msgstr "Interpolation"
+msgstr "Interpolering"
 
 #: src/spu/cfg.cc:80
 msgctxt "Audio channels"
