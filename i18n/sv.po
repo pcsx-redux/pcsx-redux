@@ -112,7 +112,7 @@ msgstr "Visa horisontellt intervall: %d-%d"
 #: src/core/OpenGL_GPU/gpu_opengl.cc:726
 #, c-format
 msgid "Display vertical range: %d-%d"
-msgstr "Visa vertikalt intervall: %d - %d"
+msgstr "Vertikalt visningsintervall: %d-%d"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:727
 #, c-format
@@ -813,9 +813,9 @@ msgid ""
 "three slots only take input from a host application, through the shared "
 "display memory."
 msgstr ""
-"Ansluter en multitap till den här porten, med den här handkontrollen i plats"
-" A. De övriga tre platserna tar endast emot inmatning från en "
-"värdapplikation via det delade bildskärmsminnet."
+"Ansluter en multitap till den här porten med handkontrollen i plats A. De "
+"övriga tre platserna tar bara emot indata från ett värdprogram via det "
+"delade bildskärmsminnet."
 
 #: src/core/pad.cc:1715
 msgid "Device type"
@@ -1330,7 +1330,7 @@ msgstr "Dithering (E1h.9): %s"
 #: src/gpu/soft/gpu.cc:380
 #, c-format
 msgid "Mask: set %s, check %s"
-msgstr "Mask: ställ in %s, kontrollera %s"
+msgstr "Mask: ange %s, kontrollera %s"
 
 #: src/gpu/soft/gpu.cc:384
 #, c-format
@@ -1340,11 +1340,11 @@ msgstr "Ritområde: %u, %u - %u, %u"
 #: src/gpu/soft/gpu.cc:389
 #, c-format
 msgid "Drawing offset: %d, %d"
-msgstr "Ritområdesförskjutning: %d, %d"
+msgstr "Ritområdets förskjutning: %d, %d"
 
 #: src/gpu/soft/gpu.cc:393
 msgid "480i row skip"
-msgstr "Hoppa över 480i-rad"
+msgstr "Hoppa över rader i 480i"
 
 #: src/gpu/soft/gpu.cc:394
 #, c-format
@@ -1353,20 +1353,20 @@ msgstr "GPUSTAT.31: %u, GPUSTAT.13: %u"
 
 #: src/gpu/soft/gpu.cc:396
 msgid "Skip parity at the last draw: none, every row drawn"
-msgstr "Överhoppningsparitet vid senaste ritningen: ingen, varje rad ritades"
+msgstr "Överhopp vid senaste ritningen: inget, alla rader ritades"
 
 #: src/gpu/soft/gpu.cc:398
 msgid ""
 "Skip parity at the last draw: no draw since the last reset or threading "
 "change"
 msgstr ""
-"Överhoppningsparitet vid senaste ritningen: ingen ritning sedan senaste "
-"återställningen eller ändringen av trådning"
+"Överhopp vid senaste ritningen: ingen ritning sedan senaste återställningen "
+"eller ändring av trådning"
 
 #: src/gpu/soft/gpu.cc:400
 #, c-format
 msgid "Skip parity at the last draw: %s rows skipped"
-msgstr "Överhoppningsparitet vid senaste ritningen: %s rader hoppades över"
+msgstr "Överhopp vid senaste ritningen: %s rader hoppades över"
 
 #: src/gpu/soft/gpu.cc:400
 msgid "even"
@@ -3587,7 +3587,7 @@ msgstr "Öppna GPU-dump"
 
 #: src/gui/widgets/gpudump.cc:58
 msgid "GPU Dump Logger"
-msgstr "GPU-dumploggning"
+msgstr "GPU-dumplogg"
 
 #: src/gui/widgets/gpudump.cc:67
 msgid "Unable to create the dump file."
@@ -3670,7 +3670,7 @@ msgstr "Slinga"
 
 #: src/gui/widgets/gpudump.cc:142
 msgid "Logger"
-msgstr "Loggning"
+msgstr "Logg"
 
 #: src/gui/widgets/gpudump.cc:144
 msgid "Display area only"
@@ -4786,7 +4786,7 @@ msgstr "Frys alla"
 
 #: src/gui/widgets/memory_observer.cc:386
 msgid "Unfreeze all"
-msgstr "Frigör alla"
+msgstr "Häv frysning för alla"
 
 #: src/gui/widgets/memory_observer.cc:392
 msgid "Remove frozen addresses"
@@ -4813,12 +4813,12 @@ msgstr "##{}"
 #: src/gui/widgets/memory_observer.cc:451
 #, c++-format
 msgid "Read##{}"
-msgstr "Read##{}"
+msgstr "Läs##{}"
 
 #: src/gui/widgets/memory_observer.cc:457
 #, c++-format
 msgid "Write##{}"
-msgstr "Write##{}"
+msgstr "Skriv##{}"
 
 #: src/gui/widgets/memory_observer.cc:478
 msgid "Pattern search"
