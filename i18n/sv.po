@@ -47,7 +47,7 @@ msgstr "Spår %.2d (%s) – start %.2d:%.2d:%.2d, längd %.2d:%.2d:%.2d\n"
 #: src/cdrom/cdriso.cc:260
 #, c-format
 msgid "Loaded CD Image: %s"
-msgstr "Läste in CD-avbildning: %s"
+msgstr "Inläst CD-avbildning: %s"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:661
 msgid "OpenGL GPU configuration"
@@ -738,7 +738,7 @@ msgstr "Auto"
 
 #: src/core/pad.cc:1633
 msgid "Controller"
-msgstr "Kontroller"
+msgstr "Handkontroll"
 
 #: src/core/pad.cc:1634
 msgid "Keyboard"
@@ -890,7 +890,7 @@ msgstr "Tecknat heltalsöverflöde i ADD-instruktionen vid 0x%08x!\n"
 #: src/core/psxinterpreter.cc:609
 #, c-format
 msgid "Signed overflow in SUB instruction from 0x%08x!\n"
-msgstr "Signerat överflöde i SUB-instruktion från 0x%08x!\n"
+msgstr "Tecknat heltalsöverflöde i SUB-instruktion vid 0x%08x!\n"
 
 #: src/core/psxinterpreter.cc:943
 #, c-format
@@ -947,7 +947,7 @@ msgstr ""
 #: src/core/psxinterpreter.cc:1354
 #, c-format
 msgid "Attempted to access COP3 from 0x%08x. Ignored\n"
-msgstr "Försökte komma åt COP3 från 0x%08x. Ignorerades\n"
+msgstr "Åtkomstförsök till COP3 vid 0x%08x ignorerades\n"
 
 #: src/core/psxmem.cc:109
 msgid ""
@@ -2066,7 +2066,7 @@ msgstr "MSan-visare"
 
 #: src/gui/gui.cc:1460 src/gui/widgets/typed_debugger.cc:1028
 msgid "Typed Debugger"
-msgstr "Typad felsökare"
+msgstr "Felsökare för datatyper"
 
 #: src/gui/gui.cc:1467
 msgid "Output Video"
@@ -2546,7 +2546,7 @@ msgstr "Ersätt med NOP"
 
 #: src/gui/widgets/assembly.cc:881
 msgid "Delete Return Patch"
-msgstr "Ta bort Return-ändring"
+msgstr "Ta bort Return-patchen"
 
 #: src/gui/widgets/assembly.cc:887
 msgid "Delete NOP Patch"
@@ -2615,7 +2615,7 @@ msgstr "Uppdatera"
 
 #: src/gui/widgets/assembly.cc:1171 src/gui/widgets/spulogger.cc:51
 msgid "Filter"
-msgstr "Filtrera"
+msgstr "Filter"
 
 #: src/gui/widgets/assembly.cc:1187
 #, c++-format
@@ -2781,7 +2781,7 @@ msgstr "Mappa ordläsningar"
 
 #: src/gui/widgets/breakpoints.cc:399
 msgid "Map byte writes"
-msgstr "Mappa skrivningar av byte"
+msgstr "Mappa byteskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:401
 msgid "Map half writes"
@@ -3250,7 +3250,7 @@ msgstr "Aktivera alltid SPU-IRQ"
 
 #: src/gui/widgets/emulation-config.cc:64
 msgid "Decode MDEC videos in B&W"
-msgstr "Avkoda MDEC-videor i &svartvitt"
+msgstr "Avkoda MDEC-videor i svartvitt"
 
 #: src/gui/widgets/emulation-config.cc:65
 msgid "Dynarec CPU"
@@ -3265,12 +3265,12 @@ msgid ""
 "The dynarec core isn't available for all CPUs, so\n"
 "this setting may not have any effect for you."
 msgstr ""
-"Aktiverar den dynamiska omkompilerings-CPU-kärnan.\n"
-"Den är betydligt snabbare än den tolkade CPU:n, men\n"
-"fungerar inte så bra med felsökaren. För att ändringen\n"
-"ska träda i kraft måste datorn startas om. Dynarec-kärnan\n"
-"är inte tillgänglig för alla CPU:er, så den här inställningen\n"
-"kanske inte har någon effekt för dig."
+"Aktiverar processorkärnan med dynamisk omkompilering.\n"
+"Den är betydligt snabbare än den tolkande processorkärnan,\n"
+"men fungerar sämre med felsökaren.\n"
+"Du måste starta om programmet för att ändringen ska börja gälla.\n"
+"Kärnan med dynamisk omkompilering stöds inte av alla processorer,\n"
+"så inställningen kanske inte påverkar din dator."
 
 #: src/gui/widgets/emulation-config.cc:79
 msgid "8MB"
@@ -3628,8 +3628,8 @@ msgstr "Starta inspelning…"
 msgid ""
 "The capture starts at the next vsync, with the full VRAM and GPU state."
 msgstr ""
-"Insamlingen börjar vid nästa vertikala synkronisering med hela VRAM- och "
-"GPU-tillståndet."
+"Inspelningen börjar vid nästa vertikala synkronisering och innehåller hela "
+"VRAM- och GPU-tillståndet."
 
 #: src/gui/widgets/gpudump.cc:112
 msgid "Player"
@@ -3929,7 +3929,7 @@ msgstr "Bildruta {}###FrameCounterNode"
 
 #: src/gui/widgets/gpulogger.cc:428
 msgid "Reset frame counter"
-msgstr "Återställ ramräknare"
+msgstr "Återställ bildruteräknaren"
 
 #: src/gui/widgets/gpulogger.cc:431
 #, c-format
@@ -4355,7 +4355,7 @@ msgstr "Spår"
 #: src/gui/widgets/isobrowser.cc:799
 msgctxt "Track position"
 msgid "Start"
-msgstr "Start"
+msgstr "Starta"
 
 #: src/gui/widgets/isobrowser.cc:800 src/gui/widgets/spulogger.cc:78
 msgid "Length"
@@ -4539,7 +4539,7 @@ msgstr "Senaste"
 
 #: src/gui/widgets/memcard_manager.cc:159
 msgid "Clear Undo buffer"
-msgstr "Rensa ångringsbuffert"
+msgstr "Rensa ångringsbufferten"
 
 #. Insert or remove memory cards. Send a SIO IRQ to the emulator if this
 #. happens as well.
@@ -5199,7 +5199,7 @@ msgstr "gren: -> {:08x}"
 
 #: src/gui/widgets/registers.cc:90
 msgid "Taken after the next step, which is its delay slot."
-msgstr "Utförs efter nästa steg, som är dess fördröjningsplats."
+msgstr "Hämtas efter nästa steg, som är fördröjningsinstruktionen."
 
 #: src/gui/widgets/registers.cc:199 src/gui/widgets/registers.cc:295
 msgid "Show fixed point"
@@ -5554,7 +5554,7 @@ msgstr "stämmer inte ({:+.0f} cent)"
 
 #: src/gui/widgets/spusamples.cc:446
 msgid "Sample"
-msgstr "Sampling"
+msgstr "Samplingsvärde"
 
 #: src/gui/widgets/spusamples.cc:471
 msgid "Not a SoundFont file."
