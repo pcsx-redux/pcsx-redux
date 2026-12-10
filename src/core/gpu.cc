@@ -711,6 +711,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
             // GPUREAD keeps its value across GP1(00h).
             m_readLatchPending = false;
+            // GP1(00h) and GP1(01h) both end a running GP0(80h) copy: bit 26 sets on the next read.
+            m_copyBusyUntil = 0;
         } break;
         case 1: {
             // GP1(01h) ends an unfinished GP0(A0h) upload; a v2 GPU writes the row it was holding.
@@ -719,6 +721,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
                 m_processor->reset();
                 m_defaultProcessor.setActive();
             }
+            m_copyBusyUntil = 0;
             CtrlClearFifo ctrl;
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -1154,7 +1157,10 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             // The copy runs at about 19 + 2.42 * ceil(w / 2) CPU cycles per row, measured on SCPH-1001
             // and SCPH-7001 over w 1..1023, h 1..64 (within 8% from h = 4 up; 1023x511 takes 688k
             // cycles, 7% more than this). Redux copies at once, so only bit 26 waits that long.
-            m_gpu->m_copyBusyUntil = g_emulator->m_cpu->m_regs.cycle + uint64_t(h) * (228 + 29 * ((w + 1) / 2)) / 12;
+            // A copy queued behind one still running starts when that one ends.
+            const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
+            const uint64_t start = int64_t(m_gpu->m_copyBusyUntil - now) > 0 ? m_gpu->m_copyBusyUntil : now;
+            m_gpu->m_copyBusyUntil = start + uint64_t(h) * (228 + 29 * ((w + 1) / 2)) / 12;
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             m_gpu->write0(this);
             return;

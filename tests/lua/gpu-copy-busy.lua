@@ -56,6 +56,37 @@ local COPY = [[
     nop
 ]]
 
+-- The same copy with no reset and no poll: a1 is the destination x.
+local ISSUE = [[
+    lui   $t0, 0x1f80
+    lui   $t1, 0x8000
+    sw    $t1, 0x1810($t0)
+    sw    $zero, 0x1810($t0)
+    sw    $a1, 0x1810($t0)
+    sw    $a0, 0x1810($t0)
+    jr    $ra
+    nop
+]]
+
+local POLL = [[
+    lui   $t0, 0x1f80
+    lui   $t2, 0x0400
+    lw    $t1, 0x1814($t0)  # poll:
+    nop
+    and   $t1, $t1, $t2
+    beq   $t1, $zero, -4    # poll
+    nop
+    jr    $ra
+    nop
+]]
+
+local function call(code, args)
+    assemble(CODE, code)
+    local r = PCSX.callGuest { pc = CODE, args = args, cycles = 4000000 }
+    lu.assertEquals(r.status, 'returned')
+    return r
+end
+
 local function copy(w, h)
     assemble(CODE, COPY)
     local r = PCSX.callGuest { pc = CODE, args = { h * 65536 + w }, cycles = 4000000 }
@@ -80,4 +111,43 @@ function TestGPUCopyBusy:test_one_pixel_copy_is_short()
     if not interpreter() then lu.skip('needs the interpreter') end
     local r = copy(1, 1)
     lu.assertTrue(r.cycles < 300, 'cycles ' .. tostring(r.cycles))
+end
+
+function TestGPUCopyBusy:test_queued_copy_waits_for_the_running_one()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    copy(1, 1)
+    call(ISSUE, { 256 * 65536 + 256, 512 })
+    call(ISSUE, { 65536 + 1, 768 })
+    local r = call(POLL)
+    lu.assertTrue(r.cycles >= 78000, 'cycles ' .. tostring(r.cycles))
+end
+
+function TestGPUCopyBusy:test_busy_survives_a_save_state()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    copy(1, 1)
+    call(ISSUE, { 256 * 65536 + 256, 512 })
+    local state = PCSX.createSaveState()
+    call(POLL)
+    PCSX.loadSaveState(state)
+    local r = call(POLL)
+    lu.assertTrue(r.cycles >= 78000, 'cycles ' .. tostring(r.cycles))
+end
+
+local RESET = [[
+    lui   $t0, 0x1f80
+    sw    $a0, 0x1814($t0)
+    jr    $ra
+    nop
+]]
+
+-- GP1(00h) and GP1(01h) end a running copy (SCPH-1001, SCPH-7001: bit 26 sets on the next read).
+function TestGPUCopyBusy:test_gp1_reset_and_clear_end_a_copy()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    for _, cmd in ipairs({ 0, 0x01000000 }) do
+        copy(1, 1)
+        call(ISSUE, { 256 * 65536 + 256, 512 })
+        call(RESET, { cmd })
+        local r = call(POLL)
+        lu.assertTrue(r.cycles < 300, string.format('GP1 %08x: cycles %d', cmd, r.cycles))
+    end
 end
