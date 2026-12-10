@@ -355,7 +355,7 @@ msgstr "Hörnpunkt %i"
 #: src/core/gpu.cc:1567 src/core/gpu.cc:1648 src/core/gpu.cc:1690
 #, c++-format
 msgid "Go to primitive##{}"
-msgstr "Gå till primitiv##{}"
+msgstr "Gå till primitiven##{}"
 
 #: src/core/gpu.cc:1575 src/core/gpu.cc:1700
 #, c++-format
@@ -1593,7 +1593,7 @@ msgstr "CRT-Lottes-skuggprogram"
 
 #: src/gui/gui-menubar.cc:210
 msgid "Configure Shaders"
-msgstr "Konfigurera shaders"
+msgstr "Konfigurera skuggprogram"
 
 #: src/gui/gui-menubar.cc:215
 msgid "Controls"
@@ -3124,7 +3124,7 @@ msgstr "Ingen indata"
 
 #: src/gui/widgets/dalos.cc:263
 msgid "The input is too short."
-msgstr "Indatan är för kort."
+msgstr "Inmatningen är för kort."
 
 #: src/gui/widgets/dalos.cc:328
 msgid "Lua is not available."
@@ -3346,7 +3346,7 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:111
 msgid "Rewind capture interval (frames; 0 = disabled)"
-msgstr "Intervall för återspolningsfångst (bildrutor, 0 = inaktiverad)"
+msgstr "Intervall mellan återspolningsbilder (bildrutor; 0 = av)"
 
 #: src/gui/widgets/emulation-config.cc:116
 msgid "Rewind history depth (snapshots)"
@@ -5025,7 +5025,7 @@ msgstr "SIO1-läge"
 
 #: src/gui/widgets/patches.cc:35
 msgid "Patching is only available in Interpreted CPU mode"
-msgstr "Ändringar är endast tillgängliga i tolkat CPU-läge"
+msgstr "Kodpatchning är bara tillgänglig i tolkat processorläge"
 
 #: src/gui/widgets/patches.cc:68
 msgid "Delete Patch?"
@@ -5317,7 +5317,7 @@ msgstr "Lua-anropare"
 #: src/gui/widgets/sio1.cc:126
 #, c++-format
 msgid "Edit value of {}"
-msgstr "Redigera värdet {}"
+msgstr "Redigera värdet för {}"
 
 #: src/gui/widgets/sio1.cc:147
 msgid "Bit"
@@ -5435,8 +5435,8 @@ msgid ""
 "Sample starts come from key on events. Enable the SPU logger to collect "
 "them."
 msgstr ""
-"Samplingsstarter kommer från tangenttryckningar. Aktivera SPU-loggningen för"
-" att samla in dem."
+"Samplingsstarter hämtas från tonanslag. Aktivera SPU-loggaren för att samla "
+"in dem."
 
 #: src/gui/widgets/spusamples.cc:329
 #, c++-format
@@ -5994,7 +5994,7 @@ msgstr "Välj en CLUT"
 
 #: src/gui/widgets/vram-viewer.cc:663
 msgid "Enable Alpha channel view"
-msgstr "Aktivera visning av alfakanal"
+msgstr "Aktivera alfakanalvisning"
 
 #: src/gui/widgets/vram-viewer.cc:664
 msgid "Enable greyscale"
