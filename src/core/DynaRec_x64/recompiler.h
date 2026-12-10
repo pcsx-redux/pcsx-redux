@@ -449,6 +449,21 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         return std::nullopt;
     }
 
+    // A store to a constant address a few instructions ahead patches code this block would otherwise
+    // have compiled already, from the bytes as they were before the store ran. Clear() only drops a
+    // block that starts at the stored address, not one running through it, so end the block here and
+    // compile the rest when the store has happened. Spyro 2 PAL writes an mfc0 into its own LibCrypt
+    // key code this way.
+    void endBlockOnStoreAhead(uint32_t code) {
+        const uint32_t op = code >> 26;
+        if (m_inDelaySlot || !((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return;
+        const unsigned rs = (code >> 21) & 0x1f;
+        if (!m_gprs[rs].isConst()) return;
+        const uint32_t addr = (m_gprs[rs].val + (int16_t)code) & 0x1fffffff;
+        const uint32_t next = m_pc & 0x1fffffff;
+        if (addr >= next && addr - next < (MAX_BLOCK_SIZE + 8) * 4) m_stopCompiling = true;
+    }
+
     // A linking branch compiled with a moved base still links to its own address + 8.
     void fixDelaySlotBranchLink(uint32_t code, uint32_t link) {
         const uint32_t op = code >> 26;
