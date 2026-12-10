@@ -88,8 +88,15 @@ void GPU::addDrawCycles(uint32_t cycles) {
     m_drawBusyUntil = std::max(m_drawBusyUntil, now) + cycles;
 }
 
-// m_drawBusyUntil only moves while SettingGpuDrawTiming is on, so with it off this is always false.
-bool GPU::drawing() const { return g_emulator->m_cpu->m_regs.cycle < m_drawBusyUntil; }
+// With SettingGpuDrawTiming off, nothing is outstanding: drop any backlog left from when it was on,
+// so turning it back on later does not bring an old deadline back.
+bool GPU::drawing() {
+    if (!drawTiming()) {
+        m_drawBusyUntil = 0;
+        return false;
+    }
+    return g_emulator->m_cpu->m_regs.cycle < m_drawBusyUntil;
+}
 
 uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t* rows) const {
     const int left = m_drawingStartRaw & 0x3ff, top = (m_drawingStartRaw >> 10) & 0x3ff;
@@ -372,14 +379,17 @@ uint32_t GPU::Rect<size, textured, blend, modulation>::drawCycles() const {
     constexpr bool semi = blend == Blend::Semi;
     // Untextured and cached-textured rectangles cost the same.
     DrawCost cost = semi ? DrawCost{50, 8, 0.78f} : DrawCost{50, 2, 0.53f};
+    // The renderers mask a variable size to 10 bits of width and 9 of height: 1024 wide draws
+    // nothing, 1025 wide draws one column.
+    const int width = w & 0x3ff, height = h & 0x1ff;
     if constexpr (textured == Textured::Yes) {
-        if (!fitsTextureCache(tpage.texDepth, std::min(w, 256), std::min(h, 256))) {
+        if (!fitsTextureCache(tpage.texDepth, std::min(width, 256), std::min(height, 256))) {
             cost = uncachedCost(tpage.texDepth, semi, 2);
         }
     }
     uint32_t rows;
-    const uint32_t pixels = m_gpu->clipToDrawingArea(x + offset.x, y + offset.y, x + offset.x + std::min(w, 1023),
-                                                     y + offset.y + std::min(h, 511), &rows);
+    const uint32_t pixels =
+        m_gpu->clipToDrawingArea(x + offset.x, y + offset.y, x + offset.x + width, y + offset.y + height, &rows);
     return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
 }
 

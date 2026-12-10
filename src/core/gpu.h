@@ -1181,7 +1181,7 @@ class GPU {
     uint64_t m_drawBusyUntil = 0;
     bool drawTiming() const;
     void addDrawCycles(uint32_t cycles);
-    bool drawing() const;
+    bool drawing();
     // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area.
     uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t* rows) const;
 
