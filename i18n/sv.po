@@ -213,7 +213,7 @@ msgstr "Stega över"
 
 #: src/core/debug.cc:293
 msgid "Step out (no callstack)"
-msgstr "Steg ut (ingen callstack)"
+msgstr "Stega ut (ingen anropsstack)"
 
 #: src/core/debug.cc:396
 #, c-format
@@ -228,7 +228,7 @@ msgstr "Stega ut"
 #: src/core/debug.h:52
 msgctxt "Breakpoint type"
 msgid "Exec"
-msgstr "Exec"
+msgstr "Exekvering"
 
 #: src/core/debug.h:52
 msgctxt "Breakpoint type"
@@ -991,7 +991,7 @@ msgid ""
 "Could not open OpenBIOS fallback. Things won't work properly.\n"
 "Add a valid BIOS in the configuration and hard reset.\n"
 msgstr ""
-"Det gick inte att öppna OpenBIOS-fallback. Det kommer inte att fungera som det ska.\n"
+"Kunde inte öppna reservversionen av OpenBIOS. Programmet kommer inte att fungera som det ska.\n"
 "Lägg till ett giltigt BIOS i konfigurationen och gör en hård omstart.\n"
 
 #: src/core/psxmem.cc:266
@@ -2276,7 +2276,7 @@ msgstr ""
 
 #: src/gui/widgets/about.cc:132
 msgid "OpenGL error reporting severity"
-msgstr "Allvarlighetsgrad för OpenGL-felrapportering"
+msgstr "Allvarlighetsgrad för rapportering av OpenGL-fel"
 
 #: src/gui/widgets/about.cc:135
 #, c-format
@@ -2391,7 +2391,7 @@ msgstr "Pausa"
 #: src/gui/widgets/gpulogger.cc:197
 msgctxt "Emulation"
 msgid "Resume"
-msgstr "Återuppta"
+msgstr "Fortsätt"
 
 #: src/gui/widgets/assembly.cc:541 src/gui/widgets/assembly.cc:621
 msgid "Step In"
@@ -3968,7 +3968,7 @@ msgstr "%i pixelläsningar"
 #: src/gui/widgets/gpulogger.cc:442
 #, c-format
 msgid "%i texel reads"
-msgstr "%i texelläsningar"
+msgstr "%i texelavläsningar"
 
 #: src/gui/widgets/gpulogger.cc:443
 msgid "Overdraw statistics"
@@ -5171,11 +5171,11 @@ msgstr "Kontext##{}"
 
 #: src/gui/widgets/registers.cc:36
 msgid "Go to in Assembly"
-msgstr "Gå till i Assembly"
+msgstr "Visa i assemblerfönstret"
 
 #: src/gui/widgets/registers.cc:39
 msgid "Go to in Memory Editor"
-msgstr "Gå till minnesredigeraren"
+msgstr "Öppna i minnesredigeraren"
 
 #: src/gui/widgets/registers.cc:42
 msgid "Copy Value"
@@ -5188,7 +5188,8 @@ msgstr "läs in: {} <- {:08x}"
 
 #: src/gui/widgets/registers.cc:86
 msgid "Still in flight: the next step writes it to the register."
-msgstr "Fortfarande under körning: nästa steg skriver värdet till registret."
+msgstr ""
+"Instruktionen körs fortfarande: nästa steg skriver värdet till registret."
 
 #: src/gui/widgets/registers.cc:89
 #, c++-format
