@@ -1656,7 +1656,7 @@ msgstr "Visa Assembly"
 
 #: src/gui/gui-menubar.cc:244 src/gui/gui-menubar.cc:246
 msgid "Show DynaRec Disassembly"
-msgstr "Visa DynaRec-disassemblering"
+msgstr "Visa DynaRec-assemblerkod"
 
 #: src/gui/gui-menubar.cc:248
 msgid ""
