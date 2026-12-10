@@ -98,7 +98,7 @@ msgstr ""
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:711
 msgid "Edit OpenGL GPU shaders"
-msgstr "Redigera OpenGL GPU-shaders"
+msgstr "Redigera GPU-skuggprogram för OpenGL"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:719
 msgid "OpenGL GPU Debugger"
@@ -138,7 +138,7 @@ msgstr "Minnesallokeringsspårare"
 
 #: src/core/alloc-tracker.cc:251
 msgid "Allocator tracker return"
-msgstr "Återgång från allokeringsspårare"
+msgstr "Retur från allokeringsspåraren"
 
 #: src/core/cdrom.cc:2086
 #, c-format
@@ -321,7 +321,7 @@ msgstr "100 % bak, 100 % fram"
 
 #: src/core/gpu.cc:1504 src/core/gpulogger.cc:575
 msgid "50% Back + 50% Front"
-msgstr "50 % Bak + 50 % Fram"
+msgstr "50 % bakgrund + 50 % förgrund"
 
 #: src/core/gpu.cc:1505 src/core/gpulogger.cc:584
 msgid "100% Back + 25% Front"
@@ -333,7 +333,7 @@ msgstr "Blandning"
 
 #: src/core/gpu.cc:1516 src/core/gpu.cc:1617
 msgid "Shading: Flat"
-msgstr "Skuggning: Platt"
+msgstr "Skuggning: platt"
 
 #: src/core/gpu.cc:1519 src/core/gpu.cc:1620
 msgid "Shading: Gouraud"
@@ -651,7 +651,9 @@ msgstr "Handkontroll 2"
 
 #: src/core/pad.cc:1535
 msgid "Rescan gamepads and re-read game controllers database"
-msgstr "Skanna om spelkontroller och läs om databasen för spelkontroller"
+msgstr ""
+"Sök efter spelkontroller på nytt och läs in databasen för spelkontroller "
+"igen"
 
 #: src/core/pad.cc:1554
 msgid "Use raw input for mouse"
@@ -1157,7 +1159,7 @@ msgstr ""
 
 #: src/core/shmdisplay.cc:32
 msgid "Failed to create the shared display memory block\n"
-msgstr "Kunde inte skapa blocket för delat bildskärmsminne\n"
+msgstr "Det gick inte att skapa blocket för delat bildskärmsminne\n"
 
 #: src/core/sio.cc:577
 msgid "Wrong block number"
@@ -1206,7 +1208,8 @@ msgstr "Ingen dithering (snabbaste)"
 
 #: src/gpu/soft/gpu.cc:304
 msgid "Always dither g-shaded polygons (slowest)"
-msgstr "Dither alltid g-skuggade polygoner (långsammast)"
+msgstr ""
+"Använd alltid gittermönster för Gouraud-skuggade polygoner (långsammast)"
 
 #: src/gpu/soft/gpu.cc:306
 msgid "Soft GPU configuration"
@@ -1637,7 +1640,7 @@ msgstr "Visa Lua-konsolen"
 
 #: src/gui/gui-menubar.cc:235
 msgid "Show Lua Inspector"
-msgstr "Visa Lua Inspector"
+msgstr "Visa Lua-inspektören"
 
 #: src/gui/gui-menubar.cc:236
 msgid "Show Lua editor"
@@ -1777,7 +1780,7 @@ msgstr "CD-ROM"
 
 #: src/gui/gui-menubar.cc:320
 msgid "Show Iso Browser"
-msgstr "Visa Iso-webbläsare"
+msgstr "Visa ISO-bläddraren"
 
 #: src/gui/gui-menubar.cc:321
 msgid "Show CD-ROM viewer"
@@ -2415,7 +2418,7 @@ msgstr ""
 
 #: src/gui/widgets/assembly.cc:558
 msgid "Pseudo-instructions filling"
-msgstr "Pseudokommandon som fyller"
+msgstr "Utfyllnad av pseudoinstruktioner"
 
 #: src/gui/widgets/assembly.cc:563
 msgid ""
@@ -4427,7 +4430,7 @@ msgstr "Platt vy (efter sektor)"
 
 #: src/gui/widgets/isobrowser.cc:1031
 msgid "Clear Patches"
-msgstr "Rensa ändringar"
+msgstr "Rensa patchar"
 
 #: src/gui/widgets/isobrowser.cc:1035
 msgid "Save PPF"
@@ -4924,9 +4927,9 @@ msgid ""
 "has a bug in its manifest parser."
 msgstr ""
 "Aktiverar sändning av processorns manifest\n"
-"från gdb-servern. Lämna denna funktion aktiverad,\n"
-"såvida du inte vill ansluta IDA till denna server,\n"
-"eftersom den har en bugg i sin manifestparser."
+"från GDB-servern. Låt funktionen vara aktiverad om du\n"
+"inte vill ansluta IDA till servern, eftersom IDA har\n"
+"en bugg i sin manifesttolkare."
 
 #: src/gui/widgets/network.cc:129
 msgid "GDB Server Trace"
@@ -5131,7 +5134,7 @@ msgstr "Välj läsfärg"
 
 #: src/gui/widgets/ram-viewer.cc:514
 msgid "Select write color"
-msgstr "Välj skrivfärg"
+msgstr "Välj färg för skrivningar"
 
 #: src/gui/widgets/ram-viewer.cc:515
 msgid "Select exec color"
@@ -6018,7 +6021,7 @@ msgstr "Välj färg för skrivmarkering"
 
 #: src/gui/widgets/vram-viewer.cc:704 src/gui/widgets/vram-viewer.cc:706
 msgid "Read Highlight Color Picker"
-msgstr "Läs markeringsfärgväljaren"
+msgstr "Färgväljare för läsmarkeringar"
 
 #: src/gui/widgets/vram-viewer.cc:716 src/gui/widgets/vram-viewer.cc:718
 msgid "Written Highlight Color Picker"
