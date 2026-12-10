@@ -41,6 +41,7 @@ SOFTWARE.
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "cq/concurrent_queue.h"
 #include "support/file.h"
@@ -429,6 +430,43 @@ class UvFifoListener : public UvThreadOp {
     ConcurrentQueue<UvFifo*> m_pending;
     std::atomic<Status> m_status = Status::Stopped;
     std::atomic<int> m_lastErrorCode = 0;
+};
+
+// A one-shot HTTP request run on the shared curl multi handle of the uv thread. The completion callback
+// is delivered on the loop given to start(), never on the uv thread.
+class UvHttpRequest : public UvThreadOp {
+  public:
+    struct Request {
+        std::string method = "GET";
+        std::string url;
+        // Each entry is a full "Name: value" line.
+        std::vector<std::string> headers;
+        std::string body;
+        // Zero or negative means no timeout.
+        long timeoutMs = 0;
+    };
+    struct Response {
+        // Zero when the transfer itself failed, in which case error says why.
+        long status = 0;
+        std::string body;
+        std::string error;
+    };
+    static void start(Request&& request, uv_loop_t* loop, std::function<void(Response&&)>&& done);
+
+  private:
+    UvHttpRequest(Request&& request, std::function<void(Response&&)>&& done)
+        : m_request(std::move(request)), m_done(std::move(done)) {}
+    virtual bool canCache() const override { return false; }
+    virtual void downloadDone(CURLMsg* message) override;
+    void begin();
+    static size_t writeTrampoline(char* ptr, size_t size, size_t nmemb, void* userdata);
+
+    Request m_request;
+    Response m_response;
+    std::function<void(Response&&)> m_done;
+    uv_async_t* m_async = nullptr;
+    CURL* m_curlHandle = nullptr;
+    curl_slist* m_headers = nullptr;
 };
 
 }  // namespace PCSX

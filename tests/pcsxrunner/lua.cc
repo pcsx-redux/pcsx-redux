@@ -103,6 +103,9 @@ TEST(LuaTextTable, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.texttable")
 TEST(LuaHtml, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.html"), 0); }
 TEST(LuaRewind, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.rewind"), 0); }
 TEST(LuaRewind, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.rewind"), 0); }
+TEST(LuaHttpRequest, Interpreter) {
+    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", "18197", "-exec", "require 'tests.lua.http-request'"), 0);
+}
 TEST(LuaGdbReverse, Interpreter) {
     EXPECT_EQ(runLuaInt("-gdb", "-gdb-port", "3462", "-exec", "require 'tests.lua.gdb-reverse'"), 0);
 }

@@ -1,0 +1,134 @@
+--   Copyright (C) 2026 PCSX-Redux authors
+--
+--   This program is free software; you can redistribute it and/or modify
+--   it under the terms of the GNU General Public License as published by
+--   the Free Software Foundation; either version 2 of the License, or
+--   (at your option) any later version.
+--
+--   This program is distributed in the hope that it will be useful,
+--   but WITHOUT ANY WARRANTY; without even the implied warranty of
+--   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+--   GNU General Public License for more details.
+--
+--   You should have received a copy of the GNU General Public License
+--   along with this program; if not, write to the
+--   Free Software Foundation, Inc.,
+--   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+local lu = require 'luaunit'
+local ffi = require 'ffi'
+
+-- Needs -webserver -webserver-port 18197 (see tests/pcsxrunner/lua.cc).
+local base = 'http://127.0.0.1:18197/api/v1/lua/'
+
+local passes = 0
+local function eq(actual, expected, msg)
+    lu.assertEquals(actual, expected, msg)
+    passes = passes + 1
+end
+
+-- Echoes what the server saw about the request, as plain text.
+PCSX.WebServer.Handlers['httpreq-info'] = function(request)
+    local form = {}
+    for k, v in pairs(request.form) do table.insert(form, k .. '=' .. table.concat(v, ',')) end
+    table.sort(form)
+    local hdr = request.headers['X-Test']
+    return table.concat({
+        'method=' .. request.method,
+        'x-test=' .. (hdr and hdr[1] or ''),
+        'form=' .. table.concat(form, '&'),
+        'len=' .. #request.body,
+    }, ';')
+end
+
+-- Sends the request body back untouched.
+PCSX.WebServer.Handlers['httpreq-echo'] = function(request) return request.body end
+
+PCSX.WebServer.Handlers['httpreq-teapot'] = function(request)
+    local body = 'short\0and stout'
+    return 'HTTP/1.1 418 I\'m a teapot\r\nContent-Length: ' .. #body .. '\r\n\r\n' .. body
+end
+
+local function fetch(opts)
+    local co = coroutine.running()
+    local done, status, body, err = false
+    Support.File.httpRequest(opts, function(s, b, e)
+        done, status, body, err = true, s, b, e
+        coroutine.resume(co)
+    end)
+    if not done then coroutine.yield() end
+    return status, body, err
+end
+
+TestHttpRequest = {}
+
+function TestHttpRequest:test_get()
+    local status, body, err = fetch({ url = base .. 'httpreq-info', headers = { ['X-Test'] = 'hello' } })
+    eq(status, 200)
+    eq(err, nil)
+    eq(body, 'method=GET;x-test=hello;form=;len=0')
+end
+
+function TestHttpRequest:test_postForm()
+    -- The server exposes an x-www-form-urlencoded body as the raw request body, so this checks the binding carried
+    -- the POST method, a custom header, and the full form-encoded payload through unchanged.
+    local status, body = fetch({
+        method = 'POST',
+        url = base .. 'httpreq-info',
+        headers = { ['Content-Type'] = 'application/x-www-form-urlencoded', ['X-Test'] = 'form' },
+        body = 'a=1&b=two%20words',
+    })
+    eq(status, 200)
+    eq(body, 'method=POST;x-test=form;form=;len=17')
+end
+
+function TestHttpRequest:test_putMethod()
+    local status, body = fetch({ method = 'PUT', url = base .. 'httpreq-info', body = 'x' })
+    eq(status, 200)
+    eq(body:match('^method=(%u+);'), 'PUT')
+end
+
+function TestHttpRequest:test_binaryBodyRoundTrip()
+    local bytes = {}
+    for i = 0, 255 do table.insert(bytes, string.char(i)) end
+    local payload = table.concat(bytes) .. 'a\0b\0\0' .. table.concat(bytes):reverse()
+    local status, body = fetch({
+        method = 'POST',
+        url = base .. 'httpreq-echo',
+        headers = { ['Content-Type'] = 'application/octet-stream' },
+        body = payload,
+    })
+    eq(status, 200)
+    eq(#body, #payload)
+    eq(body == payload, true)
+end
+
+function TestHttpRequest:test_nonOkStatusAndBinaryResponse()
+    local status, body, err = fetch({ url = base .. 'httpreq-teapot' })
+    eq(status, 418)
+    eq(body, 'short\0and stout')
+    eq(err, nil)
+end
+
+function TestHttpRequest:test_notFound()
+    local status, body, err = fetch({ url = base .. 'httpreq-nothing-here' })
+    eq(status, 404)
+    eq(err, nil)
+end
+
+function TestHttpRequest:test_connectionRefused()
+    local status, body, err = fetch({ url = 'http://127.0.0.1:1/', timeout = 5 })
+    eq(status, 0)
+    eq(body, '')
+    eq(type(err), 'string')
+    lu.assertStrContains(err, 'connect')
+    passes = passes + 1
+end
+
+function TestHttpRequest:test_badArguments()
+    lu.assertErrorMsgContains('options table', Support.File.httpRequest, nil, function() end)
+    lu.assertErrorMsgContains('url', Support.File.httpRequest, {}, function() end)
+    lu.assertErrorMsgContains('callback', Support.File.httpRequest, { url = 'http://x/' })
+    passes = passes + 3
+end
+
+function TestHttpRequest:test_zzReport() print('HTTP-REQUEST PASS ' .. passes) end
