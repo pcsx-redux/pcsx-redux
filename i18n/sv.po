@@ -2546,7 +2546,7 @@ msgstr "Ersätt med NOP"
 
 #: src/gui/widgets/assembly.cc:881
 msgid "Delete Return Patch"
-msgstr "Ta bort Return-patchen"
+msgstr "Ta bort Return-ändringen"
 
 #: src/gui/widgets/assembly.cc:887
 msgid "Delete NOP Patch"
@@ -3250,7 +3250,7 @@ msgstr "Aktivera alltid SPU-IRQ"
 
 #: src/gui/widgets/emulation-config.cc:64
 msgid "Decode MDEC videos in B&W"
-msgstr "Avkoda MDEC-videor i svartvitt"
+msgstr "Avkoda MDEC-videor i &svartvitt"
 
 #: src/gui/widgets/emulation-config.cc:65
 msgid "Dynarec CPU"
@@ -5025,7 +5025,7 @@ msgstr "SIO1-läge"
 
 #: src/gui/widgets/patches.cc:35
 msgid "Patching is only available in Interpreted CPU mode"
-msgstr "Kodpatchning är bara tillgänglig i tolkat processorläge"
+msgstr "Kodändringar är bara möjliga i tolkat processorläge"
 
 #: src/gui/widgets/patches.cc:68
 msgid "Delete Patch?"
