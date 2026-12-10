@@ -714,7 +714,7 @@ msgstr "Tangentbordets mellanslagstangent"
 
 #: src/core/pad.cc:1601
 msgid "Keyboard Escape"
-msgstr "Tangentbord Escape"
+msgstr "Tangentbordets Escape-tangent"
 
 #: src/core/pad.cc:1603
 msgid "Unbound"
@@ -799,7 +799,7 @@ msgstr "(handkontrollen saknar vibrationsmotorer)"
 
 #: src/core/pad.cc:1695
 msgid "Controller Type"
-msgstr "Typ av kontroll"
+msgstr "Typ av handkontroll"
 
 #: src/core/pad.cc:1707
 msgid "Multitap"
@@ -996,7 +996,7 @@ msgstr ""
 #: src/core/psxmem.cc:266
 #, c-format
 msgid "Loaded BIOS: %s\n"
-msgstr "Läste in BIOS: %s\n"
+msgstr "BIOS inläst: %s\n"
 
 #: src/core/psxmem.cc:278
 #, c-format
@@ -1321,7 +1321,7 @@ msgstr "Ritning"
 #: src/gpu/soft/gpu.cc:378
 #, c-format
 msgid "Draw to display area (E1h.10): %s"
-msgstr "Rita till visningsområdet (E1h.10): %s"
+msgstr "Rita i visningsområdet (E1h.10): %s"
 
 #: src/gpu/soft/gpu.cc:379
 #, c-format
@@ -2744,7 +2744,7 @@ msgstr "Ta bort alla brytpunkter?"
 
 #: src/gui/widgets/breakpoints.cc:383
 msgid "Execution Map"
-msgstr "Exekveringskarta"
+msgstr "Karta över exekvering"
 
 #: src/gui/widgets/breakpoints.cc:384
 msgid "Clear maps"
@@ -2756,9 +2756,8 @@ msgid ""
 "explanation. See the documentation website for more details, in the Misc "
 "Features subsection of the Debugging section."
 msgstr ""
-"Kartläggningsfunktionen är ett enkelt koncept, men kräver en del "
-"förklaringar. Se dokumentationswebbplatsen för mer information, i "
-"underavsnittet Övriga funktioner i avsnittet Felsökning."
+"Mappningsfunktionen är enkel i grunden men behöver förklaras. Mer "
+"information finns i dokumentationen under Felsökning > Övriga funktioner."
 
 #: src/gui/widgets/breakpoints.cc:390
 msgid "Map execution"
@@ -3013,7 +3012,7 @@ msgstr "Läs in…"
 
 #: src/gui/widgets/cputrace.cc:69
 msgid "Limit (MiB, 0 = none)"
-msgstr "Gräns (MiB, 0 = ingen)"
+msgstr "Gräns (MiB, 0 = obegränsat)"
 
 #: src/gui/widgets/cputrace.cc:75
 msgid "Limit reached, capture stopped."
@@ -3031,7 +3030,7 @@ msgstr "Det gick inte att skriva filen."
 
 #: src/gui/widgets/cputrace.cc:121
 msgid "Not a CPU trace file."
-msgstr "Inte en CPU-spårningsfil."
+msgstr "Filen är inte en CPU-spårningsfil."
 
 #: src/gui/widgets/cputrace.cc:153
 #, c++-format
@@ -3476,9 +3475,9 @@ msgid ""
 "throughout the execution of mips code. Enabling this\n"
 "can slow down emulation to a noticeable extent."
 msgstr ""
-"Detta möjliggör olika brytpunkter under\n"
-"körningen av MIPS-kod. Att aktivera detta\n"
-"kan göra emuleringen märkbart långsammare."
+"Det här aktiverar stöd för olika brytpunkter\n"
+"under körning av MIPS-kod. Funktionen kan göra\n"
+"emuleringen märkbart långsammare."
 
 #: src/gui/widgets/emulation-config.cc:229
 msgid "Catch stale GTE reads"
@@ -4588,7 +4587,7 @@ msgstr "Kort 1 PocketStation"
 
 #: src/gui/widgets/memcard_manager.cc:207
 msgid "Card 2 Pocketstation"
-msgstr "Kort 2 Pocketstation"
+msgstr "Kort 2 PocketStation"
 
 #: src/gui/widgets/memcard_manager.cc:218
 msgid "Pocketstation BIOS"
@@ -5517,7 +5516,7 @@ msgstr "upprepa"
 
 #: src/gui/widgets/spusamples.cc:395
 msgid "one shot"
-msgstr "engångs"
+msgstr "Utlös en gång"
 
 #: src/gui/widgets/spusamples.cc:409
 msgid "no end"
@@ -5696,7 +5695,7 @@ msgstr "TypedDebuggerTabBar"
 
 #: src/gui/widgets/typed_debugger.cc:746
 msgid "Watch"
-msgstr "Titta"
+msgstr "Bevakning"
 
 #: src/gui/widgets/typed_debugger.cc:804 src/gui/widgets/typed_debugger.cc:851
 msgid "Clear breakpoints"
@@ -5750,11 +5749,11 @@ msgstr "Läs in lokaliseringar igen"
 
 #: src/gui/widgets/ui-config.cc:59
 msgid "Main Font Size"
-msgstr "Huvudteckensnittsstorlek"
+msgstr "Storlek på huvudteckensnittet"
 
 #: src/gui/widgets/ui-config.cc:60
 msgid "Mono Font Size"
-msgstr "Mono Teckenstorlek"
+msgstr "Storlek på teckensnitt med fast bredd"
 
 #: src/gui/widgets/ui-config.cc:62
 msgid "Use Widescreen Aspect Ratio"
@@ -5922,8 +5921,8 @@ msgid ""
 "An error has occured while downloading\n"
 "and/or applying the update."
 msgstr ""
-"Ett fel har uppstått vid hämtning\n"
-"och/eller installation av uppdateringen."
+"Ett fel uppstod när uppdateringen skulle hämtas\n"
+"eller tillämpas."
 
 #: src/gui/widgets/updater.cc:118
 msgctxt "Update dialog button"
@@ -6015,7 +6014,7 @@ msgstr "Välj färg för markering av läsning"
 
 #: src/gui/widgets/vram-viewer.cc:686
 msgid "Select written highlight color"
-msgstr "Välj färg för skriftliga markeringar"
+msgstr "Välj färg för skrivmarkering"
 
 #: src/gui/widgets/vram-viewer.cc:704 src/gui/widgets/vram-viewer.cc:706
 msgid "Read Highlight Color Picker"
@@ -6023,7 +6022,7 @@ msgstr "Läs markeringsfärgväljaren"
 
 #: src/gui/widgets/vram-viewer.cc:716 src/gui/widgets/vram-viewer.cc:718
 msgid "Written Highlight Color Picker"
-msgstr "Skriftlig markeringsfärgväljare"
+msgstr "Färgväljare för skrivmarkering"
 
 #: src/gui/widgets/vram-viewer.cc:728 src/gui/widgets/vram-viewer.cc:730
 msgid "Pixel Grid Color Picker"
