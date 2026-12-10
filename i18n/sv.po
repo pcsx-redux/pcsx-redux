@@ -2796,7 +2796,7 @@ msgstr "Bryt vid exekveringskartan"
 
 #: src/gui/widgets/breakpoints.cc:410
 msgid "Break on byte read map"
-msgstr "Bryt vid byteläsning enligt minneskartan"
+msgstr "Bryt vid läsning av byte enligt minneskartan"
 
 #: src/gui/widgets/breakpoints.cc:412
 msgid "Break on half read map"
@@ -2932,7 +2932,7 @@ msgstr "Välj sökfärg"
 
 #: src/gui/widgets/cdrom-viewer.cc:381 src/gui/widgets/ram-viewer.cc:519
 msgid "Decay half-life (ms)"
-msgstr "Avklingningens halveringstid (ms)"
+msgstr "Halveringstid för avklingning (ms)"
 
 #: src/gui/widgets/cdrom-viewer.cc:403 src/gui/widgets/cdrom-viewer.cc:404
 msgid "Data Color Picker"
@@ -3898,8 +3898,8 @@ msgstr ""
 "som skrev över ett område, eftersom det annars kan vara svårt att upptäcka i"
 " en bildruta som ritas om helt. Kommandot som utlöste pausen markeras i "
 "loggvisningen nedan. Observera att rektanglarnas gränser inte klipps mot "
-"ritområdet, så även en primitiv som hamnar helt utanför ritområdet räknas "
-"som en skrivning."
+"ritytan, så även en primitiv som hamnar helt utanför ritytan räknas som en "
+"skrivning."
 
 #: src/gui/widgets/gpulogger.cc:396 src/gui/widgets/memory_observer.cc:402
 msgid "Add breakpoint"
@@ -4388,7 +4388,7 @@ msgstr "ISO-extrahering: kunde inte öppna målfilen.\n"
 #: src/gui/widgets/isobrowser.cc:901
 #, c-format
 msgid "ISO extract: failed while reading ISO data.\n"
-msgstr "ISO-extrahering misslyckades vid läsning av ISO-data.\n"
+msgstr "ISO-extrahering: misslyckades vid läsning av ISO-data.\n"
 
 #: src/gui/widgets/isobrowser.cc:906
 #, c-format
