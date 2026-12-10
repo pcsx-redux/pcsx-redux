@@ -895,18 +895,20 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     mdec.pending_dma1.adr = mdecSave.get<MDECDMAADR>().value;
     mdec.pending_dma1.bcr = mdecSave.get<MDECDMABCR>().value;
     mdec.pending_dma1.chcr = mdecSave.get<MDECDMACHCR>().value;
-    for (unsigned i = 0; i < 64; i++) {
-        m_tables.iqY[i] = mdecSave.get<MDECIQY>().value[i].value;
-        m_tables.iqUV[i] = mdecSave.get<MDECIQUV>().value[i].value;
-    }
     // Fields 12-15 were added without a version bump. A state from before them
     // deserialises zero elements into the repeated fields, which would otherwise
     // leave all-zero quant tables and a zero scale matrix. Those emulators always
     // decoded with the standard matrix; the raw quant tables are recovered from
-    // the cached ones, which do carry whatever the game uploaded.
-    if (mdecSave.get<MDECQTY>().count == 0 || mdecSave.get<MDECQTUV>().count == 0 ||
-        mdecSave.get<MDECScaleTable>().count == 0) {
-        standardTables_init();
+    // the cached ones, which do carry whatever the game uploaded. The standard
+    // tables go in first, since they include quant tables the cached ones replace.
+    const bool oldState = mdecSave.get<MDECQTY>().count == 0 || mdecSave.get<MDECQTUV>().count == 0 ||
+                          mdecSave.get<MDECScaleTable>().count == 0;
+    if (oldState) standardTables_init();
+    for (unsigned i = 0; i < 64; i++) {
+        m_tables.iqY[i] = mdecSave.get<MDECIQY>().value[i].value;
+        m_tables.iqUV[i] = mdecSave.get<MDECIQUV>().value[i].value;
+    }
+    if (oldState) {
         qtab_fromIqtab(m_tables.qtY, m_tables.iqY);
         qtab_fromIqtab(m_tables.qtUV, m_tables.iqUV);
         return;
