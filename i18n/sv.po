@@ -182,7 +182,7 @@ msgstr "Omappad 8-bitars skrivning"
 
 #: src/core/debug.cc:221
 msgid "Write 16 map"
-msgstr "Skriv 16 karta"
+msgstr "Omappad 16-bitars skrivning"
 
 #: src/core/debug.cc:228
 msgid "Write 32 map"
@@ -1037,7 +1037,7 @@ msgstr "16-bitars läsning från användbart men oinitierat msan-minne: %8.8lx\n
 #: src/core/psxmem.cc:373
 #, c-format
 msgid "16-bit read from unusable msan memory: %8.8lx\n"
-msgstr "16-bitars läsning från oanvändbart msan-minne: %8.8lx\n"
+msgstr "16-bitars läsning från oanvändbart MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:399
 #, c-format
@@ -1472,7 +1472,7 @@ msgstr "Lägg till Lua-arkiv"
 
 #: src/gui/gui-menubar.cc:64
 msgid "Dump save state proto schema"
-msgstr "Dumpa proto-schema för sparat tillstånd"
+msgstr "Skriv ut protoschemat för sparat tillstånd"
 
 #: src/gui/gui-menubar.cc:69
 #, c++-format
@@ -2787,7 +2787,7 @@ msgstr "Mappa halvordsskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:403
 msgid "Map word writes"
-msgstr "Mappa skrivningar av ord"
+msgstr "Mappa ordskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:407
 msgid "Break on execution map"
@@ -3092,7 +3092,7 @@ msgstr "Storlek"
 
 #: src/gui/widgets/dalos.cc:102
 msgid "A size of -1 takes the rest."
-msgstr "Storleken -1 använder resten."
+msgstr "Storleken −1 omfattar återstående data."
 
 #: src/gui/widgets/dalos.cc:113
 msgid "fileviewers.lua is not loaded"
@@ -3203,7 +3203,7 @@ msgid ""
 "Disassembly Failed.\n"
 "Check Logs"
 msgstr ""
-"Disassembly misslyckades.\n"
+"Disassembleringen misslyckades.\n"
 "Kontrollera loggarna"
 
 #: src/gui/widgets/dynarec_disassembly.cc:85
@@ -4245,7 +4245,7 @@ msgstr "Spelsetikett: %s"
 
 #: src/gui/widgets/isobrowser.cc:702
 msgid "Cache files"
-msgstr "Cache-filer"
+msgstr "Mellanlagra filer"
 
 #: src/gui/widgets/isobrowser.cc:711
 msgid "Compute CRCs"
@@ -4349,7 +4349,7 @@ msgstr "Skivstorlek: {} ({}) - CRC32: {:08x}"
 
 #: src/gui/widgets/isobrowser.cc:798
 msgid "Track"
-msgstr "Spåra"
+msgstr "Spår"
 
 #: src/gui/widgets/isobrowser.cc:799
 msgctxt "Track position"
@@ -4647,7 +4647,7 @@ msgstr "Ledigt block"
 #: src/gui/widgets/memcard_manager.cc:297
 #, c-format
 msgid "%s (%dKB)"
-msgstr "%s (%dKB)"
+msgstr "%s (%d KiB)"
 
 #. We have to suffix the action button names with ##number because Imgui
 #. can't handle multiple buttons with the same name well
@@ -5162,7 +5162,7 @@ msgstr "Färgväljare för rutnät"
 
 #: src/gui/widgets/ram-viewer.cc:582
 msgid "RAM Shader Editor"
-msgstr "Skuggredigerare för RAM"
+msgstr "Skuggprogramredigerare för RAM"
 
 #: src/gui/widgets/registers.cc:34
 #, c++-format
@@ -5725,7 +5725,7 @@ msgstr "Återställ inaktiverade funktioner"
 
 #: src/gui/widgets/typed_debugger.cc:872
 msgid "FunctionBreakpoints"
-msgstr "Funktionsbrytpunkter"
+msgstr "FunctionBreakpoints"
 
 #: src/gui/widgets/typed_debugger.cc:885
 #, c++-format
@@ -5809,7 +5809,7 @@ msgstr "Ljust##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Dracula##Theme name"
-msgstr "Dracula##Temanamn"
+msgstr "Dracula##Theme name"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Mono##Theme name"
