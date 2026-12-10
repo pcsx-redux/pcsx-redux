@@ -5271,7 +5271,7 @@ msgstr "Kompileringsfel i hörnskuggprogrammet: {}\n"
 #: src/gui/widgets/shader-editor.cc:364
 #, c++-format
 msgid "Pixel Shader compilation error: {}\n"
-msgstr "Pixel Shader-kompileringsfel: {}\n"
+msgstr "Kompileringsfel i pixelskuggprogrammet: {}\n"
 
 #: src/gui/widgets/shader-editor.cc:386
 #, c++-format
