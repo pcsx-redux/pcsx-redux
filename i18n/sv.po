@@ -218,7 +218,7 @@ msgstr "Steg ut (ingen callstack)"
 #: src/core/debug.cc:396
 #, c-format
 msgid "Breakpoint triggered: PC=0x%08x - Cause: %s %s\n"
-msgstr "Brytpunkt utlöst: PC=0x%08x - Orsak: %s %s\n"
+msgstr "Brytpunkt utlöst: PC=0x%08x – orsak: %s %s\n"
 
 #: src/core/debug.cc:526 src/gui/widgets/assembly.cc:543
 #: src/gui/widgets/assembly.cc:625
@@ -400,7 +400,7 @@ msgstr "Blandning:"
 
 #: src/core/gpulogger.cc:587
 msgid "Texture depth:"
-msgstr "Texturens djup:"
+msgstr "Texturdjup:"
 
 #: src/core/gpulogger.cc:591
 msgid "4 bits"
@@ -500,7 +500,7 @@ msgstr "Texturfönster"
 
 #: src/core/gpulogger.cc:705
 msgid "Draw Area Start"
-msgstr "Rita område Start"
+msgstr "Ritytans start"
 
 #: src/core/gpulogger.cc:708
 msgid "Draw Area End"
@@ -566,9 +566,9 @@ msgid ""
 "default here and will decode this to flat grey; send MDEC(3) before "
 "MDEC(1).\n"
 msgstr ""
-"MDEC-avkodning utfärdades utan att någon skalningstabell hade lästs in. Den "
-"riktiga maskinvaran har inget standardvärde här och avkodar detta till helt "
-"grått. Skicka MDEC(3) före MDEC(1).\n"
+"MDEC-avkodningen startades utan att någon skalningstabell hade lästs in. På "
+"riktig maskinvara finns inget standardvärde, så resultatet blir helt grått. "
+"Skicka MDEC(3) före MDEC(1).\n"
 
 #: src/core/memorycard.cc:163
 #, c-format
@@ -608,7 +608,7 @@ msgstr ""
 #: src/core/memorycard.cc:588
 #, c-format
 msgid "The memory card %s doesn't exist - creating it\n"
-msgstr "Minneskortet %s finns inte. Det skapas nu\n"
+msgstr "Minneskortet %s finns inte. Skapar det nu.\n"
 
 #: src/core/memorycard.cc:595
 #, c-format
@@ -682,7 +682,7 @@ msgstr "Pad"
 
 #: src/core/pad.cc:1571
 msgid "Set defaults"
-msgstr "Ställ in standardvärden"
+msgstr "Återställ standardinställningarna"
 
 #: src/core/pad.cc:1587
 msgid "Keyboard Up"
@@ -702,7 +702,7 @@ msgstr "Tangentbord vänster"
 
 #: src/core/pad.cc:1595
 msgid "Keyboard Backspace"
-msgstr "Tangentbordets bakåtknapp"
+msgstr "Backstegstangent"
 
 #: src/core/pad.cc:1597
 msgid "Keyboard Enter"
@@ -1088,7 +1088,7 @@ msgstr "32-bitars skrivning till okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:1004
 #, c-format
 msgid "MSAN system was already initialized.\n"
-msgstr "MSAN-systemet var redan initialiserat.\n"
+msgstr "MSAN-systemet har redan initierats.\n"
 
 #: src/core/psxmem.cc:1029
 #, c-format
@@ -1517,7 +1517,7 @@ msgstr "Stäng locket"
 
 #: src/gui/gui-menubar.cc:129
 msgid "Open and close LID"
-msgstr "Öppna och stäng locket"
+msgstr "Öppna och stäng skivluckan"
 
 #: src/gui/gui-menubar.cc:133
 msgid "Reset settings..."
@@ -1661,8 +1661,8 @@ msgid ""
 "DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling [Dynarec CPU]\n"
 "in Configuration->Emulation, restart PCSX-Redux, then try again."
 msgstr ""
-"DynaRec Disassembler är inte tillgängligt i tolkat CPU-läge. Försök att aktivera [Dynarec CPU]\n"
-"i Konfiguration->Emulering, starta om PCSX-Redux och försök igen."
+"DynaRec-disassemblern är inte tillgänglig i tolkat processorläge.\n"
+"Aktivera [Dynarec CPU] under Konfiguration → Emulering, starta om PCSX-Redux och försök sedan igen."
 
 #: src/gui/gui-menubar.cc:251
 msgid "Show CPU Trace"
@@ -1854,7 +1854,7 @@ msgstr "Hjälp"
 
 #: src/gui/gui-menubar.cc:357
 msgid "Show ImGui Demo"
-msgstr "Visa ImGui-demo"
+msgstr "Visa ImGui-demonstration"
 
 #: src/gui/gui-menubar.cc:358
 msgid "Show ImPlot Demo"
@@ -1957,7 +1957,7 @@ msgstr ""
 #: src/gui/gui.cc:431
 #, c++-format
 msgid "Error compiling new shader code: {}"
-msgstr "Fel vid kompilering av ny shader-kod: {}"
+msgstr "Det gick inte att kompilera den nya skuggarkoden: {}"
 
 #: src/gui/gui.cc:793
 msgid ""
@@ -2998,7 +2998,7 @@ msgstr "Fånga"
 
 #: src/gui/widgets/cputrace.cc:61
 msgid "Export text..."
-msgstr "Exportera text..."
+msgstr "Exportera text…"
 
 #: src/gui/widgets/cputrace.cc:63 src/gui/widgets/hwevents.cc:56
 msgid "Save..."
@@ -3312,11 +3312,11 @@ msgid ""
 "to use the software renderer instead. Requires a restart\n"
 "when changing this setting."
 msgstr ""
-"Aktiverar OpenGL GPU-renderaren.\n"
-"Detta rekommenderas inte för normal användning för tillfället,\n"
-"eftersom det ännu inte är fullt implementerat. Det rekommenderas\n"
-"att använda mjukvarurenderaren istället.\n"
-"Kräver omstart när denna inställning ändras."
+"Aktiverar OpenGL-GPU-renderaren.\n"
+"Avråds för närvarande från normal användning eftersom\n"
+"funktionen inte är färdigutvecklad. Använd i stället\n"
+"programvarurenderaren. Inställningen kräver omstart\n"
+"när den ändras."
 
 #: src/gui/widgets/emulation-config.cc:101
 msgid "2MB VRAM"
@@ -4004,7 +4004,7 @@ msgstr "Dataportskrivning: %08x"
 #: src/gui/widgets/gpulogger.cc:476
 #, c-format
 msgid "Control port write: %08x"
-msgstr "Kontrollportskrivning: %08x"
+msgstr "Skrivning till kontrollporten: %08x"
 
 #: src/gui/widgets/gpulogger.cc:479
 msgid "Direct DMA from"
@@ -4403,7 +4403,8 @@ msgid ""
 "ISO replace: replacement file is larger than target (%zu > %u). "
 "Truncating.\n"
 msgstr ""
-"ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Kortar av.\n"
+"ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Den kapas "
+"till målets storlek.\n"
 
 #: src/gui/widgets/isobrowser.cc:966
 #, c-format
@@ -4487,7 +4488,7 @@ msgstr "Automatisk körning"
 
 #: src/gui/widgets/luaeditor.cc:60 src/gui/widgets/shader-editor.cc:510
 msgid "Auto save"
-msgstr "Automatisk sparning"
+msgstr "Autospara"
 
 #: src/gui/widgets/luaeditor.cc:62
 msgid "> Run"
@@ -4631,7 +4632,7 @@ msgstr "Åtgärd"
 
 #: src/gui/widgets/memcard_manager.cc:279
 msgid "Chained block"
-msgstr "Kedjat block"
+msgstr "Länkat block"
 
 #: src/gui/widgets/memcard_manager.cc:284
 msgid "Free block"
@@ -5798,7 +5799,7 @@ msgstr "Standardtema##Temans namn"
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Light##Theme name"
-msgstr "Ljus##Temanamn"
+msgstr "Ljust##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Dracula##Theme name"
@@ -6091,7 +6092,7 @@ msgstr "Låg"
 
 #: src/spu/cfg.cc:73
 msgid "Medium"
-msgstr "Medium"
+msgstr "Medel"
 
 #: src/spu/cfg.cc:74
 msgid "Volume"
