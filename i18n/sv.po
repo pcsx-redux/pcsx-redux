@@ -365,7 +365,7 @@ msgstr "Gå till textur##{}"
 #: src/core/gpu.cc:1586 src/core/gpu.cc:1711
 #, c++-format
 msgid "Go to CLUT##{}"
-msgstr "Gå till CLUT##{}"
+msgstr "Gå till färgtabell##{}"
 
 #: src/core/gpu.cc:1629
 #, c-format
@@ -386,8 +386,8 @@ msgid ""
 "VRAM breakpoint %i triggered: %.*s did a %s intersecting %ix%i at %i,%i - PC"
 " = 0x%08x\n"
 msgstr ""
-"VRAM-brytpunkten %i utlöstes: %.*s gjorde en %s som skär %ix%i vid %i,%i. PC"
-" = 0x%08x\n"
+"VRAM-brytpunkt %i utlöstes: %.*s utförde en %s som överlappar området %ix%i "
+"vid %i,%i – PC = 0x%08x\n"
 
 #: src/core/gpulogger.cc:570
 #, c-format
@@ -474,7 +474,7 @@ msgstr "Vertikal upplösning:"
 #: src/core/gpulogger.cc:694
 #, c-format
 msgid "Output mode: %s"
-msgstr "Utdata-läge: %s"
+msgstr "Utmatningsläge: %s"
 
 #: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "15 bits"
@@ -822,7 +822,7 @@ msgstr "Enhetstyp"
 
 #: src/core/pad.cc:1726
 msgid "Mouse sensitivity X"
-msgstr "Musens känslighet X"
+msgstr "Musens X-känslighet"
 
 #: src/core/pad.cc:1728
 msgid "Mouse sensitivity Y"
@@ -880,7 +880,7 @@ msgstr ""
 #: src/core/psxinterpreter.cc:480
 #, c-format
 msgid "Signed overflow in ADDI instruction from 0x%08x!\n"
-msgstr "Signerat överflöde i ADDI-instruktion från 0x%08x!\n"
+msgstr "Tecknat heltalsöverflöde i ADDI-instruktion vid 0x%08x!\n"
 
 #: src/core/psxinterpreter.cc:570
 #, c-format
@@ -1072,7 +1072,7 @@ msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:628
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
-msgstr "16-bitars skrivning till oanvändbart msan-minne: %8.8lx\n"
+msgstr "16-bitars skrivning till oanvändbart MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:651
 #, c-format
@@ -1627,7 +1627,7 @@ msgstr "System"
 
 #: src/gui/gui-menubar.cc:231 src/gui/widgets/assembly.cc:537
 msgid "Debug"
-msgstr "Felsök"
+msgstr "Felsökning"
 
 #: src/gui/gui-menubar.cc:232
 msgid "Show Logs"
@@ -2072,7 +2072,7 @@ msgstr "Videoutmatning"
 
 #: src/gui/gui.cc:1472
 msgid "Offscreen Render"
-msgstr "Offscreen-rendering"
+msgstr "Rendera utanför bildskärmen"
 
 #: src/gui/gui.cc:1478
 msgid "PIO Cartridge Configuration"
@@ -2600,7 +2600,7 @@ msgstr "Assemblera kod för adress 0x%08x:"
 #: src/gui/widgets/log.cc:127 src/gui/widgets/pio-cart.cc:41
 #: src/gui/widgets/spulogger.cc:34 src/gui/widgets/typed_debugger.cc:795
 msgid "Clear"
-msgstr "Töm"
+msgstr "Rensa"
 
 #: src/gui/widgets/assembly.cc:1132 src/gui/widgets/dynarec_disassembly.cc:76
 #: src/gui/widgets/gpudump.cc:116
@@ -3665,7 +3665,7 @@ msgstr "Spela"
 #: src/gui/widgets/gpudump.cc:135
 msgctxt "Playback"
 msgid "Step"
-msgstr "Steg"
+msgstr "Stega"
 
 #: src/gui/widgets/gpudump.cc:140 src/gui/widgets/spusamples.cc:366
 #: src/gui/widgets/spusamples.cc:451
@@ -3698,7 +3698,7 @@ msgstr "Ingen"
 
 #: src/gui/widgets/gpulogger.cc:167
 msgid "Expanded"
-msgstr "Expanderad"
+msgstr "Utökad"
 
 #: src/gui/widgets/gpulogger.cc:183
 msgid "GPU logging"
