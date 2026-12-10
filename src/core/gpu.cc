@@ -388,6 +388,7 @@ uint32_t PCSX::GPU::readStatus() {
     // Bit 26 stays clear from a multi-word command's first word until its last one, and for
     // GP0(C0h) until the last word of the readout has been read.
     if (!isIdle() || (m_readFifo->size() != 0)) ret &= ~GPUSTATUS_IDLE;
+    if (int64_t(m_copyBusyUntil - g_emulator->m_cpu->m_regs.cycle) > 0) ret &= ~GPUSTATUS_IDLE;
     if (m_irq1Flag) ret |= GPUSTATUS_IRQ1;
     if (dmaBlockRequestLow()) ret &= ~GPUSTATUS_READYFORCOMMANDS;
     // Bit 25 is the DMA request, picked by the GP1(04h) direction. With 1 it means the GP0 FIFO is not
@@ -1150,6 +1151,10 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             clipped |= GPU::wrapTransferOrigin(dX, dY, w);
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
+            // The copy runs at about 19 + 2.42 * ceil(w / 2) CPU cycles per row, measured on SCPH-1001
+            // and SCPH-7001 over w 1..1023, h 1..64 (within 8% from h = 4 up; 1023x511 takes 688k
+            // cycles, 7% more than this). Redux copies at once, so only bit 26 waits that long.
+            m_gpu->m_copyBusyUntil = g_emulator->m_cpu->m_regs.cycle + uint64_t(h) * (228 + 29 * ((w + 1) / 2)) / 12;
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             m_gpu->write0(this);
             return;

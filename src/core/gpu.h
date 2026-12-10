@@ -245,6 +245,7 @@ class GPU {
         m_vram2MBGateOpen = false;
         m_dmaDirection = 0;
         m_dma2Waiting = false;
+        m_copyBusyUntil = 0;
         vramConfigChanged();
         m_dataRet = 0;
         m_readLatchPending = false;
@@ -1168,6 +1169,8 @@ class GPU {
     uint32_t m_dmaDirection = 0;     // GP1(04h).0-1
     // DMA2 sync-1 holding its remaining blocks in MADR/BCR until GP1(04h) gives it a DREQ.
     bool m_dma2Waiting = false;
+    // CPU cycle at which the last GP0(80h) copy finishes; GPUSTAT bit 26 stays clear until then.
+    uint64_t m_copyBusyUntil = 0;
 
   public:
     // CHCR bit 24 was cleared: a sync-1 DMA2 waiting between blocks is over.
