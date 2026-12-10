@@ -2538,7 +2538,7 @@ msgstr "Ta bort brytpunkt"
 
 #: src/gui/widgets/assembly.cc:871
 msgid "Patch in Return"
-msgstr "Ändra Return"
+msgstr "Ersätt med returinstruktion"
 
 #: src/gui/widgets/assembly.cc:874
 msgid "Patch in NOP"
