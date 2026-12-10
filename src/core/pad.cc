@@ -1556,8 +1556,7 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
         _("When enabled, the cursor will be hidden and captured when the emulator is running. This is useful for games "
           "that require mouse input."));
     changed |= ImGui::Checkbox(_("Allow mouse capture toggle"), &gui->allowMouseCaptureToggle());
-    PCSX::ImGuiHelpers::ShowHelpMarker(
-        _("When enabled, pressing CTRL and ALT will toggle the setting above, raw input"));
+    PCSX::ImGuiHelpers::ShowHelpMarker(_("When enabled, pressing CTRL+ALT will toggle raw mouse input."));
 
     if (ImGui::BeginCombo(_("Pad"), c_padNames[m_selectedPadForConfig]())) {
         for (unsigned i = 0; i < 2; i++) {
