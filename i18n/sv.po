@@ -838,7 +838,7 @@ msgstr "Mappning av tangentbordsknappar"
 
 #: src/core/pad.cc:1733
 msgid "Gamepad button"
-msgstr "Gamepad-knapp"
+msgstr "Handkontrollsknapp"
 
 #: src/core/pad.cc:1783
 msgid "No gamepad selected or connected"
@@ -1903,7 +1903,7 @@ msgstr "Ljudbuffert: %.2f ms (%i ljudramar)"
 #: src/gui/gui-menubar.cc:379
 msgctxt "Audio status"
 msgid "Idle"
-msgstr "Overksam"
+msgstr "Viloläge"
 
 #: src/gui/gui-menubar.cc:383
 msgid "Turbo"
@@ -2431,7 +2431,7 @@ msgstr ""
 
 #: src/gui/widgets/assembly.cc:568
 msgid "Delay slot notch"
-msgstr "Fördröjningsspårskåra"
+msgstr "Markering för fördröjningsplats"
 
 #: src/gui/widgets/assembly.cc:573
 msgid ""
@@ -3102,7 +3102,7 @@ msgstr "fileviewers.lua är inte inläst"
 
 #: src/gui/widgets/dalos.cc:117
 msgid "Open viewer"
-msgstr "Öppna visare"
+msgstr "Öppna visaren"
 
 #: src/gui/widgets/dalos.cc:222
 msgid "Edit fields"
@@ -3242,7 +3242,7 @@ msgstr "Bildväxlingsintervall vid inaktivitet"
 #. configuration window.
 #: src/gui/widgets/emulation-config.cc:62
 msgid "Enable XA decoder"
-msgstr "Aktivera XA-avkodare"
+msgstr "Aktivera XA-avkodaren"
 
 #: src/gui/widgets/emulation-config.cc:63
 msgid "Always enable SPU IRQ"
@@ -5029,7 +5029,7 @@ msgstr "Kodändringar är bara möjliga i tolkat processorläge"
 
 #: src/gui/widgets/patches.cc:68
 msgid "Delete Patch?"
-msgstr "Ta bort ändring?"
+msgstr "Ta bort ändringen?"
 
 #: src/gui/widgets/patches.cc:88
 msgctxt "Patch type"
@@ -5283,7 +5283,7 @@ msgstr "Kompileringsfel i pixelskuggprogrammet: {}\n"
 #: src/gui/widgets/shader-editor.cc:386
 #, c++-format
 msgid "Link error: {}\n"
-msgstr "Länkfel: {}\n"
+msgstr "Länkningsfel: {}\n"
 
 #: src/gui/widgets/shader-editor.cc:398
 #, c++-format
@@ -5719,7 +5719,7 @@ msgstr "Funktioner"
 
 #: src/gui/widgets/typed_debugger.cc:846
 msgid "Clear log"
-msgstr "Rensa logg"
+msgstr "Rensa loggen"
 
 #: src/gui/widgets/typed_debugger.cc:860
 msgid "Restore disabled functions"
