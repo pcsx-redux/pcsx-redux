@@ -968,7 +968,7 @@ msgstr "Läste in %i byte till EXP1 från filen: %s\n"
 
 #: src/core/psxmem.cc:222
 msgid "No BIOS loaded, emulation halted."
-msgstr "Ingen BIOS har lästs in, emuleringen har stoppats."
+msgstr "Ingen BIOS har lästs in. Emuleringen har stoppats."
 
 #: src/core/psxmem.cc:223
 msgid ""
@@ -1700,7 +1700,7 @@ msgstr "Visa RAM-visare"
 
 #: src/gui/gui-menubar.cc:270
 msgid "Show MSAN Viewer"
-msgstr "Visa MSAN-visare"
+msgstr "Visa MSAN-visaren"
 
 #: src/gui/gui-menubar.cc:271
 msgid "Show Typed Debugger"
@@ -2972,7 +2972,7 @@ msgstr "Automatisk rullning"
 #: src/gui/widgets/console.cc:48 src/gui/widgets/dynarec_disassembly.cc:103
 #: src/gui/widgets/log.cc:125
 msgid "Monospace"
-msgstr "Monospace"
+msgstr "Fast teckenbredd"
 
 #: src/gui/widgets/console.cc:97
 msgid "Input"
@@ -3016,7 +3016,7 @@ msgstr "Gräns (MiB, 0 = ingen)"
 
 #: src/gui/widgets/cputrace.cc:75
 msgid "Limit reached, capture stopped."
-msgstr "Gränsen har nåtts, fångsten har stoppats."
+msgstr "Gränsen har nåtts och inspelningen har stoppats."
 
 #: src/gui/widgets/cputrace.cc:89 src/gui/widgets/cputrace.cc:104
 #: src/gui/widgets/hwevents.cc:73 src/gui/widgets/spusamples.cc:493
@@ -3162,8 +3162,7 @@ msgstr "Glöm en sparad nod"
 #: src/gui/widgets/dalos.cc:625
 msgid "Save this node's setup under a name. It then shows up in the add menu."
 msgstr ""
-"Spara nodens inställningar under ett namn. Den visas sedan i menyn Lägg "
-"till."
+"Spara nodens inställningar med ett namn. De visas sedan i menyn Lägg till."
 
 #: src/gui/widgets/dalos.cc:627 src/gui/widgets/isobrowser.cc:1018
 #: src/gui/widgets/typed_debugger.cc:827 src/gui/widgets/typed_debugger.cc:873
@@ -3304,7 +3303,7 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:95
 msgid "OpenGL GPU *ALPHA STATE*"
-msgstr "OpenGL GPU *ALPHA STATE*"
+msgstr "OpenGL-GPU *ALFATILLSTÅND*"
 
 #: src/gui/widgets/emulation-config.cc:96
 msgid ""
@@ -3746,9 +3745,9 @@ msgid ""
 "from, which can be useful to debug or reverse engineer, but will also "
 "clutter the logger view."
 msgstr ""
-"När funktionen är aktiverad visar loggarens display även var kommandot kom "
-"ifrån, vilket kan vara användbart för felsökning eller bakåtkompilering, men"
-" också göra loggarens vy rörig."
+"När funktionen är aktiverad visar loggen även var kommandot kom ifrån. Det "
+"kan vara användbart vid felsökning eller bakåtkompilering, men gör också "
+"loggvyn rörigare."
 
 #: src/gui/widgets/gpulogger.cc:218
 msgid "Collapse all nodes"
@@ -3954,7 +3953,7 @@ msgstr "%i 2D-bilder"
 #: src/gui/widgets/gpulogger.cc:440
 #, c-format
 msgid "%i pixel writes"
-msgstr "%i pixelskrivningar"
+msgstr "%i skrivningar till bildpunkter"
 
 #: src/gui/widgets/gpulogger.cc:441
 #, c-format
@@ -4124,7 +4123,7 @@ msgstr "Utlöst###dicr_trig"
 
 #: src/gui/widgets/interrupts-scaler.cc:36
 msgid "Scheduler Scaler"
-msgstr "Skalning för schemaläggaren"
+msgstr "Schemaläggarens skalning"
 
 #: src/gui/widgets/interrupts-scaler.cc:37
 msgid "Reset all"
@@ -4638,7 +4637,7 @@ msgstr "Länkat block"
 
 #: src/gui/widgets/memcard_manager.cc:284
 msgid "Free block"
-msgstr "Lediga block"
+msgstr "Ledigt block"
 
 #: src/gui/widgets/memcard_manager.cc:297
 #, c-format
@@ -4655,7 +4654,7 @@ msgstr "Radera##{}"
 #: src/gui/widgets/memcard_manager.cc:307
 #, c++-format
 msgid "Erased file {}({}) off card {}"
-msgstr "Tog bort filen {}({}) från kort {}"
+msgstr "Tog bort filen {} ({}) från kort {}"
 
 #: src/gui/widgets/memcard_manager.cc:313
 #, c++-format
@@ -5294,7 +5293,7 @@ msgstr "Visa alla"
 
 #: src/gui/widgets/shader-editor.cc:514
 msgid "Configure shader"
-msgstr "Konfigurera shader"
+msgstr "Konfigurera skuggprogram"
 
 #: src/gui/widgets/shader-editor.cc:539
 msgid "Vertex Shader"
@@ -5486,7 +5485,7 @@ msgstr "Samplingar"
 
 #: src/gui/widgets/spusamples.cc:367
 msgid "Key ons"
-msgstr "Påslag"
+msgstr "Tangentanslag"
 
 #: src/gui/widgets/spusamples.cc:368
 msgid "Voices"
@@ -6028,7 +6027,7 @@ msgstr "Skriftlig markeringsfärgväljare"
 
 #: src/gui/widgets/vram-viewer.cc:728 src/gui/widgets/vram-viewer.cc:730
 msgid "Pixel Grid Color Picker"
-msgstr "Pixelrutnätets färgväljare"
+msgstr "Färgväljare för bildpunktsrutnät"
 
 #: src/gui/widgets/vram-viewer.cc:740 src/gui/widgets/vram-viewer.cc:742
 msgid "TPage Grid Color Picker"
