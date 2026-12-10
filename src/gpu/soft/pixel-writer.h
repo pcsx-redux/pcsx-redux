@@ -585,7 +585,7 @@ struct PixelWriter<true, GPU::Shading::Gouraud, WriteMode::Solid> {
 // a separate Dither specialization because it operates on a different
 // channel representation (right-aligned 8-bit channels via XCOL1D/2D/3D vs
 // the native-position channels here) and dispatches through
-// applyDither/applyDitherCached for the final write.
+// applyShadeDither for the final write.
 template <>
 struct PixelWriter<true, GPU::Shading::Gouraud, WriteMode::Default> {
     static inline void scalar(const RasterState &rs, int x, int y, uint16_t color, int16_t m1, int16_t m2, int16_t m3) {
