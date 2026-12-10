@@ -51,7 +51,7 @@ msgstr "Läste in CD-avbildning: %s"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:661
 msgid "OpenGL GPU configuration"
-msgstr "OpenGL GPU-konfiguration"
+msgstr "OpenGL-GPU-konfiguration"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:662
 msgid "Fill polygons"
@@ -341,11 +341,11 @@ msgstr "Skuggning: Gouraud"
 
 #: src/core/gpu.cc:1523
 msgid "Textured"
-msgstr "Strukturerad"
+msgstr "Texturerad"
 
 #: src/core/gpu.cc:1526 src/core/gpu.cc:1623 src/core/gpu.cc:1677
 msgid "Semi-transparency blending"
-msgstr "Halvtransparent blandning"
+msgstr "Blandning med halvtransparens"
 
 #: src/core/gpu.cc:1543 src/core/gpu.cc:1602 src/core/gpu.cc:1659
 #, c-format
@@ -558,7 +558,7 @@ msgstr "Det gick inte att stänga rapportfilen %s\n"
 #: src/core/guest-command.cc:400
 #, c-format
 msgid "Guest command struct at %8.8lx is not in mapped memory\n"
-msgstr "Gästkommandostruktur vid %8.8lx finns inte i mappat minne\n"
+msgstr "Gästkommandostrukturen vid %8.8lx finns inte i det mappade minnet\n"
 
 #: src/core/mdec.cc:136
 msgid ""
@@ -825,7 +825,7 @@ msgstr "Musens känslighet X"
 
 #: src/core/pad.cc:1728
 msgid "Mouse sensitivity Y"
-msgstr "Musens känslighet Y"
+msgstr "Musens Y-känslighet"
 
 #: src/core/pad.cc:1730
 msgid "Keyboard mapping"
@@ -1187,8 +1187,8 @@ msgid ""
 "SIO1 TCP session closing due to unreliable connection.\n"
 "Restart SIO1 server/client and try again."
 msgstr ""
-"SIO1 TCP-sessionen stängs på grund av opålitlig anslutning.\n"
-"Starta om SIO1-servern/klienten och försök igen."
+"SIO1 TCP-sessionen stängs eftersom anslutningen är instabil.\n"
+"Starta om SIO1-servern eller klienten och försök igen."
 
 #: src/core/web-server.cc:866
 #, c-format
@@ -1576,7 +1576,7 @@ msgstr "Fullständig fönsterrendering"
 
 #: src/gui/gui-menubar.cc:179
 msgid "Shader presets"
-msgstr "Förinställda shaders"
+msgstr "Förinställningar för skuggprogram"
 
 #: src/gui/gui-menubar.cc:180
 msgid "Default shader"
@@ -1584,7 +1584,7 @@ msgstr "Standardshader"
 
 #: src/gui/gui-menubar.cc:183
 msgid "CRT-lottes shader"
-msgstr "CRT-lottes shader"
+msgstr "CRT-Lottes-skuggprogram"
 
 #: src/gui/gui-menubar.cc:210
 msgid "Configure Shaders"
@@ -1760,7 +1760,7 @@ msgstr "Visa SPU-rösternas oscilloskop"
 
 #: src/gui/gui-menubar.cc:314
 msgid "Show SPU logger"
-msgstr "Visa SPU-loggning"
+msgstr "Visa SPU-loggaren"
 
 #: src/gui/gui-menubar.cc:315
 msgid "Show SPU samples"
@@ -2332,7 +2332,7 @@ msgstr "Gå till minnesredigeraren nr 1 (standardklick)"
 
 #: src/gui/widgets/assembly.cc:368
 msgid "Go to in Memory Editor #2 (Shift+Click)"
-msgstr "Gå till minnesredigeraren #2 (Skift+klicka)"
+msgstr "Visa i minnesredigeraren #2 (Skift+klicka)"
 
 #: src/gui/widgets/assembly.cc:369
 msgid "Go to in Memory Editor #3 (Ctrl+Click)"
@@ -2781,7 +2781,7 @@ msgstr "Mappa skrivningar av byte"
 
 #: src/gui/widgets/breakpoints.cc:401
 msgid "Map half writes"
-msgstr "Mappa skrivningar av halvord"
+msgstr "Mappa halvordsskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:403
 msgid "Map word writes"
@@ -3391,7 +3391,7 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:162
 msgid "Randomize CD-ROM timings"
-msgstr "Slumpa CD-ROM-tider"
+msgstr "Variera tidpunkterna för CD-ROM-åtkomst slumpmässigt"
 
 #: src/gui/widgets/emulation-config.cc:163
 msgid ""
@@ -3767,7 +3767,7 @@ msgstr "Håll utfällda"
 
 #: src/gui/widgets/gpulogger.cc:236
 msgid "Remove all highlight selections"
-msgstr "Ta bort alla markerade val"
+msgstr "Ta bort alla markeringar"
 
 #: src/gui/widgets/gpulogger.cc:239
 msgid "Highlight on hover"
@@ -4609,7 +4609,7 @@ msgstr "Ikonstorlek"
 
 #: src/gui/widgets/memcard_manager.cc:242
 msgid "Draw Pocketstation icons"
-msgstr "Rita Pocketstation-ikoner"
+msgstr "Rita PocketStation-ikoner"
 
 #: src/gui/widgets/memcard_manager.cc:256
 msgid "Block number"
@@ -4751,7 +4751,7 @@ msgstr "╳##{}"
 
 #: src/gui/widgets/memory_observer.cc:207
 msgid "Delta-over-time search"
-msgstr "Delta-över-tid-sökning"
+msgstr "Sök efter förändring över tid"
 
 #: src/gui/widgets/memory_observer.cc:213
 msgid "New scan"
@@ -4962,8 +4962,8 @@ msgid ""
 "query using a REST api. See\n"
 "https://pcsx-redux.consoledev.net/web_server/ for details."
 msgstr ""
-"Detta aktiverar en webbserver som kan\n"
-"anropas med ett REST-API. Se\n"
+"Detta aktiverar en webbserver som du kan\n"
+"anropa med ett REST-API. Se\n"
 "https://pcsx-redux.consoledev.net/web_server/ för mer information."
 
 #: src/gui/widgets/network.cc:165
@@ -5196,7 +5196,7 @@ msgstr "Utförs efter nästa steg, som är dess fördröjningsplats."
 
 #: src/gui/widgets/registers.cc:199 src/gui/widgets/registers.cc:295
 msgid "Show fixed point"
-msgstr "Visa fast punkt"
+msgstr "Visa fixpunkt"
 
 #: src/gui/widgets/registers.cc:387
 msgid "Misc"
@@ -5591,7 +5591,7 @@ msgstr "LäsPaus"
 #: src/gui/widgets/typed_debugger.cc:278
 #, c++-format
 msgid "Add write breakpoint##{}{}"
-msgstr "Lägg till skrivbrytpunkt##{}{}"
+msgstr "Lägg till brytpunkt för skrivning##{}{}"
 
 #: src/gui/widgets/typed_debugger.cc:281
 msgid "WritePause"
@@ -5670,17 +5670,17 @@ msgid ""
 "Arrays and pointers are specified as for data types"
 msgstr ""
 "\n"
-"Funktioner kan importeras från Ghidra med hjälp av tools/ghidra_scripts/export_redux.py, som genererar\n"
-"en redux_funcs.txt-fil i sin mapp, eller från valfri textfil där varje rad anger funktionens adress, namn och\n"
-"argument, separerade med semikolon. Argumenten anges i typ-namn-storlek-tupler vars element är\n"
-"separerade med kommatecken.\n"
+"Funktioner kan importeras från Ghidra med skriptet tools/ghidra_scripts/export_redux.py, som skapar\n"
+"en redux_funcs.txt-fil i samma mapp, eller från en textfil där varje rad anger funktionens\n"
+"adress, namn och argument. De åtskiljs med semikolon. Argument\n"
+"anges som typ-namn-storlek-tupler, där värdena skiljs åt med kommatecken.\n"
 "\n"
 "Exempel:\n"
 "```\n"
 "800148b8;task_main_800148B8;int,param_1,4;int,param_2,1;\n"
 "```\n"
 "\n"
-"Arrayer och pekare anges som för datatyper"
+"Arrayer och pekare anges på samma sätt som för datatyper"
 
 #: src/gui/widgets/typed_debugger.cc:730
 msgid "Reimport data types from updated file"
@@ -5886,11 +5886,11 @@ msgid ""
 "the update and manually apply it."
 msgstr ""
 "En uppdatering är tillgänglig.\n"
-"Klicka på ”Uppdatera” för att hämta och installera uppdateringen.\n"
-"PCSX-Redux startas om automatiskt för att installera den.\n"
+"Klicka på ”Uppdatera” för att hämta och installera den.\n"
+"PCSX-Redux startas om automatiskt för att tillämpa den.\n"
 "\n"
-"Klicka på ”Hämta” för att hämta uppdateringen med\n"
-"din webbläsare och installera den manuellt."
+"Klicka på ”Hämta” för att ladda ned uppdateringen\n"
+"i webbläsaren och installera den manuellt."
 
 #: src/gui/widgets/updater.cc:83
 msgid ""
@@ -6109,7 +6109,7 @@ msgstr "Enkel interpolering"
 
 #: src/spu/cfg.cc:76
 msgid "Gaussian interpolation - good quality"
-msgstr "Gaussisk interpolering: god kvalitet"
+msgstr "Gaussisk interpolering – god kvalitet"
 
 #: src/spu/cfg.cc:77
 msgid "Cubic interpolation - better treble"
