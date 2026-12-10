@@ -62,4 +62,11 @@ PCSX::Arguments::Arguments(const PCSX::CommandLine& args) {
     if (args.has("shmdisplay")) m_shmDisplayEnabled = true;
     if (args.has("viewports")) m_viewportsEnabled = true;
     if (args.has("no-viewports")) m_viewportsEnabled = false;
+    auto guestArgs = args.values("guestarg");
+    if (!guestArgs.empty()) {
+        std::filesystem::path exe = args.value("loadexe", "");
+        if (exe.empty()) exe = args.value("exe", "");
+        m_guestArgs.push_back(exe.empty() ? "PSX.EXE" : exe.filename().string());
+        m_guestArgs.insert(m_guestArgs.end(), guestArgs.begin(), guestArgs.end());
+    }
 }

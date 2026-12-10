@@ -739,13 +739,14 @@ Formula One 2001
             : IO<File>(new PosixFile(filename, FileOps::TRUNCATE)) {}
         PCdrvFile(const std::filesystem::path &filename, FileOps::Create)
             : IO<File>(new PosixFile(filename, FileOps::CREATE)) {}
-        // A TCP stream (tcp://host:port) or the networking probe (probe:net). Neither is a
-        // real file: they are not saved in save states, and lseek on them fails.
-        enum class Kind { File, Socket, Probe };
+        // A TCP stream (tcp://host:port), the networking probe (probe:net), or a read-only
+        // buffer the host fills (args://, about://). None is a real file: they are not saved
+        // in save states. lseek fails on the first two; a buffer reads to 0 at its end.
+        enum class Kind { File, Socket, Probe, Buffer };
         PCdrvFile(IO<File> file, Kind kind) : IO<File>(std::move(file)), m_kind(kind) {}
         virtual ~PCdrvFile();
         bool refusesWrite() {
-            if (m_kind == Kind::Probe) return true;
+            if ((m_kind == Kind::Probe) || (m_kind == Kind::Buffer)) return true;
             return (m_kind == Kind::Socket) && (*this)->failed();
         }
         std::string m_relativeFilename;
