@@ -932,7 +932,7 @@ msgstr "Ojusterad adress 0x%08x i SW från 0x%08x\n"
 #: src/core/psxinterpreter.cc:1272
 #, c-format
 msgid "Encountered reserved opcode from 0x%08x, firing an exception\n"
-msgstr "Stötte på reserverad opkod från 0x%08x, utlöser ett undantag\n"
+msgstr "Påträffade en reserverad opkod vid 0x%08x; ett undantag utlöses\n"
 
 #: src/core/psxinterpreter.cc:1325
 #, c-format
@@ -1309,7 +1309,7 @@ msgstr "Horisontellt intervall (GP1(06h)): %d–%d"
 #: src/gpu/soft/gpu.cc:371
 #, c-format
 msgid "Vertical range (GP1(07h)): %d - %d"
-msgstr "Vertikalt intervall (GP1(07h)): %d - %d"
+msgstr "Vertikalt intervall (GP1(07h)): %d–%d"
 
 #: src/gpu/soft/gpu.cc:372
 #, c-format
@@ -2474,7 +2474,7 @@ msgstr "Hoppa över ISR"
 
 #: src/gui/widgets/assembly.cc:610
 msgid "Demangle C++"
-msgstr "Avkoda C++-namn"
+msgstr "Avkoda C++-symbolnamn"
 
 #: src/gui/widgets/assembly.cc:612
 msgid "Follow PC"
@@ -2540,7 +2540,7 @@ msgstr "Ändra Return"
 
 #: src/gui/widgets/assembly.cc:874
 msgid "Patch in NOP"
-msgstr "Ändra NOP"
+msgstr "Ersätt med NOP"
 
 #: src/gui/widgets/assembly.cc:881
 msgid "Delete Return Patch"
@@ -2767,7 +2767,7 @@ msgstr "Mappa exekvering"
 
 #: src/gui/widgets/breakpoints.cc:393
 msgid "Map byte reads"
-msgstr "Mappa läsningar av byte"
+msgstr "Mappa byteläsningar"
 
 #: src/gui/widgets/breakpoints.cc:395
 msgid "Map half reads"
@@ -4442,7 +4442,7 @@ msgstr "Spara PPF"
 #: src/gui/widgets/isobrowser.cc:1077
 #, c++-format
 msgid "Hex Editor - {}"
-msgstr "Hexredigerare: {}"
+msgstr "Hexredigerare – {}"
 
 #: src/gui/widgets/isobrowser.h:53
 msgid "Extract File"
@@ -4544,7 +4544,7 @@ msgstr "Rensa ångringsbuffert"
 #. happens as well.
 #: src/gui/widgets/memcard_manager.cc:164
 msgid "Memory Card 1 inserted"
-msgstr "Minneskort 1 inmatat"
+msgstr "Minneskort 1 isatt"
 
 #: src/gui/widgets/memcard_manager.cc:168
 msgid "Memory Card 2 inserted"
@@ -5690,7 +5690,7 @@ msgstr ""
 
 #: src/gui/widgets/typed_debugger.cc:730
 msgid "Reimport data types from updated file"
-msgstr "Importera datatyper från uppdaterad fil igen"
+msgstr "Importera om datatyper från den uppdaterade filen"
 
 #: src/gui/widgets/typed_debugger.cc:732
 msgid "Reimport functions from updated file"
@@ -5818,7 +5818,7 @@ msgstr "Mono##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Olive##Theme name"
-msgstr "Olive##Temanamn"
+msgstr "Olive##Theme name"
 
 #: src/gui/widgets/ui-config.cc:90
 msgid "Themes"
@@ -6144,9 +6144,9 @@ msgid ""
 "1 = realtime, N = N times faster. Frames are skipped, not resampled, so pitch is preserved.\n"
 "0 or less = unbounded: run as fast as the host allows."
 msgstr ""
-"Emuleringshastighet som tillämpas vid ljudutmatningen (huvudklockan).\n"
-"1 = realtid, N = N gånger snabbare. Bildrutor hoppas över i stället för omsampling, så tonhöjden bevaras.\n"
-"0 eller mindre = obegränsad: kör så snabbt som värden tillåter."
+"Emuleringshastighet vid ljudutgången (huvudklockan).\n"
+"1 = realtid, N = N gånger snabbare. Bildrutor hoppas över i stället för att omsamplas, så tonhöjden bevaras.\n"
+"0 eller mindre = obegränsad: kör så snabbt som värddatorn tillåter."
 
 #: src/spu/cfg.cc:86
 msgid "Latency margin (ms)"
