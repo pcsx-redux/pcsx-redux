@@ -417,7 +417,7 @@ msgstr "16 bitar"
 #: src/core/gpulogger.cc:604
 #, c-format
 msgid "Dithering: %s"
-msgstr "Dithering: %s"
+msgstr "Gitter: %s"
 
 #: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
 #: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
@@ -1835,7 +1835,7 @@ msgstr "Rendering"
 
 #: src/gui/gui-menubar.cc:341
 msgid "Show Output Shader Editor"
-msgstr "Visa redigerare för shader-utdata"
+msgstr "Visa redigeraren för utdata-skuggprogram"
 
 #: src/gui/gui-menubar.cc:342
 msgid "Show Offscreen Shader Editor"
@@ -1896,7 +1896,7 @@ msgstr "%.2f FPS för gästsystemet"
 #: src/gui/gui-menubar.cc:377
 #, c-format
 msgid "%.2f ms audio buffer (%i frames)"
-msgstr "%.2f ms ljudbuffert (%i ramar)"
+msgstr "Ljudbuffert: %.2f ms (%i ljudramar)"
 
 #: src/gui/gui-menubar.cc:379
 msgctxt "Audio status"
@@ -2084,7 +2084,7 @@ msgstr "Hårdvaruregister"
 
 #: src/gui/gui.cc:1486
 msgid "SIO1 Debug"
-msgstr "SIO1 Felsökning"
+msgstr "SIO1-felsökning"
 
 #: src/gui/gui.cc:1490
 msgid "ISO Browser"
@@ -2096,7 +2096,7 @@ msgstr "Dalos Canvas"
 
 #: src/gui/gui.cc:1507
 msgid "GPU Logger"
-msgstr "GPU-logger"
+msgstr "GPU-loggare"
 
 #: src/gui/gui.cc:1508
 msgid "GPU Dump"
@@ -3280,9 +3280,9 @@ msgid ""
 "instead of the normal 2MB. Useful for working\n"
 "with development binaries and games."
 msgstr ""
-"Emulerar ett installerat 8 MB-system\n"
-"istället för det normala 2 MB-systemet. Användbart\n"
-"för arbete med utvecklingsbinärer och spel."
+"Emulerar ett system med 8 MB installerat minne i stället\n"
+"för normala 2 MB. Användbart vid utveckling\n"
+"av program och spel."
 
 #: src/gui/widgets/emulation-config.cc:83
 msgid "Memory Fill Value"
@@ -4944,9 +4944,8 @@ msgid ""
 "protocol into the logs, which can be helpful to debug\n"
 "the gdb server system itself."
 msgstr ""
-"GDB-servern börjar spåra sitt\n"
-"protokoll i loggarna, vilket kan hjälpa till att felsöka\n"
-"själva GDB-serversystemet."
+"GDB-servern börjar logga sin kommunikation.\n"
+"Det kan hjälpa till att felsöka själva GDB-servern.\n"
 
 #: src/gui/widgets/network.cc:135
 msgid "PCSX Logs to GDB"
@@ -5909,13 +5908,13 @@ msgid ""
 "the update and manually apply it."
 msgstr ""
 "En uppdatering finns tillgänglig.\n"
-"Klicka på \"Uppdatera\" för att ladda ner den. Uppdateringen\n"
-"kan laddas ner, men den installeras inte automatiskt. Du\n"
-"måste installera den manuellt, på samma sätt som tidigare.\n"
-"PCSX-Redux stängs ner när uppdateringen har laddats ner.\n"
+"Klicka på ”Uppdatera” för att hämta den. Den kan\n"
+"hämtas, men installeras inte automatiskt. Du måste\n"
+"installera den manuellt på samma sätt som tidigare.\n"
+"PCSX-Redux avslutas när hämtningen är klar.\n"
 "\n"
-"Klicka på \"Läs in ner\" för att använda din webbläsare för att\n"
-"ladda ner uppdateringen och installera den manuellt."
+"Klicka på ”Hämta” för att hämta uppdateringen i\n"
+"webbläsaren och installera den manuellt."
 
 #: src/gui/widgets/updater.cc:94
 msgctxt "Update dialog button"
@@ -6016,7 +6015,7 @@ msgstr "Välj TPage-rutnätsfärg"
 
 #: src/gui/widgets/vram-viewer.cc:685
 msgid "Select read highlight color"
-msgstr "Välj färg för markering av läsning"
+msgstr "Välj markeringsfärg för läsning"
 
 #: src/gui/widgets/vram-viewer.cc:686
 msgid "Select written highlight color"
