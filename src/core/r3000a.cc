@@ -344,7 +344,9 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     if (filei->m_kind == PCdrvFile::Kind::Buffer) {
                         // Unlike a file, the end of the buffer reads as 0 bytes, not as an error.
                         IO<File> file = *filei;
-                        auto slice = file->read(regs.a2);
+                        // Clamped first: read() allocates the size it is given.
+                        size_t left = file->size() - file->rTell();
+                        auto slice = file->read(std::min(static_cast<size_t>(regs.a2), left));
                         regs.v0 = 0;
                         regs.v1 = slice.size();
                         if (slice.size()) memFile->writeAt(std::move(slice), regs.a3);
