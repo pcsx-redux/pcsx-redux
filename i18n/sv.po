@@ -27,7 +27,7 @@ msgid ""
 "Detected ECM file with proper header and filename suffix.\n"
 msgstr ""
 "\n"
-"ECM-fil med korrekt rubrik och filnamnsändelse har upptäckts.\n"
+"En ECM-fil med korrekt rubrik och filnamnstillägg har identifierats.\n"
 
 #: src/cdrom/cdriso-sbi.cc:53
 #, c-format
@@ -153,7 +153,7 @@ msgstr "CD-ROM-ID: %.9s\n"
 #: src/core/cdrom.cc:2088
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
-msgstr "CD-ROM EXE-namn: %.255s\n"
+msgstr "CD-ROM-EXE-namn: %.255s\n"
 
 #: src/core/debug.cc:157
 msgid "Execution map"
@@ -1010,7 +1010,7 @@ msgstr "OpenBIOS upptäckt (%08x)\n"
 #: src/core/psxmem.cc:282
 #, c-format
 msgid "Unknown bios loaded (%08x)\n"
-msgstr "Okänt bios inläst (%08x)\n"
+msgstr "Okänt BIOS lästes in (%08x)\n"
 
 #: src/core/psxmem.cc:317
 #, c-format
@@ -2201,7 +2201,7 @@ msgid ""
 msgstr ""
 "Ingen versionsinformation.\n"
 "\n"
-"Troligen byggd från källkod."
+"Programmet är troligen byggt från källkod."
 
 #: src/gui/widgets/about.cc:59
 msgid "Copy to clipboard"
@@ -2718,7 +2718,7 @@ msgstr "Etikett"
 #: src/gui/widgets/breakpoints.cc:280
 #, c-format
 msgid "Breakpoint condition met! Type:%s writing:%d condVal:%d\n"
-msgstr "Brytpunktsvillkor uppfyllt! Typ:%s skrivning:%d condVal:%d\n"
+msgstr "Brytpunktsvillkor uppfyllt! Typ:%s, skrivning:%d, villkorsvärde:%d\n"
 
 #: src/gui/widgets/breakpoints.cc:311
 #, c-format
@@ -5774,17 +5774,15 @@ msgid ""
 "and requires the user to change the settings of\n"
 "their TV set to match the aspect ratio of the game."
 msgstr ""
-"Ställer in skärmförhållandet till 16:9 i stället för 4:3.\n"
+"Ställer in skärmens bildförhållande på 16:9 i stället för 4:3.\n"
 "\n"
-"Observera att denna inställning INTE är det populära hacket\n"
-"för att tvinga spel till bredbildsläge, utan en emulering\n"
-"av att användaren kunde ändra sina TV-apparater\n"
-"till 16:9-läge i stället för 4:3.\n"
+"Observera att den här inställningen INTE är det vanliga knepet som\n"
+"tvingar spel att använda bredbildsläge. Den emulerar i stället\n"
+"möjligheten att ställa in TV:n på 16:9 i stället för 4:3.\n"
 "\n"
-"Vissa spel har en inställning för bredbildsvisning,\n"
-"som ändrar spelets rendering i enlighet med detta\n"
-"och kräver att användaren ändrar inställningarna på\n"
-"sin TV-apparat för att matcha spelets bildförhållande."
+"Vissa spel har en egen inställning för bredbildsvisning\n"
+"som anpassar spelets bildåtergivning och kräver att användaren\n"
+"ställer in TV:n på samma bildförhållande som spelet."
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Cherry##Theme name"
