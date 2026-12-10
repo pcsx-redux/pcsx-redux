@@ -2044,7 +2044,7 @@ msgstr "Brytpunkter"
 
 #: src/gui/gui.cc:1444
 msgid "Patches"
-msgstr "Patchar"
+msgstr "Speländringar"
 
 #: src/gui/gui.cc:1448
 msgid "Named Save States"
@@ -5031,7 +5031,7 @@ msgstr "Tillbaka"
 
 #: src/gui/widgets/patches.cc:112
 msgid "Delete all Patches?"
-msgstr "Ta bort alla patchar?"
+msgstr "Ta bort alla speländringar?"
 
 #: src/gui/widgets/patches.cc:113
 msgid "Delete##patches"
