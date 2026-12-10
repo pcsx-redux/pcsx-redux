@@ -174,7 +174,7 @@ msgstr "Läs 16 karta"
 
 #: src/core/debug.cc:207
 msgid "Read 32 map"
-msgstr "Läs 32 karta"
+msgstr "Karta över 32-bitars läsningar"
 
 #: src/core/debug.cc:214
 msgid "Write 8 map"
@@ -305,7 +305,7 @@ msgstr "GPU DMA gick in i användbart men oinitierat msan-minne: %8.8lx\n"
 #: src/core/gpu.cc:350 src/core/gpu.cc:886 src/core/psxhw.h:102
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
-msgstr "GPU DMA gick in i oanvändbart msan-minne: %8.8lx\n"
+msgstr "GPU-DMA hamnade i otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/gpu.cc:1489
 msgid "Color"
@@ -508,7 +508,7 @@ msgstr "Ritytans slut"
 
 #: src/core/gpulogger.cc:711
 msgid "Draw Offset"
-msgstr "Rita förskjutning"
+msgstr "Ritförskjutning"
 
 #: src/core/gpulogger.cc:714
 msgid "GPU Type"
@@ -843,7 +843,7 @@ msgstr "Gamepad-knapp"
 
 #: src/core/pad.cc:1783
 msgid "No gamepad selected or connected"
-msgstr "Ingen gamepad vald eller ansluten"
+msgstr "Ingen handkontroll vald eller ansluten"
 
 #: src/core/pad.cc:1807
 msgid "Gamepad"
@@ -3113,7 +3113,9 @@ msgstr "Lägg till fält"
 
 #: src/gui/widgets/dalos.cc:256
 msgid "A count above 1 makes an array; for char it is the string length."
-msgstr "Ett antal över 1 skapar en matris. För char är det stränglängden."
+msgstr ""
+"Om antalet är större än 1 skapas en matris. För typen char anger antalet "
+"strängens längd."
 
 #: src/gui/widgets/dalos.cc:263
 msgid "No input"
@@ -3347,7 +3349,7 @@ msgstr "Intervall för återspolningsfångst (bildrutor, 0 = inaktiverad)"
 
 #: src/gui/widgets/emulation-config.cc:116
 msgid "Rewind history depth (snapshots)"
-msgstr "Djup för återspolningshistorik (ögonblicksbilder)"
+msgstr "Återspolningshistorikens djup (ögonblicksbilder)"
 
 #: src/gui/widgets/emulation-config.cc:120
 msgid ""
@@ -4720,7 +4722,7 @@ msgstr "Mönster"
 #: src/gui/widgets/memory_observer.cc:99
 #: src/gui/widgets/memory_observer.cc:265
 msgid "Hex"
-msgstr "Hex"
+msgstr "Hexadecimal"
 
 #: src/gui/widgets/memory_observer.cc:152
 #: src/gui/widgets/memory_observer.cc:497
@@ -5031,7 +5033,7 @@ msgstr "Ta bort ändring?"
 #: src/gui/widgets/patches.cc:88
 msgctxt "Patch type"
 msgid "Return"
-msgstr "Tillbaka"
+msgstr "Retur"
 
 #: src/gui/widgets/patches.cc:112
 msgid "Delete all Patches?"
@@ -6038,7 +6040,7 @@ msgstr "Färgväljare för TPage-rutnät"
 
 #: src/main/main.cc:687
 msgid "Failed to load save state\n"
-msgstr "Kunde inte läsa in sparat tillstånd\n"
+msgstr "Det gick inte att läsa in sparat tillstånd\n"
 
 #: src/spu/cfg.cc:28
 msgid "SPU configuration"
