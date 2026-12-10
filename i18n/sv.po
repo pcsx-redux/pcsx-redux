@@ -465,7 +465,7 @@ msgstr "Horisontell upplösning:"
 #: src/core/gpulogger.cc:683
 #, c-format
 msgid "Extended width mode: %s"
-msgstr "Utökad breddläge: %s"
+msgstr "Utökat breddläge: %s"
 
 #: src/core/gpulogger.cc:684
 msgid "Vertical resolution:"
@@ -829,7 +829,7 @@ msgstr "Musens Y-känslighet"
 
 #: src/core/pad.cc:1730
 msgid "Keyboard mapping"
-msgstr "Tangentbordskartläggning"
+msgstr "Tangentbordsmappning"
 
 #: src/core/pad.cc:1732
 msgid "Computer button mapping"
@@ -939,7 +939,8 @@ msgid ""
 "Attempted to use an invalid floating point instruction from 0x%08x. "
 "Ignored.\n"
 msgstr ""
-"Försökte använda en ogiltig flyttalsinstruktion från 0x%08x. Ignorerades.\n"
+"Försökte använda en ogiltig flyttalsinstruktion vid 0x%08x. Den "
+"ignorerades.\n"
 
 #: src/core/psxinterpreter.cc:1354
 #, c-format
@@ -1511,7 +1512,7 @@ msgstr "Läs in globalt tillstånd"
 
 #: src/gui/gui-menubar.cc:123
 msgid "Open LID"
-msgstr "Öppna locket"
+msgstr "Öppna skivluckan"
 
 #: src/gui/gui-menubar.cc:126
 msgid "Close LID"
@@ -1840,7 +1841,7 @@ msgstr "Redigerare för skuggprogram utanför bildrutan"
 
 #: src/gui/gui-menubar.cc:343
 msgid "Reset shaders"
-msgstr "Återställ shaders"
+msgstr "Återställ skuggprogram"
 
 #: src/gui/gui-menubar.cc:351
 msgid "Dalos"
@@ -1916,9 +1917,9 @@ msgid ""
 "\n"
 "The emulator will reboot to complete the operation."
 msgstr ""
-"Detta återställer alla inställningar till sina standardvärden, inklusive fönsterlayouten, inmatningsbindningarna, sökvägarna till BIOS och minneskorten samt innehållet i skuggredigerarna.\n"
+"Detta återställer alla inställningar till standardvärdena, inklusive fönsterlayouten, tangentbindningarna, sökvägarna till BIOS och minneskort samt innehållet i skuggprogramsredigerarna.\n"
 "\n"
-"Sparade lägen och minneskortens innehåll lämnas orörda.\n"
+"Sparade tillstånd och minneskortens innehåll påverkas inte.\n"
 "\n"
 "Emulatorn startas om för att slutföra åtgärden."
 
@@ -2109,7 +2110,7 @@ msgstr "SPU-samplingar"
 
 #: src/gui/gui.cc:1515
 msgid "PSYQo Heap Viewer"
-msgstr "PSYQo-heapvisare"
+msgstr "PSYQo-visare för heapminnet"
 
 #: src/gui/gui.cc:1516
 msgid "PSYQo Scope Profiler"
@@ -3181,7 +3182,7 @@ msgstr "Spara som ny nod..."
 #. Disassemble button
 #: src/gui/widgets/dynarec_disassembly.cc:63
 msgid "Disassemble Buffer"
-msgstr "Disassembler-buffert"
+msgstr "Disassemblera bufferten"
 
 #. Save to File button
 #: src/gui/widgets/dynarec_disassembly.cc:68
@@ -4867,7 +4868,7 @@ msgstr "Skapa sparat tillstånd"
 #. The save state exists
 #: src/gui/widgets/named_savestates.cc:123
 msgid "Overwrite save"
-msgstr "Skriv över spara"
+msgstr "Skriv över sparat tillstånd"
 
 #: src/gui/widgets/named_savestates.cc:127
 msgid "Load save"
@@ -5745,7 +5746,7 @@ msgstr "Locale"
 
 #: src/gui/widgets/ui-config.cc:54
 msgid "Reload locales"
-msgstr "Läs in om lokaliseringar"
+msgstr "Läs in lokaliseringar igen"
 
 #: src/gui/widgets/ui-config.cc:59
 msgid "Main Font Size"
@@ -5931,7 +5932,7 @@ msgstr "Ladda ner"
 
 #: src/gui/widgets/updater.cc:128
 msgid "An error has occured while downloading the update."
-msgstr "Ett fel har uppstått vid nedladdningen av uppdateringen."
+msgstr "Ett fel uppstod när uppdateringen skulle hämtas."
 
 #: src/gui/widgets/uvfiles.cc:29
 msgid "UvFiles"
