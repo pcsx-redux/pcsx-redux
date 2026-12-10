@@ -134,7 +134,7 @@ msgstr "Rensa VRAM"
 
 #: src/core/alloc-tracker.cc:163
 msgid "Allocator tracker"
-msgstr "Allokeringsspårare"
+msgstr "Minnesallokeringsspårare"
 
 #: src/core/alloc-tracker.cc:251
 msgid "Allocator tracker return"
@@ -655,7 +655,7 @@ msgstr "Skanna om spelkontroller och läs om databasen för spelkontroller"
 
 #: src/core/pad.cc:1554
 msgid "Use raw input for mouse"
-msgstr "Använd rå inmatning för musen"
+msgstr "Använd rå musinmatning"
 
 #: src/core/pad.cc:1556
 msgid ""
@@ -686,7 +686,7 @@ msgstr "Återställ standardinställningarna"
 
 #: src/core/pad.cc:1587
 msgid "Keyboard Up"
-msgstr "Tangentbord upp"
+msgstr "Uppåtpil"
 
 #: src/core/pad.cc:1589
 msgid "Keyboard Right"
@@ -884,7 +884,7 @@ msgstr "Signerat överflöde i ADDI-instruktion från 0x%08x!\n"
 #: src/core/psxinterpreter.cc:570
 #, c-format
 msgid "Signed overflow in ADD instruction from 0x%08x!\n"
-msgstr "Signerat överflöde i ADD-instruktion från 0x%08x!\n"
+msgstr "Tecknat heltalsöverflöde i ADD-instruktionen vid 0x%08x!\n"
 
 #: src/core/psxinterpreter.cc:609
 #, c-format
@@ -1060,7 +1060,7 @@ msgstr "32-bitars läsning från okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:583
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
-msgstr "8-bitars skrivning till oanvändbart msan-minne: %8.8lx\n"
+msgstr "8-bitars skrivning till otillgängligt msan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:605
 #, c-format
@@ -1236,8 +1236,8 @@ msgid ""
 "Rasterize on a worker thread while the emulation keeps running. VRAM "
 "readbacks and frame presentation wait for the worker to catch up."
 msgstr ""
-"Rasterisera i en arbetstråd medan emuleringen fortsätter. VRAM-återläsning "
-"och bildpresentation väntar på att arbetstråden ska hinna i kapp."
+"Rasterisera i en arbetstråd medan emuleringen fortsätter. Återläsning av "
+"VRAM och bildvisning väntar tills arbetstråden hinner i kapp."
 
 #: src/gpu/soft/gpu.cc:343
 msgid "Disable textures for polygons"
@@ -1325,7 +1325,7 @@ msgstr "Rita till visningsområdet (E1h.10): %s"
 #: src/gpu/soft/gpu.cc:379
 #, c-format
 msgid "Dither (E1h.9): %s"
-msgstr "Dithering (E1h.9): %s"
+msgstr "Gitter (E1h.9):"
 
 #: src/gpu/soft/gpu.cc:380
 #, c-format
@@ -1515,7 +1515,7 @@ msgstr "Öppna locket"
 
 #: src/gui/gui-menubar.cc:126
 msgid "Close LID"
-msgstr "Stäng locket"
+msgstr "Stäng skivluckan"
 
 #: src/gui/gui-menubar.cc:129
 msgid "Open and close LID"
@@ -1736,7 +1736,7 @@ msgstr "Visa CLUT-visaren för VRAM"
 
 #: src/gui/gui-menubar.cc:300
 msgid "Show VRAM viewer #"
-msgstr "Visa VRAM-visare #"
+msgstr "Visa VRAM-visaren #"
 
 #: src/gui/gui-menubar.cc:306
 msgid "Show GPU logger"
@@ -1938,11 +1938,11 @@ msgstr "Utmatning"
 
 #: src/gui/gui.cc:174
 msgid "Open Binary"
-msgstr "Öppna binär"
+msgstr "Öppna binärfil"
 
 #: src/gui/gui.cc:175
 msgid "Open Archive"
-msgstr "Öppet arkiv"
+msgstr "Öppna arkiv"
 
 #: src/gui/gui.cc:408
 msgid "One argument needed to the setText* functions"
@@ -2267,9 +2267,9 @@ msgid ""
 "However it requires OpenGL 4.3+ and might have performance repercussions on "
 "some computers. (Requires a restart of the emulator)"
 msgstr ""
-"OpenGL-felrapportering är nödvändig för att korrekt rapportera OpenGL-"
-"problem. Det kräver dock OpenGL 4.3+ och kan påverka prestandan på vissa "
-"datorer. (Kräver omstart av emulatorn)"
+"Felrapportering för OpenGL krävs för att rapportera OpenGL-problem korrekt. "
+"Funktionen kräver dock OpenGL 4.3 eller senare och kan påverka prestandan på"
+" vissa datorer. (Emulatorn måste startas om.)"
 
 #: src/gui/widgets/about.cc:132
 msgid "OpenGL error reporting severity"
@@ -2789,7 +2789,7 @@ msgstr "Mappa skrivningar av ord"
 
 #: src/gui/widgets/breakpoints.cc:407
 msgid "Break on execution map"
-msgstr "Bryt på exekveringskarta"
+msgstr "Bryt vid exekveringskartan"
 
 #: src/gui/widgets/breakpoints.cc:410
 msgid "Break on byte read map"
@@ -2797,7 +2797,7 @@ msgstr "Avbryt vid mappning av läsningar av byte"
 
 #: src/gui/widgets/breakpoints.cc:412
 msgid "Break on half read map"
-msgstr "Avbryt vid mappning av läsningar av halvord"
+msgstr "Bryt vid halvordsläsning enligt minneskartan"
 
 #: src/gui/widgets/breakpoints.cc:414
 msgid "Break on word read map"
@@ -2809,7 +2809,7 @@ msgstr "Bryt på byte skrivkarta"
 
 #: src/gui/widgets/breakpoints.cc:418
 msgid "Break on half write map"
-msgstr "Bryt på halvskrivningskarta"
+msgstr "Bryt vid halvordsskrivning enligt minneskartan"
 
 #: src/gui/widgets/breakpoints.cc:420
 msgid "Break on word write map"
@@ -2908,7 +2908,7 @@ msgstr "Visa ljud (CDDA)"
 
 #: src/gui/widgets/cdrom-viewer.cc:368
 msgid "Show seeks"
-msgstr "Visa sökningar"
+msgstr "Visa sökoperationer"
 
 #: src/gui/widgets/cdrom-viewer.cc:370 src/gui/widgets/ram-viewer.cc:508
 #: src/gui/widgets/vram-viewer.cc:678
@@ -3712,7 +3712,7 @@ msgstr ""
 
 #: src/gui/widgets/gpulogger.cc:195
 msgid "Breakpoint on vsync"
-msgstr "Brytpunkt på vsync"
+msgstr "Brytpunkt vid VSync"
 
 #: src/gui/widgets/gpulogger.cc:201
 msgid "Replay frame"
@@ -4410,7 +4410,7 @@ msgstr ""
 #: src/gui/widgets/isobrowser.cc:966
 #, c-format
 msgid "ISO replace: failed while reading replacement file.\n"
-msgstr "ISO-ersättning: fel vid läsning av ersättningsfilen.\n"
+msgstr "ISO-ersättning: det gick inte att läsa ersättningsfilen.\n"
 
 #: src/gui/widgets/isobrowser.cc:971
 #, c-format
@@ -4420,7 +4420,7 @@ msgstr "ISO-ersättning: fel vid skrivning till ISO.\n"
 #: src/gui/widgets/isobrowser.cc:991
 #, c-format
 msgid "ISO replace: failed while zero-padding ISO.\n"
-msgstr "ISO-ersättning: fel vid nollutfyllnad av ISO.\n"
+msgstr "ISO-ersättning: det gick inte att fylla ut ISO-filen med nollor."
 
 #: src/gui/widgets/isobrowser.cc:1009
 msgid "Flat view (by sector)"
@@ -4485,7 +4485,7 @@ msgstr "Logga kärnanrop"
 
 #: src/gui/widgets/luaeditor.cc:58
 msgid "Auto run"
-msgstr "Automatisk körning"
+msgstr "Kör automatiskt"
 
 #: src/gui/widgets/luaeditor.cc:60 src/gui/widgets/shader-editor.cc:510
 msgid "Auto save"
@@ -6058,8 +6058,8 @@ msgid ""
 "More precise CPU-SPU synchronization,\n"
 "at the cost of extra power required."
 msgstr ""
-"Mer precis CPU-SPU-synkronisering,\n"
-"men till priset av högre strömförbrukning."
+"Mer exakt synkronisering mellan CPU och SPU,\n"
+"men det kräver mer ström."
 
 #: src/spu/cfg.cc:65
 msgid "Muted"
