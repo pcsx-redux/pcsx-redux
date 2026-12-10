@@ -178,7 +178,7 @@ msgstr "Karta över 32-bitars läsningar"
 
 #: src/core/debug.cc:214
 msgid "Write 8 map"
-msgstr "Skrivning av byte utanför minneskartan"
+msgstr "Omappad 8-bitars skrivning"
 
 #: src/core/debug.cc:221
 msgid "Write 16 map"
@@ -675,7 +675,7 @@ msgstr "Tillåt musfångst"
 msgid ""
 "When enabled, pressing CTRL and ALT will toggle the setting above, raw input"
 msgstr ""
-"När det här är aktiverat kan du slå på och av rå musinmatning med CTRL+ALT."
+"När det här är aktiverat kan du slå på och av rå musinmatning med CTRL+ALT"
 
 #: src/core/pad.cc:1562
 msgid "Pad"
@@ -5859,7 +5859,7 @@ msgstr ""
 "\n"
 "Om du aktiverar automatisk uppdatering söker programmet efter\n"
 "uppdateringar vid start. Inga personuppgifter eller token som kan\n"
-"identifiera dig skickas. Uppdateringsservern drivs av PCSX-Redux-projektet\n"
+"kopplas till dig skickas. Uppdateringsservern drivs av PCSX-Redux-projektet\n"
 "bakom Cloudflare, som kan se din IP-adress precis som andra CDN-tjänster.\n"
 "\n"
 "Om en uppdatering finns tillgänglig får du frågan om du vill hämta och\n"
