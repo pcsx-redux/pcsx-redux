@@ -162,7 +162,7 @@ msgstr "Exekveringskarta"
 #: src/core/debug.cc:183
 #, c-format
 msgid "Kernel checker: Jump from 0x%08x to 0x%08x\n"
-msgstr "Kärnkontroll: Hoppa från 0x%08x till 0x%08x\n"
+msgstr "Kärnkontroll: hopp från 0x%08x till 0x%08x\n"
 
 #: src/core/debug.cc:193
 msgid "Read 8 map"
@@ -1034,7 +1034,7 @@ msgstr "8-bitars läsning från okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:369
 #, c-format
 msgid "16-bit read from usable but uninitialized msan memory: %8.8lx\n"
-msgstr "16-bitars läsning från användbart men oinitierat msan-minne: %8.8lx\n"
+msgstr "16-bitars läsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:373
 #, c-format
@@ -1099,7 +1099,7 @@ msgstr "MSAN-systemet har redan initierats.\n"
 #: src/core/psxmem.cc:1029
 #, c-format
 msgid "Out of memory in MsanAlloc\n"
-msgstr "Minnet är slut i MsanAlloc\n"
+msgstr "Minnet tog slut i MsanAlloc\n"
 
 #: src/core/psxmem.cc:1053 src/core/psxmem.cc:1060
 #, c-format
@@ -1201,7 +1201,7 @@ msgstr "Webbserver: kan inte lyssna på port %i: %s\n"
 
 #: src/gpu/soft/gpu.cc:303
 msgid "Game-dependent dithering (slow)"
-msgstr "Spelberoende dithering (långsam)"
+msgstr "Spelberoende gitter (långsamt)"
 
 #: src/gpu/soft/gpu.cc:303
 msgid "No dithering (fastest)"
@@ -1483,7 +1483,7 @@ msgstr "global{}"
 
 #: src/gui/gui-menubar.cc:71
 msgid "Save state slots"
-msgstr "Platser för sparade tillstånd"
+msgstr "Sparlägen"
 
 #: src/gui/gui-menubar.cc:72
 msgid "Quick-save slot"
@@ -1673,7 +1673,7 @@ msgstr ""
 
 #: src/gui/gui-menubar.cc:251
 msgid "Show CPU Trace"
-msgstr "Visa CPU-spårning"
+msgstr "Visa CPU-spårningen"
 
 #: src/gui/gui-menubar.cc:252
 msgid "Show Hardware Events"
@@ -1888,7 +1888,7 @@ msgstr "SPEL-ID: %s"
 #: src/gui/gui-menubar.cc:372
 #, c-format
 msgid "%.2f FPS (%.2f ms)"
-msgstr "%.2f bilder/s (%.2f ms)"
+msgstr "%.2f bildrutor/s (%.2f ms)"
 
 #: src/gui/gui-menubar.cc:374
 #, c-format
@@ -1911,7 +1911,7 @@ msgstr "Turbo"
 
 #: src/gui/gui-menubar.cc:393 src/gui/gui-menubar.cc:396
 msgid "Reset settings"
-msgstr "Återställ inställningar"
+msgstr "Återställ inställningarna"
 
 #: src/gui/gui-menubar.cc:398
 msgid ""
@@ -2382,7 +2382,7 @@ msgstr "Läs in symbolkarta"
 
 #: src/gui/widgets/assembly.cc:532
 msgid "Reset symbols map"
-msgstr "Återställ symbolkarta"
+msgstr "Återställ symbolkartan"
 
 #: src/gui/widgets/assembly.cc:538 src/gui/widgets/assembly.cc:617
 msgctxt "Emulation"
@@ -2817,7 +2817,7 @@ msgstr "Bryt vid halvordsskrivning enligt minneskartan"
 
 #: src/gui/widgets/breakpoints.cc:420
 msgid "Break on word write map"
-msgstr "Bryt på word-skrivningskarta"
+msgstr "Bryt vid ordskrivning utanför minneskartan"
 
 #: src/gui/widgets/call_profiler.cc:44
 msgid ""
@@ -2992,7 +2992,7 @@ msgstr "Spara CPU-spårning"
 
 #: src/gui/widgets/cputrace.cc:39
 msgid "Load CPU trace"
-msgstr "Läs in CPU-spårning"
+msgstr "Läs in CPU-spårningen"
 
 #. Capture controls. The Trace debug setting is the single enable - the
 #. interpreter only writes records while it is on. SkipISR keeps the existing
@@ -3000,7 +3000,7 @@ msgstr "Läs in CPU-spårning"
 #. not captured.
 #: src/gui/widgets/cputrace.cc:52
 msgid "Capture"
-msgstr "Fånga"
+msgstr "Spela in"
 
 #: src/gui/widgets/cputrace.cc:61
 msgid "Export text..."
@@ -3391,9 +3391,9 @@ msgid ""
 "Also will make the boot time substantially\n"
 "faster by not displaying the logo."
 msgstr ""
-"Detta gör att BIOS hoppar över skalet,\n"
-"vilket kan innefatta ytterligare kontroller.\n"
-"Det gör också att starttiden blir betydligt\n"
+"Det här gör att BIOS hoppar över systemmenyn,\n"
+"vilket kan innebära att vissa kontroller hoppas över.\n"
+"Starten går också betydligt\n"
 "snabbare eftersom logotypen inte visas."
 
 #: src/gui/widgets/emulation-config.cc:162
@@ -3408,11 +3408,11 @@ msgid ""
 "replayed exactly. Enabling this picks a different\n"
 "sequence at each power-on."
 msgstr ""
-"CD-ROM-enhetens tider har en liten\n"
-"mängd jitter, som en verklig enhet. Som standard\n"
-"är de samma vid varje körning så att en session kan\n"
-"upprepas exakt. När funktionen aktiveras väljs en annan\n"
-"sekvens vid varje påslagning."
+"CD-ROM-enhetens tider varierar lite,\n"
+"precis som för en riktig enhet. Som standard\n"
+"är variationen densamma vid varje körning, så en session kan\n"
+"spelas upp exakt. Om du aktiverar funktionen väljs en ny\n"
+"sekvens varje gång konsolen startas."
 
 #: src/gui/widgets/emulation-config.cc:168
 msgid "Strict hardware"
@@ -3733,13 +3733,12 @@ msgid ""
 "done using the first checkbox in the logger display below. The [T] button "
 "will select all commands for replay from the top and until this command."
 msgstr ""
-"När denna funktion är aktiverad kommer framebuffern att ritas om "
-"kontinuerligt med hjälp av de valda kommandona, vilket gör att du kan se "
-"resultatet omedelbart. Det är inte meningsfullt att ha denna funktion "
-"aktiverad när: (1) CPU:n är igång och (2) GPU-loggningen inte är aktiverad. "
-"Valet av vilka kommandon som ska spelas upp görs med hjälp av den första "
-"kryssrutan i loggvisningen nedan. Knappen [T] väljer alla kommandon för "
-"uppspelning från toppen och fram till detta kommando."
+"När det här är aktiverat ritas bildbufferten om kontinuerligt med de valda "
+"kommandona, så att resultatet visas direkt. Det är ingen mening med att "
+"aktivera detta när (1) processorn körs och (2) GPU-loggning är avstängd. "
+"Välj vilka kommandon som ska spelas upp med den första kryssrutan i "
+"loggvisningen nedan. Knappen [T] väljer alla kommandon från början fram till"
+" det här kommandot."
 
 #: src/gui/widgets/gpulogger.cc:208
 msgid "Show origins"
@@ -4251,7 +4250,7 @@ msgstr "Mellanlagra filer"
 
 #: src/gui/widgets/isobrowser.cc:711
 msgid "Compute CRCs"
-msgstr "Beräkna CRC"
+msgstr "Beräkna CRC-summor"
 
 #: src/gui/widgets/isobrowser.cc:716
 msgid ""
@@ -4866,7 +4865,7 @@ msgstr "Filnamn:"
 #. This also filters on pasted text
 #: src/gui/widgets/named_savestates.cc:91
 msgid "Enter the name of your save state here"
-msgstr "Ange namnet på ditt sparade tillstånd här"
+msgstr "Ange namnet på sparläget här"
 
 #: src/gui/widgets/named_savestates.cc:117
 msgid "Create save"
@@ -4904,8 +4903,8 @@ msgid ""
 "connect to with any gdb-remote compliant client.\n"
 "You also need to enable the debugger."
 msgstr ""
-"Detta aktiverar en GDB-server som du kan\n"
-"ansluta till med en GDB-remote-kompatibel klient.\n"
+"Det här aktiverar en GDB-server som du kan\n"
+"ansluta till med en GDB Remote-kompatibel klient.\n"
 "Du måste också aktivera felsökaren."
 
 #: src/gui/widgets/network.cc:119
