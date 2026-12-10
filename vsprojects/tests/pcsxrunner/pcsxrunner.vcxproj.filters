@@ -243,6 +243,9 @@
     <ClCompile Include="..\..\..\tests\core\memory-ramsize.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\spu-dma-stale.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\luawrapper-displaystack.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
