@@ -32,7 +32,12 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 #include "core/arguments.h"
 #include "core/commandline.h"
@@ -112,6 +117,8 @@ class PocketStationFlashSync : public ::testing::Test {
         m_dir = std::filesystem::temp_directory_path() /
                 ("pcsx-redux-psk-sync-" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "-" +
                  ::testing::UnitTest::GetInstance()->current_test_info()->name());
+        // A run that died before TearDown leaves its directory behind; start from an empty one.
+        std::filesystem::remove_all(m_dir, ec);
         std::filesystem::create_directories(m_dir);
         m_cardPath = m_dir / "card.mcd";
         m_initial = pattern(1, c_cardSize);
@@ -332,3 +339,20 @@ TEST_F(PocketStationBundledKernel, NonAsciiKernelPathBoots) {
     m_card->reloadPocketstation();
     EXPECT_NE(m_card->getPocketstation(), nullptr);
 }
+
+#ifndef _WIN32
+TEST_F(PocketStationBundledKernel, UnseekableKernelPathLeavesNoDevice) {
+    // A pipe cannot be seeked, so the read fails; that is a failed load, not a crash.
+    const auto fifo = m_dir / "kernel.fifo";
+    ASSERT_EQ(mkfifo(fifo.c_str(), 0600), 0);
+    std::thread writer([&] {
+        std::ofstream out(fifo, std::ios::binary);
+        std::vector<char> image(16 * 1024);
+        out.write(image.data(), image.size());
+    });
+    m_emulator->settings.get<PCSX::Emulator::SettingPocketstationBios>().value = fifo;
+    m_card->reloadPocketstation();
+    writer.join();
+    EXPECT_EQ(m_card->getPocketstation(), nullptr);
+}
+#endif

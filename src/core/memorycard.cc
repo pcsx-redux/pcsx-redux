@@ -169,7 +169,13 @@ void PCSX::MemoryCard::createPocketstation() {
             }
             return false;
         }
-        const ssize_t n = f->read(kernel, sizeof(kernel));
+        // PosixFile::read throws when it cannot seek (a pipe, for one); report that as a failed load.
+        ssize_t n = -1;
+        try {
+            n = f->read(kernel, sizeof(kernel));
+        } catch (const std::exception &) {
+            n = -1;
+        }
         const size_t got = n < 0 ? 0 : size_t(n);
         if (got != sizeof(kernel)) {
             PCSX::g_system->printf(
