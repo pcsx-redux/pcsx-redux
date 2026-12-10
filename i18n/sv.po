@@ -865,7 +865,7 @@ msgstr "Anrop av msanGetChainPtr med ogiltig pekare till rubriken %8.8lx\n"
 #: src/core/psxhw.cc:805
 #, c-format
 msgid "Called msanSetChainPtr with invalid header pointer %8.8lx\n"
-msgstr "Anropade msanSetChainPtr med ogiltig rubrikpekare %8.8lx\n"
+msgstr "Anrop av msanSetChainPtr med ogiltig pekare till rubriken %8.8lx\n"
 
 #: src/core/psxinterpreter.cc:368
 #, c-format
@@ -894,7 +894,9 @@ msgstr "Signerat överflöde i SUB-instruktion från 0x%08x!\n"
 #: src/core/psxinterpreter.cc:943
 #, c-format
 msgid "Attempted unaligned JR to 0x%08x from 0x%08x, firing exception!\n"
-msgstr "Försök till ojusterad JR till 0x%08x från 0x%08x, utlöser undantag!\n"
+msgstr ""
+"Försökte göra ett ojusterat JR-hopp till 0x%08x från 0x%08x, vilket utlöser "
+"ett undantag!\n"
 
 #: src/core/psxinterpreter.cc:969
 #, c-format
@@ -1018,7 +1020,7 @@ msgstr "8-bitars läsning från användbart men oinitierat msan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:321
 #, c-format
 msgid "8-bit read from unusable msan memory: %8.8lx\n"
-msgstr "8-bitars läsning från oanvändbart msan-minne: %8.8lx\n"
+msgstr "8-bitars läsning från otillgängligt msan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:350
 #, c-format
@@ -1376,7 +1378,7 @@ msgstr "udda"
 
 #: src/gpu/soft/gpu.cc:405
 msgid "Soft GPU debugger"
-msgstr "Mjuk GPU-felsökare"
+msgstr "Programvarubaserad GPU-felsökare"
 
 #: src/gui/gui-about-ffmpeg.cc:44
 msgid "FFmpeg information"
@@ -1794,7 +1796,7 @@ msgstr "Visa SIO1-felsökning"
 
 #: src/gui/gui-menubar.cc:329
 msgid "Show PSYQo heap viewer"
-msgstr "Visa PSYQo-heapvisare"
+msgstr "Visa PSYQo-visaren för heapminnet"
 
 #: src/gui/gui-menubar.cc:330
 msgid "Show PSYQo scope profiler"
@@ -1969,7 +1971,7 @@ msgstr ""
 
 #: src/gui/gui.cc:806
 msgid "Main VRAM Viewer"
-msgstr "Huvudsaklig VRAM-visare"
+msgstr "Huvudvisare för VRAM"
 
 #: src/gui/gui.cc:807
 msgid "CLUT VRAM selector"
@@ -2248,12 +2250,12 @@ msgid ""
 "performance of this software, but user code such as the shader editor won't "
 "be able to properly report problems accurately."
 msgstr ""
-"OpenGL-felrapportering har inaktiverats eftersom din OpenGL-drivrutin är för"
-" gammal. Felrapportering kräver minst OpenGL 4.3. Uppdatera dina "
-"grafikkortdrivrutiner eller kontakta din GPU-leverantör för att få "
-"uppdaterade OpenGL-drivrutiner. Inaktiverad OpenGL-felrapportering påverkar "
-"inte prestandan för denna programvara, men användarkod som shader-"
-"redigeraren kommer inte att kunna rapportera problem korrekt."
+"Felrapportering för OpenGL har inaktiverats eftersom OpenGL-drivrutinen är "
+"för gammal. Felrapportering kräver minst OpenGL 4.3. Uppdatera "
+"grafikkortsdrivrutinerna eller kontakta GPU-tillverkaren för aktuella "
+"OpenGL-drivrutiner. Att felrapporteringen är inaktiverad påverkar inte "
+"programmets prestanda, men användarkod som redigeraren för skuggprogram "
+"kommer inte att kunna rapportera problem korrekt."
 
 #: src/gui/widgets/about.cc:125
 msgid "Enable OpenGL error reporting"
@@ -2460,8 +2462,8 @@ msgid ""
 "Records executed instructions into the CPU Trace window. Interpreter only; "
 "nothing is logged."
 msgstr ""
-"Registrerar körda instruktioner i fönstret CPU-spårning. Endast tolkaren "
-"stöds. Inget loggas."
+"Loggar körda instruktioner i fönstret CPU-spårning. Endast tolkläget stöds; "
+"i andra lägen loggas inget."
 
 #: src/gui/widgets/assembly.cc:608 src/gui/widgets/cputrace.cc:54
 msgid "Skip ISR"
@@ -2548,7 +2550,7 @@ msgstr "Ta bort NOP-ändring"
 #: src/gui/widgets/assembly.cc:894 src/gui/widgets/assembly.cc:1102
 #: src/gui/widgets/assembly.cc:1104 src/gui/widgets/assembly.cc:1110
 msgid "Assemble"
-msgstr "Assemble"
+msgstr "Assemblera"
 
 #: src/gui/widgets/assembly.cc:1031 src/gui/widgets/breakpoints.cc:181
 #: src/gui/widgets/memory_observer.cc:170
@@ -2952,7 +2954,7 @@ msgstr "Färgväljare för sökning"
 
 #: src/gui/widgets/cdrom-viewer.cc:430
 msgid "CD-ROM Shader Editor"
-msgstr "Skuggredigerare för CD-ROM"
+msgstr "Skuggprogramsredigerare för CD-ROM"
 
 #: src/gui/widgets/console.cc:34
 msgid "Close Console"
@@ -3202,7 +3204,7 @@ msgstr ""
 
 #: src/gui/widgets/dynarec_disassembly.cc:85
 msgid "Close Disassembler"
-msgstr "Stäng Disassembler"
+msgstr "Stäng disassemblern"
 
 #. Show buffer size returned from disassembly function
 #: src/gui/widgets/dynarec_disassembly.cc:115
@@ -3228,7 +3230,7 @@ msgstr "Emuleringskonfiguration"
 
 #: src/gui/widgets/emulation-config.cc:56
 msgid "Idle Swap Interval"
-msgstr "Intervall för idle swap"
+msgstr "Bildväxlingsintervall vid inaktivitet"
 
 #. Emulation speed now lives at the audio sink (SPU::Speed), set in the SPU
 #. configuration window.
@@ -3994,7 +3996,7 @@ msgstr "Skrivna bildpunkter"
 
 #: src/gui/widgets/gpulogger.cc:458 src/gui/widgets/vram-viewer.cc:669
 msgid "Pixels read"
-msgstr "Lästa bildpunkter"
+msgstr "Avlästa bildpunkter"
 
 #: src/gui/widgets/gpulogger.cc:473
 #, c-format
@@ -4173,7 +4175,7 @@ msgstr "<mellanrum {} sektorer>"
 #: src/gui/widgets/isobrowser.cc:344
 #, c++-format
 msgid "<hidden M1 {} sectors>"
-msgstr "<dold M1 {} sektorer>"
+msgstr "<{} dolda M1-sektorer>"
 
 #: src/gui/widgets/isobrowser.cc:379
 #, c++-format
@@ -4386,7 +4388,7 @@ msgstr "ISO-extrahering: fel vid läsning av ISO-data.\n"
 #: src/gui/widgets/isobrowser.cc:906
 #, c-format
 msgid "ISO extract: failed while writing destination file.\n"
-msgstr "ISO-extrahering: fel vid skrivning av målfilen.\n"
+msgstr "ISO-extrahering: det gick inte att skriva till målfilen.\n"
 
 #: src/gui/widgets/isobrowser.cc:927
 msgid "Filesystem"
@@ -5039,7 +5041,7 @@ msgstr "Ta bort##ändringar"
 
 #: src/gui/widgets/pio-cart.cc:47
 msgid "On/Off Switch:"
-msgstr "På/Av-knapp:"
+msgstr "På/av-brytare:"
 
 #: src/gui/widgets/pio-cart.cc:53
 msgid "On"
@@ -5344,7 +5346,7 @@ msgstr "Exportera SPD..."
 #: src/gui/widgets/spulogger.cc:46
 #, c++-format
 msgid "{} events, {} dropped"
-msgstr "{} händelser, {} tappade"
+msgstr "{} händelser, {} förlorade"
 
 #: src/gui/widgets/spulogger.cc:52
 msgid "Filter by kind"
@@ -5623,7 +5625,7 @@ msgstr "Visa i minnesredigeraren##{}{}"
 #: src/gui/widgets/typed_debugger.cc:408
 #, c++-format
 msgid "Add to Watch tab##{}{}"
-msgstr "Lägg till i fliken \"Titta på\"##{}{}"
+msgstr "Lägg till på fliken Bevakning##{}{}"
 
 #: src/gui/widgets/typed_debugger.cc:623
 msgid ""
@@ -5687,7 +5689,7 @@ msgstr "Importera datatyper från uppdaterad fil igen"
 
 #: src/gui/widgets/typed_debugger.cc:732
 msgid "Reimport functions from updated file"
-msgstr "Importera funktioner från uppdaterad fil"
+msgstr "Importera om funktioner från den uppdaterade filen"
 
 #: src/gui/widgets/typed_debugger.cc:745
 msgid "TypedDebuggerTabBar"
@@ -5699,7 +5701,7 @@ msgstr "Titta"
 
 #: src/gui/widgets/typed_debugger.cc:804 src/gui/widgets/typed_debugger.cc:851
 msgid "Clear breakpoints"
-msgstr "Tydliga brytpunkter"
+msgstr "Rensa brytpunkter"
 
 #: src/gui/widgets/typed_debugger.cc:813
 msgid "Restore disabled instructions"
@@ -5958,7 +5960,7 @@ msgstr "Mellanlagring"
 
 #: src/gui/widgets/vram-viewer.cc:532
 msgid "VRAM Shader Editor"
-msgstr "Redigerare för VRAM-skuggprogram"
+msgstr "Skuggprogramsredigerare för VRAM"
 
 #: src/gui/widgets/vram-viewer.cc:643
 msgid "24 bits shift"
