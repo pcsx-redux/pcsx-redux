@@ -795,7 +795,7 @@ msgstr "Vibration"
 
 #: src/core/pad.cc:1689
 msgid "(no motors on this gamepad)"
-msgstr "(inga motorer på denna handkontroll)"
+msgstr "(handkontrollen saknar vibrationsmotorer)"
 
 #: src/core/pad.cc:1695
 msgid "Controller Type"
@@ -860,7 +860,7 @@ msgstr "Okänd 8-bitars skrivning i EXP1/PIO: %8.8lx\n"
 #: src/core/psxhw.cc:356
 #, c-format
 msgid "Called msanGetChainPtr with invalid header pointer %8.8lx\n"
-msgstr "Anropade msanGetChainPtr med ogiltig rubrikpekare %8.8lx\n"
+msgstr "Anrop av msanGetChainPtr med ogiltig pekare till rubriken %8.8lx\n"
 
 #: src/core/psxhw.cc:805
 #, c-format
@@ -1405,8 +1405,8 @@ msgstr "Lista över format som stöds:"
 msgid ""
 "List of supported codecs: (D: Decoder, E: Encoder, L: Lossy, S: Lossless)"
 msgstr ""
-"Lista över kodekar som stöds: (D: Avkodare, E: Kodare, L: Med förlust, S: "
-"Förlustfri)"
+"Lista över kodekar som stöds (D: avkodare, E: kodare, L: med förlust, S: "
+"utan förlust)"
 
 #: src/gui/gui-about-ffmpeg.cc:107
 #, c-format
@@ -1501,7 +1501,7 @@ msgstr "Läs in tillståndsplatser"
 
 #: src/gui/gui-menubar.cc:94
 msgid "Quick-load slot"
-msgstr "Snabbmatningsfack"
+msgstr "Snabbinläsningsplats"
 
 #: src/gui/gui-menubar.cc:119
 msgid "Load global state"
@@ -1730,7 +1730,7 @@ msgstr "Visa huvudsaklig VRAM-visare"
 
 #: src/gui/gui-menubar.cc:297
 msgid "Show CLUT VRAM viewer"
-msgstr "Visa CLUT VRAM-visare"
+msgstr "Visa CLUT-visaren för VRAM"
 
 #: src/gui/gui-menubar.cc:300
 msgid "Show VRAM viewer #"
@@ -1964,8 +1964,8 @@ msgid ""
 "Warning: OpenGL error reporting disabled. See About dialog for more "
 "information.\n"
 msgstr ""
-"Varning: OpenGL-felrapportering inaktiverad. Se dialogrutan Om för mer "
-"information.\n"
+"Varning: felrapportering för OpenGL är inaktiverad. Se dialogrutan Om för "
+"mer information.\n"
 
 #: src/gui/gui.cc:806
 msgid "Main VRAM Viewer"
@@ -2005,7 +2005,7 @@ msgstr "Kärnhanterare"
 
 #: src/gui/gui.cc:1412
 msgid "Callstacks"
-msgstr "Callstacks"
+msgstr "Anropsstackar"
 
 #: src/gui/gui.cc:1415
 msgid "Profiler"
@@ -2419,8 +2419,8 @@ msgid ""
 "When combining two instructions into a single pseudo-instruction, add a "
 "placeholder for the second one."
 msgstr ""
-"När du kombinerar två instruktioner till en enda pseudoinstruktion, lägg "
-"till en platshållare för den andra."
+"När du kombinerar två instruktioner till en enda pseudoinstruktion lägger du"
+" till en platshållare för den andra instruktionen."
 
 #: src/gui/widgets/assembly.cc:568
 msgid "Delay slot notch"
@@ -2440,7 +2440,7 @@ msgstr "Rita pilar för hopp"
 
 #: src/gui/widgets/assembly.cc:581
 msgid "Display arrows for jumps. This might crowd the display a bit too much."
-msgstr "Visa pilar för hopp. Detta kan göra skärmen lite för full."
+msgstr "Visa pilar för hopp. Det kan göra visningen lite väl rörig."
 
 #: src/gui/widgets/assembly.cc:585 src/spu/debug.cc:766
 msgid "Columns"
@@ -2453,7 +2453,7 @@ msgstr "Aktivera felsökare"
 #. Same setting as the Capture checkbox in the CPU Trace window.
 #: src/gui/widgets/assembly.cc:604
 msgid "Capture CPU trace"
-msgstr "Fånga CPU-spårning"
+msgstr "Samla in CPU-spårning"
 
 #: src/gui/widgets/assembly.cc:606
 msgid ""
@@ -3602,7 +3602,7 @@ msgstr "Inspelare"
 #: src/gui/widgets/gpudump.cc:95
 #, c-format
 msgid "Recording, %llu frames"
-msgstr "Spelar in, %llu bildrutor"
+msgstr "Spelar in %llu bildrutor"
 
 #: src/gui/widgets/gpudump.cc:97
 msgid "Stop recording"
@@ -3715,7 +3715,7 @@ msgstr "Brytpunkt på vsync"
 
 #: src/gui/widgets/gpulogger.cc:201
 msgid "Replay frame"
-msgstr "Uppspelningsram"
+msgstr "Spela upp bildruta"
 
 #: src/gui/widgets/gpulogger.cc:203
 msgid ""
@@ -4157,7 +4157,7 @@ msgstr "Ersätt"
 
 #: src/gui/widgets/isobrowser.cc:225 src/gui/widgets/isobrowser.cc:583
 msgid "Hex Edit"
-msgstr "Redigera hexadecimalt"
+msgstr "Hexredigering"
 
 #: src/gui/widgets/isobrowser.cc:235 src/gui/widgets/isobrowser.cc:596
 msgid "Send to Dalos"
@@ -4230,7 +4230,7 @@ msgstr "Mellanrum"
 
 #: src/gui/widgets/isobrowser.cc:680
 msgid "No iso or invalid iso loaded."
-msgstr "Ingen iso eller ogiltig iso inläst."
+msgstr "Ingen ISO har lästs in eller så är ISO-filen ogiltig."
 
 #: src/gui/widgets/isobrowser.cc:686
 #, c-format
@@ -4356,7 +4356,7 @@ msgstr "Längd"
 
 #: src/gui/widgets/isobrowser.cc:801
 msgid "Pregap"
-msgstr "Pregap"
+msgstr "Förpaus"
 
 #: src/gui/widgets/isobrowser.cc:832
 #, c-format
@@ -4542,7 +4542,7 @@ msgstr "Minneskort 1 inmatat"
 
 #: src/gui/widgets/memcard_manager.cc:168
 msgid "Memory Card 2 inserted"
-msgstr "Minneskort 2 inmatat"
+msgstr "Minneskort 2 isatt"
 
 #: src/gui/widgets/memcard_manager.cc:174
 msgid ""
@@ -4583,7 +4583,7 @@ msgstr "Multitap-plats D ansluten till port 2"
 
 #: src/gui/widgets/memcard_manager.cc:201
 msgid "Card 1 Pocketstation"
-msgstr "Kort 1 Pocketstation"
+msgstr "Kort 1 PocketStation"
 
 #: src/gui/widgets/memcard_manager.cc:207
 msgid "Card 2 Pocketstation"
