@@ -2304,7 +2304,7 @@ msgstr "Renderare"
 
 #: src/gui/widgets/about.cc:139
 msgid "Shading language version"
-msgstr "Språkversion för skuggning"
+msgstr "Version av skuggspråket"
 
 #: src/gui/widgets/about.cc:142
 #, c-format
@@ -2374,7 +2374,7 @@ msgstr "Gå till minnesredigeraren #%d"
 #: src/gui/widgets/assembly.cc:506
 #, c-format
 msgid "Go to in Memory Editor #%u"
-msgstr "Gå till minnesredigeraren #%u"
+msgstr "Öppna i minnesredigeraren #%u"
 
 #: src/gui/widgets/assembly.cc:531
 msgid "Load symbols map"
@@ -5816,7 +5816,7 @@ msgstr "Dracula##Theme name"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Mono##Theme name"
-msgstr "Mono##Temanamn"
+msgstr "Mono##Theme name"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Olive##Theme name"
@@ -6003,7 +6003,7 @@ msgstr "Aktivera gråskala"
 
 #: src/gui/widgets/vram-viewer.cc:665
 msgid "Overdraw heatmap"
-msgstr "Värmekarta för överritning"
+msgstr "Värmekarta över överritning"
 
 #: src/gui/widgets/vram-viewer.cc:666
 msgid "Requires the GPU logger to be enabled"
