@@ -304,19 +304,19 @@ msgstr ""
 msgid "Color"
 msgstr ""
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:550
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:578
 msgid "100% Back + 100% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:553
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:581
 msgid "100% Back - 100% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:547
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:575
 msgid "50% Back + 50% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1505 src/core/gpulogger.cc:556
+#: src/core/gpu.cc:1505 src/core/gpulogger.cc:584
 msgid "100% Back + 25% Front"
 msgstr ""
 
@@ -365,156 +365,156 @@ msgstr ""
 msgid "Line %i"
 msgstr ""
 
-#: src/core/gpulogger.cc:220
+#: src/core/gpulogger.cc:221
 #, fuzzy
 msgid "write"
 msgstr "写"
 
-#: src/core/gpulogger.cc:223
+#: src/core/gpulogger.cc:224
 msgid "read"
 msgstr ""
 
-#: src/core/gpulogger.cc:255
+#: src/core/gpulogger.cc:256
 #, c-format
 msgid ""
 "VRAM breakpoint %i triggered: %.*s did a %s intersecting %ix%i at %i,%i - PC "
 "= 0x%08x\n"
 msgstr ""
 
-#: src/core/gpulogger.cc:542
+#: src/core/gpulogger.cc:570
 #, c-format
 msgid "Texture Page X: %i, Texture Page Y: %i"
 msgstr ""
 
-#: src/core/gpulogger.cc:543
+#: src/core/gpulogger.cc:571
 msgid "Blending:"
 msgstr ""
 
-#: src/core/gpulogger.cc:559
+#: src/core/gpulogger.cc:587
 msgid "Texture depth:"
 msgstr ""
 
-#: src/core/gpulogger.cc:563
+#: src/core/gpulogger.cc:591
 #, fuzzy
 msgid "4 bits"
 msgstr "24 bits shift"
 
-#: src/core/gpulogger.cc:566
+#: src/core/gpulogger.cc:594
 msgid "8 bits"
 msgstr ""
 
-#: src/core/gpulogger.cc:569
+#: src/core/gpulogger.cc:597
 msgid "16 bits"
 msgstr ""
 
-#: src/core/gpulogger.cc:576
+#: src/core/gpulogger.cc:604
 #, fuzzy, c-format
 msgid "Dithering: %s"
 msgstr "抖动"
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 msgid "No"
 msgstr ""
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 #, fuzzy
 msgid "Yes"
 msgstr "是"
 
-#: src/core/gpulogger.cc:592
+#: src/core/gpulogger.cc:620
 #, c++-format
 msgid "Set: {}, Check: {}"
 msgstr ""
 
-#: src/core/gpulogger.cc:601
+#: src/core/gpulogger.cc:629
 #, fuzzy
 msgid "Display Enabled"
 msgstr "全部显示"
 
-#: src/core/gpulogger.cc:603
+#: src/core/gpulogger.cc:631
 #, fuzzy
 msgid "Display Disabled"
 msgstr "全部显示"
 
-#: src/core/gpulogger.cc:610
+#: src/core/gpulogger.cc:638
 msgid "DMA Off"
 msgstr ""
 
-#: src/core/gpulogger.cc:613
+#: src/core/gpulogger.cc:641
 msgid "FIFO Query"
 msgstr ""
 
-#: src/core/gpulogger.cc:616
+#: src/core/gpulogger.cc:644
 #, fuzzy
 msgid "DMA Read"
 msgstr "读"
 
-#: src/core/gpulogger.cc:619
+#: src/core/gpulogger.cc:647
 #, fuzzy
 msgid "DMA Write"
 msgstr "写"
 
-#: src/core/gpulogger.cc:633
+#: src/core/gpulogger.cc:661
 msgid "Horizontal resolution:"
 msgstr ""
 
-#: src/core/gpulogger.cc:655
+#: src/core/gpulogger.cc:683
 #, c-format
 msgid "Extended width mode: %s"
 msgstr ""
 
-#: src/core/gpulogger.cc:656
+#: src/core/gpulogger.cc:684
 msgid "Vertical resolution:"
 msgstr ""
 
-#: src/core/gpulogger.cc:666
+#: src/core/gpulogger.cc:694
 #, fuzzy, c-format
 msgid "Output mode: %s"
 msgstr "输出视频"
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "15 bits"
 msgstr ""
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 #, fuzzy
 msgid "24 bits"
 msgstr "24 bits shift"
 
-#: src/core/gpulogger.cc:667
+#: src/core/gpulogger.cc:695
 #, fuzzy, c-format
 msgid "Display depth: %s"
 msgstr "显示"
 
-#: src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:696
 #, fuzzy, c-format
 msgid "Interlaced: %s"
 msgstr "写入速度：%s"
 
-#: src/core/gpulogger.cc:674
+#: src/core/gpulogger.cc:702
 msgid "Texture Window"
 msgstr ""
 
-#: src/core/gpulogger.cc:677
+#: src/core/gpulogger.cc:705
 msgid "Draw Area Start"
 msgstr ""
 
-#: src/core/gpulogger.cc:680
+#: src/core/gpulogger.cc:708
 msgid "Draw Area End"
 msgstr ""
 
-#: src/core/gpulogger.cc:683
+#: src/core/gpulogger.cc:711
 msgid "Draw Offset"
 msgstr ""
 
-#: src/core/gpulogger.cc:686
+#: src/core/gpulogger.cc:714
 #, fuzzy
 msgid "GPU Type"
 msgstr "类型"
 
-#: src/core/gpulogger.cc:689 src/gui/widgets/breakpoints.cc:50
+#: src/core/gpulogger.cc:717 src/gui/widgets/breakpoints.cc:50
 msgid "Unknown"
 msgstr ""
 
@@ -3563,34 +3563,43 @@ msgstr ""
 msgid "Enabled"
 msgstr "启用"
 
-#: src/gui/widgets/free-camera.cc:43
+#: src/gui/widgets/free-camera.cc:45
 #, fuzzy
 msgid "Yaw"
 msgstr "Raw"
 
-#: src/gui/widgets/free-camera.cc:44
+#: src/gui/widgets/free-camera.cc:46
 msgid "Pitch"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:45
+#: src/gui/widgets/free-camera.cc:47
 msgid "Roll"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:46
+#: src/gui/widgets/free-camera.cc:48
 msgid "Offset X"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:47
+#: src/gui/widgets/free-camera.cc:49
 msgid "Offset Y"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:48
+#: src/gui/widgets/free-camera.cc:50
 msgid "Offset Z"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:49
+#: src/gui/widgets/free-camera.cc:51
 msgid "Orbit depth"
 msgstr ""
+
+#: src/gui/widgets/free-camera.cc:52
+msgid "Clear the frame before drawing"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:53
+#, fuzzy
+msgid "Clear color"
+msgstr "清理色彩"
 
 #: src/gui/widgets/gpudump.cc:32
 #, fuzzy

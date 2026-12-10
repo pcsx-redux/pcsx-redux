@@ -306,19 +306,19 @@ msgstr "GPU DMA gick in i oanvändbart msan-minne: %8.8lx\n"
 msgid "Color"
 msgstr ""
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:550
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:578
 msgid "100% Back + 100% Front"
 msgstr "100 % Bak + 100 % Fram"
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:553
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:581
 msgid "100% Back - 100% Front"
 msgstr "100 % bak, 100 % fram"
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:547
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:575
 msgid "50% Back + 50% Front"
 msgstr "50 % Bak + 50 % Fram"
 
-#: src/core/gpu.cc:1505 src/core/gpulogger.cc:556
+#: src/core/gpu.cc:1505 src/core/gpulogger.cc:584
 msgid "100% Back + 25% Front"
 msgstr "100 % Bak + 25 % Fram"
 
@@ -368,15 +368,15 @@ msgstr "Gå till CLUT##{}"
 msgid "Line %i"
 msgstr "Rad %i"
 
-#: src/core/gpulogger.cc:220
+#: src/core/gpulogger.cc:221
 msgid "write"
 msgstr "skriv"
 
-#: src/core/gpulogger.cc:223
+#: src/core/gpulogger.cc:224
 msgid "read"
 msgstr "läs"
 
-#: src/core/gpulogger.cc:255
+#: src/core/gpulogger.cc:256
 #, c-format
 msgid ""
 "VRAM breakpoint %i triggered: %.*s did a %s intersecting %ix%i at %i,%i - PC "
@@ -385,133 +385,133 @@ msgstr ""
 "VRAM-brytpunkten %i utlöstes: %.*s gjorde en %s som skär %ix%i vid %i,%i. PC "
 "= 0x%08x\n"
 
-#: src/core/gpulogger.cc:542
+#: src/core/gpulogger.cc:570
 #, c-format
 msgid "Texture Page X: %i, Texture Page Y: %i"
 msgstr "Textursida X: %i, Textursida Y: %i"
 
-#: src/core/gpulogger.cc:543
+#: src/core/gpulogger.cc:571
 msgid "Blending:"
 msgstr "Blandning:"
 
-#: src/core/gpulogger.cc:559
+#: src/core/gpulogger.cc:587
 msgid "Texture depth:"
 msgstr "Texturens djup:"
 
-#: src/core/gpulogger.cc:563
+#: src/core/gpulogger.cc:591
 msgid "4 bits"
 msgstr "4 bitar"
 
-#: src/core/gpulogger.cc:566
+#: src/core/gpulogger.cc:594
 msgid "8 bits"
 msgstr "8 bitar"
 
-#: src/core/gpulogger.cc:569
+#: src/core/gpulogger.cc:597
 msgid "16 bits"
 msgstr "16 bitar"
 
-#: src/core/gpulogger.cc:576
+#: src/core/gpulogger.cc:604
 #, c-format
 msgid "Dithering: %s"
 msgstr "Dithering: %s"
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 msgid "No"
 msgstr "Nej"
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 msgid "Yes"
 msgstr "Ja"
 
-#: src/core/gpulogger.cc:592
+#: src/core/gpulogger.cc:620
 #, c++-format
 msgid "Set: {}, Check: {}"
 msgstr "Ange: {}, kontrollera: {}"
 
-#: src/core/gpulogger.cc:601
+#: src/core/gpulogger.cc:629
 msgid "Display Enabled"
 msgstr "Skärm aktiverad"
 
-#: src/core/gpulogger.cc:603
+#: src/core/gpulogger.cc:631
 msgid "Display Disabled"
 msgstr "Skärm inaktiverad"
 
-#: src/core/gpulogger.cc:610
+#: src/core/gpulogger.cc:638
 msgid "DMA Off"
 msgstr "DMA av"
 
-#: src/core/gpulogger.cc:613
+#: src/core/gpulogger.cc:641
 msgid "FIFO Query"
 msgstr "FIFO-fråga"
 
-#: src/core/gpulogger.cc:616
+#: src/core/gpulogger.cc:644
 msgid "DMA Read"
 msgstr "DMA-läsning"
 
-#: src/core/gpulogger.cc:619
+#: src/core/gpulogger.cc:647
 msgid "DMA Write"
 msgstr "DMA-skrivning"
 
-#: src/core/gpulogger.cc:633
+#: src/core/gpulogger.cc:661
 msgid "Horizontal resolution:"
 msgstr "Horisontell upplösning:"
 
-#: src/core/gpulogger.cc:655
+#: src/core/gpulogger.cc:683
 #, c-format
 msgid "Extended width mode: %s"
 msgstr "Utökad breddläge: %s"
 
-#: src/core/gpulogger.cc:656
+#: src/core/gpulogger.cc:684
 msgid "Vertical resolution:"
 msgstr "Vertikal upplösning:"
 
-#: src/core/gpulogger.cc:666
+#: src/core/gpulogger.cc:694
 #, c-format
 msgid "Output mode: %s"
 msgstr "Utdata-läge: %s"
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "15 bits"
 msgstr "15 bitar"
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "24 bits"
 msgstr "24 bitar"
 
-#: src/core/gpulogger.cc:667
+#: src/core/gpulogger.cc:695
 #, c-format
 msgid "Display depth: %s"
 msgstr "Visningsdjup: %s"
 
-#: src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:696
 #, c-format
 msgid "Interlaced: %s"
 msgstr "Sammanflätad: %s"
 
-#: src/core/gpulogger.cc:674
+#: src/core/gpulogger.cc:702
 msgid "Texture Window"
 msgstr "Texturfönster"
 
-#: src/core/gpulogger.cc:677
+#: src/core/gpulogger.cc:705
 msgid "Draw Area Start"
 msgstr "Rita område Start"
 
-#: src/core/gpulogger.cc:680
+#: src/core/gpulogger.cc:708
 msgid "Draw Area End"
 msgstr "Rita område Slut"
 
-#: src/core/gpulogger.cc:683
+#: src/core/gpulogger.cc:711
 msgid "Draw Offset"
 msgstr "Rita förskjutning"
 
-#: src/core/gpulogger.cc:686
+#: src/core/gpulogger.cc:714
 #, fuzzy
 msgid "GPU Type"
 msgstr "Typ"
 
-#: src/core/gpulogger.cc:689 src/gui/widgets/breakpoints.cc:50
+#: src/core/gpulogger.cc:717 src/gui/widgets/breakpoints.cc:50
 msgid "Unknown"
 msgstr "Okänd"
 
@@ -3533,37 +3533,46 @@ msgstr ""
 msgid "Enabled"
 msgstr "Aktiverad"
 
-#: src/gui/widgets/free-camera.cc:43
+#: src/gui/widgets/free-camera.cc:45
 #, fuzzy
 msgid "Yaw"
 msgstr "Rå"
 
-#: src/gui/widgets/free-camera.cc:44
+#: src/gui/widgets/free-camera.cc:46
 msgid "Pitch"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:45
+#: src/gui/widgets/free-camera.cc:47
 msgid "Roll"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:46
+#: src/gui/widgets/free-camera.cc:48
 #, fuzzy
 msgid "Offset X"
 msgstr "Förskjutning (hex)"
 
-#: src/gui/widgets/free-camera.cc:47
+#: src/gui/widgets/free-camera.cc:49
 #, fuzzy
 msgid "Offset Y"
 msgstr "Förskjutning (hex)"
 
-#: src/gui/widgets/free-camera.cc:48
+#: src/gui/widgets/free-camera.cc:50
 #, fuzzy
 msgid "Offset Z"
 msgstr "Förskjutning (hex)"
 
-#: src/gui/widgets/free-camera.cc:49
+#: src/gui/widgets/free-camera.cc:51
 msgid "Orbit depth"
 msgstr ""
+
+#: src/gui/widgets/free-camera.cc:52
+msgid "Clear the frame before drawing"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:53
+#, fuzzy
+msgid "Clear color"
+msgstr "Klar färg"
 
 #: src/gui/widgets/gpudump.cc:32
 msgid "Save GPU dump"

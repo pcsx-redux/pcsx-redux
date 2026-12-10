@@ -310,19 +310,19 @@ msgstr "GPU DMA перейшов до непридатної MSAN-пам'яті:
 msgid "Color"
 msgstr ""
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:550
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:578
 msgid "100% Back + 100% Front"
 msgstr "100 % назад + 100 % уперед"
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:553
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:581
 msgid "100% Back - 100% Front"
 msgstr "100 % назад - 100 % уперед"
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:547
+#: src/core/gpu.cc:1504 src/core/gpulogger.cc:575
 msgid "50% Back + 50% Front"
 msgstr "50 % назад + 50 % уперед"
 
-#: src/core/gpu.cc:1505 src/core/gpulogger.cc:556
+#: src/core/gpu.cc:1505 src/core/gpulogger.cc:584
 msgid "100% Back + 25% Front"
 msgstr "100 % назад + 25 % уперед"
 
@@ -372,15 +372,15 @@ msgstr "Перейти до таблиці пошуку кольорів (CLUT)#
 msgid "Line %i"
 msgstr "Лінія %i"
 
-#: src/core/gpulogger.cc:220
+#: src/core/gpulogger.cc:221
 msgid "write"
 msgstr "читати"
 
-#: src/core/gpulogger.cc:223
+#: src/core/gpulogger.cc:224
 msgid "read"
 msgstr "записати"
 
-#: src/core/gpulogger.cc:255
+#: src/core/gpulogger.cc:256
 #, c-format
 msgid ""
 "VRAM breakpoint %i triggered: %.*s did a %s intersecting %ix%i at %i,%i - PC "
@@ -389,133 +389,133 @@ msgstr ""
 "Спрацювання точки зупинки VRAM %i: %.*s виконує %s у перетині %ix%i з %i, %i "
 "- PC = 0x%08x.\n"
 
-#: src/core/gpulogger.cc:542
+#: src/core/gpulogger.cc:570
 #, c-format
 msgid "Texture Page X: %i, Texture Page Y: %i"
 msgstr "Сторінка текстури X: %i, Сторінка текстури Y: %i"
 
-#: src/core/gpulogger.cc:543
+#: src/core/gpulogger.cc:571
 msgid "Blending:"
 msgstr "Накладання:"
 
-#: src/core/gpulogger.cc:559
+#: src/core/gpulogger.cc:587
 msgid "Texture depth:"
 msgstr "Глибина текстури:"
 
-#: src/core/gpulogger.cc:563
+#: src/core/gpulogger.cc:591
 msgid "4 bits"
 msgstr "4 біт"
 
-#: src/core/gpulogger.cc:566
+#: src/core/gpulogger.cc:594
 msgid "8 bits"
 msgstr "8 біт"
 
-#: src/core/gpulogger.cc:569
+#: src/core/gpulogger.cc:597
 msgid "16 bits"
 msgstr "16 біт"
 
-#: src/core/gpulogger.cc:576
+#: src/core/gpulogger.cc:604
 #, c-format
 msgid "Dithering: %s"
 msgstr "Згладжування: %s."
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 msgid "No"
 msgstr "Ні"
 
-#: src/core/gpulogger.cc:576 src/core/gpulogger.cc:592
-#: src/core/gpulogger.cc:655 src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:604 src/core/gpulogger.cc:620
+#: src/core/gpulogger.cc:683 src/core/gpulogger.cc:696
 msgid "Yes"
 msgstr "Так"
 
-#: src/core/gpulogger.cc:592
+#: src/core/gpulogger.cc:620
 #, c++-format
 msgid "Set: {}, Check: {}"
 msgstr "Встановити: {}, Перевірити: {}"
 
-#: src/core/gpulogger.cc:601
+#: src/core/gpulogger.cc:629
 msgid "Display Enabled"
 msgstr "Увімкнути відображення"
 
-#: src/core/gpulogger.cc:603
+#: src/core/gpulogger.cc:631
 msgid "Display Disabled"
 msgstr "Вимкнути відображення"
 
-#: src/core/gpulogger.cc:610
+#: src/core/gpulogger.cc:638
 msgid "DMA Off"
 msgstr "Вимкнути DMA"
 
-#: src/core/gpulogger.cc:613
+#: src/core/gpulogger.cc:641
 msgid "FIFO Query"
 msgstr "FIFO-запит"
 
-#: src/core/gpulogger.cc:616
+#: src/core/gpulogger.cc:644
 msgid "DMA Read"
 msgstr "DMA-читання"
 
-#: src/core/gpulogger.cc:619
+#: src/core/gpulogger.cc:647
 msgid "DMA Write"
 msgstr "DMA-запис"
 
-#: src/core/gpulogger.cc:633
+#: src/core/gpulogger.cc:661
 msgid "Horizontal resolution:"
 msgstr "Горизонтальний розмір:"
 
-#: src/core/gpulogger.cc:655
+#: src/core/gpulogger.cc:683
 #, c-format
 msgid "Extended width mode: %s"
 msgstr "Режим розширеної ширини: %s."
 
-#: src/core/gpulogger.cc:656
+#: src/core/gpulogger.cc:684
 msgid "Vertical resolution:"
 msgstr "Вертикальний розмір:"
 
-#: src/core/gpulogger.cc:666
+#: src/core/gpulogger.cc:694
 #, c-format
 msgid "Output mode: %s"
 msgstr "Режим показу: %s."
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "15 bits"
 msgstr "15 біт"
 
-#: src/core/gpulogger.cc:667 src/gpu/soft/gpu.cc:361
+#: src/core/gpulogger.cc:695 src/gpu/soft/gpu.cc:361
 msgid "24 bits"
 msgstr "24 біт"
 
-#: src/core/gpulogger.cc:667
+#: src/core/gpulogger.cc:695
 #, c-format
 msgid "Display depth: %s"
 msgstr "Глибина відображення: %s."
 
-#: src/core/gpulogger.cc:668
+#: src/core/gpulogger.cc:696
 #, c-format
 msgid "Interlaced: %s"
 msgstr "Черезрядково розгорнуто: %s."
 
-#: src/core/gpulogger.cc:674
+#: src/core/gpulogger.cc:702
 msgid "Texture Window"
 msgstr "Текстурне вікно"
 
-#: src/core/gpulogger.cc:677
+#: src/core/gpulogger.cc:705
 msgid "Draw Area Start"
 msgstr "Показати початок області"
 
-#: src/core/gpulogger.cc:680
+#: src/core/gpulogger.cc:708
 msgid "Draw Area End"
 msgstr "Показати кінець області"
 
-#: src/core/gpulogger.cc:683
+#: src/core/gpulogger.cc:711
 msgid "Draw Offset"
 msgstr "Показати зміщення"
 
-#: src/core/gpulogger.cc:686
+#: src/core/gpulogger.cc:714
 #, fuzzy
 msgid "GPU Type"
 msgstr "Тип"
 
-#: src/core/gpulogger.cc:689 src/gui/widgets/breakpoints.cc:50
+#: src/core/gpulogger.cc:717 src/gui/widgets/breakpoints.cc:50
 msgid "Unknown"
 msgstr "Невідомо"
 
@@ -3532,37 +3532,46 @@ msgstr ""
 msgid "Enabled"
 msgstr "Увімкнення"
 
-#: src/gui/widgets/free-camera.cc:43
+#: src/gui/widgets/free-camera.cc:45
 #, fuzzy
 msgid "Yaw"
 msgstr "Основа"
 
-#: src/gui/widgets/free-camera.cc:44
+#: src/gui/widgets/free-camera.cc:46
 msgid "Pitch"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:45
+#: src/gui/widgets/free-camera.cc:47
 msgid "Roll"
 msgstr ""
 
-#: src/gui/widgets/free-camera.cc:46
+#: src/gui/widgets/free-camera.cc:48
 #, fuzzy
 msgid "Offset X"
 msgstr "Зміщення (hex)"
 
-#: src/gui/widgets/free-camera.cc:47
+#: src/gui/widgets/free-camera.cc:49
 #, fuzzy
 msgid "Offset Y"
 msgstr "Зміщення (hex)"
 
-#: src/gui/widgets/free-camera.cc:48
+#: src/gui/widgets/free-camera.cc:50
 #, fuzzy
 msgid "Offset Z"
 msgstr "Зміщення (hex)"
 
-#: src/gui/widgets/free-camera.cc:49
+#: src/gui/widgets/free-camera.cc:51
 msgid "Orbit depth"
 msgstr ""
+
+#: src/gui/widgets/free-camera.cc:52
+msgid "Clear the frame before drawing"
+msgstr ""
+
+#: src/gui/widgets/free-camera.cc:53
+#, fuzzy
+msgid "Clear color"
+msgstr "Очистити колір"
 
 #: src/gui/widgets/gpudump.cc:32
 msgid "Save GPU dump"
