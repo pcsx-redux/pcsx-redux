@@ -174,6 +174,26 @@
         },
         canvas: canvasElement,
         setStatus: setStatus,
+        // The settings, memory cards and save states all live in the persistent directory, which
+        // is $HOME/.config/pcsx-redux (see System::getPersistentDir), and $HOME is /home/web_user
+        // here. That directory is backed by IndexedDB: its contents are read back before main()
+        // loads the settings, and autoPersist writes any file back out once it is closed.
+        preRun: [() => {
+          var dir = '/home/web_user/.config/pcsx-redux';
+          addRunDependency('persistent-dir');
+          try {
+            FS.mkdirTree(dir);
+            FS.mount(IDBFS, { autoPersist: true }, dir);
+            FS.syncfs(true, (err) => {
+              if (err) console.error('Could not read the saved settings and memory cards back:', err);
+              removeRunDependency('persistent-dir');
+            });
+          } catch (e) {
+            // Without IndexedDB the emulator still runs, it simply forgets everything on reload.
+            console.error('Could not set up persistent storage:', e);
+            removeRunDependency('persistent-dir');
+          }
+        }],
         postRun: [() => {
           // main() has returned with the main loop registered, so the emulator exists.
           var latency = document.getElementById('latency');
@@ -192,6 +212,13 @@
           // Files picked or dropped while the runtime was still loading are opened now.
           window.pcsxReady = true;
           (window.pcsxPending || []).splice(0).forEach((list) => loadFiles(list));
+          // The window layout is only written out every few seconds, so a page about to go away
+          // writes the settings once more, which persists them.
+          var saveSettings = () => Module.ccall('pcsxSaveSettings', null, [], []);
+          window.addEventListener('pagehide', saveSettings);
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') saveSettings();
+          });
         }],
         totalDependencies: 0,
         monitorRunDependencies(left) {
@@ -320,7 +347,7 @@
           });
         };
 
-        Module.preRun = [() => {
+        Module.preRun.push(() => {
           addRunDependency('web-boot');
           boot().then((args) => {
             argv.push(...args);
@@ -334,7 +361,7 @@
             note.textContent = e.message;
             document.getElementById('controls').before(note);
           }).finally(() => removeRunDependency('web-boot'));
-        }];
+        });
       })();
     </script>
     {{{ SCRIPT }}}
