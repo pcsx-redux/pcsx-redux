@@ -1104,7 +1104,7 @@ msgstr "Minnet tog slut i MsanAlloc\n"
 #: src/core/psxmem.cc:1053 src/core/psxmem.cc:1060
 #, c-format
 msgid "Invalid pointer passed to MsanFree: %08x\n"
-msgstr "Ogiltig pekare överförd till MsanFree: %08x\n"
+msgstr "Ogiltig pekare skickades till MsanFree: %08x\n"
 
 #: src/core/psxmem.cc:1082 src/core/psxmem.cc:1089
 #, c-format
@@ -1124,7 +1124,7 @@ msgstr "PCSX-Redux startar\n"
 #: src/core/r3000a.cc:50
 #, c-format
 msgid "Copyright (C) 2019-%i PCSX-Redux authors\n"
-msgstr "Copyright © 2019-%i PCSX-Redux upphovspersoner\n"
+msgstr "© 2019–%i PCSX-Redux-upphovspersoner\n"
 
 #: src/core/r3000a.cc:60
 #, c-format
@@ -1340,7 +1340,7 @@ msgstr "Mask: ange %s, kontrollera %s"
 #: src/gpu/soft/gpu.cc:384
 #, c-format
 msgid "Drawing area: %u, %u - %u, %u"
-msgstr "Ritområde: %u, %u - %u, %u"
+msgstr "Rityta: %u, %u–%u, %u"
 
 #: src/gpu/soft/gpu.cc:389
 #, c-format
@@ -2175,7 +2175,7 @@ msgstr "Tillstånd inläst från {}"
 #: src/gui/gui.cc:2112
 #, c++-format
 msgid "Screenshot saved to {}\n"
-msgstr "Skärmbild sparad till {}\n"
+msgstr "Skärmbilden sparades i {}\n"
 
 #: src/gui/gui.cc:2114
 #, c++-format
@@ -2455,7 +2455,7 @@ msgstr "Kolumner"
 
 #: src/gui/widgets/assembly.cc:594 src/gui/widgets/emulation-config.cc:219
 msgid "Enable Debugger"
-msgstr "Aktivera felsökare"
+msgstr "Aktivera felsökaren"
 
 #. Same setting as the Capture checkbox in the CPU Trace window.
 #: src/gui/widgets/assembly.cc:604
@@ -2773,7 +2773,7 @@ msgstr "Mappa byteläsningar"
 
 #: src/gui/widgets/breakpoints.cc:395
 msgid "Map half reads"
-msgstr "Mappa läsningar av halvord"
+msgstr "Mappa 16-bitarsläsningar"
 
 #: src/gui/widgets/breakpoints.cc:397
 msgid "Map word reads"
@@ -4060,7 +4060,7 @@ msgstr "Hanterardata vid"
 
 #: src/gui/widgets/handlers.cc:67
 msgid "verifier:"
-msgstr "verifierare:"
+msgstr "Verifierare:"
 
 #: src/gui/widgets/handlers.cc:74
 msgid "handler:"
@@ -4421,7 +4421,7 @@ msgstr "ISO-ersättning: det gick inte att läsa ersättningsfilen.\n"
 #: src/gui/widgets/isobrowser.cc:971
 #, c-format
 msgid "ISO replace: failed while writing to ISO.\n"
-msgstr "ISO-ersättning: fel vid skrivning till ISO.\n"
+msgstr "ISO-ersättning: det gick inte att skriva till ISO-avbildningen.\n"
 
 #: src/gui/widgets/isobrowser.cc:991
 #, c-format
@@ -5831,7 +5831,7 @@ msgstr "Systemkonfiguration"
 
 #: src/gui/widgets/ui-config.cc:113
 msgid "Preload Disk Image files"
-msgstr "Förladda diskavbildningsfiler"
+msgstr "Förladda skivavbildningsfiler"
 
 #: src/gui/widgets/ui-config.cc:114
 msgid "Enable Auto Update"
@@ -6108,7 +6108,7 @@ msgstr "Volym"
 
 #: src/spu/cfg.cc:75
 msgid "None - fastest"
-msgstr "Ingen - snabbast"
+msgstr "Inget – snabbast"
 
 #: src/spu/cfg.cc:75
 msgid "Simple interpolation"
@@ -6120,7 +6120,7 @@ msgstr "Gaussisk interpolering – god kvalitet"
 
 #: src/spu/cfg.cc:77
 msgid "Cubic interpolation - better treble"
-msgstr "Kubisk interpolering: bättre diskant"
+msgstr "Kubisk interpolering – bättre diskant"
 
 #: src/spu/cfg.cc:78
 msgid "Interpolation"
