@@ -1004,7 +1004,7 @@ msgstr "BIOS inläst: %s\n"
 #: src/core/psxmem.cc:278
 #, c-format
 msgid "Known BIOS detected: %s (%08x)\n"
-msgstr "Känt BIOS upptäckt: %s (%08x)\n"
+msgstr "Känt BIOS hittades: %s (%08x)\n"
 
 #: src/core/psxmem.cc:280
 #, c-format
@@ -3246,7 +3246,7 @@ msgstr "Aktivera XA-avkodare"
 
 #: src/gui/widgets/emulation-config.cc:63
 msgid "Always enable SPU IRQ"
-msgstr "Aktivera alltid SPU IRQ"
+msgstr "Aktivera alltid SPU-IRQ"
 
 #: src/gui/widgets/emulation-config.cc:64
 msgid "Decode MDEC videos in B&W"
@@ -4006,7 +4006,7 @@ msgstr "Avlästa bildpunkter"
 #: src/gui/widgets/gpulogger.cc:473
 #, c-format
 msgid "Data port write: %08x"
-msgstr "Dataportskrivning: %08x"
+msgstr "Skrivning till dataporten: %08x"
 
 #: src/gui/widgets/gpulogger.cc:476
 #, c-format
@@ -5288,7 +5288,7 @@ msgstr "Länkfel: {}\n"
 #: src/gui/widgets/shader-editor.cc:398
 #, c++-format
 msgid "Missing attribute {} in shader program"
-msgstr "Saknat attribut {} i shaderprogrammet"
+msgstr "Attributet {} saknas i skuggprogrammet"
 
 #: src/gui/widgets/shader-editor.cc:508
 msgid "Auto compile"
@@ -5795,7 +5795,7 @@ msgstr ""
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Cherry##Theme name"
-msgstr "Cherry##Temanamn"
+msgstr "Cherry##Theme name"
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Classic##Theme name"
@@ -6133,7 +6133,7 @@ msgstr "Mono"
 
 #: src/spu/cfg.cc:81
 msgid "Downmixes stereo to mono."
-msgstr "Mixar ner stereo till mono."
+msgstr "Mixa ned stereoljud till mono."
 
 #: src/spu/cfg.cc:82
 msgid "Speed multiplier"
@@ -6159,9 +6159,9 @@ msgid ""
 "one device period: this is how late the sound is behind the picture.\n"
 "Lower it for less delay; if the sound crackles, raise it."
 msgstr ""
-"Anger hur långt emuleringen kör före ljudenheten utöver\n"
-"en enhetsperiod: det är hur sent ljudet ligger efter bilden.\n"
-"Sänk värdet för mindre fördröjning. Om ljudet sprakar höjer du det."
+"Anger hur långt emuleringen ligger före ljudenheten, utöver\n"
+"en enhetsperiod. Det motsvarar hur långt ljudet släpar efter bilden.\n"
+"Sänk värdet för kortare fördröjning. Höj det om ljudet sprakar."
 
 #: src/spu/debug.cc:597
 msgid "SPU Debug"
