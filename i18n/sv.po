@@ -186,7 +186,7 @@ msgstr "Skriv 16 karta"
 
 #: src/core/debug.cc:228
 msgid "Write 32 map"
-msgstr "Skriv 32 karta"
+msgstr "Karta över 32-bitars skrivningar"
 
 #: src/core/debug.cc:250
 #, c-format
@@ -196,7 +196,7 @@ msgstr "Kärnkontroll: Läser %08x från %08x\n"
 #: src/core/debug.cc:253
 #, c-format
 msgid "Kernel checker: Writing to %08x from %08x\n"
-msgstr "Kärnkontroll: Skriver till %08x från %08x\n"
+msgstr "Kärnkontroll: skriver till %08x från %08x\n"
 
 #: src/core/debug.cc:271
 msgid "Step in"
@@ -504,7 +504,7 @@ msgstr "Ritytans start"
 
 #: src/core/gpulogger.cc:708
 msgid "Draw Area End"
-msgstr "Rita område Slut"
+msgstr "Ritytans slut"
 
 #: src/core/gpulogger.cc:711
 msgid "Draw Offset"
@@ -694,7 +694,7 @@ msgstr "Tangentbord höger"
 
 #: src/core/pad.cc:1591
 msgid "Keyboard Down"
-msgstr "Tangentbord ned"
+msgstr "Nedåtpil"
 
 #: src/core/pad.cc:1593
 msgid "Keyboard Left"
@@ -954,7 +954,7 @@ msgstr ""
 
 #: src/core/psxmem.cc:119
 msgid "Error allocating memory!"
-msgstr "Fel vid allokering av minne!"
+msgstr "Fel vid minnesallokering!"
 
 #: src/core/psxmem.cc:163
 #, c-format
@@ -1115,7 +1115,7 @@ msgstr "Oregistrerad msan-kedjerubrik vid %08x\n"
 #: src/core/r3000a.cc:49
 #, c-format
 msgid "PCSX-Redux booting\n"
-msgstr "PCSX-Redux startar upp\n"
+msgstr "PCSX-Redux startar\n"
 
 #: src/core/r3000a.cc:50
 #, c-format
@@ -1491,7 +1491,7 @@ msgstr "Plats {}"
 
 #: src/gui/gui-menubar.cc:84
 msgid "Show named save states"
-msgstr "Visa namngivna sparningslägen"
+msgstr "Visa namngivna sparade tillstånd"
 
 #: src/gui/gui-menubar.cc:89
 msgid "Save global state"
@@ -1499,7 +1499,7 @@ msgstr "Spara globalt tillstånd"
 
 #: src/gui/gui-menubar.cc:91
 msgid "Load state slots"
-msgstr "Läs in tillståndsplatser"
+msgstr "Läs in från tillståndsplatser"
 
 #: src/gui/gui-menubar.cc:94
 msgid "Quick-load slot"
@@ -1696,7 +1696,7 @@ msgstr "Visa minnesobservatör"
 
 #: src/gui/gui-menubar.cc:269
 msgid "Show RAM viewer"
-msgstr "Visa RAM-visare"
+msgstr "Visa RAM-visaren"
 
 #: src/gui/gui-menubar.cc:270
 msgid "Show MSAN Viewer"
@@ -1836,7 +1836,7 @@ msgstr "Visa redigerare för shader-utdata"
 
 #: src/gui/gui-menubar.cc:342
 msgid "Show Offscreen Shader Editor"
-msgstr "Visa skärmredigeraren för skuggning"
+msgstr "Redigerare för skuggprogram utanför bildrutan"
 
 #: src/gui/gui-menubar.cc:343
 msgid "Reset shaders"
@@ -2328,7 +2328,7 @@ msgstr "Gå till BIOS-redigeraren"
 
 #: src/gui/widgets/assembly.cc:367
 msgid "Go to in Memory Editor #1 (Default Click)"
-msgstr "Gå till minnesredigeraren nr 1 (standardklick)"
+msgstr "Visa i minnesredigeraren 1 (standardklick)"
 
 #: src/gui/widgets/assembly.cc:368
 msgid "Go to in Memory Editor #2 (Shift+Click)"
@@ -2336,12 +2336,12 @@ msgstr "Visa i minnesredigeraren #2 (Skift+klicka)"
 
 #: src/gui/widgets/assembly.cc:369
 msgid "Go to in Memory Editor #3 (Ctrl+Click)"
-msgstr "Gå till minnesredigeraren #3 (Ctrl+klicka)"
+msgstr "Visa i minnesredigeraren #3 (Ctrl+klicka)"
 
 #: src/gui/widgets/assembly.cc:372
 #, c++-format
 msgid "Go to in Memory Editor #{}"
-msgstr "Gå till minnesredigeraren #{}"
+msgstr "Visa i minnesredigeraren #{}"
 
 #: src/gui/widgets/assembly.cc:376
 msgid "Create Memory Read Breakpoint"
@@ -2519,9 +2519,9 @@ msgid ""
 " between the current one and the one you're selecting. This can cause "
 "inconsistencies, so use with caution."
 msgstr ""
-"Ställ programräknaren på den här adressen. Alla instruktioner mellan den "
-"aktuella och den valda hoppas över. Det kan ge inkonsekvenser, så använd med"
-" försiktighet."
+"Ställ programräknaren på den här adressen. Då hoppas alla instruktioner "
+"mellan den aktuella och den valda över. Det kan leda till inkonsekvenser, så"
+" använd funktionen med försiktighet."
 
 #: src/gui/widgets/assembly.cc:855
 msgid "Toggle Breakpoint"
@@ -2588,7 +2588,7 @@ msgstr "Lägg till"
 #: src/gui/widgets/assembly.cc:1105
 #, c-format
 msgid "Assemble code for address 0x%08x:"
-msgstr "Montera kod för adress 0x%08x:"
+msgstr "Assemblera kod för adress 0x%08x:"
 
 #. Clear items button
 #: src/gui/widgets/assembly.cc:1130 src/gui/widgets/call_profiler.cc:53
@@ -3008,7 +3008,7 @@ msgstr "Spara..."
 
 #: src/gui/widgets/cputrace.cc:65 src/gui/widgets/hwevents.cc:58
 msgid "Load..."
-msgstr "Läs in..."
+msgstr "Läs in…"
 
 #: src/gui/widgets/cputrace.cc:69
 msgid "Limit (MiB, 0 = none)"
@@ -3787,7 +3787,7 @@ msgstr ""
 
 #: src/gui/widgets/gpulogger.cc:244
 msgid "Filter by pixel"
-msgstr "Filtrera efter pixel"
+msgstr "Filtrera efter bildpunkt"
 
 #: src/gui/widgets/gpulogger.cc:246
 msgid ""
@@ -4673,7 +4673,7 @@ msgstr "Flytta##{}"
 #: src/gui/widgets/memcard_manager.cc:346
 #, c++-format
 msgid "Moved file {}({}) from card {} to card {}"
-msgstr "Flyttade filen {}({}) från kort {} till kort {}"
+msgstr "Flyttade filen {} ({}) från kort {} till kort {}"
 
 #: src/gui/widgets/memcard_manager.cc:359
 #, c++-format
@@ -4914,7 +4914,7 @@ msgstr ""
 
 #: src/gui/widgets/network.cc:123
 msgid "GDB send manifest"
-msgstr "GDB skicka manifest"
+msgstr "Skicka GDB-manifest"
 
 #: src/gui/widgets/network.cc:124
 msgid ""
@@ -5135,7 +5135,7 @@ msgstr "Välj skrivfärg"
 
 #: src/gui/widgets/ram-viewer.cc:515
 msgid "Select exec color"
-msgstr "Välj körningsfärg"
+msgstr "Välj exekveringsfärg"
 
 #. Color pickers
 #: src/gui/widgets/ram-viewer.cc:547 src/gui/widgets/ram-viewer.cc:548
@@ -5795,7 +5795,7 @@ msgstr "Klassisk##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Default theme##Theme name"
-msgstr "Standardtema##Temans namn"
+msgstr "Standardtema##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Light##Theme name"
