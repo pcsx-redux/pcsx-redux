@@ -1105,6 +1105,30 @@ void PCSX::GUI::startFrame() {
 
 void PCSX::GUI::setViewport() { glViewport(0, 0, m_renderSize.x, m_renderSize.y); }
 
+void PCSX::GUI::syncWindowFlags() {
+    unsigned index = 0;
+    auto sync = [this, &index](bool& flag, bool& setting) {
+        assert(index < std::size(m_syncedWindowFlags));
+        bool& synced = m_syncedWindowFlags[index++];
+        // A change on the settings side (loading them, or Lua) wins over the window's own flag.
+        if (!m_windowFlagsLoaded || setting != synced) {
+            flag = setting;
+        } else {
+            setting = flag;
+        }
+        synced = setting;
+    };
+    sync(m_outputShaderEditor.m_show, settings.get<ShowOutputShaderEditor>().value);
+    sync(m_offscreenShaderEditor.m_show, settings.get<ShowOffscreenShaderEditor>().value);
+    sync(g_emulator->m_pads->m_showCfg, settings.get<ShowPadsConfig>().value);
+    sync(g_emulator->m_gpu->m_showCfg, settings.get<ShowGPUConfig>().value);
+    sync(g_emulator->m_gpu->m_showDebug, settings.get<ShowGPUDebug>().value);
+    sync(g_emulator->m_spu->m_showCfg, settings.get<ShowSPUConfig>().value);
+    sync(g_emulator->m_spu->m_showDebug, settings.get<ShowSPUDebug>().value);
+    sync(g_emulator->m_spu->m_showScope, settings.get<ShowSPUScopes>().value);
+    m_windowFlagsLoaded = true;
+}
+
 void PCSX::GUI::endFrame() {
     constexpr float renderRatio = 3.0f / 4.0f;
     const int w = m_framebufferSize.x;
@@ -1122,6 +1146,8 @@ void PCSX::GUI::endFrame() {
     auto& debugSettings = emuSettings.get<Emulator::SettingDebugSettings>();
 
     bool changed = false;
+
+    syncWindowFlags();
 
     m_offscreenShaderEditor.configure(this);
     m_outputShaderEditor.configure(this);

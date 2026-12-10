@@ -173,6 +173,14 @@ class GUI final : public UI {
     typedef Setting<bool, TYPESTRING("ShowAbout")> ShowAbout;
     typedef Setting<bool, TYPESTRING("ShowImGuiDemo")> ShowImGuiDemo;
     typedef Setting<bool, TYPESTRING("ShowImPlotDemo")> ShowImPlotDemo;
+    typedef Setting<bool, TYPESTRING("ShowOutputShaderEditor")> ShowOutputShaderEditor;
+    typedef Setting<bool, TYPESTRING("ShowOffscreenShaderEditor")> ShowOffscreenShaderEditor;
+    typedef Setting<bool, TYPESTRING("ShowPadsConfig")> ShowPadsConfig;
+    typedef Setting<bool, TYPESTRING("ShowGPUConfig")> ShowGPUConfig;
+    typedef Setting<bool, TYPESTRING("ShowGPUDebug")> ShowGPUDebug;
+    typedef Setting<bool, TYPESTRING("ShowSPUConfig")> ShowSPUConfig;
+    typedef Setting<bool, TYPESTRING("ShowSPUDebug")> ShowSPUDebug;
+    typedef Setting<bool, TYPESTRING("ShowSPUScopes")> ShowSPUScopes;
     typedef Setting<int, TYPESTRING("WindowPosX"), 0> WindowPosX;
     typedef Setting<int, TYPESTRING("WindowPosY"), 0> WindowPosY;
     typedef Setting<int, TYPESTRING("WindowSizeX"), 1280> WindowSizeX;
@@ -232,7 +240,8 @@ class GUI final : public UI {
              BiosEditorAddr, VRAMEditorAddr, ShowSPURAMEditor, SPURAMEditorAddr, ShowSPULogger, SPULoggerEnabled,
              ShowSPUSamples, ShowDalos, ShowMsanViewer, WindowTitle, WindowIcon, ShowCallProfiler, ShowEmulationConfig,
              ShowUIConfig, ShowSystemConfig, ShowInterruptsScaler, ShowFreeCamera, ShowUvFiles, ShowAbout,
-             ShowImGuiDemo, ShowImPlotDemo>
+             ShowImGuiDemo, ShowImPlotDemo, ShowOutputShaderEditor, ShowOffscreenShaderEditor, ShowPadsConfig,
+             ShowGPUConfig, ShowGPUDebug, ShowSPUConfig, ShowSPUDebug, ShowSPUScopes>
         settings;
 
     // imgui can't handle more than one "instance", so...
@@ -550,6 +559,14 @@ class GUI final : public UI {
 
     Fonts m_fonts;
     Widgets::ShaderEditor m_outputShaderEditor = {"output"};
+
+    // The shader editors, the GPU, the SPU and the pads keep their windows' visibility in their own
+    // flags, and the GPU only exists once the emulator is initialized, after the settings were read.
+    // Each frame copies whichever side changed since the previous frame onto the other one; the first
+    // frame copies the settings into the flags.
+    void syncWindowFlags();
+    bool m_windowFlagsLoaded = false;
+    bool m_syncedWindowFlags[8] = {};
 
     Widgets::Updater m_updater;
     bool m_enableSplashScreen = true;
