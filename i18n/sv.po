@@ -4944,8 +4944,9 @@ msgid ""
 "protocol into the logs, which can be helpful to debug\n"
 "the gdb server system itself."
 msgstr ""
-"GDB-servern börjar logga sin kommunikation.\n"
-"Det kan hjälpa till att felsöka själva GDB-servern.\n"
+"GDB-servern börjar logga sin\n"
+"kommunikation. Det kan hjälpa till att felsöka\n"
+"själva GDB-servern."
 
 #: src/gui/widgets/network.cc:135
 msgid "PCSX Logs to GDB"
