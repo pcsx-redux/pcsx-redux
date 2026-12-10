@@ -67,7 +67,7 @@ msgstr "Endast hörnpunkter"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:668
 msgid "Polygon rendering mode"
-msgstr "Polygonrenderingläge"
+msgstr "Renderingsläge för polygoner"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:679 src/core/OpenGL_GPU/gpu_opengl.cc:684
 msgid "No MSAA"
@@ -102,7 +102,7 @@ msgstr "Redigera GPU-skuggprogram för OpenGL"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:719
 msgid "OpenGL GPU Debugger"
-msgstr "OpenGL GPU-felsökare"
+msgstr "OpenGL-GPU-felsökare"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:725
 #, c-format
@@ -675,8 +675,7 @@ msgstr "Tillåt musfångst"
 msgid ""
 "When enabled, pressing CTRL and ALT will toggle the setting above, raw input"
 msgstr ""
-"När funktionen är aktiverad växlar du mellan inställningarna ovan genom att "
-"trycka på CTRL och ALT. rå inmatning"
+"När det här är aktiverat kan du slå på och av rå musinmatning med CTRL+ALT."
 
 #: src/core/pad.cc:1562
 msgid "Pad"
@@ -1305,7 +1304,7 @@ msgstr "Start (GP1(05h)): %u, %u"
 #: src/gpu/soft/gpu.cc:370
 #, c-format
 msgid "Horizontal range (GP1(06h)): %d - %d"
-msgstr "Horisontellt intervall (GP1(06h)): %d - %d"
+msgstr "Horisontellt intervall (GP1(06h)): %d–%d"
 
 #: src/gpu/soft/gpu.cc:371
 #, c-format
@@ -1547,7 +1546,7 @@ msgstr "Starta emulering"
 
 #: src/gui/gui-menubar.cc:150
 msgid "Pause emulation"
-msgstr "Pausa emulering"
+msgstr "Pausa emuleringen"
 
 #: src/gui/gui-menubar.cc:153
 msgid "Soft Reset"
@@ -1788,11 +1787,11 @@ msgstr "Visa CD-ROM-visaren"
 
 #: src/gui/gui-menubar.cc:324
 msgid "Misc hardware"
-msgstr "Övrigt hårdvara"
+msgstr "Övrig maskinvara"
 
 #: src/gui/gui-menubar.cc:325
 msgid "Show HW Registers"
-msgstr "Visa hårdvaruregister"
+msgstr "Visa maskinvaruregister"
 
 #: src/gui/gui-menubar.cc:326
 msgid "Show SIO1 debug"
@@ -1938,7 +1937,7 @@ msgstr "Avbryt"
 
 #: src/gui/gui-output.cc:67
 msgid "Output"
-msgstr "Utmatning"
+msgstr "Utdata"
 
 #: src/gui/gui.cc:174
 msgid "Open Binary"
@@ -2061,7 +2060,7 @@ msgstr "Minnesobservatör"
 
 #: src/gui/gui.cc:1456
 msgid "MSAN Viewer"
-msgstr "MSAN-visare"
+msgstr "MSan-visare"
 
 #: src/gui/gui.cc:1460 src/gui/widgets/typed_debugger.cc:1028
 msgid "Typed Debugger"
@@ -5042,7 +5041,7 @@ msgstr "Ta bort alla speländringar?"
 
 #: src/gui/widgets/patches.cc:113
 msgid "Delete##patches"
-msgstr "Ta bort##ändringar"
+msgstr "Ta bort##patches"
 
 #: src/gui/widgets/pio-cart.cc:47
 msgid "On/Off Switch:"
@@ -5155,7 +5154,7 @@ msgstr "Färgväljare för skrivning"
 
 #: src/gui/widgets/ram-viewer.cc:563 src/gui/widgets/ram-viewer.cc:564
 msgid "Exec Color Picker"
-msgstr "Färgväljare för körning"
+msgstr "Färgväljare för exekvering"
 
 #: src/gui/widgets/ram-viewer.cc:571 src/gui/widgets/ram-viewer.cc:572
 msgid "Grid Color Picker"
@@ -5952,7 +5951,7 @@ msgstr "Läsfrekvens: %s"
 #: src/gui/widgets/uvfiles.cc:34
 #, c-format
 msgid "Write rate: %s"
-msgstr "Skrivfrekvens: %s"
+msgstr "Skrivhastighet: %s"
 
 #: src/gui/widgets/uvfiles.cc:36
 #, c-format
