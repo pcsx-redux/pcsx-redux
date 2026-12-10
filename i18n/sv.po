@@ -37,7 +37,7 @@ msgstr "Okänt format för SBI-post %u i %s; resten av filen ignoreras.\n"
 #: src/cdrom/cdriso-sbi.cc:63
 #, c-format
 msgid "Loaded SBI file: %s.\n"
-msgstr "SBI-filen %s lästes in.\n"
+msgstr "SBI-fil inläst: %s.\n"
 
 #: src/cdrom/cdriso.cc:241
 #, c-format
@@ -290,7 +290,7 @@ msgid ""
 "GDB server: refusing breakpoint at %08x, the debugger is disabled (use "
 "-debugger)\n"
 msgstr ""
-"GDB-servern avvisar en brytpunkt vid %08x eftersom felsökaren är inaktiverad"
+"GDB-server: avvisar en brytpunkt vid %08x eftersom felsökaren är inaktiverad"
 " (använd -debugger)\n"
 
 #: src/core/gdb-server.cc:877
@@ -4430,7 +4430,7 @@ msgstr "Platt vy (efter sektor)"
 
 #: src/gui/widgets/isobrowser.cc:1031
 msgid "Clear Patches"
-msgstr "Rensa patchar"
+msgstr "Rensa PPF-korrigeringar"
 
 #: src/gui/widgets/isobrowser.cc:1035
 msgid "Save PPF"
