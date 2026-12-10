@@ -29,6 +29,7 @@
 
 #include "core/sio.h"
 #include "pocketstation/pocketstation.h"
+#include "support/file.h"
 #include "support/sjis_conv.h"
 
 // Constructors + destructor are out-of-line so std::unique_ptr<PocketStation::PocketStation> sees
@@ -159,16 +160,17 @@ void PCSX::MemoryCard::createPocketstation() {
     auto loadKernel = [&kernel](const std::filesystem::path &path, bool quiet) {
         const PCSX::u8string kernelPath = path.u8string();
         const char *fname = reinterpret_cast<const char *>(kernelPath.c_str());
-        FILE *f = fopen(fname, "rb");
-        if (f == nullptr) {
+        // PosixFile takes the UTF-8 path, so a non-ASCII path opens on Windows as well.
+        PCSX::IO<PCSX::File> f(new PCSX::PosixFile(path));
+        if (f->failed()) {
             if (!quiet) {
                 PCSX::g_system->printf(_("PocketStation: kernel image %s could not be opened; device not started.\n"),
                                        fname);
             }
             return false;
         }
-        const size_t got = fread(kernel, 1, sizeof(kernel), f);
-        fclose(f);
+        const ssize_t n = f->read(kernel, sizeof(kernel));
+        const size_t got = n < 0 ? 0 : size_t(n);
         if (got != sizeof(kernel)) {
             PCSX::g_system->printf(
                 _("PocketStation: kernel image %s is %zu bytes, expected 16384; device not started.\n"), fname, got);

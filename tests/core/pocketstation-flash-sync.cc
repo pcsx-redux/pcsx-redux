@@ -323,3 +323,12 @@ TEST_F(PocketStationBundledKernel, SetKernelPathWinsOverBundledImage) {
     m_card->reloadPocketstation();
     EXPECT_NE(m_card->getPocketstation(), nullptr);
 }
+
+TEST_F(PocketStationBundledKernel, NonAsciiKernelPathBoots) {
+    // The kernel path is opened as UTF-8, so a set path outside ASCII loads, Windows included.
+    const auto path = m_dir / std::filesystem::path(u8"noyau-été-ポケ.bin");
+    std::filesystem::copy_file(m_kernel, path);
+    m_emulator->settings.get<PCSX::Emulator::SettingPocketstationBios>().value = path;
+    m_card->reloadPocketstation();
+    EXPECT_NE(m_card->getPocketstation(), nullptr);
+}
