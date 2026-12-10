@@ -62,6 +62,7 @@
 #include "supportpsx/adpcmlua.h"
 #include "supportpsx/assembler.h"
 #include "supportpsx/binlua.h"
+#include "supportpsx/vaglua.h"
 
 extern "C" int luaopen_lpeg(lua_State* L);
 
@@ -195,6 +196,7 @@ void PCSX::Emulator::setLua() {
         L.load(html, "src:lua/html.lua");
     }
     LuaSupportPSX::open_adpcm(L);
+    LuaSupportPSX::open_vag(L);
     LuaFFI::open_mdec(L);
     LuaSupportPSX::open_assembler(L);
     LuaSupportPSX::open_binaries(L);
