@@ -32,7 +32,7 @@ msgstr ""
 #: src/cdrom/cdriso-sbi.cc:53
 #, c-format
 msgid "Unknown SBI record format %u in %s, ignoring the rest of the file.\n"
-msgstr "Okänt SBI-postformat %u i %s; resten av filen ignoreras.\n"
+msgstr "Okänt format för SBI-post %u i %s; resten av filen ignoreras.\n"
 
 #: src/cdrom/cdriso-sbi.cc:63
 #, c-format
@@ -92,9 +92,9 @@ msgid ""
 " skips the rows of the field being displayed, which makes moving images "
 "comb. Timing is unchanged."
 msgstr ""
-"I 480i ritas varje rad. Om ritning till visningsområdet är avstängd hoppar "
-"konsolen över raderna i det fält som visas, vilket ger kamarteffekt i "
-"rörliga bilder. Tidsförloppet ändras inte."
+"I 480i ritas alla rader. När ritning till visningsområdet är avstängd hoppar"
+" konsolen över raderna i det fält som visas. Därmed uppstår kamning i "
+"rörliga bilder. Tidsförloppet påverkas inte."
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:711
 msgid "Edit OpenGL GPU shaders"
@@ -261,8 +261,8 @@ msgid ""
 "GDB server: reverse execution replays from the rewind ring, which is off "
 "(RewindInterval is 0)\n"
 msgstr ""
-"GDB-server: Omvänd körning spelas upp från bakåtslingans buffert, men den är"
-" avstängd (RewindInterval är 0)\n"
+"GDB-server: omvänd körning spelas upp från återspolningsbufferten, som är "
+"avstängd (RewindInterval är 0)\n"
 
 #. Interrupted, or an exception paused it. Wherever it is, it is a point of
 #. the past.
@@ -271,8 +271,8 @@ msgstr ""
 msgid ""
 "GDB server: replay from snapshot %zu (cycle %llu) paused early at pc %08x\n"
 msgstr ""
-"GDB-server: uppspelning från ögonblicksbild %zu (cykel %llu) pausades i "
-"förtid vid pc %08x\n"
+"GDB-server: uppspelningen från ögonblicksbild %zu (cykel %llu) pausades i "
+"förtid vid PC %08x\n"
 
 #: src/core/gdb-server.cc:256
 #, c-format
@@ -280,8 +280,8 @@ msgid ""
 "GDB server: replay diverged, expected to stop at cycle %llu, stopped at "
 "%llu\n"
 msgstr ""
-"GDB-server: uppspelningen avvek. Förväntad paus vid cykel %llu, men den "
-"pausades vid %llu\n"
+"GDB-server: uppspelningen avvek. Den förväntades stanna vid cykel %llu men "
+"stannade vid %llu\n"
 
 #. breakpoints are only checked when the debugger is enabled
 #: src/core/gdb-server.cc:859
@@ -350,7 +350,7 @@ msgstr "Halvtransparent blandning"
 #: src/core/gpu.cc:1543 src/core/gpu.cc:1602 src/core/gpu.cc:1659
 #, c-format
 msgid "Vertex %i"
-msgstr "Toppunkt %i"
+msgstr "Hörnpunkt %i"
 
 #: src/core/gpu.cc:1567 src/core/gpu.cc:1648 src/core/gpu.cc:1690
 #, c++-format
@@ -536,9 +536,7 @@ msgstr "Avvisade allokeringsbeskrivning vid %8.8lx: %s\n"
 #: src/core/guest-command.cc:195
 #, c-format
 msgid "No host entropy for a guest random request: %s\n"
-msgstr ""
-"Ingen entropi från värden tillgänglig för en begäran om slumptal från "
-"gästen: %s\n"
+msgstr "Värden saknar entropi för gästens begäran om slumptal: %s\n"
 
 #: src/core/guest-command.cc:365
 #, c-format
@@ -595,8 +593,8 @@ msgid ""
 "PocketStation: the savestate has a device in slot %i, but that slot has "
 "none.\n"
 msgstr ""
-"PocketStation: tillståndsfilen innehåller en enhet i plats %i, men den "
-"platsen saknar en enhet.\n"
+"PocketStation: tillståndsfilen anger en enhet i kortplats %i, men där finns "
+"ingen.\n"
 
 #: src/core/memorycard.cc:207
 #, c-format
@@ -626,7 +624,7 @@ msgstr "Läser in minneskortet %s\n"
 #, c-format
 msgid "Memory card %s failed to load: short read (%zu of %zu bytes)\n"
 msgstr ""
-"Det gick inte att läsa in minneskortet %s: oväntat filslut (%zu av %zu "
+"Det gick inte att läsa in minneskortet %s: ofullständig läsning (%zu av %zu "
 "byte)\n"
 
 #: src/core/memorycard.cc:649
@@ -813,9 +811,9 @@ msgid ""
 "three slots only take input from a host application, through the shared "
 "display memory."
 msgstr ""
-"Ansluter en multitap till den här porten med handkontrollen i plats A. De "
-"övriga tre platserna tar bara emot indata från ett värdprogram via det "
-"delade bildskärmsminnet."
+"Ansluter en multitap till den här porten med den här handkontrollen i plats "
+"A. De övriga tre platserna tar bara emot indata från ett värdprogram via det"
+" delade bildskärmsminnet."
 
 #: src/core/pad.cc:1715
 msgid "Device type"
@@ -1133,16 +1131,16 @@ msgid ""
 "Stack %s: instruction at 0x%08x moved $sp to 0x%08x, outside [0x%08x, "
 "0x%08x]\n"
 msgstr ""
-"Stack %s: instruktionen vid 0x%08x flyttade $sp till 0x%08x, utanför "
+"Stacken %s: instruktionen vid 0x%08x flyttade $sp till 0x%08x, utanför "
 "[0x%08x, 0x%08x]\n"
 
 #: src/core/r3000a.cc:68
 msgid "overflow"
-msgstr "spillvärde"
+msgstr "stacköverspill"
 
 #: src/core/r3000a.cc:68
 msgid "underflow"
-msgstr "underflöde"
+msgstr "stackunderspill"
 
 #: src/core/r3000a.cc:129
 #, c-format
@@ -1150,9 +1148,9 @@ msgid ""
 "Heap over stack: memory at [0x%08x, 0x%08x] is allocated, inside stack "
 "bounds [0x%08x, 0x%08x], seen when the instruction at 0x%08x moved $sp\n"
 msgstr ""
-"Heap på stacken: minnet vid [0x%08x, 0x%08x] har allokerats inom stackens "
-"gränser [0x%08x, 0x%08x]; upptäcktes när instruktionen vid 0x%08x flyttade "
-"$sp\n"
+"Heapminne överlappar stacken: minnet vid [0x%08x, 0x%08x] har allokerats "
+"inom stackens gränser [0x%08x, 0x%08x]; upptäcktes när instruktionen vid "
+"0x%08x flyttade $sp\n"
 
 #: src/core/shmdisplay.cc:32
 msgid "Failed to create the shared display memory block\n"
@@ -1340,11 +1338,11 @@ msgstr "Ritområde: %u, %u - %u, %u"
 #: src/gpu/soft/gpu.cc:389
 #, c-format
 msgid "Drawing offset: %d, %d"
-msgstr "Ritområdets förskjutning: %d, %d"
+msgstr "Förskjutning av ritområdet: %d, %d"
 
 #: src/gpu/soft/gpu.cc:393
 msgid "480i row skip"
-msgstr "Hoppa över rader i 480i"
+msgstr "Överhoppning av rader i 480i"
 
 #: src/gpu/soft/gpu.cc:394
 #, c-format
@@ -1361,7 +1359,7 @@ msgid ""
 "change"
 msgstr ""
 "Överhopp vid senaste ritningen: ingen ritning sedan senaste återställningen "
-"eller ändring av trådning"
+"eller ändring av tråddelning"
 
 #: src/gpu/soft/gpu.cc:400
 #, c-format
@@ -1800,7 +1798,7 @@ msgstr "Visa PSYQo-heapvisare"
 
 #: src/gui/gui-menubar.cc:330
 msgid "Show PSYQo scope profiler"
-msgstr "Visa PSYQo-scope-profileraren"
+msgstr "Visa PSYQo-profileraren för kodavsnitt"
 
 #: src/gui/gui-menubar.cc:331
 msgid "Show PocketStation LCD"
@@ -2113,7 +2111,7 @@ msgstr "PSYQo-heapvisare"
 
 #: src/gui/gui.cc:1516
 msgid "PSYQo Scope Profiler"
-msgstr "PSYQo-scope-profilerare"
+msgstr "PSYQo-profilerare för kodavsnitt"
 
 #: src/gui/gui.cc:1517
 msgid "Allocator Tracker"
@@ -2130,22 +2128,22 @@ msgstr "Okänd handkontroll"
 #: src/gui/gui.cc:1624
 #, c++-format
 msgid "Controller connected: {} (port {})"
-msgstr "Handkontrollen ansluten: {} (port {})"
+msgstr "Handkontroll ansluten: {} (port {})"
 
 #: src/gui/gui.cc:1625
 #, c++-format
 msgid "Controller disconnected: {} (port {})"
-msgstr "Handkontrollen kopplades från: {} (port {})"
+msgstr "Handkontroll frånkopplad: {} (port {})"
 
 #: src/gui/gui.cc:1629
 #, c++-format
 msgid "Controller connected: {}"
-msgstr "Handkontrollen ansluten: {}"
+msgstr "Handkontroll ansluten: {}"
 
 #: src/gui/gui.cc:1629
 #, c++-format
 msgid "Controller disconnected: {}"
-msgstr "Handkontrollen kopplades från: {}"
+msgstr "Handkontroll frånkopplad: {}"
 
 #: src/gui/gui.cc:1811
 #, c++-format
@@ -2312,15 +2310,15 @@ msgstr "Utökningar:"
 
 #: src/gui/widgets/assembly.cc:351
 msgid "Go to in Parallel Port Editor"
-msgstr "Gå till parallellportsredigeraren"
+msgstr "Gå till redigeraren för parallellporten"
 
 #: src/gui/widgets/assembly.cc:353
 msgid "Go to in Scratchpad Editor"
-msgstr "Gå till scratchpad-redigeraren"
+msgstr "Gå till snabbminnesredigeraren"
 
 #: src/gui/widgets/assembly.cc:355
 msgid "Go to in Hardware Registers Editor"
-msgstr "Gå till maskinvaruregisterredigeraren"
+msgstr "Gå till redigeraren för maskinvaruregister"
 
 #: src/gui/widgets/assembly.cc:357
 msgid "Go to in BIOS Editor"
@@ -2820,8 +2818,8 @@ msgid ""
 "The profiler needs the interpreter. Disable the dynarec in "
 "Configuration->Emulation and restart."
 msgstr ""
-"Profileraren kräver tolken. Stäng av dynarec i Konfiguration → Emulering och"
-" starta om."
+"Profileraren kräver tolken. Stäng av dynarec under Konfiguration → Emulering"
+" och starta om."
 
 #: src/gui/widgets/call_profiler.cc:48
 msgid "Stop"
@@ -3298,9 +3296,9 @@ msgstr ""
 "det här värdet vid start och vid en hård återställning.\n"
 "På riktig maskinvara avtar minnesinnehållet med tiden,\n"
 "och det behöver inte vara 0 vid kallstart.\n"
-"Den här inställningen är användbar vid felsökning,\n"
-"eftersom den gör det lättare att upptäcka olästa minnesvärden som inte har initierats och som kan\n"
-"orsaka problem i vissa fall.\n"
+"Inställningen kan användas vid felsökning för att upptäcka\n"
+"läsningar från oinitierat minne, vilket i vissa fall\n"
+"kan orsaka problem.\n"
 
 #: src/gui/widgets/emulation-config.cc:95
 msgid "OpenGL GPU *ALPHA STATE*"
@@ -3333,7 +3331,7 @@ msgid ""
 "this setting."
 msgstr ""
 "Emulerar en konsol med 2 MB VRAM\n"
-"i stället för standardmässiga 1 MB och gör den övre banken tillgänglig via\n"
+"i stället för standardmässiga 1 MB och gör den övre minnesbanken tillgänglig via\n"
 "GP1(09h). Funktionen finns i vissa modifierade konsoler och\n"
 "på vissa arkadkort. En ändring av den här inställningen\n"
 "kräver omstart."
@@ -3426,7 +3424,7 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:175
 msgid "CD-ROM read error rate (1 in N sectors; 0 = off)"
-msgstr "Frekvens för CD-ROM-läsfel (1 av N sektorer; 0 = av)"
+msgstr "Frekvens för läsfel från CD-ROM (1 av N sektorer; 0 = av)"
 
 #: src/gui/widgets/emulation-config.cc:177
 msgid ""
@@ -3434,8 +3432,8 @@ msgid ""
 "unreadable with a probability of 1 in N, like a\n"
 "scratched or badly burned disc. 0 disables it."
 msgstr ""
-"Behandlar varje datasektor som enheten läser\n"
-"som oläsbar med sannolikheten 1 på N, som om skivan vore repad eller dåligt bränd.\n"
+"Simulerar att varje datasektor som enheten läser\n"
+"är oläsbar med sannolikheten 1 på N, som om skivan vore repad eller dåligt bränd.\n"
 "0 stänger av funktionen."
 
 #: src/gui/widgets/emulation-config.cc:180
@@ -3448,7 +3446,7 @@ msgid ""
 "pick the same sectors, so a failing run replays."
 msgstr ""
 "Samma startvärde och samma lässekvens\n"
-"väljer samma sektorer, så en misslyckad körning kan spelas upp igen."
+"väljer samma sektorer, så en felaktig körning kan upprepas."
 
 #: src/gui/widgets/emulation-config.cc:187
 msgid "BIOS file"
@@ -3532,10 +3530,10 @@ msgid ""
 "culls and sorts from its own camera, so large moves can make objects pop or "
 "draw out of order."
 msgstr ""
-"Lägger till en extra kameratransform för varje RTPS och RTPT. Spelet gör "
-"fortfarande synlighetsurval och sortering med sin egen kamera, så stora "
-"förflyttningar kan få objekt att ploppa fram och bort eller ritas i fel "
-"ordning."
+"Lägger till en extra kameratransformation för varje RTPS och RTPT. Spelet "
+"filtrerar fortfarande bort och sorterar objekt med sin egen kamera, så stora"
+" förflyttningar kan få objekt att dyka upp eller försvinna tvärt, eller "
+"ritas i fel ordning."
 
 #: src/gui/widgets/free-camera.cc:36 src/gui/widgets/log.cc:68
 msgid "Enabled"
@@ -3567,7 +3565,7 @@ msgstr "Z-förskjutning"
 
 #: src/gui/widgets/free-camera.cc:51
 msgid "Orbit depth"
-msgstr "Omloppsdjup"
+msgstr "Omloppsavstånd"
 
 #: src/gui/widgets/free-camera.cc:52
 msgid "Clear the frame before drawing"
@@ -3799,9 +3797,9 @@ msgid ""
 "clicking inside the VRAM viewer or the Output window."
 msgstr ""
 "När alternativet är aktiverat visas bara kommandon som berör den angivna "
-"pixeln. Ange pixelns position i fälten nedan. Du kan ställa in pixelns "
-"position med knappen [Sond för VRAM] genom att hålla pekaren över pixeln och"
-" klicka i VRAM-visaren eller utdatafönstret."
+"pixeln. Ange pixelns position i fälten nedan. Du kan ställa in positionen "
+"med knappen [VRAM-sond] genom att hålla pekaren över pixeln och klicka i "
+"VRAM-visaren eller utdatafönstret."
 
 #: src/gui/widgets/gpulogger.cc:249
 msgid "Pixel location"
@@ -3831,7 +3829,7 @@ msgstr "Av"
 
 #: src/gui/widgets/gpulogger.cc:265
 msgid "Listed"
-msgstr "Listad"
+msgstr "Listade"
 
 #: src/gui/widgets/gpulogger.cc:267
 msgid "Highlighted"
@@ -3844,11 +3842,11 @@ msgid ""
 "Highlighted only the selected ones and the one under the mouse when "
 "highlight on hover is enabled. Busy frames can have thousands of commands."
 msgstr ""
-"Ritar konturerna för de loggade kommandona ovanpå utdatafönstret. Listad "
-"visar varje kommando i loggarens vy nedan; markerade kommandon visas i gult."
-" Endast markerade visar de valda kommandona och det som pekaren är över när "
-"markering vid pekning är aktiverad. Aktiva bildrutor kan innehålla tusentals"
-" kommandon."
+"Ritar konturerna för de loggade kommandona ovanpå utdatafönstret. Läget "
+"Listade ritar konturer runt alla kommandon som visas i loggarvyn nedan; "
+"markerade kommandon visas i gult. Läget Markerade ritar bara konturer runt "
+"de valda kommandona och, om hovringsmarkering är aktiverad, kommandot under "
+"pekaren. Intensiva bildrutor kan innehålla tusentals kommandon."
 
 #: src/gui/widgets/gpulogger.cc:274
 msgid "Drawing area"
@@ -3867,12 +3865,12 @@ msgid ""
 "Output window onto the same spot of the buffer the frame was drawn into. "
 "Auto picks Drawing area when it does not overlap the displayed buffer."
 msgstr ""
-"Vilken del av VRAM utdatafönstret motsvarar för sonden och konturerna. "
-"Visningsområdet är den buffert som visas. I spel med dubbelbuffring visas en"
-" buffert samtidigt som nästa bildruta ritas i den andra, så den loggade "
-"bildrutan är vanligtvis inte den som syns på skärmen: Ritområdet placerar "
+"Vilken del av VRAM som utdatafönstret representerar vid sondering och "
+"konturvisning. Visningsområdet är bufferten som visas. Ett dubbelbuffrat "
+"spel visar en buffert medan nästa bildruta ritas i den andra, så den loggade"
+" bildrutan är vanligtvis inte den som syns på skärmen: ritområdet placerar "
 "utdatafönstret över samma del av bufferten som bildrutan ritades i. "
-"Automatiskt väljs Ritområde om det inte överlappar bufferten som visas."
+"Automatiskt väljer ritområdet om det inte överlappar bufferten som visas."
 
 #. Breakpoints pause the emulator, so they only make sense on the emulator's
 #. own logger.
@@ -3976,14 +3974,14 @@ msgid ""
 " from the same buffers as the overdraw heatmap. Reading them back costs a "
 "GPU stall per frame."
 msgstr ""
-"Räknar hur många gånger varje VRAM-pixel påverkades under föregående "
-"bildruta med samma buffertar som värmekartan för överritning. Att läsa "
-"tillbaka värdena orsakar ett GPU-stopp för varje bildruta."
+"Räknar hur många gånger varje VRAM-pixel skrevs till under föregående "
+"bildruta, med samma buffertar som värmekartan för överritning. Att läsa "
+"tillbaka värdena får GPU:n att stanna en gång per bildruta."
 
 #: src/gui/widgets/gpulogger.cc:451
 #, c-format
 msgid "%u pixels, %llu touches, mean %.2f, max %u"
-msgstr "%u pixlar, %llu beröringar, medelvärde %.2f, max %u"
+msgstr "%u pixlar, %llu skrivningar, medelvärde %.2f, max %u"
 
 #: src/gui/widgets/gpulogger.cc:453
 #, c-format
@@ -4071,7 +4069,7 @@ msgstr "Läs in maskinvaruhändelser"
 
 #: src/gui/widgets/hwevents.cc:39
 msgid "Record:"
-msgstr "Spela in:"
+msgstr "Inspelning:"
 
 #: src/gui/widgets/hwevents.cc:59
 msgid "Limit reached, recording stopped."
@@ -4143,7 +4141,7 @@ msgstr "EDC/ECC: det gick inte att läsa sektor %u.\n"
 #: src/gui/widgets/isobrowser.cc:158
 #, c-format
 msgid "Repair: failed while writing destination file.\n"
-msgstr "Reparationen misslyckades: det gick inte att skriva till målfilen.\n"
+msgstr "Reparation: det gick inte att skriva till målfilen.\n"
 
 #: src/gui/widgets/isobrowser.cc:185 src/gui/widgets/isobrowser.cc:616
 msgid "<DIR>"
@@ -4363,7 +4361,7 @@ msgstr "Pregap"
 #: src/gui/widgets/isobrowser.cc:832
 #, c-format
 msgid "Repair: destination file is the same as the source file.\n"
-msgstr "Reparationen misslyckades: målfilen är samma som källfilen.\n"
+msgstr "Reparation: målfilen är samma som källfilen.\n"
 
 #: src/gui/widgets/isobrowser.cc:836
 #, c-format
@@ -4552,10 +4550,11 @@ msgid ""
 "link; without one, it falls back to canned command responses. Set the BIOS "
 "before enabling. Experimental."
 msgstr ""
-"Aktiverar PocketStation-emulering för det här minneskortet. Om en BIOS-dump "
-"har angetts nedan startar emulatorn en riktig PocketStation-kärna och kör "
-"den via kortanslutningen. Annars används fördefinierade kommandosvar. Ange "
-"BIOS-filen innan du aktiverar emuleringen. Experimentell funktion."
+"Aktiverar PocketStation-emulering för det här minneskortet. Om en BIOS-"
+"avbildning anges nedan startar emulatorn en PocketStation med originalkärnan"
+" och kommunicerar med den via kortanslutningen. Annars används "
+"fördefinierade kommandosvar. Ange BIOS-filen innan du aktiverar emuleringen."
+" Experimentell funktion."
 
 #: src/gui/widgets/memcard_manager.cc:185
 msgid "Port 1 tap slot B inserted"
@@ -4598,8 +4597,9 @@ msgid ""
 "A 16 KiB PocketStation BIOS (kernel) dump. Required to boot a real "
 "PocketStation; the card uses canned responses without it."
 msgstr ""
-"En dump på 16 KiB av PocketStations BIOS (kärna). Krävs för att starta en "
-"fysisk PocketStation; utan den använder minneskortet fördefinierade svar."
+"En avbildning på 16 KiB av PocketStations BIOS (kärna). Krävs för att starta"
+" en PocketStation med originalkärnan; utan den använder minneskortet "
+"fördefinierade svar."
 
 #: src/gui/widgets/memcard_manager.cc:241
 msgid "Icon size"
@@ -4769,8 +4769,8 @@ msgid ""
 "Results were scanned as {}, and Next keeps using that type. The Value type "
 "above applies to the next New scan."
 msgstr ""
-"Resultaten genomsöktes som {}, och Nästa fortsätter att använda den typen. "
-"Värdetypen ovan gäller för nästa nya sökning."
+"Sökningen gjordes som {}, och Nästa fortsätter att använda samma typ. "
+"Värdetypen ovan används vid nästa sökning från början."
 
 #: src/gui/widgets/memory_observer.cc:299
 msgid "Scan type"
@@ -5065,11 +5065,11 @@ msgstr "Plats %u: %s"
 
 #: src/gui/widgets/pocketstation.cc:83
 msgid "docked in the PlayStation"
-msgstr "dockad i PlayStation"
+msgstr "ansluten till PlayStation"
 
 #: src/gui/widgets/pocketstation.cc:83
 msgid "undocked"
-msgstr "lossad från dockan"
+msgstr "bortkopplad"
 
 #: src/gui/widgets/pocketstation.cc:85
 msgid "Dock"
@@ -5077,11 +5077,11 @@ msgstr "Docka"
 
 #: src/gui/widgets/pocketstation.cc:85
 msgid "Undock"
-msgstr "Lossa"
+msgstr "Koppla loss"
 
 #: src/gui/widgets/pocketstation.cc:88
 msgid "(manual)"
-msgstr "(manuellt)"
+msgstr "(manuell)"
 
 #: src/gui/widgets/pocketstation.cc:130
 msgid ", rotated"
@@ -5210,7 +5210,7 @@ msgstr ""
 
 #: src/gui/widgets/scope_profiler.cc:176
 msgid "VSyncs shown"
-msgstr "Visade vertikalsynkroniseringar"
+msgstr "Visade VSync-signaler"
 
 #: src/gui/widgets/scope_profiler.cc:181
 msgid "Back"
@@ -5220,12 +5220,12 @@ msgstr "Tillbaka"
 #, c-format
 msgid "%zu scopes held, %llu lost to buffer overruns, %u cycles per 16 lines"
 msgstr ""
-"%zu mätningar sparade, %llu förlorade på grund av buffertspill, %u cykler "
-"per 16 rader"
+"%zu mätningar sparade, %llu förlorades vid buffertöverspill, %u cykler per "
+"16 rader"
 
 #: src/gui/widgets/scope_profiler.cc:189
 msgid "Waiting for vsyncs..."
-msgstr "Väntar på vertikala synkroniseringar..."
+msgstr "Väntar på VSync-signaler..."
 
 #: src/gui/widgets/scope_profiler.cc:246
 #, c-format
@@ -5247,7 +5247,7 @@ msgstr "Cykler"
 
 #: src/gui/widgets/scope_profiler.cc:283
 msgid "Per vsync"
-msgstr "Per vertikalsynkronisering"
+msgstr "Per VSync-signal"
 
 #: src/gui/widgets/scope_profiler.cc:284
 msgid "Mean"
@@ -5264,7 +5264,7 @@ msgstr "Max"
 #: src/gui/widgets/shader-editor.cc:343
 #, c++-format
 msgid "Vertex Shader compilation error: {}\n"
-msgstr "Kompileringsfel för toppunktsskuggprogram: {}\n"
+msgstr "Kompileringsfel i hörnskuggprogrammet: {}\n"
 
 #: src/gui/widgets/shader-editor.cc:364
 #, c++-format
@@ -5295,7 +5295,7 @@ msgstr "Konfigurera shader"
 
 #: src/gui/widgets/shader-editor.cc:539
 msgid "Vertex Shader"
-msgstr "Toppunktsskuggprogram"
+msgstr "Hörnskuggprogram"
 
 #: src/gui/widgets/shader-editor.cc:545
 msgid "Pixel Shader"
@@ -5401,7 +5401,8 @@ msgid ""
 " but different loops; a SoundFont can only replace both with one."
 msgstr ""
 "Samplingarna vid {:05x} ({}) och {:05x} ({}) har samma signatur, {:016x}, "
-"men olika loopar. En SoundFont kan bara ersätta båda med samma sampling."
+"men olika loopar. En SoundFont kan bara ersätta dem båda med en och samma "
+"sampling."
 
 #: src/gui/widgets/spusamples.cc:214
 #, c++-format
@@ -5443,10 +5444,10 @@ msgid ""
 "with note 69 = 440 Hz = A4. The check column compares it with the pitches "
 "the game keyed the sample on with; a disagreement needs a human ear."
 msgstr ""
-"Grundtonerna hämtas från varje samplings grundfrekvens vid tonhöjd 1000h (44"
-" 100 Hz), där ton 69 = 440 Hz = A4. Kontrollkolumnen jämför med de tonhöjder"
-" som spelet anger när samplingarna spelas. Om de skiljer sig åt behöver du "
-"lyssna och bedöma."
+"Grundtonen för varje sampel hämtas från dess grundfrekvens vid tonhöjden "
+"1000h (44 100 Hz), där ton 69 = 440 Hz = A4. Kontrollkolumnen jämför den med"
+" tonhöjden som spelet använder för sampeln. Om värdena skiljer sig åt "
+"behöver du lyssna och bedöma."
 
 #: src/gui/widgets/spusamples.cc:339
 msgid "Load replacements..."
@@ -5494,11 +5495,11 @@ msgstr "Signatur"
 
 #: src/gui/widgets/spusamples.cc:370
 msgid "Root"
-msgstr "Rot"
+msgstr "Grundton"
 
 #: src/gui/widgets/spusamples.cc:371
 msgid "Check"
-msgstr "Kontrollera"
+msgstr "Kontroll"
 
 #: src/gui/widgets/spusamples.cc:372
 msgid "Replaced"
@@ -5522,11 +5523,11 @@ msgstr "inget slut"
 
 #: src/gui/widgets/spusamples.cc:422
 msgid "unpitched"
-msgstr "Utan tonhöjd"
+msgstr "utan tonhöjd"
 
 #: src/gui/widgets/spusamples.cc:425
 msgid "key-ons dropped, content changed"
-msgstr "note-on-händelser tappade, innehållet ändrat"
+msgstr "key-on-händelser tappades, innehållet ändrades"
 
 #: src/gui/widgets/spusamples.cc:426
 msgid "no pitch logged"
@@ -6159,7 +6160,7 @@ msgstr "SPU-felsökning"
 
 #: src/spu/debug.cc:722
 msgid "SPU Voice Scopes"
-msgstr "SPU-oscilloskop"
+msgstr "SPU-röstoscilloskop"
 
 #: src/spu/debug.cc:738
 msgid "Signal"
@@ -6167,7 +6168,7 @@ msgstr "Signal"
 
 #: src/spu/debug.cc:739
 msgid "Decoded, before envelope"
-msgstr "Avkodat, före enveloppen"
+msgstr "Avkodat före amplitudenveloppen"
 
 #: src/spu/debug.cc:742
 msgid "After envelope"
@@ -6192,7 +6193,7 @@ msgstr "Automatiskt fönster"
 #: src/spu/debug.cc:759
 #, c-format
 msgid "%d samples"
-msgstr "%d samplingar"
+msgstr "%d sampel"
 
 #: src/spu/debug.cc:759
 msgid "Window"
