@@ -127,8 +127,10 @@ function TestGPUCopyBusy:test_busy_survives_a_save_state()
     copy(1, 1)
     call(ISSUE, { 256 * 65536 + 256, 512 })
     local state = PCSX.createSaveState()
-    call(POLL)
-    PCSX.loadSaveState(state)
+    -- callGuest puts the cycle counter back, so polling here would leave the deadline live;
+    -- a reset clears it, and only the loaded state can bring it back.
+    copy(1, 1)
+    lu.assertTrue(PCSX.loadSaveState(state))
     local r = call(POLL)
     lu.assertTrue(r.cycles >= 78000, 'cycles ' .. tostring(r.cycles))
 end
