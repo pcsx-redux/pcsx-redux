@@ -975,8 +975,8 @@ msgid ""
 "Set a BIOS file into the configuration, and do a hard reset of the emulator.\n"
 "The distributed OpenBIOS.bin file can be an appropriate BIOS replacement."
 msgstr ""
-"Ange en BIOS-fil i konfigurationen och gör en hård återställning av emulatorn.\n"
-"Den distribuerade filen OpenBIOS.bin kan vara ett lämpligt BIOS-alternativ."
+"Ange en BIOS-fil i inställningarna och gör en hård omstart av emulatorn.\n"
+"Den medföljande OpenBIOS.bin-filen kan användas som ersättnings-BIOS."
 
 #: src/core/psxmem.cc:236
 #, c-format
@@ -1105,7 +1105,7 @@ msgstr "Ogiltig pekare överförd till MsanFree: %08x\n"
 #: src/core/psxmem.cc:1082 src/core/psxmem.cc:1089
 #, c-format
 msgid "Invalid pointer passed to MsanRealloc: %08x\n"
-msgstr "Ogiltig pekare överförd till MsanRealloc: %08x\n"
+msgstr "Ogiltig pekare skickades till MsanRealloc: %08x\n"
 
 #: src/core/psxmem.cc:1132
 #, c-format
@@ -1229,7 +1229,7 @@ msgstr ""
 
 #: src/gpu/soft/gpu.cc:327
 msgid "Render on a separate thread"
-msgstr "Rendera i en separat tråd"
+msgstr "Återge i en separat tråd"
 
 #: src/gpu/soft/gpu.cc:333
 msgid ""
@@ -1656,7 +1656,7 @@ msgstr "Visa Assembly"
 
 #: src/gui/gui-menubar.cc:244 src/gui/gui-menubar.cc:246
 msgid "Show DynaRec Disassembly"
-msgstr "Visa DynaRec Disassembly"
+msgstr "Visa DynaRec-disassemblering"
 
 #: src/gui/gui-menubar.cc:248
 msgid ""
@@ -1720,7 +1720,7 @@ msgstr "Visa frikamera"
 
 #: src/gui/gui-menubar.cc:275
 msgid "First Chance Exceptions"
-msgstr "Första chans-undantag"
+msgstr "Undantag vid första chansen"
 
 #: src/gui/gui-menubar.cc:295
 msgid "VRAM viewers"
@@ -1748,7 +1748,7 @@ msgstr "Visa GPU-dumpinspelare/-spelare"
 
 #: src/gui/gui-menubar.cc:308
 msgid "Show GPU debug"
-msgstr "Visa GPU-felsökning"
+msgstr "Visa GPU-felsökningsinformation"
 
 #: src/gui/gui-menubar.cc:312
 msgid "Show SPU debug"
@@ -1780,7 +1780,7 @@ msgstr "Visa Iso-webbläsare"
 
 #: src/gui/gui-menubar.cc:321
 msgid "Show CD-ROM viewer"
-msgstr "Visa CD-ROM-visare"
+msgstr "Visa CD-ROM-visaren"
 
 #: src/gui/gui-menubar.cc:324
 msgid "Misc hardware"
@@ -1975,7 +1975,7 @@ msgstr "Huvudvisare för VRAM"
 
 #: src/gui/gui.cc:807
 msgid "CLUT VRAM selector"
-msgstr "CLUT VRAM-väljare"
+msgstr "Väljare för CLUT i VRAM"
 
 #: src/gui/gui.cc:812
 msgid "Vram Viewer #"
@@ -2023,11 +2023,11 @@ msgstr "Register"
 
 #: src/gui/gui.cc:1429
 msgid "Assembly"
-msgstr "Assembly"
+msgstr "Assemblerkod"
 
 #: src/gui/gui.cc:1433
 msgid "DynaRec Disassembler"
-msgstr "DynaRec Disassembler"
+msgstr "DynaRec-disassembler"
 
 #: src/gui/gui.cc:1436
 msgid "CPU Trace"
@@ -2044,7 +2044,7 @@ msgstr "Brytpunkter"
 
 #: src/gui/gui.cc:1444
 msgid "Patches"
-msgstr "Ändringar"
+msgstr "Patchar"
 
 #: src/gui/gui.cc:1448
 msgid "Named Save States"
@@ -2409,8 +2409,8 @@ msgid ""
 "When two instructions are detected to be a single pseudo-instruction, "
 "combine them into the actual pseudo-instruction."
 msgstr ""
-"När två instruktioner upptäcks vara en enda pseudoinstruktion, kombinera dem"
-" till den faktiska pseudoinstruktionen."
+"När två instruktioner identifieras som en pseudoinstruktion ska de\n"
+"slås samman till den motsvarande pseudoinstruktionen."
 
 #: src/gui/widgets/assembly.cc:558
 msgid "Pseudo-instructions filling"
@@ -3673,7 +3673,7 @@ msgstr "Logg"
 
 #: src/gui/widgets/gpudump.cc:144
 msgid "Display area only"
-msgstr "Endast visningsområde"
+msgstr "Endast visningsområdet"
 
 #: src/gui/widgets/gpudump.cc:147
 msgid "Zoom"
@@ -3705,10 +3705,9 @@ msgid ""
 " will be logged and displayed here. This will contain only a single frame "
 "worth of commands. The feature can be pretty demanding in CPU and memory."
 msgstr ""
-"Loggar varje bildrutas ritningskommandon. När funktionen är aktiverad loggas"
-" alla kommandon som skickas till GPU:n och visas här. Detta innehåller "
-"endast kommandon för en enda bildruta. Funktionen kan vara ganska krävande "
-"för CPU och minne."
+"Loggar ritkommandona för varje bildruta. När funktionen är aktiverad loggas alla kommandon\n"
+"som skickas till GPU:n och visas här. Endast en bildrutas kommandon visas åt gången.\n"
+"Funktionen kan belasta CPU:n och minnet."
 
 #: src/gui/widgets/gpulogger.cc:195
 msgid "Breakpoint on vsync"
@@ -4258,11 +4257,11 @@ msgid ""
 msgstr ""
 "Beräknar CRC32 för varje spår och för\n"
 "hela skivan. CRC32 beräknas på rådata\n"
-"efter dekomprimering av spåren. Detta är användbart för att\n"
-"kontrollera skivavbildningen mot redumps information.\n"
+"efter att spåren har packats upp. Detta är användbart för att\n"
+"kontrollera skivavbildningen mot Redumps uppgifter.\n"
 "\n"
-"Beräkningen kan vara långsam och kan påskyndas\n"
-"avsevärt genom att mellanlagra filerna i förväg."
+"Beräkningen kan ta tid, men går betydligt snabbare\n"
+"om filerna cachelagras i förväg."
 
 #: src/gui/widgets/isobrowser.cc:729
 msgid "Validate EDC/ECC"
@@ -5032,7 +5031,7 @@ msgstr "Tillbaka"
 
 #: src/gui/widgets/patches.cc:112
 msgid "Delete all Patches?"
-msgstr "Ta bort alla ändringar?"
+msgstr "Ta bort alla patchar?"
 
 #: src/gui/widgets/patches.cc:113
 msgid "Delete##patches"
@@ -5305,7 +5304,7 @@ msgstr "Pixel Shader"
 
 #: src/gui/widgets/shader-editor.cc:551
 msgid "Lua Invoker"
-msgstr "Lua Invoker"
+msgstr "Lua-anropare"
 
 #: src/gui/widgets/sio1.cc:126
 #, c++-format
@@ -6075,8 +6074,7 @@ msgid ""
 "from the main CPU to the SPU. This includes\n"
 "XA audio and audio tracks."
 msgstr ""
-"Avmarkera detta för att stänga av strömningskanalen\n"
-"från huvud-CPU:n till SPU:n. Detta inkluderar\n"
+"Avmarkera för att tysta ljudströmmen från huvudprocessorn till SPU:n. Detta omfattar\n"
 "XA-ljud och ljudspår."
 
 #: src/spu/cfg.cc:73
