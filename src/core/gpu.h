@@ -245,6 +245,7 @@ class GPU {
         m_vram2MBGateOpen = false;
         m_dmaDirection = 0;
         m_dma2Waiting = false;
+        m_drawBusyUntil = 0;
         vramConfigChanged();
         m_dataRet = 0;
         m_readLatchPending = false;
@@ -769,6 +770,8 @@ class GPU {
         void getVertices(AddTri &&, PixelOp) override;
         Poly() {}
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        // Drawing time in CPU cycles, for GPUSTAT.26.
+        uint32_t drawCycles() const;
         void reset() override {
             m_state = READ_COLOR;
             m_count = 0;
@@ -860,6 +863,8 @@ class GPU {
             if constexpr (lineType == LineType::Simple) m_count = 0;
         }
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        // Drawing time in CPU cycles, for GPUSTAT.26.
+        uint32_t drawCycles() const;
         void reset() override {
             m_state = READ_COLOR;
             if constexpr (lineType == LineType::Simple) {
@@ -922,6 +927,8 @@ class GPU {
         void getVertices(AddTri &&, PixelOp) override;
         Rect() {}
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        // Drawing time in CPU cycles, for GPUSTAT.26.
+        uint32_t drawCycles() const;
         void reset() override { m_state = READ_COLOR; }
         bool isInside(unsigned x, unsigned y) override {
             return isInsideWrapped(x, y, [this](int x, int y) {
@@ -1168,6 +1175,13 @@ class GPU {
     uint32_t m_dmaDirection = 0;     // GP1(04h).0-1
     // DMA2 sync-1 holding its remaining blocks in MADR/BCR until GP1(04h) gives it a DREQ.
     bool m_dma2Waiting = false;
+    // CPU cycle at which the GPU finishes drawing what it has been sent. GPUSTAT.26 reads 0 until
+    // then. Commands are still executed at once; only the status bit is held.
+    uint64_t m_drawBusyUntil = 0;
+    void addDrawCycles(uint32_t cycles);
+    bool drawing() const;
+    // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area.
+    uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t* rows) const;
 
   public:
     // CHCR bit 24 was cleared: a sync-1 DMA2 waiting between blocks is over.

@@ -44,6 +44,66 @@
 
 namespace PCSX {
 
+namespace {
+
+// Drawing times in CPU cycles on the v2 GPU (SCPH-1001, SCPH-7001), from psx-spx's GPU Drawing
+// Timings page, measured with nugget's tests/gpu-timing: setup, plus a cost per row drawn, plus
+// a cost per pixel drawn.
+struct DrawCost {
+    uint32_t setup;
+    float perRow;
+    float perPixel;
+};
+
+// Whether a textured primitive's texel footprint fits the 2KB texture cache: 64x64 at 4bpp,
+// 64x32 at 8bpp, 32x32 at 15bpp. Past it, texels stream from VRAM at the uncached costs.
+bool fitsTextureCache(GPU::TexDepth depth, uint32_t texelsWide, uint32_t texelsHigh) {
+    uint32_t bits = depth == GPU::TexDepth::Tex4Bits ? 4 : depth == GPU::TexDepth::Tex8Bits ? 8 : 16;
+    return (uint64_t(texelsWide) * texelsHigh * bits) <= 2048 * 8;
+}
+
+// Textured and uncached. Semi-transparency was measured at 15bpp only; 4bpp and 8bpp use their
+// opaque costs.
+DrawCost uncachedCost(GPU::TexDepth depth, bool semi, int kind /* 0 tri, 1 quad, 2 rect */) {
+    static constexpr DrawCost table[3][4] = {
+        {{170, 6, 1.62f}, {420, 5, 2.25f}, {130, 4, 3.48f}, {165, 6, 3.88f}},
+        {{220, 9, 1.69f}, {470, 9, 2.31f}, {215, 9, 3.49f}, {215, 14, 3.90f}},
+        {{50, 1, 1.21f}, {300, 1, 1.88f}, {50, 3, 3.03f}, {50, 7, 3.49f}},
+    };
+    unsigned i = depth == GPU::TexDepth::Tex4Bits ? 0 : depth == GPU::TexDepth::Tex8Bits ? 1 : semi ? 3 : 2;
+    return table[kind][i];
+}
+
+// Twice the signed area of a triangle.
+int64_t area2(int x0, int y0, int x1, int y1, int x2, int y2) {
+    return int64_t(x1 - x0) * (y2 - y0) - int64_t(x2 - x0) * (y1 - y0);
+}
+
+}  // namespace
+
+void GPU::addDrawCycles(uint32_t cycles) {
+    if (m_detached) return;
+    const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
+    m_drawBusyUntil = std::max(m_drawBusyUntil, now) + cycles;
+}
+
+bool GPU::drawing() const { return !m_detached && (g_emulator->m_cpu->m_regs.cycle < m_drawBusyUntil); }
+
+uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t* rows) const {
+    const int left = m_drawingStartRaw & 0x3ff, top = (m_drawingStartRaw >> 10) & 0x3ff;
+    const int right = (m_drawingEndRaw & 0x3ff) + 1, bottom = ((m_drawingEndRaw >> 10) & 0x3ff) + 1;
+    x0 = std::max(x0, left);
+    y0 = std::max(y0, top);
+    x1 = std::min(x1, right);
+    y1 = std::min(y1, bottom);
+    if ((x1 <= x0) || (y1 <= y0)) {
+        *rows = 0;
+        return 0;
+    }
+    *rows = y1 - y0;
+    return uint32_t(x1 - x0) * uint32_t(y1 - y0);
+}
+
 // clang-format off
 // clang-format doesn't understand duff's device pattern...
 template <GPU::Shading shading, GPU::Shape shape, GPU::Textured textured, GPU::Blend blend, GPU::Modulation modulation>
@@ -102,7 +162,57 @@ void GPU::Poly<shading, shape, textured, blend, modulation>::processWrite(Buffer
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+    m_gpu->addDrawCycles(drawCycles());
     m_gpu->write0(this);
+}
+
+template <GPU::Shading shading, GPU::Shape shape, GPU::Textured textured, GPU::Blend blend, GPU::Modulation modulation>
+uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() const {
+    constexpr bool quad = shape == Shape::Quad;
+    constexpr bool semi = blend == Blend::Semi;
+    // Untextured and cached-textured rows, opaque then semi-transparent. Semi-transparent
+    // textured gouraud was not measured; it takes the textured flat semi-transparent costs.
+    static constexpr DrawCost flatCost[2][2] = {{{50, 2, 0.52f}, {50, 5, 0.78f}}, {{50, 5, 0.53f}, {50, 11, 0.79f}}};
+    static constexpr DrawCost gouraudCost[2][2] = {{{200, 2, 1.01f}, {200, 3, 1.04f}},
+                                                   {{335, 3, 1.02f}, {335, 6, 1.04f}}};
+    static constexpr DrawCost texturedCost[2][2] = {{{130, 2, 1.01f}, {130, 3, 1.04f}},
+                                                    {{215, 3, 1.02f}, {215, 6, 1.04f}}};
+    static constexpr DrawCost texturedGouraudCost[2][2] = {{{295, 2, 1.00f}, {295, 3, 1.04f}},
+                                                           {{495, 4, 1.01f}, {495, 6, 1.04f}}};
+    DrawCost cost;
+    if constexpr (textured == Textured::Yes) {
+        unsigned umin = 255, umax = 0, vmin = 255, vmax = 0;
+        for (unsigned i = 0; i < count; i++) {
+            umin = std::min(umin, u[i]);
+            umax = std::max(umax, u[i]);
+            vmin = std::min(vmin, v[i]);
+            vmax = std::max(vmax, v[i]);
+        }
+        if (fitsTextureCache(tpage.texDepth, umax - umin + 1, vmax - vmin + 1)) {
+            cost = shading == Shading::Gouraud ? texturedGouraudCost[quad][semi] : texturedCost[quad][semi];
+        } else {
+            cost = uncachedCost(tpage.texDepth, semi, quad ? 1 : 0);
+        }
+    } else {
+        cost = shading == Shading::Gouraud ? gouraudCost[quad][semi] : flatCost[quad][semi];
+    }
+    int xmin = x[0], xmax = x[0], ymin = y[0], ymax = y[0];
+    for (unsigned i = 1; i < count; i++) {
+        xmin = std::min(xmin, x[i]);
+        xmax = std::max(xmax, x[i]);
+        ymin = std::min(ymin, y[i]);
+        ymax = std::max(ymax, y[i]);
+    }
+    // The GPU skips a polygon spanning 1024 or more columns or 512 or more rows.
+    if (((xmax - xmin) >= 1024) || ((ymax - ymin) >= 512)) return cost.setup;
+    int64_t twiceArea = std::abs(area2(x[0], y[0], x[1], y[1], x[2], y[2]));
+    if constexpr (quad) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
+    const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
+    uint32_t rows;
+    const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x + 1,
+                                                      ymax + offset.y + 1, &rows);
+    const float pixels = float(twiceArea) * 0.5f * float(clipped) / float(box);
+    return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
 }
 
 template <GPU::Shading shading, GPU::LineType lineType, GPU::Blend blend>
@@ -162,6 +272,7 @@ void GPU::Line<shading, lineType, blend>::processWrite(Buffer & buf, Logged::Ori
     m_gpu->m_defaultProcessor.setActive();
     if ((colors.size() >= 2) && ((colors.size() == x.size()))) {
         m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+        m_gpu->addDrawCycles(drawCycles());
         m_gpu->write0(this);
     } else {
         g_system->log(LogClass::GPU, "Got an invalid line command...\n");
@@ -230,9 +341,45 @@ void GPU::Rect<size, textured, blend, modulation>::processWrite(Buffer & buf, Lo
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+    m_gpu->addDrawCycles(drawCycles());
     m_gpu->write0(this);
 }
 // clang-format on
+
+template <GPU::Shading shading, GPU::LineType lineType, GPU::Blend blend>
+uint32_t GPU::Line<shading, lineType, blend>::drawCycles() const {
+    // Per pixel along the major axis: 1.02 horizontal (0.95 semi-transparent), 3.09 (4.35) at a
+    // 1:2 slope, about 4.9 (7.6 to 8.2) once the line changes row on every pixel. Gouraud adds
+    // 40 to 90 to the setup of 60.
+    constexpr bool semi = blend == Blend::Semi;
+    constexpr float horizontal = semi ? 0.95f : 1.02f;
+    constexpr float halfSlope = semi ? 4.35f : 3.09f;
+    constexpr float steep = semi ? 7.9f : 4.9f;
+    float total = shading == Shading::Gouraud ? 125.0f : 60.0f;
+    for (size_t i = 1; i < x.size(); i++) {
+        const int dx = std::abs(x[i] - x[i - 1]), dy = std::abs(y[i] - y[i - 1]);
+        if ((dx >= 1024) || (dy >= 512)) continue;
+        const float perPixel = dy >= dx ? steep : horizontal + (halfSlope - horizontal) * 2.0f * float(dy) / float(dx);
+        total += perPixel * float(std::max(dx, dy) + 1);
+    }
+    return uint32_t(total);
+}
+
+template <GPU::Size size, GPU::Textured textured, GPU::Blend blend, GPU::Modulation modulation>
+uint32_t GPU::Rect<size, textured, blend, modulation>::drawCycles() const {
+    constexpr bool semi = blend == Blend::Semi;
+    // Untextured and cached-textured rectangles cost the same.
+    DrawCost cost = semi ? DrawCost{50, 8, 0.78f} : DrawCost{50, 2, 0.53f};
+    if constexpr (textured == Textured::Yes) {
+        if (!fitsTextureCache(tpage.texDepth, std::min(w, 256), std::min(h, 256))) {
+            cost = uncachedCost(tpage.texDepth, semi, 2);
+        }
+    }
+    uint32_t rows;
+    const uint32_t pixels = m_gpu->clipToDrawingArea(x + offset.x, y + offset.y, x + offset.x + std::min(w, 1023),
+                                                     y + offset.y + std::min(h, 511), &rows);
+    return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
+}
 
 namespace {
 
@@ -387,7 +534,8 @@ uint32_t PCSX::GPU::readStatus() {
     if (m_readFifo->size() != 0) ret |= GPUSTATUS_READYFORVRAM;
     // Bit 26 stays clear from a multi-word command's first word until its last one, and for
     // GP0(C0h) until the last word of the readout has been read.
-    if (!isIdle() || (m_readFifo->size() != 0)) ret &= ~GPUSTATUS_IDLE;
+    // It also stays clear while the GPU is still drawing the commands it has finished receiving.
+    if (!isIdle() || (m_readFifo->size() != 0) || drawing()) ret &= ~GPUSTATUS_IDLE;
     if (m_irq1Flag) ret |= GPUSTATUS_IRQ1;
     if (dmaBlockRequestLow()) ret &= ~GPUSTATUS_READYFORCOMMANDS;
     // Bit 25 is the DMA request, picked by the GP1(04h) direction. With 1 it means the GP0 FIFO is not
@@ -696,6 +844,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_processor->reset();
             m_defaultProcessor.setActive();
             m_dmaDirection = 0;
+            m_drawBusyUntil = 0;
             // GP1(00h) also resets the display mode, which readStatusFromBus() keys on, and sets
             // the field flag.
             m_statusControl[8] = 0x08000000;
@@ -1074,6 +1223,8 @@ void PCSX::GPU::FastFill::processWrite(Buffer &buf, Logged::Origin origin, uint3
             m_gpu->m_defaultProcessor.setActive();
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             if (w == 0 || h == 0) return;  // Xsiz=0 or Ysiz=0: no fill
+            // 10 cycles, 5 per row and 0.08 per pixel.
+            m_gpu->addDrawCycles(10 + h * 5 + (w * h * 8) / 100);
             clipped = draw(m_gpu);
             return;
     }
@@ -1151,6 +1302,8 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+            // 50 cycles, 21 per row and 1.26 per pixel.
+            m_gpu->addDrawCycles(50 + h * 21 + (w * h * 126) / 100);
             m_gpu->write0(this);
             return;
     }
