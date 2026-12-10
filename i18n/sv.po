@@ -126,7 +126,7 @@ msgstr "Upplösning: %dx%d"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:730
 msgid "Clear colour"
-msgstr "Klar färg"
+msgstr "Rensningsfärg"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:731
 msgid "Clear VRAM"
@@ -191,7 +191,7 @@ msgstr "Karta över 32-bitars skrivningar"
 #: src/core/debug.cc:250
 #, c-format
 msgid "Kernel checker: Reading %08x from %08x\n"
-msgstr "Kärnkontroll: Läser %08x från %08x\n"
+msgstr "Kärnkontroll: läser %08x från %08x\n"
 
 #: src/core/debug.cc:253
 #, c-format
@@ -1429,7 +1429,7 @@ msgstr "Parallellport"
 
 #: src/gui/gui-memeditors.cc:43
 msgid "Scratch Pad"
-msgstr "Anteckningsblock"
+msgstr "Snabbminne"
 
 #: src/gui/gui-memeditors.cc:44
 msgid "Hardware Registers"
@@ -1656,7 +1656,7 @@ msgstr "Visa register"
 
 #: src/gui/gui-menubar.cc:242
 msgid "Show Assembly"
-msgstr "Visa Assembly"
+msgstr "Visa assemblerkod"
 
 #: src/gui/gui-menubar.cc:244 src/gui/gui-menubar.cc:246
 msgid "Show DynaRec Disassembly"
@@ -2638,12 +2638,12 @@ msgstr "Alltid"
 #: src/gui/widgets/breakpoints.cc:42
 msgctxt "Breakpoint condition"
 msgid "Greater"
-msgstr "Större"
+msgstr "Större än"
 
 #: src/gui/widgets/breakpoints.cc:44
 msgctxt "Breakpoint condition"
 msgid "Less"
-msgstr "Mindre"
+msgstr "Mindre än"
 
 #: src/gui/widgets/breakpoints.cc:46
 msgctxt "Breakpoint condition"
@@ -3059,7 +3059,8 @@ msgstr "Tom spårning."
 
 #: src/gui/widgets/cputrace.cc:178
 msgid "No trace captured. Enable Capture and run."
-msgstr "Ingen spårning har fångats. Aktivera Fånga och kör."
+msgstr ""
+"Ingen spårning har samlats in. Aktivera inspelning och kör programmet."
 
 #: src/gui/widgets/dalos.cc:57 src/gui/widgets/dalos.cc:77
 #: src/gui/widgets/dalos.cc:119 src/gui/widgets/dalos.cc:273
@@ -3581,7 +3582,7 @@ msgstr "Rensningsfärg"
 
 #: src/gui/widgets/gpudump.cc:32
 msgid "Save GPU dump"
-msgstr "Spara GPU-dump"
+msgstr "Spara GPU-fångst"
 
 #: src/gui/widgets/gpudump.cc:33
 msgid "Open GPU dump"
@@ -4129,7 +4130,7 @@ msgstr "Schemaläggarens skalning"
 
 #: src/gui/widgets/interrupts-scaler.cc:37
 msgid "Reset all"
-msgstr "Nollställ allt"
+msgstr "Återställ allt"
 
 #: src/gui/widgets/isobrowser.cc:55
 #, c-format
@@ -4238,7 +4239,7 @@ msgstr "Ingen ISO har lästs in eller så är ISO-filen ogiltig."
 #: src/gui/widgets/isobrowser.cc:686
 #, c-format
 msgid "GAME Label: %s"
-msgstr "SPEL-etikett: %s"
+msgstr "Spelsetikett: %s"
 
 #: src/gui/widgets/isobrowser.cc:702
 msgid "Cache files"
@@ -4666,7 +4667,7 @@ msgstr "Kopiera##{}"
 #: src/gui/widgets/memcard_manager.cc:323
 #, c++-format
 msgid "Copied file {}({}) from card {} to card {}"
-msgstr "Kopierade filen {}({}) från kort {} till kort {}"
+msgstr "Filen {}({}) kopierades från kort {} till kort {}"
 
 #: src/gui/widgets/memcard_manager.cc:335
 #, c++-format
@@ -4778,7 +4779,7 @@ msgstr ""
 
 #: src/gui/widgets/memory_observer.cc:299
 msgid "Scan type"
-msgstr "Skanningstyp"
+msgstr "Söktyp"
 
 #: src/gui/widgets/memory_observer.cc:331
 msgid "Next"
@@ -5110,7 +5111,7 @@ msgstr "Visa skrivningar"
 
 #: src/gui/widgets/ram-viewer.cc:501
 msgid "Show execution"
-msgstr "Visa körning"
+msgstr "Visa exekvering"
 
 #: src/gui/widgets/ram-viewer.cc:502
 msgid "Show greyscale"
@@ -5579,7 +5580,7 @@ msgstr "Importfunktioner"
 #: src/gui/widgets/typed_debugger.cc:261
 #, c++-format
 msgid "Log reads and writes##{}{}"
-msgstr "Logg läsningar och skrivningar##{}{}"
+msgstr "Logga läsningar och skrivningar##{}{}"
 
 #: src/gui/widgets/typed_debugger.cc:271
 #, c++-format
@@ -5588,7 +5589,7 @@ msgstr "Lägg till läsbrytpunkt##{}{}"
 
 #: src/gui/widgets/typed_debugger.cc:274
 msgid "ReadPause"
-msgstr "LäsPaus"
+msgstr "Läspaus"
 
 #: src/gui/widgets/typed_debugger.cc:278
 #, c++-format
