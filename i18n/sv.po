@@ -350,7 +350,7 @@ msgstr "Halvtransparent blandning"
 #: src/core/gpu.cc:1543 src/core/gpu.cc:1602 src/core/gpu.cc:1659
 #, c-format
 msgid "Vertex %i"
-msgstr "Vertex %i"
+msgstr "Toppunkt %i"
 
 #: src/core/gpu.cc:1567 src/core/gpu.cc:1648 src/core/gpu.cc:1690
 #, c++-format
@@ -1245,7 +1245,7 @@ msgstr "Inaktivera texturer för polygoner"
 
 #: src/gpu/soft/gpu.cc:344
 msgid "Disable textures for sprites"
-msgstr "Inaktivera texturer för sprites"
+msgstr "Inaktivera texturer för 2D-bilder"
 
 #: src/gpu/soft/gpu.cc:356
 msgid "Video mode"
@@ -2825,7 +2825,7 @@ msgstr ""
 
 #: src/gui/widgets/call_profiler.cc:48
 msgid "Stop"
-msgstr "Stopp"
+msgstr "Stoppa"
 
 #: src/gui/widgets/call_profiler.cc:50 src/gui/widgets/spusamples.cc:363
 msgid "Start"
@@ -2913,7 +2913,7 @@ msgstr "Visa sökningar"
 #: src/gui/widgets/cdrom-viewer.cc:370 src/gui/widgets/ram-viewer.cc:508
 #: src/gui/widgets/vram-viewer.cc:678
 msgid "Show Shader Editor"
-msgstr "Visa Shader Editor"
+msgstr "Visa skuggprogramsredigeraren"
 
 #: src/gui/widgets/cdrom-viewer.cc:375
 msgid "Select data color"
@@ -3551,7 +3551,7 @@ msgstr "Tippning"
 
 #: src/gui/widgets/free-camera.cc:47
 msgid "Roll"
-msgstr "Rulla"
+msgstr "Rullning"
 
 #: src/gui/widgets/free-camera.cc:48
 msgid "Offset X"
@@ -3867,12 +3867,12 @@ msgid ""
 "Output window onto the same spot of the buffer the frame was drawn into. "
 "Auto picks Drawing area when it does not overlap the displayed buffer."
 msgstr ""
-"Vilken del av VRAM som utdatafönstret motsvarar för sonden och konturerna. "
-"Visningsområde är den buffert som visas. I spel med dubbelbuffring visas en "
-"buffert samtidigt som nästa bildruta ritas i den andra, så den loggade "
-"bildrutan är vanligtvis inte den som syns på skärmen. Ritområde placerar "
+"Vilken del av VRAM utdatafönstret motsvarar för sonden och konturerna. "
+"Visningsområdet är den buffert som visas. I spel med dubbelbuffring visas en"
+" buffert samtidigt som nästa bildruta ritas i den andra, så den loggade "
+"bildrutan är vanligtvis inte den som syns på skärmen: Ritområdet placerar "
 "utdatafönstret över samma del av bufferten som bildrutan ritades i. "
-"Automatiskt väljer Ritområde om det inte överlappar bufferten som visas."
+"Automatiskt väljs Ritområde om det inte överlappar bufferten som visas."
 
 #. Breakpoints pause the emulator, so they only make sense on the emulator's
 #. own logger.
@@ -3949,7 +3949,7 @@ msgstr "%i rektanglar"
 #: src/gui/widgets/gpulogger.cc:439
 #, c-format
 msgid "%i sprites"
-msgstr "%i sprites"
+msgstr "%i 2D-bilder"
 
 #: src/gui/widgets/gpulogger.cc:440
 #, c-format
@@ -5077,7 +5077,7 @@ msgstr "Docka"
 
 #: src/gui/widgets/pocketstation.cc:85
 msgid "Undock"
-msgstr "Lossa från fönsterdockan"
+msgstr "Lossa"
 
 #: src/gui/widgets/pocketstation.cc:88
 msgid "(manual)"
@@ -5264,7 +5264,7 @@ msgstr "Max"
 #: src/gui/widgets/shader-editor.cc:343
 #, c++-format
 msgid "Vertex Shader compilation error: {}\n"
-msgstr "Vertex Shader-kompileringsfel: {}\n"
+msgstr "Kompileringsfel för toppunktsskuggprogram: {}\n"
 
 #: src/gui/widgets/shader-editor.cc:364
 #, c++-format
@@ -5295,7 +5295,7 @@ msgstr "Konfigurera shader"
 
 #: src/gui/widgets/shader-editor.cc:539
 msgid "Vertex Shader"
-msgstr "Vertex-shader"
+msgstr "Toppunktsskuggprogram"
 
 #: src/gui/widgets/shader-editor.cc:545
 msgid "Pixel Shader"
