@@ -121,7 +121,11 @@ typedef Protobuf::Field<Protobuf::FixedBytes<24>, TYPESTRING("environment"), 4> 
 // DMA2 sync-1 waits between blocks for GP1(04h) to give it a DREQ. Absent on older states, which
 // then hold the flag at 1 with no flip and no DMA2 waiting.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("field_flags"), 5> GPUFieldFlags;
-typedef Protobuf::Message<TYPESTRING("GPU"), GPUStatus, GPUControl, GPUVRam, GPUEnvironment, GPUFieldFlags> GPU;
+// CPU cycles left on a running GP0(80h) copy, during which GPUSTAT bit 26 reads 0. Absent on older states.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_busy_cycles"), 6> GPUCopyBusyCycles;
+typedef Protobuf::Message<TYPESTRING("GPU"), GPUStatus, GPUControl, GPUVRam, GPUEnvironment, GPUFieldFlags,
+                          GPUCopyBusyCycles>
+    GPU;
 typedef Protobuf::MessageField<GPU, TYPESTRING("gpu"), 5> GPUField;
 
 typedef Protobuf::Field<Protobuf::FixedBytes<0x80000>, TYPESTRING("ram"), 1> SPURam;
