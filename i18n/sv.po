@@ -37,7 +37,7 @@ msgstr "Okänt format för SBI-post %u i %s; resten av filen ignoreras.\n"
 #: src/cdrom/cdriso-sbi.cc:63
 #, c-format
 msgid "Loaded SBI file: %s.\n"
-msgstr "Läste in SBI-fil: %s.\n"
+msgstr "SBI-filen %s lästes in.\n"
 
 #: src/cdrom/cdriso.cc:241
 #, c-format
@@ -76,7 +76,7 @@ msgstr "Ingen MSAA"
 #: src/core/OpenGL_GPU/gpu_opengl.cc:679
 #, c++-format
 msgid "{}x MSAA"
-msgstr "{}x MSAA"
+msgstr "{}× MSAA"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:699 src/gpu/soft/gpu.cc:321
 msgid "Use linear filtering"
@@ -166,7 +166,7 @@ msgstr "Kärnkontroll: Hoppa från 0x%08x till 0x%08x\n"
 
 #: src/core/debug.cc:193
 msgid "Read 8 map"
-msgstr "Läs 8 karta"
+msgstr "Karta över 8-bitars läsningar"
 
 #: src/core/debug.cc:200
 msgid "Read 16 map"
@@ -290,8 +290,8 @@ msgid ""
 "GDB server: refusing breakpoint at %08x, the debugger is disabled (use "
 "-debugger)\n"
 msgstr ""
-"GDB-server: vägrar brytpunkt vid %08x eftersom felsökaren är inaktiverad "
-"(använd -debugger)\n"
+"GDB-servern avvisar en brytpunkt vid %08x eftersom felsökaren är inaktiverad"
+" (använd -debugger)\n"
 
 #: src/core/gdb-server.cc:877
 msgid "GDB client"
@@ -3194,7 +3194,7 @@ msgstr "Spara till fil"
 #: src/gui/widgets/dynarec_disassembly.cc:73
 #: src/gui/widgets/dynarec_disassembly.cc:74
 msgid "Disassembler Error"
-msgstr "Disassembler-fel"
+msgstr "Fel vid disassemblering"
 
 #: src/gui/widgets/dynarec_disassembly.cc:75
 msgid ""
@@ -4698,7 +4698,7 @@ msgstr "Minneskort 2"
 
 #: src/gui/widgets/memcard_manager.h:43
 msgid "Import Memory Card file"
-msgstr "Importera minneskortfil"
+msgstr "Importera en minneskortfil"
 
 #: src/gui/widgets/memcard_manager.h:44
 msgid "Export Memory Card file"
