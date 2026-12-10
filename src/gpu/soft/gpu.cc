@@ -416,7 +416,7 @@ static constexpr inline uint16_t BGR24to16(uint32_t BGR) { return PCSX::SoftGPU:
 
 static constexpr inline uint16_t BGR24to16(PCSX::GPU::EmptyColor) { return 0; }
 
-void PCSX::SoftGPU::impl::write0(ClearCache *) {}
+void PCSX::SoftGPU::impl::write0(ClearCache *prim) { dispatch(prim); }
 
 void PCSX::SoftGPU::impl::write0(FastFill *prim) { dispatchDraw(prim); }
 
@@ -483,6 +483,9 @@ void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs,
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
           PCSX::GPU::Modulation modulation>
 void PCSX::SoftGPU::impl::exec(Poly<shading, shape, textured, blend, modulation> *prim) {
+    if constexpr (textured == Textured::Yes) {
+        if (!m_disableTexturesInPolygons) loadClutCache(prim->clutX(), prim->clutY(), prim->tpage.texDepth);
+    }
     int16_t x0 = prim->x[0];
     int16_t y0 = prim->y[0];
     int16_t x1 = prim->x[1];
@@ -695,6 +698,9 @@ void PCSX::SoftGPU::impl::exec(Line<shading, lineType, blend> *prim) {
 
 template <PCSX::GPU::Size size, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend, PCSX::GPU::Modulation modulation>
 void PCSX::SoftGPU::impl::exec(Rect<size, textured, blend, modulation> *prim) {
+    if constexpr (textured == Textured::Yes) {
+        if (!m_disableTexturesInRectangles) loadClutCache(prim->clutX(), prim->clutY(), m_globalTextTP);
+    }
     int16_t w, h;
 
     int16_t x0 = prim->x;
@@ -975,7 +981,10 @@ void PCSX::SoftGPU::impl::write1(CtrlReset *) {
     m_softDisplay.Interlaced = false;
 }
 
-void PCSX::SoftGPU::impl::write1(CtrlClearFifo *) {}
+void PCSX::SoftGPU::impl::write1(CtrlClearFifo *) {
+    m_queue.sync();
+    invalidateClutCache();
+}
 
 void PCSX::SoftGPU::impl::write1(CtrlIrqAck *) { acknowledgeIRQ1(); }
 
