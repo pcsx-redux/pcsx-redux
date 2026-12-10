@@ -42,7 +42,7 @@ msgstr "SBI-fil inläst: %s.\n"
 #: src/cdrom/cdriso.cc:241
 #, c-format
 msgid "Track %.2d (%s) - Start %.2d:%.2d:%.2d, Length %.2d:%.2d:%.2d\n"
-msgstr "Spår %.2d (%s): start %.2d:%.2d:%.2d, längd %.2d:%.2d:%.2d\n"
+msgstr "Spår %.2d (%s) – start %.2d:%.2d:%.2d, längd %.2d:%.2d:%.2d\n"
 
 #: src/cdrom/cdriso.cc:260
 #, c-format
@@ -178,7 +178,7 @@ msgstr "Karta över 32-bitars läsningar"
 
 #: src/core/debug.cc:214
 msgid "Write 8 map"
-msgstr "Skriv 8 karta"
+msgstr "Skrivning av byte utanför minneskartan"
 
 #: src/core/debug.cc:221
 msgid "Write 16 map"
@@ -317,7 +317,7 @@ msgstr "100 % bakgrund + 100 % förgrund"
 
 #: src/core/gpu.cc:1504 src/core/gpulogger.cc:581
 msgid "100% Back - 100% Front"
-msgstr "100 % bak, 100 % fram"
+msgstr "100 % bakgrund − 100 % förgrund"
 
 #: src/core/gpu.cc:1504 src/core/gpulogger.cc:575
 msgid "50% Back + 50% Front"
@@ -635,7 +635,7 @@ msgstr "Sparar minneskortet %s\n"
 #: src/core/pad.cc:1285 src/core/pad.cc:1409
 #, c-format
 msgid "Unknown command for pad: %02X\n"
-msgstr "Okänd kommando för pad: %02X\n"
+msgstr "Okänt handkontrollkommando: %02X\n"
 
 #: src/core/pad.cc:1525
 msgid "Pad configuration"
@@ -679,7 +679,7 @@ msgstr ""
 
 #: src/core/pad.cc:1562
 msgid "Pad"
-msgstr "Pad"
+msgstr "Handkontroll"
 
 #: src/core/pad.cc:1571
 msgid "Set defaults"
@@ -1203,7 +1203,7 @@ msgstr "Spelberoende dithering (långsam)"
 
 #: src/gpu/soft/gpu.cc:303
 msgid "No dithering (fastest)"
-msgstr "Ingen dithering (snabbaste)"
+msgstr "Inget gitter (snabbast)"
 
 #: src/gpu/soft/gpu.cc:304
 msgid "Always dither g-shaded polygons (slowest)"
@@ -1212,11 +1212,11 @@ msgstr ""
 
 #: src/gpu/soft/gpu.cc:306
 msgid "Soft GPU configuration"
-msgstr "Mjuk GPU-konfiguration"
+msgstr "Inställningar för programvaru-GPU"
 
 #: src/gpu/soft/gpu.cc:307
 msgid "Dithering"
-msgstr "Dithering"
+msgstr "Gitter"
 
 #: src/gpu/soft/gpu.cc:312
 msgid "Use cached dithering tables"
@@ -1526,7 +1526,7 @@ msgstr "Öppna och stäng skivluckan"
 
 #: src/gui/gui-menubar.cc:133
 msgid "Reset settings..."
-msgstr "Återställ inställningar…"
+msgstr "Återställ inställningarna…"
 
 #: src/gui/gui-menubar.cc:137
 msgid "Reboot"
@@ -1743,7 +1743,7 @@ msgstr "Visa VRAM-visaren #"
 
 #: src/gui/gui-menubar.cc:306
 msgid "Show GPU logger"
-msgstr "Visa GPU-loggar"
+msgstr "Visa GPU-loggaren"
 
 #: src/gui/gui-menubar.cc:307
 msgid "Show GPU dump recorder / player"
@@ -2807,7 +2807,7 @@ msgstr "Avbryt vid mappning av läsningar av ord"
 
 #: src/gui/widgets/breakpoints.cc:416
 msgid "Break on byte write map"
-msgstr "Bryt på byte skrivkarta"
+msgstr "Bryt vid skrivning av byte utanför minneskartan"
 
 #: src/gui/widgets/breakpoints.cc:418
 msgid "Break on half write map"
@@ -2982,7 +2982,7 @@ msgstr "Inmatning"
 
 #: src/gui/widgets/cputrace.cc:37
 msgid "Export CPU trace as text"
-msgstr "Exportera CPU-spårning som text"
+msgstr "Exportera CPU-spårningen som text"
 
 #: src/gui/widgets/cputrace.cc:38
 msgid "Save CPU trace"
@@ -3906,7 +3906,7 @@ msgstr "Lägg till brytpunkt"
 
 #: src/gui/widgets/gpulogger.cc:400
 msgid "Enable, then X, Y, width, height:"
-msgstr "Aktivera och ange sedan X, Y, bredd, höjd:"
+msgstr "Aktivera och ange sedan X, Y, bredd och höjd:"
 
 #: src/gui/widgets/gpulogger.cc:411 src/gui/widgets/typed_debugger.cc:264
 msgid "Read"
@@ -5855,16 +5855,16 @@ msgid ""
 "If you want to change this setting later, you can go to the\n"
 "Configuration -> System menu."
 msgstr ""
-"PCSX-Redux kan uppdatera sig självt automatiskt.\n"
+"PCSX-Redux kan uppdateras automatiskt.\n"
 "\n"
-"Om du aktiverar automatiska uppdateringar söker programmet efter\n"
-"uppdateringar vid start. Inga personuppgifter eller identifierbara token\n"
-"skickas i processen. Uppdateringsservern drivs av PCSX-Redux-projektet\n"
+"Om du aktiverar automatisk uppdatering söker programmet efter\n"
+"uppdateringar vid start. Inga personuppgifter eller token som kan\n"
+"identifiera dig skickas. Uppdateringsservern drivs av PCSX-Redux-projektet\n"
 "bakom Cloudflare, som kan se din IP-adress precis som andra CDN-tjänster.\n"
 "\n"
-"När en uppdatering finns får du en fråga om att hämta och\n"
-"installera den. Du kan fortfarande hämta versioner av PCSX-Redux\n"
-"på vanligt sätt från webbplatsen.\n"
+"Om en uppdatering finns tillgänglig får du frågan om du vill hämta och\n"
+"installera den. Du kan fortfarande hämta versioner av PCSX-Redux som vanligt\n"
+"från webbplatsen.\n"
 "\n"
 "Du kan ändra inställningen senare via menyn\n"
 "Konfiguration -> System."
