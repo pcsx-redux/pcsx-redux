@@ -180,6 +180,35 @@ bool hasScheme(std::string_view name) {
 // Names that PCdrv never turns into file paths.
 bool isPCdrvNetName(std::string_view name) { return startsWith(name, "probe:") || hasScheme(name); }
 
+// The contents of args:// and about://, or nullopt when the name is neither, or is
+// args:// with no -guestarg given. See PCDRV.md in ps1dev/standards.
+std::optional<std::string> pcdrvBufferContents(std::string_view name) {
+    if (name == "args://") {
+        auto& guestArgs = PCSX::g_system->getArgs().getGuestArgs();
+        if (guestArgs.empty()) return std::nullopt;
+        std::string ret;
+        for (auto& arg : guestArgs) {
+            ret += arg;
+            ret += '\0';
+        }
+        return ret;
+    }
+    if (name == "about://") {
+        auto& debugSettings = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>();
+        auto& version = PCSX::g_system->getVersion().version;
+        bool net = false;
+#ifndef __EMSCRIPTEN__
+        net = debugSettings.get<PCSX::Emulator::DebugSettings::PCdrvNet>();
+#endif
+        std::string schemes = "about";
+        if (!PCSX::g_system->getArgs().getGuestArgs().empty()) schemes += " args";
+        if (net) schemes += " tcp";
+        return fmt::format("host=pcsx-redux\nversion={}\nfiles=1\nschemes={}\nprobe={}\n",
+                           version.empty() ? "unknown" : version, schemes, net ? "net" : "");
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
 void PCSX::R3000Acpu::psxShutdown() { Shutdown(); }
@@ -247,6 +276,19 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     }
                     memFile->rSeek(m_regs.GPR.n.a0);
                     auto filename = memFile->gets<false>();
+                    if (auto contents = pcdrvBufferContents(filename)) {
+                        Slice slice;
+                        slice.acquire(std::move(*contents));
+                        fd = m_availableFDs.front();
+                        m_availableFDs.pop_front();
+                        auto file = m_pcdrvFiles.insert(
+                            fd, new PCdrvFile(IO<File>(new BufferFile(std::move(slice))), PCdrvFile::Kind::Buffer));
+                        file->m_relativeFilename = filename;
+                        regs.v0 = 0;
+                        regs.v1 = fd;
+                        m_regs.pc.increment();
+                        return false;
+                    }
                     if (isPCdrvNetName(filename)) {
                         // Network names never become file paths.
                         pcdrvOpenNet(filename);
@@ -296,6 +338,18 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     if (filei == m_pcdrvFiles.end()) {
                         regs.v0 = -1;
                         regs.v1 = -1;
+                        m_regs.pc.increment();
+                        return false;
+                    }
+                    if (filei->m_kind == PCdrvFile::Kind::Buffer) {
+                        // Unlike a file, the end of the buffer reads as 0 bytes, not as an error.
+                        IO<File> file = *filei;
+                        // Clamped first: read() allocates the size it is given.
+                        size_t left = file->size() - file->rTell();
+                        auto slice = file->read(std::min(static_cast<size_t>(regs.a2), left));
+                        regs.v0 = 0;
+                        regs.v1 = slice.size();
+                        if (slice.size()) memFile->writeAt(std::move(slice), regs.a3);
                         m_regs.pc.increment();
                         return false;
                     }
@@ -350,7 +404,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                         m_regs.pc.increment();
                         return false;
                     }
-                    if (filei->m_kind != PCdrvFile::Kind::File) {
+                    if ((filei->m_kind != PCdrvFile::Kind::File) && (filei->m_kind != PCdrvFile::Kind::Buffer)) {
                         regs.v0 = -1;
                         regs.v1 = -1;
                         m_regs.pc.increment();

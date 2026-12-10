@@ -23,6 +23,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "core/arguments.h"
 #include "gtest/gtest.h"
 
 static PCSX::CommandLine parse(std::initializer_list<const char*> args) {
@@ -85,6 +86,21 @@ TEST(CommandLine, DisplayAndPCdrvNet) {
     EXPECT_TRUE(negated.has("no-softgputhreaded"));
     EXPECT_FALSE(negated.has("pcdrvnet"));
     EXPECT_EQ(negated.value("pcdrvnetallow"), std::nullopt);
+}
+
+TEST(CommandLine, GuestArgs) {
+    auto args = parse({"-loadexe", "dir/prog.ps-exe", "-guestarg", "hello", "-guestarg", "--verbose"});
+    ASSERT_EQ(args.status(), PCSX::CommandLine::Status::Ok) << args.message();
+    PCSX::Arguments parsed(args);
+    EXPECT_EQ(parsed.getGuestArgs(), (std::vector<std::string>{"prog.ps-exe", "hello", "--verbose"}));
+
+    auto noExe = parse({"-guestarg", "x"});
+    ASSERT_EQ(noExe.status(), PCSX::CommandLine::Status::Ok) << noExe.message();
+    EXPECT_EQ(PCSX::Arguments(noExe).getGuestArgs(), (std::vector<std::string>{"PSX.EXE", "x"}));
+
+    auto none = parse({"-loadexe", "prog.ps-exe"});
+    ASSERT_EQ(none.status(), PCSX::CommandLine::Status::Ok) << none.message();
+    EXPECT_TRUE(PCSX::Arguments(none).getGuestArgs().empty());
 }
 
 TEST(CommandLine, LastValueWins) {

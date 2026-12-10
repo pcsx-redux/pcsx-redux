@@ -23,6 +23,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/commandline.h"
 
@@ -89,8 +90,13 @@ class Arguments {
     // Empty means the current directory.
     std::string_view getPortablePath() const { return m_portablePath; }
 
+    // The guest program's argv, served by PCdrv as args://: the executable's file name, then
+    // every -guestarg in order. Empty when no -guestarg was given.
+    const std::vector<std::string>& getGuestArgs() const { return m_guestArgs; }
+
   private:
     std::string m_portablePath = "";
+    std::vector<std::string> m_guestArgs;
     bool m_luaStdoutEnabled = false;
     bool m_tuiEnabled = false;
     bool m_stdoutEnabled = false;
