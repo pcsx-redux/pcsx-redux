@@ -175,6 +175,10 @@ class Counters {
     // Brings the scanline position up to date, then returns the current line. Only call from the
     // CPU side: it can raise the vblank IRQ.
     uint32_t scanline();
+    // GP1(00h): the line restarts, a line before line 0, so the next vblank IRQ comes Y2 + 1 lines
+    // later; a reset outside vblank enters it and raises the IRQ at once. Measured on v0 and v2.
+    void gpuReset();
+    uint32_t cyclesPerLine() const { return wholeCyclesPerLine(); }
 
     void serialize(SaveStateWrapper*);
     void deserialize(const SaveStateWrapper*);

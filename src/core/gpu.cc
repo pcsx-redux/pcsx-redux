@@ -422,19 +422,25 @@ PCSX::GPU::BeamPosition PCSX::GPU::beamPosition() {
 }
 
 uint32_t PCSX::GPU::readStatusFromBus() {
+    if (m_resetHoldUntil && (g_emulator->m_cpu->m_regs.cycle < m_resetHoldUntil)) return m_resetHoldStatus;
+    m_resetHoldUntil = 0;
     uint32_t ret = readStatus() & ~0x80002000;
     const uint32_t mode = m_statusControl[8];
     // In 480i (GP1(08h) bits 5 and 2), bit 31 is 1 on the displayed lines of the frame that follows
-    // a long one and 0 everywhere else; in every other mode it is the line's parity on displayed
-    // lines and 0 elsewhere. Same on v0 and v2. Bit 13 is the field flag on v2 and stays clear in
+    // a long one; in every other mode it is the parity of the VRAM row being shown, GP1(05h) Y plus
+    // the line, on displayed lines. Outside the display range it is GP1(05h) Y's parity, 480i too.
+    // Same on v0 and v2. Bit 13 is the field flag on v2 and stays clear in
     // 480i on v0; there is no GPU revision setting, so this models v2.
     if (((mode & 0x2c) == 0x24) && (m_fieldOverride >= 0)) return ret | (uint32_t(m_fieldOverride) << 31);
     // A detached GPU (the dump player's) is not on the emulated machine's beam; reading the live
     // counters would advance them. It reports the held flag and no displayed line.
     if (m_detached) return ret | (m_fieldFlag ? 0x00002000 : 0);
     const auto beam = beamPosition();
+    const uint32_t y = m_statusControl[5] >> 10;
     if (beam.field) ret |= 0x00002000;
-    if (beam.active && (((mode & 0x24) == 0x24) ? !beam.field : (beam.line & 1))) ret |= 0x80000000;
+    bool b31 = y & 1;
+    if (beam.active) b31 = ((mode & 0x24) == 0x24) ? !beam.field : ((y + beam.line) & 1);
+    if (b31) ret |= 0x80000000;
     return ret;
 }
 
@@ -647,6 +653,11 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_processor->reset();
             m_defaultProcessor.setActive();
             m_dmaDirection = 0;
+            if (!m_detached && !m_replayingGP1) {
+                m_resetHoldStatus = readStatusFromBus();
+                g_emulator->m_counters->gpuReset();
+                m_resetHoldUntil = g_emulator->m_cpu->m_regs.cycle + 2 * g_emulator->m_counters->cyclesPerLine();
+            }
             // GP1(00h) also resets the display mode, which readStatusFromBus() keys on, and sets
             // the field flag.
             m_statusControl[8] = 0x08000000;
