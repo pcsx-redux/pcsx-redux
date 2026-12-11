@@ -332,7 +332,7 @@ uint8_t PCSX::Memory::read8(uint32_t address) {
         [[likely]];
         const uint32_t offset = address & 0xffff;
         return *(pointer + offset);
-    } else if (takeBusError(address)) [[unlikely]] {
+    } else if (takeBusError(address, false)) [[unlikely]] {
         return 0xff;
     } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
         if ((address & 0xffff) < 0x400) {
@@ -389,7 +389,7 @@ uint16_t PCSX::Memory::read16(uint32_t address) {
         [[likely]];
         const uint32_t offset = address & 0xffff;
         return SWAP_LEu16(*(uint16_t *)(pointer + offset));
-    } else if (takeBusError(address)) [[unlikely]] {
+    } else if (takeBusError(address, false)) [[unlikely]] {
         return 0xffff;
     } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
         if ((address & 0xffff) < 0x400) {
@@ -482,7 +482,7 @@ uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
         [[likely]];
         const uint32_t offset = address & 0xffff;
         return SWAP_LEu32(*(uint32_t *)(pointer + offset));
-    } else if (takeBusError(address)) [[unlikely]] {
+    } else if (takeBusError(address, false)) [[unlikely]] {
         return 0xffffffff;
     } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
         if ((address & 0xffff) < 0x400) {
@@ -548,6 +548,14 @@ int PCSX::Memory::sendReadToLua(const uint32_t address, const size_t size) {
     return nresult;
 }
 
+bool PCSX::Memory::luaHandlesUnknown(bool write) const {
+    auto L = *g_emulator->m_lua;
+    L.getfield(write ? "UnknownMemoryWrite" : "UnknownMemoryRead", LUA_GLOBALSINDEX);
+    const bool handled = !L.isnil();
+    L.pop();
+    return handled;
+}
+
 bool PCSX::Memory::sendWriteToLua(const uint32_t address, const size_t size, uint32_t value) {
     auto L = *g_emulator->m_lua;
     bool write_handled = false;
@@ -610,7 +618,7 @@ void PCSX::Memory::write8(uint32_t address, uint32_t value) {
     } else if (const auto ram = unisolatedRamStore(page)) {
         *(ram + (address & 0xffff)) = static_cast<uint8_t>(value);
         g_emulator->m_cpu->ClearStore(address & (~3));
-    } else if (takeBusError(address)) [[unlikely]] {
+    } else if (takeBusError(address, true)) [[unlikely]] {
         return;
     } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
         if ((address & 0xffff) < 0x400) {
@@ -657,7 +665,7 @@ void PCSX::Memory::write16(uint32_t address, uint32_t value) {
     } else if (const auto ram = unisolatedRamStore(page)) {
         *(uint16_t *)(ram + (address & 0xffff)) = SWAP_LEu16(static_cast<uint16_t>(value));
         g_emulator->m_cpu->ClearStore(address & (~3));
-    } else if (takeBusError(address)) [[unlikely]] {
+    } else if (takeBusError(address, true)) [[unlikely]] {
         return;
     } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
         if ((address & 0xffff) < 0x400) {
@@ -705,7 +713,7 @@ void PCSX::Memory::write32(uint32_t address, uint32_t value) {
     } else if (const auto ram = unisolatedRamStore(page)) {
         *(uint32_t *)(ram + (address & 0xffff)) = SWAP_LEu32(value);
         g_emulator->m_cpu->ClearStore(address & (~3));
-    } else if (takeBusError(address)) [[unlikely]] {
+    } else if (takeBusError(address, true)) [[unlikely]] {
         return;
     } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
         if ((address & 0xffff) < 0x400) {

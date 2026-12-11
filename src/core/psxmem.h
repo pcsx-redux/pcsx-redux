@@ -357,10 +357,13 @@ class Memory {
     bool m_busErrorArmed = false;
     bool m_busErrorTaken = false;
     bool decodesBusError(uint32_t address) const;
-    bool takeBusError(uint32_t address) {
+    // A Lua UnknownMemoryRead/UnknownMemoryWrite handler is a device the script puts in the gap,
+    // so it answers instead of the fault.
+    bool luaHandlesUnknown(bool write) const;
+    bool takeBusError(uint32_t address, bool write) {
         if (!m_busErrorArmed) [[likely]] return false;
         m_busErrorArmed = false;
-        if (!decodesBusError(address)) return false;
+        if (!decodesBusError(address) || luaHandlesUnknown(write)) return false;
         m_busErrorTaken = true;
         return true;
     }
