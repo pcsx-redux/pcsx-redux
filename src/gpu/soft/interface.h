@@ -223,6 +223,7 @@ class impl final : public GPU, private SoftRenderer {
     // texpage gets its dither bit forced. It follows the same rule over the same texpage sequence.
     bool m_statusDitherMode = false;
 
+    void exec(ClearCache *) { invalidateClutCache(); }
     void exec(FastFill *);
     void exec(BlitVramVram *);
     void exec(TPage *prim) { texturePage(prim); }
