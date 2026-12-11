@@ -422,9 +422,17 @@ PCSX::GPU::BeamPosition PCSX::GPU::beamPosition() {
 }
 
 uint32_t PCSX::GPU::readStatusFromBus() {
-    if (m_resetHoldUntil && (g_emulator->m_cpu->m_regs.cycle < m_resetHoldUntil)) return m_resetHoldStatus;
-    m_resetHoldUntil = 0;
     uint32_t ret = readStatus() & ~0x80002000;
+    // Right after GP1(00h), bit 23 still reads its value from before the reset (SCPH-5501, 7001,
+    // 9002); two hblanks later it reads the new one. The hold length is a model choice, and the rest
+    // of the word is read live.
+    if (m_resetHoldUntil) {
+        if (g_emulator->m_cpu->m_regs.cycle < m_resetHoldUntil) {
+            ret = (ret & ~0x00800000) | (m_resetHoldStatus & 0x00800000);
+        } else {
+            m_resetHoldUntil = 0;
+        }
+    }
     const uint32_t mode = m_statusControl[8];
     // In 480i (GP1(08h) bits 5 and 2), bit 31 is 1 on the displayed lines of the frame that follows
     // a long one; in every other mode it is the parity of the VRAM row being shown, GP1(05h) Y plus
@@ -693,6 +701,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             write1(&ctrl);
         } break;
         case 3: {
+            m_resetHoldUntil = 0;
             CtrlDisplayEnable ctrl(value);
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
