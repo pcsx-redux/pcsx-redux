@@ -28,12 +28,12 @@ msgstr ""
 "\n"
 "检测到具有正确标头和文件名后缀为 ECM 的文件\n"
 
-#: src/cdrom/cdriso-sbi.cc:53
+#: src/cdrom/cdriso-sbi.cc:56
 #, c-format
 msgid "Unknown SBI record format %u in %s, ignoring the rest of the file.\n"
 msgstr ""
 
-#: src/cdrom/cdriso-sbi.cc:63
+#: src/cdrom/cdriso-sbi.cc:66
 #, c-format
 msgid "Loaded SBI file: %s.\n"
 msgstr "加载的 SBI 文件：%s\n"
@@ -152,6 +152,14 @@ msgstr "CD-ROM ID: %.9s\n"
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "CD-ROM EXE 名字：%.255s\n"
+
+#: src/core/cdrom.cc:2091
+#, c-format
+msgid ""
+"%.9s is LibCrypt protected and no SBI file was loaded. Put its "
+"redump.org .sbi file next to the image, with the same base name, or the game "
+"will fail its protection check.\n"
+msgstr ""
 
 #: src/core/debug.cc:157
 msgid "Execution map"
@@ -290,77 +298,77 @@ msgstr ""
 msgid "GDB client"
 msgstr "GDB 客户端"
 
-#: src/core/gpu.cc:345 src/core/gpu.cc:881 src/core/psxhw.h:97
+#: src/core/gpu.cc:345 src/core/gpu.cc:885 src/core/psxhw.h:97
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/gpu.cc:350 src/core/gpu.cc:886 src/core/psxhw.h:102
+#: src/core/gpu.cc:350 src/core/gpu.cc:890 src/core/psxhw.h:102
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/gpu.cc:1489
+#: src/core/gpu.cc:1500
 msgid "Color"
 msgstr ""
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:578
+#: src/core/gpu.cc:1515 src/core/gpulogger.cc:578
 msgid "100% Back + 100% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:581
+#: src/core/gpu.cc:1515 src/core/gpulogger.cc:581
 msgid "100% Back - 100% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1504 src/core/gpulogger.cc:575
+#: src/core/gpu.cc:1515 src/core/gpulogger.cc:575
 msgid "50% Back + 50% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1505 src/core/gpulogger.cc:584
+#: src/core/gpu.cc:1516 src/core/gpulogger.cc:584
 msgid "100% Back + 25% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1507
+#: src/core/gpu.cc:1518
 msgid "Blending"
 msgstr ""
 
-#: src/core/gpu.cc:1516 src/core/gpu.cc:1617
+#: src/core/gpu.cc:1527 src/core/gpu.cc:1628
 msgid "Shading: Flat"
 msgstr ""
 
-#: src/core/gpu.cc:1519 src/core/gpu.cc:1620
+#: src/core/gpu.cc:1530 src/core/gpu.cc:1631
 msgid "Shading: Gouraud"
 msgstr ""
 
-#: src/core/gpu.cc:1523
+#: src/core/gpu.cc:1534
 msgid "Textured"
 msgstr ""
 
-#: src/core/gpu.cc:1526 src/core/gpu.cc:1623 src/core/gpu.cc:1677
+#: src/core/gpu.cc:1537 src/core/gpu.cc:1634 src/core/gpu.cc:1688
 msgid "Semi-transparency blending"
 msgstr ""
 
-#: src/core/gpu.cc:1543 src/core/gpu.cc:1602 src/core/gpu.cc:1659
+#: src/core/gpu.cc:1554 src/core/gpu.cc:1613 src/core/gpu.cc:1670
 #, fuzzy, c-format
 msgid "Vertex %i"
 msgstr "顶点渲染器"
 
-#: src/core/gpu.cc:1567 src/core/gpu.cc:1648 src/core/gpu.cc:1690
+#: src/core/gpu.cc:1578 src/core/gpu.cc:1659 src/core/gpu.cc:1701
 #, c++-format
 msgid "Go to primitive##{}"
 msgstr ""
 
-#: src/core/gpu.cc:1575 src/core/gpu.cc:1700
+#: src/core/gpu.cc:1586 src/core/gpu.cc:1711
 #, fuzzy, c++-format
 msgid "Go to texture##{}"
 msgstr "Context##{0}"
 
-#: src/core/gpu.cc:1586 src/core/gpu.cc:1711
+#: src/core/gpu.cc:1597 src/core/gpu.cc:1722
 #, c++-format
 msgid "Go to CLUT##{}"
 msgstr ""
 
-#: src/core/gpu.cc:1629
+#: src/core/gpu.cc:1640
 #, c-format
 msgid "Line %i"
 msgstr ""

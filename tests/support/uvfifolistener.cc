@@ -277,7 +277,9 @@ TEST(UvFifo, ReadableNotifierFires) {
     // the notifier instead of polling never learns the connection is gone.
     const int beforeClose = notifications;
     client.reset();
-    pump(&loop, 500);
+    // The client closes gracefully (shutdown, then the peer's EOF), which can
+    // take well over half a second on Windows, so wait for it instead.
+    pumpFor(&loop, [&]() { return notifications > beforeClose && serverSide->isClosed(); }, 10000);
     EXPECT_GT(notifications, beforeClose);
     EXPECT_TRUE(serverSide->isClosed());
 

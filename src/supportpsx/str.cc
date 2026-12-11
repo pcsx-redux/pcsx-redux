@@ -29,10 +29,11 @@ SOFTWARE.
 #include <string.h>
 
 #include <algorithm>
+#include <optional>
 
 #include "fmt/format.h"
-#include "supportpsx/adpcm.h"
 #include "supportpsx/iec-60908b.h"
+#include "supportpsx/xa.h"
 
 namespace {
 
@@ -203,8 +204,15 @@ PCSX::STR::Result PCSX::STR::encode(const Settings &settings, const FrameSource 
     // One frame is in the encoder at a time, so one worker does all of it; 0 would start one per core to sit idle,
     // for every movie the tool encodes at once.
     DCT::Encoder encoder(1, settings.transform);
-    ADPCM::Encoder xa;
-    xa.reset(ADPCM::Encoder::Mode::XA);
+    std::optional<XA::Writer> xa;
+    if (channels) {
+        XA::Settings audio;  // 4 bits a sample
+        audio.channels = channels;
+        audio.rate = rate;
+        audio.fileNumber = settings.fileNumber;
+        audio.channelNumber = settings.channelNumber;
+        xa.emplace(audio);
+    }
 
     Planes planes;
     std::vector<uint8_t> bs;  // the frame being cut into sectors
@@ -267,45 +275,31 @@ PCSX::STR::Result PCSX::STR::encode(const Settings &settings, const FrameSource 
         const size_t at = out.size();
         out.resize(at + IEC60908b::FRAMESIZE_RAW, 0);
         uint8_t *sector = out.data() + at;
+        if (interleave && lba % interleave == 0) {
+            xa->writeSector(pcm.subspan(std::min(pcmFrame * channels, pcm.size())), IEC60908b::MSF(lba + 150), sector);
+            pcmFrame += xa->framesPerSector();
+            lastAudio = at;
+            result.audioSectors++;
+            continue;
+        }
         memcpy(sector, IEC60908b::SYNC, sizeof(IEC60908b::SYNC));
         IEC60908b::MSF(lba + 150).toBCD(sector + 12);
         sector[15] = 2;
+        // Data, real time.
         IEC60908b::SubHeaders sub;
         sub.fileNumber = settings.fileNumber;
         sub.channelNumber = settings.channelNumber;
-        if (interleave && lba % interleave == 0) {
-            // Audio, Form 2, real time. Coding: stereo in bit 0, 18900 Hz in bit 2, 4 bits a sample.
-            sub.subMode = 0x64;
-            sub.codingInfo = static_cast<uint8_t>((channels == 2 ? 1 : 0) | (rate == 18900 ? 4 : 0));
-            sub.toBuffer(sector + 16);
-            int16_t group[224];
-            for (unsigned g = 0; g < 18; g++) {
-                for (unsigned s = 0; s < 224; s++) {
-                    const size_t i = pcmFrame * channels + s;
-                    group[s] = i < pcm.size() ? pcm[i] : 0;
-                }
-                pcmFrame += channels == 2 ? 112 : 224;
-                xa.processXABlock(group, sector + 24 + g * 128, ADPCM::Encoder::XAMode::FourBits, channels);
-            }
-            lastAudio = at;
-            result.audioSectors++;
-        } else {
-            // Data, real time.
-            sub.subMode = 0x48;
-            sub.codingInfo = 0;
-            sub.toBuffer(sector + 16);
-            putChunkHeader(sector + 24, chunk, chunks, result.frames, bytesUsed, result.width, result.height,
-                           bs.data());
-            memcpy(sector + 24 + 32, bs.data() + chunk * 2016u, 2016);
-            chunk++;
-        }
+        sub.subMode = 0x48;
+        sub.codingInfo = 0;
+        sub.toBuffer(sector + 16);
+        putChunkHeader(sector + 24, chunk, chunks, result.frames, bytesUsed, result.width, result.height, bs.data());
+        memcpy(sector + 24 + 32, bs.data() + chunk * 2016u, 2016);
+        IEC60908b::computeEDCECC(sector);
+        chunk++;
     }
     if (result.frames == 0) return fail("no frames");
-    if (lastAudio != SIZE_MAX) {
-        out[lastAudio + 18] |= 0x80;  // EOF, in both copies of the last audio sector's submode
-        out[lastAudio + 22] |= 0x80;
-    }
-    for (size_t at = first; at < out.size(); at += IEC60908b::FRAMESIZE_RAW) IEC60908b::computeEDCECC(out.data() + at);
+    // The last audio sector is only known once the video has run out.
+    if (lastAudio != SIZE_MAX) XA::Writer::markEndOfFile(out.data() + lastAudio);
     result.sectors = static_cast<unsigned>((out.size() - first) / IEC60908b::FRAMESIZE_RAW);
     result.averageQScale = static_cast<double>(qsum) / result.frames;
     return result;

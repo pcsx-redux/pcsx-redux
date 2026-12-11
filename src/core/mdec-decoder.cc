@@ -282,11 +282,10 @@ void PCSX::MDECDecoder::Tables::clearScale() {
 }
 
 void PCSX::MDECDecoder::Tables::setStandard() {
-    // The standard quant table is what nearly every game uploads.
-    memcpy(qtY, PCSX::DCT::standardQuantTable(), sizeof(qtY));
-    memcpy(qtUV, PCSX::DCT::standardQuantTable(), sizeof(qtUV));
-    memcpy(scale, c_standardScaleTable, sizeof(scale));
-    customScale = false;
+    // The standard quant table is what nearly every game uploads. Loaded as an
+    // upload would be, so the prescaled tables the decoder reads follow.
+    setQuant(PCSX::DCT::standardQuantTable(), PCSX::DCT::standardQuantTable());
+    setScale(c_standardScaleTable);
 }
 
 // psx-spx real_idct_core. dst = src * scaletable with src diagonally mirrored,
