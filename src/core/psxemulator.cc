@@ -121,9 +121,12 @@ PCSX::Emulator::Emulator()
       m_spu(new PCSX::SPU::impl()),
       m_webServer(new PCSX::WebServer()),
       m_rewindRing(new RewindRing()),
-      m_allocTracker(new PCSX::AllocTracker) {
+      m_allocTracker(new PCSX::AllocTracker),
+      m_listener(g_system->m_eventBus) {
     auto L = *m_lua;
     L.openlibs();
+    // Whatever pauses the emulation, a frame step's own pause included, ends the frame step.
+    m_listener.listen<Events::ExecutionFlow::Pause>([this](auto&) { m_frameStepPending = false; });
 }
 
 void PCSX::Emulator::setLua() {
@@ -282,6 +285,9 @@ void PCSX::Emulator::vsync() {
 void PCSX::Emulator::dispatchVSync() {
     while (m_vsyncPending) {
         m_vsyncPending--;
+        // Sampled before the listeners run: a frame step asked for by one of them, or from
+        // the update() below, waits for the next vsync rather than stopping on this one.
+        const bool frameStep = m_frameStepPending;
         g_system->m_eventBus->signal<Events::GPU::VSync>({});
         g_system->update(true);
         // A frame has been produced, so let Execute() unwind at the next block
@@ -294,7 +300,19 @@ void PCSX::Emulator::dispatchVSync() {
         if (interval > 0 && !(++m_rewind_counter % interval)) {
             createRewindState();
         }
+
+        // The vsyncs still pending stay so until the emulation runs again.
+        if (frameStep && m_frameStepPending) {
+            g_system->pause();
+            break;
+        }
     }
+}
+
+void PCSX::Emulator::frameStep() {
+    if (g_system->running()) return;
+    m_frameStepPending = true;
+    g_system->resume();
 }
 
 void PCSX::Emulator::createRewindState() {

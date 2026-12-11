@@ -150,6 +150,9 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
             if (ImGui::MenuItem(_("Pause emulation"), "F6", nullptr, g_system->running())) {
                 g_system->pause();
             }
+            if (ImGui::MenuItem(_("Frame step"), "F7", nullptr, !g_system->running())) {
+                g_emulator->frameStep();
+            }
             if (ImGui::MenuItem(_("Soft Reset"), "F8")) {
                 g_system->softReset();
             }
