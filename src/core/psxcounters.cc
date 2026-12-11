@@ -269,8 +269,6 @@ void PCSX::Counters::update() {
         }
         set();
 
-        m_hSyncCount++;
-
         // Counter 0 gate: triggered by Hblank
         if (isGateEnabled(0, m_rcnts[0].mode)) {
             switch (gateSyncMode(m_rcnts[0].mode)) {
@@ -312,33 +310,60 @@ void PCSX::Counters::update() {
             PCSX::g_emulator->m_sio1->poll();
         }
 
-        // Trigger VBlank IRQ when VBlank starts
-        if (m_hSyncCount == VBlankStart[PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>()]) {
-            m_fieldCount++;
-            setIrq(0x01);
-            PCSX::g_emulator->vsync();
+        startLine();
+    }
+}
 
-            // Counter 1 gate: triggered by VBlank start
-            if (isGateEnabled(1, m_rcnts[1].mode)) {
-                switch (gateSyncMode(m_rcnts[1].mode)) {
-                    case 1:  // Reset at VBlank
-                    case 2:  // Reset at VBlank + pause outside
-                        writeCounterInternal(1, 0);
-                        break;
-                    case 3:  // Pause until first VBlank, then free run
-                        if (!m_rcnts[1].gateStarted) {
-                            m_rcnts[1].gateStarted = 1;
-                            recalculateRate(1);
-                            writeCounterInternal(1, 0);
-                            set();
-                        }
-                        break;
+void PCSX::Counters::startLine() {
+    auto &gpu = PCSX::g_emulator->m_gpu;
+    if (m_lastLine) {
+        m_lastLine = false;
+        m_hSyncCount = 0;
+        if (!m_framePresented) PCSX::g_emulator->vsync();
+        m_framePresented = false;
+    } else {
+        m_hSyncCount++;
+    }
+
+    const uint32_t mode = gpu->getStatusControl(8);
+    const bool pal = mode & 0x08;
+    uint32_t length = pal ? 314 : 263;
+    if (mode & 0x20) length = (pal ? 312 : 262) + (gpu->m_fieldFlag ? 1 : 0);
+    if (m_hSyncCount + 1 >= length) {
+        m_lastLine = true;
+        if (mode & 0x20) gpu->m_fieldFlag = !gpu->m_fieldFlag;
+    }
+
+    const auto [y1, y2] = gpu->verticalRange();
+    if (m_hSyncCount == y1) m_inVBlank = false;
+    if ((m_hSyncCount == y2) && !m_inVBlank) {
+        m_inVBlank = true;
+        vblankEdge();
+    }
+}
+
+void PCSX::Counters::vblankEdge() {
+    setIrq(0x01);
+    if (!m_framePresented) {
+        m_framePresented = true;
+        PCSX::g_emulator->vsync();
+    }
+
+    // Counter 1 gate: triggered by VBlank start
+    if (isGateEnabled(1, m_rcnts[1].mode)) {
+        switch (gateSyncMode(m_rcnts[1].mode)) {
+            case 1:  // Reset at VBlank
+            case 2:  // Reset at VBlank + pause outside
+                writeCounterInternal(1, 0);
+                break;
+            case 3:  // Pause until first VBlank, then free run
+                if (!m_rcnts[1].gateStarted) {
+                    m_rcnts[1].gateStarted = 1;
+                    recalculateRate(1);
+                    writeCounterInternal(1, 0);
+                    set();
                 }
-            }
-        }
-
-        if (m_hSyncCount >= m_HSyncTotal[PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>()]) {
-            m_hSyncCount = 0;
+                break;
         }
     }
 }
@@ -510,15 +535,22 @@ uint32_t PCSX::Counters::readTarget(uint32_t index) {
     return m_rcnts[index].target;
 }
 
-uint32_t PCSX::Counters::linesPerFrame() {
-    return m_HSyncTotal[PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>()];
+uint32_t PCSX::Counters::scanline() {
+    update();
+    return m_hSyncCount;
 }
 
-uint32_t PCSX::Counters::linesSinceVBlank() {
+void PCSX::Counters::gpuReset() {
     update();
-    auto video = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>();
-    uint32_t total = m_HSyncTotal[video];
-    return (m_hSyncCount + total - VBlankStart[video]) % total;
+    m_rcnts[3].target = nextLineLength();
+    writeCounterInternal(3, 0);
+    m_hSyncCount = 262;
+    m_lastLine = true;
+    if (!m_inVBlank) {
+        m_inVBlank = true;
+        vblankEdge();
+    }
+    set();
 }
 
 uint32_t PCSX::Counters::nextLineLength() {
@@ -593,7 +625,9 @@ void PCSX::Counters::init() {
     }
 
     m_hSyncCount = 0;
-    m_fieldCount = 0;
+    m_lastLine = false;
+    m_inVBlank = true;
+    m_framePresented = false;
     m_audioFrames = PCSX::g_emulator->m_spu->getCurrentFrames();
     set();
 }

@@ -122,15 +122,24 @@ class Counters {
     static const uint32_t CountToOverflow = 0;
     static const uint32_t CountToTarget = 1;
 
-    static inline const uint32_t VBlankStart[] = {243, 256};
-
     static const uint16_t JITTER_FLAGS = (Rc2OneEighthClock | RcIrqRegenerate | RcCountToTarget);
 
     Rcnt m_rcnts[CounterQuantity];
 
+    // The scanline the beam is on, 0 at the top of the frame. A frame is 263 lines in NTSC and 314
+    // in PAL, GP1(08h).3; with the interlace bit, GP1(08h).5, it is 262 or 312 lines plus the field
+    // flag, which then toggles on its last line. Vblank is a level, set when the line reaches
+    // GP1(07h) Y2 and cleared when it reaches Y1; the IRQ is its rising edge, so a Y2 past the last
+    // line raises none. Measured on v0 and v2 GPUs, NTSC and PAL.
     uint32_t m_hSyncCount = 0;
-    // Incremented at every vblank start; its parity names the field that vblank opened.
-    uint32_t m_fieldCount = 0;
+    // The current line is the frame's last: the next hblank starts line 0.
+    bool m_lastLine = false;
+    bool m_inVBlank = true;
+    // The emulator's frame (Emulator::vsync()) ran this frame. It runs at the vblank IRQ, or when a
+    // frame without one ends, so the display keeps updating whatever the guest does with Y2.
+    bool m_framePresented = false;
+    void startLine();
+    void vblankEdge();
     uint32_t m_audioFrames = 0;
     // How far the CPU may trail the audio clock, in 44.1kHz frames (250ms).
     static constexpr int32_t kMaxAudioLagFrames = 44100 / 4;
@@ -163,14 +172,13 @@ class Counters {
     // updating any counter state, so debugger views can call it.
     uint32_t peekCounter(uint32_t index);
 
-    // Brings the scanline position up to date, then returns the hblanks elapsed since the
-    // last vblank start. Only call from the CPU side: it can raise the vblank IRQ.
-    uint32_t linesSinceVBlank();
-    // Lines from one vblank IRQ to the next at the current system type.
-    uint32_t linesPerFrame();
-    // True for the field silicon runs at 263 lines in NTSC 480i, the one GPUSTAT.31 reads 1
-    // in. Redux runs both fields at the same length.
-    bool longField() const { return (m_fieldCount & 1) == 0; }
+    // Brings the scanline position up to date, then returns the current line. Only call from the
+    // CPU side: it can raise the vblank IRQ.
+    uint32_t scanline();
+    // GP1(00h): the line restarts, a line before line 0, so the next vblank IRQ comes Y2 + 1 lines
+    // later; a reset outside vblank enters it and raises the IRQ at once. Measured on v0 and v2.
+    void gpuReset();
+    uint32_t cyclesPerLine() const { return wholeCyclesPerLine(); }
 
     void serialize(SaveStateWrapper*);
     void deserialize(const SaveStateWrapper*);

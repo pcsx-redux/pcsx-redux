@@ -108,17 +108,25 @@ class GPU {
         bool field;     // the interlace field flag, GPUSTAT.13 on a v2 GPU
         bool active;    // between the GP1(07h) Y1 and Y2 lines
     };
-    // Where the beam is, in the display mode `mode` (a GP1(08h) word).
-    BeamPosition beamPosition(uint32_t mode);
+    BeamPosition beamPosition();
+    // GP1(07h) Y1 and Y2. A range never written reads as Y1=10h, Y2=100h, what GP1(00h) sets.
+    std::pair<uint32_t, uint32_t> verticalRange() const {
+        const uint32_t y1 = m_statusControl[7] & 0x3ff;
+        const uint32_t y2 = (m_statusControl[7] >> 10) & 0x3ff;
+        if ((y1 | y2) == 0) return {0x10, 0x100};
+        return {y1, y2};
+    }
     // When 0 or 1, readStatusFromBus() reports this as GPUSTAT.31 in NTSC 480i instead of following the
     // emulated beam, and leaves GPUSTAT.13 clear. Set by the GPU dump player.
     int8_t m_fieldOverride = -1;
-    // The interlace field flag a v2 GPU reports as GPUSTAT.13. While GP1(08h).5 is set it toggles on
-    // the last scanline of every frame, and the frame it is set in is the long one; it is derived
-    // from the counters' field parity, flipped when m_fieldPhase is set. While GP1(08h).5 is clear
-    // it holds m_heldField. Both are save-stated.
-    bool m_heldField = true;
-    bool m_fieldPhase = false;
+    // The interlace field flag a v2 GPU reports as GPUSTAT.13. While GP1(08h).5 is set the counters
+    // toggle it on the last scanline of every frame, and the frame it is set in is the long one;
+    // while GP1(08h).5 is clear it holds. GP1(00h) sets it.
+    bool m_fieldFlag = true;
+    // A GPUSTAT read in the two hblanks after GP1(00h) returns bit 23 from before it (measured on v0
+    // and v2 straight after the write, and the new value two hblanks later). GP1(03h) ends the hold.
+    uint64_t m_resetHoldUntil = 0;
+    uint32_t m_resetHoldStatus = 0;
     // Set while restoreState() replays the GP1 bank: the counters may not be restored yet, and
     // reading them would advance them, so the replay leaves the field flag alone.
     bool m_replayingGP1 = false;
@@ -252,8 +260,8 @@ class GPU {
         m_readFifo->reset();
         m_processor->reset();
         m_defaultProcessor.setActive();
-        m_heldField = true;
-        m_fieldPhase = false;
+        m_fieldFlag = true;
+        m_resetHoldUntil = 0;
     }
     virtual void clearVRAM() = 0;
     virtual GLuint getVRAMTexture() = 0;
