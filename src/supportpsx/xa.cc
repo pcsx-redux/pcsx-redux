@@ -28,6 +28,10 @@ SOFTWARE.
 
 #include <string.h>
 
+#include <algorithm>
+
+#include "fmt/format.h"
+
 namespace {
 
 constexpr unsigned c_soundGroups = 18;
@@ -93,5 +97,68 @@ void PCSX::XA::Writer::markEndOfFile(uint8_t *sector) {
 
 std::string PCSX::XA::encodeStream(const StreamSettings &settings, std::span<const std::vector<int16_t>> tracks,
                                    std::vector<uint8_t> &sectors) {
-    return "not implemented";
+    const Settings &audio = settings.audio;
+    if (auto error = check(audio); !error.empty()) return error;
+    const unsigned speed = settings.speed;
+    if (speed != 1 && speed != 2) return "the speed is 1 or 2";
+    const unsigned frames = framesPerSector(audio);
+    // The drive reads 75 * speed sectors a second, and each track plays `rate` frames of them a second.
+    if ((75 * speed * frames) % audio.rate) {
+        return fmt::format("{}-bit {} at {} Hz, read at speed {}, does not come round in a whole number of sectors",
+                           audio.bits, audio.channels == 2 ? "stereo" : "mono", audio.rate, speed);
+    }
+    const unsigned stride = 75 * speed * frames / audio.rate;
+    const size_t count = tracks.size();
+    if (count == 0) return "an XA stream has at least one track";
+    if (count > stride) {
+        return fmt::format("{} tracks do not fit: {}-bit {} at {} Hz, read at speed {}, interleaves {} tracks at most",
+                           count, audio.bits, audio.channels == 2 ? "stereo" : "mono", audio.rate, speed, stride);
+    }
+    if (audio.channelNumber + count - 1 > 31) {
+        return fmt::format("{} tracks from channel {} go past channel 31", count, audio.channelNumber);
+    }
+
+    const size_t perSector = size_t(frames) * audio.channels;
+    std::vector<size_t> lengths(count);  // in sectors
+    size_t groups = 0;
+    for (size_t i = 0; i < count; i++) {
+        lengths[i] = (tracks[i].size() + perSector - 1) / perSector;
+        groups = std::max(groups, lengths[i]);
+    }
+    if (groups == 0) return "no track of the XA stream has any sound";
+
+    std::vector<Writer> writers;
+    writers.reserve(count);
+    for (size_t i = 0; i < count; i++) {
+        Settings track = audio;
+        track.channelNumber = static_cast<uint8_t>(audio.channelNumber + i);
+        writers.emplace_back(track);
+    }
+
+    const size_t first = sectors.size();
+    const size_t total = groups * stride;
+    sectors.resize(first + total * IEC60908b::FRAMESIZE_RAW, 0);
+    for (size_t lba = 0; lba < total; lba++) {
+        uint8_t *sector = sectors.data() + first + lba * IEC60908b::FRAMESIZE_RAW;
+        const size_t slot = lba % stride, group = lba / stride;
+        const IEC60908b::MSF msf(static_cast<uint32_t>(lba + 150));
+        if (slot < count && group < lengths[slot]) {
+            writers[slot].writeSector(std::span(tracks[slot]).subspan(group * perSector), msf, sector);
+            if (group == lengths[slot] - 1) Writer::markEndOfFile(sector);
+            continue;
+        }
+        // Form 2 and nothing else, on the channel a track in this slot would have.
+        memcpy(sector, IEC60908b::SYNC, sizeof(IEC60908b::SYNC));
+        msf.toBCD(sector + 12);
+        sector[15] = 2;
+        const size_t channel = audio.channelNumber + slot;
+        IEC60908b::SubHeaders sub;
+        sub.fileNumber = audio.fileNumber;
+        sub.channelNumber = channel < 32 ? static_cast<uint8_t>(channel) : 0;
+        sub.subMode = 0x20;
+        sub.codingInfo = 0;
+        sub.toBuffer(sector + 16);
+        IEC60908b::computeEDCECC(sector);
+    }
+    return {};
 }

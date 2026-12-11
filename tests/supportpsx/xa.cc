@@ -246,7 +246,7 @@ TEST(XA, aStreamIsWholeGroupsForEverySetting) {
         unsigned channels, rate, bits, speed, stride;
     };
     const Case cases[] = {
-        {1, 37800, 4, 2, 16}, {2, 37800, 4, 2, 8}, {1, 37800, 8, 2, 8}, {2, 37800, 8, 2, 4},
+        {1, 37800, 4, 2, 16}, {2, 37800, 4, 2, 8},  {1, 37800, 8, 2, 8},  {2, 37800, 8, 2, 4},
         {1, 18900, 4, 2, 32}, {2, 18900, 4, 2, 16}, {1, 18900, 8, 2, 16}, {2, 18900, 8, 2, 8},
         {1, 37800, 4, 1, 8},  {2, 37800, 4, 1, 4},  {1, 37800, 8, 1, 4},  {2, 37800, 8, 1, 2},
         {1, 18900, 4, 1, 16}, {2, 18900, 4, 1, 8},  {1, 18900, 8, 1, 8},  {2, 18900, 8, 1, 4},
@@ -260,8 +260,8 @@ TEST(XA, aStreamIsWholeGroupsForEverySetting) {
         const std::vector<std::vector<int16_t>> tracks = {
             tone(c.channels, c.rate, PCSX::XA::framesPerSector(settings.audio), 440.0)};
         std::vector<uint8_t> out;
-        const auto what = ::testing::Message() << c.channels << " channels, " << c.rate << " Hz, " << c.bits
-                                               << " bits, speed " << c.speed;
+        const auto what = ::testing::Message()
+                          << c.channels << " channels, " << c.rate << " Hz, " << c.bits << " bits, speed " << c.speed;
         ASSERT_EQ(PCSX::XA::encodeStream(settings, tracks, out), "") << what;
         ASSERT_EQ(out.size(), c.stride * c_raw) << what;
         EXPECT_EQ(out[18], 0xe4) << what;
@@ -294,7 +294,13 @@ TEST(XA, streamsThatCannotBeWrittenAreRefused) {
     auto refused = [&](std::span<const std::vector<int16_t>> tracks) {
         std::vector<uint8_t> out = before;
         const auto error = PCSX::XA::encodeStream(settings, tracks, out);
-        EXPECT_EQ(out, before);
+        if (!error.empty()) {
+            EXPECT_EQ(out, before);  // left as it was
+        } else {
+            // appended to
+            EXPECT_TRUE(out.size() >= before.size() && std::equal(before.begin(), before.end(), out.begin()));
+            EXPECT_EQ((out.size() - before.size()) % c_raw, 0u);
+        }
         return !error.empty();
     };
     const std::vector<std::vector<int16_t>> eight(8, pcm), nine(9, pcm), three(3, pcm), none, empty(2);
