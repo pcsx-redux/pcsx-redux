@@ -56,8 +56,12 @@ void PCSX::SPU::ReverbUnit::store(SPUCHAN* voice, int ns) {
 // arrive in 32-bit units, hence the * 4.
 int PCSX::SPU::ReverbUnit::wrapOffset(int offset, int extraSample) const {
     offset = offset * 4 + rvb.CurrAddr + extraSample;
-    while (offset > 0x3ffff) offset = rvb.StartAddr + (offset - 0x40000);
-    while (offset < rvb.StartAddr) offset = 0x3ffff - (rvb.StartAddr - offset);
+    // The work area runs from StartAddr to the end of SPU RAM and is circular in
+    // both directions. StartAddr is a register value * 4, so size is never 0.
+    const int size = 0x40000 - rvb.StartAddr;
+    int rel = (offset - rvb.StartAddr) % size;
+    if (rel < 0) rel += size;
+    offset = rvb.StartAddr + rel;
     if (offset == irqIndex) irqHit = true;
     return offset;
 }
