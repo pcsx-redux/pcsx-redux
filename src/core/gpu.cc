@@ -709,8 +709,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
-            // GPUREAD keeps its value across GP1(00h).
+            // GPUREAD keeps its value across GP1(00h), but the next GP1(10h) answer keeps no high bits.
             m_readLatchPending = false;
+            m_queryKeep = 0;
             // GP1(00h) and GP1(01h) both end a running GP0(80h) copy: bit 26 sets on the next read.
             m_copyBusyUntil = 0;
         } break;
@@ -808,26 +809,41 @@ uint32_t PCSX::GPU::readData() {
 }
 
 void PCSX::GPU::write1(CtrlQuery *ctrl) {
+    // A v2 GPU writes only the answer's own field and keeps the bits above it from the last value
+    // GPUREAD was loaded with (a drained VRAM read or a previous answer); GP1(00h) clears those.
+    // Indices 7 and 8 write the whole word. A v0 GPU keeps bits 19-31 instead, not modelled.
+    uint32_t value, mask;
     switch (ctrl->type()) {
         case CtrlQuery::TextureWindow:
-            m_dataRet = m_textureWindowRaw;
-            return;
+            value = m_textureWindowRaw;
+            mask = 0xfffff;
+            break;
         case CtrlQuery::DrawAreaStart:
-            m_dataRet = m_drawingStartRaw;
-            return;
+            value = m_drawingStartRaw;
+            mask = 0xfffff;
+            break;
         case CtrlQuery::DrawAreaEnd:
-            m_dataRet = m_drawingEndRaw;
-            return;
+            value = m_drawingEndRaw;
+            mask = 0xfffff;
+            break;
         case CtrlQuery::DrawOffset:
-            m_dataRet = m_drawingOffsetRaw;
-            return;
+            value = m_drawingOffsetRaw;
+            mask = 0x3fffff;
+            break;
         // Index 7 answers 2 on a v2 GPU; a v0 GPU leaves GPUREAD unchanged.
         case CtrlQuery::GpuType:
-            m_dataRet = 2;
-            return;
+            value = 2;
+            mask = 0xffffffff;
+            break;
+        case CtrlQuery::Zero:
+            value = 0;
+            mask = 0xffffffff;
+            break;
         default:
             return;
     }
+    m_dataRet = (m_queryKeep & ~mask) | (value & mask);
+    m_queryKeep = m_dataRet;
 }
 
 void PCSX::GPU::dumpField() {
@@ -1309,6 +1325,8 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+            // The read's words are copied now: on silicon a VRAM write issued before the CPU has read
+            // them all waits for the read to drain, so the read never returns the new data.
             m_gpu->m_vramReadSlice = m_gpu->getVRAM();
             // Silicon: a read of two words or more leaves its first word in GPUREAD once drained.
             // A one-word read leaves an older word there instead, which is not modelled.
@@ -1337,11 +1355,11 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                 // Columns past 1023 wrap to the start of the same row.
                 const size_t row = size_t(m_gpu->resolveVramY(l)) * 1024;
                 const unsigned cols = std::min(w, 1024 - x);
-                slice.borrow(m_gpu->m_vramReadSlice, (row + x) * 2, cols * 2);
+                slice.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + (row + x) * 2, cols * 2);
                 push(std::move(slice));
                 if (cols < w) {
                     Slice rest;
-                    rest.borrow(m_gpu->m_vramReadSlice, row * 2, (w - cols) * 2);
+                    rest.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + row * 2, (w - cols) * 2);
                     push(std::move(rest));
                 }
             }
@@ -1356,7 +1374,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                     pad.copy(&openBus, sizeof(openBus));
                 } else {
                     const size_t at = size_t(m_gpu->resolveVramY(l)) * 1024 + ((x + w) & c_Coord10Mask);
-                    pad.borrow(m_gpu->m_vramReadSlice, at * 2, 2);
+                    pad.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + at * 2, 2);
                 }
                 push(std::move(pad));
             }

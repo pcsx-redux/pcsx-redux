@@ -41,3 +41,13 @@ TEST(DMARewrite2, Interpreter) {
 }
 
 TEST(DMARewrite2, Dynarec) { EXPECT_EQ(runSuite("-dynarec", "src/mips/tests/dma/rewrite2/dma-rewrite2.ps-exe"), 0); }
+
+// GPUREAD between transfers: reads past the end of a C0h, GP1(10h) answers keeping the bits above
+// their field, and an upload into a read that has not been drained.
+TEST(GPUReadLatch, Interpreter) {
+    EXPECT_EQ(runSuite("-interpreter", "src/mips/tests/gpu/gpuread-latch/gpuread-latch.ps-exe"), 0);
+}
+
+TEST(GPUReadLatch, Dynarec) {
+    EXPECT_EQ(runSuite("-dynarec", "src/mips/tests/gpu/gpuread-latch/gpuread-latch.ps-exe"), 0);
+}
