@@ -18,9 +18,11 @@ permissions:
 
 # A labeled run posts the announcement, so it gets a group of its own and is
 # never lost. Other pull request runs group per pull request, and a newer run
-# cancels the older one, queued or running: the older one is for a head the
-# pull request has since left, and a commit it no longer heads is left to the
-# hourly run. Their job then groups per head commit, keeping one pending job
+# cancels the older one, queued or running. Runs can enter the group out of
+# order, so the surviving run may come from an older event; it writes the
+# status of the head the pull request has now, read from the API, and a commit
+# the pull request no longer heads is left to the hourly run. Their job then
+# groups per event head commit, keeping one pending job
 # and cancelling the one it replaces, so two pull requests on one commit run in
 # turn and runs on other commits never wait behind them. The hourly and manual
 # runs write every status and stay serialized in 'rfc'; they read the pull

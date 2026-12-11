@@ -149,12 +149,16 @@ async function run({ github, context, core, now = Date.now(), stakeholdersText }
     const prs = await openPrs(github, owner, repo);
     const { rows, bySha } = await evaluate(github, owner, repo, prs, now);
     const payload = context.payload;
-    // A pull request event runs in its head commit's concurrency group, so it
-    // only writes the status of that commit. Statuses on other commits are
-    // left to the serialized hourly run (see rfc.yml).
-    const own = context.eventName === 'pull_request_target'
-        ? new Map([...bySha].filter(([sha]) => sha === payload.pull_request.head.sha))
-        : bySha;
+    // A pull request event only writes the status of its pull request's head,
+    // read now rather than from the event: runs can enter their concurrency
+    // group out of order, so the run that survives may carry an older head.
+    // Statuses on other commits are left to the serialized hourly run (see rfc.yml).
+    let own = bySha;
+    if (context.eventName === 'pull_request_target') {
+        const mine = prs.find((p) => p.number === payload.pull_request.number);
+        const head = mine ? mine.head.sha : payload.pull_request.head.sha;
+        own = new Map([...bySha].filter(([sha]) => sha === head));
+    }
     await publishStatuses(github, core, owner, repo, own, target, now);
     if (context.eventName === 'pull_request_target' && payload.action === 'labeled' && payload.label.name === LABEL) {
         await announce(github, owner, repo, payload.pull_request, rows, target, stakeholdersText);
