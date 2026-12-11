@@ -49,6 +49,8 @@ MemoryEditor::MemoryEditor(bool& show, size_t base_addr, size_t &goto_addr) : Op
 	PreviewEndianness = 0;
 	PreviewDataType = ImGuiDataType_S32;
         RestoreOffset = true;
+    SelAnchor = SelCursor = (size_t)-1;
+    Selecting = false;
 }
 
 void MemoryEditor::GotoAddrAndHighlight(size_t addr_min, size_t addr_max)
@@ -91,6 +93,97 @@ ImU8 MemoryEditor::ReadByte(size_t addr) const
 	if (Cache.BulkReadFn) return Cache.read(addr);
 	if (ReadFn) return ReadFn(addr);
 	return 0;
+}
+
+// Maps a screen position to the byte address under it, clamped to the displayed memory.
+// 'origin' is the screen position of the top-left of the scrolled contents.
+size_t MemoryEditor::AddrFromPoint(const Sizes& s, const ImVec2& origin, const ImVec2& point, size_t mem_size) const
+{
+	if (mem_size == 0) return (size_t)-1;
+	const size_t lines = (mem_size + Cols - 1) / Cols;
+	const float fy = (point.y - origin.y) / s.LineHeight;
+	const size_t line = fy < 0.0f ? 0 : std::min((size_t)fy, lines - 1);
+	const float x = point.x - origin.x;
+	size_t col = 0;
+	if (OptShowAscii && x >= s.OffsetAsciiMinX)
+	{
+		const float fx = (x - s.OffsetAsciiMinX) / s.GlyphWidth;
+		col = std::min((size_t)fx, (size_t)Cols - 1);
+	}
+	else
+	{
+		const size_t group_size = DataTypeGetSize(PreviewDataType);
+		for (int n = 0; n < Cols; n++)
+		{
+			float byte_pos_x = s.OffsetHexMinX + s.ByteWidth * n + s.ByteSpacingWidth * (n / group_size);
+			if (OptMidColsCount > 0)
+				byte_pos_x += (float)(n / OptMidColsCount) * s.SpacingBetweenMidCols;
+			if (x < byte_pos_x) break;
+			col = n;
+		}
+	}
+	return std::min(line * Cols + col, mem_size - 1);
+}
+
+// Copies the selected bytes to the clipboard as space separated hex values.
+void MemoryEditor::CopySelection(size_t mem_size) const
+{
+	if (SelAnchor == (size_t)-1 || SelCursor == (size_t)-1 || mem_size == 0) return;
+	const size_t first = std::min(SelAnchor, SelCursor);
+	const size_t last = std::min(std::max(SelAnchor, SelCursor), mem_size - 1);
+	std::string text;
+	text.reserve((last - first + 1) * 3);
+	for (size_t addr = first; addr <= last; addr++)
+	{
+		if (addr != first) text += ' ';
+		text += fmt::format(fmt::runtime(OptUpperCaseHex ? "{:02X}" : "{:02x}"), ReadByte(addr));
+	}
+	ImGui::SetClipboardText(text.c_str());
+}
+
+// Pastes hex values from the clipboard at the start of the selection, and selects the pasted bytes.
+// Accepts whitespace or comma separated tokens made of an even number of hex digits, with an optional 0x prefix.
+// Returns false, writing nothing, if the clipboard doesn't contain valid hex data.
+bool MemoryEditor::PasteClipboard(size_t mem_size)
+{
+	const char* text = ImGui::GetClipboardText();
+	if (!text || SelAnchor == (size_t)-1 || SelCursor == (size_t)-1) return false;
+
+	auto hex_value = [](char c) -> int {
+		if (c >= '0' && c <= '9') return c - '0';
+		if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+		if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+		return -1;
+	};
+	auto is_separator = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ','; };
+
+	std::vector<ImU8> bytes;
+	const char* p = text;
+	while (*p)
+	{
+		if (is_separator(*p)) { p++; continue; }
+		const char* end = p;
+		while (*end && !is_separator(*end)) end++;
+		if (end - p > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
+		if (p == end || ((end - p) & 1)) return false;
+		for (; p < end; p += 2)
+		{
+			const int hi = hex_value(p[0]);
+			const int lo = hex_value(p[1]);
+			if (hi < 0 || lo < 0) return false;
+			bytes.push_back((ImU8)((hi << 4) | lo));
+		}
+	}
+
+	const size_t start = std::min(SelAnchor, SelCursor);
+	if (bytes.empty() || start >= mem_size) return false;
+	const size_t count = std::min(bytes.size(), mem_size - start);
+	for (size_t i = 0; i < count; i++)
+		WriteFn(start + i, bytes[i]);
+	Cache.invalidate();
+	SelAnchor = start;
+	SelCursor = start + count - 1;
+	return true;
 }
 
 // Standalone Memory Editor window
@@ -166,6 +259,76 @@ void MemoryEditor::DrawContents(size_t mem_size)
 
 	size_t preview_data_type_size = DataTypeGetSize(PreviewDataType);
 
+	// Byte selection: a click selects a byte, dragging extends the selection to a range. A single selected byte is
+	// edited in place, while a range has no active text input so that CTRL-C / CTRL-V operate on the whole range.
+	if (SelAnchor >= mem_size || SelCursor >= mem_size)
+		SelAnchor = SelCursor = (size_t)-1;
+	const ImVec2 content_origin = ImGui::GetCursorScreenPos();
+	if (Selecting)
+	{
+		if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+		{
+			const ImVec2 mouse_pos = ImGui::GetIO().MousePos;
+			const size_t addr = AddrFromPoint(s, content_origin, mouse_pos, mem_size);
+			if (addr != (size_t)-1)
+				SelCursor = addr;
+			// Scroll while dragging outside of the view
+			const ImVec2 child_pos = ImGui::GetWindowPos();
+			const float scroll_step = s.LineHeight * 20.0f * ImGui::GetIO().DeltaTime;
+			if (mouse_pos.y < child_pos.y)
+				ImGui::SetScrollY(ImGui::GetScrollY() - scroll_step);
+			else if (mouse_pos.y > child_pos.y + ImGui::GetWindowSize().y)
+				ImGui::SetScrollY(ImGui::GetScrollY() + scroll_step);
+		}
+		else
+		{
+			Selecting = false;
+			if (SelAnchor == SelCursor && SelAnchor != (size_t)-1)
+			{
+				DataEditingAddr = SelAnchor;
+				DataEditingTakeFocus = true;
+			}
+		}
+	}
+	if (SelAnchor != SelCursor)
+	{
+		DataEditingAddr = (size_t)-1;
+		DataEditingTakeFocus = false;
+	}
+
+	size_t paste_edit_addr = (size_t)-1;
+	if (ImGui::IsWindowFocused() && !Selecting && SelAnchor != (size_t)-1)
+	{
+		// While a byte is being edited, its text input handles CTRL-C itself.
+		if (DataEditingAddr == (size_t)-1 && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C))
+			CopySelection(mem_size);
+		if (!read_only && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V) && PasteClipboard(mem_size))
+		{
+			// The text input is skipped this frame so that it doesn't paste on its own.
+			DataEditingAddr = (size_t)-1;
+			DataEditingTakeFocus = false;
+			if (SelAnchor == SelCursor)
+				paste_edit_addr = SelAnchor;
+			DataPreviewAddr = SelAnchor;
+		}
+	}
+	const bool has_selection_range = SelAnchor != SelCursor;
+	const size_t sel_min = std::min(SelAnchor, SelCursor);
+	const size_t sel_max = std::max(SelAnchor, SelCursor);
+	const ImU32 color_selection = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
+
+	auto begin_selection = [&](size_t addr) {
+		Selecting = true;
+		SelAnchor = SelCursor = addr;
+		DataEditingAddr = (size_t)-1;
+		DataEditingTakeFocus = false;
+		// User clicked away from any pattern search address, set them to -1
+		if (addr < HighlightMin || addr >= HighlightMax) {
+			DataPreviewAddr = addr;
+			HighlightMin = HighlightMax = (size_t)-1;
+		}
+	};
+
 	size_t data_editing_addr_next = (size_t)-1;
 	if (DataEditingAddr != (size_t)-1)
 	{
@@ -215,7 +378,9 @@ void MemoryEditor::DrawContents(size_t mem_size)
 				bool is_highlight_from_preview = (addr >= DataPreviewHighlightBase && addr < DataPreviewHighlightBase + preview_data_type_size);
 
 				ImU32 bg_color = 0;
-				if (is_highlight_from_user_range || is_highlight_from_user_func || is_highlight_from_preview)
+				if (has_selection_range && addr >= sel_min && addr <= sel_max)
+					bg_color = color_selection;
+				else if (is_highlight_from_user_range || is_highlight_from_user_func || is_highlight_from_preview)
 					bg_color = HighlightColor;
 				else if (BgColorFn)
 					bg_color = BgColorFn(addr);
@@ -323,10 +488,7 @@ void MemoryEditor::DrawContents(size_t mem_size)
 						MouseHovered = true;
 						MouseHoveredAddr = addr;
 						if (ImGui::IsMouseClicked(0))
-						{
-							DataEditingTakeFocus = true;
-							data_editing_addr_next = addr;
-						}
+							begin_selection(addr);
 					}
 				}
 			}
@@ -342,11 +504,9 @@ void MemoryEditor::DrawContents(size_t mem_size)
 				const size_t mouse_addr = (mouse_off_x >= 0.0f && mouse_off_x < s.OffsetAsciiMaxX - s.OffsetAsciiMinX) ? addr + (size_t)(mouse_off_x / s.GlyphWidth) : (size_t)-1;
 
 				ImGui::PushID(line_i);
-				if (ImGui::InvisibleButton("ascii", ImVec2(s.OffsetAsciiMaxX - s.OffsetAsciiMinX, s.LineHeight)))
-				{
-					DataEditingAddr = DataPreviewAddr = mouse_addr;
-					DataEditingTakeFocus = true;
-				}
+				ImGui::InvisibleButton("ascii", ImVec2(s.OffsetAsciiMaxX - s.OffsetAsciiMinX, s.LineHeight));
+				if (ImGui::IsItemActivated() && mouse_addr < mem_size)
+					begin_selection(mouse_addr);
 				if (ImGui::IsItemHovered())
 				{
 					MouseHovered = true;
@@ -359,6 +519,10 @@ void MemoryEditor::DrawContents(size_t mem_size)
 					{
 						draw_list->AddRectFilled(pos, ImVec2(pos.x + s.GlyphWidth, pos.y + s.LineHeight), ImGui::GetColorU32(ImGuiCol_FrameBg));
 						draw_list->AddRectFilled(pos, ImVec2(pos.x + s.GlyphWidth, pos.y + s.LineHeight), ImGui::GetColorU32(ImGuiCol_TextSelectedBg));
+					}
+					else if (has_selection_range && addr >= sel_min && addr <= sel_max)
+					{
+						draw_list->AddRectFilled(pos, ImVec2(pos.x + s.GlyphWidth, pos.y + s.LineHeight), color_selection);
 					}
 					else if (BgColorFn)
 					{
@@ -380,6 +544,9 @@ void MemoryEditor::DrawContents(size_t mem_size)
 	ImGui::SetCursorPosX(s.WindowWidth);
 	ImGui::Dummy(ImVec2(0.0f, 0.0f));
 	ImGui::SetCursorScreenPos(backup_pos);
+
+	if (paste_edit_addr != (size_t)-1 && data_editing_addr_next == (size_t)-1)
+		data_editing_addr_next = paste_edit_addr;
 
 	if (data_next && DataEditingAddr + 1 < mem_size)
 	{
@@ -423,6 +590,10 @@ void MemoryEditor::DrawContents(size_t mem_size)
 		}
 		GotoAddr = (size_t)-1;
 	}
+
+	// Keyboard navigation and goto move the edited byte, which becomes the current selection.
+	if (DataEditingAddr != (size_t)-1)
+		SelAnchor = SelCursor = DataEditingAddr;
 }
 
 void MemoryEditor::DrawOptionsLine(const Sizes& s, size_t mem_size)
