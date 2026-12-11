@@ -178,8 +178,8 @@ TEST_F(CDRIsoSBI, HasSBIFollowsTheFile) {
 }
 
 TEST(CDRIsoLibCrypt, KnownDiscs) {
-    EXPECT_TRUE(PCSX::CDRIso::isLibCryptDisc("SLES01906"));  // Mission: Impossible (Europe)
-    EXPECT_TRUE(PCSX::CDRIso::isLibCryptDisc("SCES01564"));  // Ape Escape (Europe)
+    EXPECT_TRUE(PCSX::CDRIso::isLibCryptDisc("SLES01906"));   // Mission: Impossible (Europe)
+    EXPECT_TRUE(PCSX::CDRIso::isLibCryptDisc("SCES01564"));   // Ape Escape (Europe)
     EXPECT_FALSE(PCSX::CDRIso::isLibCryptDisc("SLUS01016"));  // Mission: Impossible (USA)
     EXPECT_FALSE(PCSX::CDRIso::isLibCryptDisc(""));
     EXPECT_FALSE(PCSX::CDRIso::isLibCryptDisc("SLES0190"));
