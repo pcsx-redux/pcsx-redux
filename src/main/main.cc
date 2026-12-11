@@ -820,6 +820,15 @@ runner.init({
                 system->setEmergencyExit();
                 uvThread.setEmergencyExit();
             }
+#ifndef __EMSCRIPTEN__
+            else {
+                // A startup script may have left a request running with no timeout, and the join in
+                // the uv thread's teardown would wait on it forever. Cancel it while the thread and
+                // the Lua state are still alive, and let the callbacks drain.
+                PCSX::UvHttpRequest::cancelAll();
+                system->purgeAllEvents();
+            }
+#endif
             throw;
         }
     }

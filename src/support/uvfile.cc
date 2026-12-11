@@ -1275,8 +1275,9 @@ void PCSX::UvHttpRequest::begin() {
     } else {
         curl_easy_setopt(m_curlHandle, CURLOPT_CUSTOMREQUEST, m_request.method.c_str());
     }
-    if (!m_request.body.empty() || m_request.method == "POST" || m_request.method == "PUT" ||
-        m_request.method == "PATCH") {
+    // A HEAD never carries a body: setting one would make curl turn it into a POST.
+    if (m_request.method != "HEAD" && (!m_request.body.empty() || m_request.method == "POST" ||
+                                       m_request.method == "PUT" || m_request.method == "PATCH")) {
         curl_easy_setopt(m_curlHandle, CURLOPT_POSTFIELDS, m_request.body.data());
         curl_easy_setopt(m_curlHandle, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(m_request.body.size()));
     }

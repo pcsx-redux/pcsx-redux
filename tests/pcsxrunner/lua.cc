@@ -106,6 +106,26 @@ TEST(LuaRewind, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.rewind"), 0); }
 TEST(LuaHttpRequest, Interpreter) {
     EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", "18197", "-exec", "require 'tests.lua.http-request'"), 0);
 }
+// A startup script starts a request that never gets an answer and has no timeout, then fails. The failed startup must
+// cancel it, or the join of the uv thread waits on the transfer forever.
+TEST(LuaHttpRequest, StartupFailureCancelsRequests) {
+    static const char chunk[] = R"(
+local ffi = require 'ffi'
+ffi.cdef [[
+    typedef struct { uint16_t family; uint16_t port; uint32_t addr; uint8_t zero[8]; } httpreq_sockaddr_in;
+    int socket(int, int, int);
+    int bind(int, const void*, uint32_t);
+    int listen(int, int);
+]]
+local fd = ffi.C.socket(2, 1, 0)
+local addr = ffi.new('httpreq_sockaddr_in', { 2, 0x1f4b, 0x0100007f }) -- 127.0.0.1:19231, network order
+assert(ffi.C.bind(fd, addr, ffi.sizeof(addr)) == 0)
+assert(ffi.C.listen(fd, 8) == 0)
+Support.File.httpRequest({ url = 'http://127.0.0.1:19231/' }, function() end)
+error('expected startup failure')
+)";
+    EXPECT_ANY_THROW(runLuaInt("-exec", chunk));
+}
 TEST(LuaGdbReverse, Interpreter) {
     EXPECT_EQ(runLuaInt("-gdb", "-gdb-port", "3462", "-exec", "require 'tests.lua.gdb-reverse'"), 0);
 }
