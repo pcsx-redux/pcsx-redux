@@ -32,11 +32,13 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <cstdlib>
 #include <iterator>
 #include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "supportpsx/dct.h"
 #include "tests/core/mdec-decoder-cases.h"
 
 namespace {
@@ -192,6 +194,49 @@ TEST(MDECDecoder, aFrameIsTheEmulatorsMacroblocksInPlace) {
             EXPECT_EQ(fnv1a(mb, sizeof(mb)), goldenFor(same[i]->name)->rgb24);
         }
     }
+}
+
+// setStandard() has to leave the tables as usable as uploading the standard ones
+// does: the decoder reads the prescaled quant tables, not the raw ones.
+TEST(MDECDecoder, setStandardDecodesLikeUploadingTheStandardTables) {
+    const auto cases = MDECDecoderCases::all();
+    std::vector<uint16_t> stream;
+    unsigned n = 0;
+    for (auto &c : cases) {
+        if (c.uploadScale && memcmp(c.scale, MDECDecoderCases::c_stdScale, sizeof(c.scale)) == 0 &&
+            memcmp(c.quant, MDECDecoderCases::c_stdQuant, 64) == 0 &&
+            memcmp(c.quant + 64, MDECDecoderCases::c_stdQuant, 64) == 0) {
+            stream.insert(stream.end(), c.rl.begin(), c.rl.end());
+            n++;
+        }
+    }
+    ASSERT_GE(n, 8u);
+
+    PCSX::MDECDecoder::Tables uploaded;
+    uploaded.setQuant(PCSX::DCT::standardQuantTable(), PCSX::DCT::standardQuantTable());
+    uploaded.setScale(PCSX::MDECDecoder::standardScaleTable());
+    PCSX::MDECDecoder::Tables standard;
+    standard.setStandard();
+
+    const unsigned w = 16 * n, h = 16;
+    std::vector<uint8_t> want(w * h * 3), got(w * h * 3);
+    const auto a = PCSX::MDECDecoder::decodeFrame(stream.data(), static_cast<unsigned>(stream.size()), uploaded, w, h,
+                                                  false, want.data());
+    const auto b = PCSX::MDECDecoder::decodeFrame(stream.data(), static_cast<unsigned>(stream.size()), standard, w, h,
+                                                  false, got.data());
+    EXPECT_EQ(a.status.anomaly, PCSX::MDECDecoder::Anomaly::None);
+    EXPECT_EQ(b.status.anomaly, PCSX::MDECDecoder::Anomaly::None);
+    EXPECT_EQ(b.consumed, a.consumed);
+    EXPECT_EQ(memcmp(standard.iqY, uploaded.iqY, sizeof(uploaded.iqY)), 0);
+    EXPECT_EQ(memcmp(standard.iqUV, uploaded.iqUV, sizeof(uploaded.iqUV)), 0);
+    EXPECT_EQ(standard.customScale, uploaded.customScale);
+    unsigned differ = 0, maxErr = 0;
+    for (size_t i = 0; i < want.size(); i++) {
+        const unsigned e = static_cast<unsigned>(std::abs(int(want[i]) - int(got[i])));
+        if (e) differ++;
+        if (e > maxErr) maxErr = e;
+    }
+    EXPECT_EQ(differ, 0u) << "of " << want.size() << " bytes, max error " << maxErr;
 }
 
 // The emulator reads unbounded and never sees these; a file decode must stop.
