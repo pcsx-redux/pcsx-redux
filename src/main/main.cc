@@ -805,6 +805,9 @@ runner.init({
 #endif
             system->pause();
             system->m_eventBus->signal(PCSX::Events::Quitting{});
+#ifndef __EMSCRIPTEN__
+            PCSX::UvHttpRequest::cancelAll();
+#endif
             system->purgeAllEvents();
         } catch (...) {
             // This will ensure we don't do certain cleanups that are awaiting other tasks,

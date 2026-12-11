@@ -131,4 +131,46 @@ function TestHttpRequest:test_badArguments()
     passes = passes + 3
 end
 
+function TestHttpRequest:test_throwingCallbackDoesNotStopOthers()
+    local co = coroutine.running()
+    local second = false
+    Support.File.httpRequest({ url = base .. 'httpreq-info' }, function() error('expected test error') end)
+    Support.File.httpRequest({ url = base .. 'httpreq-info' }, function(s)
+        second = s == 200
+        coroutine.resume(co)
+    end)
+    if not second then coroutine.yield() end
+    eq(second, true)
+end
+
+function TestHttpRequest:test_badMethodDoesNotLeak()
+    -- Each rejected call used to leave an ffi callback allocated, which runs out after a few hundred.
+    for i = 1, 300 do
+        lu.assertErrorMsgContains('method', Support.File.httpRequest, { method = {}, url = 'http://x/' }, function() end)
+    end
+    passes = passes + 300
+    local status = fetch({ url = base .. 'httpreq-info' })
+    eq(status, 200)
+end
+
+-- A server that accepts the connection and never answers. Left pending on purpose with no timeout: the run only
+-- finishes if quitting cancels the transfer.
+function TestHttpRequest:test_zzNeverAnswersIsCancelledAtExit()
+    if ffi.os ~= 'Linux' then return end
+    ffi.cdef [[
+        typedef struct { uint16_t family; uint16_t port; uint32_t addr; uint8_t zero[8]; } httpreq_sockaddr_in;
+        int socket(int, int, int);
+        int bind(int, const void*, uint32_t);
+        int listen(int, int);
+    ]]
+    local fd = ffi.C.socket(2, 1, 0)
+    lu.assertTrue(fd >= 0)
+    local addr = ffi.new('httpreq_sockaddr_in', { 2, 0x1e4b, 0x0100007f }) -- 127.0.0.1:19230, network order
+    lu.assertEquals(ffi.C.bind(fd, addr, ffi.sizeof(addr)), 0)
+    lu.assertEquals(ffi.C.listen(fd, 8), 0)
+    NeverAnswersFd = fd
+    Support.File.httpRequest({ url = 'http://127.0.0.1:19230/' }, function() end)
+    passes = passes + 3
+end
+
 function TestHttpRequest:test_zzReport() print('HTTP-REQUEST PASS ' .. passes) end

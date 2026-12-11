@@ -452,6 +452,9 @@ class UvHttpRequest : public UvThreadOp {
         std::string error;
     };
     static void start(Request&& request, uv_loop_t* loop, std::function<void(Response&&)>&& done);
+    // Fails every in-flight request, and any started later, with an error. Needed at shutdown, where a transfer
+    // without a timeout would otherwise keep its async handle, and so the main loop, alive forever.
+    static void cancelAll();
 
   private:
     UvHttpRequest(Request&& request, std::function<void(Response&&)>&& done)
@@ -459,6 +462,7 @@ class UvHttpRequest : public UvThreadOp {
     virtual bool canCache() const override { return false; }
     virtual void downloadDone(CURLMsg* message) override;
     void begin();
+    void finish();
     static size_t writeTrampoline(char* ptr, size_t size, size_t nmemb, void* userdata);
 
     Request m_request;

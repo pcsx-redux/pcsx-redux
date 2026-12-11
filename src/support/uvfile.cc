@@ -34,6 +34,7 @@ SOFTWARE.
 
 #include <cstdint>
 #include <exception>
+#include <set>
 
 struct CurlContext {
     CurlContext(curl_socket_t sockfd, uv_loop_t *loop) : sockfd(sockfd) {
@@ -1239,7 +1240,28 @@ void PCSX::UvHttpRequest::start(Request&& request, uv_loop_t* loop, std::functio
     UvThreadOp::request([op](auto loop) { op->begin(); });
 }
 
+// Only touched from the uv thread.
+static std::set<PCSX::UvHttpRequest*> s_httpInFlight;
+static bool s_httpCancelled = false;
+
+void PCSX::UvHttpRequest::cancelAll() {
+    request([](auto loop) {
+        s_httpCancelled = true;
+        auto pending = s_httpInFlight;
+        for (auto* op : pending) {
+            op->m_response.error = "Cancelled";
+            op->finish();
+        }
+    });
+}
+
 void PCSX::UvHttpRequest::begin() {
+    if (s_httpCancelled) {
+        m_response.error = "Cancelled";
+        uv_async_send(m_async);
+        return;
+    }
+    s_httpInFlight.insert(this);
     m_curlHandle = curl_easy_init();
     curl_easy_setopt(m_curlHandle, CURLOPT_URL, m_request.url.c_str());
     curl_easy_setopt(m_curlHandle, CURLOPT_NOSIGNAL, 1L);
@@ -1279,6 +1301,11 @@ void PCSX::UvHttpRequest::downloadDone(CURLMsg* message) {
     } else {
         m_response.error = curl_easy_strerror(message->data.result);
     }
+    finish();
+}
+
+void PCSX::UvHttpRequest::finish() {
+    s_httpInFlight.erase(this);
     curl_multi_remove_handle(s_curlMulti, m_curlHandle);
     curl_easy_cleanup(m_curlHandle);
     curl_slist_free_all(m_headers);
