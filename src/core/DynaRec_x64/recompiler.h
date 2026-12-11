@@ -456,12 +456,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // key code this way.
     void endBlockOnStoreAhead(uint32_t code) {
         const uint32_t op = code >> 26;
-        if (m_inDelaySlot || !((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return;
+        if (!((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return;
         const unsigned rs = (code >> 21) & 0x1f;
         if (!m_gprs[rs].isConst()) return;
-        const uint32_t addr = (m_gprs[rs].val + (int16_t)code) & 0x1fffffff;
-        const uint32_t next = m_pc & 0x1fffffff;
-        if (addr >= next && addr - next < (MAX_BLOCK_SIZE + 8) * 4) m_stopCompiling = true;
+        // Compare host pointers, so a store through a RAM mirror or another segment still matches.
+        auto& memory = PCSX::g_emulator->m_mem;
+        const auto* target = memory->getPointer<const uint8_t>(m_gprs[rs].val + (int16_t)code);
+        const auto* next = memory->getPointer<const uint8_t>(m_pc);
+        if (target && next && target >= next && target - next < (MAX_BLOCK_SIZE + 8) * 4) m_stopCompiling = true;
     }
 
     // A linking branch compiled with a moved base still links to its own address + 8.
