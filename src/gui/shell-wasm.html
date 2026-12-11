@@ -56,6 +56,7 @@
         you load are read locally and never uploaded. <a href="/">More ps1dev tools</a>.</p>
       <p class="note" id="requirements">Needs a browser with WebGL 2 and SharedArrayBuffer: a current Chrome,
         Edge or Firefox. The first visit reloads the page once to enable the latter.</p>
+      <p class="note bad" id="persistence" hidden></p>
 
       <div id="controls">
         <span><button type="button" onclick="document.getElementById('loadFiles').click()">Load disc or exe...</button>
@@ -185,7 +186,11 @@
           var dir = '/home/web_user/.config/pcsx-redux';
           addRunDependency('persistent-dir');
           var inMemory = (why, e) => {
-            console.error(why + ' Settings, memory cards and save states will not be kept.', e || '');
+            // The status line is the runtime's to clear, so the warning gets its own note.
+            var note = document.getElementById('persistence');
+            note.textContent = why + ' Settings, memory cards and save states will not be kept.';
+            note.hidden = false;
+            console.error(note.textContent, e || '');
             removeRunDependency('persistent-dir');
           };
           if (!navigator.locks) {
