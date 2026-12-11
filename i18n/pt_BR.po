@@ -661,179 +661,178 @@ msgstr ""
 msgid "Allow mouse capture toggle"
 msgstr ""
 
-#: src/core/pad.cc:1560
-msgid ""
-"When enabled, pressing CTRL and ALT will toggle the setting above, raw input"
+#: src/core/pad.cc:1559
+msgid "When enabled, pressing CTRL+ALT will toggle raw mouse input."
 msgstr ""
 
-#: src/core/pad.cc:1562
+#: src/core/pad.cc:1561
 msgid "Pad"
 msgstr "Pad"
 
-#: src/core/pad.cc:1571
+#: src/core/pad.cc:1570
 msgid "Set defaults"
 msgstr "Definir padrões"
 
-#: src/core/pad.cc:1587
+#: src/core/pad.cc:1586
 msgid "Keyboard Up"
 msgstr "Teclado Pra Cima"
 
-#: src/core/pad.cc:1589
+#: src/core/pad.cc:1588
 msgid "Keyboard Right"
 msgstr "Teclado Direita"
 
-#: src/core/pad.cc:1591
+#: src/core/pad.cc:1590
 msgid "Keyboard Down"
 msgstr "Teclado Pra Baixo"
 
-#: src/core/pad.cc:1593
+#: src/core/pad.cc:1592
 msgid "Keyboard Left"
 msgstr "Teclado Esquerda"
 
-#: src/core/pad.cc:1595
+#: src/core/pad.cc:1594
 msgid "Keyboard Backspace"
 msgstr "Backspace do Teclado"
 
-#: src/core/pad.cc:1597
+#: src/core/pad.cc:1596
 msgid "Keyboard Enter"
 msgstr "Teclado Enter"
 
-#: src/core/pad.cc:1599
+#: src/core/pad.cc:1598
 msgid "Keyboard Space"
 msgstr "Teclado Barra de Espaço"
 
-#: src/core/pad.cc:1601
+#: src/core/pad.cc:1600
 msgid "Keyboard Escape"
 msgstr "Teclado Escape"
 
-#: src/core/pad.cc:1603
+#: src/core/pad.cc:1602
 msgid "Unbound"
 msgstr "Sem Limites"
 
-#: src/core/pad.cc:1608
+#: src/core/pad.cc:1607
 #, c++-format
 msgid "Unknown keyboard key {}"
 msgstr "Tecla do teclado desconhecida {}"
 
-#: src/core/pad.cc:1613
+#: src/core/pad.cc:1612
 #, c++-format
 msgid "Keyboard {}"
 msgstr "Teclado {}"
 
-#: src/core/pad.cc:1632 src/gui/widgets/emulation-config.cc:134
+#: src/core/pad.cc:1631 src/gui/widgets/emulation-config.cc:134
 #: src/gui/widgets/gpulogger.cc:274
 msgid "Auto"
 msgstr "Auto"
 
-#: src/core/pad.cc:1633
+#: src/core/pad.cc:1632
 msgid "Controller"
 msgstr "Controle"
 
-#: src/core/pad.cc:1634
+#: src/core/pad.cc:1633
 msgid "Keyboard"
 msgstr "Teclado"
 
-#: src/core/pad.cc:1641
+#: src/core/pad.cc:1640
 #, fuzzy
 msgctxt "Controller button"
 msgid "Select"
 msgstr "Selecionar"
 
-#: src/core/pad.cc:1642
+#: src/core/pad.cc:1641
 #, fuzzy
 msgctxt "Controller button"
 msgid "Start"
 msgstr "Start"
 
-#: src/core/pad.cc:1649
+#: src/core/pad.cc:1648
 msgid "Analog Mode"
 msgstr "Modo Analógico"
 
-#: src/core/pad.cc:1658
+#: src/core/pad.cc:1657
 msgid "Digital"
 msgstr "Digital"
 
-#: src/core/pad.cc:1659
+#: src/core/pad.cc:1658
 msgid "Analog"
 msgstr "Analógico"
 
-#: src/core/pad.cc:1660
+#: src/core/pad.cc:1659
 msgid "Mouse"
 msgstr "Mouse"
 
-#: src/core/pad.cc:1661
+#: src/core/pad.cc:1660
 msgid "Negcon (Unimplemented)"
 msgstr "Negcon (Não Implementado)"
 
-#: src/core/pad.cc:1662
+#: src/core/pad.cc:1661
 msgid "Gun (Unimplemented)"
 msgstr "Arma (Não Implementada)"
 
-#: src/core/pad.cc:1663
+#: src/core/pad.cc:1662
 #, fuzzy
 msgid "Guncon (Unimplemented)"
 msgstr "Guncon (Não Implementado)"
 
-#: src/core/pad.cc:1667 src/gui/widgets/pio-cart.cc:55
+#: src/core/pad.cc:1666 src/gui/widgets/pio-cart.cc:55
 msgid "Connected"
 msgstr "Conectado"
 
-#: src/core/pad.cc:1676
+#: src/core/pad.cc:1675
 msgid "Analog mode"
 msgstr "Modo Analógico"
 
-#: src/core/pad.cc:1685
+#: src/core/pad.cc:1684
 msgid "Rumble"
 msgstr ""
 
-#: src/core/pad.cc:1689
+#: src/core/pad.cc:1688
 msgid "(no motors on this gamepad)"
 msgstr ""
 
-#: src/core/pad.cc:1695
+#: src/core/pad.cc:1694
 msgid "Controller Type"
 msgstr "Tipo de Controle"
 
-#: src/core/pad.cc:1707
+#: src/core/pad.cc:1706
 msgid "Multitap"
 msgstr ""
 
-#: src/core/pad.cc:1709
+#: src/core/pad.cc:1708
 msgid ""
 "Plugs a multitap into this port, with this pad in its slot A. The other "
 "three slots only take input from a host application, through the shared "
 "display memory."
 msgstr ""
 
-#: src/core/pad.cc:1715
+#: src/core/pad.cc:1714
 msgid "Device type"
 msgstr "Tipo de dispositivo"
 
-#: src/core/pad.cc:1726
+#: src/core/pad.cc:1725
 msgid "Mouse sensitivity X"
 msgstr "Sensibilidade do mouse X"
 
-#: src/core/pad.cc:1728
+#: src/core/pad.cc:1727
 msgid "Mouse sensitivity Y"
 msgstr "Sensibilidade do mouse Y"
 
-#: src/core/pad.cc:1730
+#: src/core/pad.cc:1729
 msgid "Keyboard mapping"
 msgstr "Mapeamento do teclado"
 
-#: src/core/pad.cc:1732
+#: src/core/pad.cc:1731
 msgid "Computer button mapping"
 msgstr "Mapeamento do botão do computador"
 
-#: src/core/pad.cc:1733
+#: src/core/pad.cc:1732
 msgid "Gamepad button"
 msgstr "Botão do Gamepad"
 
-#: src/core/pad.cc:1783
+#: src/core/pad.cc:1782
 msgid "No gamepad selected or connected"
 msgstr "Nenhum gamepad selecionado ou conectado"
 
-#: src/core/pad.cc:1807
+#: src/core/pad.cc:1806
 msgid "Gamepad"
 msgstr "Gamepad"
 
@@ -1433,8 +1432,7 @@ msgid "SPU RAM"
 msgstr ""
 
 #: src/gui/gui-menubar.cc:44 src/gui/widgets/assembly.cc:530
-#: src/gui/widgets/call_profiler.cc:72 src/gui/widgets/dalos.cc:584
-#: src/gui/widgets/isobrowser.cc:613 src/gui/widgets/isobrowser.cc:649
+#: src/gui/widgets/call_profiler.cc:72 src/gui/widgets/isobrowser.cc:649
 #: src/gui/widgets/memcard_manager.cc:69 src/gui/widgets/vram-viewer.cc:635
 msgid "File"
 msgstr "Arquivo"
@@ -3221,6 +3219,12 @@ msgstr "> Executar"
 #: src/gui/widgets/dalos.cc:582
 msgid "Add node"
 msgstr ""
+
+#: src/gui/widgets/dalos.cc:584 src/gui/widgets/isobrowser.cc:613
+#, fuzzy
+msgctxt "File type"
+msgid "File"
+msgstr "Arquivo"
 
 #: src/gui/widgets/dalos.cc:585
 msgid "Slice"
