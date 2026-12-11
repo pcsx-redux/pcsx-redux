@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <numbers>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -36,7 +37,7 @@ std::vector<int16_t> sine(unsigned channels, unsigned rate, size_t frames) {
     for (size_t i = 0; i < frames; i++) {
         for (unsigned c = 0; c < channels; c++) {
             const double hz = c ? 660.0 : 440.0;
-            pcm[i * channels + c] = static_cast<int16_t>(lrint(12000.0 * sin(2.0 * M_PI * hz * i / rate)));
+            pcm[i * channels + c] = static_cast<int16_t>(lrint(12000.0 * sin(2.0 * std::numbers::pi * hz * i / rate)));
         }
     }
     return pcm;
