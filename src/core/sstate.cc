@@ -342,6 +342,8 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDStrictStalled{cd->m_strictStalled},
             CDStrictReadStartCycle{cd->m_strictReadStartCycle},
             CDStrictSpinDownPending{cd->m_strictSpinDownPending},
+            CDSkipBackward{cd->m_skipBackward},
+            CDSkipPlayed{cd->m_skipPlayed},
         },
         PocketStationSlot{},
         PocketStationSlot{},

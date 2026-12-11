@@ -525,6 +525,8 @@ typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("strictReadCount"), 52> 
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("strictStalled"), 53> CDStrictStalled;
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("strictReadStartCycle"), 54> CDStrictReadStartCycle;
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("strictSpinDownPending"), 55> CDStrictSpinDownPending;
+typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("skipBackward"), 56> CDSkipBackward;
+typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("skipPlayed"), 57> CDSkipPlayed;
 typedef Protobuf::Message<
     TYPESTRING("CDRom"), CDDataFIFO, CDDataFIFOIndex, CDDataFIFOSize, CDDataFIFOPending, CDRegisterAddress, CDMotorOn,
     CDSpeedChanged, CDInvalidLocL, CDDataRequested, CDSubheaderFilter, CDRealtime, CDReadingState, CDStartPlaying,
@@ -533,7 +535,7 @@ typedef Protobuf::Message<
     CDXAEnded, CDXAFirstSector, CDSoundMapEnabled, CDCurrentPosition, CDSeekPosition, CDLastLocP, CDLastLocL, CDSeed,
     CDLidOpen, CDWasLidOpened, CDLidCloseScheduled, CDLidCloseAtCycles, CDCommandFifo, CDCommandExecuting,
     CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset,
-    CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending>
+    CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending, CDSkipBackward, CDSkipPlayed>
     CDRom;
 typedef Protobuf::MessageField<CDRom, TYPESTRING("cdrom"), 15> CDRomField;
 

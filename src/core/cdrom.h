@@ -202,11 +202,16 @@ class CDRom {
     bool m_peakFlag = false;
     uint8_t m_playTrack = 0;
     uint32_t m_playStartCycle = 0;
+    // Forward or Backward: the direction, and how many sectors have played since the last jump
+    // (one more than a jump's worth right after the command).
+    bool m_skipBackward = false;
+    uint8_t m_skipPlayed = 0;
     enum class Status : uint8_t {
         Idle,
         ReadingData,
         Seeking,
         PlayingCDDA,
+        Skipping,
     } m_status = Status::Idle;
     enum class Speed : uint8_t { Simple, Double } m_speed;
     enum class ReadSpan : uint8_t { S2048, S2328, S2340 } m_readSpan;
