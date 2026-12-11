@@ -613,7 +613,7 @@ headers and subheader file boundary markers.)"));
             const char* typeStr;
             switch (entry.type) {
                 case FlatEntry::File:
-                    typeStr = _("File");
+                    typeStr = C_("File type", "File");
                     break;
                 case FlatEntry::Directory:
                     typeStr = _("<DIR>");

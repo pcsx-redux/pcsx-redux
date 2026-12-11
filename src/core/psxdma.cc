@@ -30,6 +30,12 @@ void spuInterrupt() {
     mem->dmaInterrupt<4>();
 }
 
+// How long a write DMA into sound RAM keeps CHCR busy. After each block the SPU raises its DMA
+// request again only some 1000 cycles later, so a long upload takes frames, not microseconds. With
+// 16-word blocks and the BIOS DEV4 timing, SCPH-1001 and SCPH-5501 keep CHCR busy about 150 cycles
+// for one block and about 1109 more for each further block (607 blocks: 672k cycles).
+static uint32_t spuWriteDMACycles(uint32_t blocks) { return blocks ? 150 + (blocks - 1) * 1109 : 1; }
+
 // The SPU asks for a sync-1 DMA4 block while SPUCNT's transfer mode is DMA write (2) for a
 // transfer into sound RAM, or DMA read (3) for one out of it.
 static bool spuRequests(uint32_t chcr) {
@@ -104,7 +110,7 @@ static bool dma4Sync1(uint32_t chcr) {
     }
     mem->setMADR<4>(madr);
     mem->setBCR<4>(bs);
-    const uint32_t cycles = moved * bs / 2;
+    const uint32_t cycles = toSpu ? spuWriteDMACycles(moved) : moved * bs / 2;
     scheduleSPUDMAIRQ(cycles ? cycles : 1);
     if (toSpu) spu->writeDMAEndsAt(PCSX::g_emulator->m_cpu->m_regs.cycle + cycles);
     return true;
@@ -112,7 +118,12 @@ static bool dma4Sync1(uint32_t chcr) {
 
 void dmaBusyCleared(unsigned n) {
     if (n == 2) PCSX::g_emulator->m_gpu->dmaStopped();
-    if (n == 4) PCSX::g_emulator->m_spu->setDMAWaiting(false);
+    if (n == 4) {
+        // A transfer that software stops does not complete later: drop its pending completion so it
+        // cannot end the next transfer on this channel.
+        PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::SPUDMA);
+        PCSX::g_emulator->m_spu->setDMAWaiting(false);
+    }
 }
 
 void dma4Resume() {
@@ -133,6 +144,8 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
     // A CHCR write that keeps bit 24 while the channel waits between blocks does not start a new
     // transfer: the remaining blocks take its direction and step when the transfer mode asks.
     if (PCSX::g_emulator->m_spu->getDMAWaiting()) return true;
+    // A new transfer: whatever completion an earlier one scheduled is not its own.
+    PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::SPUDMA);
     // Sync 1 that is forced (bit 28), steps backwards (bit 1), or that the SPU is not asking for yet.
     if ((chcr & 0x00000600) == 0x00000200 && ((chcr & 0x10000002) || !spuRequests(chcr))) {
         return dma4Sync1(chcr);
@@ -156,12 +169,8 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
                 PCSX::g_emulator->m_debug->checkDMAread(4, madr, size * 2);
             }
 
-            // Jungle Book - max 0.333x DMA length
-            // Harry Potter and the Philosopher's Stone - max 0.5x DMA length
-            // uint32_t dmalen=64 + ((bcr >> 18) * (bcr & 0xffff)); // less linear to DMA length which should work with
-            // both games above?
             {
-                const uint32_t cycles = (bcr >> 16) * (bcr & 0xffff) / 2;
+                const uint32_t cycles = spuWriteDMACycles(bcr >> 16);
                 scheduleSPUDMAIRQ(cycles);
                 PCSX::g_emulator->m_spu->writeDMAEndsAt(PCSX::g_emulator->m_cpu->m_regs.cycle + cycles);
             }

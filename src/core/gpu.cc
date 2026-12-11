@@ -942,7 +942,7 @@ void PCSX::GPU::Command::processWrite(Buffer &buf, Logged::Origin origin, uint32
             case 0:  // GPU command
                 switch (command) {
                     case 0x01: {  // clear cache
-                        ClearCache prim;
+                        ClearCache prim{};
                         m_gpu->write0(&prim);
                         m_gpu->m_logger->addNode(prim, origin, originValue, length);
                     } break;

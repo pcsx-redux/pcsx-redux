@@ -125,3 +125,33 @@ jobs:
       PathtoPublish: '$(Build.ArtifactStagingDirectory)'
       ArtifactName: 'drop'
       publishLocation: 'Container'
+
+# The main job builds with clang-cl only; keep a plain cl.exe (MSVC) Debug build
+# so MSVC-only breakages are caught on every PR.
+- job: build_msvc_debug
+  timeoutInMinutes: 120
+  pool:
+    vmImage: 'windows-2025-vs2026'
+
+  variables:
+    solution: 'vsprojects/pcsx-redux.sln'
+    buildConfiguration: 'Debug'
+
+  steps:
+  - checkout: self
+    submodules: false
+  - task: Bash@3
+    inputs:
+      filePath: '.github/scripts/update-submodules.sh'
+  - task: NuGetToolInstaller@1
+
+  - task: NuGetCommand@2
+    inputs:
+      restoreSolution: '$(solution)'
+
+  - task: VSBuild@1
+    inputs:
+      solution: '$(solution)'
+      platform: 'x64'
+      maximumCpuCount: false
+      configuration: '$(buildConfiguration)'

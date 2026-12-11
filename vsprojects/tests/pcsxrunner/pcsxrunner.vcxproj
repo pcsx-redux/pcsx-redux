@@ -343,6 +343,7 @@
     <ClCompile Include="..\..\..\tests\core\posixfile-getc.cc" />
     <ClCompile Include="..\..\..\tests\core\i18n.cc" />
     <ClCompile Include="..\..\..\tests\core\memory-ramsize.cc" />
+    <ClCompile Include="..\..\..\tests\core\spu-dma-stale.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-displaystack.cc" />
     <ClCompile Include="..\..\..\tests\core\pocketstation-flash-sync.cc" />
     <ClCompile Include="..\..\..\tests\core\spdwriter.cc" />

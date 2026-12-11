@@ -89,7 +89,11 @@ TEST(I18n, Context) {
     EXPECT_STREQ(C_("Audio channels", "Mono"), "Mono-audio");
     EXPECT_STREQ(C_("Multiline", "Split string"), "Split-ctx");
     EXPECT_STREQ(C_("Playback", "Pause"), "Pause");
-    EXPECT_STREQ(C_("Other", "Mono"), "Mono");
+    // No entry for this context: the plain translation is used.
+    EXPECT_STREQ(C_("Other", "Mono"), "Mono-fr");
+    EXPECT_STREQ(lC_("Other", "Mono")(), "Mono-fr");
+    EXPECT_STREQ(C_("Other", "Last"), "Last-fr");
+    EXPECT_STREQ(C_("Other", "Untranslated"), "Untranslated");
     EXPECT_STREQ(lC_("Audio channels", "Mono")(), "Mono-audio");
     EXPECT_STREQ(_("Last"), "Last-fr");
     PCSX::g_system = oldSystem;

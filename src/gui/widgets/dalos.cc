@@ -581,7 +581,7 @@ void PCSX::Widgets::Dalos::drawAddMenu() {
     if (!ImGui::BeginPopup("add")) return;
     ImGui::TextDisabled("%s", _("Add node"));
     ImGui::Separator();
-    if (ImGui::MenuItem(_("File"))) addNode<FileNode>(_("File"), m_popupPos);
+    if (ImGui::MenuItem(C_("File type", "File"))) addNode<FileNode>(C_("File type", "File"), m_popupPos);
     if (ImGui::MenuItem(_("Slice"))) addNode<SliceNode>(_("Slice"), m_popupPos);
     if (ImGui::MenuItem(_("Viewer"))) addNode<ViewerNode>(_("Viewer"), m_popupPos);
     if (ImGui::MenuItem(_("Struct"))) addNode<StructNode>(_("Struct"), m_popupPos);
