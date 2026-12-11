@@ -123,8 +123,14 @@ typedef Protobuf::Field<Protobuf::FixedBytes<24>, TYPESTRING("environment"), 4> 
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("field_flags"), 5> GPUFieldFlags;
 // CPU cycles left on a running GP0(80h) copy, during which GPUSTAT bit 26 reads 0. Absent on older states.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_busy_cycles"), 6> GPUCopyBusyCycles;
+// With GPU drawing time on, CPU cycles left until the GPU is done drawing, during which GPUSTAT bit 26
+// reads 0; then how far off the last copy's share of it ends, and how much of it copies still hold.
+// Absent on older states.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("draw_busy_cycles"), 7> GPUDrawBusyCycles;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_draw_end_cycles"), 8> GPUCopyDrawEndCycles;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_draw_cycles"), 9> GPUCopyDrawCycles;
 typedef Protobuf::Message<TYPESTRING("GPU"), GPUStatus, GPUControl, GPUVRam, GPUEnvironment, GPUFieldFlags,
-                          GPUCopyBusyCycles>
+                          GPUCopyBusyCycles, GPUDrawBusyCycles, GPUCopyDrawEndCycles, GPUCopyDrawCycles>
     GPU;
 typedef Protobuf::MessageField<GPU, TYPESTRING("gpu"), 5> GPUField;
 
