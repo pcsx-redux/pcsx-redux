@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <cassert>
+#include <cstddef>
 #include <chrono>
 #include <cstdint>
 #include <list>
@@ -227,6 +228,21 @@ struct psxRegisters {
     }
 };
 
+// pcsxffi.lua declares this struct again by hand, and reads and writes these through it.
+static_assert(offsetof(psxRegisters, pc) == 520);
+static_assert(offsetof(psxRegisters, code) == 524);
+static_assert(offsetof(psxRegisters, cycle) == 528);
+static_assert(offsetof(psxRegisters, previousCycles) == 536);
+static_assert(offsetof(psxRegisters, scheduleMask) == 544);
+static_assert(offsetof(psxRegisters, spuInterrupt) == 548);
+static_assert(offsetof(psxRegisters, scheduleTargets) == 552);
+static_assert(offsetof(psxRegisters, lowestTarget) == 808);
+static_assert(offsetof(psxRegisters, muldivReady) == 816);
+static_assert(offsetof(psxRegisters, gteReady) == 824);
+static_assert(offsetof(psxRegisters, iCacheAddr) == 832);
+static_assert(offsetof(psxRegisters, iCacheCode) == 832 + 0x1000);
+static_assert(sizeof(psxRegisters) == 832 + 0x2000);
+
 // R3000A Instruction Macros
 #define _PC_ PCSX::g_emulator->m_cpu->m_regs.pc  // The next PC to be executed
 
@@ -295,6 +311,26 @@ class R3000Acpu {
        the recompilers can't stop on an arbitrary pc, since they emit no per-instruction
        checks and linked blocks jump straight past the dispatcher. */
     virtual RunUntilResult RunUntil(uint32_t stopPC, uint64_t cycleBudget) { return RunUntilResult::Unsupported; }
+
+    /* Runs from the current registers for at least cycleBudget cycles and hands everything back as
+       the guest left it, which is what makes the same program resumable by a later slice. Unlike
+       RunUntil nothing is saved or restored. The slice only ends at a clean boundary: no delay slot,
+       no load in flight, and the multiplier and GTE idle, since that bookkeeping lives in the cpu
+       object and a caller swapping register files between slices can't carry it along. */
+    enum class RunSliceResult {
+        Cycles,      /* the budget ran out */
+        Stopped,     /* stopSlice() was called */
+        Unsupported, /* this cpu can't do it */
+        Reentered,   /* called from inside another RunUntil or RunSlice */
+        Unclean,     /* the guest never reached a clean boundary */
+    };
+    virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent, uint64_t& violations) {
+        return RunSliceResult::Unsupported;
+    }
+    // Asks the running RunSlice to end at its next clean boundary. A no-op outside one.
+    void stopSlice() {
+        if (m_inRunSlice) m_stopSlice = true;
+    }
 
     virtual void Clear(uint32_t Addr, uint32_t Size) = 0;
     virtual void Shutdown() = 0;
@@ -428,6 +464,8 @@ class R3000Acpu {
     }
     bool m_inISR = false;
     bool m_inRunUntil = false;
+    bool m_inRunSlice = false;
+    bool m_stopSlice = false;
 
     // Guest-registered stack bounds, set through the guest command port and
     // checked by the interpreter each time $sp changes value.

@@ -409,6 +409,33 @@ class Memory {
         m_nonRamAccesses++;
     }
 
+    /* PCSX.runSlice's sandbox. While it is on, the only guest data accesses that go anywhere are
+       the ones to main RAM, through every segment and mirror the LUT maps to it, and to the
+       scratchpad. Anything else reads 0 and drops its writes before reaching a device or a
+       LUT entry that isn't RAM, which is why the SRAM and ROM pages are refused here and not just
+       the hardware registers. The one exception is a nonzero byte store to the exec slot: that
+       is how the guest calls the host, and a zero would pause the emulator. Instruction fetches
+       don't come through here, the caller checks pc itself. */
+    bool m_sandbox = false;
+    uint64_t m_sandboxViolations = 0;
+    bool sandboxBlocks(uint32_t address) {
+        const uint32_t page = address >> 16;
+        const uint8_t *pointer = m_readLUT[page];
+        if (pointer && (pointer >= m_wram) && (pointer < m_wram + ramSize())) return false;
+        if ((page == 0x1f80 || page == 0x9f80 || page == 0xbf80) && ((address & 0xffff) < 0x400)) return false;
+        m_sandboxViolations++;
+        return true;
+    }
+    bool sandboxBlocksByteStore(uint32_t address, uint32_t value) {
+        const uint32_t page = address >> 16;
+        if ((page == 0x1f80 || page == 0x9f80 || page == 0xbf80) && ((address & 0xffff) == 0x2081)) {
+            if ((value & 0xff) != 0) return false;
+            m_sandboxViolations++;
+            return true;
+        }
+        return sandboxBlocks(address);
+    }
+
     uint8_t *m_wram = nullptr;  // Kernel & User Memory (8 Meg)
     uint8_t *m_exp1 = nullptr;  // Expansion Region 1 (ROM/RAM) / Parallel Port (8 Meg buffer; up to 256K loaded)
     uint8_t *m_bios = nullptr;  // BIOS ROM (512K)
