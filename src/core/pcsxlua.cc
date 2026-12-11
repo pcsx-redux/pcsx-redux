@@ -925,8 +925,11 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 L.pop();
                 return L.error("runSlice needs a number of cycles to run");
             }
-            const uint64_t cycles = uint64_t(L.tonumber());
+            const lua_Number cyclesArg = L.tonumber();
             L.pop();
+            // Converting a negative or NaN double to an unsigned integer is undefined.
+            if (!(cyclesArg >= 0)) return L.error("runSlice needs a non-negative number of cycles");
+            const uint64_t cycles = uint64_t(cyclesArg);
             L.getfield("sandbox", 1);
             const bool sandbox = L.toboolean();
             L.pop();

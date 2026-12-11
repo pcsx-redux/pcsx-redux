@@ -415,7 +415,8 @@ class Memory {
        LUT entry that isn't RAM, which is why the SRAM and ROM pages are refused here and not just
        the hardware registers. The one exception is a nonzero byte store to the exec slot: that
        is how the guest calls the host, and a zero would pause the emulator. Instruction fetches
-       don't come through here, the caller checks pc itself. */
+       don't come through here and nothing checks them: a guest that jumps into ROM or the
+       expansion region still runs the code there, only its data accesses are confined. */
     bool m_sandbox = false;
     uint64_t m_sandboxViolations = 0;
     bool sandboxBlocks(uint32_t address) {

@@ -90,6 +90,8 @@ function TestRunSlice:test_rejects_bad_arguments()
     lu.assertFalse(pcall(PCSX.runSlice, {}))
     lu.assertFalse(pcall(PCSX.runSlice, { cycles = 'many' }))
     lu.assertFalse(pcall(PCSX.runSlice, 100))
+    lu.assertFalse(pcall(PCSX.runSlice, { cycles = -1 }))
+    lu.assertFalse(pcall(PCSX.runSlice, { cycles = 0 / 0 }))
 end
 
 -- pcsxffi.lua declares psxRegisters by hand; this pins it to the C++ layout.
@@ -202,7 +204,7 @@ function TestRunSlice:test_slice_ends_past_a_pending_load()
         addu  $t2, $t1, $zero
         addu  $t3, $t1, $zero
         addiu $t4, $t4, 1
-        b     -5
+        b     -3 # back to the second addu: a rerun of the lw would hand t2 the new value
         nop
     ]])
     otherProgram()
@@ -213,7 +215,7 @@ function TestRunSlice:test_slice_ends_past_a_pending_load()
     local r = PCSX.runSlice { cycles = B }
     lu.assertEquals(r.status, 'cycles')
     lu.assertEquals(regs.pc, CODE + 8, 'slice stopped with the load in flight')
-    lu.assertEquals(r.cycles, 2 * B)
+    lu.assertEquals(r.cycles, 2 * B + 1) -- the lw's data access costs one more
     lu.assertEquals(regs.GPR.n.t1, 0x2222)
     lu.assertEquals(regs.GPR.n.t2, 0x1111, 'the delay slot saw the new value')
 
@@ -329,7 +331,8 @@ function TestRunSlice:test_stop_slice_from_a_delay_slot()
     local r = PCSX.runSlice { cycles = 100000 }
     PCSX.execSlots[7] = savedSlot
     lu.assertEquals(r.status, 'stopped')
-    lu.assertEquals(regs.pc, CODE + 20)
+    lu.assertEquals(regs.pc, CODE + 16) -- the branch target
+    lu.assertEquals(regs.GPR.n.t2, 0)
 end
 
 -- Charging the clock from a handler comes out of the slice's budget.
@@ -373,8 +376,8 @@ function TestRunSlice:test_exceptions_are_taken_and_the_slice_continues()
     enableStores()
     -- Records EPC and Cause, then skips the faulting instruction on the rfe path.
     assemble(0x80000080, [[
-        mfc0  $k0, $14
-        mfc0  $k1, $13
+        mfc0  $k0, $epc
+        mfc0  $k1, $cause
         sw    $k0, 0x7f00($zero)
         sw    $k1, 0x7f04($zero)
         addiu $k0, $k0, 4

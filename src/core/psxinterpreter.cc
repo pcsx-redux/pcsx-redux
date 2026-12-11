@@ -1931,7 +1931,8 @@ PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, b
     auto& debugSettings = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>();
     const uint32_t savedFirstChance = debugSettings.get<PCSX::Emulator::DebugSettings::FirstChanceException>();
     debugSettings.get<PCSX::Emulator::DebugSettings::FirstChanceException>() = 0;
-    const bool wasInISR = m_inISR;
+    /* m_inISR is left alone: unlike RunUntil this doesn't listen for exceptions, so it is the
+       guest's own state, entered and left by its handlers, and the next slice inherits it. */
     auto& mem = *PCSX::g_emulator->m_mem;
     const uint64_t violationsBefore = mem.m_sandboxViolations;
     mem.m_sandbox = sandbox;
@@ -1941,7 +1942,6 @@ PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, b
         ~HandBack() { f(); }
     } handBack{[&]() {
         debugSettings.get<PCSX::Emulator::DebugSettings::FirstChanceException>() = savedFirstChance;
-        m_inISR = wasInISR;
         mem.m_sandbox = false;
         m_stopSlice = false;
         m_inRunSlice = false;
