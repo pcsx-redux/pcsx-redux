@@ -346,6 +346,7 @@
     <ClCompile Include="..\..\..\tests\core\spu-dma-stale.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-displaystack.cc" />
     <ClCompile Include="..\..\..\tests\core\pocketstation-flash-sync.cc" />
+    <ClCompile Include="..\..\..\tests\core\pocketstation-sstate.cc" />
     <ClCompile Include="..\..\..\tests\core\spdwriter.cc" />
     <ClCompile Include="..\..\..\tests\core\commandline.cc" />
     <ClCompile Include="..\..\..\tests\core\gpulogger-hittest.cc" />
