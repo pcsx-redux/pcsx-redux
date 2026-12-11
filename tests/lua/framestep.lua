@@ -15,6 +15,7 @@
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 local lu = require 'luaunit'
+local lu = require 'luaunit'
 
 TestFrameStep = {}
 
@@ -24,9 +25,14 @@ local function asm(addr, fmt, ...)
     PCSX.Assembler.New():parse(string.format(fmt, ...)):compileToMemory(PCSX.getMemPtr(), addr, 0x80000000)
 end
 
+-- Every wait() bumps the generation, so a wake-up meant for an earlier wait, one that timed
+-- out, is dropped instead of resuming the test at the wrong place.
+local generation = 0
+
 -- Resumes co after the main loop went through ticks iterations, so out of Execute().
 local function resumeFromMainLoop(co, ticks)
     ticks = ticks or 2
+    local g = generation
     local timer = luv.new_timer()
     local count = 0
     timer:start(0, 1, function()
@@ -34,28 +40,69 @@ local function resumeFromMainLoop(co, ticks)
         if count < ticks then return end
         timer:stop()
         timer:close()
+        if g == generation then coroutine.resume(co) end
+    end)
+end
+
+-- Yields until woken up, failing instead of hanging when nothing does.
+local function wait()
+    local co = coroutine.running()
+    local g = generation
+    local timedOut = false
+    local timer = luv.new_timer()
+    timer:start(10000, 0, function()
+        timer:close()
+        if g ~= generation then return end
+        timedOut = true
         coroutine.resume(co)
     end)
+    coroutine.yield()
+    generation = generation + 1
+    if timedOut then
+        PCSX.pauseEmulator()
+        lu.fail('timed out')
+    end
+    timer:stop()
+    timer:close()
 end
 
 local vsyncs = 0
 local pauses = 0
 -- Called from the vsync listener, after vsyncs counted that vsync.
 local onVSync
-local function counters()
-    local vsync = PCSX.Events.createEventListener('GPU::Vsync', function()
+local listeners = {}
+
+local function listen(event, cb)
+    local listener = PCSX.Events.createEventListener(event, cb)
+    table.insert(listeners, listener)
+    return listener
+end
+
+function TestFrameStep:setUp()
+    listen('GPU::Vsync', function()
         vsyncs = vsyncs + 1
         if onVSync then onVSync() end
     end)
-    local pause = PCSX.Events.createEventListener('ExecutionFlow::Pause', function() pauses = pauses + 1 end)
-    return function()
-        vsync:remove()
-        pause:remove()
-        onVSync = nil
-    end
+    listen('ExecutionFlow::Pause', function() pauses = pauses + 1 end)
 end
 
--- Runs until the next vsync and pauses there, then hands back from the main loop.
+function TestFrameStep:tearDown()
+    PCSX.pauseEmulator()
+    onVSync = nil
+    for _, listener in ipairs(listeners) do listener:remove() end
+    listeners = {}
+end
+
+-- The next pause wakes the test up.
+local function wakeOnPause(co)
+    local pause
+    pause = listen('ExecutionFlow::Pause', function()
+        pause:remove()
+        resumeFromMainLoop(co)
+    end)
+end
+
+-- Runs until the next vsync and pauses there.
 local function pauseAtNextVSync(co)
     onVSync = function()
         onVSync = nil
@@ -63,38 +110,31 @@ local function pauseAtNextVSync(co)
         resumeFromMainLoop(co)
     end
     PCSX.resumeEmulator()
-    coroutine.yield()
+    wait()
 end
 
 -- Frame step from the main loop: one vsync, and paused again.
 function TestFrameStep:test_steps_one_vsync()
     local co = coroutine.running()
-    local done = counters()
     pauseAtNextVSync(co)
     for _ = 1, 3 do
         local before = vsyncs
         local pausesBefore = pauses
-        local pause
-        pause = PCSX.Events.createEventListener('ExecutionFlow::Pause', function()
-            pause:remove()
-            resumeFromMainLoop(co)
-        end)
+        wakeOnPause(co)
         PCSX.frameStepEmulator()
-        coroutine.yield()
+        wait()
         lu.assertEquals(vsyncs, before + 1)
         lu.assertEquals(pauses, pausesBefore + 1)
         -- Still paused: the main loop goes around without any vsync.
         resumeFromMainLoop(co, 20)
-        coroutine.yield()
+        wait()
         lu.assertEquals(vsyncs, before + 1)
     end
-    done()
 end
 
 -- Frame step asked for from inside a vsync listener: that vsync doesn't count.
 function TestFrameStep:test_from_vsync_listener_waits_for_next_vsync()
     local co = coroutine.running()
-    local done = counters()
     pauseAtNextVSync(co)
     local stepAt
     onVSync = function()
@@ -102,19 +142,14 @@ function TestFrameStep:test_from_vsync_listener_waits_for_next_vsync()
         PCSX.pauseEmulator()
         PCSX.frameStepEmulator()
         stepAt = vsyncs
-        local pause
-        pause = PCSX.Events.createEventListener('ExecutionFlow::Pause', function()
-            pause:remove()
-            resumeFromMainLoop(co)
-        end)
+        wakeOnPause(co)
     end
     PCSX.resumeEmulator()
-    coroutine.yield()
+    wait()
     lu.assertEquals(vsyncs, stepAt + 1)
     resumeFromMainLoop(co, 20)
-    coroutine.yield()
+    wait()
     lu.assertEquals(vsyncs, stepAt + 1)
-    done()
 end
 
 -- A breakpoint hit before the vsync pauses there, and the frame step is gone: resuming
@@ -124,7 +159,6 @@ function TestFrameStep:test_breakpoint_cancels_frame_step()
     local savedDebug = PCSX.settings.emulator.Debug.Debug
     PCSX.settings.emulator.Debug.Debug = true
     local co = coroutine.running()
-    local done = counters()
     pauseAtNextVSync(co)
 
     asm(CODE, [[
@@ -142,8 +176,10 @@ function TestFrameStep:test_breakpoint_cancels_frame_step()
         return true
     end)
     PCSX.frameStepEmulator()
-    coroutine.yield()
+    local ok, err = pcall(wait)
     bp:remove()
+    PCSX.settings.emulator.Debug.Debug = savedDebug
+    if not ok then error(err, 0) end
     lu.assertEquals(vsyncs, before)
     lu.assertEquals(regs.pc, CODE + 4)
 
@@ -156,18 +192,16 @@ function TestFrameStep:test_breakpoint_cancels_frame_step()
         PCSX.pauseEmulator()
         resumeFromMainLoop(co)
     end
+    wakeOnPause(co)
     PCSX.resumeEmulator()
-    coroutine.yield()
+    wait()
     lu.assertEquals(seen, 3)
     lu.assertEquals(pauses, pausesBefore + 1)
-    done()
-    PCSX.settings.emulator.Debug.Debug = savedDebug
 end
 
 -- Does nothing while running.
 function TestFrameStep:test_ignored_while_running()
     local co = coroutine.running()
-    local done = counters()
     pauseAtNextVSync(co)
     local pausesBefore = pauses
     local seen = 0
@@ -179,9 +213,9 @@ function TestFrameStep:test_ignored_while_running()
         PCSX.pauseEmulator()
         resumeFromMainLoop(co)
     end
+    wakeOnPause(co)
     PCSX.resumeEmulator()
-    coroutine.yield()
+    wait()
     lu.assertEquals(seen, 3)
     lu.assertEquals(pauses, pausesBefore + 1)
-    done()
 end
