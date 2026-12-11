@@ -109,7 +109,10 @@ TEST(LuaHttpRequest, Interpreter) {
 // A startup script starts a request that never gets an answer and has no timeout, then fails. The failed startup must
 // cancel it, or the join of the uv thread waits on the transfer forever.
 TEST(LuaHttpRequest, StartupFailureCancelsRequests) {
-    static const char chunk[] = R"(
+    // The chunk writes a marker once the request has started, so a failed bind or listen cannot pass for a cancellation.
+    auto marker = std::filesystem::temp_directory_path() / ("httpreq-startup-" + std::to_string(std::random_device()()));
+    std::filesystem::remove(marker);
+    std::string chunk = R"(
 local ffi = require 'ffi'
 ffi.cdef [[
     typedef struct { uint16_t family; uint16_t port; uint32_t addr; uint8_t zero[8]; } httpreq_sockaddr_in;
@@ -122,9 +125,14 @@ local addr = ffi.new('httpreq_sockaddr_in', { 2, 0x1f4b, 0x0100007f }) -- 127.0.
 assert(ffi.C.bind(fd, addr, ffi.sizeof(addr)) == 0)
 assert(ffi.C.listen(fd, 8) == 0)
 Support.File.httpRequest({ url = 'http://127.0.0.1:19231/' }, function() end)
+local f = assert(io.open(')" + marker.generic_string() + R"(', 'w'))
+f:write('started')
+f:close()
 error('expected startup failure')
 )";
-    EXPECT_ANY_THROW(runLuaInt("-exec", chunk));
+    EXPECT_ANY_THROW(runLuaInt("-exec", chunk.c_str()));
+    EXPECT_TRUE(std::filesystem::exists(marker)) << "the request never started";
+    std::filesystem::remove(marker);
 }
 TEST(LuaGdbReverse, Interpreter) {
     EXPECT_EQ(runLuaInt("-gdb", "-gdb-port", "3462", "-exec", "require 'tests.lua.gdb-reverse'"), 0);
