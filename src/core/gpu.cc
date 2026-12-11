@@ -231,8 +231,16 @@ uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() co
         ymin = std::min(ymin, y[i]);
         ymax = std::max(ymax, y[i]);
     }
-    // The GPU skips a polygon spanning 1024 or more columns or 512 or more rows.
-    if (((xmax - xmin) >= 1024) || ((ymax - ymin) >= 512)) return cost.setup;
+    // The GPU skips a polygon if an edge of either triangle it draws, (v0, v1, v2) and (v1, v2, v3),
+    // spans 1024 or more columns or 512 or more rows, as the renderers do. v0-v3 is not compared,
+    // so a quad can be wider than that across it and still draw.
+    const auto overLimit = [this](unsigned a, unsigned b) {
+        return (std::abs(x[a] - x[b]) >= 1024) || (std::abs(y[a] - y[b]) >= 512);
+    };
+    if (overLimit(0, 1) || overLimit(1, 2) || overLimit(2, 0)) return cost.setup;
+    if constexpr (quad) {
+        if (overLimit(1, 3) || overLimit(3, 2)) return cost.setup;
+    }
     int64_t twiceArea = std::abs(area2(x[0], y[0], x[1], y[1], x[2], y[2]));
     if constexpr (quad) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
     const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
