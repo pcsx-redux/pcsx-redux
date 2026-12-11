@@ -116,10 +116,12 @@ class Interpolator {
         m_sinc = sinc.value;
     }
 
-    // Post-load fixup: clear the slot the two mode families disagree about, so a
-    // state saved under one interpolation mode cannot feed a garbage ring index
-    // or step to another. Was "fix to prevent new interpolations from crashing".
-    void resetAfterLoad() { m_state[0] = 0; }
+    // Post-load fixup. m_state[0] is the gauss/cubic ring write index, saved and
+    // restored with the window it addresses, so it must survive a same-mode load.
+    // A state loaded under a different interpolation mode reinterprets m_state as
+    // that mode's slots; the gauss taps mask the index (& 3) and the linear math
+    // takes any int, so no reset is needed to stay in bounds.
+    void resetAfterLoad() {}
 
   private:
     static constexpr int kStateSlots = 5;
