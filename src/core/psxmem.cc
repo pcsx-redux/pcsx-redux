@@ -888,6 +888,17 @@ std::string_view PCSX::Memory::getBiosVersionString() {
     return it->second;
 }
 
+std::string PCSX::Memory::describeBios(const uint8_t* rom) {
+    uint32_t crc = crc32(0L, Z_NULL, 0);
+    crc = crc32(crc, rom, 0x00080000);
+    auto it = s_knownBioses.find(crc);
+    if (it != s_knownBioses.end()) return fmt::format("{} ({:08x})", it->second, crc);
+    if (strncmp(reinterpret_cast<const char*>(&rom[0x78]), "OpenBIOS", 8) == 0) {
+        return fmt::format("OpenBIOS ({:08x})", crc);
+    }
+    return fmt::format(f_("unknown BIOS ({:08x})"), crc);
+}
+
 // A position in this file is a guest address, often straight from a register. Where ssize_t is
 // 32 bits (wasm32) a KSEG0 or KSEG1 address arrives negative, so a SEEK_SET takes the bits as
 // the unsigned address they are. A 64-bit ssize_t holds every 32-bit address as is.

@@ -162,6 +162,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-v4.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-bios.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\twomb-vram.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

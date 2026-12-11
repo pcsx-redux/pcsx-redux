@@ -562,6 +562,11 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     m_listener.listen<Events::ExecutionFlow::Reset>([this](const auto& event) {
         if (event.hard) m_presentAfterHardReset = true;
     });
+    m_listener.listen<Events::ExecutionFlow::SaveStateBiosMismatch>([this](const auto& event) {
+        addNotice(
+            fmt::format(f_("This state uses a different BIOS: {} replaces {}"), event.stateBios, event.currentBios),
+            NoticeKind::Warning);
+    });
     m_listener.listen<Events::ExecutionFlow::Run>([this](const auto& event) {
         m_enableSplashScreen = false;
 
