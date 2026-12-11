@@ -248,6 +248,7 @@ class GPU {
         m_copyBusyUntil = 0;
         vramConfigChanged();
         m_dataRet = 0;
+        m_queryKeep = 0;
         m_readLatchPending = false;
         m_readFifo->reset();
         m_processor->reset();
@@ -1093,13 +1094,15 @@ class GPU {
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
-        CtrlQuery(uint32_t value) : query(value & 0x07) {}
+        CtrlQuery(uint32_t value) : query(value & 0x0f) {}
         CtrlQuery(const CtrlQuery &other) = default;
         CtrlQuery(CtrlQuery &&other) = default;
         CtrlQuery &operator=(const CtrlQuery &other) = default;
-        enum QueryType { TextureWindow, DrawAreaStart, DrawAreaEnd, DrawOffset, GpuType, Unknown };
+        enum QueryType { TextureWindow, DrawAreaStart, DrawAreaEnd, DrawOffset, GpuType, Zero, Unknown };
+        // v2 GPU: 2-5 answer the E2h-E5h fields, 7 the version, 8 zero; 0, 1, 6 and 9-15 answer nothing.
         QueryType type() {
             if (query == 7) return GpuType;
+            if (query == 8) return Zero;
             if ((query <= 1) || (query >= 6)) {
                 return Unknown;
             }
@@ -1152,12 +1155,15 @@ class GPU {
     DrawingOffset m_lastOffset;
 
     uint32_t m_dataRet = 0;
+    // The bits a GP1(10h) answer keeps above its own field.
+    uint32_t m_queryKeep = 0;
     // Once a VRAM read of two words or more is drained, GPUREAD holds its first word.
     uint32_t m_readLatchNext = 0;
     bool m_readLatchPending = false;
     void drainReadLatch() {
         if (m_readLatchPending && (m_readFifo->size() == 0)) {
             m_dataRet = m_readLatchNext;
+            m_queryKeep = m_readLatchNext;
             m_readLatchPending = false;
         }
     }
