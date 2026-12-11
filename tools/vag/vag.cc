@@ -136,7 +136,12 @@ its period exact, unless -no-unroll is given or it wouldn't fit in sound RAM.
         uint8_t buffer[65536];
         while (true) {
             ssize_t r = audio->read(buffer, sizeof(buffer));
-            if (r <= 0) break;
+            if (r <= 0) {
+                // The reader also returns -1 at the end of the stream; anything else is a decoding error.
+                if (audio->eof()) break;
+                fmt::print("Error while decoding {}\n", input.string());
+                return -1;
+            }
             for (ssize_t i = 0; i + 1 < r; i += 2) samples.push_back(int16_t(buffer[i] | (buffer[i + 1] << 8)));
         }
     }
@@ -150,12 +155,22 @@ its period exact, unless -no-unroll is given or it wouldn't fit in sound RAM.
     if (loopStart) {
         options.loop = PCSX::VAG::Loop{*loopStart, *loopEnd};
     } else if (wav && wav->loop && !args::get(noLoopFlag)) {
+        // The SPU only plays loops forward.
+        if (wav->loop->type != 0) {
+            fmt::print("The WAV file's loop isn't a forward loop. Use -no-loop, or -loop-start and -loop-end.\n");
+            return -1;
+        }
         // The loop points move to the output rate.
         const double ratio = double(outputRate) / wav->sampleRate;
         uint32_t start = std::lround(wav->loop->start * ratio);
         uint32_t end = std::lround(wav->loop->end * ratio);
         end = std::min<uint32_t>(end, samples.size());
-        if (start < end) options.loop = PCSX::VAG::Loop{start, end};
+        if (start >= end) {
+            fmt::print("The WAV file's loop is empty at {} Hz. Use -no-loop, or -loop-start and -loop-end.\n",
+                       outputRate);
+            return -1;
+        }
+        options.loop = PCSX::VAG::Loop{start, end};
         fmt::print("Loop from the WAV file: samples {} to {}\n", start, end);
     }
 
@@ -174,7 +189,10 @@ its period exact, unless -no-unroll is given or it wouldn't fit in sound RAM.
         fmt::print("Unable to open output file: {}\n", outputPath.string());
         return -1;
     }
-    out->write(result.data.data(), result.data.size());
+    if (out->write(result.data.data(), result.data.size()) != ssize_t(result.data.size())) {
+        fmt::print("Unable to write output file: {}\n", outputPath.string());
+        return -1;
+    }
     out->close();
 
     fmt::print("{} samples at {} Hz, {} bytes written to {}\n", samples.size(), outputRate, result.data.size(),

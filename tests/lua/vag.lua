@@ -114,6 +114,9 @@ function TestVag:test_rawSamplesFileAndErrors()
     local _, info = PCSX.Adpcm.EncodeVAG(file)
     lu.assertEquals(info.sampleRate, 44100)
     lu.assertEquals(info.size, 48 + 4 * 16)
+    -- An empty input still gets one silent audio block to end on.
+    local _, empty = PCSX.Adpcm.EncodeVAG(Support.File.buffer())
+    lu.assertEquals(empty.size, 48 + 3 * 16)
     lu.assertErrorMsgContains('loop', function() PCSX.Adpcm.EncodeVAG(ffi.string(samples, 112), { loopStart = 10, loopEnd = 60 }) end)
     lu.assertErrorMsgContains('16 bytes', function() PCSX.Adpcm.EncodeVAG(ffi.string(samples, 112), { name = string.rep('x', 17) }) end)
 end

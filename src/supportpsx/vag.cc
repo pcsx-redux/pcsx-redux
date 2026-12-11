@@ -28,6 +28,7 @@ SOFTWARE.
 
 #include <algorithm>
 #include <stdexcept>
+#include <string>
 
 #include "support/file.h"
 #include "supportpsx/adpcm.h"
@@ -40,6 +41,9 @@ constexpr uint8_t c_flagRepeat = 0x02;
 constexpr uint8_t c_flagStart = 0x04;
 // Sound RAM is 512 KiB, the first 4 KiB of which hold the CD and voice capture buffers.
 constexpr uint32_t c_maxSampleSize = (512 - 4) * 1024;
+constexpr size_t c_maxLoopedSamples = 0x7fffffff / 28;
+// 16 bytes per 28 samples, plus the silent block and the trailer, within 32 bits.
+constexpr uint64_t c_maxSamples = (0xffffffffull / 16 - 2) * 28;
 
 void putBE32(uint8_t* p, uint32_t v) {
     p[0] = v >> 24;
@@ -61,6 +65,14 @@ PCSX::VAG::Result PCSX::VAG::encode(std::span<const int16_t> samples, const Opti
         if ((loop.start >= loop.end) || (loop.end > samples.size())) {
             throw std::invalid_argument("The loop has to be within the samples, and not empty");
         }
+        // The loop layout is computed in 32 bits, and may repeat the loop up to 28 times.
+        if (samples.size() > c_maxLoopedSamples) {
+            throw std::invalid_argument("Looped samples are limited to " + std::to_string(c_maxLoopedSamples) +
+                                        " samples");
+        }
+    }
+    if (uint64_t(samples.size()) > c_maxSamples) {
+        throw std::invalid_argument("The header's data size is limited to 32 bits");
     }
 
     Result ret;

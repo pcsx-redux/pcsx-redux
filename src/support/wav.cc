@@ -129,7 +129,7 @@ std::vector<int16_t> PCSX::WAV::readMono16(IO<File> file, const Info& info) {
                 float fv;
                 uint32_t u = le32(p);
                 memcpy(&fv, &u, sizeof(fv));
-                v = double(fv) * 32768.0;
+                v = std::isnan(fv) ? 0.0 : double(fv) * 32768.0;
             } else if (bytes == 1) {
                 // 8-bit PCM is unsigned.
                 v = (int(p[0]) - 128) * 256.0;

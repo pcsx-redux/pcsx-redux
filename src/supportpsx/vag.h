@@ -91,9 +91,11 @@ struct Result {
 // Throws std::invalid_argument if the loop isn't within the samples, or the name is too long.
 Result encode(std::span<const int16_t> samples, const Options& options);
 
-// The block a one-shot sample ends with. It is never played: the block before it carries the end
-// flag without the repeat flag, which stops the voice. Its flags are start, end and repeat, so that
-// a voice started on it, or anything walking the blocks for the end, stays on it.
+// The block a one-shot VAG ends with. It is not part of the sound, and must not be: it decodes to a
+// constant 28672 (filter 0, shift 0, every nibble 7). The end flag without the repeat flag on the block
+// before it stops the voice first. It stays in the file because it is part of the one-shot layout a
+// VAG reader sizes and walks: it is counted in the header's data size, and its flags (start, end and
+// repeat) end a walk over the blocks whichever flag the walk stops on.
 constexpr uint8_t c_oneShotTrailer[16] = {0x00, 0x07, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77,
                                           0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77};
 

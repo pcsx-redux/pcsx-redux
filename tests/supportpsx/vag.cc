@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -36,7 +37,7 @@ namespace {
 std::vector<int16_t> sine(unsigned count, double frequency, double rate, double amplitude = 12000.0) {
     std::vector<int16_t> ret(count);
     for (unsigned i = 0; i < count; i++) {
-        ret[i] = int16_t(std::lround(amplitude * std::sin(2.0 * M_PI * frequency * i / rate)));
+        ret[i] = int16_t(std::lround(amplitude * std::sin(2.0 * std::numbers::pi * frequency * i / rate)));
     }
     return ret;
 }
@@ -330,6 +331,25 @@ TEST(WAV, StereoIsAveraged) {
     ASSERT_EQ(pcm.size(), 2);
     EXPECT_EQ(pcm[0], 2000);
     EXPECT_EQ(pcm[1], -3000);
+}
+
+TEST(WAV, FloatNaNIsSilence) {
+    std::vector<uint8_t> chunks;
+    chunk(chunks, "fmt ", fmtChunk(3, 1, 48000, 32));
+    std::vector<uint8_t> data;
+    put32(data, 0x3f000000);  // 0.5
+    put32(data, 0x7fc00000);  // NaN
+    put32(data, 0xbf800000);  // -1.0
+    chunk(chunks, "data", data);
+    auto bytes = riff(chunks);
+    PCSX::IO<PCSX::File> file(new PCSX::BufferFile(bytes.data(), bytes.size()));
+    const auto info = PCSX::WAV::parse(file);
+    ASSERT_TRUE(info.has_value());
+    const auto pcm = PCSX::WAV::readMono16(file, *info);
+    ASSERT_EQ(pcm.size(), 3);
+    EXPECT_EQ(pcm[0], 16384);
+    EXPECT_EQ(pcm[1], 0);
+    EXPECT_EQ(pcm[2], -32768);
 }
 
 TEST(WAV, NotAWave) {
