@@ -246,6 +246,8 @@ class GPU {
         m_dmaDirection = 0;
         m_dma2Waiting = false;
         m_drawBusyUntil = 0;
+        m_copyDrawUntil = 0;
+        m_copyDrawCycles = 0;
         m_copyBusyUntil = 0;
         vramConfigChanged();
         m_dataRet = 0;
@@ -1182,6 +1184,12 @@ class GPU {
     uint64_t m_drawBusyUntil = 0;
     bool drawTiming() const;
     void addDrawCycles(uint32_t cycles);
+    // GP0(80h) copies also count toward m_drawBusyUntil. m_copyDrawUntil is where the last one ends
+    // there and m_copyDrawCycles what pending copies added, so GP1(01h) can take them back out.
+    uint64_t m_copyDrawUntil = 0;
+    uint64_t m_copyDrawCycles = 0;
+    void addCopyDrawCycles(uint32_t cycles);
+    void cancelCopyDrawCycles();
     bool drawing();
     // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area.
     uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t* rows) const;

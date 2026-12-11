@@ -88,6 +88,25 @@ void GPU::addDrawCycles(uint32_t cycles) {
     m_drawBusyUntil = std::max(m_drawBusyUntil, now) + cycles;
 }
 
+void GPU::addCopyDrawCycles(uint32_t cycles) {
+    const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
+    if (m_copyDrawUntil <= now) m_copyDrawCycles = 0;
+    addDrawCycles(cycles);
+    m_copyDrawUntil = m_drawBusyUntil;
+    m_copyDrawCycles += cycles;
+}
+
+// The copy cycles still ahead end at m_copyDrawUntil; whatever was queued after them moves up.
+void GPU::cancelCopyDrawCycles() {
+    const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
+    if ((m_copyDrawUntil > now) && (m_drawBusyUntil > now)) {
+        const uint64_t left = std::min(m_copyDrawCycles, m_copyDrawUntil - now);
+        m_drawBusyUntil = std::max(m_drawBusyUntil - left, now);
+    }
+    m_copyDrawUntil = 0;
+    m_copyDrawCycles = 0;
+}
+
 // With SettingGpuDrawTiming off, nothing is outstanding: drop any backlog left from when it was on,
 // so turning it back on later does not bring an old deadline back.
 bool GPU::drawing() {
@@ -858,6 +877,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_defaultProcessor.setActive();
             m_dmaDirection = 0;
             m_drawBusyUntil = 0;
+            m_copyDrawUntil = 0;
+            m_copyDrawCycles = 0;
             // GP1(00h) also resets the display mode, which readStatusFromBus() keys on, and sets
             // the field flag.
             m_statusControl[8] = 0x08000000;
@@ -883,6 +904,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
                 m_defaultProcessor.setActive();
             }
             m_copyBusyUntil = 0;
+            cancelCopyDrawCycles();
             CtrlClearFifo ctrl;
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -1326,7 +1348,7 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             m_gpu->m_copyBusyUntil = start + uint64_t(h) * (228 + 29 * ((w + 1) / 2)) / 12;
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             // 50 cycles, 21 per row and 1.26 per pixel.
-            if (m_gpu->drawTiming()) m_gpu->addDrawCycles(50 + h * 21 + (w * h * 126) / 100);
+            if (m_gpu->drawTiming()) m_gpu->addCopyDrawCycles(50 + h * 21 + (w * h * 126) / 100);
             m_gpu->write0(this);
             return;
     }
