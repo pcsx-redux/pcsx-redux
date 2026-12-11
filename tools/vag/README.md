@@ -21,6 +21,6 @@ vag input [-o output.vag] [-r rate] [-name name] [-loop-start n -loop-end n] [-n
 | -raw | optional | Write the ADPCM data without the header. |
 | -h | optional | Show help. |
 
-The loop of a WAV file is read from its `smpl` chunk, which FFmpeg does not report, and moved to the output rate. The SPU loops on whole blocks of 28 samples: zeros are added in front of the sample so that the loop starts on a block, and the loop is repeated until it ends on one, which keeps its period exact. If the repeated loop would not fit in sound RAM, or with `-no-unroll`, the loop is rounded to whole blocks instead, and the tool says its period isn't exact.
+The loop of a WAV file is read from its `smpl` chunk, which FFmpeg does not report, and moved to the output rate. The SPU loops on whole blocks of 28 samples: zeros are added in front of the sample so that the loop starts on a block, and the loop is repeated until it ends on one, which keeps its period exact. If the repeated loop would not fit in sound RAM, or with `-no-unroll`, a loop whose length isn't a multiple of 28 is rounded to whole blocks instead, and the tool says its period isn't exact.
 
 The data starts with a silent block. A one-shot sample has the loop start flag on its first block and the end flag on its last, followed by a 16-byte trailer block (`00 07 77 ...`) that is never played. A looped sample has the repeat flag on every block, the loop start flag on the block the loop starts on and the end flag on its last block, and no trailer. This is the layout of the `.VAG` files of Sony's SDK.

@@ -350,6 +350,21 @@ TEST(WAV, FloatNaNIsSilence) {
     EXPECT_EQ(pcm[0], 16384);
     EXPECT_EQ(pcm[1], 0);
     EXPECT_EQ(pcm[2], -32768);
+
+    // Infinities of opposite signs on two channels average to NaN.
+    chunks.clear();
+    chunk(chunks, "fmt ", fmtChunk(3, 2, 48000, 32));
+    data.clear();
+    put32(data, 0x7f800000);  // +inf
+    put32(data, 0xff800000);  // -inf
+    chunk(chunks, "data", data);
+    bytes = riff(chunks);
+    PCSX::IO<PCSX::File> stereoFile(new PCSX::BufferFile(bytes.data(), bytes.size()));
+    const auto stereo = PCSX::WAV::parse(stereoFile);
+    ASSERT_TRUE(stereo.has_value());
+    const auto mixed = PCSX::WAV::readMono16(stereoFile, *stereo);
+    ASSERT_EQ(mixed.size(), 1);
+    EXPECT_EQ(mixed[0], 0);
 }
 
 TEST(WAV, NotAWave) {

@@ -141,7 +141,8 @@ std::vector<int16_t> PCSX::WAV::readMono16(IO<File> file, const Info& info) {
             }
             sum += v;
         }
-        const double mono = std::round(sum / info.channels);
+        // Infinities of both signs average to NaN.
+        const double mono = std::isnan(sum) ? 0.0 : std::round(sum / info.channels);
         ret[f] = int16_t(std::clamp(mono, -32768.0, 32767.0));
     }
     return ret;

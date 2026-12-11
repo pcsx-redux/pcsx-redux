@@ -162,15 +162,14 @@ its period exact, unless -no-unroll is given or it wouldn't fit in sound RAM.
         }
         // The loop points move to the output rate.
         const double ratio = double(outputRate) / wav->sampleRate;
-        uint32_t start = std::lround(wav->loop->start * ratio);
-        uint32_t end = std::lround(wav->loop->end * ratio);
-        end = std::min<uint32_t>(end, samples.size());
+        const double start = std::round(wav->loop->start * ratio);
+        const double end = std::min(std::round(wav->loop->end * ratio), double(samples.size()));
         if (start >= end) {
             fmt::print("The WAV file's loop is empty at {} Hz. Use -no-loop, or -loop-start and -loop-end.\n",
                        outputRate);
             return -1;
         }
-        options.loop = PCSX::VAG::Loop{start, end};
+        options.loop = PCSX::VAG::Loop{uint32_t(start), uint32_t(end)};
         fmt::print("Loop from the WAV file: samples {} to {}\n", start, end);
     }
 
@@ -193,7 +192,10 @@ its period exact, unless -no-unroll is given or it wouldn't fit in sound RAM.
         fmt::print("Unable to write output file: {}\n", outputPath.string());
         return -1;
     }
-    out->close();
+    if (out.asA<PCSX::PosixFile>()->closeChecked() != 0) {
+        fmt::print("Unable to write output file: {}\n", outputPath.string());
+        return -1;
+    }
 
     fmt::print("{} samples at {} Hz, {} bytes written to {}\n", samples.size(), outputRate, result.data.size(),
                outputPath.string());
