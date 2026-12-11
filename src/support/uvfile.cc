@@ -73,6 +73,10 @@ CURLM *PCSX::UvThreadOp::s_curlMulti = nullptr;
 uint64_t PCSX::UvThreadOp::s_readSequence = 0;
 uint64_t PCSX::UvThreadOp::s_writeSequence = 0;
 
+// Only touched from the uv thread; reset each time the thread starts, since a process can run several emulators.
+static std::set<PCSX::UvHttpRequest*> s_httpInFlight;
+static bool s_httpCancelled = false;
+
 void PCSX::UvThreadOp::startThread() {
     if (s_threadRunning) throw std::runtime_error("UV thread already running");
     std::promise<void> barrier;
@@ -96,6 +100,8 @@ void PCSX::UvThreadOp::startThread() {
         s_dataReadLastTick = 0;
         s_dataWrittenLastTick = 0;
         s_dataDownloadLastTick = 0;
+        s_httpInFlight.clear();
+        s_httpCancelled = false;
         uv_async_init(&s_uvLoop, &s_kicker, [](uv_async_t *async) {
             UvRequest req;
             while (s_queue.Dequeue(req)) {
@@ -1240,9 +1246,6 @@ void PCSX::UvHttpRequest::start(Request&& request, uv_loop_t* loop, std::functio
     UvThreadOp::request([op](auto loop) { op->begin(); });
 }
 
-// Only touched from the uv thread.
-static std::set<PCSX::UvHttpRequest*> s_httpInFlight;
-static bool s_httpCancelled = false;
 
 void PCSX::UvHttpRequest::cancelAll() {
     request([](auto loop) {
