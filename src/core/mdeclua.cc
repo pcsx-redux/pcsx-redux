@@ -50,10 +50,8 @@ const char* mdecDecodeBS(const uint8_t* bs, uint32_t size, uint32_t width, uint3
     }
     if (r.failed) return r.error;
     if (r.blocks != (width / 16) * (height / 16) * 6) return "the stream's block count does not match the frame size";
-    // As tools/mdec loads them: setStandard() leaves the prescaled quant tables alone.
     PCSX::MDECDecoder::Tables tables;
-    tables.setQuant(PCSX::DCT::standardQuantTable(), PCSX::DCT::standardQuantTable());
-    tables.setScale(PCSX::MDECDecoder::standardScaleTable());
+    tables.setStandard();
     const auto frame =
         PCSX::MDECDecoder::decodeFrame(rl.data(), static_cast<unsigned>(rl.size()), tables, width, height, true, rgb);
     switch (frame.status.anomaly) {

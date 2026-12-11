@@ -145,7 +145,7 @@ SRCS += $(call rwildcard,src/,*.cc)
 # src/mips is the nugget submodule, built by its own makefiles with the MIPS
 # toolchain. Globbing it here compiles its sources for the host as well.
 SRCS := $(filter-out src/mips/%,$(SRCS))
-SRCS := $(filter-out src/pocketstation/tests/%,$(SRCS))
+SRCS := $(filter-out src/pocketstation/tests/% src/pocketstation/examples/%,$(SRCS))
 SRCS_pkg_fmt += third_party/fmt/src/os.cc third_party/fmt/src/format.cc
 IMGUI_SRCS += $(wildcard third_party/imgui/*.cpp)
 IMPLOT_SRCS += $(wildcard third_party/implot/*.cpp)
@@ -224,7 +224,7 @@ ifeq ($(UNAME_M),arm64)
         CPPFLAGS += -Ithird_party/vixl/src -Ithird_party/vixl/src/aarch64
 endif
 SUPPORT_SRCS := src/support/container-file.cc src/support/cpu-features.cc src/support/file.cc src/support/md5.cc src/support/mem4g.cc src/support/zfile.cc
-SUPPORT_SRCS += src/supportpsx/adpcm.cc src/supportpsx/binloader.cc src/supportpsx/dct.cc src/supportpsx/iec-60908b.cc src/supportpsx/iso9660-builder.cc src/supportpsx/ps1-packer.cc src/supportpsx/psyq-obj.cc src/supportpsx/sf2.cc src/supportpsx/spu-sample-layout.cc src/supportpsx/spusample.cc src/supportpsx/stb-vorbis.cc src/supportpsx/str.cc src/supportpsx/ucl-utils.cc
+SUPPORT_SRCS += src/supportpsx/adpcm.cc src/supportpsx/binloader.cc src/supportpsx/dct.cc src/supportpsx/iec-60908b.cc src/supportpsx/iso9660-builder.cc src/supportpsx/ps1-packer.cc src/supportpsx/psyq-obj.cc src/supportpsx/sf2.cc src/supportpsx/spu-sample-layout.cc src/supportpsx/spusample.cc src/supportpsx/stb-vorbis.cc src/supportpsx/str.cc src/supportpsx/ucl-utils.cc src/supportpsx/xa.cc
 SUPPORT_SRCS += src/support/wav.cc src/supportpsx/vag.cc
 SUPPORT_SRCS += third_party/fmt/src/os.cc third_party/fmt/src/format.cc
 SUPPORT_SRCS += third_party/ucl/src/n2e_99.c third_party/ucl/src/alloc.c third_party/ucl/src/n2e_ds.c
@@ -334,6 +334,10 @@ strip: all
 openbios:
 	$(MAKE) $(MAKEOPTS) -C src/mips/openbios
 
+# OpenPSK, the PocketStation kernel booted when SettingPocketstationBios is unset. Needs arm-none-eabi.
+openpsk:
+	$(MAKE) $(MAKEOPTS) -C src/pocketstation/openpsk
+
 install: all strip
 	$(MKDIRP) $(DESTDIR)/bin
 	$(MKDIRP) $(DESTDIR)/share/applications
@@ -354,6 +358,10 @@ install-openbios: openbios
 	$(CP) src/mips/openbios/openbios.bin $(DESTDIR)/share/pcsx-redux/resources
 	$(CP) src/mips/openbios/openbios.elf $(DESTDIR)/share/pcsx-redux/resources
 	zip -j src/mips/openbios/openbios.zip src/mips/openbios/openbios.elf
+
+install-openpsk: openpsk
+	$(MKDIRP) $(DESTDIR)/share/pcsx-redux/resources
+	$(CP) src/pocketstation/openpsk/openpsk.bin $(DESTDIR)/share/pcsx-redux/resources
 
 appimage:
 	rm -rf AppDir
@@ -460,7 +468,7 @@ tools: check_submodules dep $(TOOLS)
 
 dep: check_submodules $(DEPS)
 
-.PHONY: all dep clean gitclean regen-i18n runtests openbios install strip appimage tools $(TOOLS) $(TARGET)
+.PHONY: all dep clean gitclean regen-i18n runtests openbios openpsk install install-openpsk strip appimage tools $(TOOLS) $(TARGET)
 
 ifneq ($(MAKECMDGOALS), regen-i18n)
 ifneq ($(MAKECMDGOALS), clean)

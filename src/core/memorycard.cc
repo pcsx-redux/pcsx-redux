@@ -29,6 +29,7 @@
 
 #include "core/sio.h"
 #include "pocketstation/pocketstation.h"
+#include "support/file.h"
 #include "support/sjis_conv.h"
 
 // Constructors + destructor are out-of-line so std::unique_ptr<PocketStation::PocketStation> sees
@@ -151,24 +152,44 @@ void PCSX::MemoryCard::createPocketstation() {
     m_pocketstationLeadPending = false;
     m_pocketstationPrepaid = 0;
 
-    // The ARM7 needs a 16 KiB PocketStation BIOS dump, configured via SettingPocketstationBios.
-    // If it is unset or unreadable, leave the device absent rather than crashing.
-    const PCSX::u8string kernelPath =
-        PCSX::g_emulator->settings.get<PCSX::Emulator::SettingPocketstationBios>().string();
-    if (kernelPath.empty()) return;
-    const char *fname = reinterpret_cast<const char *>(kernelPath.c_str());
-
-    FILE *f = fopen(fname, "rb");
-    if (f == nullptr) {
-        PCSX::g_system->printf(_("PocketStation: kernel image %s could not be opened; device not started.\n"), fname);
-        return;
-    }
+    // The ARM7 needs a 16 KiB kernel image. A path set in SettingPocketstationBios wins; when it is
+    // unset, boot the OpenPSK image shipped with the emulator, located the way the OpenBIOS
+    // fallback is. If neither can be read, leave the device absent rather than crashing.
     uint8_t kernel[16 * 1024];
-    const size_t got = fread(kernel, 1, sizeof(kernel), f);
-    fclose(f);
-    if (got != sizeof(kernel)) {
-        PCSX::g_system->printf(_("PocketStation: kernel image %s is %zu bytes, expected 16384; device not started.\n"),
-                               fname, got);
+    // quiet: a missing file is not worth a message while probing the resource locations.
+    auto loadKernel = [&kernel](const std::filesystem::path &path, bool quiet) {
+        const PCSX::u8string kernelPath = path.u8string();
+        const char *fname = reinterpret_cast<const char *>(kernelPath.c_str());
+        // PosixFile takes the UTF-8 path, so a non-ASCII path opens on Windows as well.
+        PCSX::IO<PCSX::File> f(new PCSX::PosixFile(path));
+        if (f->failed()) {
+            if (!quiet) {
+                PCSX::g_system->printf(_("PocketStation: kernel image %s could not be opened; device not started.\n"),
+                                       fname);
+            }
+            return false;
+        }
+        // PosixFile::read throws when it cannot seek (a pipe, for one); report that as a failed load.
+        ssize_t n = -1;
+        try {
+            n = f->read(kernel, sizeof(kernel));
+        } catch (const std::exception &) {
+            n = -1;
+        }
+        const size_t got = n < 0 ? 0 : size_t(n);
+        if (got != sizeof(kernel)) {
+            PCSX::g_system->printf(
+                _("PocketStation: kernel image %s is %zu bytes, expected 16384; device not started.\n"), fname, got);
+            return false;
+        }
+        return true;
+    };
+    const auto &kernelSetting = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingPocketstationBios>().value;
+    if (!kernelSetting.empty()) {
+        if (!loadKernel(kernelSetting, false)) return;
+    } else if (!PCSX::g_system->findResource(
+                   [&loadKernel](const std::filesystem::path &path) { return loadKernel(path, true); }, "openpsk.bin",
+                   "resources", std::filesystem::path("src") / "pocketstation" / "openpsk")) {
         return;
     }
 

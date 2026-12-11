@@ -32,7 +32,12 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 #include "core/arguments.h"
 #include "core/commandline.h"
@@ -68,6 +73,8 @@ class TestSystem final : public PCSX::System {
     void close() override {}
     void purgeAllEvents() override {}
     void testQuit(int) override {}
+    // Where findResource() starts looking, as main.cc sets it from the binary's location.
+    void setBinDir(const std::filesystem::path& dir) { m_binDir = dir; }
 
   private:
     PCSX::CommandLine m_commandLine;
@@ -110,6 +117,8 @@ class PocketStationFlashSync : public ::testing::Test {
         m_dir = std::filesystem::temp_directory_path() /
                 ("pcsx-redux-psk-sync-" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "-" +
                  ::testing::UnitTest::GetInstance()->current_test_info()->name());
+        // A run that died before TearDown leaves its directory behind; start from an empty one.
+        std::filesystem::remove_all(m_dir, ec);
         std::filesystem::create_directories(m_dir);
         m_cardPath = m_dir / "card.mcd";
         m_initial = pattern(1, c_cardSize);
@@ -129,7 +138,7 @@ class PocketStationFlashSync : public ::testing::Test {
         settings.get<PCSX::Emulator::SettingMcd1>().value = m_cardPath.u8string();
         settings.get<PCSX::Emulator::SettingMcd2>().value = (m_dir / "card2.mcd").u8string();
         settings.get<PCSX::Emulator::SettingMcd1Pocketstation>().value = true;
-        settings.get<PCSX::Emulator::SettingPocketstationBios>().value = m_kernel.u8string();
+        settings.get<PCSX::Emulator::SettingPocketstationBios>().value = kernelSetting();
         ASSERT_NE(m_emulator->m_mem->init(), -1);
         ASSERT_TRUE(PCSX::R3000Acpu::psxInit());
         m_emulator->m_cpu->m_regs.cycle = 0;
@@ -143,6 +152,9 @@ class PocketStationFlashSync : public ::testing::Test {
         run(33868800);
         ASSERT_TRUE(m_card->isPocketstationDocked());
     }
+
+    // The SettingPocketstationBios value the device boots with.
+    virtual std::filesystem::path kernelSetting() { return m_kernel; }
 
     void TearDown() override {
         if (m_emulator) {
@@ -269,3 +281,78 @@ TEST_F(PocketStationFlashSync, CardImageEditReachesDevice) {
     EXPECT_EQ(memcmp(after.data(), data.data(), c_sector), 0) << "device did not see the card image edit: " << hex(raw);
     EXPECT_EQ(memcmp(flashSector(sector), data.data(), c_sector), 0);
 }
+
+namespace {
+
+// The same device, with SettingPocketstationBios left empty: the kernel comes from the OpenPSK image
+// shipped next to the binary, here laid out the way the Windows zip has it (resources/ by the exe).
+class PocketStationBundledKernel : public PocketStationFlashSync {
+  protected:
+    std::filesystem::path kernelSetting() override {
+        const auto bin = m_dir / "bin";
+        std::filesystem::create_directories(bin / "resources");
+        std::filesystem::copy_file(m_kernel, bin / "resources" / "openpsk.bin");
+        m_system.setBinDir(bin);
+        return {};
+    }
+};
+
+}  // namespace
+
+TEST_F(PocketStationBundledKernel, EmptySettingBootsBundledOpenPSK) {
+    // SetUp already required the device to exist and dock with the setting empty.
+    EXPECT_TRUE(m_emulator->settings.get<PCSX::Emulator::SettingPocketstationBios>().value.empty());
+    ASSERT_NE(m_card->getPocketstation(), nullptr);
+    EXPECT_TRUE(m_card->isPocketstationDocked());
+
+    // And it is a working card: a sector written through the SIO lands in the card image.
+    constexpr unsigned sector = 12;
+    const auto data = pattern(4, c_sector);
+    const auto rx = writeSector(sector, data.data());
+    EXPECT_EQ(memcmp(flashSector(sector), data.data(), c_sector), 0) << "write reply: " << hex(rx);
+    EXPECT_EQ(memcmp(cardSector(sector), data.data(), c_sector), 0);
+}
+
+TEST_F(PocketStationBundledKernel, NoSettingAndNoBundledImageLeavesNoDevice) {
+    // Take the bundled image away and rebuild the device: as before the fallback, there is none.
+    std::filesystem::remove(m_dir / "bin" / "resources" / "openpsk.bin");
+    m_card->reloadPocketstation();
+    EXPECT_EQ(m_card->getPocketstation(), nullptr);
+}
+
+TEST_F(PocketStationBundledKernel, SetKernelPathWinsOverBundledImage) {
+    // A set path that cannot be read does not quietly fall back to the bundled image.
+    m_emulator->settings.get<PCSX::Emulator::SettingPocketstationBios>().value = m_dir / "missing-kernel.bin";
+    m_card->reloadPocketstation();
+    EXPECT_EQ(m_card->getPocketstation(), nullptr);
+    // And a readable one boots.
+    m_emulator->settings.get<PCSX::Emulator::SettingPocketstationBios>().value = m_kernel;
+    m_card->reloadPocketstation();
+    EXPECT_NE(m_card->getPocketstation(), nullptr);
+}
+
+TEST_F(PocketStationBundledKernel, NonAsciiKernelPathBoots) {
+    // The kernel path is opened as UTF-8, so a set path outside ASCII loads, Windows included.
+    const auto path = m_dir / std::filesystem::path(u8"noyau-été-ポケ.bin");
+    std::filesystem::copy_file(m_kernel, path);
+    m_emulator->settings.get<PCSX::Emulator::SettingPocketstationBios>().value = path;
+    m_card->reloadPocketstation();
+    EXPECT_NE(m_card->getPocketstation(), nullptr);
+}
+
+#ifndef _WIN32
+TEST_F(PocketStationBundledKernel, UnseekableKernelPathLeavesNoDevice) {
+    // A pipe cannot be seeked, so the read fails; that is a failed load, not a crash.
+    const auto fifo = m_dir / "kernel.fifo";
+    ASSERT_EQ(mkfifo(fifo.c_str(), 0600), 0);
+    std::thread writer([&] {
+        std::ofstream out(fifo, std::ios::binary);
+        std::vector<char> image(16 * 1024);
+        out.write(image.data(), image.size());
+    });
+    m_emulator->settings.get<PCSX::Emulator::SettingPocketstationBios>().value = fifo;
+    m_card->reloadPocketstation();
+    writer.join();
+    EXPECT_EQ(m_card->getPocketstation(), nullptr);
+}
+#endif
