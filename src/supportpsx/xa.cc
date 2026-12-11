@@ -90,3 +90,8 @@ void PCSX::XA::Writer::markEndOfFile(uint8_t *sector) {
     sector[22] |= 0x80;
     IEC60908b::computeEDCECC(sector);
 }
+
+std::string PCSX::XA::encodeStream(const StreamSettings &settings, std::span<const std::vector<int16_t>> tracks,
+                                   std::vector<uint8_t> &sectors) {
+    return "not implemented";
+}
