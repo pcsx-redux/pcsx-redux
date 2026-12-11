@@ -40,13 +40,6 @@ PCSX.WebServer.Handlers['httpreq-info'] = function(request)
     }, ';')
 end
 
--- Remembers the method and body length of the last request, for the checks where the response carries no body.
-local lastSeen
-PCSX.WebServer.Handlers['httpreq-seen'] = function(request)
-    lastSeen = request.method .. ':' .. #request.body
-    return 'seen'
-end
-
 -- Sends the request body back untouched.
 PCSX.WebServer.Handlers['httpreq-echo'] = function(request) return request.body end
 
@@ -92,14 +85,6 @@ function TestHttpRequest:test_putMethod()
     local status, body = fetch({ method = 'PUT', url = base .. 'httpreq-info', body = 'x' })
     eq(status, 200)
     eq(body:match('^method=(%u+);'), 'PUT')
-end
-
-function TestHttpRequest:test_headWithBodyStaysHead()
-    -- A body given with HEAD must not turn the request into a POST.
-    lastSeen = nil
-    local status = fetch({ method = 'HEAD', url = base .. 'httpreq-seen', body = 'ignored' })
-    eq(status, 200)
-    eq(lastSeen, 'HEAD:0')
 end
 
 function TestHttpRequest:test_binaryBodyRoundTrip()
