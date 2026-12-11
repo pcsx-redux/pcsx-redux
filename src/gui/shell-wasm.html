@@ -214,6 +214,9 @@
             });
             // Held until the page goes away.
             return new Promise(() => {});
+          }).catch((e) => {
+            // The request itself can be refused (storage access denied), without the callback.
+            inMemory('Could not take the lock on the saved data.', e);
           });
         }],
         postRun: [() => {
