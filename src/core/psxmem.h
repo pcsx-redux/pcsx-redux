@@ -352,6 +352,7 @@ class Memory {
     std::optional<std::string> checkLoadSpan(uint32_t address, uint64_t size) const;
     bool isolatedLoad(uint32_t address) const;
     bool isolatedStore(uint32_t address) const;
+    void writeIsolated(uint32_t address, uint32_t value);
     uint8_t *unisolatedRamStore(uint32_t page) const;
     uint32_t getBIU() const { return m_BIU; }
     // For save states: the guest's own write to 0xfffe0130 also invalidates the code cache on
