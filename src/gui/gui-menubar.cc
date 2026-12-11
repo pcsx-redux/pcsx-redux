@@ -17,6 +17,7 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <filesystem>
 #include <magic_enum/magic_enum_all.hpp>
 #include <string>
 #include <type_traits>
@@ -32,8 +33,8 @@
 #include "gui/gui.h"
 #include "gui/shaders/crt-lottes.h"
 #include "imgui.h"
-#include "imgui_stdlib.h"
 #include "imgui_internal.h"
+#include "imgui_stdlib.h"
 #include "spu/interface.h"
 #include "support/imgui-helpers.h"
 
@@ -243,7 +244,9 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
             {
                 auto& pcdrvBase = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
                 static std::string pcdrvBaseStr;
-                if (!ImGui::IsAnyItemActive()) pcdrvBaseStr = reinterpret_cast<const char*>(pcdrvBase.value.u8string().c_str());
+                if (!ImGui::IsAnyItemActive()) {
+                    pcdrvBaseStr = reinterpret_cast<const char*>(pcdrvBase.value.u8string().c_str());
+                }
                 ImGui::Text("%s", _("PCdrv base directory"));
                 ImGui::SetNextItemWidth(300.0f);
                 if (ImGui::InputText("##pcdrvbase", &pcdrvBaseStr)) {
