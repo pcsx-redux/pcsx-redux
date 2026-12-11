@@ -178,21 +178,43 @@
         // is $HOME/.config/pcsx-redux (see System::getPersistentDir), and $HOME is /home/web_user
         // here. That directory is backed by IndexedDB: its contents are read back before main()
         // loads the settings, and autoPersist writes any file back out once it is closed.
+        // autoPersist writes the whole directory back, deleting anything missing locally, so only
+        // one tab may own it (a Web Lock held for the page's lifetime), and a failed read leaves
+        // the directory in memory only. Either way the emulator runs and forgets on reload.
         preRun: [() => {
           var dir = '/home/web_user/.config/pcsx-redux';
           addRunDependency('persistent-dir');
-          try {
-            FS.mkdirTree(dir);
-            FS.mount(IDBFS, { autoPersist: true }, dir);
-            FS.syncfs(true, (err) => {
-              if (err) console.error('Could not read the saved settings and memory cards back:', err);
-              removeRunDependency('persistent-dir');
-            });
-          } catch (e) {
-            // Without IndexedDB the emulator still runs, it simply forgets everything on reload.
-            console.error('Could not set up persistent storage:', e);
+          var inMemory = (why, e) => {
+            console.error(why + ' Settings, memory cards and save states will not be kept.', e || '');
             removeRunDependency('persistent-dir');
+          };
+          if (!navigator.locks) {
+            inMemory('Web Locks are unavailable, so the saved data cannot be shared safely.');
+            return;
           }
+          navigator.locks.request('pcsx-redux-persistent-dir', { ifAvailable: true }, (lock) => {
+            if (!lock) {
+              inMemory('Another tab is already running PCSX-Redux and owns the saved data.');
+              return;
+            }
+            try {
+              FS.mkdirTree(dir);
+              FS.mount(IDBFS, { autoPersist: true }, dir);
+            } catch (e) {
+              inMemory('Could not set up persistent storage.', e);
+              return;
+            }
+            FS.syncfs(true, (err) => {
+              if (err) {
+                FS.unmount(dir);
+                inMemory('Could not read the saved data back.', err);
+              } else {
+                removeRunDependency('persistent-dir');
+              }
+            });
+            // Held until the page goes away.
+            return new Promise(() => {});
+          });
         }],
         postRun: [() => {
           // main() has returned with the main loop registered, so the emulator exists.
