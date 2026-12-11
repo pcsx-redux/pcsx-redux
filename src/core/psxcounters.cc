@@ -540,6 +540,19 @@ uint32_t PCSX::Counters::scanline() {
     return m_hSyncCount;
 }
 
+void PCSX::Counters::gpuReset() {
+    update();
+    m_rcnts[3].target = nextLineLength();
+    writeCounterInternal(3, 0);
+    m_hSyncCount = 262;
+    m_lastLine = true;
+    if (!m_inVBlank) {
+        m_inVBlank = true;
+        vblankEdge();
+    }
+    set();
+}
+
 uint32_t PCSX::Counters::nextLineLength() {
     m_lineRemainder += m_lineNum;
     const uint32_t length = m_lineRemainder / m_lineDen;

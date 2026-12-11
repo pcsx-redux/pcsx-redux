@@ -551,6 +551,9 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     gpu.get<GPUFieldFlags>() = (m_fieldFlag ? 0 : 1) | (m_dma2Waiting ? 4 : 0);
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
     gpu.get<GPUCopyBusyCycles>() = int64_t(m_copyBusyUntil - cycle) > 0 ? uint32_t(m_copyBusyUntil - cycle) : 0;
+    const bool held = m_resetHoldUntil && (int64_t(m_resetHoldUntil - cycle) > 0);
+    gpu.get<GPUResetHoldCycles>() = held ? uint32_t(m_resetHoldUntil - cycle) : 0;
+    gpu.get<GPUResetHoldStatus>() = held ? m_resetHoldStatus : 0;
 }
 
 void PCSX::MDEC::serialize(SaveStateWrapper* w) {
@@ -819,6 +822,9 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     m_fieldFlag = !(fieldFlags & 1);
     m_dma2Waiting = fieldFlags & 4;
     m_copyBusyUntil = g_emulator->m_cpu->m_regs.cycle + gpu.get<GPUCopyBusyCycles>().value;
+    const uint32_t hold = gpu.get<GPUResetHoldCycles>().value;
+    m_resetHoldUntil = hold ? g_emulator->m_cpu->m_regs.cycle + hold : 0;
+    m_resetHoldStatus = gpu.get<GPUResetHoldStatus>().value;
 }
 
 void PCSX::GPU::snapshot(Snapshot& s) {
