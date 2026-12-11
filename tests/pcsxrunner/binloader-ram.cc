@@ -89,16 +89,17 @@ TEST(BinaryLoader, RefusedPSEXEWritesNothing) {
     EXPECT_TRUE(dest->isEmpty());
 }
 
-TEST(BinaryLoader, PSEXEClaimingAGigabyteIsRefusedBeforeReading) {
-    // The header lies about the size, so a read would come up short; the refusal has to
-    // come first.
-    Spans spans;
-    auto exe = makePSEXE(0x80010000, 0x40000000, 0x800);
-    PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
-    EXPECT_THROW(load(exe, dest, recordingInfo(spans)), std::runtime_error);
-    ASSERT_EQ(spans.size(), 1);
-    EXPECT_EQ(spans[0].second, 0x40000000);
-    EXPECT_TRUE(dest->isEmpty());
+TEST(BinaryLoader, PSEXEHeaderSizeIsIgnored) {
+    // The load is sized by the file body, whatever the header claims, in either direction.
+    for (uint32_t claimed : {0x40000000u, 0x12cu}) {
+        Spans spans;
+        auto exe = makePSEXE(0x80010000, claimed, 0x800);
+        PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
+        EXPECT_TRUE(load(exe, dest, recordingInfo(spans)));
+        ASSERT_EQ(spans.size(), 1);
+        EXPECT_EQ(spans[0].second, 0x800);
+        EXPECT_EQ(dest->actualSize(), 0x800);
+    }
 }
 
 TEST(BinaryLoader, PSEXEIsntBoundedWithoutACheck) {
