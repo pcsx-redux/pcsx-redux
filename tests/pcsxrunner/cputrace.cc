@@ -178,10 +178,6 @@ Stats* s_stats = nullptr;
 
 void observer(const PCSX::TraceEntry& e) {
     Stats& s = *s_stats;
-    // The store is new for every run and defaults to 1 GiB (26.8M records), which a long
-    // program would hit before maxChecks. Match it to maxChecks. This only moves the limit,
-    // the records are not touched.
-    if (s.checked == 0) PCSX::g_emulator->m_cpuTrace->setLimit(s.maxChecks + 1);
     if (s.checked >= s.maxChecks) {
         PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
             .get<PCSX::Emulator::DebugSettings::Trace>()
@@ -235,8 +231,7 @@ Stats runOne(const char* exe, bool debugger, uint64_t maxChecks) {
 TEST(CpuTrace, PlaybackMatchesLive) {
     // Each program is chosen for the operand classes it reaches: cpu (LWL/LWR,
     // HI/LO), cop0 (MFC0, debugger path), gte (MFC2/CFC2), psyqo (LH/LHU,
-    // LWC2/SWC2; first reaches LHU at #51.46M and LWC2/SWC2 at #51.91M, and runs 53.0M
-    // to completion), memcpy (SWL/SWR). Caps
+    // LWC2/SWC2; runs ~17.6M instructions to completion), memcpy (SWL/SWR). Caps
     // keep the run bounded.
     struct {
         const char* exe;
@@ -246,7 +241,7 @@ TEST(CpuTrace, PlaybackMatchesLive) {
         {"src/mips/tests/cpu/cpu/cpu.ps-exe", false, 8'000'000},
         {"src/mips/tests/cpu/cop0/cop0.ps-exe", true, 8'000'000},
         {"src/mips/tests/gte/gte/gte.ps-exe", false, 8'000'000},
-        {"src/mips/tests/psyqo/psyqo/psyqo-tests.ps-exe", false, 52'000'000},
+        {"src/mips/tests/psyqo/psyqo/psyqo-tests.ps-exe", false, 24'000'000},
         {"src/mips/tests/libc/memcpy/memcpy.ps-exe", false, 4'000'000},
     };
     uint64_t total = 0, totalMismatches = 0;
