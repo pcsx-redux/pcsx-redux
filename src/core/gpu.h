@@ -246,6 +246,7 @@ class GPU {
         m_dmaDirection = 0;
         m_dma2Waiting = false;
         m_drawBusyUntil = 0;
+        m_copyBusyUntil = 0;
         vramConfigChanged();
         m_dataRet = 0;
         m_readLatchPending = false;
@@ -1184,6 +1185,8 @@ class GPU {
     bool drawing();
     // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area.
     uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t* rows) const;
+    // CPU cycle at which the last GP0(80h) copy finishes; GPUSTAT bit 26 stays clear until then.
+    uint64_t m_copyBusyUntil = 0;
 
   public:
     // CHCR bit 24 was cleared: a sync-1 DMA2 waiting between blocks is over.

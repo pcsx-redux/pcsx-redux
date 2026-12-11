@@ -118,6 +118,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\gdb-reverse-shell.lua = ..\tests\lua\gdb-reverse-shell.lua
 		..\tests\lua\gdb-reverse.lua = ..\tests\lua\gdb-reverse.lua
 		..\tests\lua\gdbserver.lua = ..\tests\lua\gdbserver.lua
+		..\tests\lua\gpu-copy-busy.lua = ..\tests\lua\gpu-copy-busy.lua
 		..\tests\lua\gpu-dfe-480i-deinterlace.lua = ..\tests\lua\gpu-dfe-480i-deinterlace.lua
 		..\tests\lua\gpu-irq-savestate.lua = ..\tests\lua\gpu-irq-savestate.lua
 		..\tests\lua\gpu-texel16-semi.lua = ..\tests\lua\gpu-texel16-semi.lua

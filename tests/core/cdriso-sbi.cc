@@ -164,3 +164,23 @@ TEST_F(CDRIsoSBI, ShortFormatRecordsKeepTheFileAligned) {
     ASSERT_TRUE(iso.getLocP(PCSX::IEC60908b::MSF{0, 2, 11}, locP));
     EXPECT_EQ(locP[7], 0x11);
 }
+
+TEST_F(CDRIsoSBI, HasSBIFollowsTheFile) {
+    {
+        PCSX::CDRIso iso(m_dir / "disc.bin");
+        ASSERT_FALSE(iso.failed());
+        EXPECT_FALSE(iso.hasSBI());
+    }
+    writeSBI(0x00, 0x02, 0x16);
+    PCSX::CDRIso iso(m_dir / "disc.bin");
+    ASSERT_FALSE(iso.failed());
+    EXPECT_TRUE(iso.hasSBI());
+}
+
+TEST(CDRIsoLibCrypt, KnownDiscs) {
+    EXPECT_TRUE(PCSX::CDRIso::isLibCryptDisc("SLES01906"));  // Mission: Impossible (Europe)
+    EXPECT_TRUE(PCSX::CDRIso::isLibCryptDisc("SCES01564"));  // Ape Escape (Europe)
+    EXPECT_FALSE(PCSX::CDRIso::isLibCryptDisc("SLUS01016"));  // Mission: Impossible (USA)
+    EXPECT_FALSE(PCSX::CDRIso::isLibCryptDisc(""));
+    EXPECT_FALSE(PCSX::CDRIso::isLibCryptDisc("SLES0190"));
+}

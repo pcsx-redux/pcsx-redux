@@ -2086,6 +2086,12 @@ void PCSX::CDRom::parseIso() {
     g_system->printf(_("CD-ROM Label: %.32s\n"), m_cdromLabel);
     g_system->printf(_("CD-ROM ID: %.9s\n"), m_cdromId);
     g_system->printf(_("CD-ROM EXE Name: %.255s\n"), exename);
+    if (m_iso && !m_iso->hasSBI() && CDRIso::isLibCryptDisc(m_cdromId)) {
+        g_system->printf(
+            _("%.9s is LibCrypt protected and no SBI file was loaded. Put its redump.org .sbi file next to the "
+              "image, with the same base name, or the game will fail its protection check.\n"),
+            m_cdromId);
+    }
 }
 
 bool PCSX::CDRom::isLidOpen() {
