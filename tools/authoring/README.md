@@ -60,7 +60,27 @@ What plays it has to agree with it. The frames are the size given, rounded up to
 
 Some things a source may carry are not followed. The sound is taken to start with the picture. A rotated video, such as a phone's portrait clip, is not turned upright, and HDR is not tone mapped; ffmpeg can do either first. A YUV video that does not name its colour matrix is taken as BT.601, as ffmpeg's own scaler takes it. Packets ffmpeg finds damaged are left out, and the tool says how many. An STR movie given as a `movie` is decoded and encoded again, which the tool warns of.
 
-Encoding movies needs ffmpeg's libavformat, libavcodec, libavutil and libswresample when the tool is built, and the tool links them, so it needs them to start at all, with movies or without. It reads them with `src/support/ffmpeg-movie-file.cc`. A build without those libraries, such as the support mirror's Makefile, or the xmake build when pkg-config does not find them, defines `PCSX_NO_FFMPEG` and gets `ffmpeg-movie-file-none.cc` in its place: the tool does everything else, and refuses movie entries.
+A file with an `xa` field is an XA audio stream instead, with no picture: the sound of each of its tracks, in anything ffmpeg reads, encoded to XA-ADPCM and interleaved, a sector of each track in turn, so the drive plays whichever track its channel filter picks while it reads the stream. It is stored as a `STREAM` entry like a movie, its count of raw Form 2 sectors in the entry's first 32-bit field:
+
+```json
+{
+    "path": "music.wav",
+    "name": "MUSIC.XA",
+    "xa": {
+        "tracks": ["title.wav", "level1.wav", "boss.flac"],
+        "speed": 2,
+        "rate": 37800,
+        "channels": 2,
+        "bits": 4,
+        "file": 1,
+        "channel": 0
+    }
+}
+```
+
+All the `xa` fields are optional, and `"xa": true` takes the defaults shown above, with the entry's own `path` as its one track when `tracks` is not given; when it is, `path` is only the name the entry is hashed by, should it have no `name`. `rate` is 37800 or 18900, `channels` 2 or 1, `bits` 4 or 8, and `speed` the drive speed it is read at, 1 or 2; all the tracks share them. Those settle how many sectors apart a track's sectors are, 75 times the speed times a sector's sample frames over the rate: 8 at the defaults, 16 in mono or at 18900 Hz, 4 at 8 bits, half that at speed 1. That many tracks fit at most. The first track is on channel `channel`, the next on the one after, up to 31, all with file number `file`; a sector no track has sound for is a Form 2 sector of zeroes, and the stream runs to the end of the longest track's group, with each track's last sector marked as the end of its file. A track without sound, or any other field in `xa`, is an error, as is an entry with both `movie` and `xa`.
+
+Encoding movies and XA streams needs ffmpeg's libavformat, libavcodec, libavutil and libswresample when the tool is built, and the tool links them, so it needs them to start at all, with movies or without. It reads them with `src/support/ffmpeg-movie-file.cc`. A build without those libraries, such as the support mirror's Makefile, or the xmake build when pkg-config does not find them, defines `PCSX_NO_FFMPEG` and gets `ffmpeg-movie-file-none.cc` in its place: the tool does everything else, and refuses movie and XA stream entries.
 
 The tool accepts the following command line arguments:
 

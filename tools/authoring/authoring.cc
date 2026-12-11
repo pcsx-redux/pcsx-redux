@@ -48,6 +48,7 @@
 #include "supportpsx/ps1-packer.h"
 #include "supportpsx/str.h"
 #include "supportpsx/ucl-utils.h"
+#include "supportpsx/xa.h"
 #include "ucl/ucl.h"
 
 template <PCSX::PolyFill::IntegralConcept T, std::endian endianess = std::endian::little>
@@ -231,6 +232,107 @@ static bool encodeMovie(const std::string& path, const nlohmann::json& options, 
         if (!warning.empty()) warning += "; ";
         warning += "it is an STR movie already, decoded and encoded again here";
     }
+    return true;
+}
+
+// An XA stream entry: the sound of its tracks, the entry's own file unless
+// "tracks" lists others, interleaved into XA audio sectors by the options of
+// its "xa" key, a track a channel. `summary` says what came out, or what went wrong.
+static bool encodeXA(const std::filesystem::path& basePath, const std::string& path, const nlohmann::json& options,
+                     std::vector<uint8_t>& sectors, std::string& summary) {
+    if (!options.is_object() && !options.is_boolean()) {
+        summary = "\"xa\" is true or an object of options";
+        return false;
+    }
+    if (options.is_object()) {
+        static const char* const known[] = {"tracks", "speed", "rate", "channels", "bits", "file", "channel"};
+        for (const auto& [key, value] : options.items()) {
+            if (std::find(std::begin(known), std::end(known), key) == std::end(known)) {
+                summary = fmt::format("\"{}\" is not an xa option", key);
+                return false;
+            }
+        }
+    }
+    const char* wrongKey = nullptr;
+    auto get = [&](const char* key, unsigned fallback) -> unsigned {
+        if (!options.is_object() || !options.contains(key)) return fallback;
+        const auto& value = options[key];
+        constexpr double largest = 1 << 22;
+        if (value.is_number_unsigned() && value.get<uint64_t>() <= largest) return value.get<unsigned>();
+        if (value.is_number_float()) {
+            const double d = value.get<double>();
+            if (d >= 0 && d <= largest && d == std::floor(d)) return static_cast<unsigned>(d);
+        }
+        if (!wrongKey) wrongKey = key;
+        return fallback;
+    };
+    PCSX::XA::StreamSettings settings;
+    settings.speed = get("speed", 2);
+    settings.audio.rate = get("rate", 37800);
+    settings.audio.channels = get("channels", 2);
+    settings.audio.bits = get("bits", 4);
+    const unsigned fileNumber = get("file", 1), channelNumber = get("channel", 0);
+    if (wrongKey) {
+        summary = fmt::format("the xa stream's \"{}\" is {}, where a whole number is wanted", wrongKey,
+                              options[wrongKey].dump());
+        return false;
+    }
+    if (fileNumber > 255 || channelNumber > 31) {
+        summary = "an xa stream has a file 0..255 and a channel 0..31";
+        return false;
+    }
+    settings.audio.fileNumber = static_cast<uint8_t>(fileNumber);
+    settings.audio.channelNumber = static_cast<uint8_t>(channelNumber);
+    if (auto error = PCSX::XA::check(settings.audio); !error.empty()) {
+        summary = std::move(error);
+        return false;
+    }
+    std::vector<std::string> paths;
+    if (options.is_object() && options.contains("tracks")) {
+        const auto& tracks = options["tracks"];
+        if (!tracks.is_array() || tracks.empty()) {
+            summary = "the xa stream's \"tracks\" is an array of paths";
+            return false;
+        }
+        for (const auto& track : tracks) {
+            if (!track.is_string()) {
+                summary = "the xa stream's \"tracks\" is an array of paths";
+                return false;
+            }
+            paths.push_back(track.get<std::string>());
+        }
+    } else {
+        paths.push_back(path);
+    }
+    unsigned damaged = 0;
+    std::vector<std::vector<int16_t>> tracks;
+    for (const auto& track : paths) {
+        const auto file = (basePath / track).string();
+        auto sound =
+            PCSX::FFmpegMovieFile::readAudio(file, settings.audio.channels, settings.audio.rate, damaged, summary);
+        if (!sound) {
+            summary = fmt::format("{}: {}", track, summary);
+            return false;
+        }
+        if (sound->empty()) {
+            summary = fmt::format("{} has no sound", track);
+            return false;
+        }
+        tracks.push_back(std::move(*sound));
+    }
+    if (auto error = PCSX::XA::encodeStream(settings, tracks, sectors); !error.empty()) {
+        summary = std::move(error);
+        return false;
+    }
+    const size_t count = sectors.size() / PCSX::IEC60908b::FRAMESIZE_RAW;
+    summary = fmt::format(
+        "{} track{} of {}-bit {} at {} Hz, {} sectors ({:.2f} s at speed {}), file {}, channel{} {}{}", tracks.size(),
+        tracks.size() == 1 ? "" : "s", settings.audio.bits, settings.audio.channels == 2 ? "stereo" : "mono",
+        settings.audio.rate, count, count / (75.0 * settings.speed), settings.speed, fileNumber,
+        tracks.size() == 1 ? "" : "s",
+        tracks.size() == 1 ? fmt::format("{}", channelNumber)
+                           : fmt::format("{}..{}", channelNumber, channelNumber + tracks.size() - 1),
+        damaged ? fmt::format("; {} damaged packet{} of the sources left out", damaged, damaged == 1 ? "" : "s") : "");
     return true;
 }
 
@@ -434,14 +536,24 @@ Usage: {} input.json [-h] -o output.bin
                 // A movie is a STREAM entry: never compressed, and with its sector count in the entry's
                 // first 32-bit field, so neither the 2 MB nor the 1023-sector limit of a stored file applies.
                 const bool movie = workUnit.fileInfo.contains("movie") && workUnit.fileInfo["movie"] != false;
-                if (movie) {
+                // An XA stream is one too, audio only.
+                const bool xa = workUnit.fileInfo.contains("xa") && workUnit.fileInfo["xa"] != false;
+                if (movie && xa) {
+                    workUnit.summary = "an entry is a \"movie\" or an \"xa\" stream, not both";
+                    workUnit.failed = true;
+                    workUnit.semaphore.release();
+                    continue;
+                }
+                if (movie || xa) {
                     IndexEntry* entry = &indexEntryData[workUnitIndex];
                     entry->hash = PCSX::djb::hash(workUnit.fileInfo["name"].is_string()
                                                       ? workUnit.fileInfo["name"].get<std::string>()
                                                       : filePath);
                     workUnit.margin = 0;
-                    workUnit.failed = !encodeMovie((basePath / filePath).string(), workUnit.fileInfo["movie"],
-                                                   workUnit.sectorData, workUnit.summary, workUnit.warning);
+                    workUnit.failed = movie ? !encodeMovie((basePath / filePath).string(), workUnit.fileInfo["movie"],
+                                                           workUnit.sectorData, workUnit.summary, workUnit.warning)
+                                            : !encodeXA(basePath, filePath, workUnit.fileInfo["xa"],
+                                                        workUnit.sectorData, workUnit.summary);
                     if (!workUnit.failed) {
                         entry->asArray[2] = static_cast<uint32_t>(workUnit.sectorData.size() / 2352);
                         entry->setMethod(IndexEntry::Method::STREAM);
@@ -567,7 +679,8 @@ Usage: {} input.json [-h] -o output.bin
         const bool stream = entry->getCompressionMethod() == IndexEntry::Method::STREAM;
         if (!workUnit.warning.empty()) fmt::print("Warning: {}: {}\n", path, workUnit.warning);
         if (!quiet && stream) {
-            fmt::print("Processed movie: {}\n", path);
+            const bool xa = workUnit.fileInfo.contains("xa") && workUnit.fileInfo["xa"] != false;
+            fmt::print("Processed {}: {}\n", xa ? "XA stream" : "movie", path);
             fmt::print("  {}\n", workUnit.summary);
             fmt::print("  Sector offset: {}\n", currentSector);
         } else if (!quiet) {
