@@ -147,9 +147,12 @@ TEST_F(MemoryRamSize, OtherDocumentedWindows) {
     setRamSize(0x388);
     expectWindow(4 * c_1MB);
     EXPECT_EQ(page(0x0020), page(0x0000));
+    // An enabled /RAS1 holds no chips on a 2MB console: only /RAS0 maps RAM.
     setRamSize(0x488);
-    expectWindow(2 * c_1MB);
+    expectWindow(1 * c_1MB);
     setRamSize(0xc88);
+    expectWindow(2 * c_1MB);
+    setRamSize(0x788);
     expectWindow(4 * c_1MB);
     // 16MB is past what the LUTs cover; the first 8MB stay mapped.
     setRamSize(0xf88);
@@ -202,4 +205,93 @@ TEST_F(MemoryRamSize, LoadSpansFollowTheWindow) {
     EXPECT_FALSE(m_mem->checkLoadSpan(0x801ff800, 0x800).has_value());
     EXPECT_TRUE(m_mem->checkLoadSpan(0x801ff800, 0x804).has_value());
     EXPECT_TRUE(m_mem->checkLoadSpan(0x80600000, 0x800).has_value());
+}
+
+TEST_F(MemoryRamSize, EightMegabytesFillTheSecondBank) {
+    m_emulator->settings.get<PCSX::Emulator::Setting8MB>().value = true;
+    setRamSize(0x788);
+    expectWindow(8 * c_1MB);
+}
+
+namespace {
+
+// Memory control as the BIOS and the nugget runtime leave it (EXP1 and BIOS ROM 512KB, EXP2 256 bytes).
+class MemoryBusError : public MemoryRamSize {
+  protected:
+    void SetUp() override {
+        MemoryRamSize::SetUp();
+        auto& hw = *m_emulator->m_hw;
+        hw.write32(0x1f801000, 0x1f000000);
+        hw.write32(0x1f801004, 0x1f802000);
+        hw.write32(0x1f801008, 0x0013243f);
+        hw.write32(0x1f80100c, 0x00003022);
+        hw.write32(0x1f801010, 0x0013243f);
+        hw.write32(0x1f80101c, 0x00080777);
+        setRamSize(0xb88);
+    }
+};
+
+}  // namespace
+
+TEST_F(MemoryBusError, MeasuredFaults) {
+    for (uint32_t address : {0x1f800400u, 0x9f800400u, 0x1f800800u, 0x1f800ffcu, 0xbf800000u, 0xbf800400u,
+                             0x1f801024u, 0x1f801064u, 0x1f801200u, 0x1f801830u, 0x1f801a00u, 0x1f802100u,
+                             0x1f802ffcu, 0x1f803000u, 0x1f803ffcu, 0x1f080000u, 0x1f7ffffcu, 0x1fc80000u,
+                             0x1fd00000u, 0x00800000u, 0x80800000u, 0xa0800000u, 0x00c00000u}) {
+        EXPECT_TRUE(m_mem->decodesBusError(address)) << std::hex << address;
+    }
+}
+
+TEST_F(MemoryBusError, MeasuredNonFaults) {
+    for (uint32_t address : {0x1f8003fcu, 0x1f801130u, 0x1f801c00u, 0x1f801e80u, 0x1f801ffcu, 0x1f802000u,
+                             0x1f802080u, 0x1f000000u, 0x1f07fffcu, 0x1fa00000u, 0x1fc7fffcu, 0x007ffffcu,
+                             0x807ffffcu, 0xbfc00000u, 0xbf801000u}) {
+        EXPECT_FALSE(m_mem->decodesBusError(address)) << std::hex << address;
+    }
+}
+
+TEST_F(MemoryBusError, FollowsRamSize) {
+    setRamSize(0x888);
+    EXPECT_FALSE(m_mem->decodesBusError(0x801ffffc));
+    EXPECT_TRUE(m_mem->decodesBusError(0x80200000));
+    setRamSize(0x088);
+    EXPECT_TRUE(m_mem->decodesBusError(0x80100000));
+    // An empty /RAS1 answers without a bus error, and is left unmapped: it reads all ones.
+    setRamSize(0x488);
+    EXPECT_FALSE(m_mem->decodesBusError(0x80100000));
+    EXPECT_TRUE(m_mem->decodesBusError(0x80200000));
+    EXPECT_EQ(page(0x8010), nullptr);
+    setRamSize(0xf88);
+    EXPECT_FALSE(m_mem->decodesBusError(0x80800000));
+    EXPECT_FALSE(m_mem->decodesBusError(0x80fffffc));
+    // RAM_SIZE reads 0 until the BIOS writes it, and nothing faults then.
+    setRamSize(0);
+    EXPECT_FALSE(m_mem->decodesBusError(0x80800000));
+}
+
+TEST_F(MemoryBusError, IsolatedAccessesNeverFault) {
+    m_emulator->m_cpu->m_regs.CP0.n.Status |= 0x10000;
+    EXPECT_FALSE(m_mem->decodesBusError(0x1f800400));
+    EXPECT_FALSE(m_mem->decodesBusError(0x80800000));
+}
+
+TEST_F(MemoryBusError, OnlyArmedAccessesFault) {
+    m_mem->m_hard[0x400] = 0x5a;
+    // Unarmed, as from a debugger or DMA: no fault, the store lands as it always did.
+    m_mem->write32(0x1f800400, 0x12345678);
+    EXPECT_FALSE(m_mem->m_busErrorTaken);
+    EXPECT_EQ(m_mem->m_hard[0x400], 0x78);
+    // Armed, as from a guest store: the fault is taken and nothing is stored.
+    m_mem->m_hard[0x400] = 0x5a;
+    m_mem->m_busErrorArmed = true;
+    m_mem->write32(0x1f800400, 0x12345678);
+    EXPECT_TRUE(m_mem->m_busErrorTaken);
+    EXPECT_FALSE(m_mem->m_busErrorArmed);
+    EXPECT_EQ(m_mem->m_hard[0x400], 0x5a);
+    m_mem->m_busErrorTaken = false;
+    // An armed access that doesn't fault disarms without a fault.
+    m_mem->m_busErrorArmed = true;
+    m_mem->read32(0x1f801130);
+    EXPECT_FALSE(m_mem->m_busErrorTaken);
+    EXPECT_FALSE(m_mem->m_busErrorArmed);
 }
