@@ -28,6 +28,7 @@ SOFTWARE.
 
 #include <stdint.h>
 
+#include "iec-60908b/correct.h"
 #include "iec-60908b/edcecc.h"
 
 // Lookup table for crc-16 subq calculation. This is a normal CRC-CCITT.
@@ -77,3 +78,5 @@ uint16_t PCSX::IEC60908b::subqCRC(const uint8_t* d, int len) {
 }
 
 void PCSX::IEC60908b::computeEDCECC(uint8_t* sector) { compute_edcecc(sector); }
+
+bool PCSX::IEC60908b::checkECC(const uint8_t* sector) { return check_ecc(sector) != 0; }

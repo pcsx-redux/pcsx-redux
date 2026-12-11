@@ -199,6 +199,10 @@ struct MSF {
 // Compute the EDC and ECC for a mode2 sector.
 void computeEDCECC(uint8_t *sector);
 
+// Verify the P/Q ECC of a mode2 form1 sector against its own stored bytes, EDC
+// field included. True if consistent; form2 and non-mode2 sectors return true.
+bool checkECC(const uint8_t *sector);
+
 // Compute the CRC-16 for the SubQ channel.
 uint16_t subqCRC(const uint8_t *d, int len = 10);
 
