@@ -350,8 +350,9 @@ class GUI final : public UI {
         return f->second;
     }
 
-  private:
     void saveCfg();
+
+  private:
     void centreWindow();
     void resetSettings();
     bool m_settingsNuked = false;
