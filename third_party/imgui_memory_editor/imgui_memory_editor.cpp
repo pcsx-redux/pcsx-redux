@@ -383,6 +383,8 @@ void MemoryEditor::DrawContents(size_t mem_size)
 
 	auto begin_selection = [&](size_t addr) {
 		Selecting = true;
+		// The byte input may have asked to move to the next byte in the same frame; the click wins.
+		data_next = false;
 		// Shift+click extends from the current anchor, which is the edited byte when there is no range yet.
 		if (!ImGui::GetIO().KeyShift || SelAnchor == (size_t)-1)
 			SelAnchor = addr;
@@ -619,7 +621,7 @@ void MemoryEditor::DrawContents(size_t mem_size)
 	if (paste_edit_addr != (size_t)-1 && data_editing_addr_next == (size_t)-1)
 		data_editing_addr_next = paste_edit_addr;
 
-	if (data_next && DataEditingAddr + 1 < mem_size)
+	if (data_next && DataEditingAddr != (size_t)-1 && DataEditingAddr + 1 < mem_size)
 	{
 		DataEditingAddr = DataPreviewAddr = DataEditingAddr + 1;
 		DataEditingTakeFocus = true;
