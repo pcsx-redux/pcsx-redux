@@ -134,6 +134,9 @@ class Encoder {
     // samples and anomalies, which are used to calculate the filter and shift values for the next block.
     std::array<std::array<double, 2>, 2> m_lastBlockSamples;
     std::array<std::array<double, 2>, 2> m_anomalies;
+    // The two previous samples the decoder outputs, per channel, computed with its integer arithmetic. The
+    // encoder predicts from these rather than from the source, so its residuals are the ones the decoder adds.
+    std::array<std::array<int32_t, 2>, 2> m_decoded;
     // Set by processSPUBlock for the duration of a single block, see forceFilter0 there.
     bool m_forceFilter0 = false;
     // Early versions of the encoder only used 4 filters, and the XA mode is meant to mimic that behavior.
@@ -144,11 +147,19 @@ class Encoder {
         {-1.53125, 0.859375},  // 3
         {-1.90625, 0.9375},    // 4
     }};
+    // The same filters, as the decoder applies them: in 1/64 units, positive, see Decoder::c_filters.
+    static constexpr std::array<std::array<int32_t, 2>, 5> c_decoderFilters = {{
+        {0, 0},
+        {60, 0},
+        {115, -52},
+        {98, -55},
+        {122, -60},
+    }};
 
     void convertToDoubles(std::span<const int16_t> input, std::span<double> output, unsigned channels);
     void findFilterAndShift(std::span<const double> input, std::span<double> output, uint8_t* filterPtr,
-                            uint8_t* shiftPtr, unsigned channel);
-    void convert(std::span<const double> input, std::span<int16_t> output, uint8_t filter, uint8_t shift,
+                            uint8_t* shiftPtr, unsigned channel, XAMode xaMode);
+    void convert(std::span<const double> source, std::span<int16_t> output, uint8_t filter, uint8_t shift,
                  unsigned channel, XAMode xaMode);
 };
 
