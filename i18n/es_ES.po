@@ -592,7 +592,7 @@ msgstr ""
 "Un hardware real no tendría un valor predeterminado y lo descodificaría en "
 "gris plano, hay que enviar MDEC(3) antes de MDEC(1).\n"
 
-#: src/core/memorycard.cc:163
+#: src/core/memorycard.cc:167
 #, c-format
 msgid ""
 "PocketStation: kernel image %s could not be opened; device not started.\n"
@@ -600,7 +600,7 @@ msgstr ""
 "PocketStation: no se ha podido abrir la imagen del kernel %s; no se ha "
 "iniciado el dispositivo.\n"
 
-#: src/core/memorycard.cc:170
+#: src/core/memorycard.cc:182
 #, c-format
 msgid ""
 "PocketStation: kernel image %s is %zu bytes, expected 16384; device not "
@@ -609,7 +609,7 @@ msgstr ""
 "PocketStation: la imagen del kernel %s ocupa %zu bytes y se esperaban 16384; "
 "no se ha iniciado el dispositivo.\n"
 
-#: src/core/memorycard.cc:201
+#: src/core/memorycard.cc:222
 #, c-format
 msgid ""
 "PocketStation: the savestate has a device in slot %i, but that slot has "
@@ -618,7 +618,7 @@ msgstr ""
 "PocketStation: el estado de guardado tiene un dispositivo en la ranura %i, "
 "pero esa ranura está vacía.\n"
 
-#: src/core/memorycard.cc:207
+#: src/core/memorycard.cc:228
 #, c-format
 msgid ""
 "PocketStation: the device state in this savestate is not one this build "
@@ -627,28 +627,28 @@ msgstr ""
 "PocketStation: el estado del dispositivo almacenado en este estado de "
 "guardado no se corresponde con el de esta compilación.\n"
 
-#: src/core/memorycard.cc:588
+#: src/core/memorycard.cc:609
 #, c-format
 msgid "The memory card %s doesn't exist - creating it\n"
 msgstr "La Memory Card %s no existe, creando una nueva.\n"
 
-#: src/core/memorycard.cc:595
+#: src/core/memorycard.cc:616
 #, c-format
 msgid "Memory card %s failed to load: %s\n"
 msgstr "Error al cargar Memory Card %s: %s\n"
 
-#: src/core/memorycard.cc:600
+#: src/core/memorycard.cc:621
 #, c-format
 msgid "Loading memory card %s\n"
 msgstr "Cargando Memory Card %s\n"
 
-#: src/core/memorycard.cc:613
+#: src/core/memorycard.cc:634
 #, c-format
 msgid "Memory card %s failed to load: short read (%zu of %zu bytes)\n"
 msgstr ""
 "Error al cargar Memory Card %s: lectura demasiado corta (%zu de %zu bytes)\n"
 
-#: src/core/memorycard.cc:649
+#: src/core/memorycard.cc:670
 #, c-format
 msgid "Saving memory card %s\n"
 msgstr "Guardando Memory Card %s\n"
@@ -4651,9 +4651,11 @@ msgid "Pocketstation BIOS"
 msgstr "BIOS de PocketStation"
 
 #: src/gui/widgets/memcard_manager.cc:227
+#, fuzzy
 msgid ""
-"A 16 KiB PocketStation BIOS (kernel) dump. Required to boot a real "
-"PocketStation; the card uses canned responses without it."
+"A 16 KiB PocketStation BIOS (kernel) dump. When none is set, the bundled "
+"OpenPSK kernel is used; if that is missing too, the card uses canned "
+"responses."
 msgstr ""
 "Un volcado de 16 KiB de la BIOS (el kernel) de PocketStation. Es necesario "
 "para ejecutar una PocketStation real, de lo contrario la Memory Card "

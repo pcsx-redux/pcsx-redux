@@ -577,54 +577,54 @@ msgstr ""
 "valeur par défaut ici et décodera un gris uniforme ; envoyez MDEC(3) avant "
 "MDEC(1).\n"
 
-#: src/core/memorycard.cc:163
+#: src/core/memorycard.cc:167
 #, c-format
 msgid ""
 "PocketStation: kernel image %s could not be opened; device not started.\n"
 msgstr ""
 
-#: src/core/memorycard.cc:170
+#: src/core/memorycard.cc:182
 #, c-format
 msgid ""
 "PocketStation: kernel image %s is %zu bytes, expected 16384; device not "
 "started.\n"
 msgstr ""
 
-#: src/core/memorycard.cc:201
+#: src/core/memorycard.cc:222
 #, c-format
 msgid ""
 "PocketStation: the savestate has a device in slot %i, but that slot has "
 "none.\n"
 msgstr ""
 
-#: src/core/memorycard.cc:207
+#: src/core/memorycard.cc:228
 #, c-format
 msgid ""
 "PocketStation: the device state in this savestate is not one this build "
 "reads.\n"
 msgstr ""
 
-#: src/core/memorycard.cc:588
+#: src/core/memorycard.cc:609
 #, c-format
 msgid "The memory card %s doesn't exist - creating it\n"
 msgstr "La carte mémoire %s n'existe pas - création en cours\n"
 
-#: src/core/memorycard.cc:595
+#: src/core/memorycard.cc:616
 #, fuzzy, c-format
 msgid "Memory card %s failed to load: %s\n"
 msgstr "Impossible de charger la carte mémoire %s !\n"
 
-#: src/core/memorycard.cc:600
+#: src/core/memorycard.cc:621
 #, c-format
 msgid "Loading memory card %s\n"
 msgstr "Chargement de la carte mémoire %s\n"
 
-#: src/core/memorycard.cc:613
+#: src/core/memorycard.cc:634
 #, fuzzy, c-format
 msgid "Memory card %s failed to load: short read (%zu of %zu bytes)\n"
 msgstr "Impossible de charger la carte mémoire %s !\n"
 
-#: src/core/memorycard.cc:649
+#: src/core/memorycard.cc:670
 #, c-format
 msgid "Saving memory card %s\n"
 msgstr "Sauvegarde de la carte mémoire %s\n"
@@ -4616,8 +4616,9 @@ msgstr "Pocketstation en Carte 1"
 
 #: src/gui/widgets/memcard_manager.cc:227
 msgid ""
-"A 16 KiB PocketStation BIOS (kernel) dump. Required to boot a real "
-"PocketStation; the card uses canned responses without it."
+"A 16 KiB PocketStation BIOS (kernel) dump. When none is set, the bundled "
+"OpenPSK kernel is used; if that is missing too, the card uses canned "
+"responses."
 msgstr ""
 
 #: src/gui/widgets/memcard_manager.cc:241
