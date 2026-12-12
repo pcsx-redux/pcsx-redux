@@ -200,11 +200,19 @@ void PCSX::UvThreadOp::stopThread() {
     std::promise<void> barrier;
     request([&barrier](auto loop) { barrier.set_value(); });
     barrier.get_future().wait();
-    request([](auto loop) {
+    // The unref lets uv_run return, and the thread then closes the kicker. A kicker callback
+    // still draining the queue can pick this request up before request() has made its
+    // uv_async_send, which then lands on a closing handle: an assert on Windows. So the unref
+    // waits for that send to be done.
+    std::promise<void> sent;
+    auto sentFuture = sent.get_future();
+    request([&sentFuture](auto loop) {
+        sentFuture.wait();
         uv_unref(reinterpret_cast<uv_handle_t *>(&s_kicker));
         uv_unref(reinterpret_cast<uv_handle_t *>(&s_timer));
         uv_unref(reinterpret_cast<uv_handle_t *>(&s_curlTimeout));
     });
+    sent.set_value();
     s_uvThread.join();
     s_threadRunning = false;
 }
