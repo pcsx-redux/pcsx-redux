@@ -817,6 +817,10 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     const bool vram1MB = w->state.get<SaveStateInfoField>().get<Version>().value == 4;
     restoreState(gpu.get<GPUStatus>().value, reinterpret_cast<const uint16_t*>(gpu.get<GPUVRam>().value),
                  vram1MB ? 512 : 1024, gpu.get<GPUEnvironment>().value);
+    // A state saved before the default range was stored holds a GP1(07h) never written as zero, which
+    // those builds read as the default range.
+    const bool legacyBeam = !(w->state.get<CountersField>().get<CountersBeam>().value & 1);
+    if (legacyBeam && (m_statusControl[7] == 0x07000000)) m_statusControl[7] = kDefaultVerticalRange;
     // After restoreState(), whose GP1 replay goes through the interlace switch logic.
     const uint32_t fieldFlags = gpu.get<GPUFieldFlags>().value;
     m_fieldFlag = !(fieldFlags & 1);

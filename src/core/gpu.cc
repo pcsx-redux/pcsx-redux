@@ -286,6 +286,7 @@ PCSX::GPU::~GPU() {
 
 PCSX::GPU::GPU() {
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = i << 24;
+    m_statusControl[7] = kDefaultVerticalRange;
     for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
     [&]<size_t... Is>(std::index_sequence<Is...>) {
         ((m_polygons[Is] = polyCommand<Is>()), ...);
