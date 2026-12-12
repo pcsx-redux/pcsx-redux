@@ -218,8 +218,8 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     replayMixVolumes(spu.get<SaveStates::SPUMainVolWritten>().value);
 
     writeRegister(H_SPUctrl, regArea[(H_SPUctrl - 0xc00) >> 1]);
-    // Fix to prevent new interpolations from crashing.
-    for (unsigned i = 0; i < MAXCHAN; i++) s_chan[i].interp.resetAfterLoad();
+    const int interpolation = settings.get<Interpolation>();
+    for (unsigned i = 0; i < MAXCHAN; i++) s_chan[i].interp.resetAfterLoad(interpolation);
 
     // The replays above were queued: apply them now, with the mixer stopped.
     drainEventsNow();
