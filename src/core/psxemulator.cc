@@ -286,8 +286,10 @@ void PCSX::Emulator::dispatchVSync() {
     while (m_vsyncPending) {
         m_vsyncPending--;
         // Sampled before the listeners run: a frame step asked for by one of them, or from
-        // the update() below, waits for the next vsync rather than stopping on this one.
-        const bool frameStep = m_frameStepPending;
+        // the update() below, waits for the next vsync rather than stopping on this one. The
+        // generation tells that new request apart from one it replaced, since a listener may
+        // cancel the step under way and ask for another before this vsync ends.
+        const uint64_t frameStep = m_frameStepPending ? m_frameStepGeneration : 0;
         g_system->m_eventBus->signal<Events::GPU::VSync>({});
         g_system->update(true);
         // A frame has been produced, so let Execute() unwind at the next block
@@ -302,7 +304,7 @@ void PCSX::Emulator::dispatchVSync() {
         }
 
         // The vsyncs still pending stay so until the emulation runs again.
-        if (frameStep && m_frameStepPending) {
+        if (frameStep && m_frameStepPending && m_frameStepGeneration == frameStep) {
             g_system->pause();
             break;
         }
@@ -312,6 +314,7 @@ void PCSX::Emulator::dispatchVSync() {
 void PCSX::Emulator::frameStep() {
     if (g_system->running()) return;
     m_frameStepPending = true;
+    m_frameStepGeneration++;
     g_system->resume();
 }
 

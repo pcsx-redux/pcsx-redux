@@ -412,6 +412,8 @@ class Emulator {
     PcsxConfig m_config;
     std::atomic<int> m_turboFactor{1};
     bool m_frameStepPending = false;
+    // Bumped by each frameStep(), never 0 for a requested step.
+    uint64_t m_frameStepGeneration = 0;
     EventBus::Listener m_listener;
 };
 

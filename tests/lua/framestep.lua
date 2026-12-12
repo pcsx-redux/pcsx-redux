@@ -152,6 +152,27 @@ function TestFrameStep:test_from_vsync_listener_waits_for_next_vsync()
     lu.assertEquals(vsyncs, stepAt + 1)
 end
 
+-- Same, but the listener cancels a frame step that is under way: the new one still waits
+-- for the next vsync rather than ending on this one.
+function TestFrameStep:test_restep_from_vsync_listener_waits_for_next_vsync()
+    local co = coroutine.running()
+    pauseAtNextVSync(co)
+    local stepAt
+    onVSync = function()
+        onVSync = nil
+        PCSX.pauseEmulator()
+        PCSX.frameStepEmulator()
+        stepAt = vsyncs
+        wakeOnPause(co)
+    end
+    PCSX.frameStepEmulator()
+    wait()
+    lu.assertEquals(vsyncs, stepAt + 1)
+    resumeFromMainLoop(co, 20)
+    wait()
+    lu.assertEquals(vsyncs, stepAt + 1)
+end
+
 -- A breakpoint hit before the vsync pauses there, and the frame step is gone: resuming
 -- afterwards runs on past the next vsync.
 function TestFrameStep:test_breakpoint_cancels_frame_step()
