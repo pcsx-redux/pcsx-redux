@@ -155,7 +155,7 @@ jobs:
 
   - task: PowerShell@2
     displayName: 'Run pcsxrunner'
-    timeoutInMinutes: 30
+    timeoutInMinutes: 45
     inputs:
       targetType: 'inline'
       script: |
