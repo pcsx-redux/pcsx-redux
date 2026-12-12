@@ -276,6 +276,9 @@
     <ClCompile Include="..\..\..\tests\core\pocketstation-flash-sync.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\pocketstation-sstate.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\spdwriter.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
