@@ -1123,15 +1123,15 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             [[fallthrough]];
         case READ_SRC_XY:
             value = buf.get();
-            sX = signExtend<int, 11>(value & 0xffff);
-            sY = signExtend<int, 11>(value >> 16);
+            sX = value & 0xffff;
+            sY = value >> 16;
             m_state = READ_DST_XY;
             if (buf.isEmpty()) return;
             [[fallthrough]];
         case READ_DST_XY:
             value = buf.get();
-            dX = signExtend<int, 11>(value & 0xffff);
-            dY = signExtend<int, 11>(value >> 16);
+            dX = value & 0xffff;
+            dY = value >> 16;
             m_state = READ_HW;
             if (buf.isEmpty()) return;
             [[fallthrough]];
@@ -1139,43 +1139,48 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             value = buf.get();
             w = value & 0xffff;
             h = value >> 16;
-            raw.sX = sX;
-            raw.sY = sY;
-            raw.dX = dX;
-            raw.dY = dY;
-            raw.w = w;
-            raw.h = h;
-            // psx-spx "Masking for COPY Commands": effective transfer size is
-            // Xsiz_eff = ((Xsiz-1) AND 3FFh)+1, Ysiz_eff = ((Ysiz-1) AND 1FFh)+1.
-            w = ((w - 1) & 0x3ff) + 1;
-            h = ((h - 1) & 0x1ff) + 1;
-            // Source and destination wrap per pixel: X at 1024, Y through resolveVramY in write0.
-            clipped = GPU::wrapTransferOrigin(sX, sY, w);
-            clipped |= GPU::wrapTransferOrigin(dX, dY, w);
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
+            // Logged with the parameters as sent; the copy runs on the decoded rectangles.
+            m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+            auto copy = resolved();
             // The copy runs at about 19 + 2.42 * ceil(w / 2) CPU cycles per row, measured on SCPH-1001
             // and SCPH-7001 over w 1..1023, h 1..64 (within 8% from h = 4 up; 1023x511 takes 688k
             // cycles, 7% more than this). Redux copies at once, so only bit 26 waits that long.
             // A copy queued behind one still running starts when that one ends.
             const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
             const uint64_t start = int64_t(m_gpu->m_copyBusyUntil - now) > 0 ? m_gpu->m_copyBusyUntil : now;
-            m_gpu->m_copyBusyUntil = start + uint64_t(h) * (228 + 29 * ((w + 1) / 2)) / 12;
-            m_gpu->m_logger->addNode(*this, origin, origvalue, length);
-            m_gpu->write0(this);
+            m_gpu->m_copyBusyUntil = start + uint64_t(copy.h) * (228 + 29 * ((copy.w + 1) / 2)) / 12;
+            m_gpu->write0(&copy);
             return;
     }
 }
 
+PCSX::GPU::BlitVramVram PCSX::GPU::BlitVramVram::resolved() const {
+    // Source and destination wrap per pixel: X at 1024, Y through resolveVramY in write0.
+    const auto src = decodeTransfer(sX, sY, w, h);
+    const auto dst = decodeTransfer(dX, dY, w, h);
+    BlitVramVram copy = *this;
+    copy.sX = src.x;
+    copy.sY = src.y;
+    copy.dX = dst.x;
+    copy.dY = dst.y;
+    copy.w = src.w;
+    copy.h = src.h;
+    copy.clipped = src.wraps || dst.wraps;
+    return copy;
+}
+
 void PCSX::GPU::BlitRamVram::writeRow(GPU *gpu, unsigned row, const uint16_t *src, unsigned count,
                                       PartialUpdateVram mode) {
+    const auto a = decoded();
     // Drop writes to an opened-but-unpopulated upper bank (1MB fitment): they hit floating bus and are lost.
-    if (gpu->vramOpenBus(y + row)) return;
-    const unsigned vramY = gpu->resolveVramY(y + row);
+    if (gpu->vramOpenBus(a.y + row)) return;
+    const unsigned vramY = gpu->resolveVramY(a.y + row);
     src += row * m_stride;
     // Columns past 1023 wrap to the start of the same row.
-    const unsigned first = std::min(count, 1024 - x);
-    gpu->uploadVRAM(x, vramY, first, 1, src, mode);
+    const unsigned first = std::min(count, 1024 - a.x);
+    gpu->uploadVRAM(a.x, vramY, first, 1, src, mode);
     if (first < count) gpu->uploadVRAM(0, vramY, count - first, 1, src + first, mode);
 }
 
@@ -1183,8 +1188,9 @@ void PCSX::GPU::BlitRamVram::writeRow(GPU *gpu, unsigned row, const uint16_t *sr
 // upload that never finishes still leaves its complete rows in VRAM. A v0 GPU (SCPH-1000, early
 // SCPH-1001) writes every word as it arrives instead; that is not modelled.
 void PCSX::GPU::BlitRamVram::landRows(const uint16_t *src, size_t pixels) {
-    unsigned rows = std::min<size_t>(h, pixels / m_stride);
-    for (; m_rowsLanded < rows; m_rowsLanded++) writeRow(m_gpu, m_rowsLanded, src, w);
+    const auto a = decoded();
+    unsigned rows = std::min<size_t>(a.h, pixels / m_stride);
+    for (; m_rowsLanded < rows; m_rowsLanded++) writeRow(m_gpu, m_rowsLanded, src, a.w);
 }
 
 void PCSX::GPU::BlitRamVram::flushHeldRow() {
@@ -1192,17 +1198,18 @@ void PCSX::GPU::BlitRamVram::flushHeldRow() {
     const uint16_t *src = reinterpret_cast<const uint16_t *>(m_data.data());
     size_t pixels = m_data.size() / 2;
     landRows(src, pixels);
-    if (m_rowsLanded >= h) return;
+    const auto a = decoded();
+    if (m_rowsLanded >= a.h) return;
     size_t held = pixels - size_t(m_rowsLanded) * m_stride;
     // A row starting in the upper halfword of a word that ended the previous row keeps that lone
     // halfword until the next word arrives; GP1(01h) does not write it.
     if (held < 2) return;
-    writeRow(m_gpu, m_rowsLanded, src, std::min<size_t>(held, w));
+    writeRow(m_gpu, m_rowsLanded, src, std::min<size_t>(held, a.w));
 }
 
 void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {
     uint32_t value;
-    size_t size = (m_stride * h + 1) / 2;
+    size_t size = (m_stride * decoded().h + 1) / 2;
     bool done = false;
     switch (m_state) {
         case READ_COMMAND:
@@ -1220,24 +1227,15 @@ void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, ui
             value = buf.get();
             w = value & 0xffff;
             h = value >> 16;
-            raw.x = x;
-            raw.y = y;
-            raw.w = w;
-            raw.h = h;
-            // psx-spx "Masking for COPY Commands": the GPU transfers
-            // Xsiz_eff = ((Xsiz-1) AND 3FFh)+1 columns (1..1024) and
+            // The node keeps x, y, w, h as sent; decoded() applies psx-spx "Masking for COPY
+            // Commands": the GPU transfers Xsiz_eff = ((Xsiz-1) AND 3FFh)+1 columns (1..1024) and
             // Ysiz_eff = ((Ysiz-1) AND 1FFh)+1 rows (1..512). Inputs outside
             // those ranges wrap, so the FIFO handshake (and the destination
             // row loop) must use the effective counts. Using the raw value
             // desyncs the transfer: too few words sent stalls the GPU forever
             // waiting for the rest, too many corrupts the command stream.
-            w = ((w - 1) & 0x3ff) + 1;
-            h = ((h - 1) & 0x1ff) + 1;
-            m_stride = w;
-            size = (m_stride * h + 1) / 2;
-            // raw.{x,y,w,h} keep the values the game actually sent, for the logger.
-            // Wrapped here, before any pixel arrives, because rows land as they complete.
-            clipped = GPU::wrapTransferOrigin(x, y, w);
+            m_stride = decoded().w;
+            size = (m_stride * decoded().h + 1) / 2;
             m_rowsLanded = 0;
             m_data.clear();
             m_data.reserve(size * 4);
@@ -1267,14 +1265,15 @@ void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, ui
         m_state = READ_COMMAND;
         m_gpu->m_defaultProcessor.setActive();
         m_gpu->m_logger->addNode(*this, origin, origvalue, length);
-        landRows(data.data<uint16_t>(), size_t(m_stride) * h);
+        landRows(data.data<uint16_t>(), size_t(m_stride) * decoded().h);
         m_rowsLanded = 0;
     }
 }
 
 void PCSX::GPU::BlitRamVram::execute(GPU *gpu) {
     const uint16_t *src = data.data<uint16_t>();
-    for (unsigned row = 0; row < h; row++) writeRow(gpu, row, src, w, PartialUpdateVram::Asynchronous);
+    const auto a = decoded();
+    for (unsigned row = 0; row < a.h; row++) writeRow(gpu, row, src, a.w, PartialUpdateVram::Asynchronous);
 }
 
 void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {
@@ -1297,18 +1296,12 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             value = buf.get();
             w = value & 0xffff;
             h = value >> 16;
-            raw.x = x;
-            raw.y = y;
-            raw.w = w;
-            raw.h = h;
-            // psx-spx "Masking for COPY Commands": effective transfer size is
-            // Xsiz_eff = ((Xsiz-1) AND 3FFh)+1, Ysiz_eff = ((Ysiz-1) AND 1FFh)+1.
-            w = ((w - 1) & 0x3ff) + 1;
-            h = ((h - 1) & 0x1ff) + 1;
-            clipped = GPU::wrapTransferOrigin(x, y, w);
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
+            // Logged with the parameters as sent; the readback below runs on the decoded rectangle.
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+            const auto area = decoded();
+            const unsigned x = area.x, y = area.y, w = area.w, h = area.h;
             m_gpu->m_vramReadSlice = m_gpu->getVRAM();
             // Silicon: a read of two words or more leaves its first word in GPUREAD once drained.
             // A one-word read leaves an older word there instead, which is not modelled.

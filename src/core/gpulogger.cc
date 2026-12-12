@@ -558,19 +558,25 @@ void PCSX::GPU::FastFill::drawLogNode(unsigned itemIndex, const DrawLogSettings&
 }
 
 void PCSX::GPU::BlitVramVram::drawLogNode(unsigned, const DrawLogSettings&) {
-    ImGui::Text("  From X: %i, Y: %i", sX, sY);
-    ImGui::Text("  To X: %i, Y: %i", dX, dY);
-    ImGui::Text("  W: %i, H: %i", w, h);
+    ImGui::Text("  Sent from X: %i, Y: %i, to X: %i, Y: %i, W: %i, H: %i", sX, sY, dX, dY, w, h);
+    const auto r = resolved();
+    ImGui::Text("  From X: %i, Y: %i", r.sX, r.sY);
+    ImGui::Text("  To X: %i, Y: %i", r.dX, r.dY);
+    ImGui::Text("  W: %i, H: %i", r.w, r.h);
 }
 
 void PCSX::GPU::BlitRamVram::drawLogNode(unsigned, const DrawLogSettings&) {
-    ImGui::Text("  X: %i, Y: %i", x, y);
-    ImGui::Text("  W: %i, H: %i", w, h);
+    ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
+    const auto a = decoded();
+    ImGui::Text("  X: %i, Y: %i", a.x, a.y);
+    ImGui::Text("  W: %i, H: %i", a.w, a.h);
 }
 
 void PCSX::GPU::BlitVramRam::drawLogNode(unsigned, const DrawLogSettings&) {
-    ImGui::Text("  X: %i, Y: %i", x, y);
-    ImGui::Text("  W: %i, H: %i", w, h);
+    ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
+    const auto a = decoded();
+    ImGui::Text("  X: %i, Y: %i", a.x, a.y);
+    ImGui::Text("  W: %i, H: %i", a.w, a.h);
 }
 
 void PCSX::GPU::TPage::drawLogNodeCommon() {
@@ -731,12 +737,19 @@ void PCSX::GPU::FastFill::cumulateStats(GPUStats* stats) {
     stats->pixelWrites += r.h * r.w;
 }
 void PCSX::GPU::BlitVramVram::cumulateStats(GPUStats* stats) {
-    auto s = h * w;
+    const auto r = resolved();
+    auto s = r.h * r.w;
     stats->pixelWrites += s;
     stats->pixelReads += s;
 }
-void PCSX::GPU::BlitRamVram::cumulateStats(GPUStats* stats) { stats->pixelWrites += h * w; }
-void PCSX::GPU::BlitVramRam::cumulateStats(GPUStats* stats) { stats->pixelReads += h * w; }
+void PCSX::GPU::BlitRamVram::cumulateStats(GPUStats* stats) {
+    const auto a = decoded();
+    stats->pixelWrites += a.h * a.w;
+}
+void PCSX::GPU::BlitVramRam::cumulateStats(GPUStats* stats) {
+    const auto a = decoded();
+    stats->pixelReads += a.h * a.w;
+}
 
 void PCSX::GPU::FastFill::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::READ) return;
@@ -760,19 +773,22 @@ static void addTransferRect(PCSX::GPU::Logged::AddTri& add, unsigned x, unsigned
     if (first < w) rect(0, w - first);
 }
 void PCSX::GPU::BlitVramVram::getVertices(AddTri&& add, PixelOp op) {
+    const auto r = resolved();
     if (op == PixelOp::READ) {
-        addTransferRect(add, sX, sY, w, h);
+        addTransferRect(add, r.sX, r.sY, r.w, r.h);
     } else if (op == PixelOp::WRITE) {
-        addTransferRect(add, dX, dY, w, h);
+        addTransferRect(add, r.dX, r.dY, r.w, r.h);
     }
 }
 void PCSX::GPU::BlitRamVram::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::READ) return;
-    addTransferRect(add, x, y, w, h);
+    const auto a = decoded();
+    addTransferRect(add, a.x, a.y, a.w, a.h);
 }
 void PCSX::GPU::BlitVramRam::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::WRITE) return;
-    addTransferRect(add, x, y, w, h);
+    const auto a = decoded();
+    addTransferRect(add, a.x, a.y, a.w, a.h);
 }
 
 void PCSX::GPU::Logged::addLine(AddTri&& add, int x1, int y1, int x2, int y2) {
