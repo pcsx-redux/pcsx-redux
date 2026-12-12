@@ -276,6 +276,19 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     void psxNULL(uint32_t code);
     void psxUserFetchError(uint32_t code);
     bool userAddressError(uint32_t addr, Exception e);
+    // A load or store arms the memory map for a data bus error just before its access; busError()
+    // disarms it and raises DBE if the access took one. EPC is the instruction after the access, as
+    // on silicon, and nothing is loaded or stored.
+    void armBusError() { PCSX::g_emulator->m_mem->m_busErrorArmed = true; }
+    bool busError() {
+        auto &mem = *PCSX::g_emulator->m_mem;
+        mem.m_busErrorArmed = false;
+        if (!mem.m_busErrorTaken) [[likely]] return false;
+        mem.m_busErrorTaken = false;
+        PCSX::g_system->log(PCSX::LogClass::CPU, _("Data bus error from 0x%08x\n"), m_regs.pc - 4);
+        exception(Exception::DataBusError, m_inDelaySlot);
+        return true;
+    }
     void psxSPECIAL(uint32_t code);
     void psxREGIMM(uint32_t code);
     void psxCOP0(uint32_t code);
@@ -320,7 +333,9 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
         gteStall();
         // An unaligned store faults in GTE::SWC2 before it reads the register.
         if (((m_regs.GPR.r[_Rs_] + _Imm_) & 3) == 0) gteCheckStaleRead("SWC2", false, _Rt_);
+        armBusError();
         PCSX::g_emulator->m_gte->SWC2(code);
+        busError();
     }
 
     // A write to a GTE register (MTC2, CTC2, LWC2) only becomes visible to the third instruction
@@ -382,7 +397,10 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
             PCSX::g_emulator->m_gte->LWC2(code);
             return;
         }
-        gteQueueWrite(false, _Rt_, PCSX::g_emulator->m_mem->read32(addr));
+        armBusError();
+        const uint32_t value = PCSX::g_emulator->m_mem->read32(addr);
+        if (busError()) return;
+        gteQueueWrite(false, _Rt_, value);
     }
 
     static const intFunc_t s_psxBSC[64];
@@ -1004,22 +1022,24 @@ void InterpretedCPU::psxUserFetchError(uint32_t code) {
 void InterpretedCPU::psxLB(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     // load delay = 1 latency
+    armBusError();
+    const int32_t value = (int8_t)PCSX::g_emulator->m_mem->read8(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
-        delayedLoadRef<int32_t>(_Rt_) = (int8_t)PCSX::g_emulator->m_mem->read8(_oB_);
-    } else {
-        PCSX::g_emulator->m_mem->read8(_oB_);
+        delayedLoadRef<int32_t>(_Rt_) = value;
     }
 }
 
 void InterpretedCPU::psxLBU(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     // load delay = 1 latency
+    armBusError();
+    const uint32_t value = PCSX::g_emulator->m_mem->read8(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
-        delayedLoadRef(_Rt_) = PCSX::g_emulator->m_mem->read8(_oB_);
-    } else {
-        PCSX::g_emulator->m_mem->read8(_oB_);
+        delayedLoadRef(_Rt_) = value;
     }
 }
 
@@ -1034,11 +1054,12 @@ void InterpretedCPU::psxLH(uint32_t code) {
         return;
     }
 
+    armBusError();
+    const int32_t value = (short)PCSX::g_emulator->m_mem->read16(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
-        delayedLoadRef<int32_t>(_Rt_) = (short)PCSX::g_emulator->m_mem->read16(_oB_);
-    } else {
-        PCSX::g_emulator->m_mem->read16(_oB_);
+        delayedLoadRef<int32_t>(_Rt_) = value;
     }
 }
 
@@ -1053,11 +1074,12 @@ void InterpretedCPU::psxLHU(uint32_t code) {
         return;
     }
 
+    armBusError();
+    const uint32_t value = PCSX::g_emulator->m_mem->read16(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
-        delayedLoadRef(_Rt_) = PCSX::g_emulator->m_mem->read16(_oB_);
-    } else {
-        PCSX::g_emulator->m_mem->read16(_oB_);
+        delayedLoadRef(_Rt_) = value;
     }
 }
 
@@ -1072,7 +1094,9 @@ void InterpretedCPU::psxLW(uint32_t code) {
         return;
     }
 
+    armBusError();
     uint32_t val = PCSX::g_emulator->m_mem->read32(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
         switch (_Rt_) {
@@ -1093,7 +1117,9 @@ void InterpretedCPU::psxLWL(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
+    armBusError();
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr & ~3, PCSX::Memory::leftByteMask(addr));
+    if (busError()) return;
 
     // load delay = 1 latency
     if (!_Rt_) return;
@@ -1112,7 +1138,9 @@ void InterpretedCPU::psxLWR(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
+    armBusError();
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr & ~3, PCSX::Memory::rightByteMask(addr));
+    if (busError()) return;
 
     // load delay = 1 latency
     if (!_Rt_) return;
@@ -1129,7 +1157,9 @@ void InterpretedCPU::psxLWR(uint32_t code) {
 
 void InterpretedCPU::psxSB(uint32_t code) {
     if (userAddressError(_oB_, Exception::StoreAddressError)) return;
+    armBusError();
     PCSX::g_emulator->m_mem->write8(_oB_, _rRt_);
+    busError();
 }
 void InterpretedCPU::psxSH(uint32_t code) {
     if (userAddressError(_oB_, Exception::StoreAddressError)) return;
@@ -1140,7 +1170,9 @@ void InterpretedCPU::psxSH(uint32_t code) {
         exception(Exception::StoreAddressError, m_inDelaySlot);
         return;
     }
+    armBusError();
     PCSX::g_emulator->m_mem->write16(_oB_, _rRt_);
+    busError();
 }
 
 void InterpretedCPU::psxSW(uint32_t code) {
@@ -1155,7 +1187,9 @@ void InterpretedCPU::psxSW(uint32_t code) {
     if ((_Rt_ == 31) && (_Rs_ == 29)) {
         PCSX::g_emulator->m_callStacks->storeRA(_oB_, _rRt_);
     }
+    armBusError();
     PCSX::g_emulator->m_mem->write32(_oB_, _rRt_);
+    busError();
 }
 
 void InterpretedCPU::psxSWL(uint32_t code) {
@@ -1163,11 +1197,14 @@ void InterpretedCPU::psxSWL(uint32_t code) {
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
     addr ^= shift;
-    // the preserved bytes aren't consumed, so msan doesn't check any of them
+    // the preserved bytes aren't consumed, so msan doesn't check any of them. The read is the
+    // emulator's own, not a guest access: the store alone decides a bus error, as for SW.
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr, 0);
 
+    armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) >> SWL_SHIFT[shift]) | (mem & SWL_MASK[shift]),
                                            PCSX::Memory::leftByteMask(shift));
+    busError();
     /*
     Mem = 1234.  Reg = abcd
     0   123a   (reg >> 24) | (mem & 0xffffff00)
@@ -1182,11 +1219,14 @@ void InterpretedCPU::psxSWR(uint32_t code) {
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
     addr ^= shift;
-    // the preserved bytes aren't consumed, so msan doesn't check any of them
+    // the preserved bytes aren't consumed, so msan doesn't check any of them. The read is the
+    // emulator's own, not a guest access: the store alone decides a bus error, as for SW.
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr, 0);
 
+    armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) << SWR_SHIFT[shift]) | (mem & SWR_MASK[shift]),
                                            PCSX::Memory::rightByteMask(shift));
+    busError();
 
     /*
     Mem = 1234.  Reg = abcd
