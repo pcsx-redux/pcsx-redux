@@ -278,9 +278,25 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // Possibly clear blocks more aggressively
     // Note: This relies on the behavior in psxmem.cc which calls Clear after force-aligning the address
     virtual void Clear(uint32_t addr, uint32_t size) final {
-        auto pointer = getBlockPointer(addr);
-        for (auto i = 0; i < size; i++) {
-            *pointer++ = m_uncompiledBlock;
+        // DMAs can hand us any MADR (masked to 24 bits, so RAM mirrors included) and any length. RAM wraps in
+        // hardware, so wrap the invalidation too, instead of running past the end of m_ramBlocks.
+        // RAM and its mirrors fill the first 8MB of KUSEG, KSEG0 and KSEG1, as in psxmem.cc.
+        const uint32_t region = addr & 0xff800000;
+        if ((region != 0x00000000) && (region != 0x80000000) && (region != 0xa0000000)) {
+            // Not RAM: keep the historical behavior of going through the block LUT.
+            auto pointer = getBlockPointer(addr);
+            for (uint32_t i = 0; i < size; i++) {
+                *pointer++ = m_uncompiledBlock;
+            }
+            return;
+        }
+        const uint32_t blockCount = m_ramSize / 4;
+        const uint32_t mask = blockCount - 1;
+        uint32_t index = ((addr & 0x7fffff) >> 2) & mask;
+        if (size > blockCount) size = blockCount;
+        for (uint32_t i = 0; i < size; i++) {
+            m_ramBlocks[index] = m_uncompiledBlock;
+            index = (index + 1) & mask;
         }
     }
 
