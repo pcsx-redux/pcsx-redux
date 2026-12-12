@@ -289,6 +289,8 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     /* Moves between GPR and COPx */
     void psxMFC0(uint32_t code);
     void psxMTC0(uint32_t code);
+    void checkCop0Breakpoints(uint32_t code, uint32_t value);
+    bool m_cop0BreakpointHit = false;
     void psxMFC2(uint32_t code);
     void psxCFC2(uint32_t code);
 
@@ -1283,6 +1285,8 @@ void InterpretedCPU::psxSWR(uint32_t code) {
  * Format:  OP rt, fs                                     *
  *********************************************************/
 void InterpretedCPU::psxMFC0(uint32_t code) {
+    if (PCSX::Debug::cop0BreakpointsExist()) [[unlikely]]
+        checkCop0Breakpoints(code, 0);
     // load delay = 1 latency
     if (!_Rt_) return;
     uint32_t value = m_regs.CP0.r[_Rd_];
@@ -1325,7 +1329,18 @@ inline void InterpretedCPU::MTC0(int reg, uint32_t val) {
     }
 }
 
-void InterpretedCPU::psxMTC0(uint32_t code) { MTC0(_Rd_, _rRt_); }
+void InterpretedCPU::psxMTC0(uint32_t code) {
+    if (PCSX::Debug::cop0BreakpointsExist()) [[unlikely]]
+        checkCop0Breakpoints(code, _rRt_);
+    MTC0(_Rd_, _rRt_);
+}
+
+// The breakpoints run before the move. When one pauses, the move completes, and execBlock stops right
+// after it, the way the dynarec ends its block there.
+void InterpretedCPU::checkCop0Breakpoints(uint32_t code, uint32_t value) {
+    PCSX::g_emulator->m_debug->checkCop0(code, m_regs.pc - 4, value);
+    if (!PCSX::g_system->running()) m_cop0BreakpointHit = true;
+}
 
 void InterpretedCPU::psxMFC2(uint32_t code) {
     gteDrainIfStalling();
@@ -2163,6 +2178,10 @@ inline void InterpretedCPU::execBlock() {
             const bool newFetchFaults = (newPC & 0x80000000) && (m_regs.CP0.n.Status & 2);
             uint32_t newCode = newFetchFaults ? 0 : readICache(newPC);
             PCSX::g_emulator->m_debug->process(pc, newPC, code, newCode, fromLink);
+        }
+        if (m_cop0BreakpointHit) [[unlikely]] {
+            m_cop0BreakpointHit = false;
+            break;
         }
         /* A detached block returns per instruction, like a debug one. Block granularity
            looks tempting here and is wrong: this loop only ends on a retired delay slot, so

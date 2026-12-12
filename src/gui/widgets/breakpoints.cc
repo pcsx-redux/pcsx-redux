@@ -116,8 +116,14 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
                 ImGui::TextColored(((bp->address() | bp->base()) == pc) ? s_hitColor : s_normalColor, "%d", row);
 
                 ImGui::TableNextColumn();
-                std::string buttonStr = fmt::format("{:08x}##{:d}", bp->address() | bp->base(), row);
-                if (ImGui::Button(buttonStr.c_str(), ImVec2(-FLT_MIN, 0.0f))) {
+                const bool isCop0 = Debug::isCop0(bp->type());
+                std::string buttonStr =
+                    isCop0 ? (bp->width() == 1 ? fmt::format("{} (r{})##{:d}", Debug::cop0RegisterName(bp->address()),
+                                                             bp->address(), row)
+                                               : fmt::format("r{}-r{}##{:d}", bp->address(),
+                                                             bp->address() + bp->width() - 1, row))
+                           : fmt::format("{:08x}##{:d}", bp->address() | bp->base(), row);
+                if (ImGui::Button(buttonStr.c_str(), ImVec2(-FLT_MIN, 0.0f)) && !isCop0) {
                     if (bp->type() == Debug::BreakpointType::Exec) {
                         g_system->m_eventBus->signal(PCSX::Events::GUI::JumpToPC{bp->address() | bp->base()});
                     } else {
@@ -151,6 +157,9 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
                 if (bp->type() == Debug::BreakpointType::Exec) {
                     textStr =
                         fmt::format("{} {}", Debug::s_breakpoint_type_names[(unsigned)bp->type()](), bp->source());
+                } else if (isCop0) {
+                    textStr = fmt::format("{} {}{}", Debug::s_breakpoint_type_names[(unsigned)bp->type()](),
+                                          bp->source(), bp->skipKernel() ? _(", outside the kernel") : "");
                 } else {
                     textStr = fmt::format("{}:{} {} {} {}", Debug::s_breakpoint_type_names[(unsigned)bp->type()](),
                                           bp->width(), bp->source(), getBreakpointConditionName(bp->condition()),
@@ -178,10 +187,13 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
     }
 
     if (ImGui::BeginPopupContextItem("BreakpointPopup")) {
-        ImGui::InputText(_("Address"), m_bpAddressString, sizeof(m_bpAddressString),
-                         ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_AutoSelectAll);
+        const bool cop0Type = Debug::isCop0(Debug::BreakpointType(m_breakpointType));
+        if (!cop0Type) {
+            ImGui::InputText(_("Address"), m_bpAddressString, sizeof(m_bpAddressString),
+                             ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_AutoSelectAll);
+        }
         if (ImGui::BeginCombo(_("Type"), Debug::s_breakpoint_type_names[m_breakpointType]())) {
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < int(std::size(Debug::s_breakpoint_type_names)); i++) {
                 if (ImGui::Selectable(Debug::s_breakpoint_type_names[i](), m_breakpointType == i)) {
                     m_breakpointType = i;
                 }
@@ -191,7 +203,29 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
 
         static int range = 8;
         static int width = 1;
-        if (m_breakpointType != (int)Debug::BreakpointType::Exec) {
+        if (cop0Type) {
+            // The COP0 registers the R3000A and its debug unit implement. Lua can watch any of the 32.
+            static constexpr unsigned regs[] = {3, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15};
+            ImGui::TextUnformatted(_("Registers"));
+            ImGui::SameLine();
+            ImGuiHelpers::ShowHelpMarker(
+                _("Breaks before an mfc0 (COP0 Read) or an mtc0 (COP0 Write) of one of the checked registers runs. "
+                  "Works with the interpreter and the dynarec, with or without the debugger enabled."));
+            if (ImGui::BeginTable("Cop0Registers", 4, ImGuiTableFlags_SizingFixedFit)) {
+                for (auto reg : regs) {
+                    ImGui::TableNextColumn();
+                    auto label = fmt::format("{} (r{})", Debug::cop0RegisterName(reg), reg);
+                    bool checked = m_cop0Registers & (1u << reg);
+                    if (ImGui::Checkbox(label.c_str(), &checked)) m_cop0Registers ^= 1u << reg;
+                }
+                ImGui::EndTable();
+            }
+            ImGui::Checkbox(_("Outside the kernel only"), &m_cop0SkipKernel);
+            ImGui::SameLine();
+            ImGuiHelpers::ShowHelpMarker(
+                _("Ignore the moves run from the BIOS ROM or from the first 64kB of RAM, where the kernel and its "
+                  "exception handler live."));
+        } else if (m_breakpointType != (int)Debug::BreakpointType::Exec) {
             ImGui::RadioButton(C_("Memory access width", "Byte"), &width, 1);
             ImGui::RadioButton(C_("Memory access width", "Half"), &width, 2);
             ImGui::RadioButton(C_("Memory access width", "Word"), &width, 4);
@@ -212,7 +246,7 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
 
         Debug::BreakpointCondition breakCondition = Debug::BreakpointCondition::Always;
         Debug::BreakpointType type = (Debug::BreakpointType)m_breakpointType;
-        if (type != Debug::BreakpointType::Exec) {
+        if ((type != Debug::BreakpointType::Exec) && !cop0Type) {
             ImGui::Combo(_("Break Condition"), &breakConditionImguiValue, _("Always\0Change\0Greater\0Less\0Equal\0"));
             breakCondition = (Debug::BreakpointCondition)breakConditionImguiValue;
 
@@ -240,7 +274,15 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
         ImGui::InputText(_("Label"), m_bpLabelString, sizeof(m_bpLabelString));
 
         if (ImGui::Button(_("Add"))) {
-            if (*m_bpAddressString && !*endPtr) {
+            if (cop0Type) {
+                for (unsigned reg = 0; reg < 32; reg++) {
+                    if (!(m_cop0Registers & (1u << reg))) continue;
+                    auto bp = debugger->addBreakpoint(reg, type, 1, _("GUI"), m_bpLabelString);
+                    bp->skipKernel(m_cop0SkipKernel);
+                }
+                m_bpLabelString[0] = 0;
+                ImGui::CloseCurrentPopup();
+            } else if (*m_bpAddressString && !*endPtr) {
                 Debug::BreakpointType bpType = Debug::BreakpointType(m_breakpointType);
 
                 Debug::BreakpointInvoker invoker = [](Debug::Breakpoint* self, uint32_t address, unsigned width,
@@ -248,6 +290,8 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
                     auto& cpu = PCSX::g_emulator->m_cpu;
                     switch (self->type()) {
                         case Debug::BreakpointType::Exec:
+                        case Debug::BreakpointType::Cop0Read:
+                        case Debug::BreakpointType::Cop0Write:
                             g_system->pause();
                             break;
 

@@ -58,7 +58,7 @@ typedef struct {
     uint8_t iCacheCode[0x1000];
 } psxRegisters;
 
-enum BreakpointType { Exec, Read, Write };
+enum BreakpointType { Exec, Read, Write, Cop0Read, Cop0Write };
 typedef struct { uint8_t opaque[?]; } Breakpoint;
 
 uint64_t getCPUCycles();
@@ -84,6 +84,8 @@ Breakpoint* addBreakpoint(uint32_t address, enum BreakpointType type, unsigned w
 void enableBreakpoint(Breakpoint*);
 void disableBreakpoint(Breakpoint*);
 bool breakpointEnabled(Breakpoint*);
+void setBreakpointSkipKernel(Breakpoint*, bool);
+bool breakpointSkipsKernel(Breakpoint*);
 void removeBreakpoint(Breakpoint*);
 void pauseEmulator();
 void resumeEmulator();
@@ -237,13 +239,13 @@ local defaultInvoker = noJit(function(address, width, cause)
     return true
 end)
 
-local validBpTypes = { Exec = true, Read = true, Write = true }
+local validBpTypes = { Exec = true, Read = true, Write = true, Cop0Read = true, Cop0Write = true }
 
 local function addBreakpoint(address, bptype, width, cause, invoker, label)
     if type(address) ~= 'number' then error 'PCSX.addBreakpoint needs an address' end
     if bptype == nil then bptype = 'Exec' end
     if not validBpTypes[bptype] then error 'PCSX.addBreakpoint needs a valid breakpoint type' end
-    if width == nil then width = 4 end
+    if width == nil then width = (bptype == 'Cop0Read' or bptype == 'Cop0Write') and 1 or 4 end
     if type(width) ~= 'number' then error 'PCSX.addBreakpoint needs a width that is a number' end
     if cause == nil then cause = '' end
     if type(cause) == 'function' and invoker == nil then
@@ -282,6 +284,8 @@ local function addBreakpoint(address, bptype, width, cause, invoker, label)
         enable = function(bp) C.enableBreakpoint(bp._wrapper) end,
         disable = function(bp) C.disableBreakpoint(bp._wrapper) end,
         isEnabled = function(bp) return C.breakpointEnabled(bp._wrapper) end,
+        setSkipKernel = function(bp, skip) C.setBreakpointSkipKernel(bp._wrapper, skip ~= false) end,
+        skipsKernel = function(bp) return C.breakpointSkipsKernel(bp._wrapper) end,
         remove = function(bp) removeBreakpoint(bp) end,
     }
     -- Use a proxy instead of doing this on the wrapper directly using ffi.gc, because of a bug in LuaJIT,

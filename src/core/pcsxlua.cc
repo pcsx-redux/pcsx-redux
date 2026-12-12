@@ -60,8 +60,9 @@ void* getWriteLUT() { return PCSX::g_emulator->m_mem->m_writeLUT; }
 
 LuaBreakpoint* addBreakpoint(uint32_t address, PCSX::Debug::BreakpointType type, unsigned width, const char* cause,
                              bool (*invoker)(uint32_t address, unsigned width, const char* cause), const char* label) {
-    if (!PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
-             .get<PCSX::Emulator::DebugSettings::Debug>()) {
+    // COP0 breakpoints are checked by the cpu cores directly, debugger or not.
+    if (!PCSX::Debug::isCop0(type) && !PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
+                                            .get<PCSX::Emulator::DebugSettings::Debug>()) {
         PCSX::g_system->luaMessage(
             "Warning: the debugger is disabled, this breakpoint will not trigger until it is enabled (use -debugger)",
             false);
@@ -92,6 +93,14 @@ void disableBreakpoint(LuaBreakpoint* wrapper) {
 bool breakpointEnabled(LuaBreakpoint* wrapper) {
     if (wrapper->wrapper.size() == 0) return false;
     return wrapper->wrapper.begin()->enabled();
+}
+void setBreakpointSkipKernel(LuaBreakpoint* wrapper, bool skip) {
+    if (wrapper->wrapper.size() == 0) return;
+    wrapper->wrapper.begin()->skipKernel(skip);
+}
+bool breakpointSkipsKernel(LuaBreakpoint* wrapper) {
+    if (wrapper->wrapper.size() == 0) return false;
+    return wrapper->wrapper.begin()->skipKernel();
 }
 void removeBreakpoint(LuaBreakpoint* wrapper) {
     if (!wrapper) return;
@@ -432,6 +441,8 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, addBreakpoint);
     REGISTER(L, enableBreakpoint);
     REGISTER(L, disableBreakpoint);
+    REGISTER(L, setBreakpointSkipKernel);
+    REGISTER(L, breakpointSkipsKernel);
     REGISTER(L, breakpointEnabled);
     REGISTER(L, removeBreakpoint);
     REGISTER(L, pauseEmulator);

@@ -495,6 +495,61 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
     }
 }
 
+const char* PCSX::Debug::cop0RegisterName(unsigned reg) {
+    static const char* const names[32] = {
+        "r0",  "r1",  "r2",   "BPC",  "r4",   "BDA",   "JUMPDEST", "DCIC", "BADVADDR", "BDAM", "r10",
+        "BPCM", "SR",  "CAUSE", "EPC", "PRID", "r16",  "r17",      "r18",  "r19",      "r20",  "r21",
+        "r22", "r23", "r24",  "r25",  "r26",  "r27",   "r28",      "r29",  "r30",      "r31",
+    };
+    return names[reg & 31];
+}
+
+void PCSX::Debug::cop0BreakpointAdded() {
+    // Blocks compiled before this breakpoint have no check on their COP0 moves.
+    auto& cpu = g_emulator->m_cpu;
+    if (cpu && cpu->isDynarec()) cpu->invalidateCache();
+}
+
+bool PCSX::Debug::hasCop0Breakpoint(unsigned reg, bool write) {
+    if (!s_cop0Breakpoints) return false;
+    const auto type = write ? BreakpointType::Cop0Write : BreakpointType::Cop0Read;
+    auto end = m_breakpoints.end();
+    for (auto it = m_breakpoints.find(reg, reg); it != end; it++) {
+        if (it->type() == type) return true;
+    }
+    return false;
+}
+
+void PCSX::Debug::checkCop0(uint32_t code, uint32_t pc, uint32_t value) {
+    const bool write = ((code >> 21) & 0x1f) == 4;
+    const unsigned reg = (code >> 11) & 0x1f;
+    const auto type = write ? BreakpointType::Cop0Write : BreakpointType::Cop0Read;
+    const bool inKernel = isInKernel(pc);
+
+    BreakpointTemporaryListType torun;
+    auto end = m_breakpoints.end();
+    for (auto it = m_breakpoints.find(reg, reg); it != end; it++) {
+        if (it->type() != type) continue;
+        if (it->m_skipKernel && inKernel) continue;
+        if (m_replay) {
+            if (it->m_enabled) m_replay->hitPending = true;
+            continue;
+        }
+        torun.push_back(&*it);
+    }
+    if (torun.empty()) return;
+
+    const std::string cause =
+        write ? fmt::format("mtc0 {} (r{}) = {:08x} at {:08x}", cop0RegisterName(reg), reg, value, pc)
+              : fmt::format("mfc0 {} (r{}) at {:08x}", cop0RegisterName(reg), reg, pc);
+    while (!torun.empty()) {
+        auto it = torun.begin();
+        auto bp = &*it;
+        torun.erase(it);
+        if (!triggerBP(bp, reg, 1, cause.c_str())) delete bp;
+    }
+}
+
 std::string PCSX::Debug::generateFlowIDC() {
     std::stringstream ss;
     ss << "#include <idc.idc>\r\n\r\n";
@@ -522,6 +577,10 @@ std::string PCSX::Debug::generateMarkIDC() {
 }
 
 std::string PCSX::Debug::Breakpoint::name() const {
+    if (isCop0(m_type)) {
+        return fmt::format("cop0 {}::{}::{} ({})", cop0RegisterName(address()), s_breakpoint_type_names[unsigned(m_type)](),
+                           width(), m_source);
+    }
     return fmt::format("{:08x}::{}::{} ({})", address() | base(), s_breakpoint_type_names[unsigned(m_type)](), width(),
                        m_source);
 }

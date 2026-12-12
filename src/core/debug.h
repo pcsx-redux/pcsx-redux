@@ -49,8 +49,15 @@ class Debug {
     static uint32_t normalizeAddress(uint32_t address);
     static bool isInKernel(uint32_t address, bool biosIsKernel = true);
     static inline std::function<const char*()> s_breakpoint_type_names[] = {
-        lC_("Breakpoint type", "Exec"), lC_("Breakpoint type", "Read"), lC_("Breakpoint type", "Write")};
-    enum class BreakpointType { Exec, Read, Write };
+        lC_("Breakpoint type", "Exec"), lC_("Breakpoint type", "Read"), lC_("Breakpoint type", "Write"),
+        lC_("Breakpoint type", "COP0 Read"), lC_("Breakpoint type", "COP0 Write")};
+    // Cop0Read and Cop0Write break on mfc0 and mtc0. Their address is the COP0 register number,
+    // and their width the count of consecutive registers they watch.
+    enum class BreakpointType { Exec, Read, Write, Cop0Read, Cop0Write };
+    static constexpr bool isCop0(BreakpointType type) {
+        return (type == BreakpointType::Cop0Read) || (type == BreakpointType::Cop0Write);
+    }
+    static const char* cop0RegisterName(unsigned reg);
     enum class BreakpointCondition { Always, Change, Greater, Less, Equal };
 
     // Checks breakpoints for, and logs, a DMA transfer of len bytes on channel c starting at address.
@@ -62,6 +69,14 @@ class Debug {
     void checkDMARange(unsigned c, uint32_t address, uint32_t len, bool isWrite);
 
   public:
+    // Called by the cpu cores before an mfc0 or mtc0 runs, while any COP0 breakpoint exists.
+    // value is what an mtc0 writes.
+    static bool cop0BreakpointsExist() { return s_cop0Breakpoints != 0; }
+    void checkCop0(uint32_t code, uint32_t pc, uint32_t value);
+    // Whether a COP0 breakpoint of this direction covers reg, enabled or not. The dynarec asks at
+    // compile time, and only emits a check for the moves that do.
+    bool hasCop0Breakpoint(unsigned reg, bool write);
+
     // call this if PC is being set, like when the emulation is being reset, or when doing fastboot
     void updatedPC(uint32_t newPC);
     // call this as soon as possible after any instruction is run, with the oldPC, the newPC,
@@ -85,7 +100,12 @@ class Debug {
       public:
         Breakpoint(BreakpointType type, const std::string& source, BreakpointInvoker invoker, uint32_t base,
                    std::string label = "")
-            : m_type(type), m_source(source), m_invoker(invoker), m_base(base), m_label(label) {}
+            : m_type(type), m_source(source), m_invoker(invoker), m_base(base), m_label(label) {
+            if (isCop0(type)) s_cop0Breakpoints++;
+        }
+        ~Breakpoint() {
+            if (isCop0(m_type)) s_cop0Breakpoints--;
+        }
         std::string name() const;
         BreakpointType type() const { return m_type; }
         BreakpointCondition condition() const { return m_condition; }
@@ -101,6 +121,10 @@ class Debug {
         const std::string& label() const { return m_label; }
         void label(const std::string& label) const { m_label = label; }
         uint32_t base() const { return m_base; }
+        // COP0 breakpoints only: ignore the moves run from the kernel, ie the BIOS ROM and the
+        // first 64kB of RAM, where the exception handler lives.
+        bool skipKernel() const { return m_skipKernel; }
+        void skipKernel(bool skip) const { m_skipKernel = skip; }
 
       private:
         bool trigger(uint32_t address, unsigned width, const char* cause) {
@@ -116,6 +140,7 @@ class Debug {
         mutable std::string m_label;
         uint32_t m_base;
         mutable bool m_enabled = true;
+        mutable bool m_skipKernel = false;
 
         friend class Debug;
     };
@@ -169,7 +194,9 @@ class Debug {
         }) {
         uint32_t base = address & 0xe0000000;
         address &= ~0xe0000000;
-        return &*m_breakpoints.insert(address, address + width - 1, new Breakpoint(type, source, invoker, base));
+        auto bp = &*m_breakpoints.insert(address, address + width - 1, new Breakpoint(type, source, invoker, base));
+        if (isCop0(type)) cop0BreakpointAdded();
+        return bp;
     }
     inline Breakpoint* addBreakpoint(
         uint32_t address, BreakpointType type, unsigned width, const std::string& source, std::string label,
@@ -179,7 +206,10 @@ class Debug {
         }) {
         uint32_t base = address & 0xe0000000;
         address &= ~0xe0000000;
-        return &*m_breakpoints.insert(address, address + width - 1, new Breakpoint(type, source, invoker, base, label));
+        auto bp =
+            &*m_breakpoints.insert(address, address + width - 1, new Breakpoint(type, source, invoker, base, label));
+        if (isCop0(type)) cop0BreakpointAdded();
+        return bp;
     }
     const BreakpointTreeType& getTree() { return m_breakpoints; }
     const Breakpoint* lastBP() { return m_lastBP; }
@@ -193,6 +223,8 @@ class Debug {
     }
 
   private:
+    void cop0BreakpointAdded();
+    static inline unsigned s_cop0Breakpoints = 0;
     bool triggerBP(Breakpoint* bp, uint32_t address, unsigned width, const char* reason = "");
     void replayBoundary(uint32_t pc, uint32_t code);
     void replayCheckAccess(uint32_t code);
