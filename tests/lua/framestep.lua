@@ -89,6 +89,11 @@ end
 function TestFrameStep:tearDown()
     PCSX.pauseEmulator()
     onVSync = nil
+    -- Here rather than in the test, which a failed wait() leaves at any point.
+    if self.savedDebug ~= nil then
+        PCSX.settings.emulator.Debug.Debug = self.savedDebug
+        self.savedDebug = nil
+    end
     for _, listener in ipairs(listeners) do listener:remove() end
     listeners = {}
 end
@@ -177,7 +182,7 @@ end
 -- afterwards runs on past the next vsync.
 function TestFrameStep:test_breakpoint_cancels_frame_step()
     if PCSX.settings.emulator.Dynarec then lu.skip('breakpoints need the interpreter') end
-    local savedDebug = PCSX.settings.emulator.Debug.Debug
+    self.savedDebug = PCSX.settings.emulator.Debug.Debug
     PCSX.settings.emulator.Debug.Debug = true
     local co = coroutine.running()
     pauseAtNextVSync(co)
@@ -199,7 +204,7 @@ function TestFrameStep:test_breakpoint_cancels_frame_step()
     PCSX.frameStepEmulator()
     local ok, err = pcall(wait)
     bp:remove()
-    PCSX.settings.emulator.Debug.Debug = savedDebug
+    PCSX.settings.emulator.Debug.Debug = self.savedDebug
     if not ok then error(err, 0) end
     lu.assertEquals(vsyncs, before)
     lu.assertEquals(regs.pc, CODE + 4)
