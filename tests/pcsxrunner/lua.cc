@@ -34,6 +34,7 @@
 
 #include "gtest/gtest.h"
 #include "main/main.h"
+#include "uv.h"
 
 static const char prefix[] = R"(
 package.path = package.path
@@ -75,6 +76,33 @@ int runLuaDyn(Args... args) {
                         "-exec", prefix, args..., "-exec", end.c_str());
     return invoker.invoke();
 }
+
+// A port nothing on the host is bound to right now, the way the servers bind it (0.0.0.0), so
+// concurrent test processes and services on the host don't collide on a fixed one. Falls back to
+// the given port if the probe fails.
+static std::string freePort(int fallback) {
+    int port = fallback;
+    uv_loop_t loop;
+    if (uv_loop_init(&loop) != 0) return std::to_string(port);
+    uv_tcp_t tcp;
+    uv_tcp_init(&loop, &tcp);
+    sockaddr_in addr;
+    uv_ip4_addr("0.0.0.0", 0, &addr);
+    if (uv_tcp_bind(&tcp, reinterpret_cast<const sockaddr*>(&addr), 0) == 0) {
+        sockaddr_storage name;
+        int len = sizeof(name);
+        if (uv_tcp_getsockname(&tcp, reinterpret_cast<sockaddr*>(&name), &len) == 0 && name.ss_family == AF_INET) {
+            port = ntohs(reinterpret_cast<sockaddr_in*>(&name)->sin_port);
+        }
+    }
+    uv_close(reinterpret_cast<uv_handle_t*>(&tcp), nullptr);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    uv_loop_close(&loop);
+    return std::to_string(port);
+}
+
+// The Lua side reads the port back from FREE_PORT.
+static std::string testPortGlobal(const std::string& port) { return "FREE_PORT = " + port; }
 
 static int runLuaIntTest(const char* name) {
     std::string req = "require '";
@@ -152,20 +180,26 @@ TEST(LuaHttpRequest, StartupFailureCancelsRequests) {
 #endif
 }
 TEST(LuaGdbReverse, Interpreter) {
-    EXPECT_EQ(runLuaInt("-gdb", "-gdb-port", "3462", "-exec", "require 'tests.lua.gdb-reverse'"), 0);
+    auto port = freePort(3462);
+    auto global = testPortGlobal(port);
+    EXPECT_EQ(runLuaInt("-gdb", "-gdb-port", port.c_str(), "-exec", global.c_str(), "-exec",
+                        "require 'tests.lua.gdb-reverse'"),
+              0);
 }
 static int runGdbReverseShell(bool dynarec, const char* mode, const char* exe = nullptr) {
     std::string select = "GDB_REVERSE_SHELL = '";
     select += mode;
     select += "'";
+    auto port = freePort(3463);
+    auto global = testPortGlobal(port);
     auto run = [dynarec](auto... args) { return dynarec ? runLuaDyn(args...) : runLuaInt(args...); };
     if (!exe) {
-        return run("-gdb", "-gdb-port", "3463", "-exec", select.c_str(), "-exec",
+        return run("-gdb", "-gdb-port", port.c_str(), "-exec", global.c_str(), "-exec", select.c_str(), "-exec",
                    "require 'tests.lua.gdb-reverse-shell'");
     }
     // -run, or the binary is loaded with the emulator paused and stays paused after the load.
-    return run("-gdb", "-gdb-port", "3463", "-run", "-loadexe", exe, "-exec", select.c_str(), "-exec",
-               "require 'tests.lua.gdb-reverse-shell'");
+    return run("-gdb", "-gdb-port", port.c_str(), "-run", "-loadexe", exe, "-exec", global.c_str(), "-exec",
+               select.c_str(), "-exec", "require 'tests.lua.gdb-reverse-shell'");
 }
 // Named per run, so concurrent test processes don't share it. Entry and load address 0x80010000:
 // li $t2, 0x1234 once, then addiu $t0, $t0, 1 in a loop.
@@ -213,10 +247,18 @@ TEST(LuaSIO1TxIrq, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sio1-txirq"
 TEST(LuaSaveStateResult, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-result"), 0); }
 TEST(LuaSPULogger, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.spulogger"), 0); }
 TEST(LuaWebServer, Interpreter) {
-    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", "34568", "-exec", "require 'tests.lua.webserver'"), 0);
+    auto port = freePort(34568);
+    auto global = testPortGlobal(port);
+    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", port.c_str(), "-exec", global.c_str(), "-exec",
+                        "require 'tests.lua.webserver'"),
+              0);
 }
 TEST(LuaGdbServer, Interpreter) {
-    EXPECT_EQ(runLuaInt("-debugger", "-gdb", "-gdb-port", "3464", "-exec", "require 'tests.lua.gdbserver'"), 0);
+    auto port = freePort(3464);
+    auto global = testPortGlobal(port);
+    EXPECT_EQ(runLuaInt("-debugger", "-gdb", "-gdb-port", port.c_str(), "-exec", global.c_str(), "-exec",
+                        "require 'tests.lua.gdbserver'"),
+              0);
 }
 TEST(LuaIsoBuilder, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.isobuilder"), 0); }
 TEST(LuaIsoBuilder, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.isobuilder"), 0); }
