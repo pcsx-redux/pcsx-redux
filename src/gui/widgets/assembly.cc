@@ -638,7 +638,10 @@ settings, otherwise debugging features may not work.)");
     uint8_t* const regionBuffer = m_memory->*region.buffer;
     const uint32_t pcPhys = m_registers->pc & 0x1fffffff;
 
-    ImGui::BeginChild("##ScrollingRegion", ImVec2(0, -footerHeight), true, ImGuiWindowFlags_HorizontalScrollbar);
+    // NoMove: line text has no item id, so a press on it would otherwise start dragging the window instead of a
+    // range selection.
+    ImGui::BeginChild("##ScrollingRegion", ImVec2(0, -footerHeight), true,
+                      ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoMove);
     ImGuiListClipper clipper;
     clipper.Begin(region.size / 4);
 
@@ -753,6 +756,14 @@ settings, otherwise debugging features may not work.)");
                     float width = glyphWidth * 64;
                     drawList->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + height), bgcolor);
                 }
+                if (m_selectionRegion == m_region && m_selectionAnchor != m_selectionCursor &&
+                    offset >= std::min(m_selectionAnchor, m_selectionCursor) &&
+                    offset <= std::max(m_selectionAnchor, m_selectionCursor)) {
+                    float height = ImGui::GetTextLineHeight();
+                    float width = glyphWidth * 64;
+                    drawList->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + height),
+                                            ImGui::GetColorU32(ImGuiCol_TextSelectedBg));
+                }
                 if (hasBP) {
                     float x = pos.x + ImGui::GetTextLineHeight() / 2;
                     float y = pos.y + glyphWidth / 2;
@@ -804,6 +815,14 @@ settings, otherwise debugging features may not work.)");
                 if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
                     toggleBP();
                 }
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+                    if (!ImGui::GetIO().KeyShift || m_selectionRegion != m_region) {
+                        m_selectionRegion = m_region;
+                        m_selectionAnchor = offset;
+                    }
+                    m_selectionCursor = offset;
+                    m_selectionDragging = true;
+                }
                 std::string contextMenuID = fmt::format("assembly address menu {}", dispAddr);
                 if (ImGui::BeginPopupContextItem(contextMenuID.c_str())) {
                     if (symbol) {
@@ -815,6 +834,9 @@ settings, otherwise debugging features may not work.)");
                             openSymbolAdder = true;
                             m_symbolAddress = dispAddr;
                         }
+                    }
+                    if (ImGui::MenuItem(_("Copy selection as text"), "Ctrl+C", false, hasSelection())) {
+                        ImGui::SetClipboardText(selectionAsText().c_str());
                     }
                     if (ImGui::MenuItem(_("Copy Address"))) {
                         char fmtAddr[10];
@@ -908,6 +930,17 @@ settings, otherwise debugging features may not work.)");
             };
             m_notchAfterSkip[0] = m_notchAfterSkip[1];
             process(offset, l, this);
+            if (m_selectionDragging && m_selectionRegion == m_region) {
+                auto lineStart = linesStartPos.find(m_ramBase + region.physBase + offset);
+                if (lineStart != linesStartPos.end()) {
+                    // Hit-test the whole line: operands are separate items that would otherwise eat the hover.
+                    ImVec2 p = lineStart->second;
+                    if (ImGui::IsMouseHoveringRect(ImVec2(topleft.x, p.y), ImVec2(bottomright.x, p.y + lineHeight),
+                                                   false)) {
+                        m_selectionCursor = offset;
+                    }
+                }
+            }
         }
     }
     std::sort(m_arrows.begin(), m_arrows.end(), [](const auto& a, const auto& b) -> bool {
@@ -1022,8 +1055,13 @@ settings, otherwise debugging features may not work.)");
         std::string text = "^ " + previousSymbol.value() + " ^";
         drawList->AddText(pos, ImGui::GetColorU32(s_labelColor), text.data(), text.data() + text.size());
     }
+    if (m_selectionDragging && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_selectionDragging = false;
     ImGui::EndChild();
     ImGui::PopFont();
+    if (hasSelection() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        !ImGui::GetIO().WantTextInput && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) {
+        ImGui::SetClipboardText(selectionAsText().c_str());
+    }
     if (m_jumpToPC.has_value()) {
         std::snprintf(m_jumpAddressString, 19, "%08x", m_jumpToPC.value());
     }
@@ -1202,6 +1240,42 @@ if not success then return msg else return nil end
         ImGui::End();
     }
     return changed;
+}
+
+std::string PCSX::Widgets::Assembly::selectionAsText() {
+    std::string out;
+    if (!hasSelection() || m_selectionRegion >= c_regionCount) return out;
+    const DisasmRegion& region = c_regions[m_selectionRegion];
+    const uint8_t* const regionBuffer = m_memory->*region.buffer;
+    auto& cpu = g_emulator->m_cpu;
+    auto read32 = [&](uint32_t offset) -> uint32_t {
+        uint32_t code = 0;
+        if (offset + 4 <= region.size) memcpy(&code, regionBuffer + offset, sizeof(code));
+        return code;
+    };
+    const uint32_t first = std::min(m_selectionAnchor, m_selectionCursor);
+    const uint32_t last = std::max(m_selectionAnchor, m_selectionCursor);
+    bool skipNext = false;
+    // Prime the pseudo-instruction state the same way the view does, so a range starting on the second
+    // half of a combined pseudo-instruction renders as such.
+    if (m_pseudo && first >= 4) {
+        Disasm::asString(read32(first - 4), read32(first), m_ramBase + region.physBase + first - 4, &skipNext);
+    }
+    for (uint32_t offset = first; offset <= last; offset += 4) {
+        uint32_t dispAddr = m_ramBase + region.physBase + offset;
+        const std::string* symbol = cpu->getSymbolAt(dispAddr);
+        if (symbol) out += displaySymbol(*symbol) + ":\n";
+        bool skipped = m_pseudo && skipNext;
+        std::string line =
+            Disasm::asString(read32(offset), read32(offset + 4), dispAddr, m_pseudo ? &skipNext : nullptr);
+        if (skipped) {
+            if (!m_pseudoFilling) continue;
+            line += "(pseudo)";
+        }
+        while (!line.empty() && line.back() == ' ') line.pop_back();
+        out += line + "\n";
+    }
+    return out;
 }
 
 void PCSX::Widgets::Assembly::rebuildSymbolsCache() {

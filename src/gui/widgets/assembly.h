@@ -120,6 +120,14 @@ class Assembly : private Disasm {
     void addMemoryEditorSubMenu(uint32_t addr, int size);
 
     bool m_showSymbols = false;
+
+    // Range selection, in byte offsets into the region it was made in.
+    int m_selectionRegion = -1;
+    uint32_t m_selectionAnchor = 0;
+    uint32_t m_selectionCursor = 0;
+    bool m_selectionDragging = false;
+    bool hasSelection() const { return m_selectionRegion >= 0; }
+    std::string selectionAsText();
     std::string m_symbolFilter;
 };
 
