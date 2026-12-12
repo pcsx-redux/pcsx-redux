@@ -34,6 +34,7 @@ SOFTWARE.
 
 #include <cstdint>
 #include <exception>
+#include <set>
 
 struct CurlContext {
     CurlContext(curl_socket_t sockfd, uv_loop_t *loop) : sockfd(sockfd) {
@@ -72,6 +73,10 @@ CURLM *PCSX::UvThreadOp::s_curlMulti = nullptr;
 uint64_t PCSX::UvThreadOp::s_readSequence = 0;
 uint64_t PCSX::UvThreadOp::s_writeSequence = 0;
 
+// Only touched from the uv thread; reset each time the thread starts, since a process can run several emulators.
+static std::set<PCSX::UvHttpRequest*> s_httpInFlight;
+static bool s_httpCancelled = false;
+
 void PCSX::UvThreadOp::startThread() {
     if (s_threadRunning) throw std::runtime_error("UV thread already running");
     std::promise<void> barrier;
@@ -95,6 +100,8 @@ void PCSX::UvThreadOp::startThread() {
         s_dataReadLastTick = 0;
         s_dataWrittenLastTick = 0;
         s_dataDownloadLastTick = 0;
+        s_httpInFlight.clear();
+        s_httpCancelled = false;
         uv_async_init(&s_uvLoop, &s_kicker, [](uv_async_t *async) {
             UvRequest req;
             while (s_queue.Dequeue(req)) {
@@ -1221,6 +1228,95 @@ void PCSX::UvFifoListener::stop() {
             uv_async_send(listener->m_async);
         });
     });
+}
+
+void PCSX::UvHttpRequest::start(Request&& request, uv_loop_t* loop, std::function<void(Response&&)>&& done) {
+    auto* op = new UvHttpRequest(std::move(request), std::move(done));
+    op->m_async = new uv_async_t();
+    op->m_async->data = op;
+    uv_async_init(loop, op->m_async, [](uv_async_t* handle) -> void {
+        auto* op = reinterpret_cast<UvHttpRequest*>(handle->data);
+        uv_close(reinterpret_cast<uv_handle_t*>(handle),
+                 [](uv_handle_t* handle_) { delete reinterpret_cast<uv_async_t*>(handle_); });
+        auto done = std::move(op->m_done);
+        auto response = std::move(op->m_response);
+        delete op;
+        done(std::move(response));
+    });
+    UvThreadOp::request([op](auto loop) { op->begin(); });
+}
+
+
+void PCSX::UvHttpRequest::cancelAll() {
+    request([](auto loop) {
+        s_httpCancelled = true;
+        auto pending = s_httpInFlight;
+        for (auto* op : pending) {
+            op->m_response.error = "Cancelled";
+            op->finish();
+        }
+    });
+}
+
+void PCSX::UvHttpRequest::begin() {
+    if (s_httpCancelled) {
+        m_response.error = "Cancelled";
+        uv_async_send(m_async);
+        return;
+    }
+    s_httpInFlight.insert(this);
+    m_curlHandle = curl_easy_init();
+    curl_easy_setopt(m_curlHandle, CURLOPT_URL, m_request.url.c_str());
+    curl_easy_setopt(m_curlHandle, CURLOPT_NOSIGNAL, 1L);
+    // Redirects are left to the script: following one would replay a custom method and body blindly.
+    curl_easy_setopt(m_curlHandle, CURLOPT_FOLLOWLOCATION, 0L);
+    if (m_request.method == "HEAD") {
+        curl_easy_setopt(m_curlHandle, CURLOPT_NOBODY, 1L);
+    } else {
+        curl_easy_setopt(m_curlHandle, CURLOPT_CUSTOMREQUEST, m_request.method.c_str());
+    }
+    // A HEAD never carries a body: setting one would make curl turn it into a POST.
+    if (m_request.method != "HEAD" && (!m_request.body.empty() || m_request.method == "POST" ||
+                                       m_request.method == "PUT" || m_request.method == "PATCH")) {
+        curl_easy_setopt(m_curlHandle, CURLOPT_POSTFIELDS, m_request.body.data());
+        curl_easy_setopt(m_curlHandle, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(m_request.body.size()));
+    }
+    for (const auto& header : m_request.headers) m_headers = curl_slist_append(m_headers, header.c_str());
+    // Never wait for a 100-continue round trip.
+    m_headers = curl_slist_append(m_headers, "Expect:");
+    curl_easy_setopt(m_curlHandle, CURLOPT_HTTPHEADER, m_headers);
+    if (m_request.timeoutMs > 0) curl_easy_setopt(m_curlHandle, CURLOPT_TIMEOUT_MS, m_request.timeoutMs);
+    curl_easy_setopt(m_curlHandle, CURLOPT_PRIVATE, dynamic_cast<UvThreadOp*>(this));
+    curl_easy_setopt(m_curlHandle, CURLOPT_WRITEDATA, this);
+    curl_easy_setopt(m_curlHandle, CURLOPT_WRITEFUNCTION, writeTrampoline);
+    curl_multi_add_handle(s_curlMulti, m_curlHandle);
+}
+
+size_t PCSX::UvHttpRequest::writeTrampoline(char* ptr, size_t size, size_t nmemb, void* userdata) {
+    auto* self = reinterpret_cast<UvHttpRequest*>(userdata);
+    self->m_response.body.append(ptr, size * nmemb);
+    s_dataDownloadTotal += size * nmemb;
+    return size * nmemb;
+}
+
+void PCSX::UvHttpRequest::downloadDone(CURLMsg* message) {
+    if (message->data.result == CURLE_OK) {
+        curl_easy_getinfo(m_curlHandle, CURLINFO_RESPONSE_CODE, &m_response.status);
+    } else {
+        m_response.error = curl_easy_strerror(message->data.result);
+    }
+    finish();
+}
+
+void PCSX::UvHttpRequest::finish() {
+    s_httpInFlight.erase(this);
+    curl_multi_remove_handle(s_curlMulti, m_curlHandle);
+    curl_easy_cleanup(m_curlHandle);
+    curl_slist_free_all(m_headers);
+    m_curlHandle = nullptr;
+    m_headers = nullptr;
+    // The loop thread owns this object from here on.
+    uv_async_send(m_async);
 }
 
 #endif

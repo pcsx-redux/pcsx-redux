@@ -63,6 +63,28 @@ LuaFile* openFileWithCallback(const char* url, void (*callback)()) {
         new PCSX::UvFile(url, [callback]() { callback(); }, PCSX::g_system->getLoop(), PCSX::UvFile::DOWNLOAD_URL));
 }
 
+// Headers are full "Name: value" lines. The callback runs on the main loop with a null error on success; the body
+// pointer is only valid for the duration of the call.
+void httpRequest(const char* method, const char* url, const char* const* headers, uint64_t headerCount,
+                 const void* body, uint64_t bodySize, int64_t timeoutMs,
+                 void (*callback)(int64_t status, const void* body, uint64_t size, const char* error)) {
+#ifdef __EMSCRIPTEN__
+    callback(0, nullptr, 0, "HTTP requests are not supported on this platform");
+#else
+    PCSX::UvHttpRequest::Request request;
+    request.method = method;
+    request.url = url;
+    for (uint64_t i = 0; i < headerCount; i++) request.headers.emplace_back(headers[i]);
+    if (bodySize) request.body.assign(reinterpret_cast<const char*>(body), bodySize);
+    request.timeoutMs = timeoutMs;
+    PCSX::UvHttpRequest::start(std::move(request), PCSX::g_system->getLoop(),
+                               [callback](PCSX::UvHttpRequest::Response&& response) {
+                                   callback(response.status, response.body.data(), response.body.size(),
+                                            response.error.empty() ? nullptr : response.error.c_str());
+                               });
+#endif
+}
+
 LuaFile* bufferFileReadOnly(void* data, uint64_t size) { return new LuaFile(new PCSX::BufferFile(data, size)); }
 LuaFile* bufferFile(void* data, uint64_t size) {
     return new LuaFile(new PCSX::BufferFile(data, size, PCSX::FileOps::READWRITE));
@@ -321,6 +343,7 @@ static void registerAllSymbols(PCSX::Lua L) {
 
     REGISTER(L, openFile);
     REGISTER(L, openFileWithCallback);
+    REGISTER(L, httpRequest);
     REGISTER(L, bufferFileReadOnly);
     REGISTER(L, bufferFile);
     REGISTER(L, bufferFileAcquire);
