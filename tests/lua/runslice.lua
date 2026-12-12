@@ -131,6 +131,8 @@ function TestRunSlice:test_counting_loop_is_resumable()
     lu.assertEquals(r1.status, 'cycles')
     lu.assertEquals(r2.status, 'cycles')
     lu.assertEquals(r1.violations, 0)
+    lu.assertTrue(r1.clean)
+    lu.assertTrue(r2.clean)
     lu.assertTrue(r1.cycles >= N)
     lu.assertTrue(r2.cycles >= N)
     lu.assertTrue(r1.cycles - N < 10, 'overrun ' .. tostring(r1.cycles - N))
@@ -620,6 +622,7 @@ function TestRunSlice:test_sandbox_refuses_a_fetch_from_rom()
     local r = PCSX.runSlice { cycles = 1000, sandbox = true }
     lu.assertEquals(r.status, 'fetchViolation')
     lu.assertEquals(r.violations, 1)
+    lu.assertTrue(r.clean, 'the jump and its delay slot both retired')
     lu.assertEquals(r.pc, 0xbfc00000)
     lu.assertEquals(regs.pc, 0xbfc00000)
     lu.assertEquals(regs.GPR.n.t1, 0x99)
@@ -635,6 +638,29 @@ function TestRunSlice:test_sandbox_refuses_a_fetch_from_rom()
     lu.assertEquals(regs.cycle, cycle)
     lu.assertEquals(regs.pc, 0xbfc00000)
     lu.assertEquals(regs.GPR.n.t0, SENTINEL)
+end
+
+-- A jump into ROM with another jump in its delay slot: the refused instruction is the second
+-- jump's delay slot, so that jump is still pending and the slice can't end clean.
+function TestRunSlice:test_sandbox_refused_delay_slot_is_not_clean()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    otherProgram()
+    assemble(CODE, [[
+        jr    $a0
+        jr    $a1
+        nop
+    ]])
+    fresh(CODE)
+    regs.GPR.n.a0 = 0xbfc00000
+    regs.GPR.n.a1 = OTHER
+    regs.GPR.n.t0 = SENTINEL
+    local r = PCSX.runSlice { cycles = 1000, sandbox = true }
+    lu.assertEquals(r.status, 'fetchViolation')
+    lu.assertEquals(r.violations, 1)
+    lu.assertFalse(r.clean, 'the jump to OTHER is still pending')
+    lu.assertEquals(r.pc, 0xbfc00000)
+    lu.assertEquals(regs.GPR.n.t0, SENTINEL, 'the ROM instruction ran')
+    lu.assertEquals(regs.GPR.n.t1, 0, 'OTHER ran')
 end
 
 -- The same jump to a KSEG1 mirror of RAM is allowed.

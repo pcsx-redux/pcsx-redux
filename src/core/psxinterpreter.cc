@@ -129,8 +129,8 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
         return ((dcic & 0x80800000) == 0x80800000) && (dcic & 0x60000000);
     }
     virtual RunUntilResult RunUntil(uint32_t stopPC, uint64_t cycleBudget) override;
-    virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent,
-                                    uint64_t& violations) override;
+    virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent, uint64_t& violations,
+                                    bool& clean) override;
     // Nothing the guest started is still pending in the cpu object: see RunSlice.
     bool sliceIsClean() const {
         if (m_nextIsDelaySlot || m_inDelaySlot || m_nextIsBranchSlot) return false;
@@ -1916,8 +1916,9 @@ PCSX::R3000Acpu::RunUntilResult InterpretedCPU::RunUntil(uint32_t stopPC, uint64
 }
 
 PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent,
-                                                         uint64_t& violations) {
+                                                         uint64_t& violations, bool& clean) {
     ZoneScoped;
+    clean = true;
     /* Same hazard as RunUntil: a nested run would re-enter execBlock on top of a live one. The
        flag is shared, so each of the two refuses to start inside the other. */
     if (m_inRunUntil) return RunSliceResult::Reentered;
@@ -1991,6 +1992,7 @@ PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, b
         while (m_gtePendingCount) gteCommitOldest();
         assert(sliceIsClean() || (result == RunSliceResult::FetchViolation));
     }
+    clean = sliceIsClean();
     spent = m_regs.cycle - start;
     violations = mem.m_sandboxViolations - violationsBefore;
     return result;

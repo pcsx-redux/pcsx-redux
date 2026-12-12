@@ -325,7 +325,12 @@ class R3000Acpu {
         Unclean,        /* the guest never reached a clean boundary */
         FetchViolation, /* sandboxed, the next instruction is outside RAM; it didn't run */
     };
-    virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent, uint64_t& violations) {
+    /* clean is set when the slice ended at a clean boundary. It is false only after a FetchViolation
+       on a branch's delay slot, where that branch is still pending in the cpu object: the program
+       can only resume on this same cpu, a caller swapping register files has to restart it. */
+    virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent, uint64_t& violations,
+                                    bool& clean) {
+        clean = true;
         return RunSliceResult::Unsupported;
     }
     // Asks the running RunSlice to end at its next clean boundary. A no-op outside one.

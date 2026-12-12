@@ -936,7 +936,8 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
 
             uint64_t spent = 0;
             uint64_t violations = 0;
-            const auto outcome = g_emulator->m_cpu->RunSlice(cycles, sandbox, spent, violations);
+            bool clean = true;
+            const auto outcome = g_emulator->m_cpu->RunSlice(cycles, sandbox, spent, violations, clean);
             switch (outcome) {
                 case R3000Acpu::RunSliceResult::Reentered:
                     return L.error(
@@ -976,6 +977,9 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
             L.settable();
             L.push("pc");
             L.push(lua_Number(uint32_t(g_emulator->m_cpu->m_regs.pc)));
+            L.settable();
+            L.push("clean");
+            L.push(clean);
             L.settable();
             return 1;
         },
