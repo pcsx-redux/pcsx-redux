@@ -157,10 +157,15 @@ class Encoder {
     }};
 
     void convertToDoubles(std::span<const int16_t> input, std::span<double> output, unsigned channels);
-    void findFilterAndShift(std::span<const double> input, std::span<double> output, uint8_t* filterPtr,
-                            uint8_t* shiftPtr, unsigned channel, XAMode xaMode);
+    void findFilterAndShift(std::span<const double> input, uint8_t* filterPtr, uint8_t* shiftPtr, unsigned channel,
+                            XAMode xaMode);
     void convert(std::span<const double> source, std::span<int16_t> output, uint8_t filter, uint8_t shift,
                  unsigned channel, XAMode xaMode);
+    // Encodes a 28-sample unit against the decoder history in decoded, updating it and the quantization
+    // errors in anomalies as the decoder would, and returns the sum of squared errors against the source.
+    static double encodeUnit(std::span<const double> source, std::span<int16_t> output, uint8_t filter, uint8_t shift,
+                             XAMode xaMode, std::array<int32_t, 2>& decoded, std::array<double, 2>& anomalies);
+    uint8_t shiftForPeak(double peak, unsigned filter, XAMode xaMode) const;
 };
 
 // Decoder for both SPU-ADPCM and XA-ADPCM, following the psx-spx documentation. Both formats share the

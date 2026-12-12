@@ -266,11 +266,13 @@ function TestAdpcm:test_processSPUBlockAttributeAsSecondArgument()
     lu.assertEquals(out.data[1], 0x03)
 end
 
--- Full scale input, expected blocks taken from Sony's encvag.dll output for the same input.
+-- Full scale input. The encoder clamps it to [-30720, 30719], and the decoded block must land within a
+-- bound of that; shift 0 with nibbles of 7 or -7 decodes to 28672 or -28672, 2047 and 2048 away.
+-- Reference, Sony's encvag.dll: 00 00 77.. for 32767, and 01 00 88.. (decoding to -16384) for -32768.
 function TestAdpcm:test_encodeFullScaleSPU()
     local cases = {
-        { value = 32767, expected = '\x00\x00' .. string.rep('\x77', 14) },
-        { value = -32768, expected = '\x01\x00' .. string.rep('\x88', 14) },
+        { value = 32767, target = 30719 },
+        { value = -32768, target = -30720 },
     }
     for _, c in ipairs(cases) do
         local samples = ffi.new('int16_t[56]')
@@ -280,7 +282,15 @@ function TestAdpcm:test_encodeFullScaleSPU()
         e:reset 'FourBits'
         e:processSPUBlock(samples, out, 'OneShot')
         e:processSPUBlock(samples + 28, out + 16, 'OneShot')
-        lu.assertEquals(ffi.string(out + 16, 16), c.expected)
+        local decoded = ffi.new('int16_t[56]')
+        local d = PCSX.Adpcm.NewDecoder()
+        d:reset()
+        d:decodeSPUBlock(out, decoded)
+        d:decodeSPUBlock(out + 16, decoded + 28)
+        for t = 28, 55 do
+            local err = math.abs(decoded[t] - c.target)
+            lu.assertTrue(err <= 2560, c.value .. ': sample ' .. t .. ' decoded to ' .. decoded[t])
+        end
     end
 end
 
