@@ -815,14 +815,6 @@ settings, otherwise debugging features may not work.)");
                 if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
                     toggleBP();
                 }
-                if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
-                    if (!ImGui::GetIO().KeyShift || m_selectionRegion != m_region) {
-                        m_selectionRegion = m_region;
-                        m_selectionAnchor = offset;
-                    }
-                    m_selectionCursor = offset;
-                    m_selectionDragging = true;
-                }
                 std::string contextMenuID = fmt::format("assembly address menu {}", dispAddr);
                 if (ImGui::BeginPopupContextItem(contextMenuID.c_str())) {
                     if (symbol) {
@@ -930,15 +922,23 @@ settings, otherwise debugging features may not work.)");
             };
             m_notchAfterSkip[0] = m_notchAfterSkip[1];
             process(offset, l, this);
-            if (m_selectionDragging && m_selectionRegion == m_region) {
-                auto lineStart = linesStartPos.find(m_ramBase + region.physBase + offset);
-                if (lineStart != linesStartPos.end()) {
-                    // Hit-test the whole line: operands are separate items that would otherwise eat the hover.
-                    ImVec2 p = lineStart->second;
-                    if (ImGui::IsMouseHoveringRect(ImVec2(topleft.x, p.y), ImVec2(bottomright.x, p.y + lineHeight),
-                                                   false)) {
-                        m_selectionCursor = offset;
+            // Hit-test the whole line: operands are separate items that would otherwise eat the hover.
+            auto lineStart = linesStartPos.find(m_ramBase + region.physBase + offset);
+            if (lineStart != linesStartPos.end()) {
+                ImVec2 p = lineStart->second;
+                const bool lineHovered =
+                    ImGui::IsMouseHoveringRect(ImVec2(topleft.x, p.y), ImVec2(bottomright.x, p.y + lineHeight), false);
+                // A press on a clickable operand makes it the active item, and the window then no longer counts
+                // as hovered, so the operand keeps its click.
+                if (lineHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered()) {
+                    if (!ImGui::GetIO().KeyShift || m_selectionRegion != m_region) {
+                        m_selectionRegion = m_region;
+                        m_selectionAnchor = offset;
                     }
+                    m_selectionCursor = offset;
+                    m_selectionDragging = true;
+                } else if (lineHovered && m_selectionDragging && m_selectionRegion == m_region) {
+                    m_selectionCursor = offset;
                 }
             }
         }
