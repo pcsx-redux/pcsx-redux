@@ -415,8 +415,10 @@ class Memory {
        LUT entry that isn't RAM, which is why the SRAM and ROM pages are refused here and not just
        the hardware registers. The one exception is a nonzero byte store to the exec slot: that
        is how the guest calls the host, and a zero would pause the emulator. Instruction fetches
-       don't come through here and nothing checks them: a guest that jumps into ROM or the
-       expansion region still runs the code there, only its data accesses are confined. */
+       are confined too, more tightly, by sandboxAllowsFetch(): only main RAM, through any
+       segment or mirror, since the R3000A can't execute from the scratchpad. RunSlice asks it
+       before every instruction, and a fetch it refuses counts a violation and ends the slice
+       before that instruction runs, with pc left on it. */
     bool m_sandbox = false;
     uint64_t m_sandboxViolations = 0;
     bool sandboxBlocks(uint32_t address) {
@@ -426,6 +428,11 @@ class Memory {
         if ((page == 0x1f80 || page == 0x9f80 || page == 0xbf80) && ((address & 0xffff) < 0x400)) return false;
         m_sandboxViolations++;
         return true;
+    }
+    // The one place that decides where a sandboxed guest may execute from. Counts nothing.
+    bool sandboxAllowsFetch(uint32_t address) const {
+        const uint8_t *pointer = m_readLUT[address >> 16];
+        return pointer && (pointer >= m_wram) && (pointer < m_wram + ramSize());
     }
     bool sandboxBlocksByteStore(uint32_t address, uint32_t value) {
         const uint32_t page = address >> 16;

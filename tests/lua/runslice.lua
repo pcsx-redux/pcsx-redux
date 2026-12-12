@@ -586,3 +586,93 @@ function TestRunSlice:test_sandbox_blocks_sram_and_rom()
     lu.assertEquals(sram[1], 0x1234)
     sram[0], sram[1] = 0, 0
 end
+
+-- Jumps to a0, with a load from DATA in the delay slot so one is in flight at the target.
+local function jumpTo()
+    assemble(CODE, [[
+        addiu $t1, $zero, 0x99
+        jr    $a0
+        lw    $t4, 0($a1)
+    ]])
+end
+
+local SENTINEL = 0x5a5a
+
+-- The BIOS's first instruction, for what running it does to the register file.
+local function romFirst()
+    local word = ffi.cast('uint32_t*', PCSX.getRomPtr())[0]
+    lu.assertEquals(bit.rshift(word, 16), 0x3c08, 'needs a BIOS that starts with lui $t0')
+    return bit.lshift(bit.band(word, 0xffff), 16)
+end
+
+-- Under the sandbox only RAM can be executed: a jump into ROM ends the slice on the target,
+-- before it runs.
+function TestRunSlice:test_sandbox_refuses_a_fetch_from_rom()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    enableStores()
+    romFirst()
+    ram32(DATA)[0] = 0x4321
+    jumpTo()
+    fresh(CODE)
+    regs.GPR.n.a0 = 0xbfc00000
+    regs.GPR.n.a1 = DATA
+    regs.GPR.n.t0 = SENTINEL
+    local r = PCSX.runSlice { cycles = 1000, sandbox = true }
+    lu.assertEquals(r.status, 'fetchViolation')
+    lu.assertEquals(r.violations, 1)
+    lu.assertEquals(r.pc, 0xbfc00000)
+    lu.assertEquals(regs.pc, 0xbfc00000)
+    lu.assertEquals(regs.GPR.n.t1, 0x99)
+    lu.assertEquals(regs.GPR.n.t4, 0x4321, 'the load in flight lands')
+    lu.assertEquals(regs.GPR.n.t0, SENTINEL, 'the ROM instruction ran')
+
+    -- Starting on the refused instruction: nothing runs and no time passes.
+    local cycle = regs.cycle
+    r = PCSX.runSlice { cycles = 1000, sandbox = true }
+    lu.assertEquals(r.status, 'fetchViolation')
+    lu.assertEquals(r.violations, 1)
+    lu.assertEquals(r.cycles, 0)
+    lu.assertEquals(regs.cycle, cycle)
+    lu.assertEquals(regs.pc, 0xbfc00000)
+    lu.assertEquals(regs.GPR.n.t0, SENTINEL)
+end
+
+-- The same jump to a KSEG1 mirror of RAM is allowed.
+function TestRunSlice:test_sandbox_runs_code_from_a_ram_mirror()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    enableStores()
+    ram32(DATA)[0] = 0x4321
+    otherProgram()
+    jumpTo()
+    fresh(CODE)
+    regs.GPR.n.a0 = OTHER - 0x80000000 + 0xa0000000
+    regs.GPR.n.a1 = DATA
+    local r = PCSX.runSlice { cycles = 1000, sandbox = true }
+    lu.assertEquals(r.status, 'cycles')
+    lu.assertEquals(r.violations, 0)
+    lu.assertEquals(regs.GPR.n.t4, 0x4321)
+    lu.assertEquals(regs.GPR.n.t1, 0x77)
+    lu.assertEquals(regs.GPR.n.t5, 0x78)
+    local base = OTHER - 0x80000000 + 0xa0000000
+    lu.assertTrue(regs.pc >= base and regs.pc < base + 16, 'left the KSEG1 mirror')
+end
+
+-- Without the sandbox the ROM runs. The budget only reaches its first instruction, which
+-- touches nothing but $t0.
+function TestRunSlice:test_without_sandbox_rom_runs()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    enableStores()
+    local t0 = romFirst()
+    local B = bias()
+    ram32(DATA)[0] = 0x4321
+    jumpTo()
+    fresh(CODE)
+    regs.GPR.n.a0 = 0xbfc00000
+    regs.GPR.n.a1 = DATA
+    regs.GPR.n.t0 = SENTINEL
+    local r = PCSX.runSlice { cycles = 4 * B, sandbox = false }
+    lu.assertEquals(r.status, 'cycles')
+    lu.assertEquals(r.violations, 0)
+    lu.assertEquals(regs.pc, 0xbfc00004)
+    lu.assertEquals(regs.GPR.n.t0, t0)
+end

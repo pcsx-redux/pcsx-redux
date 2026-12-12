@@ -956,7 +956,17 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
 
             L.newtable();
             L.push("status");
-            L.push(outcome == R3000Acpu::RunSliceResult::Stopped ? "stopped" : "cycles");
+            switch (outcome) {
+                case R3000Acpu::RunSliceResult::Stopped:
+                    L.push("stopped");
+                    break;
+                case R3000Acpu::RunSliceResult::FetchViolation:
+                    L.push("fetchViolation");
+                    break;
+                default:
+                    L.push("cycles");
+                    break;
+            }
             L.settable();
             L.push("cycles");
             L.push(lua_Number(spent));

@@ -1964,6 +1964,20 @@ PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, b
                 break;
             }
         }
+        /* Asked before execBlock touches anything, so a refused instruction is never fetched
+           and leaves no trace. A load in flight from the instruction before it is retired, as
+           RunUntil does: it would land after this one anyway, and the boundary is clean then.
+           A refused delay slot can't be made clean without running it, so the branch stays
+           pending in the cpu object; resuming on the same cpu finishes it. */
+        if (sandbox && !mem.sandboxAllowsFetch(m_regs.pc)) [[unlikely]] {
+            mem.m_sandboxViolations++;
+            result = RunSliceResult::FetchViolation;
+            if (!m_nextIsDelaySlot) {
+                m_currentDelayedLoad ^= 1;
+                flushCurrentDelayedLoad();
+            }
+            break;
+        }
         execBlock<false, false, true>();
     }
     if (result != RunSliceResult::Unclean) {
@@ -1975,7 +1989,7 @@ PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, b
         const uint64_t ready = std::max(m_regs.muldivReady, m_regs.gteReady);
         if (m_regs.cycle < ready) m_regs.cycle = ready;
         while (m_gtePendingCount) gteCommitOldest();
-        assert(sliceIsClean());
+        assert(sliceIsClean() || (result == RunSliceResult::FetchViolation));
     }
     spent = m_regs.cycle - start;
     violations = mem.m_sandboxViolations - violationsBefore;

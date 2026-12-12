@@ -318,11 +318,12 @@ class R3000Acpu {
        no load in flight, and the multiplier and GTE idle, since that bookkeeping lives in the cpu
        object and a caller swapping register files between slices can't carry it along. */
     enum class RunSliceResult {
-        Cycles,      /* the budget ran out */
-        Stopped,     /* stopSlice() was called */
-        Unsupported, /* this cpu can't do it */
-        Reentered,   /* called from inside another RunUntil or RunSlice */
-        Unclean,     /* the guest never reached a clean boundary */
+        Cycles,         /* the budget ran out */
+        Stopped,        /* stopSlice() was called */
+        Unsupported,    /* this cpu can't do it */
+        Reentered,      /* called from inside another RunUntil or RunSlice */
+        Unclean,        /* the guest never reached a clean boundary */
+        FetchViolation, /* sandboxed, the next instruction is outside RAM; it didn't run */
     };
     virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent, uint64_t& violations) {
         return RunSliceResult::Unsupported;
