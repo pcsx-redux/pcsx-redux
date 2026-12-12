@@ -276,16 +276,23 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // block that starts at the stored address, not one running through it, so end the block here and
     // compile the rest when the store has happened. Spyro 2 PAL writes an mfc0 into its own LibCrypt
     // key code this way.
-    void endBlockOnStoreAhead(uint32_t code) {
+    // Read before the handler runs, since the handler can flush the base register's constant.
+    bool isStoreAhead(uint32_t code) {
         const uint32_t op = code >> 26;
-        if (!((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return;
+        if (!((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return false;
         const unsigned rs = (code >> 21) & 0x1f;
-        if (!m_gprs[rs].isConst()) return;
-        // Compare host pointers, so a store through a RAM mirror or another segment still matches.
+        if (!m_gprs[rs].isConst()) return false;
+        const uint32_t window = (MAX_BLOCK_SIZE + 8) * 4;
+        const uint32_t address = m_gprs[rs].val + (int16_t)code;
+        // The guest address catches code running across a mirror boundary, the host pointer a
+        // store through a RAM mirror or another segment.
+        const uint32_t addr = address & 0x1fffffff;
+        const uint32_t next = m_pc & 0x1fffffff;
+        if (addr >= next && addr - next < window) return true;
         auto& memory = PCSX::g_emulator->m_mem;
-        const auto* target = memory->getPointer<const uint8_t>(m_gprs[rs].val + (int16_t)code);
-        const auto* next = memory->getPointer<const uint8_t>(m_pc);
-        if (target && next && target >= next && target - next < (MAX_BLOCK_SIZE + 8) * 4) m_stopCompiling = true;
+        const auto* targetPtr = memory->getPointer<const uint8_t>(address);
+        const auto* nextPtr = memory->getPointer<const uint8_t>(m_pc);
+        return targetPtr && nextPtr && targetPtr >= nextPtr && targetPtr - nextPtr < window;
     }
 
     // A linking branch compiled with a moved base still links to its own address + 8.
