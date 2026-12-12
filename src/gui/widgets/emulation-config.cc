@@ -98,6 +98,12 @@ This is not recommended for normal use at the moment,
 as it is not fully implemented yet. It is recommended
 to use the software renderer instead. Requires a restart
 when changing this setting.)"));
+        changed |= ImGui::Checkbox(_("GPU drawing time"), &settings.get<Emulator::SettingGpuDrawTiming>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Keeps GPUSTAT bit 26 (ready for a command) clear
+for each primitive's measured drawing time, instead
+of the GPU finishing every draw at once. Some games
+need it, such as Hot Wheels Turbo Racing. It can
+change the timing of other games.)"));
         changed |= ImGui::Checkbox(_("2MB VRAM"), &settings.get<Emulator::Setting2MBVRAM>().value);
         ImGuiHelpers::ShowHelpMarker(_(R"(Emulates a console fitted with 2MB of VRAM
 instead of the stock 1MB, exposing the upper bank through
