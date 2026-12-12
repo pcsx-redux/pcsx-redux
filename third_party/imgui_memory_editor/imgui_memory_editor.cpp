@@ -197,21 +197,44 @@ bool MemoryEditor::PasteClipboard(size_t mem_size)
 	auto is_separator = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ','; };
 
 	std::vector<ImU8> bytes;
-	const char* p = text;
-	while (*p)
-	{
-		if (is_separator(*p)) { p++; continue; }
-		const char* end = p;
-		while (*end && !is_separator(*end)) end++;
-		if (end - p > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
-		if (p == end || ((end - p) & 1)) return false;
-		for (; p < end; p += 2)
+	auto parse_tokens = [&](const char* p, const char* stop) -> bool {
+		while (p < stop)
 		{
-			const int hi = hex_value(p[0]);
-			const int lo = hex_value(p[1]);
-			if (hi < 0 || lo < 0) return false;
-			bytes.push_back((ImU8)((hi << 4) | lo));
+			if (is_separator(*p)) { p++; continue; }
+			const char* end = p;
+			while (end < stop && !is_separator(*end)) end++;
+			if (end - p > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
+			if (p == end || ((end - p) & 1)) return false;
+			for (; p < end; p += 2)
+			{
+				const int hi = hex_value(p[0]);
+				const int lo = hex_value(p[1]);
+				if (hi < 0 || lo < 0) return false;
+				bytes.push_back((ImU8)((hi << 4) | lo));
+			}
 		}
+		return true;
+	};
+
+	// A line in the format GetSelectionAsText writes ("addr: hex bytes  ascii") contributes only its hex
+	// column, which has a fixed width for the current layout, so the ASCII column is never read as hex.
+	const size_t hex_width = (size_t)Cols * 3 + (OptMidColsCount > 0 ? (size_t)((Cols - 1) / OptMidColsCount) : 0);
+	const char* line = text;
+	while (*line)
+	{
+		const char* eol = line;
+		while (*eol && *eol != '\n') eol++;
+		const char* colon = line;
+		while (colon < eol && hex_value(*colon) >= 0) colon++;
+		if (colon > line && colon + 1 < eol && colon[0] == ':' && colon[1] == ' ')
+		{
+			const char* hex = colon + 2;
+			const char* stop = (size_t)(eol - hex) > hex_width ? hex + hex_width : eol;
+			if (!parse_tokens(hex, stop)) return false;
+		}
+		else if (!parse_tokens(line, eol))
+			return false;
+		line = *eol ? eol + 1 : eol;
 	}
 
 	const size_t start = std::min(SelAnchor, SelCursor);
