@@ -636,6 +636,12 @@ void PCSX::GPU::MaskBit::drawLogNode(unsigned, const DrawLogSettings&) {
 void PCSX::GPU::CtrlReset::drawLogNode(unsigned, const DrawLogSettings&) {}
 void PCSX::GPU::CtrlClearFifo::drawLogNode(unsigned, const DrawLogSettings&) {}
 void PCSX::GPU::CtrlIrqAck::drawLogNode(unsigned, const DrawLogSettings&) {}
+void PCSX::GPU::Irq1Request::drawLogNode(unsigned, const DrawLogSettings&) {}
+void PCSX::GPU::Nop::drawLogNode(unsigned, const DrawLogSettings&) { ImGui::Text("  Word: %08x", raw); }
+void PCSX::GPU::CtrlVramSize::drawLogNode(unsigned, const DrawLogSettings&) {
+    ImGui::TextUnformatted((raw & 1) ? _("Upper bank open") : _("Upper bank closed"));
+}
+void PCSX::GPU::CtrlUnknown::drawLogNode(unsigned, const DrawLogSettings&) { ImGui::Text("  Word: %08x", raw); }
 
 void PCSX::GPU::CtrlDisplayEnable::drawLogNode(unsigned, const DrawLogSettings&) {
     if (enable) {

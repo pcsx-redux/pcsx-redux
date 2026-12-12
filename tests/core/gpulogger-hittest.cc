@@ -554,3 +554,19 @@ TEST_F(GPULoggerHitTest, ReplayRestoresAllRows) {
     EXPECT_EQ(pixel(10, 700), 0x2345);
     EXPECT_EQ(pixel(10, 1023), 0x3456);
 }
+
+// Every GP0 and GP1 word is logged, including the ones the GPU does nothing with.
+TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
+    logger()->clearFrameLog();
+    gp0({0x00000000, 0x03123456, 0xe0000000, 0xe7abcdef});
+    gpu()->writeStatus(0x09000000);
+    gpu()->writeStatus(0x0b000000);
+    std::vector<std::string> names;
+    for (auto& n : logger()->frameLog()) names.emplace_back(n.getName());
+    EXPECT_EQ(names, (std::vector<std::string>{"NOP", "NOP", "NOP", "NOP", "VRAM Size", "Unknown Control"}));
+    auto it = logger()->frameLog().begin();
+    ++it;
+    auto nop = dynamic_cast<PCSX::GPU::Nop*>(&*it);
+    ASSERT_NE(nop, nullptr);
+    EXPECT_EQ(nop->raw, 0x03123456u);
+}
