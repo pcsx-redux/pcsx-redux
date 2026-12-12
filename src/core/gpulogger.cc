@@ -438,14 +438,15 @@ void PCSX::GPULogger::clearFrameIfRequested() {
     if (fill.y >= fill.wrapHeight) return;
     fill.h = std::min<unsigned>(m_drawingAreaY1 - m_drawingAreaY0 + 1, fill.wrapHeight - fill.y);
     if (fill.w == 0) return;
+    // This clear is not a GP0(02h) the game sent: its rectangle is already resolved and never wraps.
     // The soft renderer widens a 1023-row fill to 1024 rows, so a 1023-row area is cleared in two fills.
     if (fill.h == 1023) {
         fill.h = 1022;
-        fill.draw(gpu());
+        fill.drawResolved(gpu());
         fill.y += 1022;
         fill.h = 1;
     }
-    fill.draw(gpu());
+    fill.drawResolved(gpu());
 }
 
 void PCSX::GPULogger::startNewFrame() { m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE); }
@@ -545,9 +546,15 @@ void PCSX::GPU::ClearCache::drawLogNode(unsigned, const DrawLogSettings&) {}
 void PCSX::GPU::FastFill::drawLogNode(unsigned itemIndex, const DrawLogSettings& settings) {
     drawColorBox(color, itemIndex, 0, settings);
     ImGui::Separator();
-    ImGui::Text("  X0: %i, Y0: %i", x, y);
-    ImGui::Text("  X1: %i, Y1: %i", x + w, y + h);
-    ImGui::Text("  W: %i, H: %i", w, h);
+    ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
+    const auto r = decoded();
+    if ((r.w == 0) || (r.h == 0)) {
+        ImGui::TextUnformatted(_("  Decodes to an empty fill: nothing written"));
+        return;
+    }
+    ImGui::Text("  X0: %i, Y0: %i", r.x, r.y);
+    ImGui::Text("  X1: %i, Y1: %i", r.x + r.w, r.y + r.h);
+    ImGui::Text("  W: %i, H: %i", r.w, r.h);
 }
 
 void PCSX::GPU::BlitVramVram::drawLogNode(unsigned, const DrawLogSettings&) {
@@ -719,7 +726,10 @@ void PCSX::GPU::CtrlQuery::drawLogNode(unsigned, const DrawLogSettings&) {
     }
 }
 
-void PCSX::GPU::FastFill::cumulateStats(GPUStats* stats) { stats->pixelWrites += h * w; }
+void PCSX::GPU::FastFill::cumulateStats(GPUStats* stats) {
+    const auto r = decoded();
+    stats->pixelWrites += r.h * r.w;
+}
 void PCSX::GPU::BlitVramVram::cumulateStats(GPUStats* stats) {
     auto s = h * w;
     stats->pixelWrites += s;

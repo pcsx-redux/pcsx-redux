@@ -503,6 +503,9 @@ class GPU {
         // Sends the fill to the GPU, split in two where it runs past the last addressable row,
         // since the rows wrap to the top. Returns whether it was clipped or wrapped.
         bool draw(GPU *gpu) const;
+        // Sends x, y, w, h to the GPU as they are, without the GP0(02h) decode or the wrap: for a
+        // fill the emulator makes up itself, whose rectangle is already resolved.
+        void drawResolved(GPU *gpu) { gpu->write0(this); }
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         void reset() override { m_state = READ_COLOR; }
         bool isInside(unsigned x, unsigned y) override {
@@ -517,18 +520,19 @@ class GPU {
         struct Rect {
             unsigned x, y, w, h;
         };
-        // The rectangles the fill writes: one, or two where the rows run past wrapHeight.
+        // The rectangle the GPU decodes from the parameters as sent (x, y, w, h below).
+        Rect decoded() const;
+        // The rectangles the fill writes: none when the decoded width or height is 0, one, or
+        // two where the rows run past wrapHeight.
         unsigned rects(Rect out[2]) const;
 
         uint32_t color;
+        // The parameters as sent: the 16-bit halves of the second and third words. The copies
+        // draw() hands to write0() hold one resolved rectangle here instead.
         unsigned x, y, w, h;
-        // Row count the fill wraps at, taken from the bank gate when the command is decoded
+        // Row count the fill wraps at, taken from the bank gate when the command is received
         // (512 closed, 1024 open), so a logged fill replays and hit-tests like the live one.
         unsigned wrapHeight = 512;
-
-        struct {
-            unsigned x, y, w, h;
-        } raw;
 
         bool clipped = false;
 

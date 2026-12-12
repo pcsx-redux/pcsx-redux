@@ -1058,29 +1058,25 @@ void PCSX::GPU::FastFill::processWrite(Buffer &buf, Logged::Origin origin, uint3
         case READ_WH:
             w = value & 0xffff;
             h = value >> 16;
-            raw.x = x;
-            raw.y = y;
-            raw.w = w;
-            raw.h = h;
-            // GP0(02h) parameter masking (psx-spx): Xpos ignores its low 4 bits,
-            // Xsiz rounds UP to the next multiple of 16 within 0..400h, Ysiz is
-            // masked to 9 bits. A fill whose effective Xsiz or Ysiz is 0 does
-            // nothing at all - so a Ysiz that is a multiple of 512 (e.g. 512 -> 0)
-            // is silently rejected, and Param=400h is treated as Xsiz=0. This is
-            // pure command decode, independent of the bank gate / VRAM fitment;
-            // the 2MB Y reach is resolved downstream by resolveVramY, never
-            // masked away here.
-            x &= 0x3f0;
-            w = ((w & 0x3ff) + 0xf) & ~0xf;
-            h = h & 0x1ff;
             wrapHeight = m_gpu->vram2MBGateOpen() ? 1024 : 512;
             m_state = READ_COLOR;
             m_gpu->m_defaultProcessor.setActive();
+            // Logged with the parameters as sent; draw() decodes them, and a fill that decodes to
+            // nothing is still logged.
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
-            if (w == 0 || h == 0) return;  // Xsiz=0 or Ysiz=0: no fill
             clipped = draw(m_gpu);
             return;
     }
+}
+
+PCSX::GPU::FastFill::Rect PCSX::GPU::FastFill::decoded() const {
+    // GP0(02h) parameter masking (psx-spx): Xpos ignores its low 4 bits, Xsiz rounds UP to the
+    // next multiple of 16 within 0..400h, Ysiz is masked to 9 bits. A fill whose effective Xsiz or
+    // Ysiz is 0 does nothing at all - so a Ysiz that is a multiple of 512 (e.g. 512 -> 0) is
+    // silently rejected, and Param=400h is treated as Xsiz=0. This is pure command decode,
+    // independent of the bank gate / VRAM fitment; the 2MB Y reach is resolved downstream by
+    // resolveVramY, never masked away here.
+    return {x & 0x3f0, y, ((w & 0x3ff) + 0xf) & ~0xfu, h & 0x1ff};
 }
 
 unsigned PCSX::GPU::FastFill::rects(Rect out[2]) const {
@@ -1088,7 +1084,10 @@ unsigned PCSX::GPU::FastFill::rects(Rect out[2]) const {
     // 1024 with it open, where the soft fillArea still drops the upper bank unless 2MB is
     // fitted. Measured on retail SCPH-1000/1001/5501/7001 with the gate closed: a fill at
     // y=256 h=480 writes rows 256-511 then 0-223. The upper bank wraps the same way mod 1024.
-    Rect r = {x % 1024, y % wrapHeight, w, h};
+    Rect r = decoded();
+    if ((r.w == 0) || (r.h == 0)) return 0;  // Xsiz=0 or Ysiz=0: no fill
+    r.x %= 1024;
+    r.y %= wrapHeight;
     if (r.x + r.w > 1024) r.x = 0;
     if (r.y + r.h <= wrapHeight) {
         out[0] = r;
@@ -1103,6 +1102,7 @@ unsigned PCSX::GPU::FastFill::rects(Rect out[2]) const {
 bool PCSX::GPU::FastFill::draw(GPU *gpu) const {
     Rect r[2];
     unsigned n = rects(r);
+    if (n == 0) return false;
     FastFill part = *this;
     for (unsigned i = 0; i < n; i++) {
         part.x = r[i].x;
@@ -1111,7 +1111,7 @@ bool PCSX::GPU::FastFill::draw(GPU *gpu) const {
         part.h = r[i].h;
         gpu->write0(&part);
     }
-    return (n > 1) || (r[0].x != x % 1024);
+    return (n > 1) || (r[0].x != decoded().x);
 }
 
 void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {

@@ -404,6 +404,52 @@ TEST_F(GPULoggerHitTest, FastFillZeroSizeFillsNothing) {
     EXPECT_EQ(filled, 1024 * 511);
 }
 
+// A fill that decodes to nothing is still logged, with its parameters as sent, and has no
+// footprint: no triangles for the heatmaps or the VRAM breakpoints, and no pixel for the filter.
+TEST_F(GPULoggerHitTest, FastFillZeroSizeIsLoggedAsSent) {
+    struct Arm {
+        unsigned x, y, w, h;
+    };
+    for (auto arm : {Arm{0, 0, 0, 16}, Arm{37, 5, 1024, 100}, Arm{0x1234, 0x8000, 640, 512}}) {
+        logger()->clearFrameLog();
+        gp0({0x02000000 | c_white, xy(arm.x, arm.y), xy(arm.w, arm.h)});
+        unsigned nodes = 0, tris = 0;
+        for (auto& n : logger()->frameLog()) {
+            nodes++;
+            auto fill = dynamic_cast<PCSX::GPU::FastFill*>(&n);
+            ASSERT_NE(fill, nullptr);
+            EXPECT_EQ(fill->x, arm.x);
+            EXPECT_EQ(fill->y, arm.y);
+            EXPECT_EQ(fill->w, arm.w);
+            EXPECT_EQ(fill->h, arm.h);
+            for (auto op : {PCSX::GPU::Logged::PixelOp::WRITE, PCSX::GPU::Logged::PixelOp::READ}) {
+                n.getVertices([&](auto, auto, auto) { tris++; }, op);
+            }
+            EXPECT_FALSE(n.isInside(arm.x & 0x3f0, arm.y & 0x1ff));
+        }
+        EXPECT_EQ(nodes, 1u) << "fill w=" << arm.w << " h=" << arm.h;
+        EXPECT_EQ(tris, 0u) << "fill w=" << arm.w << " h=" << arm.h;
+    }
+}
+
+// A fill that does decode keeps its parameters as sent too: x is not snapped to 16 pixels, and
+// the width is not rounded up, on the node.
+TEST_F(GPULoggerHitTest, FastFillLogsParametersAsSent) {
+    clearVram();
+    auto c = measure({0x02000000 | c_white, xy(37, 20), xy(50, 10)});
+    expectExact(c);
+    auto& list = logger()->frameLog();
+    ASSERT_NE(list.begin(), list.end());
+    auto fill = dynamic_cast<PCSX::GPU::FastFill*>(&*list.begin());
+    ASSERT_NE(fill, nullptr);
+    EXPECT_EQ(fill->x, 37u);
+    EXPECT_EQ(fill->w, 50u);
+    // Decoded: columns 32..95.
+    EXPECT_TRUE(c.drawn[20 * 1024 + 32]);
+    EXPECT_TRUE(c.drawn[20 * 1024 + 95]);
+    EXPECT_FALSE(c.drawn[20 * 1024 + 96]);
+}
+
 // A fill logged with the bank gate closed replays with the wrap it had when logged, even if
 // the gate has opened since.
 TEST_F(GPULoggerHitTest, FastFillReplayKeepsLoggedWrap) {
