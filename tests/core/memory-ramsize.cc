@@ -334,11 +334,21 @@ TEST_F(MemoryBusError, PartialStoresFaultLikeSW) {
 }
 
 TEST_F(MemoryBusError, PartialStoresIgnoreAReadHandler) {
-    lua("reads = 0 function UnknownMemoryRead(address, size) reads = reads + 1 return 0 end");
+    lua("function UnknownMemoryRead(address, size) return 0 end");
     for (uint32_t opcode : {c_opSW, c_opSWL, c_opSWR}) {
         EXPECT_TRUE(storeTakesBusError(opcode, 0x80800000, opcode == c_opSW ? 0 : 1, 0x12345678)) << opcode;
     }
-    EXPECT_EQ(luaNumber("reads"), 0);
+}
+
+// A Lua device in the gap keeps the bytes a partial store leaves alone: the merge read asks its read
+// handler for them, and its write handler gets the merged word.
+TEST_F(MemoryBusError, PartialStoresMergeWithALuaDevice) {
+    lua("function UnknownMemoryRead(address, size) return 0x11223344 end");
+    lua("function UnknownMemoryWrite(address, size, value) stored = value return true end");
+    EXPECT_FALSE(storeTakesBusError(c_opSWL, 0x80800000, 1, 0xaabbccdd));
+    EXPECT_EQ(luaNumber("stored"), double(0x1122aabb));
+    EXPECT_FALSE(storeTakesBusError(c_opSWR, 0x80800000, 1, 0xaabbccdd));
+    EXPECT_EQ(luaNumber("stored"), double(0xbbccdd44));
 }
 
 TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
