@@ -225,6 +225,7 @@ ifeq ($(UNAME_M),arm64)
 endif
 SUPPORT_SRCS := src/support/container-file.cc src/support/cpu-features.cc src/support/file.cc src/support/md5.cc src/support/mem4g.cc src/support/zfile.cc
 SUPPORT_SRCS += src/supportpsx/adpcm.cc src/supportpsx/binloader.cc src/supportpsx/dct.cc src/supportpsx/iec-60908b.cc src/supportpsx/iso9660-builder.cc src/supportpsx/ps1-packer.cc src/supportpsx/psyq-obj.cc src/supportpsx/sf2.cc src/supportpsx/spu-sample-layout.cc src/supportpsx/spusample.cc src/supportpsx/stb-vorbis.cc src/supportpsx/str.cc src/supportpsx/ucl-utils.cc src/supportpsx/xa.cc
+SUPPORT_SRCS += src/support/wav.cc src/supportpsx/vag.cc
 SUPPORT_SRCS += third_party/fmt/src/os.cc third_party/fmt/src/format.cc
 SUPPORT_SRCS += third_party/ucl/src/n2e_99.c third_party/ucl/src/alloc.c third_party/ucl/src/n2e_ds.c
 SUPPORT_SRCS += $(wildcard third_party/iec-60908b/*.c)
@@ -240,7 +241,12 @@ TOOL_EXTRA_OBJECTS_mdec := objs/$(BUILD)/src/core/mdec-decoder.o
 TOOL_EXTRA_OBJECTS_authoring := objs/$(BUILD)/src/support/ffmpeg-movie-file.o
 TOOL_LIBS_authoring := $(shell pkg-config --libs libavformat libavcodec libavutil libswresample)
 
-TOOLS = authoring exe2elf exe2exe exe2iso exe2sys573 mdec midi2psm midi2spd modconv ps1-packer psyq-obj-parser xmconv
+# tools/vag decodes and resamples its input with src/support's ffmpeg-audio-file,
+# linked dynamically the same way.
+TOOL_EXTRA_OBJECTS_vag := objs/$(BUILD)/src/support/ffmpeg-audio-file.o
+TOOL_LIBS_vag := $(shell pkg-config --libs libavformat libavcodec libavutil libswresample)
+
+TOOLS = authoring exe2elf exe2exe exe2iso exe2sys573 mdec midi2psm midi2spd modconv ps1-packer psyq-obj-parser vag xmconv
 
 ##############################################################################
 
