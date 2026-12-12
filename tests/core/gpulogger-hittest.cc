@@ -404,6 +404,112 @@ TEST_F(GPULoggerHitTest, FastFillZeroSizeFillsNothing) {
     EXPECT_EQ(filled, 1024 * 511);
 }
 
+// A fill that decodes to nothing is still logged, with its parameters as sent, and has no
+// footprint: no triangles for the heatmaps or the VRAM breakpoints, and no pixel for the filter.
+TEST_F(GPULoggerHitTest, FastFillZeroSizeIsLoggedAsSent) {
+    struct Arm {
+        unsigned x, y, w, h;
+    };
+    for (auto arm : {Arm{0, 0, 0, 16}, Arm{37, 5, 1024, 100}, Arm{0x1234, 0x8000, 640, 512}}) {
+        logger()->clearFrameLog();
+        gp0({0x02000000 | c_white, xy(arm.x, arm.y), xy(arm.w, arm.h)});
+        unsigned nodes = 0, tris = 0;
+        for (auto& n : logger()->frameLog()) {
+            nodes++;
+            auto fill = dynamic_cast<PCSX::GPU::FastFill*>(&n);
+            ASSERT_NE(fill, nullptr);
+            EXPECT_EQ(fill->x, arm.x);
+            EXPECT_EQ(fill->y, arm.y);
+            EXPECT_EQ(fill->w, arm.w);
+            EXPECT_EQ(fill->h, arm.h);
+            for (auto op : {PCSX::GPU::Logged::PixelOp::WRITE, PCSX::GPU::Logged::PixelOp::READ}) {
+                n.getVertices([&](auto, auto, auto) { tris++; }, op);
+            }
+            EXPECT_FALSE(n.isInside(arm.x & 0x3f0, arm.y & 0x1ff));
+        }
+        EXPECT_EQ(nodes, 1u) << "fill w=" << arm.w << " h=" << arm.h;
+        EXPECT_EQ(tris, 0u) << "fill w=" << arm.w << " h=" << arm.h;
+    }
+}
+
+// A fill that does decode keeps its parameters as sent too: x is not snapped to 16 pixels, and
+// the width is not rounded up, on the node.
+TEST_F(GPULoggerHitTest, FastFillLogsParametersAsSent) {
+    clearVram();
+    auto c = measure({0x02000000 | c_white, xy(37, 20), xy(50, 10)});
+    expectExact(c);
+    auto& list = logger()->frameLog();
+    ASSERT_NE(list.begin(), list.end());
+    auto fill = dynamic_cast<PCSX::GPU::FastFill*>(&*list.begin());
+    ASSERT_NE(fill, nullptr);
+    EXPECT_EQ(fill->x, 37u);
+    EXPECT_EQ(fill->w, 50u);
+    // Decoded: columns 32..95.
+    EXPECT_TRUE(c.drawn[20 * 1024 + 32]);
+    EXPECT_TRUE(c.drawn[20 * 1024 + 95]);
+    EXPECT_FALSE(c.drawn[20 * 1024 + 96]);
+}
+
+// The transfers keep their parameters as sent too; the footprint is the decoded rectangle.
+TEST_F(GPULoggerHitTest, BlitsLogParametersAsSent) {
+    clearVram();
+    // GP0(A0h) at x = 2048 + 50 with h = 202h: decoded to x 50, 2 rows.
+    logger()->clearFrameLog();
+    gp0({0xa0000000, xy(2048 + 50, 60), xy(2, 0x202), 0x7fff7fff, 0x7fff7fff});
+    // GP0(80h) from x = 8005h, to y = 410h, w = 0, h = 201h: decoded from x 5, to y 10h, 1024x1.
+    gp0({0x80000000, xy(0x8005, 3), xy(10, 0x410), xy(0, 0x201)});
+    // GP0(C0h) at x = 1030: decoded to x 6.
+    gp0({0xc0000000, xy(1030, 5), xy(2, 1)});
+    auto& list = logger()->frameLog();
+    auto it = list.begin();
+    ASSERT_NE(it, list.end());
+    auto up = dynamic_cast<PCSX::GPU::BlitRamVram*>(&*it++);
+    ASSERT_NE(it, list.end());
+    auto copy = dynamic_cast<PCSX::GPU::BlitVramVram*>(&*it++);
+    ASSERT_NE(it, list.end());
+    auto down = dynamic_cast<PCSX::GPU::BlitVramRam*>(&*it++);
+    EXPECT_EQ(it, list.end());
+    ASSERT_NE(up, nullptr);
+    ASSERT_NE(copy, nullptr);
+    ASSERT_NE(down, nullptr);
+    EXPECT_EQ(up->x, 2048u + 50);
+    EXPECT_EQ(up->h, 0x202u);
+    EXPECT_EQ(copy->sX, 0x8005u);
+    EXPECT_EQ(copy->dY, 0x410u);
+    EXPECT_EQ(copy->w, 0u);
+    EXPECT_EQ(copy->h, 0x201u);
+    EXPECT_EQ(down->x, 1030u);
+    auto bounds = [](PCSX::GPU::Logged& n, PCSX::GPU::Logged::PixelOp op) {
+        int minX = 4096, minY = 4096, maxX = -1, maxY = -1;
+        n.getVertices(
+            [&](auto a, auto b, auto d) {
+                for (auto p : {a, b, d}) {
+                    minX = std::min(minX, int(p.x()));
+                    minY = std::min(minY, int(p.y()));
+                    maxX = std::max(maxX, int(p.x()));
+                    maxY = std::max(maxY, int(p.y()));
+                }
+            },
+            op);
+        return std::vector<int>{minX, minY, maxX, maxY};
+    };
+    EXPECT_EQ(bounds(*up, PCSX::GPU::Logged::PixelOp::WRITE), (std::vector<int>{50, 60, 52, 62}));
+    EXPECT_EQ(bounds(*copy, PCSX::GPU::Logged::PixelOp::READ), (std::vector<int>{0, 3, 1024, 4}));
+    EXPECT_EQ(bounds(*copy, PCSX::GPU::Logged::PixelOp::WRITE), (std::vector<int>{0, 0x10, 1024, 0x11}));
+    EXPECT_EQ(bounds(*down, PCSX::GPU::Logged::PixelOp::READ), (std::vector<int>{6, 5, 8, 6}));
+    auto v = vram();
+    EXPECT_EQ(v[60 * 1024 + 50], 0x7fff);
+    EXPECT_EQ(v[61 * 1024 + 51], 0x7fff);
+    EXPECT_EQ(v[62 * 1024 + 50], 0);
+    // Replaying the logged nodes lands the same pixels.
+    clearVram();
+    up->execute(gpu());
+    v = vram();
+    EXPECT_EQ(v[60 * 1024 + 50], 0x7fff);
+    EXPECT_EQ(v[61 * 1024 + 51], 0x7fff);
+    EXPECT_EQ(v[62 * 1024 + 50], 0);
+}
+
 // A fill logged with the bank gate closed replays with the wrap it had when logged, even if
 // the gate has opened since.
 TEST_F(GPULoggerHitTest, FastFillReplayKeepsLoggedWrap) {
@@ -447,4 +553,20 @@ TEST_F(GPULoggerHitTest, ReplayRestoresAllRows) {
     EXPECT_EQ(pixel(10, 100), 0x1234);
     EXPECT_EQ(pixel(10, 700), 0x2345);
     EXPECT_EQ(pixel(10, 1023), 0x3456);
+}
+
+// Every GP0 and GP1 word is logged, including the ones the GPU does nothing with.
+TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
+    logger()->clearFrameLog();
+    gp0({0x00000000, 0x03123456, 0xe0000000, 0xe7abcdef});
+    gpu()->writeStatus(0x09000000);
+    gpu()->writeStatus(0x0b000000);
+    std::vector<std::string> names;
+    for (auto& n : logger()->frameLog()) names.emplace_back(n.getName());
+    EXPECT_EQ(names, (std::vector<std::string>{"NOP", "NOP", "NOP", "NOP", "VRAM Size", "Unknown Control"}));
+    auto it = logger()->frameLog().begin();
+    ++it;
+    auto nop = dynamic_cast<PCSX::GPU::Nop*>(&*it);
+    ASSERT_NE(nop, nullptr);
+    EXPECT_EQ(nop->raw, 0x03123456u);
 }

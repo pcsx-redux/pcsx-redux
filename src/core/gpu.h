@@ -462,6 +462,19 @@ class GPU {
         return x + w > 1024;
     }
 
+    // A GP0(80h), A0h or C0h rectangle as the GPU decodes it from the parameters as sent.
+    struct TransferArea {
+        unsigned x, y, w, h;
+        bool wraps;
+    };
+    static TransferArea decodeTransfer(unsigned x, unsigned y, unsigned w, unsigned h) {
+        // psx-spx "Masking for COPY Commands": effective transfer size is
+        // Xsiz_eff = ((Xsiz-1) AND 3FFh)+1, Ysiz_eff = ((Ysiz-1) AND 1FFh)+1.
+        TransferArea a = {x, y, ((w - 1) & 0x3ff) + 1, ((h - 1) & 0x1ff) + 1, false};
+        a.wraps = wrapTransferOrigin(a.x, a.y, a.w);
+        return a;
+    }
+
     // Whether column px lies in the w columns starting at x, counting the wrap at 1024.
     static bool inTransferColumns(unsigned px, unsigned x, unsigned w) { return ((px - x) & c_Coord10Mask) < w; }
 
@@ -503,6 +516,9 @@ class GPU {
         // Sends the fill to the GPU, split in two where it runs past the last addressable row,
         // since the rows wrap to the top. Returns whether it was clipped or wrapped.
         bool draw(GPU *gpu) const;
+        // Sends x, y, w, h to the GPU as they are, without the GP0(02h) decode or the wrap: for a
+        // fill the emulator makes up itself, whose rectangle is already resolved.
+        void drawResolved(GPU *gpu) { gpu->write0(this); }
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         void reset() override { m_state = READ_COLOR; }
         bool isInside(unsigned x, unsigned y) override {
@@ -517,18 +533,19 @@ class GPU {
         struct Rect {
             unsigned x, y, w, h;
         };
-        // The rectangles the fill writes: one, or two where the rows run past wrapHeight.
+        // The rectangle the GPU decodes from the parameters as sent (x, y, w, h below).
+        Rect decoded() const;
+        // The rectangles the fill writes: none when the decoded width or height is 0, one, or
+        // two where the rows run past wrapHeight.
         unsigned rects(Rect out[2]) const;
 
         uint32_t color;
+        // The parameters as sent: the 16-bit halves of the second and third words. The copies
+        // draw() hands to write0() hold one resolved rectangle here instead.
         unsigned x, y, w, h;
-        // Row count the fill wraps at, taken from the bank gate when the command is decoded
+        // Row count the fill wraps at, taken from the bank gate when the command is received
         // (512 closed, 1024 open), so a logged fill replays and hit-tests like the live one.
         unsigned wrapHeight = 512;
-
-        struct {
-            unsigned x, y, w, h;
-        } raw;
 
         bool clipped = false;
 
@@ -539,7 +556,10 @@ class GPU {
     struct BlitVramVram final : public Command, public Logged {
         std::string_view getName() override { return "VRAM to VRAM blit"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
-        void execute(GPU *gpu) override { gpu->write0(this); }
+        void execute(GPU *gpu) override {
+            auto copy = resolved();
+            gpu->write0(&copy);
+        }
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override;
         void getVertices(AddTri &&, PixelOp) override;
@@ -547,15 +567,16 @@ class GPU {
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         void reset() override { m_state = READ_COMMAND; }
         bool isInside(unsigned x, unsigned y) override {
-            return inTransferColumns(x, this->dX, this->w) && (y >= this->dY) && (y < this->dY + this->h);
+            const auto r = resolved();
+            return inTransferColumns(x, r.dX, r.w) && (y >= r.dY) && (y < r.dY + r.h);
         }
+        // A copy holding the decoded rectangles, the form write0() takes.
+        BlitVramVram resolved() const;
 
+        // The parameters as sent: the 16-bit halves of the three words. Decoded by resolved().
         unsigned sX, sY, dX, dY, w, h;
 
-        struct {
-            unsigned sX, sY, dX, dY, w, h;
-        } raw;
-
+        // Set on the resolved copy: the source or destination runs past column 1023.
         bool clipped = false;
 
       private:
@@ -589,17 +610,14 @@ class GPU {
         // GP1(01h) during an unfinished upload: writes the partial row, then the upload ends.
         void flushHeldRow();
         bool isInside(unsigned x, unsigned y) override {
-            return inTransferColumns(x, this->x, this->w) && (y >= this->y) && (y < this->y + this->h);
+            const auto a = decoded();
+            return inTransferColumns(x, a.x, a.w) && (y >= a.y) && (y < a.y + a.h);
         }
+        TransferArea decoded() const { return decodeTransfer(x, y, w, h); }
 
+        // The parameters as sent: the 16-bit halves of the two words. Decoded by decoded().
         unsigned x, y, w, h;
         Slice data;
-
-        struct {
-            unsigned x, y, w, h;
-        } raw;
-
-        bool clipped = false;
 
       private:
         enum { READ_COMMAND, READ_XY, READ_HW, READ_PIXELS } m_state = READ_COMMAND;
@@ -621,14 +639,10 @@ class GPU {
         void getVertices(AddTri &&, PixelOp) override;
         BlitVramRam(GPU *parent) : Command(parent) {}
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        TransferArea decoded() const { return decodeTransfer(x, y, w, h); }
 
+        // The parameters as sent: the 16-bit halves of the two words. Decoded by decoded().
         unsigned x, y, w, h;
-
-        struct {
-            unsigned x, y, w, h;
-        } raw;
-
-        bool clipped = false;
 
       private:
         enum { READ_COMMAND, READ_XY, READ_HW } m_state = READ_COMMAND;
@@ -736,6 +750,7 @@ class GPU {
         MaskBit(MaskBit &&other) = default;
         MaskBit &operator=(const MaskBit &other) = default;
         bool set, check;
+        uint32_t raw;
     };
 
     template <Shading shading, Shape shape, Textured textured, Blend blend, Modulation modulation>
@@ -987,6 +1002,27 @@ class GPU {
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
     };
+    // GP0(1Fh): sets GPUSTAT.24. Replay does not raise it again.
+    struct Irq1Request : public Logged {
+        std::string_view getName() override { return "IRQ Request"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+    };
+    // A GP0 word that starts no command the GPU acts on (GP0(00h), 03h-1Eh, E0h, E7h), as sent.
+    struct Nop : public Logged {
+        std::string_view getName() override { return "NOP"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+        explicit Nop(uint32_t value) : raw(value) {}
+        Nop(const Nop &other) = default;
+        uint32_t raw;
+    };
     struct CtrlIrqAck : public Logged {
         std::string_view getName() override { return "IRQ Ack"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
@@ -994,6 +1030,30 @@ class GPU {
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
+    };
+    // GP1(09h): opens or closes the upper VRAM bank. Replay keeps the gate the GPU has now.
+    struct CtrlVramSize : public Logged {
+        std::string_view getName() override { return "VRAM Size"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+        explicit CtrlVramSize(uint32_t value) : raw(value) {}
+        CtrlVramSize(const CtrlVramSize &other) = default;
+        uint32_t raw;
+    };
+    // A GP1 word the emulated GPU does not act on, as sent.
+    struct CtrlUnknown : public Logged {
+        std::string_view getName() override { return "Unknown Control"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+        explicit CtrlUnknown(uint32_t value) : raw(value) {}
+        CtrlUnknown(const CtrlUnknown &other) = default;
+        uint32_t raw;
     };
     struct CtrlDisplayEnable : public Logged {
         std::string_view getName() override { return "Display Enable"; }
