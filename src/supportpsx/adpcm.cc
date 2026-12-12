@@ -39,6 +39,7 @@ void PCSX::ADPCM::Encoder::reset(Mode mode) {
     m_anomalies[0][1] = 0.0;
     m_anomalies[1][0] = 0.0;
     m_anomalies[1][1] = 0.0;
+    m_decoded = {};
     for (unsigned i = 0; i < 10; i++) {
         m_factors[i] = 1.0;
     }
@@ -77,12 +78,35 @@ void PCSX::ADPCM::Encoder::convertToDoubles(std::span<const int16_t> input, std:
     }
 }
 
-void PCSX::ADPCM::Encoder::findFilterAndShift(std::span<const double> input, std::span<double> output,
-                                              uint8_t* filterPtr, uint8_t* shiftPtr, unsigned channel) {
+uint8_t PCSX::ADPCM::Encoder::shiftForPeak(double peak, unsigned filter, XAMode xaMode) const {
+    int maxI = peak * m_factors[filter + 5];
+    maxI = std::clamp(maxI, -32768, 32767);
+    // An 8-bit residual is a byte expanded by a left shift of 8, so it has 4 more bits than a nibble, and the
+    // shift is picked as the largest that keeps the residual within the byte's range. Past 8, the decoder's
+    // right shift would drop the byte's low bits, so 8 is the finest step there is.
+    if (xaMode == XAMode::EightBits) {
+        uint8_t shift = 0;
+        while ((shift < 8) && ((maxI << (shift + 1)) <= 0x7fff)) shift++;
+        return shift;
+    }
+    int mask = 0x4000;
+    uint8_t shift;
+    for (shift = 0; shift < 12; shift++) {
+        int compare = maxI + (mask >> 3);
+        if ((mask & compare) != 0) break;
+        mask >>= 1;
+    }
+    return shift;
+}
+
+void PCSX::ADPCM::Encoder::findFilterAndShift(std::span<const double> input, uint8_t* filterPtr, uint8_t* shiftPtr,
+                                              unsigned channel, XAMode xaMode) {
     double minMax = 1.8e+307;
     std::array<double, 5> filteredMax;
-    std::array<std::array<double, 28>, 5> allFiltered;
     std::array<double, 2> samples;
+    // 4-bit units, SPU and XA, are encoded for real with every filter and a few shifts, below. 8-bit XA
+    // units keep the filter with the smallest peak residual and the shift that peak fits a byte at.
+    const bool trial = xaMode == XAMode::FourBits;
 
     *filterPtr = 0;
 
@@ -107,7 +131,6 @@ void PCSX::ADPCM::Encoder::findFilterAndShift(std::span<const double> input, std
         for (unsigned i = 0; i < 28; i++) {
             auto next = inputPtr[i];
             auto f = samples[0] * c_filters[filter][0] + samples[1] * c_filters[filter][1] + next;
-            allFiltered[filter][i] = f;
             if (i < 2) f += carry[i];
             if (f <= 0.0) f = -f;
             if (filteredMax[filter] < f) filteredMax[filter] = f;
@@ -119,28 +142,51 @@ void PCSX::ADPCM::Encoder::findFilterAndShift(std::span<const double> input, std
             *filterPtr = filter;
             minMax = factorized;
         }
-        if ((filter == 0) && (filteredMax[0] <= 7.0)) break;
+        if (!trial && (filter == 0) && (filteredMax[0] <= 7.0)) break;
     }
     m_lastBlockSamples[channel][0] = samples[0];
     m_lastBlockSamples[channel][1] = samples[1];
-    unsigned filter = *filterPtr;
-    std::copy(allFiltered[filter].begin(), allFiltered[filter].end(), output.begin());
-    int maxI = filteredMax[filter] * m_factors[filter + 5];
-    maxI = std::clamp(maxI, -32768, 32767);
-    int mask = 0x4000;
-    for (*shiftPtr = 0; *shiftPtr < 12; (*shiftPtr)++) {
-        int compare = maxI + (mask >> 3);
-        if ((mask & compare) != 0) return;
-        mask >>= 1;
+
+    if (!trial) {
+        *shiftPtr = shiftForPeak(filteredMax[*filterPtr], *filterPtr, xaMode);
+    } else {
+        // The smallest peak residual doesn't make the smallest error once quantized: a filter with a slightly
+        // larger peak can land on the same shift with a better fit, and a shift one step finer or coarser than
+        // the one the peak asks for can fit better too. Encode the unit for each filter, at the peak's shift
+        // and its neighbours, from the decoder's current history, and keep the lowest squared error against
+        // the source. The peak's shift is tried first, so it is kept on an exact tie.
+        double best = 1.8e+307;
+        for (unsigned filter = 0; filter < filterCount; filter++) {
+            const int center = shiftForPeak(filteredMax[filter], filter, xaMode);
+            for (int shift : {center, center - 1, center + 1}) {
+                if ((shift < 0) || (shift > 12)) continue;
+                auto decoded = m_decoded[channel];
+                std::array<double, 2> anomalies = m_anomalies[channel];
+                std::array<int16_t, 28> scratch;
+                const double error =
+                    m_factors[filter] * encodeUnit(input, scratch, filter, shift, xaMode, decoded, anomalies);
+                if (error < best) {
+                    best = error;
+                    *filterPtr = filter;
+                    *shiftPtr = shift;
+                }
+            }
+        }
     }
 }
 
-void PCSX::ADPCM::Encoder::convert(std::span<const double> input, std::span<int16_t> output, uint8_t filter,
-                                   uint8_t shift, unsigned channel, XAMode xaMode) {
+double PCSX::ADPCM::Encoder::encodeUnit(std::span<const double> source, std::span<int16_t> output, uint8_t filter,
+                                        uint8_t shift, XAMode xaMode, std::array<int32_t, 2>& decoded,
+                                        std::array<double, 2>& anomalies) {
     double multiplier = 1 << shift;
-    auto& anomalies = m_anomalies[channel];
+    double error = 0.0;
+    const int32_t f0 = c_decoderFilters[filter][0];
+    const int32_t f1 = c_decoderFilters[filter][1];
     for (unsigned i = 0; i < 28; i++) {
-        auto sample = anomalies[0] * c_filters[filter][0] + anomalies[1] * c_filters[filter][1] + input[i];
+        // Predict the way the decoder does, from its own previous output, so the residual quantized here is
+        // the one it will add, and its quantization error doesn't build up in the prediction.
+        int32_t prediction = (decoded[0] * f0 + decoded[1] * f1 + 32) >> 6;
+        auto sample = source[i] - prediction;
         int sampleI = sample * multiplier;
         if (xaMode == XAMode::FourBits) {
             sampleI = (sampleI + 2048) & 0xfffff000;
@@ -149,9 +195,21 @@ void PCSX::ADPCM::Encoder::convert(std::span<const double> input, std::span<int1
         }
         sampleI = std::clamp(sampleI, -32768, 32767);
         output[i] = sampleI;
+        // What the decoder gets back of this sample: the nibble or byte, expanded, shifted and predicted.
+        int32_t expanded = xaMode == XAMode::FourBits ? (sampleI >> 12) * 4096 : (sampleI >> 8) * 256;
+        int32_t value = std::clamp((expanded >> shift) + prediction, -32768, 32767);
         anomalies[1] = anomalies[0];
-        anomalies[0] = double(sampleI >> shift) - sample;
+        anomalies[0] = double(value) - source[i];
+        error += anomalies[0] * anomalies[0];
+        decoded[1] = decoded[0];
+        decoded[0] = value;
     }
+    return error;
+}
+
+void PCSX::ADPCM::Encoder::convert(std::span<const double> source, std::span<int16_t> output, uint8_t filter,
+                                   uint8_t shift, unsigned channel, XAMode xaMode) {
+    encodeUnit(source, output, filter, shift, xaMode, m_decoded[channel], m_anomalies[channel]);
 }
 
 void PCSX::ADPCM::Encoder::processBlock(const int16_t* input, int16_t* output, uint8_t* filterPtr, uint8_t* shiftPtr,
@@ -160,16 +218,15 @@ void PCSX::ADPCM::Encoder::processBlock(const int16_t* input, int16_t* output, u
         throw std::invalid_argument("Channels must be 1 or 2");
     }
     std::array<std::array<double, 28>, 2> converted;
-    std::array<std::array<double, 28>, 2> filtered;
     auto inputSpan = std::span<const int16_t>(input, 28 * channels);
     convertToDoubles(inputSpan, converted[0], channels);
     if (channels == 2) {
         convertToDoubles(inputSpan.subspan(1), converted[1], channels);
     }
     for (unsigned channel = 0; channel < channels; channel++) {
-        findFilterAndShift(converted[channel], filtered[channel], filterPtr + channel, shiftPtr + channel, channel);
-        convert(filtered[channel], std::span<int16_t>(output + channel * 28, 28), filterPtr[channel], shiftPtr[channel],
-                channel, xaMode);
+        findFilterAndShift(converted[channel], filterPtr + channel, shiftPtr + channel, channel, xaMode);
+        convert(converted[channel], std::span<int16_t>(output + channel * 28, 28), filterPtr[channel],
+                shiftPtr[channel], channel, xaMode);
     }
 }
 
