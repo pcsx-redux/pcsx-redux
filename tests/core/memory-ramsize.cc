@@ -378,3 +378,40 @@ TEST_F(MemoryBusError, LuaHandlersAnswerInTheGap) {
     // The scratchpad page's backing memory was neither read nor written.
     EXPECT_EQ(m_mem->m_hard[0x400], 0x5a);
 }
+
+// The BIOS pages stay mapped in the read LUT whatever the BIOS delay/size register says, so the
+// mapped path checks an armed load against that window too.
+TEST_F(MemoryBusError, BiosWindowBoundsMappedLoads) {
+    m_emulator->m_hw->write32(0x1f801010, 0x0010243f);  // 64KB
+    const uint32_t word = 0x423e0404;
+    memcpy(&m_mem->m_bios[0xfffc], &word, sizeof(word));
+    memcpy(&m_mem->m_bios[0x10000], &word, sizeof(word));
+    ASSERT_NE(page(0xbfc1), nullptr);
+    for (uint32_t base : {0x1fc00000u, 0x9fc00000u, 0xbfc00000u}) {
+        EXPECT_FALSE(m_mem->decodesBusError(base + 0xfffc)) << std::hex << base;
+        EXPECT_TRUE(m_mem->decodesBusError(base + 0x10000)) << std::hex << base;
+        m_mem->m_busErrorArmed = true;
+        EXPECT_EQ(m_mem->read32(base + 0xfffc), word) << std::hex << base;
+        EXPECT_FALSE(m_mem->m_busErrorTaken) << std::hex << base;
+        m_mem->m_busErrorArmed = true;
+        m_mem->read32(base + 0x10000);
+        EXPECT_TRUE(m_mem->m_busErrorTaken) << std::hex << base;
+        m_mem->m_busErrorTaken = false;
+        m_mem->m_busErrorArmed = true;
+        m_mem->read16(base + 0x10000);
+        EXPECT_TRUE(m_mem->m_busErrorTaken) << std::hex << base;
+        m_mem->m_busErrorTaken = false;
+        m_mem->m_busErrorArmed = true;
+        m_mem->read8(base + 0x10000);
+        EXPECT_TRUE(m_mem->m_busErrorTaken) << std::hex << base;
+        m_mem->m_busErrorTaken = false;
+        // Unarmed, as from the debugger or an instruction fetch, the ROM still reads.
+        EXPECT_EQ(m_mem->read32(base + 0x10000), word) << std::hex << base;
+        EXPECT_FALSE(m_mem->m_busErrorTaken) << std::hex << base;
+    }
+    // A Lua handler answers there as it does in the other gaps.
+    lua("function UnknownMemoryRead(address, size) return 0x1234 end");
+    m_mem->m_busErrorArmed = true;
+    EXPECT_EQ(m_mem->read32(0xbfc10000), 0x1234u);
+    EXPECT_FALSE(m_mem->m_busErrorTaken);
+}

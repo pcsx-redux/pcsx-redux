@@ -314,6 +314,11 @@ uint8_t PCSX::Memory::read8(uint32_t address) {
     const bool pioConnected = g_emulator->settings.get<Emulator::SettingPIOConnected>().value;
 
     if (pointer != nullptr) {
+        // The BIOS ROM pages are mapped whole; past the window its delay/size register sets, an
+        // armed load is a gap like the unmapped ones.
+        if (((page & 0x1fc0) == 0x1fc0) && takeBusError(address, false)) [[unlikely]] {
+            return busErrorRead(address, 1);
+        }
         if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
             switch (msanGetStatus<1>(address)) {
                 case MsanStatus::UNINITIALIZED:
@@ -371,6 +376,11 @@ uint16_t PCSX::Memory::read16(uint32_t address) {
     const bool pioConnected = g_emulator->settings.get<Emulator::SettingPIOConnected>().value;
 
     if (pointer != nullptr) {
+        // The BIOS ROM pages are mapped whole; past the window its delay/size register sets, an
+        // armed load is a gap like the unmapped ones.
+        if (((page & 0x1fc0) == 0x1fc0) && takeBusError(address, false)) [[unlikely]] {
+            return busErrorRead(address, 2);
+        }
         if (msanInitialized() && inMsanRange(address)) {
             switch (msanGetStatus<2>(address)) {
                 case MsanStatus::UNINITIALIZED:
@@ -464,6 +474,11 @@ uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
     const bool pioConnected = g_emulator->settings.get<Emulator::SettingPIOConnected>().value;
 
     if (pointer != nullptr) {
+        // The BIOS ROM pages are mapped whole; past the window its delay/size register sets, an
+        // armed load is a gap like the unmapped ones.
+        if (((page & 0x1fc0) == 0x1fc0) && takeBusError(address, false)) [[unlikely]] {
+            return busErrorRead(address, 4);
+        }
         if (msanInitialized() && inMsanRange(address)) {
             switch (msanGetStatus<4>(address)) {
                 case MsanStatus::UNINITIALIZED:
