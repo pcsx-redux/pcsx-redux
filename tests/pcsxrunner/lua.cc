@@ -297,3 +297,14 @@ TEST(LuaEvents, ReentryFromCompiledFFI) {
                         "-dofile", "tests/lua/ffi-event-reentry.lua");
     EXPECT_EQ(invoker.invoke(), 0);
 }
+
+// A thorvg resolver, which is a Lua callback, called from a compiled setFrame. The tvg API only
+// exists with the GUI, so this needs a display: CI runs the suite under xvfb on Linux.
+#if defined(__linux__)
+TEST(LuaEvents, TvgResolverFromCompiledFFI) {
+    if (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY")) GTEST_SKIP() << "no display";
+    MainInvoker invoker("-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter", "-dofile",
+                        "tests/lua/tvg-resolver-reentry.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
+#endif
