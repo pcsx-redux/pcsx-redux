@@ -25,6 +25,13 @@
 #include <stdexcept>
 #include <string>
 
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 #include "gtest/gtest.h"
 #include "main/main.h"
 
@@ -109,30 +116,39 @@ TEST(LuaHttpRequest, Interpreter) {
 // A startup script starts a request that never gets an answer and has no timeout, then fails. The failed startup must
 // cancel it, or the join of the uv thread waits on the transfer forever.
 TEST(LuaHttpRequest, StartupFailureCancelsRequests) {
-    // The chunk writes a marker once the request has started, so a failed bind or listen cannot pass for a cancellation.
+#ifdef _WIN32
+    GTEST_SKIP() << "needs POSIX sockets";
+#else
+    // The listener belongs to the test and stays open through the run, so the request never gets an answer. A marker
+    // written by the chunk after the request started keeps a setup failure from passing for a cancellation.
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 8), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    int port = ntohs(addr.sin_port);
+
     auto marker = std::filesystem::temp_directory_path() / ("httpreq-startup-" + std::to_string(std::random_device()()));
     std::filesystem::remove(marker);
-    std::string chunk = R"(
-local ffi = require 'ffi'
-ffi.cdef [[
-    typedef struct { uint16_t family; uint16_t port; uint32_t addr; uint8_t zero[8]; } httpreq_sockaddr_in;
-    int socket(int, int, int);
-    int bind(int, const void*, uint32_t);
-    int listen(int, int);
-]]
-local fd = ffi.C.socket(2, 1, 0)
-local addr = ffi.new('httpreq_sockaddr_in', { 2, 0x1f4b, 0x0100007f }) -- 127.0.0.1:19231, network order
-assert(ffi.C.bind(fd, addr, ffi.sizeof(addr)) == 0)
-assert(ffi.C.listen(fd, 8) == 0)
-Support.File.httpRequest({ url = 'http://127.0.0.1:19231/' }, function() end)
-local f = assert(io.open(')" + marker.generic_string() + R"(', 'w'))
-f:write('started')
-f:close()
-error('expected startup failure')
-)";
-    EXPECT_ANY_THROW(runLuaInt("-exec", chunk.c_str()));
+    std::string chunk = "Support.File.httpRequest({ url = 'http://127.0.0.1:" + std::to_string(port) +
+                        "/' }, function() end)\nlocal f = assert(io.open('" + marker.generic_string() +
+                        "', 'w'))\nf:write('started')\nf:close()\nerror('expected startup failure')\n";
+    bool threw = false;
+    try {
+        runLuaInt("-exec", chunk.c_str());
+    } catch (...) {
+        threw = true;
+    }
+    close(listener);
+    EXPECT_TRUE(threw);
     EXPECT_TRUE(std::filesystem::exists(marker)) << "the request never started";
     std::filesystem::remove(marker);
+#endif
 }
 TEST(LuaGdbReverse, Interpreter) {
     EXPECT_EQ(runLuaInt("-gdb", "-gdb-port", "3462", "-exec", "require 'tests.lua.gdb-reverse'"), 0);
