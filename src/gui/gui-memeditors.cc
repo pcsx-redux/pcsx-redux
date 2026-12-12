@@ -121,8 +121,10 @@ void PCSX::GUI::drawMemoryEditors() {
         ImGui::SetNextWindowPos(ImVec2(520, 30 + 10 * counter), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize(ImVec2(484, 480), ImGuiCond_FirstUseEver);
 
-        const Slice vram = g_emulator->m_gpu->getVRAM();
-        auto* vramData = (const ImU8*)vram.data();
+        Slice vram = g_emulator->m_gpu->getVRAM();
+        // With the OpenGL or threaded soft renderer this is a snapshot taken once per frame, which WriteFn keeps
+        // up to date so that several bytes written in the same frame (a paste) see each other.
+        auto* vramData = const_cast<ImU8*>((const ImU8*)vram.data());
         size_t vramSize = vram.size();
         m_vramEditor.editor.ReadFn = [vramData](size_t off) -> ImU8 { return vramData[off]; };
         m_vramEditor.editor.WriteFn = [vramData](size_t off, ImU8 writtenByte) {
@@ -142,6 +144,7 @@ void PCSX::GUI::drawMemoryEditors() {
             }
 
             g_emulator->m_gpu->partialUpdateVRAM(x, y, 1, 1, &newPixel);
+            vramData[off] = writtenByte;
         };
         m_vramEditor.editor.Cache.BulkReadFn = [vramData](void* dest, size_t off, size_t len) {
             memcpy(dest, vramData + off, len);
