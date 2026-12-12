@@ -1198,6 +1198,8 @@ void PCSX::GUI::startFrame() {
             }
         } else if (ImGui::IsKeyPressed(ImGuiKey_Pause) || ImGui::IsKeyPressed(ImGuiKey_F5)) {
             g_system->resume();
+        } else if (ImGui::IsKeyPressed(ImGuiKey_F7)) {
+            g_emulator->frameStep();
         }
     } else {
         if (ImGui::IsKeyPressed(ImGuiKey_Pause) || ImGui::IsKeyPressed(ImGuiKey_F6)) g_system->pause();
