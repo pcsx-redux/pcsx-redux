@@ -142,7 +142,10 @@ bool loadPSEXE(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<
     const auto gpInFile = file->read<uint32_t>();
     if (!overlay && gpInFile != 0) info.gp = gpInFile;
     uint32_t addr = file->read<uint32_t>();
-    uint32_t size = file->read<uint32_t>();
+    // The header's size is ignored: some EXEs declare only an unpacker stub there and carry the
+    // packed data behind it, so load the whole file body.
+    file->read<uint32_t>();
+    const uint64_t size = file->size() > 2048 ? file->size() - 2048 : 0;
     file->read<uint32_t>();
     file->read<uint32_t>();
     file->read<uint32_t>();
