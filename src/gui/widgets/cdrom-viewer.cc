@@ -352,6 +352,7 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
     bool openSeekColorPicker = false;
 
     auto flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_MenuBar;
+    ImGui::SetNextWindowSize(ImVec2(640, 480), ImGuiCond_FirstUseEver);
     if (ImGui::Begin(_("CD-ROM Viewer"), &m_show, flags)) {
         m_DPI = ImGui::GetWindowDpiScale();
         if (!m_firstShown) {
