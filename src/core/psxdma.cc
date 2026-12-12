@@ -85,9 +85,9 @@ static bool dma4Sync1(uint32_t chcr) {
             // A block that steps down covers bs words ending at madr.
             const uint32_t low = (chcr & 2) ? madr - (bs - 1) * 4 : madr;
             if (toSpu) {
-                PCSX::g_emulator->m_debug->checkDMAread(4, low, bs * 4);
+                PCSX::g_emulator->m_debug->checkDMA(4, low, bs * 4, false);
             } else {
-                PCSX::g_emulator->m_debug->checkDMAwrite(4, low, bs * 4);
+                PCSX::g_emulator->m_debug->checkDMA(4, low, bs * 4, true);
             }
         }
         madr += bs * step;
@@ -166,7 +166,7 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
             PCSX::g_emulator->m_spu->writeDMAMem(ptr, size);
             if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                     .get<PCSX::Emulator::DebugSettings::Debug>()) {
-                PCSX::g_emulator->m_debug->checkDMAread(4, madr, size * 2);
+                PCSX::g_emulator->m_debug->checkDMA(4, madr, size * 2, false);
             }
 
             {
@@ -187,7 +187,7 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
             PCSX::g_emulator->m_mem->msanDmaWrite(madr, size * 2);
             if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                     .get<PCSX::Emulator::DebugSettings::Debug>()) {
-                PCSX::g_emulator->m_debug->checkDMAwrite(4, madr, size * 2);
+                PCSX::g_emulator->m_debug->checkDMA(4, madr, size * 2, true);
             }
             PCSX::g_emulator->m_cpu->Clear(madr, size * 2);
 
@@ -242,7 +242,7 @@ void dma6(uint32_t madr, uint32_t bcr, uint32_t chcr) {
         PCSX::g_emulator->m_mem->msanDmaWrite(madr, size * 4);
         if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                 .get<PCSX::Emulator::DebugSettings::Debug>()) {
-            PCSX::g_emulator->m_debug->checkDMAwrite(6, madr, size * 4);
+            PCSX::g_emulator->m_debug->checkDMA(6, madr, size * 4, true);
         }
 
 #if 1

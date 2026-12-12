@@ -915,7 +915,7 @@ class CDRomImpl final : public PCSX::CDRom {
         PCSX::g_emulator->m_mem->msanDmaWrite(madr, size);
         if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                 .get<PCSX::Emulator::DebugSettings::Debug>()) {
-            PCSX::g_emulator->m_debug->checkDMAwrite(3, madr, size);
+            PCSX::g_emulator->m_debug->checkDMA(3, madr, size, true);
         }
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                .get<PCSX::Emulator::DebugSettings::LoggingCDROM>();

@@ -125,7 +125,7 @@ void PCSX::MDEC::dma0(uint32_t adr, uint32_t bcr, uint32_t chcr) {
 
     size = (bcr >> 16) * (bcr & 0xffff);
     if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-        g_emulator->m_debug->checkDMAread(0, adr, size * 4);
+        g_emulator->m_debug->checkDMA(0, adr, size * 4, false);
     }
 
     switch (cmd >> 28) {
@@ -215,7 +215,7 @@ void PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
     dmacnt = size;
     g_emulator->m_mem->msanDmaWrite(adr, size);
     if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-        g_emulator->m_debug->checkDMAwrite(1, adr, size);
+        g_emulator->m_debug->checkDMA(1, adr, size, true);
     }
 
     if (!(mdec.reg1 & MDEC1_BUSY)) {

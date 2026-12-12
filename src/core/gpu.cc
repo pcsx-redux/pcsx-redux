@@ -688,7 +688,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             g_emulator->m_cpu->Clear(madr, size);
             g_emulator->m_mem->msanDmaWrite(madr, size * 4);
             if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-                g_emulator->m_debug->checkDMAwrite(2, madr, size * 4);
+                g_emulator->m_debug->checkDMA(2, madr, size * 4, true);
             }
 #if 1
             // already 32-bit word size ((size * 4) / 4)
@@ -707,7 +707,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                 break;
             }
             if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-                g_emulator->m_debug->checkDMAread(2, madr, size * 4);
+                g_emulator->m_debug->checkDMA(2, madr, size * 4, false);
             }
             pgxpMemory(PGXP_ConvertAddress(madr), PGXP_GetMem());
             // Each block waits for GPUSTAT.28. With GP1(04h)=2 it stays low while a polygon or line
