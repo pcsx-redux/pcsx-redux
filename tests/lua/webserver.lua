@@ -16,8 +16,8 @@
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 local lu = require 'luaunit'
 
--- Has to match the -webserver-port the runner passes.
-local PORT = 34568
+-- The runner sets FREE_PORT to the free port it passed as -webserver-port.
+local PORT = FREE_PORT or 34568
 
 TestWebServer = {}
 
