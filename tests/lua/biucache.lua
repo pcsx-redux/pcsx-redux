@@ -139,7 +139,7 @@ local function isolatedSequence(steps)
                     li('$t7', RESULTS + 0x20000000)
     for i, step in ipairs(steps) do
         local biu, sr, op, value, addr = step[1], step[2], step[3], step[4], step[5]
-        local access = op == 'lw' and '        lw    $v0, 0($t5)\n        nop\n' or
+        local access = op:sub(1, 1) == 'l' and string.format('        %s    $v0, 0($t5)\n        nop\n', op) or
                            string.format('        %s    $t4, 0($t5)\n', op)
         asm = asm .. li('$t2', biu) .. li('$t3', sr) .. li('$t4', value) .. li('$t5', addr) ..
                   '        move  $v0, $zero\n        sw    $t2, 0x130($t1)\n        mtc0  $t3, $sr\n        nop\n' ..
@@ -173,6 +173,81 @@ function TestBIUCache:test_isolated_store_under_running_config_reaches_the_code_
     lu.assertEquals(ram32(PROBE)[0], 0x11223344)
     lu.assertEquals(r[4], 0x55aa55a5)
     lu.assertEquals(r[5], 0x10)
+end
+
+-- The expectations below are what nugget tests/cpu/spad-isc and tests/cpu/isc-bus read on silicon.
+
+-- Under the running 1e988h, an isolated sh or sb replaces the whole code word with the register.
+function TestBIUCache:test_isolated_sub_word_store_under_running_config_writes_the_whole_word()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    for _, addr in ipairs({ PROBE, PROBE - 0x80000000 }) do
+        for _, op in ipairs({ 'sh', 'sb' }) do
+            ram32(PROBE)[0] = 0x11223344
+            local r = isolatedSequence {
+                tagWrite(PROBE, 0), codeWrite(PROBE, 0xdeadbee5), { 0x1e988, ISC, op, 0x55aa55a5, addr }, codeRead(PROBE),
+            }
+            local what = string.format('%x %s', addr, op)
+            lu.assertEquals(r[4], 0x55aa55a5, what)
+            lu.assertEquals(ram32(PROBE)[0], 0x11223344, what)
+        end
+    end
+end
+
+-- Under the running 1e988h, an isolated load returns the code word, lh and lb its low lanes. That is
+-- SCPH-1000, 1001 and 5501; SCPH-7001 and 9002 AND the low half with the scratchpad word.
+function TestBIUCache:test_isolated_load_under_running_config_reads_the_code_word()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    ram32(PROBE)[0] = 0x11223344
+    local r = isolatedSequence {
+        codeWrite(PROBE, 0xc0de8085), { 0x1e988, ISC, 'lw', 0, PROBE }, { 0x1e988, ISC, 'lh', 0, PROBE },
+        { 0x1e988, ISC, 'lb', 0, PROBE },
+    }
+    lu.assertEquals(r[2], 0xc0de8085)
+    lu.assertEquals(r[3], 0xffff8085)
+    lu.assertEquals(r[4], 0xffffff85)
+end
+
+-- With IsC set, an address outside RAM reaches the i-cache word its bits 11-2 pick, upper bits
+-- ignored, under the running configuration and in code mode alike.
+function TestBIUCache:test_isolated_access_outside_ram_reaches_the_code_word()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    for _, addr in ipairs({ 0x1f801404, 0x1f800414, 0x20000428, 0xc000043c, 0x00800440, 0xfffe0464 }) do
+        for _, biu in ipairs({ 0x1e988, 0x1e908 }) do
+            local ram = PROBE + (addr & 0xffc)
+            local r = isolatedSequence {
+                codeWrite(ram, 0), { biu, ISC, 'sb', 0x55aa55a5, addr }, codeRead(ram), codeWrite(ram, 0xcd00f101),
+                { biu, ISC, 'lw', 0, addr },
+            }
+            local what = string.format('%x %x', addr, biu)
+            lu.assertEquals(r[3], 0x55aa55a5, what)
+            lu.assertEquals(r[5], 0xcd00f101, what)
+        end
+    end
+end
+
+-- Under the running 1e988h an isolated store to the scratchpad writes the whole register into the
+-- scratchpad word and the code word both. A load leaves the scratchpad alone and reads the code word.
+function TestBIUCache:test_isolated_scratchpad_store_under_running_config_writes_both()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    local spad = ffi.cast('uint32_t*', PCSX.getScratchPtr())
+    for _, addr in ipairs({ 0x1f800000, 0x9f800000 }) do
+        for _, op in ipairs({ 'sw', 'sh', 'sb' }) do
+            spad[0] = 0x5a5a0000
+            local r = isolatedSequence { codeWrite(PROBE, 0xc0de0080), { 0x1e988, ISC, op, 0xaabbcc05, addr }, codeRead(PROBE) }
+            local what = string.format('%x %s', addr, op)
+            lu.assertEquals(spad[0], 0xaabbcc05, what)
+            lu.assertEquals(r[3], 0xaabbcc05, what)
+        end
+        spad[0] = 0x5a5a0003
+        local r = isolatedSequence { codeWrite(PROBE, 0xc0de0083), { 0x1e988, ISC, 'lw', 0, addr } }
+        lu.assertEquals(r[2], 0xc0de0083)
+        lu.assertEquals(spad[0], 0x5a5a0003)
+    end
+    -- Outside the running configuration the scratchpad stays as it was.
+    spad[0] = 0x5a5a0010
+    local r = isolatedSequence { codeWrite(PROBE, 0xc0de0090), { 0x1e908, ISC, 'sh', 0xaabbcd05, 0x1f800000 }, codeRead(PROBE) }
+    lu.assertEquals(spad[0], 0x5a5a0010)
+    lu.assertEquals(r[3], 0xaabbcd05)
 end
 
 -- In tag test mode, with DS set or clear, sh and sb write the tag, valid bits from the data.

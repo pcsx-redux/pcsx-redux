@@ -689,9 +689,9 @@ Formula One 2001
        the tag to the store address' page and the low four bits of the data, and a load returns the
        valid bits with bit 4 set when the tag's page matches the load address' page, every other bit
        reading 0. A store through KSEG1 writes the tag too, but no KSEG0 load matches the page it
-       leaves, so the tag keeps address bit 29 and no cached fetch matches it either. Without TAG a
-       32-bit access reaches the addressed code word and leaves the valid bits alone; codeWord is
-       false for the stores that don't (nugget tests/cpu/bcc-store has the measurements). */
+       leaves, so the tag keeps address bit 29 and no cached fetch matches it either. Without TAG an
+       access of any width reaches the addressed code word and leaves the valid bits alone, a store
+       writing the whole register (nugget tests/cpu/bcc-store and isc-bus have the measurements). */
     static constexpr uint32_t c_iCacheIsolatedPageMask = 0x3ffff000;
     uint32_t readICacheIsolated(uint32_t addr, bool tagMode) {
         if (!tagMode) return SWAP_LE32(iCacheLine(addr)[(addr >> 2) & 3]);
@@ -699,10 +699,10 @@ Formula One 2001
         const uint32_t match = (tag & ~0xfff) == (addr & c_iCachePageMask) ? 0x10 : 0;
         return match | (tag & 0xf);
     }
-    void writeICacheIsolated(uint32_t addr, uint32_t value, bool tagMode, bool codeWord) {
+    void writeICacheIsolated(uint32_t addr, uint32_t value, bool tagMode) {
         if (tagMode) {
             *iCacheTag(addr) = SWAP_LE32((addr & c_iCacheIsolatedPageMask) | (value & 0xf));
-        } else if (codeWord) {
+        } else {
             iCacheLine(addr)[(addr >> 2) & 3] = SWAP_LE32(value);
         }
     }

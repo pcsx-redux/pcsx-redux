@@ -305,6 +305,9 @@ void PCSX::Memory::shutdown() {
 
 uint8_t PCSX::Memory::read8(uint32_t address) {
     g_emulator->m_cpu->m_regs.cycle += 1;
+    if (isolatedLoad(address)) [[unlikely]] {
+        return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag) >> ((address & 3) * 8);
+    }
     const uint32_t page = address >> 16;
     const auto pointer = (uint8_t *)m_readLUT[page];
     countNonRamAccess(address, page);
@@ -357,6 +360,9 @@ uint8_t PCSX::Memory::read8(uint32_t address) {
 
 uint16_t PCSX::Memory::read16(uint32_t address) {
     g_emulator->m_cpu->m_regs.cycle += 1;
+    if (isolatedLoad(address)) [[unlikely]] {
+        return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag) >> ((address & 2) * 8);
+    }
     const uint32_t page = address >> 16;
     const auto pointer = (uint8_t *)m_readLUT[page];
     countNonRamAccess(address, page);
@@ -416,24 +422,31 @@ uint8_t *PCSX::Memory::unisolatedRamStore(uint32_t page) const {
     return (uint8_t *)m_readLUT[page];
 }
 
-/* COP0 SR.IsC set with BIU_CONFIG.IS1 set sends loads and stores to RAM addresses into the
-   i-cache (see R3000Acpu::readICacheIsolated). No isolated store reaches RAM under any BIU_CONFIG:
-   nugget tests/cpu/bcc-store measures sw, sh and sb through KSEG0 and sw through KSEG1, the
-   running configuration included, where a sw lands in the code word. Isolated loads are only
-   modelled through KUSEG and KSEG0 outside the running configuration, which is how cache flush
-   routines and the nugget tests/cpu/icache probes use them; elsewhere they keep reading memory. */
+/* COP0 SR.IsC set with BIU_CONFIG.IS1 set sends loads and stores into the i-cache (see
+   R3000Acpu::readICacheIsolated), and nothing raises DBE. Only address bits 11-2 pick the i-cache
+   word, so RAM, the scratchpad, I/O, unmapped space and KSEG2 all land there; sh and sb write the
+   whole register, as sw does. No isolated store reaches RAM under any BIU_CONFIG. Under the running
+   configuration a store to the scratchpad also writes the whole register to its scratchpad word.
+   nugget tests/cpu/bcc-store, isc-bus and spad-isc have the measurements. KSEG1 was only measured
+   for RAM stores, so KSEG1 loads and KSEG1 stores outside RAM keep going to memory, and BIU_CONFIG
+   itself stays reachable. */
 bool PCSX::Memory::isolatedLoad(uint32_t address) const {
-    if (biuRunning(m_BIU) || ((m_BIU & c_biuIS1) == 0)) return false;
-    const uint32_t region = address & 0xff800000;
-    if ((region != 0x00000000) && (region != 0x80000000)) return false;
+    if (((m_BIU & c_biuIS1) == 0) || ((address >> 29) == 5) || (address == 0xfffe0130)) return false;
     return (g_emulator->m_cpu->m_regs.CP0.n.Status & 0x10000) != 0;
 }
 
 bool PCSX::Memory::isolatedStore(uint32_t address) const {
-    if ((m_BIU & c_biuIS1) == 0) return false;
-    if ((g_emulator->m_cpu->m_regs.CP0.n.Status & 0x10000) == 0) return false;
-    const uint32_t region = address & 0xff800000;
-    return (region == 0x00000000) || (region == 0x80000000) || (region == 0xa0000000);
+    if (((m_BIU & c_biuIS1) == 0) || (address == 0xfffe0130)) return false;
+    if (((address >> 29) == 5) && ((address & 0xff800000) != 0xa0000000)) return false;
+    return (g_emulator->m_cpu->m_regs.CP0.n.Status & 0x10000) != 0;
+}
+
+void PCSX::Memory::writeIsolated(uint32_t address, uint32_t value) {
+    g_emulator->m_cpu->writeICacheIsolated(address, value, m_BIU & c_biuTag);
+    if (biuRunning(m_BIU) && ((address & 0x7ffffc00) == 0x1f800000)) {
+        uint32_t *ptr = (uint32_t *)&m_hard[address & 0x3fc];
+        *ptr = SWAP_LEu32(value);
+    }
 }
 
 uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
@@ -567,7 +580,7 @@ bool PCSX::Memory::sendWriteToLua(const uint32_t address, const size_t size, uin
 void PCSX::Memory::write8(uint32_t address, uint32_t value) {
     g_emulator->m_cpu->m_regs.cycle += 1;
     if (isolatedStore(address)) [[unlikely]] {
-        g_emulator->m_cpu->writeICacheIsolated(address, value, m_BIU & c_biuTag, false);
+        writeIsolated(address, value);
         return;
     }
     const uint32_t page = address >> 16;
@@ -612,7 +625,7 @@ void PCSX::Memory::write8(uint32_t address, uint32_t value) {
 void PCSX::Memory::write16(uint32_t address, uint32_t value) {
     g_emulator->m_cpu->m_regs.cycle += 1;
     if (isolatedStore(address)) [[unlikely]] {
-        g_emulator->m_cpu->writeICacheIsolated(address, value, m_BIU & c_biuTag, false);
+        writeIsolated(address, value);
         return;
     }
     const uint32_t page = address >> 16;
@@ -658,7 +671,7 @@ void PCSX::Memory::write16(uint32_t address, uint32_t value) {
 void PCSX::Memory::write32(uint32_t address, uint32_t value) {
     g_emulator->m_cpu->m_regs.cycle += 1;
     if (isolatedStore(address)) [[unlikely]] {
-        g_emulator->m_cpu->writeICacheIsolated(address, value, m_BIU & c_biuTag, true);
+        writeIsolated(address, value);
         return;
     }
     const uint32_t page = address >> 16;
