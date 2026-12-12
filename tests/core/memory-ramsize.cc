@@ -21,6 +21,8 @@
 // for, with the RAM behind it mirrored, and leaves the pages past it unmapped. The loader
 // bound asks those same LUTs where a binary may go.
 
+#include <string.h>
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -73,6 +75,8 @@ class MemoryRamSize : public ::testing::Test {
         ASSERT_NE(m_emulator->m_mem->init(), -1);
         // HW::reset reaches into the counters, which need the CPU.
         ASSERT_TRUE(PCSX::R3000Acpu::psxInit());
+        // psxInit leaves the registers as the allocator found them; psxReset is what zeroes them.
+        memset(&m_emulator->m_cpu->m_regs, 0, sizeof(m_emulator->m_cpu->m_regs));
         m_emulator->m_cpu->m_regs.cycle = 0;
         m_mem = m_emulator->m_mem.get();
     }
