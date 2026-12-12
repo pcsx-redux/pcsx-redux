@@ -961,7 +961,7 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     } else {
         // A pre-CountersBeam state stored the hblank count of the old fixed-length model and no beam
         // flags. Derive the flags from that count against the current range; they re-converge within
-        // a frame once the counters start running. The field flag came from GPU::deserialize.
+        // a frame once the counters start running. The field flag is worked out below.
         auto &gpu = PCSX::g_emulator->m_gpu;
         const auto [y1, y2] = gpu->verticalRange();
         const uint32_t mode = gpu->getStatusControl(8);
@@ -972,6 +972,24 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
         m_framePresented = !m_inVBlank;
     }
     calculateHsync();
+    if (!(beam & 1)) {
+        // In 480i a pre-CountersBeam state reported the parity of the vblanks it counted, flipped by
+        // field_flags bit 1 and turned over on the frame's last line before Y2, with its hblank count
+        // taken from a fixed vblank line. Keep the field it reported at the saved position.
+        auto &gpu = PCSX::g_emulator->m_gpu;
+        const uint32_t mode = gpu->getStatusControl(8);
+        if (mode & 0x20) {
+            static constexpr uint32_t kOldVBlankStart[] = {243, 256};
+            const auto video = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>();
+            const uint32_t total = m_HSyncTotal[video];
+            const uint32_t sinceVBlank = (m_hSyncCount % total + total - kOldVBlankStart[video]) % total;
+            const bool flipped = w->state.get<GPUField>().get<GPUFieldFlags>().value & 2;
+            const bool field = ((counters.get<FieldCount>().value & 1) == 0) != flipped;
+            const uint32_t frame = ((mode & 0x08) ? 312 : 262) + (field ? 1 : 0);
+            const uint32_t lastLine = frame - 1 - std::min(gpu->verticalRange().second, frame - 1);
+            gpu->m_fieldFlag = (sinceVBlank >= lastLine) ? !field : field;
+        }
+    }
     // The line in flight keeps its saved length, and the remainder carries on from where it was,
     // so a restored state replays the same hblank times. A state saved before the remainder was
     // stored loads it as 0.
