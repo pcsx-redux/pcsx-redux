@@ -249,7 +249,9 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
                 }
                 ImGui::Text("%s", _("PCdrv base directory"));
                 ImGui::SetNextItemWidth(300.0f);
-                if (ImGui::InputText("##pcdrvbase", &pcdrvBaseStr)) {
+                // Only a finished edit reaches the setting, so the guest never sees a partial path.
+                ImGui::InputText("##pcdrvbase", &pcdrvBaseStr);
+                if (ImGui::IsItemDeactivatedAfterEdit()) {
                     pcdrvBase.value =
                         std::u8string(reinterpret_cast<const char8_t*>(pcdrvBaseStr.data()), pcdrvBaseStr.size());
                     changed = true;
