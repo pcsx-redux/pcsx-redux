@@ -127,7 +127,7 @@ size_t MemoryEditor::AddrFromPoint(const Sizes& s, const ImVec2& origin, const I
 	return std::min(line * Cols + col, mem_size - 1);
 }
 
-// Renders the selected bytes as hex dump lines: address, hex bytes, then ASCII when shown.
+// Renders the selected bytes as hex dump lines: address, hex bytes, then |ASCII| when shown.
 // Bytes of a line outside of the selection are left blank so the columns stay aligned.
 std::string MemoryEditor::GetSelectionAsText(size_t mem_size) const
 {
@@ -160,10 +160,12 @@ std::string MemoryEditor::GetSelectionAsText(size_t mem_size) const
 			line += fmt::format(fmt::runtime(format_byte), b);
 			ascii += (b < 32 || b >= 128) ? '.' : (char)b;
 		}
+		// The ASCII column goes between bars, so that a paste can tell it apart from the hex bytes.
 		if (OptShowAscii)
 		{
-			line += ' ';
+			line += " |";
 			line += ascii;
+			line += '|';
 		}
 		while (!line.empty() && line.back() == ' ')
 			line.pop_back();
@@ -216,9 +218,8 @@ bool MemoryEditor::PasteClipboard(size_t mem_size)
 		return true;
 	};
 
-	// A line in the format GetSelectionAsText writes ("addr: hex bytes  ascii") contributes only its hex
-	// column, which has a fixed width for the current layout, so the ASCII column is never read as hex.
-	const size_t hex_width = (size_t)Cols * 3 + (OptMidColsCount > 0 ? (size_t)((Cols - 1) / OptMidColsCount) : 0);
+	// A line in the format GetSelectionAsText writes ("addr: hex bytes |ascii|") contributes only what is
+	// between the address and the first bar, whatever the column layout it was copied with.
 	const char* line = text;
 	while (*line)
 	{
@@ -229,7 +230,8 @@ bool MemoryEditor::PasteClipboard(size_t mem_size)
 		if (colon > line && colon + 1 < eol && colon[0] == ':' && colon[1] == ' ')
 		{
 			const char* hex = colon + 2;
-			const char* stop = (size_t)(eol - hex) > hex_width ? hex + hex_width : eol;
+			const char* stop = hex;
+			while (stop < eol && *stop != '|') stop++;
 			if (!parse_tokens(hex, stop)) return false;
 		}
 		else if (!parse_tokens(line, eol))
