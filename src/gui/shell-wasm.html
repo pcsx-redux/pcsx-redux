@@ -18,6 +18,8 @@
     <script src="enable-threads.js"></script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Relative, so it resolves next to the page: CI stages resources/pcsx-redux.ico there as favicon.ico. -->
+    <link rel="icon" href="favicon.ico">
     <title>pcsx-redux - ps1dev tools</title>
     <style>
       :root { color-scheme: dark; }
@@ -66,7 +68,7 @@
           <label><input type="checkbox" id="pointerLock" checked> lock mouse</label>
           <label><input type="checkbox" id="resize"> resize canvas</label></span>
         <label>Audio latency <input type="number" id="latency" min="0" max="100" step="5" disabled> ms</label>
-        <span class="hint">Then Emulation &rarr; Start.</span>
+        <span class="hint">Then Emulation &rarr; Start. Esc shows or hides the menu while it runs.</span>
       </div>
 
       <div class="spinner" id='spinner'></div>

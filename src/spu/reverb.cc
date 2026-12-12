@@ -56,8 +56,13 @@ void PCSX::SPU::ReverbUnit::store(SPUCHAN* voice, int ns) {
 // arrive in 32-bit units, hence the * 4.
 int PCSX::SPU::ReverbUnit::wrapOffset(int offset, int extraSample) const {
     offset = offset * 4 + rvb.CurrAddr + extraSample;
-    while (offset > 0x3ffff) offset = rvb.StartAddr + (offset - 0x40000);
-    while (offset < rvb.StartAddr) offset = 0x3ffff - (rvb.StartAddr - offset);
+    // The work area runs from StartAddr to the end of SPU RAM and is circular in
+    // both directions. StartAddr is a register value * 4, so size is never 0.
+    const int size = 0x40000 - rvb.StartAddr;
+    int rel = (offset - rvb.StartAddr) % size;
+    if (rel < 0) rel += size;
+    offset = rvb.StartAddr + rel;
+    if (offset == irqIndex) irqHit = true;
     return offset;
 }
 
@@ -181,7 +186,12 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
     // psx-spx stores the IIR result at [mLSAME] and reads the previous value back
     // from [mLSAME-2], i.e. the destination cell itself one 16-bit sample earlier -
     // hence the -1 extraSample on the read and none on the store.
-    if (writeEnabled) {
+    if (!writeEnabled) {
+        touch(dSame, -1);
+        touch(dSame, 0);
+        touch(dDiff, -1);
+        touch(dDiff, 0);
+    } else {
         setBuffer<0>(
             dSame,
             rdiv15((int64_t)(iirSame * rvb.IIR_ALPHA)) + rdiv15((int64_t)(at(dSame, -1) * (32768L - rvb.IIR_ALPHA))),
@@ -201,11 +211,19 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
     //   LeftOutput = Lout*vLOUT          (all products divided by 8000h)
     const int tapA = getBuffer(mA - rvb.FB_SRC_A, spuMem);
     out = sat16(out - rdiv15((int64_t)(tapA * rvb.FB_ALPHA)));
-    if (writeEnabled) setBuffer<0>(mA, out, spuMem);
+    if (writeEnabled) {
+        setBuffer<0>(mA, out, spuMem);
+    } else {
+        touch(mA, 0);
+    }
     out = sat16(rdiv15((int64_t)(out * rvb.FB_ALPHA)) + tapA);
     const int tapB = getBuffer(mB - rvb.FB_SRC_B, spuMem);
     out = sat16(out - rdiv15((int64_t)(tapB * rvb.FB_X)));
-    if (writeEnabled) setBuffer<0>(mB, out, spuMem);
+    if (writeEnabled) {
+        setBuffer<0>(mB, out, spuMem);
+    } else {
+        touch(mB, 0);
+    }
     out = sat16(rdiv15((int64_t)(out * rvb.FB_X)) + tapB);
     // vLOUT/vROUT are signed 16bit and their products divide by 8000h, not 4000h.
     // registers.cc assigns these from a uint16_t with no cast, unlike every other
