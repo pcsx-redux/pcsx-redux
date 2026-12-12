@@ -750,6 +750,7 @@ class GPU {
         MaskBit(MaskBit &&other) = default;
         MaskBit &operator=(const MaskBit &other) = default;
         bool set, check;
+        uint32_t raw;
     };
 
     template <Shading shading, Shape shape, Textured textured, Blend blend, Modulation modulation>
@@ -1001,6 +1002,27 @@ class GPU {
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
     };
+    // GP0(1Fh): sets GPUSTAT.24. Replay does not raise it again.
+    struct Irq1Request : public Logged {
+        std::string_view getName() override { return "IRQ Request"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+    };
+    // A GP0 word that starts no command the GPU acts on (GP0(00h), 03h-1Eh, E0h, E7h), as sent.
+    struct Nop : public Logged {
+        std::string_view getName() override { return "NOP"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+        explicit Nop(uint32_t value) : raw(value) {}
+        Nop(const Nop &other) = default;
+        uint32_t raw;
+    };
     struct CtrlIrqAck : public Logged {
         std::string_view getName() override { return "IRQ Ack"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
@@ -1008,6 +1030,30 @@ class GPU {
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
+    };
+    // GP1(09h): opens or closes the upper VRAM bank. Replay keeps the gate the GPU has now.
+    struct CtrlVramSize : public Logged {
+        std::string_view getName() override { return "VRAM Size"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+        explicit CtrlVramSize(uint32_t value) : raw(value) {}
+        CtrlVramSize(const CtrlVramSize &other) = default;
+        uint32_t raw;
+    };
+    // A GP1 word the emulated GPU does not act on, as sent.
+    struct CtrlUnknown : public Logged {
+        std::string_view getName() override { return "Unknown Control"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+        explicit CtrlUnknown(uint32_t value) : raw(value) {}
+        CtrlUnknown(const CtrlUnknown &other) = default;
+        uint32_t raw;
     };
     struct CtrlDisplayEnable : public Logged {
         std::string_view getName() override { return "Display Enable"; }

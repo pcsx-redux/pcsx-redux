@@ -778,6 +778,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             // default (all Y wraps within 1MB, regardless of fitment). Always
             // present in the 208-pin GPU silicon; retail boards just leave the
             // second 1MB chip unpopulated.
+            CtrlVramSize ctrl(value);
+            m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             drainRenderer();
             m_vram2MBGateOpen = value & 1;
             vramConfigChanged();
@@ -789,6 +791,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
         } break;
         default: {
             gotUnknown = true;
+            CtrlUnknown ctrl(value);
+            m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
         } break;
     }
 
@@ -952,6 +956,8 @@ void PCSX::GPU::Command::processWrite(Buffer &buf, Logged::Origin origin, uint32
                         m_gpu->m_fastFill.processWrite(buf, origin, originValue, length);
                     } break;
                     case 0x1f: {  // interrupt request (IRQ1)
+                        Irq1Request prim;
+                        m_gpu->m_logger->addNode(prim, origin, originValue, length);
                         m_gpu->requestIRQ1();
                     } break;
                     default: {
@@ -1031,6 +1037,10 @@ void PCSX::GPU::Command::processWrite(Buffer &buf, Logged::Origin origin, uint32
                     } break;
                 }
             } break;
+        }
+        if (gotUnknown) {
+            Nop prim(value);
+            m_gpu->m_logger->addNode(prim, origin, originValue, length);
         }
         if (gotUnknown && (value != 0)) {
             g_system->log(LogClass::GPU, "Got an unknown GPU data word: %08x (cmdType: %hhu, command: %hhu)\n", value,
@@ -1423,6 +1433,8 @@ PCSX::GPU::DrawingOffset::DrawingOffset(uint32_t value) {
 PCSX::GPU::MaskBit::MaskBit(uint32_t value) {
     set = value & 1;
     check = (value >> 1) & 1;
+
+    raw = value;
 }
 
 void PCSX::GPU::write0(BlitVramVram *prim) {
