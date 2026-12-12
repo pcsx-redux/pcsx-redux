@@ -1545,7 +1545,7 @@ void PCSX::GUI::endFrame() {
     auto L = *g_emulator->m_lua;
     L.getfield("DrawImguiFrame", LUA_GLOBALSINDEX);
     if (!L.isnil()) {
-        ScopedOnlyLog(this);
+        ScopedOnlyLog scopedOnlyLog(this);
         try {
             L.pcall();
             bool gotGLerror = false;
