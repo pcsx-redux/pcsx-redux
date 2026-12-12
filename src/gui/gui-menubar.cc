@@ -17,6 +17,7 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <filesystem>
 #include <magic_enum/magic_enum_all.hpp>
 #include <string>
 #include <type_traits>
@@ -33,6 +34,7 @@
 #include "gui/shaders/crt-lottes.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "imgui_stdlib.h"
 #include "spu/interface.h"
 #include "support/imgui-helpers.h"
 
@@ -235,6 +237,25 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
                 ImGui::MenuItem(_("Show Lua Inspector"), nullptr, &m_luaInspector.m_show);
                 ImGui::MenuItem(_("Show Lua editor"), nullptr, &m_luaEditor.m_show);
                 ImGui::EndMenu();
+            }
+            ImGui::Separator();
+            changed |= ImGui::MenuItem(_("Enable PCdrv"), nullptr,
+                                       &debugSettings.get<Emulator::DebugSettings::PCdrv>().value);
+            {
+                auto& pcdrvBase = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
+                static std::string pcdrvBaseStr;
+                if (!ImGui::IsAnyItemActive()) {
+                    pcdrvBaseStr = reinterpret_cast<const char*>(pcdrvBase.value.u8string().c_str());
+                }
+                ImGui::Text("%s", _("PCdrv base directory"));
+                ImGui::SetNextItemWidth(300.0f);
+                // Only a finished edit reaches the setting, so the guest never sees a partial path.
+                ImGui::InputText("##pcdrvbase", &pcdrvBaseStr);
+                if (ImGui::IsItemDeactivatedAfterEdit()) {
+                    pcdrvBase.value =
+                        std::u8string(reinterpret_cast<const char8_t*>(pcdrvBaseStr.data()), pcdrvBaseStr.size());
+                    changed = true;
+                }
             }
             ImGui::Separator();
             if (ImGui::BeginMenu(_("CPU"))) {
