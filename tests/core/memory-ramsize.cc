@@ -334,10 +334,11 @@ TEST_F(MemoryBusError, PartialStoresFaultLikeSW) {
 }
 
 TEST_F(MemoryBusError, PartialStoresIgnoreAReadHandler) {
-    lua("function UnknownMemoryRead(address, size) return 0 end");
+    lua("reads = 0 function UnknownMemoryRead(address, size) reads = reads + 1 return 0 end");
     for (uint32_t opcode : {c_opSW, c_opSWL, c_opSWR}) {
         EXPECT_TRUE(storeTakesBusError(opcode, 0x80800000, opcode == c_opSW ? 0 : 1, 0x12345678)) << opcode;
     }
+    EXPECT_EQ(luaNumber("reads"), 0);
 }
 
 TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
