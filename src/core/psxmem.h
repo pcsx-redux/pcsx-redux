@@ -360,12 +360,19 @@ class Memory {
     // A Lua UnknownMemoryRead/UnknownMemoryWrite handler is a device the script puts in the gap,
     // so it answers instead of the fault.
     bool luaHandlesUnknown(bool write) const;
+    // True when an armed access lands in a gap. The access then goes nowhere else: it either takes
+    // the fault (m_busErrorTaken) or, with a Lua handler defined, goes to that handler alone.
     bool takeBusError(uint32_t address, bool write) {
         if (!m_busErrorArmed) [[likely]] return false;
         m_busErrorArmed = false;
-        if (!decodesBusError(address) || luaHandlesUnknown(write)) return false;
-        m_busErrorTaken = true;
+        if (!decodesBusError(address)) return false;
+        if (!luaHandlesUnknown(write)) m_busErrorTaken = true;
         return true;
+    }
+    // What a load takeBusError took gets: all ones on a fault, else the Lua handler's answer.
+    uint32_t busErrorRead(uint32_t address, size_t size);
+    void busErrorWrite(uint32_t address, size_t size, uint32_t value) {
+        if (!m_busErrorTaken) sendWriteToLua(address, size, value);
     }
     // Asks the read LUT whether every page of a span is RAM or BIOS ROM, and whether a span in
     // RAM is no larger than the RAM behind the window. Returns why not, if it isn't.

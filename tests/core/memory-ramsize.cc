@@ -348,3 +348,33 @@ TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
         EXPECT_EQ(luaNumber("stores"), ++stores) << opcode;
     }
 }
+
+// A Lua handler stands in for a device in the gap: an armed access there reaches the handler and
+// nothing else, even where the address falls in the scratchpad or I/O page.
+TEST_F(MemoryBusError, LuaHandlersAnswerInTheGap) {
+    lua("function UnknownMemoryRead(address, size) reads = address return 0x1234 end");
+    lua("function UnknownMemoryWrite(address, size, value) writes = value return true end");
+    m_mem->m_hard[0x400] = 0x5a;
+    for (uint32_t address : {0x1f800400u, 0x1f801200u, 0x80800000u}) {
+        m_mem->m_busErrorArmed = true;
+        EXPECT_EQ(m_mem->read32(address), 0x1234u) << std::hex << address;
+        EXPECT_FALSE(m_mem->m_busErrorTaken) << std::hex << address;
+        EXPECT_EQ(luaNumber("reads"), address) << std::hex << address;
+        m_mem->m_busErrorArmed = true;
+        m_mem->write32(address, address ^ 0xff);
+        EXPECT_FALSE(m_mem->m_busErrorTaken) << std::hex << address;
+        EXPECT_EQ(luaNumber("writes"), address ^ 0xff) << std::hex << address;
+    }
+    m_mem->m_busErrorArmed = true;
+    EXPECT_EQ(m_mem->read8(0x1f800400), 0x34u);
+    m_mem->m_busErrorArmed = true;
+    EXPECT_EQ(m_mem->read16(0x1f800400), 0x1234u);
+    m_mem->m_busErrorArmed = true;
+    m_mem->write8(0x1f800400, 0x77);
+    EXPECT_EQ(luaNumber("writes"), 0x77);
+    m_mem->m_busErrorArmed = true;
+    m_mem->write16(0x1f800400, 0x7788);
+    EXPECT_EQ(luaNumber("writes"), 0x7788);
+    // The scratchpad page's backing memory was neither read nor written.
+    EXPECT_EQ(m_mem->m_hard[0x400], 0x5a);
+}
