@@ -247,29 +247,46 @@ void setGPULogging(bool enabled, bool overdrawStats) {
     logger->m_overdrawStats = overdrawStats;
 }
 
-struct LuaOverdrawStats {
-    bool valid;
+struct LuaOverdrawCounts {
     uint64_t total;
     uint32_t pixels, max;
     uint32_t buckets[5];
 };
 
-uint64_t getOverdrawSum(bool read, int x, int y, int w, int h) {
-    return PCSX::g_emulator->m_gpuLogger->getOverdrawSum(read, x, y, w, h);
+struct LuaOverdrawStats {
+    bool valid;
+    LuaOverdrawCounts all;
+    LuaOverdrawCounts byKind[PCSX::GPULogger::c_overdrawKinds];
+};
+
+static void copyOverdrawCounts(LuaOverdrawCounts& to, const PCSX::GPULogger::OverdrawCounts& from) {
+    to.total = from.total;
+    to.pixels = from.pixels;
+    to.max = from.max;
+    for (unsigned i = 0; i < 5; i++) to.buckets[i] = from.buckets[i];
 }
 
-LuaOverdrawStats getOverdrawStats(bool read) {
+// A negative kind sums every kind of command.
+static uint64_t overdrawSum(PCSX::GPULogger* logger, bool read, int x, int y, int w, int h, int kind) {
+    if (kind < 0) return logger->getOverdrawSum(read, x, y, w, h);
+    return logger->getOverdrawSum(read, x, y, w, h, PCSX::GPULogger::OverdrawKind(kind));
+}
+
+static LuaOverdrawStats overdrawStats(PCSX::GPULogger* logger, bool read) {
     LuaOverdrawStats ret = {};
-    auto logger = PCSX::g_emulator->m_gpuLogger.get();
     if (!logger->hasOverdrawStats()) return ret;
     auto& stats = read ? logger->getReadOverdraw() : logger->getWrittenOverdraw();
     ret.valid = true;
-    ret.total = stats.total;
-    ret.pixels = stats.pixels;
-    ret.max = stats.max;
-    for (unsigned i = 0; i < 5; i++) ret.buckets[i] = stats.buckets[i];
+    copyOverdrawCounts(ret.all, stats);
+    for (unsigned k = 0; k < PCSX::GPULogger::c_overdrawKinds; k++) copyOverdrawCounts(ret.byKind[k], stats.byKind[k]);
     return ret;
 }
+
+uint64_t getOverdrawSum(bool read, int x, int y, int w, int h, int kind) {
+    return overdrawSum(PCSX::g_emulator->m_gpuLogger.get(), read, x, y, w, h, kind);
+}
+
+LuaOverdrawStats getOverdrawStats(bool read) { return overdrawStats(PCSX::g_emulator->m_gpuLogger.get(), read); }
 
 void startGPUDump(PCSX::LuaFFI::LuaFile* file) { PCSX::g_emulator->m_gpuDumper->start(file->file); }
 void stopGPUDump() { PCSX::g_emulator->m_gpuDumper->stop(); }
@@ -284,7 +301,19 @@ void rewindGPUDumpPlayer() { PCSX::g_emulator->m_gpuDumpPlayer->rewind(); }
 uint64_t getGPUDumpPlayerFrame() { return PCSX::g_emulator->m_gpuDumpPlayer->frame(); }
 uint64_t getGPUDumpPlayerFrameCount() { return PCSX::g_emulator->m_gpuDumpPlayer->frameCount(); }
 bool seekGPUDumpPlayer(uint64_t frame) { return PCSX::g_emulator->m_gpuDumpPlayer->seek(frame); }
-void setGPUDumpPlayerLogging(bool enabled) { PCSX::g_emulator->m_gpuDumpPlayer->logger()->setLogging(enabled); }
+void setGPUDumpPlayerLogging(bool enabled, bool overdrawStats) {
+    auto logger = PCSX::g_emulator->m_gpuDumpPlayer->logger();
+    logger->setLogging(enabled);
+    // The overdraw counts need the heatmaps, which need an OpenGL context.
+    if (enabled && overdrawStats) logger->enable();
+    logger->m_overdrawStats = overdrawStats;
+}
+LuaOverdrawStats getGPUDumpPlayerOverdrawStats(bool read) {
+    return overdrawStats(PCSX::g_emulator->m_gpuDumpPlayer->logger(), read);
+}
+uint64_t getGPUDumpPlayerOverdrawSum(bool read, int x, int y, int w, int h, int kind) {
+    return overdrawSum(PCSX::g_emulator->m_gpuDumpPlayer->logger(), read, x, y, w, h, kind);
+}
 uint32_t getGPUDumpPlayerLoggedCount() { return PCSX::g_emulator->m_gpuDumpPlayer->logger()->loggedCount(); }
 // Index is the node's position in the player logger's list.
 static PCSX::GPU::Logged* getGPUDumpPlayerNode(unsigned index) {
@@ -543,6 +572,8 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, seekGPUDumpPlayer);
     REGISTER(L, setGPUDumpPlayerLogging);
     REGISTER(L, getGPUDumpPlayerLoggedCount);
+    REGISTER(L, getGPUDumpPlayerOverdrawStats);
+    REGISTER(L, getGPUDumpPlayerOverdrawSum);
     REGISTER(L, getGPUDumpPlayerNodeName);
     REGISTER(L, setGPUDumpPlayerNodeColor);
     REGISTER(L, setGPUDumpPlayerNodeSemiTransparent);

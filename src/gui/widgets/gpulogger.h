@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "core/gpu.h"
+#include "core/gpulogger.h"
 #include "gui/widgets/filedialog.h"
 #include "imgui.h"
 #include "support/eventbus.h"
@@ -64,6 +65,9 @@ class GPULogger {
     void drawHighlightOptions(NodeFlags& flags);
     void drawVramBreakpoints(PCSX::GPULogger* logger);
     void drawFrameStats(PCSX::GPULogger* logger);
+    void drawOverdrawKinds(const char* id, const PCSX::GPULogger::OverdrawStats& stats);
+    void drawOverdrawHistory(PCSX::GPULogger* logger);
+    void drawOverdrawCompare(const PCSX::GPULogger::OverdrawFrame& a, const PCSX::GPULogger::OverdrawFrame& b);
     void drawOrigin(GPU::Logged& logged);
     void drawNode(PCSX::GPULogger* logger, GPU::Logged& logged, int n, NodeFlags& flags);
     void drawOutputOptions();
@@ -80,6 +84,9 @@ class GPULogger {
     bool m_setHighlightRange = false;
     bool m_hoverHighlight = false;
     uint64_t m_frameCounterOrigin = 0;
+    // The two frames of the overdraw history being compared, by frame number. Unset while ~0.
+    uint64_t m_compareA = ~uint64_t(0);
+    uint64_t m_compareB = ~uint64_t(0);
     unsigned m_beginHighlight = 0;
     unsigned m_endHighlight = std::numeric_limits<unsigned>::max();
     union {

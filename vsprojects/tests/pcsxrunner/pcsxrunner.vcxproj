@@ -283,6 +283,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump-deinterlace.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-raster.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpulogger-overdraw.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-threaded.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gte.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\libc.cc" />

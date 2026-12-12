@@ -152,13 +152,17 @@ LuaScreenShot takeScreenShot();
 double getGuestFPS();
 void setGPULogging(bool enabled, bool overdrawStats);
 typedef struct {
-    bool valid;
     uint64_t total;
     uint32_t pixels, max;
     uint32_t buckets[5];
+} LuaOverdrawCounts;
+typedef struct {
+    bool valid;
+    LuaOverdrawCounts all;
+    LuaOverdrawCounts byKind[4];
 } LuaOverdrawStats;
 LuaOverdrawStats getOverdrawStats(bool read);
-uint64_t getOverdrawSum(bool read, int x, int y, int w, int h);
+uint64_t getOverdrawSum(bool read, int x, int y, int w, int h, int kind);
 void startGPUDump(LuaFile*);
 void stopGPUDump();
 bool isGPUDumpArmed();
@@ -171,8 +175,10 @@ void rewindGPUDumpPlayer();
 uint64_t getGPUDumpPlayerFrame();
 uint64_t getGPUDumpPlayerFrameCount();
 bool seekGPUDumpPlayer(uint64_t frame);
-void setGPUDumpPlayerLogging(bool enabled);
+void setGPUDumpPlayerLogging(bool enabled, bool overdrawStats);
 uint32_t getGPUDumpPlayerLoggedCount();
+LuaOverdrawStats getGPUDumpPlayerOverdrawStats(bool read);
+uint64_t getGPUDumpPlayerOverdrawSum(bool read, int x, int y, int w, int h, int kind);
 const char* getGPUDumpPlayerNodeName(unsigned index);
 bool setGPUDumpPlayerNodeColor(unsigned index, unsigned vertex, uint32_t color);
 bool setGPUDumpPlayerNodeSemiTransparent(unsigned index, bool semi);
@@ -313,6 +319,35 @@ local jumpToMemory = noJit(function(address, width)
     if type(width) ~= 'number' then error 'PCSX.GUI.jumpToMemory requires a numeric width' end
     C.jumpToMemory(address, width)
 end)
+
+-- The kinds of commands the overdraw counts are split by, in the order of GPULogger::OverdrawKind.
+local overdrawKinds = { 'polygons', 'rectangles', 'lines', 'transfers' }
+local function overdrawKind(kind)
+    if kind == nil then return -1 end
+    for i, name in ipairs(overdrawKinds) do
+        if name == kind then return i - 1 end
+    end
+    error('unknown overdraw kind: ' .. tostring(kind))
+end
+
+local function overdrawCounts(c)
+    local total = tonumber(c.total)
+    return {
+        total = total,
+        pixels = c.pixels,
+        max = c.max,
+        mean = c.pixels > 0 and total / c.pixels or 0,
+        buckets = { c.buckets[0], c.buckets[1], c.buckets[2], c.buckets[3], c.buckets[4] },
+    }
+end
+
+local function overdrawStats(s)
+    if not s.valid then return nil end
+    local ret = overdrawCounts(s.all)
+    ret.byKind = {}
+    for i, name in ipairs(overdrawKinds) do ret.byKind[name] = overdrawCounts(s.byKind[i - 1]) end
+    return ret
+end
 
 local function scheduleInterrupt(eCycle)
     if type(eCycle) ~= 'number' then error 'PCSX.scheduleInterrupt requires a numeric cycle count' end
@@ -502,19 +537,10 @@ PCSX = {
         end,
         getGuestFPS = function() return C.getGuestFPS() end,
         setLogging = function(enabled, overdrawStats) C.setGPULogging(enabled, overdrawStats == true) end,
-        getOverdrawSum = function(read, x, y, w, h) return tonumber(C.getOverdrawSum(read == true, x, y, w, h)) end,
-        getOverdrawStats = function(read)
-            local s = C.getOverdrawStats(read == true)
-            if not s.valid then return nil end
-            local total = tonumber(s.total)
-            return {
-                total = total,
-                pixels = s.pixels,
-                max = s.max,
-                mean = s.pixels > 0 and total / s.pixels or 0,
-                buckets = { s.buckets[0], s.buckets[1], s.buckets[2], s.buckets[3], s.buckets[4] },
-            }
+        getOverdrawSum = function(read, x, y, w, h, kind)
+            return tonumber(C.getOverdrawSum(read == true, x, y, w, h, overdrawKind(kind)))
         end,
+        getOverdrawStats = function(read) return overdrawStats(C.getOverdrawStats(read == true)) end,
         getVRAM = function() return Support.File._createSliceWrapper(C.getVRAM()) end,
         startDump = function(file)
             if type(file) == 'string' then file = Support.File.open(file, 'TRUNCATE') end
@@ -543,7 +569,14 @@ PCSX = {
             -- Ends up where rewind() then that many step() calls would. False past the last frame.
             seek = function(frame) return C.seekGPUDumpPlayer(frame) end,
             -- The player's own GPU logger, holding the commands of the last frame played.
-            setLogging = function(enabled) C.setGPUDumpPlayerLogging(enabled) end,
+            -- overdrawStats needs the heatmaps, so an OpenGL context: it does nothing without the GUI.
+            setLogging = function(enabled, overdrawStats)
+                C.setGPUDumpPlayerLogging(enabled, overdrawStats == true)
+            end,
+            getOverdrawSum = function(read, x, y, w, h, kind)
+                return tonumber(C.getGPUDumpPlayerOverdrawSum(read == true, x, y, w, h, overdrawKind(kind)))
+            end,
+            getOverdrawStats = function(read) return overdrawStats(C.getGPUDumpPlayerOverdrawStats(read == true)) end,
             getLoggedCount = function() return C.getGPUDumpPlayerLoggedCount() end,
             -- Nodes are indexed from 0 in the order they were logged. An edited node replays with the
             -- edit; the logged node itself is left alone.

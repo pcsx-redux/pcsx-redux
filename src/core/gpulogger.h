@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <array>
+#include <deque>
 #include <filesystem>
 #include <type_traits>
 #include <utility>
@@ -57,13 +58,28 @@ class GPULogger {
 
     // Per-pixel touch counts of one complete frame, reduced from the heatmap accumulation buffers.
     // Buckets are pixels touched 1, 2, 3-4, 5-8 and 9+ times.
-    struct OverdrawStats {
+    struct OverdrawCounts {
         uint64_t total = 0;
         unsigned pixels = 0;
         unsigned max = 0;
         std::array<unsigned, 5> buckets{};
         float mean() const { return pixels ? float(total) / float(pixels) : 0.0f; }
+        void add(unsigned count);
     };
+    // Which kind of command touched the pixels. Fills and transfers are GP0(02h) fills and the VRAM
+    // copies and uploads (writes), and the VRAM downloads (reads).
+    enum class OverdrawKind : unsigned { Polygons, Rectangles, Lines, Transfers, Count };
+    static constexpr unsigned c_overdrawKinds = unsigned(OverdrawKind::Count);
+    // The counts of all commands, and the counts of each kind of command on its own.
+    struct OverdrawStats : OverdrawCounts {
+        std::array<OverdrawCounts, c_overdrawKinds> byKind{};
+    };
+    // The statistics of one past frame, kept so two frames can be compared.
+    struct OverdrawFrame {
+        uint64_t frame = 0;
+        OverdrawStats written, read;
+    };
+    static constexpr size_t c_overdrawHistorySize = 600;
 
     // The emulator's logger follows the emulator: its frames are the emulator's vsyncs and it records
     // the guest pc. A logger owned by a detached GPU (the dump player's) is told which frame it is on
@@ -136,15 +152,21 @@ class GPULogger {
         if (m_enabled) {
             // Only primitives are clipped to the drawing area; fills and blits ignore it.
             constexpr bool clipped = requires { data.offset; };
-            addNodeInternal(new T(data), origin, value, length, clipped);
+            addNodeInternal(new T(data), origin, value, length, clipped, overdrawKindOf<T>());
         }
     }
     float getGuestFPS() const { return m_guestFPS; }
     const OverdrawStats& getWrittenOverdraw() const { return m_writtenOverdraw; }
     const OverdrawStats& getReadOverdraw() const { return m_readOverdraw; }
     bool hasOverdrawStats() const { return m_hasOverdrawStats; }
-    // Sum of the touch counts over a VRAM rectangle, from the same frame as the stats above.
+    // Sum of the touch counts over a VRAM rectangle, from the same frame as the stats above. With a kind, only
+    // the touches of that kind of command are summed.
     uint64_t getOverdrawSum(bool read, int x, int y, int w, int h) const;
+    uint64_t getOverdrawSum(bool read, int x, int y, int w, int h, OverdrawKind kind) const;
+    // The statistics of the last frames, oldest first. It restarts when the frames go backwards, such as when
+    // the dump player rewinds or seeks.
+    const std::deque<OverdrawFrame>& getOverdrawHistory() const { return m_overdrawHistory; }
+    void clearOverdrawHistory() { m_overdrawHistory.clear(); }
     // Reading the counts back stalls the GL pipeline once per frame, so it only runs when asked for.
     bool m_overdrawStats = false;
     void replay(GPU*);
@@ -174,17 +196,39 @@ class GPULogger {
     void bindReadHighlight() { m_readHighlightTex.bind(); }
 
   private:
+    template <typename T>
+    struct IsPoly : std::false_type {};
+    template <GPU::Shading s, GPU::Shape sh, GPU::Textured t, GPU::Blend b, GPU::Modulation m>
+    struct IsPoly<GPU::Poly<s, sh, t, b, m>> : std::true_type {};
+    template <typename T>
+    struct IsLine : std::false_type {};
+    template <GPU::Shading s, GPU::LineType l, GPU::Blend b>
+    struct IsLine<GPU::Line<s, l, b>> : std::true_type {};
+    template <typename T>
+    struct IsRect : std::false_type {};
+    template <GPU::Size sz, GPU::Textured t, GPU::Blend b, GPU::Modulation m>
+    struct IsRect<GPU::Rect<sz, t, b, m>> : std::true_type {};
+    // Commands that touch no pixel are given a kind too; it is never used.
+    template <typename T>
+    static constexpr OverdrawKind overdrawKindOf() {
+        if constexpr (IsPoly<T>::value) return OverdrawKind::Polygons;
+        if constexpr (IsRect<T>::value) return OverdrawKind::Rectangles;
+        if constexpr (IsLine<T>::value) return OverdrawKind::Lines;
+        return OverdrawKind::Transfers;
+    }
     // Fills the drawing area with the clear color at the start of a frame when the free camera asks for it, so
     // the parts of the screen the game never draws show that color instead of older frames.
     void clearFrameIfRequested();
     void startNewFrame();
     void dropFramesBefore(uint64_t frame);
-    void addNodeInternal(GPU::Logged* node, GPU::Logged::Origin, uint32_t value, uint32_t length, bool clipped);
+    void addNodeInternal(GPU::Logged* node, GPU::Logged::Origin, uint32_t value, uint32_t length, bool clipped,
+                         OverdrawKind kind);
     void checkVramBreakpoints(GPU::Logged* node);
     unsigned scanVramBreakpoints(GPU::Logged* node, GPU::Logged::PixelOp op);
     void triggerVramBreakpoint(GPU::Logged* node, unsigned hit, const char* what);
     void publishHeatmaps();
-    void accumulateOverdraw(GPU::Logged* node, bool clipped);
+    void accumulateOverdraw(GPU::Logged* node, bool clipped, OverdrawKind kind);
+    void drawFootprint(GPU::Logged* node, GPU::Logged::PixelOp op);
     void readOverdraw(OpenGL::Framebuffer& fb, OverdrawStats& stats, std::vector<float>& pixels);
 
     EventBus::Listener m_listener;
@@ -209,7 +253,11 @@ class GPULogger {
     OverdrawStats m_writtenOverdraw, m_readOverdraw;
     bool m_hasOverdrawStats = false;
     bool m_overdrawDirty = false;
+    // Whether the statistics were on when the frame being drawn started, so its counts by kind are complete.
+    bool m_kindsComplete = false;
+    // Four counts per pixel, one per kind of command, in the order of OverdrawKind.
     std::vector<float> m_writtenOverdrawPixels, m_readOverdrawPixels;
+    std::deque<OverdrawFrame> m_overdrawHistory;
     GPU::LoggedList m_list;
     Slice m_vram;
     GPU::DrawEnvironment m_environment = {};
@@ -229,6 +277,9 @@ class GPULogger {
     // The heatmaps accumulate into these during a frame, and are copied to the displayed ones when it ends.
     OpenGL::Framebuffer m_writtenAccumFB, m_readAccumFB;
     OpenGL::Texture m_writtenAccumTex, m_readAccumTex;
+    // The same counts split by kind of command, one channel each. Only drawn while the statistics are on.
+    OpenGL::Framebuffer m_writtenKindsFB, m_readKindsFB;
+    OpenGL::Texture m_writtenKindsTex, m_readKindsTex;
     OpenGL::VertexArray m_vao;
     OpenGL::VertexBuffer m_vbo;
     OpenGL::Program m_program;

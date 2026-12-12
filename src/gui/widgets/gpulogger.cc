@@ -487,11 +487,189 @@ void PCSX::Widgets::GPULogger::drawFrameStats(PCSX::GPULogger* logger) {
                 ImGui::Unindent();
             };
             showOverdraw(_("Pixels written"), logger->getWrittenOverdraw());
+            drawOverdrawKinds("WrittenKinds", logger->getWrittenOverdraw());
             showOverdraw(_("Pixels read"), logger->getReadOverdraw());
+            drawOverdrawKinds("ReadKinds", logger->getReadOverdraw());
         }
+        if (logger->m_overdrawStats) drawOverdrawHistory(logger);
 
         ImGui::TreePop();
     }
+}
+
+static const char* overdrawKindName(unsigned kind) {
+    switch (PCSX::GPULogger::OverdrawKind(kind)) {
+        case PCSX::GPULogger::OverdrawKind::Polygons:
+            return _("Polygons");
+        case PCSX::GPULogger::OverdrawKind::Rectangles:
+            return _("Rectangles");
+        case PCSX::GPULogger::OverdrawKind::Lines:
+            return _("Lines");
+        default:
+            return _("Fills and transfers");
+    }
+}
+
+void PCSX::Widgets::GPULogger::drawOverdrawKinds(const char* id, const PCSX::GPULogger::OverdrawStats& stats) {
+    constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit;
+    ImGui::Indent();
+    if (ImGui::BeginTable(id, 6, flags)) {
+        ImGui::TableSetupColumn(_("Kind"));
+        ImGui::TableSetupColumn(_("Pixels"));
+        ImGui::TableSetupColumn(_("Touches"));
+        ImGui::TableSetupColumn(_("Share"));
+        ImGui::TableSetupColumn(_("Mean"));
+        ImGui::TableSetupColumn(_("Max"));
+        ImGui::TableHeadersRow();
+        for (unsigned k = 0; k < PCSX::GPULogger::c_overdrawKinds; k++) {
+            auto& o = stats.byKind[k];
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(overdrawKindName(k));
+            ImGui::TableNextColumn();
+            ImGui::Text("%u", o.pixels);
+            ImGui::TableNextColumn();
+            ImGui::Text("%llu", (unsigned long long)o.total);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.1f%%", stats.total ? 100.0 * double(o.total) / double(stats.total) : 0.0);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.2f", o.mean());
+            ImGui::TableNextColumn();
+            ImGui::Text("%u", o.max);
+        }
+        ImGui::EndTable();
+    }
+    ImGui::Unindent();
+}
+
+void PCSX::Widgets::GPULogger::drawOverdrawHistory(PCSX::GPULogger* logger) {
+    auto& history = logger->getOverdrawHistory();
+    std::string label = fmt::format(f_("Overdraw per frame ({} frames)###OverdrawHistory"), history.size());
+    if (!ImGui::TreeNode(label.c_str())) return;
+    if (ImGui::Button(_("Clear"))) {
+        logger->clearOverdrawHistory();
+        m_compareA = m_compareB = ~uint64_t(0);
+    }
+    ImGui::SameLine();
+    ImGuiHelpers::ShowHelpMarker(
+        _("The overdraw statistics of the last frames, newest last. Pick a frame in the A column and another in the "
+          "B column to compare them below. The list starts over when the frames go backwards, such as when a dump "
+          "is rewound."));
+    const PCSX::GPULogger::OverdrawFrame* a = nullptr;
+    const PCSX::GPULogger::OverdrawFrame* b = nullptr;
+    constexpr ImGuiTableFlags flags =
+        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
+    const unsigned columns = 7 + PCSX::GPULogger::c_overdrawKinds;
+    if (ImGui::BeginTable("OverdrawHistoryTable", columns, flags,
+                          ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 12))) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("A");
+        ImGui::TableSetupColumn("B");
+        ImGui::TableSetupColumn(_("Frame"));
+        ImGui::TableSetupColumn(_("Pixels"));
+        ImGui::TableSetupColumn(_("Touches"));
+        ImGui::TableSetupColumn(_("Max"));
+        for (unsigned k = 0; k < PCSX::GPULogger::c_overdrawKinds; k++) ImGui::TableSetupColumn(overdrawKindName(k));
+        ImGui::TableSetupColumn(_("Read touches"));
+        ImGui::TableHeadersRow();
+        for (auto& f : history) {
+            ImGui::PushID(&f);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            if (ImGui::RadioButton("##a", m_compareA == f.frame)) m_compareA = f.frame;
+            ImGui::TableNextColumn();
+            if (ImGui::RadioButton("##b", m_compareB == f.frame)) m_compareB = f.frame;
+            ImGui::TableNextColumn();
+            ImGui::Text("%llu", (unsigned long long)(f.frame - std::min(f.frame, m_frameCounterOrigin)));
+            ImGui::TableNextColumn();
+            ImGui::Text("%u", f.written.pixels);
+            ImGui::TableNextColumn();
+            ImGui::Text("%llu", (unsigned long long)f.written.total);
+            ImGui::TableNextColumn();
+            ImGui::Text("%u", f.written.max);
+            for (unsigned k = 0; k < PCSX::GPULogger::c_overdrawKinds; k++) {
+                ImGui::TableNextColumn();
+                ImGui::Text("%llu", (unsigned long long)f.written.byKind[k].total);
+            }
+            ImGui::TableNextColumn();
+            ImGui::Text("%llu", (unsigned long long)f.read.total);
+            ImGui::PopID();
+            if (f.frame == m_compareA) a = &f;
+            if (f.frame == m_compareB) b = &f;
+        }
+        ImGui::EndTable();
+    }
+    if (a && b) {
+        drawOverdrawCompare(*a, *b);
+    } else {
+        ImGui::TextUnformatted(_("Pick two frames to compare them."));
+    }
+    ImGui::TreePop();
+}
+
+void PCSX::Widgets::GPULogger::drawOverdrawCompare(const PCSX::GPULogger::OverdrawFrame& a,
+                                                   const PCSX::GPULogger::OverdrawFrame& b) {
+    constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit;
+    if (!ImGui::BeginTable("OverdrawCompare", 4, flags)) return;
+    const auto frameA = (unsigned long long)(a.frame - std::min(a.frame, m_frameCounterOrigin));
+    const auto frameB = (unsigned long long)(b.frame - std::min(b.frame, m_frameCounterOrigin));
+    ImGui::TableSetupColumn("");
+    ImGui::TableSetupColumn(fmt::format(f_("A: frame {}"), frameA).c_str());
+    ImGui::TableSetupColumn(fmt::format(f_("B: frame {}"), frameB).c_str());
+    ImGui::TableSetupColumn("B - A");
+    ImGui::TableHeadersRow();
+    auto row = [](const char* name, int64_t va, int64_t vb) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(name);
+        ImGui::TableNextColumn();
+        ImGui::Text("%lld", (long long)va);
+        ImGui::TableNextColumn();
+        ImGui::Text("%lld", (long long)vb);
+        ImGui::TableNextColumn();
+        const int64_t d = vb - va;
+        if (d == 0) {
+            ImGui::TextDisabled("0");
+        } else {
+            ImGui::TextColored(d > 0 ? ImVec4(1.0f, 0.45f, 0.35f, 1.0f) : ImVec4(0.4f, 0.85f, 0.4f, 1.0f), "%+lld",
+                               (long long)d);
+        }
+    };
+    auto meanRow = [](const char* name, float va, float vb) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(name);
+        ImGui::TableNextColumn();
+        ImGui::Text("%.2f", va);
+        ImGui::TableNextColumn();
+        ImGui::Text("%.2f", vb);
+        ImGui::TableNextColumn();
+        ImGui::Text("%+.2f", vb - va);
+    };
+    auto block = [&](const PCSX::GPULogger::OverdrawStats& sa, const PCSX::GPULogger::OverdrawStats& sb, bool kinds) {
+        row(_("Pixels"), sa.pixels, sb.pixels);
+        row(_("Touches"), sa.total, sb.total);
+        meanRow(_("Mean"), sa.mean(), sb.mean());
+        row(_("Max"), sa.max, sb.max);
+        static const char* const bucketNames[] = {"1x", "2x", "3-4x", "5-8x", "9x+"};
+        for (unsigned i = 0; i < 5; i++) row(bucketNames[i], sa.buckets[i], sb.buckets[i]);
+        if (!kinds) return;
+        for (unsigned k = 0; k < PCSX::GPULogger::c_overdrawKinds; k++) {
+            auto name = fmt::format(f_("{} touches"), overdrawKindName(k));
+            row(name.c_str(), sa.byKind[k].total, sb.byKind[k].total);
+            name = fmt::format(f_("{} pixels"), overdrawKindName(k));
+            row(name.c_str(), sa.byKind[k].pixels, sb.byKind[k].pixels);
+        }
+    };
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(_("Written"));
+    block(a.written, b.written, true);
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(_("Read"));
+    block(a.read, b.read, true);
+    ImGui::EndTable();
 }
 
 void PCSX::Widgets::GPULogger::drawOrigin(GPU::Logged& logged) {
