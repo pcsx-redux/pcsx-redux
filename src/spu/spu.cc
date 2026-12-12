@@ -242,12 +242,14 @@ bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
         // ENDX latches on the end flag.
         spuEndx |= 1u << ch;
 
-        // Keep playing only when the flag byte is exactly 3 (loop-end + repeat) and a loop address
-        // was latched. Requiring exactly 3 avoids loop hang-ups (e.g. DQ4), and the null-loop guard
-        // avoids following an address that was never set. Anything else mutes the voice once this
-        // block has played, and kStopped holds that until it does; the jump to the repeat address
-        // happens at the top of the next call.
-        cursor = (blockFlags != 3 || voice->adpcm.loop() == nullptr) ? AdpcmDecoder::kStopped : voice->adpcm.loop();
+        // Keep playing when bits 0-1 are both set (loop-end + repeat) and a loop address was
+        // latched. The hardware ignores the other bits here: a block flagged 0x07 latches itself
+        // as the loop and repeats it, and 0x0b or 0x83 repeat like 0x03 (nugget
+        // tests/spu/flag07). The null-loop guard avoids following an address that was never set.
+        // Anything else mutes the voice once this block has played, and kStopped holds that until
+        // it does; the jump to the repeat address happens at the top of the next call.
+        cursor = ((blockFlags & 3) != 3 || voice->adpcm.loop() == nullptr) ? AdpcmDecoder::kStopped
+                                                                         : voice->adpcm.loop();
     }
 
     // The address counter is 19 bits wide: a stream with no end flag runs off the top of
@@ -761,8 +763,14 @@ void PCSX::SPU::impl::mixChunk(int n) {
     // CD audio has joined the voices already (mixCdInput), ahead of main volume.
     const int64_t mainLeft = m_mainLeftWritten ? m_mainVolume.left() : kVoiceVolumeUnity;
     const int64_t mainRight = m_mainRightWritten ? m_mainVolume.right() : kVoiceVolumeUnity;
+    const bool reverbIrq = (spuCtrl & ControlFlags::IRQEnable) && irqAddress;
+    m_reverb.irqIndex = reverbIrq ? static_cast<int>((irqAddress - spuRamBase) >> 1) : -1;
     for (ns = 0; ns < n; ns++) {
         SSumL[ns] += m_reverb.mixLeft(ns, spuMem, spuCtrl);
+        if (m_reverb.irqHit) {
+            m_reverb.irqHit = false;
+            triggerIrq();
+        }
         SSumL[ns] = static_cast<int>(SSumL[ns] * mainLeft / kVoiceVolumeUnity);
         *pS++ = std::clamp(SSumL[ns] / volumeDivisor, -kMixSampleClamp, kMixSampleClamp);
         SSumL[ns] = 0;
