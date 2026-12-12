@@ -12,7 +12,9 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <array>
 #include <numbers>
+#include <random>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -29,6 +31,54 @@ double snr(const std::vector<int16_t>& source, const std::vector<int16_t>& decod
         noise += e * e;
     }
     return 10.0 * log10(signal / std::max(noise, 1e-9));
+}
+
+// Two seconds of noise-like SPU material at 44100 Hz: twelve sines at random frequencies between 100 Hz and
+// 8 kHz, with random phases and 1/sqrt(f) amplitudes, normalised to a -12 dBFS peak. mt19937's raw output is
+// specified by the standard, so the signal is the same everywhere.
+std::vector<int16_t> spuNoise() {
+    constexpr unsigned c_rate = 44100;
+    constexpr unsigned c_length = 2 * c_rate;
+    std::mt19937 rng(1);
+    auto uniform = [&rng](double lo, double hi) { return lo + (hi - lo) * (rng() / 4294967296.0); };
+    std::array<std::pair<double, double>, 12> sines;
+    for (auto& [frequency, phase] : sines) {
+        frequency = uniform(100.0, 8000.0);
+        phase = uniform(0.0, 2.0 * std::numbers::pi);
+    }
+    std::vector<double> raw(c_length);
+    double peak = 0.0;
+    for (unsigned i = 0; i < c_length; i++) {
+        double v = 0.0;
+        for (auto& [frequency, phase] : sines) {
+            v += sin(2.0 * std::numbers::pi * frequency * i / c_rate + phase) / sqrt(frequency);
+        }
+        raw[i] = v;
+        peak = std::max(peak, fabs(v));
+    }
+    const double scale = pow(10.0, -12.0 / 20.0) * 32767.0 / peak;
+    std::vector<int16_t> source(c_length);
+    for (unsigned i = 0; i < c_length; i++) source[i] = static_cast<int16_t>(lrint(raw[i] * scale));
+    return source;
+}
+
+double spuNoiseSNR() {
+    const auto source = spuNoise();
+    std::vector<int16_t> padded = source;
+    padded.resize((source.size() + 27) / 28 * 28, 0);
+    PCSX::ADPCM::Encoder encoder;
+    encoder.reset(PCSX::ADPCM::Encoder::Mode::Normal);
+    PCSX::ADPCM::Decoder decoder;
+    std::vector<int16_t> decoded;
+    for (size_t i = 0; i < padded.size(); i += 28) {
+        uint8_t block[16];
+        encoder.processSPUBlock(padded.data() + i, block, PCSX::ADPCM::Encoder::BlockAttribute::OneShot);
+        int16_t samples[28];
+        decoder.decodeSPUBlock(block, samples);
+        decoded.insert(decoded.end(), samples, samples + 28);
+    }
+    decoded.resize(source.size());
+    return snr(source, decoded);
 }
 
 }  // namespace
@@ -63,3 +113,8 @@ TEST(ADPCM, eightBitMonoToneDecodesAbove76dB) {
 
     EXPECT_GE(snr(source, decoded), 76.0);
 }
+
+// The encoder used to pick the filter with the smallest peak residual and the shift that peak asks for. On
+// noise-like material that measured 37.8 dB here; trying each filter at the peak's shift and its neighbours,
+// and keeping the lowest squared error of the decoded unit, gives 39.2 dB.
+TEST(ADPCM, spuNoiseDecodesAbove38dB) { EXPECT_GE(spuNoiseSNR(), 38.5); }
