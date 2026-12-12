@@ -44,7 +44,7 @@
 // - v0.43 (2021/03/12): added OptFooterExtraHeight to allow for custom drawing at the bottom of the editor [@leiradel]
 // - v0.44 (2021/03/12): use ImGuiInputTextFlags_AlwaysOverwrite in 1.82 + fix hardcoded width.
 // - v0.50 (2021/11/12): various fixes for recent dear imgui versions (fixed misuse of clipper, relying on SetKeyboardFocusHere() handling scrolling from 1.85). added default size.
-// - PCSX-Redux: mouse drag selection of bytes, CTRL-C copies the selection as hex text, CTRL-V pastes hex text at the selection.
+// - PCSX-Redux: mouse drag selection of bytes, CTRL-C copies the selection as hex dump text (address, bytes, ASCII), CTRL-V pastes hex text at the selection.
 //
 // Todo/Bugs:
 // - This is generally old/crappy code, it should work but isn't very good.. to be rewritten some day.
@@ -203,6 +203,7 @@ private:
     ImU8 ReadByte(size_t addr) const;
     size_t AddrFromPoint(const Sizes& s, const ImVec2& origin, const ImVec2& point, size_t mem_size) const;
     void CopySelection(size_t mem_size) const;
+    std::string GetSelectionAsText(size_t mem_size) const;
     bool PasteClipboard(size_t mem_size);
     void DrawPreviewData(size_t addr, size_t mem_size, ImGuiDataType data_type, DataFormat data_format, char* out_buf, size_t out_buf_size) const;
 };
