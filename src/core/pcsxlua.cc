@@ -914,6 +914,84 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
         },
         -1);
     L.declareFunc(
+        "runSlice",
+        [](lua_State* L_) -> int {
+            Lua L(L_);
+            if ((L.gettop() != 1) || !L.istable(1)) {
+                return L.error("runSlice takes a single table argument");
+            }
+            L.getfield("cycles", 1);
+            if (!L.isnumber()) {
+                L.pop();
+                return L.error("runSlice needs a number of cycles to run");
+            }
+            const lua_Number cyclesArg = L.tonumber();
+            L.pop();
+            // Converting a negative or NaN double to an unsigned integer is undefined.
+            if (!(cyclesArg >= 0)) return L.error("runSlice needs a non-negative number of cycles");
+            const uint64_t cycles = uint64_t(cyclesArg);
+            L.getfield("sandbox", 1);
+            const bool sandbox = L.toboolean();
+            L.pop();
+
+            uint64_t spent = 0;
+            uint64_t violations = 0;
+            bool clean = true;
+            const auto outcome = g_emulator->m_cpu->RunSlice(cycles, sandbox, spent, violations, clean);
+            switch (outcome) {
+                case R3000Acpu::RunSliceResult::Reentered:
+                    return L.error(
+                        "runSlice can't be nested: this one was called from inside another runSlice or callGuest, "
+                        "from a Lua handler run by one of its accesses, such as a PCSX.execSlots function. Use "
+                        "PCSX.stopSlice() there instead.");
+                case R3000Acpu::RunSliceResult::Unsupported:
+                    return L.error(
+                        "runSlice needs the interpreter: the recompilers emit no per-instruction checks, so they "
+                        "can't be stopped on an arbitrary pc. Start with -interpreter, or turn the dynarec off in "
+                        "Emulation settings and reboot the emulator.");
+                case R3000Acpu::RunSliceResult::Unclean:
+                    return L.error("runSlice: the guest never reached a clean boundary, it is chaining branches");
+                default:
+                    break;
+            }
+
+            L.newtable();
+            L.push("status");
+            switch (outcome) {
+                case R3000Acpu::RunSliceResult::Stopped:
+                    L.push("stopped");
+                    break;
+                case R3000Acpu::RunSliceResult::FetchViolation:
+                    L.push("fetchViolation");
+                    break;
+                default:
+                    L.push("cycles");
+                    break;
+            }
+            L.settable();
+            L.push("cycles");
+            L.push(lua_Number(spent));
+            L.settable();
+            L.push("violations");
+            L.push(lua_Number(violations));
+            L.settable();
+            L.push("pc");
+            L.push(lua_Number(uint32_t(g_emulator->m_cpu->m_regs.pc)));
+            L.settable();
+            L.push("clean");
+            L.push(clean);
+            L.settable();
+            return 1;
+        },
+        -1);
+    L.declareFunc(
+        "stopSlice",
+        [](lua_State* L_) -> int {
+            g_emulator->m_cpu->stopSlice();
+            return 0;
+        },
+        -1);
+    L.declareFunc(
         "getSaveStateProtoSchema",
         [](lua_State* L_) -> int {
             Lua L(L_);
