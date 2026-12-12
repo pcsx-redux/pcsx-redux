@@ -109,13 +109,11 @@ class GPU {
         bool active;    // between the GP1(07h) Y1 and Y2 lines
     };
     BeamPosition beamPosition();
-    // GP1(07h) Y1 and Y2. A range never written reads as Y1=10h, Y2=100h, what GP1(00h) sets.
+    // GP1(07h) Y1 and Y2. Before the first GP1(07h) they are Y1=10h, Y2=100h (kDefaultVerticalRange).
     std::pair<uint32_t, uint32_t> verticalRange() const {
-        const uint32_t y1 = m_statusControl[7] & 0x3ff;
-        const uint32_t y2 = (m_statusControl[7] >> 10) & 0x3ff;
-        if ((y1 | y2) == 0) return {0x10, 0x100};
-        return {y1, y2};
+        return {m_statusControl[7] & 0x3ff, (m_statusControl[7] >> 10) & 0x3ff};
     }
+    static constexpr uint32_t kDefaultVerticalRange = 0x07000000 | (0x100 << 10) | 0x10;
     // When 0 or 1, readStatusFromBus() reports this as GPUSTAT.31 in NTSC 480i instead of following the
     // emulated beam, and leaves GPUSTAT.13 clear. Set by the GPU dump player.
     int8_t m_fieldOverride = -1;
