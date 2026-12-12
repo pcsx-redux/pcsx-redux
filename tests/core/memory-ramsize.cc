@@ -233,7 +233,32 @@ class MemoryBusError : public MemoryRamSize {
         hw.write32(0x1f80101c, 0x00080777);
         setRamSize(0xb88);
     }
+    void lua(const char* code) { (*m_emulator->m_lua).load(code, "test"); }
+    double luaNumber(const char* name) {
+        auto L = *m_emulator->m_lua;
+        L.getfield(name, LUA_GLOBALSINDEX);
+        const double value = L.isnil() ? -1 : L.tonumber();
+        L.pop();
+        return value;
+    }
+    // Runs one store, t1 to t0 + offset, through the interpreter, and says whether it took DBE.
+    bool storeTakesBusError(uint32_t opcode, uint32_t base, int16_t offset, uint32_t value) {
+        auto& regs = m_emulator->m_cpu->m_regs;
+        // The interpreter's dispatch tables are picked here, which psxInit leaves to the reset path.
+        m_emulator->m_cpu->SetPGXPMode(0);
+        const uint32_t instructions[2] = {(opcode << 26) | (8 << 21) | (9 << 16) | uint16_t(offset), 0};
+        memcpy(&m_mem->m_wram[0x10000], instructions, sizeof(instructions));
+        regs.GPR.r[8] = base;
+        regs.GPR.r[9] = value;
+        regs.pc.raw() = 0x80010000;
+        const auto result = m_emulator->m_cpu->RunUntil(0x80010004, 100);
+        return (result == PCSX::R3000Acpu::RunUntilResult::Exception) && (((regs.CP0.n.Cause >> 2) & 0x1f) == 7);
+    }
 };
+
+constexpr uint32_t c_opSW = 0x2b;
+constexpr uint32_t c_opSWL = 0x2a;
+constexpr uint32_t c_opSWR = 0x2e;
 
 }  // namespace
 
@@ -298,4 +323,28 @@ TEST_F(MemoryBusError, OnlyArmedAccessesFault) {
     m_mem->read32(0x1f801130);
     EXPECT_FALSE(m_mem->m_busErrorTaken);
     EXPECT_FALSE(m_mem->m_busErrorArmed);
+}
+
+// SWL and SWR read the word they merge into, but that read is the emulator's: whether they fault,
+// and which Lua handler answers, is decided by the store, as for SW.
+TEST_F(MemoryBusError, PartialStoresFaultLikeSW) {
+    for (uint32_t opcode : {c_opSW, c_opSWL, c_opSWR}) {
+        EXPECT_TRUE(storeTakesBusError(opcode, 0x80800000, opcode == c_opSW ? 0 : 1, 0x12345678)) << opcode;
+    }
+}
+
+TEST_F(MemoryBusError, PartialStoresIgnoreAReadHandler) {
+    lua("function UnknownMemoryRead(address, size) return 0 end");
+    for (uint32_t opcode : {c_opSW, c_opSWL, c_opSWR}) {
+        EXPECT_TRUE(storeTakesBusError(opcode, 0x80800000, opcode == c_opSW ? 0 : 1, 0x12345678)) << opcode;
+    }
+}
+
+TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
+    lua("function UnknownMemoryWrite(address, size, value) stores = (stores or 0) + 1 return true end");
+    int stores = 0;
+    for (uint32_t opcode : {c_opSW, c_opSWL, c_opSWR}) {
+        EXPECT_FALSE(storeTakesBusError(opcode, 0x80800000, opcode == c_opSW ? 0 : 1, 0x12345678)) << opcode;
+        EXPECT_EQ(luaNumber("stores"), ++stores) << opcode;
+    }
 }

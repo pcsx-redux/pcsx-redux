@@ -1197,13 +1197,14 @@ void InterpretedCPU::psxSWL(uint32_t code) {
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
     addr ^= shift;
-    // the preserved bytes aren't consumed, so msan doesn't check any of them
-    armBusError();
+    // the preserved bytes aren't consumed, so msan doesn't check any of them. The read is the
+    // emulator's own, not a guest access: the store alone decides a bus error, as for SW.
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr, 0);
-    if (busError()) return;
 
+    armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) >> SWL_SHIFT[shift]) | (mem & SWL_MASK[shift]),
                                            PCSX::Memory::leftByteMask(shift));
+    busError();
     /*
     Mem = 1234.  Reg = abcd
     0   123a   (reg >> 24) | (mem & 0xffffff00)
@@ -1218,13 +1219,14 @@ void InterpretedCPU::psxSWR(uint32_t code) {
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
     addr ^= shift;
-    // the preserved bytes aren't consumed, so msan doesn't check any of them
-    armBusError();
+    // the preserved bytes aren't consumed, so msan doesn't check any of them. The read is the
+    // emulator's own, not a guest access: the store alone decides a bus error, as for SW.
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr, 0);
-    if (busError()) return;
 
+    armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) << SWR_SHIFT[shift]) | (mem & SWR_MASK[shift]),
                                            PCSX::Memory::rightByteMask(shift));
+    busError();
 
     /*
     Mem = 1234.  Reg = abcd
