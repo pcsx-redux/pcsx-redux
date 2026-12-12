@@ -47,6 +47,17 @@ void pushEvent(PCSX::Lua L, const PCSX::Events::ExecutionFlow::Reset& e) {
 }
 
 template <>
+void pushEvent(PCSX::Lua L, const PCSX::Events::ExecutionFlow::SaveStateBiosMismatch& e) {
+    L.newtable();
+    L.push("stateBios");
+    L.push(e.stateBios);
+    L.settable();
+    L.push("currentBios");
+    L.push(e.currentBios);
+    L.settable();
+}
+
+template <>
 void pushEvent(PCSX::Lua L, const PCSX::Events::GUI::JumpToPC& e) {
     L.newtable();
     L.push("pc");
@@ -201,6 +212,8 @@ void PCSX::LuaBindings::open_events(Lua L) {
                 createListener<Events::ExecutionFlow::Reset>(L);
             } else if (name == "ExecutionFlow::SaveStateLoaded") {
                 createListener<Events::ExecutionFlow::SaveStateLoaded>(L);
+            } else if (name == "ExecutionFlow::SaveStateBiosMismatch") {
+                createListener<Events::ExecutionFlow::SaveStateBiosMismatch>(L);
             } else if (name == "GUI::JumpToPC") {
                 createListener<Events::GUI::JumpToPC>(L);
             } else if (name == "GUI::JumpToMemory") {

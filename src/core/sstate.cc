@@ -90,6 +90,22 @@ void deserializePads(const PCSX::SaveStates::SaveState& state) {
 
 PCSX::SaveStates::SaveState PCSX::SaveStates::constructSaveState() { return Access::constructSaveState(); }
 
+namespace {
+
+// Runs before commit() overwrites the BIOS. The state's ROM still wins; the user only hears of it.
+void reportBiosMismatch(const PCSX::SaveStates::SaveState& state) {
+    using namespace PCSX;
+    const uint8_t* incoming = state.get<SaveStates::MemoryField>().get<SaveStates::ROM>().pending().value;
+    const uint8_t* current = g_emulator->m_mem->m_bios;
+    if (!incoming || (memcmp(incoming, current, 0x00080000) == 0)) return;
+    Events::ExecutionFlow::SaveStateBiosMismatch event{Memory::describeBios(incoming), Memory::describeBios(current)};
+    g_system->printf(_("The save state carries a different BIOS: %s replaces %s.\n"), event.stateBios,
+                     event.currentBios);
+    g_system->m_eventBus->signal(event);
+}
+
+}  // namespace
+
 PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
     auto* cd = g_emulator->m_cdrom.get();
     return SaveState{
@@ -443,6 +459,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
        instruction cache, which is part of the snapshot, so it has to run before commit()
        writes the saved one back. */
     g_emulator->m_cpu->invalidateCache();
+    reportBiosMismatch(state);
     state.commit();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
@@ -664,6 +681,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     SaveStateWrapper wrapper(state);
     PCSX::g_emulator->m_cpu->Reset();
     g_emulator->m_allocTracker->reset();
+    reportBiosMismatch(state);
     state.commit();
     g_emulator->m_cdrom->defaultSeedIfMissing();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;

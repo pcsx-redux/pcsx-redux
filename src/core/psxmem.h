@@ -284,6 +284,8 @@ class Memory {
 
     uint32_t getBiosCRC32() { return m_biosCRC; }
     std::string_view getBiosVersionString();
+    // A name for a 512K BIOS ROM image, for the user: the known model, OpenBIOS, or unknown, then its CRC32.
+    static std::string describeBios(const uint8_t* rom);
 
     bool loadEXP1FromFile(std::filesystem::path rom_path);
     int sendReadToLua(uint32_t address, size_t size);
