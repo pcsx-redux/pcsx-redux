@@ -80,6 +80,8 @@ struct State {
     bool strictstalled = false;
     uint64_t strictreadstartcycle = 0;
     bool strictspindownpending = false;
+    bool skipbackward = false;
+    uint8_t skipplayed = 0;
 };
 
 CDRom bind(State& s) {
@@ -156,6 +158,8 @@ CDRom bind(State& s) {
         CDStrictStalled{s.strictstalled},
         CDStrictReadStartCycle{s.strictreadstartcycle},
         CDStrictSpinDownPending{s.strictspindownpending},
+        CDSkipBackward{s.skipbackward},
+        CDSkipPlayed{s.skipplayed},
     };
 }
 
@@ -242,6 +246,8 @@ void fill(State& s) {
     s.strictstalled = true;
     s.strictreadstartcycle = 0xfedcba9876543210ull;
     s.strictspindownpending = true;
+    s.skipbackward = true;
+    s.skipplayed = 201;
 }
 
 }  // namespace
@@ -345,4 +351,32 @@ TEST(SaveStateCDRom, EveryFieldRoundTrips) {
     EXPECT_EQ(out.strictstalled, in.strictstalled) << "strictstalled";
     EXPECT_EQ(out.strictreadstartcycle, in.strictreadstartcycle) << "strictreadstartcycle";
     EXPECT_EQ(out.strictspindownpending, in.strictspindownpending) << "strictspindownpending";
+    EXPECT_EQ(out.skipbackward, in.skipbackward) << "skipbackward";
+    EXPECT_EQ(out.skipplayed, in.skipplayed) << "skipplayed";
+}
+
+// A state saved before Forward and Backward skipped has no skip fields; it still loads, and they
+// come out at their defaults whatever the live values were.
+TEST(SaveStateCDRom, StateWithoutSkipFieldsLoads) {
+    typedef PCSX::Protobuf::Message<TYPESTRING("CDRom"), CDMotorOn, CDStatus, CDStrictSpinDownPending> OldCDRom;
+    bool motorOn = true;
+    uint8_t status = 3;
+    bool spinDownPending = true;
+    PCSX::Protobuf::OutSlice outSlice;
+    OldCDRom{CDMotorOn{motorOn}, CDStatus{status}, CDStrictSpinDownPending{spinDownPending}}.serialize(&outSlice);
+    std::string data = outSlice.finalize();
+
+    State out;
+    out.skipbackward = true;
+    out.skipplayed = 3;
+    CDRom loaded = bind(out);
+    PCSX::Protobuf::InSlice inSlice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
+    loaded.deserialize(&inSlice, 0);
+    loaded.commit();
+
+    EXPECT_TRUE(out.motoron);
+    EXPECT_EQ(out.status, 3);
+    EXPECT_TRUE(out.strictspindownpending);
+    EXPECT_FALSE(out.skipbackward);
+    EXPECT_EQ(out.skipplayed, 0);
 }
