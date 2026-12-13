@@ -381,10 +381,12 @@ void MemoryEditor::DrawContents(size_t mem_size)
 	const size_t sel_max = std::max(SelAnchor, SelCursor);
 	const ImU32 color_selection = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
 
+	size_t data_editing_addr_next = (size_t)-1;
 	auto begin_selection = [&](size_t addr) {
 		Selecting = true;
-		// The byte input may have asked to move to the next byte in the same frame; the click wins.
+		// The byte input or an arrow key may have asked to move the edit in the same frame; the click wins.
 		data_next = false;
+		data_editing_addr_next = (size_t)-1;
 		// Shift+click extends from the current anchor, which is the edited byte when there is no range yet.
 		if (!ImGui::GetIO().KeyShift || SelAnchor == (size_t)-1)
 			SelAnchor = addr;
@@ -398,7 +400,6 @@ void MemoryEditor::DrawContents(size_t mem_size)
 		}
 	};
 
-	size_t data_editing_addr_next = (size_t)-1;
 	if (DataEditingAddr != (size_t)-1)
 	{
 		// Move cursor but only apply on next frame so scrolling with be synchronized (because currently we can't change the scrolling while the window is being rendered)
