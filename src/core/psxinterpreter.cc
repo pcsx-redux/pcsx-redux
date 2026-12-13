@@ -1202,8 +1202,14 @@ void InterpretedCPU::psxSWL(uint32_t code) {
     // nothing to preserve unless a Lua read handler stands in for a device there; that handler
     // supplies the preserved bytes, since the Lua write path receives a whole word.
     auto &mem_ = *PCSX::g_emulator->m_mem;
-    const bool gap = mem_.decodesBusError(addr) && !mem_.luaHandlesUnknown(false);
-    uint32_t mem = gap ? 0 : mem_.read32Masked(addr, 0);
+    uint32_t mem = 0;
+    if (!mem_.decodesBusError(addr)) {
+        mem = mem_.read32Masked(addr, 0);
+    } else if (mem_.luaHandlesUnknown(false)) {
+        // Armed, a gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
+        armBusError();
+        mem = mem_.read32Masked(addr, 0);
+    }
 
     armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) >> SWL_SHIFT[shift]) | (mem & SWL_MASK[shift]),
@@ -1228,8 +1234,14 @@ void InterpretedCPU::psxSWR(uint32_t code) {
     // nothing to preserve unless a Lua read handler stands in for a device there; that handler
     // supplies the preserved bytes, since the Lua write path receives a whole word.
     auto &mem_ = *PCSX::g_emulator->m_mem;
-    const bool gap = mem_.decodesBusError(addr) && !mem_.luaHandlesUnknown(false);
-    uint32_t mem = gap ? 0 : mem_.read32Masked(addr, 0);
+    uint32_t mem = 0;
+    if (!mem_.decodesBusError(addr)) {
+        mem = mem_.read32Masked(addr, 0);
+    } else if (mem_.luaHandlesUnknown(false)) {
+        // Armed, a gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
+        armBusError();
+        mem = mem_.read32Masked(addr, 0);
+    }
 
     armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) << SWR_SHIFT[shift]) | (mem & SWR_MASK[shift]),

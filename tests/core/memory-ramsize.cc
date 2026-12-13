@@ -349,6 +349,13 @@ TEST_F(MemoryBusError, PartialStoresMergeWithALuaDevice) {
     EXPECT_EQ(luaNumber("stored"), double(0x1122aabb));
     EXPECT_FALSE(storeTakesBusError(c_opSWR, 0x80800000, 1, 0xaabbccdd));
     EXPECT_EQ(luaNumber("stored"), double(0xbbccdd44));
+    // In the scratchpad page the merge read must not fall through to the scratchpad behind the gap.
+    m_mem->m_hard[0x400] = 0xef;
+    m_mem->m_hard[0x401] = 0xbe;
+    m_mem->m_hard[0x402] = 0xad;
+    m_mem->m_hard[0x403] = 0xde;
+    EXPECT_FALSE(storeTakesBusError(c_opSWL, 0xbf800400, 1, 0xaabbccdd));
+    EXPECT_EQ(luaNumber("stored"), double(0x1122aabb));
 }
 
 TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
