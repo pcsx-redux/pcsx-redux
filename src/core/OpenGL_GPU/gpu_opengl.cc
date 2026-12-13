@@ -1149,7 +1149,14 @@ void PCSX::OpenGL_GPU::partialUpdateVRAM(int x, int y, int w, int h, const uint1
 
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, pixels);
 
-    if (updateType == PartialUpdateVram::Asynchronous) glBindTexture(GL_TEXTURE_2D, oldTex);
+    // A synchronous update comes from the GP0 stream, where the sample texture is the one bound.
+    // renderBatch() refreshes whatever is bound from VRAM when m_syncVRAM is set, so leaving the VRAM
+    // texture bound would spend that refresh on it and keep stale texels in the sample texture.
+    if (updateType == PartialUpdateVram::Asynchronous) {
+        glBindTexture(GL_TEXTURE_2D, oldTex);
+    } else {
+        m_sampleTexture.bind();
+    }
     m_fbo.bind(OpenGL::DrawAndReadFramebuffer);
 
     m_syncVRAM = true;
