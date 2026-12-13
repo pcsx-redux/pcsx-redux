@@ -1361,10 +1361,15 @@ class CDRomImpl final : public PCSX::CDRom {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
+            const bool wasSkipping = m_status == Status::Skipping;
             m_status = Status::Skipping;
             m_skipBackward = backward;
             m_skipPlayed = c_skipSectorsPerJump + 1;
-            scheduleRead(computeReadDelay());
+            // A skip already under way keeps its pending sector, so commands sent faster than a
+            // sector period still make it jump.
+            if (!wasSkipping || !PCSX::g_emulator->m_cpu->isScheduled(PCSX::Schedule::CDREAD)) {
+                scheduleRead(computeReadDelay());
+            }
         }
         maybeScheduleNextCommand();
         return false;
