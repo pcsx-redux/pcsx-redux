@@ -1009,102 +1009,102 @@ msgstr "OpenBIOS detectada (%08x)\n"
 msgid "Unknown bios loaded (%08x)\n"
 msgstr "Bios desconhecida carregada (%08x)\n"
 
-#: src/core/psxmem.cc:317
+#: src/core/psxmem.cc:320
 #, c-format
 msgid "8-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:321
+#: src/core/psxmem.cc:324
 #, c-format
 msgid "8-bit read from unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:350
+#: src/core/psxmem.cc:353
 #, c-format
 msgid "8-bit read from unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:369
+#: src/core/psxmem.cc:375
 #, c-format
 msgid "16-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:373
+#: src/core/psxmem.cc:379
 #, c-format
 msgid "16-bit read from unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:399
+#: src/core/psxmem.cc:405
 #, c-format
 msgid "16-bit read from unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:453 src/core/psxmem.cc:717
+#: src/core/psxmem.cc:466 src/core/psxmem.cc:730
 #, c-format
 msgid "32-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:457 src/core/psxmem.cc:721
+#: src/core/psxmem.cc:470 src/core/psxmem.cc:734
 #, c-format
 msgid "32-bit read from unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:485
+#: src/core/psxmem.cc:498
 #, c-format
 msgid "32-bit read from unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:583
+#: src/core/psxmem.cc:596
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:605
+#: src/core/psxmem.cc:618
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:628
+#: src/core/psxmem.cc:641
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:651
+#: src/core/psxmem.cc:664
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:674 src/core/psxmem.cc:736
+#: src/core/psxmem.cc:687 src/core/psxmem.cc:749
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:705
+#: src/core/psxmem.cc:718
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1004
+#: src/core/psxmem.cc:1017
 #, c-format
 msgid "MSAN system was already initialized.\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1029
+#: src/core/psxmem.cc:1042
 #, c-format
 msgid "Out of memory in MsanAlloc\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1053 src/core/psxmem.cc:1060
+#: src/core/psxmem.cc:1066 src/core/psxmem.cc:1073
 #, c-format
 msgid "Invalid pointer passed to MsanFree: %08x\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1082 src/core/psxmem.cc:1089
+#: src/core/psxmem.cc:1095 src/core/psxmem.cc:1102
 #, c-format
 msgid "Invalid pointer passed to MsanRealloc: %08x\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1132
+#: src/core/psxmem.cc:1145
 #, c-format
 msgid "Unregistered msan chain header at %08x\n"
 msgstr ""
