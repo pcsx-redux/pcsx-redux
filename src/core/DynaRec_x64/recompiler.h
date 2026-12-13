@@ -85,6 +85,8 @@
 #define _ImmU_ _fImmU_(code)
 #define _ImmLU_ _fImmLU_(code)
 
+// Accesses from recompiled code never arm the memory map's data bus error (see Memory::takeBusError):
+// a fault would need the block to stop at the access, which the dynarec can't do, so it keeps the old behaviour.
 inline uint32_t read32Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read32(address); }
 inline void write32Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write32(address, value); }
 // LWL/LWR/SWL/SWR: msan only considers the bytes of the aligned word the instruction consumes or overwrites

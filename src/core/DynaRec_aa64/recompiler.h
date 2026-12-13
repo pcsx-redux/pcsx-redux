@@ -82,6 +82,8 @@
 
 static uint8_t read8Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read8(address); }
 static uint16_t read16Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read16(address); }
+// Accesses from recompiled code never arm the memory map's data bus error (see Memory::takeBusError):
+// a fault would need the block to stop at the access, which the dynarec can't do, so it keeps the old behaviour.
 static uint32_t read32Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read32(address); }
 
 static void SPU_writeRegisterWrapper(uint32_t addr, uint16_t value) {

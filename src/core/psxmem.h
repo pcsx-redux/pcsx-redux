@@ -247,7 +247,7 @@ class Memory {
     }
 
     template <uint16_t reg, typename T = uint32_t>
-    T readHardwareRegister() {
+    T readHardwareRegister() const {
         T *ptr = (T *)&m_hard[reg];
         if constexpr (std::endian::native == std::endian::big) {
             return PolyFill::byteSwap(*ptr);
@@ -347,6 +347,33 @@ class Memory {
     // How much address space the DRAM controller decodes for a RAM_SIZE value: /RAS0 then,
     // if enabled, /RAS1, each 1MB << ((bank size bit 1 << 1) | bit 11).
     static uint32_t ramWindow(uint32_t ramSizeRegister);
+    // /RAS0 alone, where the chips of a 2MB console sit.
+    static uint32_t ramBank0(uint32_t ramSizeRegister);
+    // Data bus errors. The interpreter arms the memory map around a guest load or store; an armed
+    // access that reaches the slow path at an address no device answers takes the fault instead
+    // (nothing is stored, the load value is dropped) and leaves m_busErrorTaken for the CPU to raise
+    // DBE. Debugger, DMA, Lua and dynarec accesses never arm it, so they behave as before: the
+    // dynarec calls the memory map from the middle of a block and has no way to leave it on a fault.
+    bool m_busErrorArmed = false;
+    bool m_busErrorTaken = false;
+    bool decodesBusError(uint32_t address) const;
+    // A Lua UnknownMemoryRead/UnknownMemoryWrite handler is a device the script puts in the gap,
+    // so it answers instead of the fault.
+    bool luaHandlesUnknown(bool write) const;
+    // True when an armed access lands in a gap. The access then goes nowhere else: it either takes
+    // the fault (m_busErrorTaken) or, with a Lua handler defined, goes to that handler alone.
+    bool takeBusError(uint32_t address, bool write) {
+        if (!m_busErrorArmed) [[likely]] return false;
+        m_busErrorArmed = false;
+        if (!decodesBusError(address)) return false;
+        if (!luaHandlesUnknown(write)) m_busErrorTaken = true;
+        return true;
+    }
+    // What a load takeBusError took gets: all ones on a fault, else the Lua handler's answer.
+    uint32_t busErrorRead(uint32_t address, size_t size);
+    void busErrorWrite(uint32_t address, size_t size, uint32_t value) {
+        if (!m_busErrorTaken) sendWriteToLua(address, size, value);
+    }
     // Asks the read LUT whether every page of a span is RAM or BIOS ROM, and whether a span in
     // RAM is no larger than the RAM behind the window. Returns why not, if it isn't.
     std::optional<std::string> checkLoadSpan(uint32_t address, uint64_t size) const;
