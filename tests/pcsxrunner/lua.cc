@@ -162,7 +162,8 @@ TEST(LuaHttpRequest, StartupFailureCancelsRequests) {
     ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
     int port = ntohs(addr.sin_port);
 
-    auto marker = std::filesystem::temp_directory_path() / ("httpreq-startup-" + std::to_string(std::random_device()()));
+    auto marker =
+        std::filesystem::temp_directory_path() / ("httpreq-startup-" + std::to_string(std::random_device()()));
     std::filesystem::remove(marker);
     std::string chunk = "Support.File.httpRequest({ url = 'http://127.0.0.1:" + std::to_string(port) +
                         "/' }, function() end)\nlocal f = assert(io.open('" + marker.generic_string() +

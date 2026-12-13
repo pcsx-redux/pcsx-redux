@@ -184,7 +184,8 @@ function TestBIUCache:test_isolated_sub_word_store_under_running_config_writes_t
         for _, op in ipairs({ 'sh', 'sb' }) do
             ram32(PROBE)[0] = 0x11223344
             local r = isolatedSequence {
-                tagWrite(PROBE, 0), codeWrite(PROBE, 0xdeadbee5), { 0x1e988, ISC, op, 0x55aa55a5, addr }, codeRead(PROBE),
+                tagWrite(PROBE, 0), codeWrite(PROBE, 0xdeadbee5), { 0x1e988, ISC, op, 0x55aa55a5, addr },
+                codeRead(PROBE),
             }
             local what = string.format('%x %s', addr, op)
             lu.assertEquals(r[4], 0x55aa55a5, what)
@@ -233,7 +234,9 @@ function TestBIUCache:test_isolated_scratchpad_store_under_running_config_writes
     for _, addr in ipairs({ 0x1f800000, 0x9f800000 }) do
         for _, op in ipairs({ 'sw', 'sh', 'sb' }) do
             spad[0] = 0x5a5a0000
-            local r = isolatedSequence { codeWrite(PROBE, 0xc0de0080), { 0x1e988, ISC, op, 0xaabbcc05, addr }, codeRead(PROBE) }
+            local r = isolatedSequence {
+                codeWrite(PROBE, 0xc0de0080), { 0x1e988, ISC, op, 0xaabbcc05, addr }, codeRead(PROBE),
+            }
             local what = string.format('%x %s', addr, op)
             lu.assertEquals(spad[0], 0xaabbcc05, what)
             lu.assertEquals(r[3], 0xaabbcc05, what)
@@ -245,7 +248,9 @@ function TestBIUCache:test_isolated_scratchpad_store_under_running_config_writes
     end
     -- Outside the running configuration the scratchpad stays as it was.
     spad[0] = 0x5a5a0010
-    local r = isolatedSequence { codeWrite(PROBE, 0xc0de0090), { 0x1e908, ISC, 'sh', 0xaabbcd05, 0x1f800000 }, codeRead(PROBE) }
+    local r = isolatedSequence {
+        codeWrite(PROBE, 0xc0de0090), { 0x1e908, ISC, 'sh', 0xaabbcd05, 0x1f800000 }, codeRead(PROBE),
+    }
     lu.assertEquals(spad[0], 0x5a5a0010)
     lu.assertEquals(r[3], 0xaabbcd05)
 end

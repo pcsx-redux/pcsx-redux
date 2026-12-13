@@ -74,7 +74,7 @@ uint64_t PCSX::UvThreadOp::s_readSequence = 0;
 uint64_t PCSX::UvThreadOp::s_writeSequence = 0;
 
 // Only touched from the uv thread; reset each time the thread starts, since a process can run several emulators.
-static std::set<PCSX::UvHttpRequest*> s_httpInFlight;
+static std::set<PCSX::UvHttpRequest *> s_httpInFlight;
 static bool s_httpCancelled = false;
 
 void PCSX::UvThreadOp::startThread() {
@@ -1230,14 +1230,14 @@ void PCSX::UvFifoListener::stop() {
     });
 }
 
-void PCSX::UvHttpRequest::start(Request&& request, uv_loop_t* loop, std::function<void(Response&&)>&& done) {
-    auto* op = new UvHttpRequest(std::move(request), std::move(done));
+void PCSX::UvHttpRequest::start(Request &&request, uv_loop_t *loop, std::function<void(Response &&)> &&done) {
+    auto *op = new UvHttpRequest(std::move(request), std::move(done));
     op->m_async = new uv_async_t();
     op->m_async->data = op;
-    uv_async_init(loop, op->m_async, [](uv_async_t* handle) -> void {
-        auto* op = reinterpret_cast<UvHttpRequest*>(handle->data);
-        uv_close(reinterpret_cast<uv_handle_t*>(handle),
-                 [](uv_handle_t* handle_) { delete reinterpret_cast<uv_async_t*>(handle_); });
+    uv_async_init(loop, op->m_async, [](uv_async_t *handle) -> void {
+        auto *op = reinterpret_cast<UvHttpRequest *>(handle->data);
+        uv_close(reinterpret_cast<uv_handle_t *>(handle),
+                 [](uv_handle_t *handle_) { delete reinterpret_cast<uv_async_t *>(handle_); });
         auto done = std::move(op->m_done);
         auto response = std::move(op->m_response);
         delete op;
@@ -1246,12 +1246,11 @@ void PCSX::UvHttpRequest::start(Request&& request, uv_loop_t* loop, std::functio
     UvThreadOp::request([op](auto loop) { op->begin(); });
 }
 
-
 void PCSX::UvHttpRequest::cancelAll() {
     request([](auto loop) {
         s_httpCancelled = true;
         auto pending = s_httpInFlight;
-        for (auto* op : pending) {
+        for (auto *op : pending) {
             op->m_response.error = "Cancelled";
             op->finish();
         }
@@ -1281,25 +1280,25 @@ void PCSX::UvHttpRequest::begin() {
         curl_easy_setopt(m_curlHandle, CURLOPT_POSTFIELDS, m_request.body.data());
         curl_easy_setopt(m_curlHandle, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(m_request.body.size()));
     }
-    for (const auto& header : m_request.headers) m_headers = curl_slist_append(m_headers, header.c_str());
+    for (const auto &header : m_request.headers) m_headers = curl_slist_append(m_headers, header.c_str());
     // Never wait for a 100-continue round trip.
     m_headers = curl_slist_append(m_headers, "Expect:");
     curl_easy_setopt(m_curlHandle, CURLOPT_HTTPHEADER, m_headers);
     if (m_request.timeoutMs > 0) curl_easy_setopt(m_curlHandle, CURLOPT_TIMEOUT_MS, m_request.timeoutMs);
-    curl_easy_setopt(m_curlHandle, CURLOPT_PRIVATE, dynamic_cast<UvThreadOp*>(this));
+    curl_easy_setopt(m_curlHandle, CURLOPT_PRIVATE, dynamic_cast<UvThreadOp *>(this));
     curl_easy_setopt(m_curlHandle, CURLOPT_WRITEDATA, this);
     curl_easy_setopt(m_curlHandle, CURLOPT_WRITEFUNCTION, writeTrampoline);
     curl_multi_add_handle(s_curlMulti, m_curlHandle);
 }
 
-size_t PCSX::UvHttpRequest::writeTrampoline(char* ptr, size_t size, size_t nmemb, void* userdata) {
-    auto* self = reinterpret_cast<UvHttpRequest*>(userdata);
+size_t PCSX::UvHttpRequest::writeTrampoline(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    auto *self = reinterpret_cast<UvHttpRequest *>(userdata);
     self->m_response.body.append(ptr, size * nmemb);
     s_dataDownloadTotal += size * nmemb;
     return size * nmemb;
 }
 
-void PCSX::UvHttpRequest::downloadDone(CURLMsg* message) {
+void PCSX::UvHttpRequest::downloadDone(CURLMsg *message) {
     if (message->data.result == CURLE_OK) {
         curl_easy_getinfo(m_curlHandle, CURLINFO_RESPONSE_CODE, &m_response.status);
     } else {

@@ -33,9 +33,7 @@ PCSX.WebServer.Handlers['httpreq-info'] = function(request)
     table.sort(form)
     local hdr = request.headers['X-Test']
     return table.concat({
-        'method=' .. request.method,
-        'x-test=' .. (hdr and hdr[1] or ''),
-        'form=' .. table.concat(form, '&'),
+        'method=' .. request.method, 'x-test=' .. (hdr and hdr[1] or ''), 'form=' .. table.concat(form, '&'),
         'len=' .. #request.body,
     }, ';')
 end
