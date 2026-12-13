@@ -31,6 +31,7 @@
 #include "support/file.h"
 #include "support/mem4g.h"
 #include "supportpsx/binloader.h"
+#include "zlib.h"
 
 // The caller's span check sees every span of a binary before any of it is read or written,
 // and a refusal from it leaves the destination untouched.
@@ -100,6 +101,27 @@ TEST(BinaryLoader, PSEXEHeaderSizeIsIgnored) {
         EXPECT_EQ(spans[0].second, 0x800);
         EXPECT_EQ(dest->actualSize(), 0x800);
     }
+}
+
+TEST(BinaryLoader, PSEXEInsidePSFKeepsTheDeclaredSize) {
+    // The EXE inside a PSF is a zlib stream with no known size, so the header's size stands.
+    auto exe = makePSEXE(0x80010000, 0x800, 0x800);
+    uLongf packedSize = compressBound(exe.size());
+    std::vector<uint8_t> packed(packedSize);
+    ASSERT_EQ(compress(packed.data(), &packedSize, exe.data(), exe.size()), Z_OK);
+    std::vector<uint8_t> psf(16 + packedSize);
+    auto put = [&psf](size_t offset, uint32_t value) { memcpy(psf.data() + offset, &value, 4); };
+    put(0, 0x01465350);
+    put(4, 0);
+    put(8, packedSize);
+    put(12, 0);
+    memcpy(psf.data() + 16, packed.data(), packedSize);
+    Spans spans;
+    PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
+    EXPECT_TRUE(load(psf, dest, recordingInfo(spans)));
+    ASSERT_EQ(spans.size(), 1);
+    EXPECT_EQ(spans[0].second, 0x800);
+    EXPECT_EQ(dest->actualSize(), 0x800);
 }
 
 TEST(BinaryLoader, PSEXEIsntBoundedWithoutACheck) {
