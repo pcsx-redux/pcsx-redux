@@ -363,7 +363,8 @@ class Memory {
     // True when an armed access lands in a gap. The access then goes nowhere else: it either takes
     // the fault (m_busErrorTaken) or, with a Lua handler defined, goes to that handler alone.
     bool takeBusError(uint32_t address, bool write) {
-        if (!m_busErrorArmed) [[likely]] return false;
+        if (!m_busErrorArmed) [[likely]]
+            return false;
         m_busErrorArmed = false;
         if (!decodesBusError(address)) return false;
         if (!luaHandlesUnknown(write)) m_busErrorTaken = true;

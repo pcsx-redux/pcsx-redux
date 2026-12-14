@@ -281,9 +281,10 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     // on silicon, and nothing is loaded or stored.
     void armBusError() { PCSX::g_emulator->m_mem->m_busErrorArmed = true; }
     bool busError() {
-        auto &mem = *PCSX::g_emulator->m_mem;
+        auto& mem = *PCSX::g_emulator->m_mem;
         mem.m_busErrorArmed = false;
-        if (!mem.m_busErrorTaken) [[likely]] return false;
+        if (!mem.m_busErrorTaken) [[likely]]
+            return false;
         mem.m_busErrorTaken = false;
         PCSX::g_system->log(PCSX::LogClass::CPU, _("Data bus error from 0x%08x\n"), m_regs.pc - 4);
         exception(Exception::DataBusError, m_inDelaySlot);
@@ -1201,7 +1202,7 @@ void InterpretedCPU::psxSWL(uint32_t code) {
     // emulator's own, not a guest access: the store alone decides a bus error, as for SW. A gap has
     // nothing to preserve unless a Lua read handler stands in for a device there; that handler
     // supplies the preserved bytes, since the Lua write path receives a whole word.
-    auto &mem_ = *PCSX::g_emulator->m_mem;
+    auto& mem_ = *PCSX::g_emulator->m_mem;
     uint32_t mem = 0;
     if (!mem_.decodesBusError(addr)) {
         mem = mem_.read32Masked(addr, 0);
@@ -1233,7 +1234,7 @@ void InterpretedCPU::psxSWR(uint32_t code) {
     // emulator's own, not a guest access: the store alone decides a bus error, as for SW. A gap has
     // nothing to preserve unless a Lua read handler stands in for a device there; that handler
     // supplies the preserved bytes, since the Lua write path receives a whole word.
-    auto &mem_ = *PCSX::g_emulator->m_mem;
+    auto& mem_ = *PCSX::g_emulator->m_mem;
     uint32_t mem = 0;
     if (!mem_.decodesBusError(addr)) {
         mem = mem_.read32Masked(addr, 0);

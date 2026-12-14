@@ -117,7 +117,7 @@ bool GPU::drawing() {
     return g_emulator->m_cpu->m_regs.cycle < m_drawBusyUntil;
 }
 
-uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t* rows) const {
+uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows) const {
     const int left = m_drawingStartRaw & 0x3ff, top = (m_drawingStartRaw >> 10) & 0x3ff;
     const int right = (m_drawingEndRaw & 0x3ff) + 1, bottom = ((m_drawingEndRaw >> 10) & 0x3ff) + 1;
     x0 = std::max(x0, left);

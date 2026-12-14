@@ -239,8 +239,8 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
                 ImGui::EndMenu();
             }
             ImGui::Separator();
-            changed |= ImGui::MenuItem(_("Enable PCdrv"), nullptr,
-                                       &debugSettings.get<Emulator::DebugSettings::PCdrv>().value);
+            changed |=
+                ImGui::MenuItem(_("Enable PCdrv"), nullptr, &debugSettings.get<Emulator::DebugSettings::PCdrv>().value);
             {
                 auto& pcdrvBase = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
                 static std::string pcdrvBaseStr;
