@@ -116,11 +116,14 @@ Sector mode and XA:
 ```lua
 :setSectorMode(mode)   -- 'RAW', 'M1', 'M2_RAW', 'M2_FORM1', 'M2_FORM2'
 :getSectorMode()       -- returns the node's mode, as one of the above or 'GUESS'
+:shouldRecomputeEDC()  :setRecomputeEDC(bool)
 :getXAAttribs()        :setXAAttribs(value)
 :getXAFileNum()        :setXAFileNum(value)
 ```
 
 Files default to `M2_FORM1`, which is what ordinary data on a PlayStation disc uses. `M2_FORM2` is for streaming data such as XA audio and STR video, where the sector carries 2324 bytes and no error correction. `M2_RAW` hands the builder full 2336-byte sectors including the subheader, for content that has to be reproduced byte for byte.
+
+`M2_RAW` content is written exactly as supplied, check bytes included. When the sectors were edited or synthesized rather than copied, that means stale or zero EDC and ECC; `setRecomputeEDC(true)` makes the builder compute them again for every sector of the file instead. Each sector is handled according to the form bit of its own subheader, so a file can mix both forms. A Form 1 sector gets its EDC and both ECC parities, computed the way a pressed disc carries them, so a Form 1 sector copied off a disc comes back identical. A Form 2 sector gets its EDC, unless the EDC field it was given is zero: a zero EDC is how a Form 2 sector says it has none, and the sector is left that way. The flag only affects `M2_RAW` files and defaults to off.
 
 `setXA` takes a table of fields and works out the XA attribute word from the node, so the usual values never need spelling out:
 
@@ -162,7 +165,7 @@ Layout overrides:
 
 This is where the work happens: the layout is computed, then the PVD, the volume descriptor set terminator, both path tables, the directory extents, the anchor padding and finally the file contents are written in that order.
 
-EDC and ECC are computed for every sector the builder assembles itself, and the file contents are processed in parallel. `threadCount` is the number of worker threads to use for that; 0 means one per hardware thread. There is no way to turn the computation off, since an image with wrong EDC is not a useful image. The only exception is file content in `RAW` or `M2_RAW` mode, which already carries its own EDC and ECC and is written as supplied.
+EDC and ECC are computed for every sector the builder assembles itself, and the file contents are processed in parallel. `threadCount` is the number of worker threads to use for that; 0 means one per hardware thread. There is no way to turn the computation off, since an image with wrong EDC is not a useful image. The only exception is file content in `RAW` or `M2_RAW` mode, which already carries its own EDC and ECC and is written as supplied. An `M2_RAW` file can ask for them to be recomputed with `setRecomputeEDC`, described above.
 
 The builder does not add trailing padding past the end of the volume, and on real hardware that is a problem. The Mechacon has trouble seeking near the end of a disc: it regularly overshoots, and with nothing past the last real sector, it gets stuck there. Zero-filled sectors after the data are a landing zone that guarantees it cannot.
 
