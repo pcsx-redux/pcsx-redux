@@ -263,18 +263,18 @@ constexpr uint32_t c_opSWR = 0x2e;
 }  // namespace
 
 TEST_F(MemoryBusError, MeasuredFaults) {
-    for (uint32_t address : {0x1f800400u, 0x9f800400u, 0x1f800800u, 0x1f800ffcu, 0xbf800000u, 0xbf800400u,
-                             0x1f801024u, 0x1f801064u, 0x1f801200u, 0x1f801830u, 0x1f801a00u, 0x1f802100u,
-                             0x1f802ffcu, 0x1f803000u, 0x1f803ffcu, 0x1f080000u, 0x1f7ffffcu, 0x1fc80000u,
-                             0x1fd00000u, 0x00800000u, 0x80800000u, 0xa0800000u, 0x00c00000u}) {
+    for (uint32_t address :
+         {0x1f800400u, 0x9f800400u, 0x1f800800u, 0x1f800ffcu, 0xbf800000u, 0xbf800400u, 0x1f801024u, 0x1f801064u,
+          0x1f801200u, 0x1f801830u, 0x1f801a00u, 0x1f802100u, 0x1f802ffcu, 0x1f803000u, 0x1f803ffcu, 0x1f080000u,
+          0x1f7ffffcu, 0x1fc80000u, 0x1fd00000u, 0x00800000u, 0x80800000u, 0xa0800000u, 0x00c00000u}) {
         EXPECT_TRUE(m_mem->decodesBusError(address)) << std::hex << address;
     }
 }
 
 TEST_F(MemoryBusError, MeasuredNonFaults) {
-    for (uint32_t address : {0x1f8003fcu, 0x1f801130u, 0x1f801c00u, 0x1f801e80u, 0x1f801ffcu, 0x1f802000u,
-                             0x1f802080u, 0x1f000000u, 0x1f07fffcu, 0x1fa00000u, 0x1fc7fffcu, 0x007ffffcu,
-                             0x807ffffcu, 0xbfc00000u, 0xbf801000u}) {
+    for (uint32_t address :
+         {0x1f8003fcu, 0x1f801130u, 0x1f801c00u, 0x1f801e80u, 0x1f801ffcu, 0x1f802000u, 0x1f802080u, 0x1f000000u,
+          0x1f07fffcu, 0x1fa00000u, 0x1fc7fffcu, 0x007ffffcu, 0x807ffffcu, 0xbfc00000u, 0xbf801000u}) {
         EXPECT_FALSE(m_mem->decodesBusError(address)) << std::hex << address;
     }
 }

@@ -1252,7 +1252,7 @@ class GPU {
     void cancelCopyDrawCycles();
     bool drawing();
     // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area.
-    uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t* rows) const;
+    uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows) const;
     // CPU cycle at which the last GP0(80h) copy finishes; GPUSTAT bit 26 stays clear until then.
     uint64_t m_copyBusyUntil = 0;
 
