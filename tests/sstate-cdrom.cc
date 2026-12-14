@@ -82,6 +82,7 @@ struct State {
     bool strictspindownpending = false;
     bool skipbackward = false;
     uint8_t skipplayed = 0;
+    bool firstsectorplayed = false;
 };
 
 CDRom bind(State& s) {
@@ -160,6 +161,8 @@ CDRom bind(State& s) {
         CDStrictSpinDownPending{s.strictspindownpending},
         CDSkipBackward{s.skipbackward},
         CDSkipPlayed{s.skipplayed},
+        CDFirstSectorPlayed{s.firstsectorplayed},
+        CDHasFirstSectorPlayed{},
     };
 }
 
@@ -248,6 +251,7 @@ void fill(State& s) {
     s.strictspindownpending = true;
     s.skipbackward = true;
     s.skipplayed = 201;
+    s.firstsectorplayed = true;
 }
 
 }  // namespace
@@ -353,6 +357,7 @@ TEST(SaveStateCDRom, EveryFieldRoundTrips) {
     EXPECT_EQ(out.strictspindownpending, in.strictspindownpending) << "strictspindownpending";
     EXPECT_EQ(out.skipbackward, in.skipbackward) << "skipbackward";
     EXPECT_EQ(out.skipplayed, in.skipplayed) << "skipplayed";
+    EXPECT_EQ(out.firstsectorplayed, in.firstsectorplayed) << "firstsectorplayed";
 }
 
 // A state saved before Forward and Backward skipped has no skip fields; it still loads, and they

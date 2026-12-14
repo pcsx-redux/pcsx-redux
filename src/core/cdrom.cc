@@ -1208,6 +1208,7 @@ class CDRomImpl final : public PCSX::CDRom {
         m_status = Status::PlayingCDDA;
         m_playTrack = 0;
         m_playStartCycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
+        m_firstSectorPlayed = false;
     }
 
     void stopPlaying() {
@@ -1244,6 +1245,8 @@ class CDRomImpl final : public PCSX::CDRom {
         m_iso->readCDDA(m_currentPosition, reinterpret_cast<uint8_t *>(samples));
         if (skipping) {
             for (auto &s : samples) s /= 4;
+        } else {
+            m_firstSectorPlayed = true;
         }
         PCSX::g_emulator->m_cdromLogger->recordAccess(m_currentPosition.toLBA(), PCSX::CDRomLogger::AccessType::Data,
                                                       PCSX::g_emulator->m_cpu->m_regs.cycle);
@@ -1346,12 +1349,10 @@ class CDRomImpl final : public PCSX::CDRom {
     bool cdlForward(const QueueElement &command, bool start) { return fastSkip(command, false); }
     bool cdlBackward(const QueueElement &command, bool start) { return fastSkip(command, true); }
     bool fastSkip(const QueueElement &command, bool backward) {
-        // Play's first sector comes a sector period after startPlaying(); until then the drive
-        // refuses, with no play bit in the error's stat.
-        const uint32_t elapsed = PCSX::g_emulator->m_cpu->m_regs.cycle - m_playStartCycle;
-        const uint32_t firstSector = PCSX::psxRegisters::durationToCycles(computeReadDelay());
+        // Until Play's first sector has played, the drive refuses, with no play bit in the error's
+        // stat.
         const bool audioStarted =
-            (m_status == Status::Skipping) || ((m_status == Status::PlayingCDDA) && (elapsed >= firstSector));
+            (m_status == Status::Skipping) || ((m_status == Status::PlayingCDDA) && m_firstSectorPlayed);
         if (!audioStarted) {
             QueueElement error;
             error.pushPayloadData((getStatus() & ~0x80) | 1);
