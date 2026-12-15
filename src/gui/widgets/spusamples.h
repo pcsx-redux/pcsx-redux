@@ -36,6 +36,10 @@
 
 namespace PCSX {
 
+namespace SPU {
+class Overlay;
+}
+
 namespace Widgets {
 
 // Sample map of sound RAM, and a waveform view of the selected sample. Start addresses come
@@ -96,6 +100,9 @@ class SPUSamples {
     FileDialog<FileDialogMode::Open> m_overlayDialog;
     std::string m_exportStatus;
     std::string m_overlayStatus;
+    // The overlay that was current when m_overlayStatus was written. A drop on the main window can
+    // replace it, and then the status describes a pack that is no longer loaded.
+    const SPU::Overlay* m_overlayStatusFor = nullptr;
 };
 
 }  // namespace Widgets
