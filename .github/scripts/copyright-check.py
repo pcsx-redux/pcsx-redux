@@ -61,6 +61,10 @@ def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
+def paths(out):
+    return [p for p in out.split("\0") if p]
+
+
 def read_text(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -124,7 +128,7 @@ def check_translations():
 
 
 def check_changes(base, year):
-    added = git("diff", "--no-renames", "--name-only", "--diff-filter=A", f"{base}...HEAD").split()
+    added = paths(git("diff", "-z", "--no-renames", "--name-only", "--diff-filter=A", f"{base}...HEAD"))
     for path in added:
         text = read_text(path)
         if text is None:
@@ -136,7 +140,7 @@ def check_changes(base, year):
     start = git("rev-list", "-1", f"--before={year}-01-01T00:00:00Z", base).strip()
     if not start:
         return
-    modified = git("diff", "--no-renames", "--name-only", "--diff-filter=M", f"{base}...HEAD").split()
+    modified = paths(git("diff", "-z", "--no-renames", "--name-only", "--diff-filter=M", f"{base}...HEAD"))
     for path in modified:
         text = read_text(path)
         if text is None:
@@ -192,7 +196,7 @@ def main():
         bump(year)
         return 0
 
-    files = git("ls-files").splitlines()
+    files = paths(git("ls-files", "-z"))
     check_spans(files)
     check_project_spans(year, today.month == 1)
     check_translations()
