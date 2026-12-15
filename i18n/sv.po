@@ -893,7 +893,7 @@ msgstr "Anrop av msanSetChainPtr med ogiltig pekare till rubriken %8.8lx\n"
 #: src/core/psxinterpreter.cc:289
 #, c-format
 msgid "Data bus error from 0x%08x\n"
-msgstr "Databussfel från 0x%08x\\n"
+msgstr "Databussfel från 0x%08x\n"
 
 #: src/core/psxinterpreter.cc:384
 #, c-format
