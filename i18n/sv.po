@@ -107,7 +107,7 @@ msgstr "OpenGL-GPU-felsökare"
 #: src/core/OpenGL_GPU/gpu_opengl.cc:725
 #, c-format
 msgid "Display horizontal range: %d-%d"
-msgstr "Visa horisontellt intervall: %d-%d"
+msgstr "Horisontellt visningsintervall: %d-%d"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:726
 #, c-format
@@ -126,7 +126,7 @@ msgstr "Upplösning: %dx%d"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:730
 msgid "Clear colour"
-msgstr "Rensningsfärg"
+msgstr "Bakgrundsfärg vid rensning"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:731
 msgid "Clear VRAM"
@@ -189,11 +189,11 @@ msgstr "Karta över 32-bitars läsningar"
 
 #: src/core/debug.cc:214
 msgid "Write 8 map"
-msgstr "Omappad 8-bitars skrivning"
+msgstr "Karta över 8-bitars skrivningar"
 
 #: src/core/debug.cc:221
 msgid "Write 16 map"
-msgstr "Omappad 16-bitars skrivning"
+msgstr "Karta över 16-bitars skrivningar"
 
 #: src/core/debug.cc:228
 msgid "Write 32 map"
@@ -211,7 +211,7 @@ msgstr "Kärnkontroll: skriver till %08x från %08x\n"
 
 #: src/core/debug.cc:271
 msgid "Step in"
-msgstr "Kliv in"
+msgstr "Stega in"
 
 #: src/core/debug.cc:279 src/gui/widgets/assembly.cc:542
 #: src/gui/widgets/assembly.cc:623
@@ -432,7 +432,7 @@ msgstr "16 bitar"
 #: src/core/gpulogger.cc:617
 #, c-format
 msgid "Dithering: %s"
-msgstr "Gitter: %s"
+msgstr "Dithering: %s"
 
 #: src/core/gpulogger.cc:617 src/core/gpulogger.cc:633
 #: src/core/gpulogger.cc:702 src/core/gpulogger.cc:715
@@ -692,7 +692,7 @@ msgstr ""
 
 #: src/core/pad.cc:1558
 msgid "Allow mouse capture toggle"
-msgstr "Tillåt att musfångsten slås på och av"
+msgstr "Tillåt växling av musinfångning"
 
 #: src/core/pad.cc:1559
 msgid "When enabled, pressing CTRL+ALT will toggle raw mouse input."
@@ -721,23 +721,23 @@ msgstr "Nedåtpil"
 
 #: src/core/pad.cc:1592
 msgid "Keyboard Left"
-msgstr "Tangentbord vänster"
+msgstr "Vänsterpil"
 
 #: src/core/pad.cc:1594
 msgid "Keyboard Backspace"
-msgstr "Backstegstangent"
+msgstr "Backsteg"
 
 #: src/core/pad.cc:1596
 msgid "Keyboard Enter"
-msgstr "Tangentbordets returtangent"
+msgstr "Retur"
 
 #: src/core/pad.cc:1598
 msgid "Keyboard Space"
-msgstr "Tangentbordets mellanslagstangent"
+msgstr "Mellanslag"
 
 #: src/core/pad.cc:1600
 msgid "Keyboard Escape"
-msgstr "Tangentbordets Escape-tangent"
+msgstr "Escape"
 
 #: src/core/pad.cc:1602
 msgid "Unbound"
@@ -1187,7 +1187,7 @@ msgstr ""
 
 #: src/core/shmdisplay.cc:32
 msgid "Failed to create the shared display memory block\n"
-msgstr "Det gick inte att skapa blocket för delat bildskärmsminne\n"
+msgstr "Det gick inte att skapa det delade bildskärmsminnesblocket\n"
 
 #: src/core/sio.cc:577
 msgid "Wrong block number"
@@ -1256,8 +1256,8 @@ msgid ""
 "Dithering tables are cached in memory for faster processing. Dithering will "
 "be done much faster, at the cost of a 512MB cache."
 msgstr ""
-"Gittertabeller lagras i minnet för snabbare bearbetning. Gitterberäkningen "
-"går då mycket snabbare, men det kräver 512 MB cacheminne."
+"Gittertabeller lagras i minnet för snabbare bearbetning. Det går då mycket "
+"snabbare att beräkna gittret, men det kräver 512 MB cacheminne."
 
 #: src/gpu/soft/gpu.cc:327
 msgid "Render on a separate thread"
@@ -2472,8 +2472,7 @@ msgid ""
 "Add a small visible notch to indicate instructions that are on the delay "
 "slot of a branch."
 msgstr ""
-"Lägg till ett litet synligt hack som markerar instruktioner i "
-"fördröjningsplatsen efter ett hopp."
+"Lägg till ett litet synligt märke som markerar instruktioner i en hopplucka."
 
 #: src/gui/widgets/assembly.cc:577
 msgid "Draw arrows for jumps"
@@ -2501,8 +2500,8 @@ msgid ""
 "Records executed instructions into the CPU Trace window. Interpreter only; "
 "nothing is logged."
 msgstr ""
-"Loggar körda instruktioner i fönstret CPU-spårning. Endast tolkläget stöds; "
-"i andra lägen loggas inget."
+"Loggar körda instruktioner i fönstret CPU-spårning. Endast tolkläget stöds. "
+"I andra lägen loggas inget."
 
 #: src/gui/widgets/assembly.cc:608 src/gui/widgets/cputrace.cc:54
 msgid "Skip ISR"
