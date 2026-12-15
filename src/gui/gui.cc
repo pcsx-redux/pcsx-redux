@@ -1718,8 +1718,8 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
     // Maybe it's a SoundFont carrying SPU sample replacements ?
     if (file->size() >= 12) {
         uint8_t header[12];
-        file->readAt(header, sizeof(header), 0);
-        if (memcmp(header, "RIFF", 4) == 0 && memcmp(header + 8, "sfbk", 4) == 0) {
+        if (file->readAt(header, sizeof(header), 0) == ssize_t(sizeof(header)) && memcmp(header, "RIFF", 4) == 0 &&
+            memcmp(header + 8, "sfbk", 4) == 0) {
             std::vector<uint8_t> data(file->size());
             if (file->readAt(data.data(), data.size(), 0) == ssize_t(data.size())) {
                 unsigned skipped = 0;
