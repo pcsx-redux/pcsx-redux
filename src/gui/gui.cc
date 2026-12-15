@@ -77,6 +77,7 @@
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
 #include "spu/interface.h"
+#include "spu/overlay.h"
 #include "support/bezier.h"
 #include "support/mem4g.h"
 #include "support/uvfile.h"
@@ -1711,6 +1712,30 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
             g_system->log(LogClass::UI, "Temporary overriding bios with %s and hard resetting.\n", path.string());
             file->readAt(g_emulator->m_mem->m_bios, 512 * 1024, 0);
             return;
+        }
+    }
+
+    // Maybe it's a SoundFont carrying SPU sample replacements ?
+    if (file->size() >= 12) {
+        uint8_t header[12];
+        file->readAt(header, sizeof(header), 0);
+        if (memcmp(header, "RIFF", 4) == 0 && memcmp(header + 8, "sfbk", 4) == 0) {
+            std::vector<uint8_t> data(file->size());
+            if (file->readAt(data.data(), data.size(), 0) == ssize_t(data.size())) {
+                unsigned skipped = 0;
+                auto overlay = SPU::Overlay::fromSF2(data.data(), data.size(), &skipped);
+                if (overlay && overlay->size() > 0) {
+                    g_system->log(LogClass::UI,
+                                  "Loaded %s as SPU sample overlay: %u replacements, %u samples skipped.\n",
+                                  path.string(), unsigned(overlay->size()), skipped);
+                    g_emulator->m_spu->setOverlay(std::move(overlay));
+                } else {
+                    g_system->log(LogClass::UI,
+                                  "%s is a SoundFont with no SPU sample replacements, keeping the current overlay.\n",
+                                  path.string());
+                }
+                return;
+            }
         }
     }
 
