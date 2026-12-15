@@ -1133,9 +1133,9 @@ msgid "PCSX-Redux booting\n"
 msgstr "Inicialização do PCSX-Redux\n"
 
 #: src/core/r3000a.cc:50
-#, fuzzy, c-format
+#, c-format
 msgid "Copyright (C) 2019-%i PCSX-Redux authors\n"
-msgstr "Copyright (C) 2019-2023 Autores do PCSX-Redux\n"
+msgstr "Copyright (C) 2019-%i Autores do PCSX-Redux\n"
 
 #: src/core/r3000a.cc:60
 #, fuzzy, c-format
