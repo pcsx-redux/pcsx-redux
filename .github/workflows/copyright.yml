@@ -1,0 +1,54 @@
+name: Copyright
+
+# File headers carry one year and the project spans end at the current year;
+# see .github/scripts/copyright-check.py. On January 1st the bump job opens the
+# pull request moving the project spans to the new year, and the check only
+# warns about a span one year behind during January, so main stays green until
+# it lands.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  schedule:
+    - cron: '7 0 1 1 *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install gettext
+        run: sudo apt-get install -y gettext
+      - name: Check copyright years
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: python3 .github/scripts/copyright-check.py check ${BASE:+--base "$BASE"}
+
+  bump:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bump the project copyright spans
+        run: python3 .github/scripts/copyright-check.py bump
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.CHORES_PAT }}
+          commit-message: "[Chores] Copyright year"
+          committer: GitHub <noreply@github.com>
+          author: ${{ github.actor }} <${{ github.actor }}@users.noreply.github.com>
+          signoff: false
+          branch: chores-copyright-year
+          delete-branch: true
+          title: "[Chores] Copyright year"
+          draft: false
