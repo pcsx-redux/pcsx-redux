@@ -49,6 +49,7 @@ def report(kind, path, line, message):
     global failures
     if kind == "error":
         failures += 1
+    path = path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
     if ANNOTATE:
         location = f"file={path},line={line}" if line else f"file={path}"
         print(f"::{kind} {location}::{message}")
@@ -61,8 +62,9 @@ def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
-def paths(out):
-    return [p for p in out.split("\0") if p]
+def paths(*args):
+    out = subprocess.run(["git", *args], check=True, capture_output=True).stdout
+    return [os.fsdecode(p) for p in out.split(b"\0") if p]
 
 
 def read_text(path):
@@ -128,7 +130,7 @@ def check_translations():
 
 
 def check_changes(base, year):
-    added = paths(git("diff", "-z", "--no-renames", "--name-only", "--diff-filter=A", f"{base}...HEAD"))
+    added = paths("diff", "-z", "--no-renames", "--name-only", "--diff-filter=A", f"{base}...HEAD")
     for path in added:
         text = read_text(path)
         if text is None:
@@ -140,7 +142,7 @@ def check_changes(base, year):
     start = git("rev-list", "-1", f"--before={year}-01-01T00:00:00Z", base).strip()
     if not start:
         return
-    modified = paths(git("diff", "-z", "--no-renames", "--name-only", "--diff-filter=M", f"{base}...HEAD"))
+    modified = paths("diff", "-z", "--no-renames", "--name-only", "--diff-filter=M", f"{base}...HEAD")
     for path in modified:
         text = read_text(path)
         if text is None:
@@ -196,7 +198,7 @@ def main():
         bump(year)
         return 0
 
-    files = paths(git("ls-files", "-z"))
+    files = paths("ls-files", "-z")
     check_spans(files)
     check_project_spans(year, today.month == 1)
     check_translations()
