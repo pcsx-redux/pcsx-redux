@@ -23,6 +23,7 @@
 
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -102,7 +103,7 @@ class SPUSamples {
     std::string m_overlayStatus;
     // The overlay that was current when m_overlayStatus was written. A drop on the main window can
     // replace it, and then the status describes a pack that is no longer loaded.
-    const SPU::Overlay* m_overlayStatusFor = nullptr;
+    std::weak_ptr<const SPU::Overlay> m_overlayStatusFor;
 };
 
 }  // namespace Widgets
