@@ -5,6 +5,7 @@
 # 
 # Translators:
 # Daniel Nylander <po@danielnylander.se>, 2026
+# Rix, 2026
 # 
 #, fuzzy
 msgid ""
@@ -12,7 +13,7 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "PO-Revision-Date: 2021-03-27 04:53+0000\n"
-"Last-Translator: Daniel Nylander <po@danielnylander.se>, 2026\n"
+"Last-Translator: Rix, 2026\n"
 "Language-Team: Swedish (https://app.transifex.com/grumpycoders/teams/99251/sv/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -893,7 +894,7 @@ msgstr "Anrop av msanSetChainPtr med ogiltig pekare till rubriken %8.8lx\n"
 #: src/core/psxinterpreter.cc:289
 #, c-format
 msgid "Data bus error from 0x%08x\n"
-msgstr "Databussfel från 0x%08x\\n"
+msgstr "Databussfel från 0x%08x\n"
 
 #: src/core/psxinterpreter.cc:384
 #, c-format
