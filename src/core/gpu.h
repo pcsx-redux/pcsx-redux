@@ -265,6 +265,7 @@ class GPU {
         m_fieldFlag = true;
         m_resetHoldUntil = 0;
         m_statusControl[7] = kDefaultVerticalRange;
+        m_statusControl[5] = 0x05000000;
     }
     virtual void clearVRAM() = 0;
     virtual GLuint getVRAMTexture() = 0;

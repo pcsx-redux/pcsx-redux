@@ -862,6 +862,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             // or 10h-108h, the next vblank IRQs come at line 100h (measured on v2).
             m_statusControl[8] = 0x08000000;
             m_statusControl[7] = kDefaultVerticalRange;
+            // And display Y, which GPUSTAT.31 follows: after GP1(05h) Y=1, bit 31 reads 0 in the
+            // vblank lines that follow GP1(00h) (measured on v2), as the backends' display origin.
+            m_statusControl[5] = 0x05000000;
             m_fieldFlag = true;
             CtrlReset ctrl;
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
