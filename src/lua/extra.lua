@@ -95,11 +95,9 @@ end
 local function searcherBase(name, nestedName)
     local success, file, actualName = pcall(Support._internal.loadfile, nestedName, requireCaller())
     if not success or not file then return 'no archive or relative file found for ' .. name .. ' as ' .. nestedName end
-    return function()
-        local func, msg = loadstring(file, '@' .. actualName)
-        if not func then return msg end
-        return runAs(func, actualName)
-    end
+    local func, msg = loadstring(file, '@' .. actualName)
+    if not func then error(msg, 0) end
+    return function() return runAs(func, actualName) end
 end
 
 local function directArchiveSearcher(name)
