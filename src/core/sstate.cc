@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 
 #include "core/alloc-tracker.h"
 #include "core/callstacks.h"
@@ -92,16 +93,24 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::constructSaveState() { return Acce
 
 namespace {
 
-// Runs before commit() overwrites the BIOS. The state's ROM still wins; the user only hears of it.
-void reportBiosMismatch(const PCSX::SaveStates::SaveState& state) {
+// Runs before commit() overwrites the BIOS: only the names are taken here. The state's ROM still wins;
+// the user only hears of it, from announceBiosMismatch() once the load is complete, so a listener that
+// loads another state isn't undone by the rest of this one.
+std::optional<PCSX::Events::ExecutionFlow::SaveStateBiosMismatch> checkBiosMismatch(
+    const PCSX::SaveStates::SaveState& state) {
     using namespace PCSX;
     const uint8_t* incoming = state.get<SaveStates::MemoryField>().get<SaveStates::ROM>().pending().value;
     const uint8_t* current = g_emulator->m_mem->m_bios;
-    if (!incoming || (memcmp(incoming, current, 0x00080000) == 0)) return;
-    Events::ExecutionFlow::SaveStateBiosMismatch event{Memory::describeBios(incoming), Memory::describeBios(current)};
-    g_system->printf(_("The save state carries a different BIOS: %s replaces %s.\n"), event.stateBios,
-                     event.currentBios);
-    g_system->m_eventBus->signal(event);
+    if (!incoming || (memcmp(incoming, current, 0x00080000) == 0)) return std::nullopt;
+    return Events::ExecutionFlow::SaveStateBiosMismatch{Memory::describeBios(incoming), Memory::describeBios(current)};
+}
+
+void announceBiosMismatch(const std::optional<PCSX::Events::ExecutionFlow::SaveStateBiosMismatch>& mismatch) {
+    using namespace PCSX;
+    if (!mismatch) return;
+    g_system->printf(_("The save state carries a different BIOS: %s replaces %s.\n"), mismatch->stateBios,
+                     mismatch->currentBios);
+    g_system->m_eventBus->signal(*mismatch);
 }
 
 }  // namespace
@@ -459,7 +468,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
        instruction cache, which is part of the snapshot, so it has to run before commit()
        writes the saved one back. */
     g_emulator->m_cpu->invalidateCache();
-    reportBiosMismatch(state);
+    auto biosMismatch = checkBiosMismatch(state);
     state.commit();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
@@ -519,6 +528,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_sio1->deserialize(&wrapper);
 
     g_system->m_eventBus->signal(Events::ExecutionFlow::SaveStateLoaded{});
+    announceBiosMismatch(biosMismatch);
 }
 
 void PCSX::CallStacks::serialize(SaveStateWrapper* w) {
@@ -681,7 +691,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     SaveStateWrapper wrapper(state);
     PCSX::g_emulator->m_cpu->Reset();
     g_emulator->m_allocTracker->reset();
-    reportBiosMismatch(state);
+    auto biosMismatch = checkBiosMismatch(state);
     state.commit();
     g_emulator->m_cdrom->defaultSeedIfMissing();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
@@ -745,6 +755,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_sio1->deserialize(&wrapper);
 
     g_system->m_eventBus->signal(Events::ExecutionFlow::SaveStateLoaded{});
+    announceBiosMismatch(biosMismatch);
 
     return true;
 }
