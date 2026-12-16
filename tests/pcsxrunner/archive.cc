@@ -536,7 +536,10 @@ local ok, msg = pcall(require, 'nope.x')
 msg = tostring(msg)
 local first = msg:find('\n', 1, true)
 local header = first and msg:sub(1, first - 1) or msg
-if not ok and header == "module 'nope.x' not found:" and not msg:find('[^\t]no archive') then
+local _, count = msg:gsub('no archive', '')
+if not ok and header == "module 'nope.x' not found:" and count == 2 and
+   msg:find('\n\tno archive or relative file found for nope.x as nope/x.lua\n', 1, true) and
+   msg:find('\n\tno archive or relative file found for nope.x as nope/x/init.lua\n', 1, true) then
     PCSX.quit(0)
 else
     print('error was: [' .. msg .. ']')
