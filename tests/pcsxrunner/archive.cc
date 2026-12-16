@@ -480,3 +480,50 @@ end
 )"}});
     EXPECT_EQ(run(), 0);
 }
+
+TEST_F(ArchiveFilesTest, RequireSiblingOfCaller) {
+    writeZip("files.zip", {{"pkg/main.lua", R"(
+return require('child')
+)"},
+                           {"pkg/child.lua", R"(
+return 'sibling'
+)"},
+                           {"child.lua", R"(
+return 'root'
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function() return require('pkg.main') end)
+
+if success and result == 'sibling' then
+    PCSX.quit(0)
+else
+    print('pkg.main returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+TEST_F(ArchiveFilesTest, RequireSiblingOfCallerInit) {
+    writeZip("files.zip", {{"pkg/init.lua", R"(
+local ok, child = pcall(require, 'child')
+return child
+)"},
+                           {"pkg/child.lua", R"(
+return 'sibling'
+)"},
+                           {"child.lua", R"(
+return 'root'
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function() return require('pkg') end)
+
+if success and result == 'sibling' then
+    PCSX.quit(0)
+else
+    print('pkg returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}

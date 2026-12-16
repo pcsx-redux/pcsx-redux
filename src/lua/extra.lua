@@ -64,8 +64,36 @@ runAs = function(func, name)
     return unpack(ret, 2, ret.n)
 end
 
+local require = require
+
+local function requireCaller()
+    local level = 2
+    while true do
+        local info = getinfo(level, 'f')
+        if not info then return end
+        if info.func == require then break end
+        level = level + 1
+    end
+    level = level + 1
+    while true do
+        local info = getinfo(level, 'Sf')
+        if not info then return end
+        if info.func == runAs then
+            -- The chunk tail-called require, so its frame is gone and runAs is all that is left of it.
+            local stack = runningStack()
+            return stack[#stack]
+        end
+        if info.what ~= 'C' then
+            local source = info.source
+            if source:sub(1, 1) == '@' then return source:sub(2) end
+            return
+        end
+        level = level + 1
+    end
+end
+
 local function searcherBase(name, nestedName)
-    local success, file, actualName = pcall(Support._internal.loadfile, nestedName, forwardedFrom())
+    local success, file, actualName = pcall(Support._internal.loadfile, nestedName, requireCaller())
     if not success or not file then return 'no archive or relative file found for ' .. name .. ' as ' .. nestedName end
     return function()
         local func, msg = loadstring(file, '@' .. actualName)
