@@ -838,9 +838,11 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawBusyUntil = 0;
             m_copyDrawUntil = 0;
             m_copyDrawCycles = 0;
-            // GP1(00h) also resets the display mode, which readStatusFromBus() keys on, and sets
-            // the field flag.
+            // GP1(00h) also resets the display mode, which readStatusFromBus() keys on, sets the
+            // field flag, and puts the vertical range back to Y1=10h, Y2=100h: after a range of 10h-80h
+            // or 10h-108h, the next vblank IRQs come at line 100h (measured on v2).
             m_statusControl[8] = 0x08000000;
+            m_statusControl[7] = kDefaultVerticalRange;
             m_fieldFlag = true;
             CtrlReset ctrl;
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);

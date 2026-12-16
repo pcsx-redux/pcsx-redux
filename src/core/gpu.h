@@ -109,7 +109,8 @@ class GPU {
         bool active;    // between the GP1(07h) Y1 and Y2 lines
     };
     BeamPosition beamPosition();
-    // GP1(07h) Y1 and Y2. Before the first GP1(07h) they are Y1=10h, Y2=100h (kDefaultVerticalRange).
+    // GP1(07h) Y1 and Y2. Before the first GP1(07h) and after GP1(00h) they are Y1=10h, Y2=100h
+    // (kDefaultVerticalRange). With Y1 == Y2 no line is displayed and no vblank IRQ comes.
     std::pair<uint32_t, uint32_t> verticalRange() const {
         return {m_statusControl[7] & 0x3ff, (m_statusControl[7] >> 10) & 0x3ff};
     }
@@ -258,6 +259,7 @@ class GPU {
         m_processor->reset();
         m_defaultProcessor.setActive();
         m_fieldFlag = true;
+        m_statusControl[7] = kDefaultVerticalRange;
     }
     virtual void clearVRAM() = 0;
     virtual GLuint getVRAMTexture() = 0;
