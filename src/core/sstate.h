@@ -129,8 +129,13 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_busy_cycles"), 6> GPU
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("draw_busy_cycles"), 7> GPUDrawBusyCycles;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_draw_end_cycles"), 8> GPUCopyDrawEndCycles;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_draw_cycles"), 9> GPUCopyDrawCycles;
+// What GPUREAD reads once the read FIFO is empty, and the bits the next GP1(10h) answer keeps above its
+// field. Absent on older states, which then read 0 and keep nothing, as after a reset.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("read_value"), 10> GPUReadValue;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("query_keep"), 11> GPUQueryKeep;
 typedef Protobuf::Message<TYPESTRING("GPU"), GPUStatus, GPUControl, GPUVRam, GPUEnvironment, GPUFieldFlags,
-                          GPUCopyBusyCycles, GPUDrawBusyCycles, GPUCopyDrawEndCycles, GPUCopyDrawCycles>
+                          GPUCopyBusyCycles, GPUDrawBusyCycles, GPUCopyDrawEndCycles, GPUCopyDrawCycles,
+                          GPUReadValue, GPUQueryKeep>
     GPU;
 typedef Protobuf::MessageField<GPU, TYPESTRING("gpu"), 5> GPUField;
 

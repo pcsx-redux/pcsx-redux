@@ -132,6 +132,7 @@ TEST(LuaBIUCache, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.biucache"), 0); 
 TEST(LuaCallGuest, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.callguest"), 0); }
 TEST(LuaCallGuest, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.callguest"), 0); }
 TEST(LuaGPUCopyBusy, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-copy-busy"), 0); }
+TEST(LuaGPUReadSaveState, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpuread-sstate"), 0); }
 TEST(LuaCompression, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.compression"), 0); }
 TEST(LuaCompression, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.compression"), 0); }
 TEST(LuaSQLite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sqlite"), 0); }

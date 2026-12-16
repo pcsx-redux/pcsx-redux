@@ -198,6 +198,8 @@ class GPU {
         uint32_t control[256];
         uint8_t env[24];
         std::vector<uint16_t> vram;
+        uint32_t dataRet = 0;
+        uint32_t queryKeep = 0;
     };
     void snapshot(Snapshot &);
     void restore(const Snapshot &);
