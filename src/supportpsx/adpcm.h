@@ -130,6 +130,9 @@ class Encoder {
     // The original encvag code uses this to force some filters to be discarded, by setting the factors
     // to 1000.0 instead of 1.0. This is used when calling reset with a mode different than Normal.
     std::array<double, 10> m_factors;
+    // A filter the mode discards is never picked, not merely penalised: an exact fit weighs zero whatever
+    // its factor, and the XA decoder has no filter 4, it decodes a header naming it as filter 0.
+    bool discarded(unsigned filter) const { return m_factors[filter] > 1.0; }
     // These two are the stateful variables of the encoder, and are used to keep track of the previous
     // samples and anomalies, which are used to calculate the filter and shift values for the next block.
     std::array<std::array<double, 2>, 2> m_lastBlockSamples;

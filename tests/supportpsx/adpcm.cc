@@ -118,3 +118,32 @@ TEST(ADPCM, eightBitMonoToneDecodesAbove76dB) {
 // noise-like material that measured 37.8 dB here; trying each filter at the peak's shift and its neighbours,
 // and keeping the lowest squared error of the decoded unit, gives 39.2 dB.
 TEST(ADPCM, spuNoiseDecodesAbove38dB) { EXPECT_GE(spuNoiseSNR(), 38.5); }
+
+// The XA decoder only has filters 0 to 3: a header naming filter 4 is decoded as filter 0. The 4-bit search
+// encodes each unit with every filter and kept the lowest weighted error, but an exact fit weighs zero however
+// heavily filter 4 is penalised. This unit follows filter 4's own recurrence, so it fits exactly with it: the
+// encoder wrote header 0x48, and the unit decoded as 64 followed by silence.
+TEST(ADPCM, fourBitXANeverNamesFilter4) {
+    std::vector<int16_t> source(224, 0);
+    int32_t prev = 0, cur = 64;
+    source[0] = cur;
+    for (unsigned i = 1; i < 28; i++) {
+        const int32_t next = (122 * cur - 60 * prev + 32) >> 6;
+        prev = cur;
+        cur = next;
+        source[i] = next;
+    }
+
+    PCSX::ADPCM::Encoder encoder;
+    encoder.reset(PCSX::ADPCM::Encoder::Mode::XA);
+    uint8_t group[128] = {};
+    encoder.processXABlock(source.data(), group, PCSX::ADPCM::Encoder::XAMode::FourBits, 1);
+    for (unsigned i = 0; i < 16; i++) EXPECT_LT(group[i] >> 4, 4) << "header byte " << i;
+
+    PCSX::ADPCM::Decoder decoder;
+    int16_t decoded[224];
+    ASSERT_EQ(decoder.decodeXASoundGroup(group, decoded, 4, 1), 224u);
+    int worst = 0;
+    for (unsigned i = 0; i < 28; i++) worst = std::max(worst, abs(source[i] - decoded[i]));
+    EXPECT_LE(worst, 8);
+}

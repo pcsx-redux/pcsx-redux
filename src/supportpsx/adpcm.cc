@@ -138,7 +138,7 @@ void PCSX::ADPCM::Encoder::findFilterAndShift(std::span<const double> input, uin
             samples[0] = next;
         }
         auto factorized = m_factors[filter] * filteredMax[filter];
-        if (factorized < minMax) {
+        if (!discarded(filter) && (factorized < minMax)) {
             *filterPtr = filter;
             minMax = factorized;
         }
@@ -157,6 +157,7 @@ void PCSX::ADPCM::Encoder::findFilterAndShift(std::span<const double> input, uin
         // the source. The peak's shift is tried first, so it is kept on an exact tie.
         double best = 1.8e+307;
         for (unsigned filter = 0; filter < filterCount; filter++) {
+            if (discarded(filter)) continue;
             const int center = shiftForPeak(filteredMax[filter], filter, xaMode);
             for (int shift : {center, center - 1, center + 1}) {
                 if ((shift < 0) || (shift > 12)) continue;
