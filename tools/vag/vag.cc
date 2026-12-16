@@ -103,6 +103,11 @@ its period exact, unless -no-unroll is given or it wouldn't fit in sound RAM.
         }
         wav = PCSX::WAV::parse(file);
     }
+    // The default output rate and the loop points both come from it.
+    if (wav && (wav->sampleRate == 0)) {
+        fmt::print("The WAV file's sample rate is 0.\n");
+        return -1;
+    }
 
     unsigned outputRate = rate.value_or(wav ? wav->sampleRate : 44100);
     std::vector<int16_t> samples;
