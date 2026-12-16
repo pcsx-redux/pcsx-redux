@@ -27,7 +27,7 @@ local lu = require 'luaunit'
 
 TestGdbReverseShell = {}
 
-local PORT = 3463
+local PORT = FREE_PORT or 3463
 local ENTRY = 0x80010000
 -- li $t2, 0x1234 once, then addiu $t0, $t0, 1 in a loop. The side-loaded binary holds the same.
 local CODE = { 0x240a1234, 0x25080001, 0x1000fffe, 0x00000000 }

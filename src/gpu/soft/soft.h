@@ -47,7 +47,28 @@ struct SoftRenderer {
         m_checkMask = false;
         m_setMask16 = 0;
         m_setMask32 = 0;
+        invalidateClutCache();
     }
+
+    // The GPU keeps the palette of the last 4bpp / 8bpp textured primitive in a CLUT cache and samples texels
+    // through it, not through VRAM. A primitive reloads it when its CLUT field differs from the cached one, so a
+    // palette overwritten in VRAM keeps drawing with the old colours until the CLUT field changes or GP0(01h),
+    // GP1(01h) or GP1(00h) invalidates the cache. Direct 15-bit primitives leave the cache alone, and the load is
+    // part of the primitive's setup, so it happens even when the primitive is then culled for its size: the PDX
+    // "Pooh's Party" intro on a SCPH-5501 draws its cubes through a palette whose VRAM copy is cleared every frame
+    // and was only intact while size-culled quads used it. A 4bpp load is assumed to fill only the first 16
+    // entries, so an 8bpp primitive reloads the same CLUT in full; that part is not measured.
+    void loadClutCache(int clX, int clY, GPU::TexDepth depth) {
+        if (depth == GPU::TexDepth::Tex16Bits) return;
+        const bool is8bit = depth == GPU::TexDepth::Tex8Bits;
+        const int32_t clutAddr = ((clY & m_vramYMask) << 10) + clX;
+        if ((clutAddr == m_clutCacheAddr) && (!is8bit || m_clutCache8bit)) return;
+        const int count = is8bit ? 256 : 16;
+        for (int i = 0; i < count; i++) m_clutCache[i] = m_vram16[clutAddr + i];
+        m_clutCacheAddr = clutAddr;
+        m_clutCache8bit = is8bit;
+    }
+    void invalidateClutCache() { m_clutCacheAddr = -1; }
 
     void texturePage(GPU::TPage *prim);
     void twindow(GPU::TWindow *prim);
@@ -236,6 +257,11 @@ struct SoftRenderer {
     uint16_t m_setMask16 = 0;
     uint32_t m_setMask32 = 0;
 
+    // See loadClutCache(). m_clutCacheAddr is the VRAM halfword index the cache was loaded from, or -1.
+    uint16_t m_clutCache[256] = {};
+    int32_t m_clutCacheAddr = -1;
+    bool m_clutCache8bit = false;
+
     int16_t m_yMin;
     int16_t m_yMax;
 
@@ -307,8 +333,9 @@ struct SoftRenderer {
     // makeTexturedRasterState<Tex>(drawX, drawY, drawW, drawH, clX, clY)
     // adds the texture window, the texture page base,
     // the draw rect, the per-call modulation factors, and the CLUT pointer.
-    // clutP is set to zero for Direct15 (the field is unused), and to
-    // `(clY << 10) + clX` for the CLUT4 / CLUT8 modes.
+    // clut is null for Direct15 (the field is unused). For the CLUT4 / CLUT8
+    // modes it points at the CLUT cache, which the primitive loaded with
+    // loadClutCache() before it got here.
     inline RasterState makeBaseRasterState() const {
         RasterState rs{};
         rs.vram = m_vram;
@@ -350,9 +377,9 @@ struct SoftRenderer {
         rs.m2 = m_m2;
         rs.m3 = m_m3;
         if constexpr (Tex == TexMode::Direct15) {
-            rs.clutP = 0;
+            rs.clut = nullptr;
         } else {
-            rs.clutP = ((clY & m_vramYMask) << 10) + clX;
+            rs.clut = m_clutCache;
         }
         return rs;
     }
