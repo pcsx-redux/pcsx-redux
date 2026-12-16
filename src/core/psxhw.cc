@@ -56,6 +56,13 @@ static constexpr bool addressInRegisterSpace(uint32_t address) {
             between(masked_addr, 0x1f801120, 0x1f80112b));                // Timer 2
 }
 
+/* Addresses that answer a load without a bus error but have nothing behind them, and read all ones on
+   SCPH-1001, SCPH-5501, SCPH-7001 and SCPH-9002: the SPU area past its registers, and the EXP2 window
+   below the emulator's own registers at 1F802080h. */
+static constexpr bool readsAllOnes(uint32_t hwadd) {
+    return ((hwadd >= 0x1f801e80) && (hwadd < 0x1f802000)) || ((hwadd >= 0x1f802000) && (hwadd < 0x1f802080));
+}
+
 void PCSX::HW::reset() {
     if (g_emulator->settings.get<Emulator::SettingSpuIrq>()) g_emulator->m_mem->setIRQ(0x200);
 
@@ -127,6 +134,7 @@ uint8_t PCSX::HW::read8(uint32_t add) {
             hard = g_emulator->m_debug->m_checkKernel;
             break;
         default:
+            if (readsAllOnes(hwadd)) return 0xff;
             hard = g_emulator->m_mem->m_hard[hwadd & 0xffff];
             return hard;
     }
@@ -233,6 +241,8 @@ uint16_t PCSX::HW::read16(uint32_t add) {
             // SPU registers, plus the per-voice current volume block at 1f801e00h.
             if ((hwadd >= 0x1f801c00) && (hwadd < 0x1f801e60)) {
                 hard = g_emulator->m_spu->readRegister(add);
+            } else if (readsAllOnes(hwadd)) {
+                hard = 0xffff;
             } else {
                 uint16_t *ptr = (uint16_t *)&g_emulator->m_mem->m_hard[add & 0xffff];
                 hard = *ptr;
@@ -360,6 +370,7 @@ uint32_t PCSX::HW::read32(uint32_t add) {
             }
         }
         default: {
+            if (readsAllOnes(hwadd)) return 0xffffffff;
             uint32_t *ptr = (uint32_t *)&g_emulator->m_mem->m_hard[hwadd & 0xffff];
             hard = SWAP_LEu32(*ptr);
             return hard;

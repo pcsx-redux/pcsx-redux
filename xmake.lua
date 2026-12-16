@@ -322,6 +322,8 @@ target("pcsx-redux", function()
                     -- filesystem and calls pcsxOpenFile on them, and its Fullscreen
                     -- button calls Module.requestFullscreen.
                     "-sEXPORTED_RUNTIME_METHODS=FS,ccall,requestFullscreen",
+                    -- IndexedDB backing for the persistent directory, mounted by the page.
+                    "-lidbfs.js",
                     "-Wl,--error-limit=0", {force = true})
     -- The virtual filesystem. findResource() walks seven candidate paths off
     -- m_binDir, and on wasm getExecutablePath() returns an empty string, so
@@ -393,8 +395,9 @@ target("pcsx-redux", function()
     )
     -- src/mips is the nugget submodule, built by its own toolchain.
     remove_files("src/mips/**")
-    -- The PocketStation core's own tests and benchmarks are standalone programs.
+    -- The PocketStation core's own tests, benchmarks and examples are standalone programs.
     remove_files("src/pocketstation/tests/**")
+    remove_files("src/pocketstation/examples/**")
 
     -- luv is the Lua libuv binding and v1 wasm has no libuv. It is the ONE
     -- exception to putting the guard in the source: luvit/luv is an upstream

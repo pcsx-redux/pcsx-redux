@@ -137,7 +137,7 @@ bool PCSX::SPU::impl::adpcmWalkReachedStop(EnvelopeCheckpoint& cp) {
             uint32_t next = cp.block + 16;
             if ((flags & 4) && !cp.ignoreLoop) cp.loop = cp.block;
             if (flags & 1) {
-                const bool repeat = flags == 3 && cp.loop != EnvelopeCheckpoint::kNoLoop;
+                const bool repeat = (flags & 3) == 3 && cp.loop != EnvelopeCheckpoint::kNoLoop;
                 next = repeat ? cp.loop : EnvelopeCheckpoint::kStopped;
             }
             if (next != EnvelopeCheckpoint::kStopped && next >= sizeof(spuMem)) next -= sizeof(spuMem);
