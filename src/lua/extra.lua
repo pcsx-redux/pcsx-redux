@@ -64,8 +64,28 @@ runAs = function(func, name)
     return unpack(ret, 2, ret.n)
 end
 
-Support.extra = {
+local function searcherBase(name, nestedName)
+    local success, file, actualName = pcall(Support._internal.loadfile, nestedName, forwardedFrom())
+    if not success or not file then return 'no archive or relative file found for ' .. name .. ' as ?.lua' end
+    return function()
+        local func, msg = loadstring(file, '@' .. actualName)
+        if not func then return msg end
+        return runAs(func, actualName)
+    end
+end
 
+local function directArchiveSearcher(name)
+    return searcherBase(name, name:gsub('%.', '/') .. '.lua')
+end
+
+local function initArchiveSearcher(name)
+    return searcherBase(name, name:gsub('%.', '/') .. '/init.lua')
+end
+
+table.insert(package.searchers, 1, initArchiveSearcher)
+table.insert(package.searchers, 1, directArchiveSearcher)
+
+Support.extra = {
     loadfile = function(name)
         local file, actualName = Support._internal.loadfile(name, forwardedFrom())
         return loadstring(file, '@' .. actualName)

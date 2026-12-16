@@ -369,3 +369,114 @@ return autoexecGot
                            {"autoexec.lua", c_runA}});
     EXPECT_EQ(run(), 0);
 }
+
+// The `require` Lua function loads modules from archives, and resolves relative to the calling file.
+TEST_F(ArchiveFilesTest, Require) {
+    writeZip("files.zip", {{"archive-test-moddir/a.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive'
+end
+return M
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function()
+    local M = require('archive-test-moddir.a')
+    return M.exported()
+end)
+
+if success and result == 'from archive' then
+    PCSX.quit(0)
+else
+    print('archive-test-moddir.a returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+TEST_F(ArchiveFilesTest, RequireInit) {
+    writeZip("files.zip", {{"archive-test-moddir/a/init.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive'
+end
+return M
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function()
+    local M = require('archive-test-moddir.a')
+    return M.exported()
+end)
+
+if success and result == 'from archive' then
+    PCSX.quit(0)
+else
+    print('archive-test-moddir.a returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+TEST_F(ArchiveFilesTest, RequireBoth) {
+    writeZip("files.zip", {{"archive-test-moddir/a/init.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive but wrong file'
+end
+return M
+)"},
+                           {"archive-test-moddir/a.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive'
+end
+return M
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function()
+    local M = require('archive-test-moddir.a')
+    return M.exported()
+end)
+
+if success and result == 'from archive' then
+    PCSX.quit(0)
+else
+    print('archive-test-moddir.a returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+TEST_F(ArchiveFilesTest, RequireNotPresent) {
+    writeZip("files.zip", {{"archive-test-moddir/a/init.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive but wrong file'
+end
+return M
+)"},
+                           {"archive-test-moddir/a.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive'
+end
+return M
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function()
+    local M = require('unknown.or.non.present.a')
+    return M.exported()
+end)
+
+if success and result == 'from archive' then
+    print('archive-test-moddir.a returned: ' .. tostring(result))
+    PCSX.quit(1)
+else
+    PCSX.quit(0)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
