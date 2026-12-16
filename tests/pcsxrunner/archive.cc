@@ -466,13 +466,13 @@ end
 return M
 )"},
                            {"autoexec.lua", R"(
-local success, result = pcall(function()
-    local M = require('unknown.or.non.present.a')
-    return M.exported()
-end)
+local success, result = pcall(require, 'unknown.or.non.present.a')
 
-if success and result == 'from archive' then
-    print('archive-test-moddir.a returned: ' .. tostring(result))
+if success then
+    print('require of a missing module returned: ' .. tostring(result))
+    PCSX.quit(1)
+elseif not tostring(result):find('unknown.or.non.present.a', 1, true) then
+    print('error does not name the missing module: ' .. tostring(result))
     PCSX.quit(1)
 else
     PCSX.quit(0)
