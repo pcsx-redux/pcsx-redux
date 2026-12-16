@@ -25,8 +25,16 @@
 #include <stdexcept>
 #include <string>
 
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 #include "gtest/gtest.h"
 #include "main/main.h"
+#include "uv.h"
 
 static const char prefix[] = R"(
 package.path = package.path
@@ -69,6 +77,33 @@ int runLuaDyn(Args... args) {
     return invoker.invoke();
 }
 
+// A port nothing on the host is bound to right now, the way the servers bind it (0.0.0.0), so
+// concurrent test processes and services on the host don't collide on a fixed one. Falls back to
+// the given port if the probe fails.
+static std::string freePort(int fallback) {
+    int port = fallback;
+    uv_loop_t loop;
+    if (uv_loop_init(&loop) != 0) return std::to_string(port);
+    uv_tcp_t tcp;
+    uv_tcp_init(&loop, &tcp);
+    sockaddr_in addr;
+    uv_ip4_addr("0.0.0.0", 0, &addr);
+    if (uv_tcp_bind(&tcp, reinterpret_cast<const sockaddr*>(&addr), 0) == 0) {
+        sockaddr_storage name;
+        int len = sizeof(name);
+        if (uv_tcp_getsockname(&tcp, reinterpret_cast<sockaddr*>(&name), &len) == 0 && name.ss_family == AF_INET) {
+            port = ntohs(reinterpret_cast<sockaddr_in*>(&name)->sin_port);
+        }
+    }
+    uv_close(reinterpret_cast<uv_handle_t*>(&tcp), nullptr);
+    uv_run(&loop, UV_RUN_DEFAULT);
+    uv_loop_close(&loop);
+    return std::to_string(port);
+}
+
+// The Lua side reads the port back from FREE_PORT.
+static std::string testPortGlobal(const std::string& port) { return "FREE_PORT = " + port; }
+
 static int runLuaIntTest(const char* name) {
     std::string req = "require '";
     req += name;
@@ -96,6 +131,7 @@ TEST(LuaBIUCache, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.biucache"), 
 TEST(LuaBIUCache, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.biucache"), 0); }
 TEST(LuaCallGuest, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.callguest"), 0); }
 TEST(LuaCallGuest, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.callguest"), 0); }
+TEST(LuaGPUCopyBusy, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-copy-busy"), 0); }
 TEST(LuaCompression, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.compression"), 0); }
 TEST(LuaCompression, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.compression"), 0); }
 TEST(LuaSQLite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sqlite"), 0); }
@@ -103,21 +139,68 @@ TEST(LuaTextTable, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.texttable")
 TEST(LuaHtml, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.html"), 0); }
 TEST(LuaRewind, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.rewind"), 0); }
 TEST(LuaRewind, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.rewind"), 0); }
+TEST(LuaHttpRequest, Interpreter) {
+    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", "18197", "-exec", "require 'tests.lua.http-request'"), 0);
+}
+// A startup script starts a request that never gets an answer and has no timeout, then fails. The failed startup must
+// cancel it, or the join of the uv thread waits on the transfer forever.
+TEST(LuaHttpRequest, StartupFailureCancelsRequests) {
+#ifdef _WIN32
+    GTEST_SKIP() << "needs POSIX sockets";
+#else
+    // The listener belongs to the test and stays open through the run, so the request never gets an answer. A marker
+    // written by the chunk after the request started keeps a setup failure from passing for a cancellation.
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 8), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    int port = ntohs(addr.sin_port);
+
+    auto marker =
+        std::filesystem::temp_directory_path() / ("httpreq-startup-" + std::to_string(std::random_device()()));
+    std::filesystem::remove(marker);
+    std::string chunk = "Support.File.httpRequest({ url = 'http://127.0.0.1:" + std::to_string(port) +
+                        "/' }, function() end)\nlocal f = assert(io.open('" + marker.generic_string() +
+                        "', 'w'))\nf:write('started')\nf:close()\nerror('expected startup failure')\n";
+    bool threw = false;
+    try {
+        runLuaInt("-exec", chunk.c_str());
+    } catch (...) {
+        threw = true;
+    }
+    close(listener);
+    EXPECT_TRUE(threw);
+    EXPECT_TRUE(std::filesystem::exists(marker)) << "the request never started";
+    std::filesystem::remove(marker);
+#endif
+}
 TEST(LuaGdbReverse, Interpreter) {
-    EXPECT_EQ(runLuaInt("-gdb", "-gdb-port", "3462", "-exec", "require 'tests.lua.gdb-reverse'"), 0);
+    auto port = freePort(3462);
+    auto global = testPortGlobal(port);
+    EXPECT_EQ(runLuaInt("-gdb", "-gdb-port", port.c_str(), "-exec", global.c_str(), "-exec",
+                        "require 'tests.lua.gdb-reverse'"),
+              0);
 }
 static int runGdbReverseShell(bool dynarec, const char* mode, const char* exe = nullptr) {
     std::string select = "GDB_REVERSE_SHELL = '";
     select += mode;
     select += "'";
+    auto port = freePort(3463);
+    auto global = testPortGlobal(port);
     auto run = [dynarec](auto... args) { return dynarec ? runLuaDyn(args...) : runLuaInt(args...); };
     if (!exe) {
-        return run("-gdb", "-gdb-port", "3463", "-exec", select.c_str(), "-exec",
+        return run("-gdb", "-gdb-port", port.c_str(), "-exec", global.c_str(), "-exec", select.c_str(), "-exec",
                    "require 'tests.lua.gdb-reverse-shell'");
     }
     // -run, or the binary is loaded with the emulator paused and stays paused after the load.
-    return run("-gdb", "-gdb-port", "3463", "-run", "-loadexe", exe, "-exec", select.c_str(), "-exec",
-               "require 'tests.lua.gdb-reverse-shell'");
+    return run("-gdb", "-gdb-port", port.c_str(), "-run", "-loadexe", exe, "-exec", global.c_str(), "-exec",
+               select.c_str(), "-exec", "require 'tests.lua.gdb-reverse-shell'");
 }
 // Named per run, so concurrent test processes don't share it. Entry and load address 0x80010000:
 // li $t2, 0x1234 once, then addiu $t0, $t0, 1 in a loop.
@@ -165,10 +248,18 @@ TEST(LuaSIO1TxIrq, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sio1-txirq"
 TEST(LuaSaveStateResult, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-result"), 0); }
 TEST(LuaSPULogger, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.spulogger"), 0); }
 TEST(LuaWebServer, Interpreter) {
-    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", "34568", "-exec", "require 'tests.lua.webserver'"), 0);
+    auto port = freePort(34568);
+    auto global = testPortGlobal(port);
+    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", port.c_str(), "-exec", global.c_str(), "-exec",
+                        "require 'tests.lua.webserver'"),
+              0);
 }
 TEST(LuaGdbServer, Interpreter) {
-    EXPECT_EQ(runLuaInt("-debugger", "-gdb", "-gdb-port", "3464", "-exec", "require 'tests.lua.gdbserver'"), 0);
+    auto port = freePort(3464);
+    auto global = testPortGlobal(port);
+    EXPECT_EQ(runLuaInt("-debugger", "-gdb", "-gdb-port", port.c_str(), "-exec", global.c_str(), "-exec",
+                        "require 'tests.lua.gdbserver'"),
+              0);
 }
 TEST(LuaIsoBuilder, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.isobuilder"), 0); }
 TEST(LuaIsoBuilder, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.isobuilder"), 0); }
@@ -187,4 +278,12 @@ TEST(LuaStartup, DofileError) {
     MainInvoker next("-no-ui", "-cli", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter", "-exec",
                      "PCSX.quit(0)");
     EXPECT_EQ(next.invoke(), 0);
+}
+
+// Lua listeners that pause and resume from inside other listeners, with every path compiled. No
+// -luacov: its line hook keeps LuaJIT from compiling anything.
+TEST(LuaEvents, ReentryFromCompiledFFI) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/ffi-event-reentry.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
 }

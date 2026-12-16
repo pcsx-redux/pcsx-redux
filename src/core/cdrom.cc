@@ -141,6 +141,8 @@ class CDRomImpl final : public PCSX::CDRom {
         m_speed = Speed::Simple;
         m_speedChanged = false;
         m_status = Status::Idle;
+        m_skipBackward = false;
+        m_skipPlayed = 0;
         m_dataRequested = false;
         m_interruptCauseMask = 0x1f;
         m_subheaderFilter = false;
@@ -323,6 +325,9 @@ class CDRomImpl final : public PCSX::CDRom {
             } break;
             case Status::PlayingCDDA:
                 playSector();
+                break;
+            case Status::Skipping:
+                skipSector();
                 break;
             default:
                 PCSX::g_system->log(PCSX::LogClass::CDROM, "unsupported yet\n");
@@ -530,6 +535,9 @@ class CDRomImpl final : public PCSX::CDRom {
             case Status::PlayingCDDA:
                 v567 = 0x80;
                 break;
+            case Status::Skipping:
+                // Forward and Backward drop the play bit while they skip (SCPH-9002).
+                break;
         }
         return v1 | v4 | v567;
     }
@@ -606,7 +614,7 @@ class CDRomImpl final : public PCSX::CDRom {
         // RD DATA
         uint8_t ret = 0;
         if (!dataFIFOHasData()) {
-            ret = 0;
+            if (!dataFIFOPadding(ret)) ret = 0;
         } else {
             ret = m_dataFIFO[m_dataFIFOIndex++];
             // Draining the whole sector drops the data request: with BFRD left set, the next
@@ -880,12 +888,26 @@ class CDRomImpl final : public PCSX::CDRom {
         uint32_t size = bcr & 0xffff;
         size *= 4;
         if (size == 0) size = 0xffffffff;
-        size = std::min(m_dataFIFOSize - m_dataFIFOIndex, size);
+        const uint32_t available = m_dataFIFOSize - m_dataFIFOIndex;
+        const uint32_t fromFIFO = std::min(available, size);
+        uint8_t padding = 0;
+        // A transfer running past the end of the sector gets the padding byte, see dataFIFOPadding.
+        uint32_t padded = (size != 0xffffffff) && (size > available) && dataFIFOPadding(padding) ? size - available : 0;
+        // The padding never runs past the end of RAM: Clear below invalidates one block per word.
+        const uint32_t ramSize = PCSX::g_emulator->m_mem->ramSize();
+        const uint32_t ramLeft = ramSize - (madr & (ramSize - 1));
+        if (fromFIFO >= ramLeft) {
+            padded = 0;
+        } else if (padded > ramLeft - fromFIFO) {
+            padded = ramLeft - fromFIFO;
+        }
         PCSX::IO<PCSX::File> memFile = PCSX::g_emulator->m_mem->getMemoryAsFile();
         memFile->wSeek(madr);
-        memFile->write(m_dataFIFO + m_dataFIFOIndex, size);
-        m_dataFIFOIndex += size;
-        if ((size != 0) && (m_dataFIFOIndex == m_dataFIFOSize)) m_dataRequested = false;
+        memFile->write(m_dataFIFO + m_dataFIFOIndex, fromFIFO);
+        for (uint32_t i = 0; i < padded; i++) memFile->write<uint8_t>(padding);
+        m_dataFIFOIndex += fromFIFO;
+        if ((fromFIFO != 0) && (m_dataFIFOIndex == m_dataFIFOSize)) m_dataRequested = false;
+        size = fromFIFO + padded;
         PCSX::g_emulator->m_cpu->Clear(madr, size / 4);
         PCSX::g_emulator->m_mem->msanDmaWrite(madr, size);
         if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
@@ -978,6 +1000,8 @@ class CDRomImpl final : public PCSX::CDRom {
             events.record(PCSX::HWEvents::CDCommand, command | (m_commandFifo.payloadSize << 8), params[0], params[1],
                           params[2]);
         }
+        // A scheduled lid close that is due takes effect before the command looks at the motor.
+        isLidOpen();
         if (auto code = commandRejection(command)) {
             maybeEnqueueError(1, code);
             maybeScheduleNextCommand();
@@ -1007,7 +1031,10 @@ class CDRomImpl final : public PCSX::CDRom {
     // spindle runs: GetStat with the motor off takes 481-1199 us on SCPH-1000 through SCPH-9002;
     // spinning, SCPH-7001 / SCPH-9002 acknowledge GetID and ReadN in 1.0-1.4 ms at the median,
     // with a tail to 5 ms not modelled here.
-    std::chrono::nanoseconds pickupDelay() { return m_motorOn ? jitter(1150us, 350us) : jitter(797us, 250us); }
+    std::chrono::nanoseconds pickupDelay() {
+        isLidOpen();
+        return m_motorOn ? jitter(1150us, 350us) : jitter(797us, 250us);
+    }
 
     void maybeScheduleNextCommand() {
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
@@ -1094,6 +1121,9 @@ class CDRomImpl final : public PCSX::CDRom {
         if (command.payloadSize > 0) {
             track = isValidBCD(command.payload[0]) ? PCSX::IEC60908b::btoi(command.payload[0]) : 100;
         }
+        // Play with no parameter ends Forward or Backward where the head is, and its acknowledge
+        // already has the play bit (SCPH-9002).
+        if ((m_status == Status::Skipping) && (track == 0) && !m_setLocPending) m_status = Status::PlayingCDDA;
         QueueElement response;
         response.pushPayloadData(getStatus());
         maybeTriggerIRQ(Cause::Acknowledge, response);
@@ -1178,6 +1208,7 @@ class CDRomImpl final : public PCSX::CDRom {
         m_status = Status::PlayingCDDA;
         m_playTrack = 0;
         m_playStartCycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
+        m_firstSectorPlayed = false;
     }
 
     void stopPlaying() {
@@ -1188,8 +1219,11 @@ class CDRomImpl final : public PCSX::CDRom {
         maybeTriggerIRQ(Cause::End, end);
     }
 
-    // One sector of CD-DA playback: audio to the SPU, then the optional report.
-    void playSector() {
+    // One sector of CD-DA playback: audio to the SPU, then the optional report. While Forward or
+    // Backward skip, the audio and the reported peak are a quarter of their level, and every
+    // sector sends a report: absolute time on an even absolute frame, relative time on an odd
+    // one (SCPH-9002). Autopause is not looked at then; that was not measured.
+    void playSector(bool skipping = false) {
         if (m_currentPosition >= m_iso->getTD(0)) {
             // End of disc: an end cause, and the motor stops.
             stopPlaying();
@@ -1198,7 +1232,7 @@ class CDRomImpl final : public PCSX::CDRom {
         }
         uint8_t locP[8];
         bool haveQ = m_iso->getLocP(m_currentPosition, locP);
-        if (haveQ) {
+        if (haveQ && !skipping) {
             if (m_playTrack == 0) m_playTrack = locP[0];
             if (m_autoPause && (locP[0] != m_playTrack)) {
                 // Autopause: an end cause on the SubQ track transition, staying where we are.
@@ -1209,6 +1243,11 @@ class CDRomImpl final : public PCSX::CDRom {
 
         int16_t samples[PCSX::IEC60908b::FRAMESIZE_RAW / 2];
         m_iso->readCDDA(m_currentPosition, reinterpret_cast<uint8_t *>(samples));
+        if (skipping) {
+            for (auto &s : samples) s /= 4;
+        } else {
+            m_firstSectorPlayed = true;
+        }
         PCSX::g_emulator->m_cdromLogger->recordAccess(m_currentPosition.toLBA(), PCSX::CDRomLogger::AccessType::Data,
                                                       PCSX::g_emulator->m_cpu->m_regs.cycle);
         if (!m_muted) {
@@ -1222,9 +1261,9 @@ class CDRomImpl final : public PCSX::CDRom {
         m_peakFlag = !m_peakFlag;
         const uint32_t elapsed = PCSX::g_emulator->m_cpu->m_regs.cycle - m_playStartCycle;
         const bool settled = elapsed >= PCSX::psxRegisters::durationToCycles(750ms);
-        if (m_report && haveQ && settled) {
+        if (m_report && haveQ && (settled || skipping)) {
             uint8_t frame = PCSX::IEC60908b::btoi(locP[7]);
-            if ((frame % 10) == 0) {
+            if (skipping || ((frame % 10) == 0)) {
                 unsigned peak = 0;
                 for (unsigned i = m_peakFlag ? 1 : 0; i < std::size(samples); i += 2) {
                     int s = samples[i];
@@ -1237,7 +1276,8 @@ class CDRomImpl final : public PCSX::CDRom {
                 report.pushPayloadData(getStatus());
                 report.pushPayloadData(locP[0]);
                 report.pushPayloadData(locP[1]);
-                if (((frame / 10) & 1) == 0) {
+                const bool absolute = skipping ? ((frame & 1) == 0) : (((frame / 10) & 1) == 0);
+                if (absolute) {
                     report.pushPayloadData(locP[5]);
                     report.pushPayloadData(locP[6]);
                     report.pushPayloadData(locP[7]);
@@ -1252,20 +1292,85 @@ class CDRomImpl final : public PCSX::CDRom {
             }
         }
         m_currentPosition++;
-        scheduleRead(computeReadDelay());
+        if (!skipping) scheduleRead(computeReadDelay());
     }
 
-    // Commands 4 and 5. Only valid while playing audio; otherwise the drive errors out.
-    bool cdlForward(const QueueElement &command, bool start) { return fastSkip(command, start); }
-    bool cdlBackward(const QueueElement &command, bool start) { return fastSkip(command, start); }
-    bool fastSkip(const QueueElement &command, bool start) {
-        if (m_status != Status::PlayingCDDA) {
-            maybeEnqueueError(1, 0x80);
+    // Forward and Backward, SCPH-9002 at single speed on the audio of the test disc around 70:00:
+    // the head jumps, plays five sectors a sector period apart, rests about one and a half periods
+    // and jumps again. GetlocP 100 ms apart moves about 2190 sectors a second forward and 2500
+    // backward. The real jump is likely a count of turns of the spiral, so fewer sectors nearer
+    // the centre of the disc; only this radius was measured.
+    static constexpr int32_t c_skipForwardJump = 185;
+    static constexpr int32_t c_skipBackwardJump = 225;
+    static constexpr uint8_t c_skipSectorsPerJump = 5;
+
+    void skipSector() {
+        if (m_skipPlayed > c_skipSectorsPerJump) {
+            // Right after the command: the sector under the head, already at the skip level, then
+            // the jump. The level drops within a few ms of the command on a SCPH-9002, well before
+            // the jump, so the audio does not stop for a sector period here.
+            playSector(true);
+            if (m_status != Status::Skipping) return;
+            m_skipPlayed = c_skipSectorsPerJump;
+        }
+        if (m_skipPlayed >= c_skipSectorsPerJump) {
+            m_skipPlayed = 0;
+            int32_t lba = int32_t(m_currentPosition.toLBA());
+            if (m_skipBackward) {
+                lba -= c_skipBackwardJump;
+                // Backward turns back into Play at the start of track 1 (psx-spx, not measured).
+                const int32_t first = int32_t(m_iso->getTD(1).toLBA());
+                if (lba <= first) {
+                    m_currentPosition = PCSX::IEC60908b::MSF(uint32_t(first));
+                    startPlaying();
+                    scheduleRead(computeReadDelay());
+                    return;
+                }
+            } else {
+                // Past the end, the next sector stops the drive with an end cause.
+                lba = std::min(lba + c_skipForwardJump, int32_t(m_iso->getTD(0).toLBA()));
+            }
+            m_currentPosition = PCSX::IEC60908b::MSF(uint32_t(lba));
+            scheduleRead(computeReadDelay());
+            return;
+        }
+        playSector(true);
+        if (m_status != Status::Skipping) return;
+        m_skipPlayed++;
+        auto delay = computeReadDelay();
+        if (m_skipPlayed >= c_skipSectorsPerJump) delay = delay * 3 / 2;
+        scheduleRead(delay);
+    }
+
+    // Commands 4 and 5. Only taken while audio plays or skips; otherwise the drive errors out,
+    // also right after Play's acknowledge, before audio has started. The acknowledge carries the
+    // stat from before the command, and the first jump comes a sector period later, so sending
+    // the command again and again skips faster (SCPH-9002).
+    bool cdlForward(const QueueElement &command, bool start) { return fastSkip(command, false); }
+    bool cdlBackward(const QueueElement &command, bool start) { return fastSkip(command, true); }
+    bool fastSkip(const QueueElement &command, bool backward) {
+        // Until Play's first sector has played, the drive refuses, with no play bit in the error's
+        // stat.
+        const bool audioStarted =
+            (m_status == Status::Skipping) || ((m_status == Status::PlayingCDDA) && m_firstSectorPlayed);
+        if (!audioStarted) {
+            QueueElement error;
+            error.pushPayloadData((getStatus() & ~0x80) | 1);
+            error.pushPayloadData(0x80);
+            maybeTriggerIRQ(Cause::Error, error);
         } else {
-            // TODO: skip sectors while playing, once CdlPlay exists.
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
+            const bool wasSkipping = m_status == Status::Skipping;
+            m_status = Status::Skipping;
+            m_skipBackward = backward;
+            m_skipPlayed = c_skipSectorsPerJump + 1;
+            // A skip already under way keeps its pending sector, so commands sent faster than a
+            // sector period still make it jump.
+            if (!wasSkipping || !PCSX::g_emulator->m_cpu->isScheduled(PCSX::Schedule::CDREAD)) {
+                scheduleRead(computeReadDelay());
+            }
         }
         maybeScheduleNextCommand();
         return false;
@@ -2067,6 +2172,12 @@ void PCSX::CDRom::parseIso() {
     g_system->printf(_("CD-ROM Label: %.32s\n"), m_cdromLabel);
     g_system->printf(_("CD-ROM ID: %.9s\n"), m_cdromId);
     g_system->printf(_("CD-ROM EXE Name: %.255s\n"), exename);
+    if (m_iso && !m_iso->hasSBI() && CDRIso::isLibCryptDisc(m_cdromId)) {
+        g_system->printf(
+            _("%.9s is LibCrypt protected and no SBI file was loaded. Put its redump.org .sbi file next to the "
+              "image, with the same base name, or the game will fail its protection check.\n"),
+            m_cdromId);
+    }
 }
 
 bool PCSX::CDRom::isLidOpen() {
@@ -2075,6 +2186,7 @@ bool PCSX::CDRom::isLidOpen() {
         if (((int32_t)(m_lidCloseAtCycles - cycle)) <= 0) {
             m_lidCloseScheduled = false;
             m_lidOpen = false;
+            lidClosed();
         }
     }
     return m_lidOpen;

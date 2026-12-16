@@ -295,6 +295,13 @@ class System {
         if (ret == m_i18n.end()) return str;
         return ret->second.c_str();
     }
+    // A string with a context falls back to its plain translation when the catalog has none
+    // for that context.
+    const char *getStr(uint64_t ctxHash, uint64_t hash, const char *str) const {
+        auto ret = m_i18n.find(ctxHash);
+        if (ret == m_i18n.end()) return getStr(hash, str);
+        return ret->second.c_str();
+    }
 
     bool findResource(std::function<bool(const std::filesystem::path &path)> walker, const std::filesystem::path &name,
                       const std::filesystem::path &releasePath, const std::filesystem::path &sourcePath);
@@ -395,6 +402,8 @@ extern System *g_system;
 #define l_(str) []() { return PCSX::g_system->getStr(PCSX::djb::ctHash(str), str); }
 // Same as _() and l_(), with a translation context for strings whose meaning
 // depends on where they're used, e.g. C_("Menu", "Update"). The context shows up
-// as msgctxt in the .pot file, and both arguments need to be string literals.
-#define C_(ctx, str) PCSX::g_system->getStr(PCSX::djb::ctHash(ctx "\004" str), str)
-#define lC_(ctx, str) []() { return PCSX::g_system->getStr(PCSX::djb::ctHash(ctx "\004" str), str); }
+// as msgctxt in the .pot file, and both arguments need to be string literals. When the
+// catalog has no entry for that context, the plain translation of the string is used.
+#define C_(ctx, str) PCSX::g_system->getStr(PCSX::djb::ctHash(ctx "\004" str), PCSX::djb::ctHash(str), str)
+#define lC_(ctx, str) \
+    []() { return PCSX::g_system->getStr(PCSX::djb::ctHash(ctx "\004" str), PCSX::djb::ctHash(str), str); }

@@ -1149,7 +1149,14 @@ void PCSX::OpenGL_GPU::partialUpdateVRAM(int x, int y, int w, int h, const uint1
 
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, pixels);
 
-    if (updateType == PartialUpdateVram::Asynchronous) glBindTexture(GL_TEXTURE_2D, oldTex);
+    // A synchronous update comes from the GP0 stream, where the sample texture is the one bound.
+    // renderBatch() refreshes whatever is bound from VRAM when m_syncVRAM is set, so leaving the VRAM
+    // texture bound would spend that refresh on it and keep stale texels in the sample texture.
+    if (updateType == PartialUpdateVram::Asynchronous) {
+        glBindTexture(GL_TEXTURE_2D, oldTex);
+    } else {
+        m_sampleTexture.bind();
+    }
     m_fbo.bind(OpenGL::DrawAndReadFramebuffer);
 
     m_syncVRAM = true;
@@ -1548,12 +1555,12 @@ void PCSX::OpenGL_GPU::write0(BlitVramVram *prim) {
     width = ((width - 1) & 0x3ff) + 1;
     height = ((height - 1) & 0x1ff) + 1;
 
-    // Source and destination Y each wrap per row through resolveVramY(), and rows landing on an
-    // unpopulated upper bank (open bus on a 1MB fitment) are dropped. A single blit only covers a copy
-    // that is contiguous on both ends.
+    // Source and destination X each wrap at 1024 and Y per row through resolveVramY(), and rows
+    // landing on an unpopulated upper bank (open bus on a 1MB fitment) are dropped. A single blit
+    // only covers a copy that is contiguous on both ends.
     const unsigned srcY0 = resolveVramY(srcY);
     const unsigned destY0 = resolveVramY(destY);
-    bool contiguous = true;
+    bool contiguous = (srcX + width <= unsigned(vramWidth)) && (destX + width <= unsigned(vramWidth));
     for (uint32_t j = 0; contiguous && (j < height); j++) {
         contiguous =
             !vramOpenBus(destY + j) && (resolveVramY(srcY + j) == srcY0 + j) && (resolveVramY(destY + j) == destY0 + j);

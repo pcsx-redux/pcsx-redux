@@ -96,15 +96,12 @@ class Interpolator {
     }
 
     // Store one freshly decoded sample `fa` into the interpolation window so a
-    // later getVal() can weight it. A frequency-modulator source voice is not
-    // resampled at all - its sample is parked raw and handed straight back - so
-    // that mode is the only thing either method ever asked the channel's 3-state
-    // FMod flag about. `unmuted` is the SPU-wide unmute control bit.
-    void storeVal(int fa, int interpolationType, bool isFModSource, bool unmuted);
+    // later getVal() can weight it. `unmuted` is the SPU-wide unmute control bit.
+    void storeVal(int fa, int interpolationType, bool unmuted);
 
     // Produce one resampled output sample at the current fractional pitch
     // position (gauss/cubic) / pitch increment (linear).
-    int getVal(int interpolationType, bool isFModSource);
+    int getVal(int interpolationType);
 
     // Savestate mirrors: the slots ride in SB[28..32] on the wire, where they
     // used to live, so old states keep loading.
@@ -119,10 +116,14 @@ class Interpolator {
         m_sinc = sinc.value;
     }
 
-    // Post-load fixup: clear the slot the two mode families disagree about, so a
-    // state saved under one interpolation mode cannot feed a garbage ring index
-    // or step to another. Was "fix to prevent new interpolations from crashing".
-    void resetAfterLoad() { m_state[0] = 0; }
+    // Post-load fixup. A state does not record which interpolation mode wrote it.
+    // Under gauss/cubic, m_state[0] is the ring write index, saved with the window
+    // it addresses, and must survive the load; the taps mask it (& 3), so any
+    // value is in bounds. Under the linear modes it is a per-output delta, and a
+    // ring index from another mode would ramp the output, so it is cleared.
+    void resetAfterLoad(int interpolationType) {
+        if (interpolationType < 2) m_state[0] = 0;
+    }
 
   private:
     static constexpr int kStateSlots = 5;

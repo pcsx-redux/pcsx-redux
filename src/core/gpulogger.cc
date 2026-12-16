@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "core/gpu.h"
+#include "core/gte.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/system.h"
@@ -420,6 +421,34 @@ uint64_t PCSX::GPULogger::getOverdrawSum(bool read, int x, int y, int w, int h) 
 
 PCSX::GPU* PCSX::GPULogger::gpu() const { return m_owner ? m_owner : g_emulator->m_gpu.get(); }
 
+void PCSX::GPULogger::clearFrameIfRequested() {
+    const auto& cam = g_emulator->m_gte->m_freeCamera;
+    if (!m_followEmulator || !cam.enabled || !cam.clearFrame) return;
+    if (m_drawingAreaX1 < m_drawingAreaX0 || m_drawingAreaY1 < m_drawingAreaY0) return;
+    GPU::FastFill fill(gpu());
+    auto channel = [](float c) { return uint32_t(std::clamp(c, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    const auto& rgb = cam.clearColor;
+    fill.color = channel(rgb[0]) | (channel(rgb[1]) << 8) | (channel(rgb[2]) << 16);
+    fill.x = m_drawingAreaX0;
+    fill.y = m_drawingAreaY0;
+    fill.wrapHeight = gpu()->vram2MBGateOpen() ? 1024 : 512;
+    // A fill rounds its width up to 16 pixels, so round down to stay inside the drawing area.
+    fill.w = (m_drawingAreaX1 - m_drawingAreaX0 + 1) & ~15u;
+    // Primitives stop at the last row of the drawable VRAM, so the clear must not wrap past it either.
+    if (fill.y >= fill.wrapHeight) return;
+    fill.h = std::min<unsigned>(m_drawingAreaY1 - m_drawingAreaY0 + 1, fill.wrapHeight - fill.y);
+    if (fill.w == 0) return;
+    // This clear is not a GP0(02h) the game sent: its rectangle is already resolved and never wraps.
+    // The soft renderer widens a 1023-row fill to 1024 rows, so a 1023-row area is cleared in two fills.
+    if (fill.h == 1023) {
+        fill.h = 1022;
+        fill.drawResolved(gpu());
+        fill.y += 1022;
+        fill.h = 1;
+    }
+    fill.drawResolved(gpu());
+}
+
 void PCSX::GPULogger::startNewFrame() { m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE); }
 
 void PCSX::GPULogger::replay(GPU* gpu) {
@@ -517,25 +546,37 @@ void PCSX::GPU::ClearCache::drawLogNode(unsigned, const DrawLogSettings&) {}
 void PCSX::GPU::FastFill::drawLogNode(unsigned itemIndex, const DrawLogSettings& settings) {
     drawColorBox(color, itemIndex, 0, settings);
     ImGui::Separator();
-    ImGui::Text("  X0: %i, Y0: %i", x, y);
-    ImGui::Text("  X1: %i, Y1: %i", x + w, y + h);
-    ImGui::Text("  W: %i, H: %i", w, h);
+    ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
+    const auto r = decoded();
+    if ((r.w == 0) || (r.h == 0)) {
+        ImGui::TextUnformatted(_("  Decodes to an empty fill: nothing written"));
+        return;
+    }
+    ImGui::Text("  X0: %i, Y0: %i", r.x, r.y);
+    ImGui::Text("  X1: %i, Y1: %i", r.x + r.w, r.y + r.h);
+    ImGui::Text("  W: %i, H: %i", r.w, r.h);
 }
 
 void PCSX::GPU::BlitVramVram::drawLogNode(unsigned, const DrawLogSettings&) {
-    ImGui::Text("  From X: %i, Y: %i", sX, sY);
-    ImGui::Text("  To X: %i, Y: %i", dX, dY);
-    ImGui::Text("  W: %i, H: %i", w, h);
+    ImGui::Text("  Sent from X: %i, Y: %i, to X: %i, Y: %i, W: %i, H: %i", sX, sY, dX, dY, w, h);
+    const auto r = resolved();
+    ImGui::Text("  From X: %i, Y: %i", r.sX, r.sY);
+    ImGui::Text("  To X: %i, Y: %i", r.dX, r.dY);
+    ImGui::Text("  W: %i, H: %i", r.w, r.h);
 }
 
 void PCSX::GPU::BlitRamVram::drawLogNode(unsigned, const DrawLogSettings&) {
-    ImGui::Text("  X: %i, Y: %i", x, y);
-    ImGui::Text("  W: %i, H: %i", w, h);
+    ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
+    const auto a = decoded();
+    ImGui::Text("  X: %i, Y: %i", a.x, a.y);
+    ImGui::Text("  W: %i, H: %i", a.w, a.h);
 }
 
 void PCSX::GPU::BlitVramRam::drawLogNode(unsigned, const DrawLogSettings&) {
-    ImGui::Text("  X: %i, Y: %i", x, y);
-    ImGui::Text("  W: %i, H: %i", w, h);
+    ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
+    const auto a = decoded();
+    ImGui::Text("  X: %i, Y: %i", a.x, a.y);
+    ImGui::Text("  W: %i, H: %i", a.w, a.h);
 }
 
 void PCSX::GPU::TPage::drawLogNodeCommon() {
@@ -595,6 +636,12 @@ void PCSX::GPU::MaskBit::drawLogNode(unsigned, const DrawLogSettings&) {
 void PCSX::GPU::CtrlReset::drawLogNode(unsigned, const DrawLogSettings&) {}
 void PCSX::GPU::CtrlClearFifo::drawLogNode(unsigned, const DrawLogSettings&) {}
 void PCSX::GPU::CtrlIrqAck::drawLogNode(unsigned, const DrawLogSettings&) {}
+void PCSX::GPU::Irq1Request::drawLogNode(unsigned, const DrawLogSettings&) {}
+void PCSX::GPU::Nop::drawLogNode(unsigned, const DrawLogSettings&) { ImGui::Text("  Word: %08x", raw); }
+void PCSX::GPU::CtrlVramSize::drawLogNode(unsigned, const DrawLogSettings&) {
+    ImGui::TextUnformatted((raw & 1) ? _("Upper bank open") : _("Upper bank closed"));
+}
+void PCSX::GPU::CtrlUnknown::drawLogNode(unsigned, const DrawLogSettings&) { ImGui::Text("  Word: %08x", raw); }
 
 void PCSX::GPU::CtrlDisplayEnable::drawLogNode(unsigned, const DrawLogSettings&) {
     if (enable) {
@@ -691,14 +738,24 @@ void PCSX::GPU::CtrlQuery::drawLogNode(unsigned, const DrawLogSettings&) {
     }
 }
 
-void PCSX::GPU::FastFill::cumulateStats(GPUStats* stats) { stats->pixelWrites += h * w; }
+void PCSX::GPU::FastFill::cumulateStats(GPUStats* stats) {
+    const auto r = decoded();
+    stats->pixelWrites += r.h * r.w;
+}
 void PCSX::GPU::BlitVramVram::cumulateStats(GPUStats* stats) {
-    auto s = h * w;
+    const auto r = resolved();
+    auto s = r.h * r.w;
     stats->pixelWrites += s;
     stats->pixelReads += s;
 }
-void PCSX::GPU::BlitRamVram::cumulateStats(GPUStats* stats) { stats->pixelWrites += h * w; }
-void PCSX::GPU::BlitVramRam::cumulateStats(GPUStats* stats) { stats->pixelReads += h * w; }
+void PCSX::GPU::BlitRamVram::cumulateStats(GPUStats* stats) {
+    const auto a = decoded();
+    stats->pixelWrites += a.h * a.w;
+}
+void PCSX::GPU::BlitVramRam::cumulateStats(GPUStats* stats) {
+    const auto a = decoded();
+    stats->pixelReads += a.h * a.w;
+}
 
 void PCSX::GPU::FastFill::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::READ) return;
@@ -710,24 +767,34 @@ void PCSX::GPU::FastFill::getVertices(AddTri&& add, PixelOp op) {
         add({x1, y1}, {x0, y1}, {x0, y0});
     }
 }
+// A transfer rectangle, split in two where its columns run past 1023 and wrap to 0.
+static void addTransferRect(PCSX::GPU::Logged::AddTri& add, unsigned x, unsigned y, unsigned w, unsigned h) {
+    const unsigned first = std::min(w, 1024 - x);
+    auto rect = [&](int x0, int x1) {
+        const int y0 = y, y1 = y + h;
+        add({x0, y0}, {x1, y0}, {x1, y1});
+        add({x1, y1}, {x0, y1}, {x0, y0});
+    };
+    rect(x, x + first);
+    if (first < w) rect(0, w - first);
+}
 void PCSX::GPU::BlitVramVram::getVertices(AddTri&& add, PixelOp op) {
+    const auto r = resolved();
     if (op == PixelOp::READ) {
-        add({int(sX), int(sY)}, {int(sX + w), int(sY)}, {int(sX + w), int(sY + h)});
-        add({int(sX + w), int(sY + h)}, {int(sX), int(sY + h)}, {int(sX), int(sY)});
+        addTransferRect(add, r.sX, r.sY, r.w, r.h);
     } else if (op == PixelOp::WRITE) {
-        add({int(dX), int(dY)}, {int(dX + w), int(dY)}, {int(dX + w), int(dY + h)});
-        add({int(dX + w), int(dY + h)}, {int(dX), int(dY + h)}, {int(dX), int(dY)});
+        addTransferRect(add, r.dX, r.dY, r.w, r.h);
     }
 }
 void PCSX::GPU::BlitRamVram::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::READ) return;
-    add({int(x), int(y)}, {int(x + w), int(y)}, {int(x + w), int(y + h)});
-    add({int(x + w), int(y + h)}, {int(x), int(y + h)}, {int(x), int(y)});
+    const auto a = decoded();
+    addTransferRect(add, a.x, a.y, a.w, a.h);
 }
 void PCSX::GPU::BlitVramRam::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::WRITE) return;
-    add({int(x), int(y)}, {int(x + w), int(y)}, {int(x + w), int(y + h)});
-    add({int(x + w), int(y + h)}, {int(x), int(y + h)}, {int(x), int(y)});
+    const auto a = decoded();
+    addTransferRect(add, a.x, a.y, a.w, a.h);
 }
 
 void PCSX::GPU::Logged::addLine(AddTri&& add, int x1, int y1, int x2, int y2) {
