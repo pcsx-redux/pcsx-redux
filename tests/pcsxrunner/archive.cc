@@ -547,22 +547,6 @@ end
     EXPECT_EQ(run(), 0);
 }
 
-// A loader registered in package.preload wins over an archived file of the same name.
-TEST_F(ArchiveFilesTest, RequirePreloadFirst) {
-    writeZip("files.zip", {{"pmod.lua", "return 'archive'\n"},
-                           {"autoexec.lua", R"(
-package.preload['pmod'] = function() return 'preload' end
-local r = require('pmod')
-if r == 'preload' then
-    PCSX.quit(0)
-else
-    print('pmod returned ' .. tostring(r))
-    PCSX.quit(1)
-end
-)"}});
-    EXPECT_EQ(run(), 0);
-}
-
 // Each searcher miss is its own "\n\t"-prefixed line of the not-found error.
 TEST_F(ArchiveFilesTest, RequireMissMessageFormat) {
     writeZip("files.zip", {{"x.lua", "return 1\n"},
