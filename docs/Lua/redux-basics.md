@@ -338,8 +338,7 @@ This allows distributing complex "mods" as zip files, which can be loaded and ex
 
 If two archives contain files with the same path, the one added last via either the CLI or `Support.extra.addArchive` will take precedence when using any of the functions provided by `Support.extra` to load files from archives.
 
-> [!NOTE]
-> The `require` function does not automatically load files from archives added via `Support.extra.addArchive`. You need to use `Support.extra.dofile` to load Lua files from these archives. Support for `require`-style loading from archives is not yet provided.
+This also works for the `require` keyword, following the same semantic. Using `require 'some.archive.path.module'` will try loading the file `some/archive/path/module.lua` from the archives added via `Support.extra.addArchive`, following the precedence rules described above, as well as the file `some/archive/path/module/init.lua` if the former is not found.
 
 ## Miscellaneous
 
