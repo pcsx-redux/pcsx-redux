@@ -776,25 +776,6 @@ Source: www.silabs.com .. CP2101.pdf / cp2102.pdf</description>
 <wire x1="3.55" y1="0" x2="3.75" y2="0" width="0.62" layer="45"/>
 <wire x1="3.55" y1="0" x2="3.75" y2="0" width="0.62" layer="46"/>
 </package>
-<package name="X2-DFN1410-6" library_version="108" library_locally_modified="yes">
-<smd name="P$1" x="-0.5" y="-0.3625" dx="0.25" dy="0.525" layer="1" stop="no"/>
-<smd name="P$2" x="0" y="-0.3625" dx="0.25" dy="0.525" layer="1" stop="no"/>
-<smd name="P$3" x="0.5" y="-0.3625" dx="0.25" dy="0.525" layer="1" stop="no"/>
-<smd name="P$4" x="0.5" y="0.3625" dx="0.25" dy="0.525" layer="1" stop="no"/>
-<smd name="P$5" x="0" y="0.3625" dx="0.25" dy="0.525" layer="1" stop="no"/>
-<smd name="P$6" x="-0.5" y="0.3625" dx="0.25" dy="0.525" layer="1" stop="no"/>
-<wire x1="-0.8" y1="0.8" x2="0.8" y2="0.8" width="0.05" layer="21"/>
-<wire x1="0.8" y1="0.8" x2="0.8" y2="-0.8" width="0.05" layer="21"/>
-<wire x1="0.8" y1="-0.8" x2="-0.8" y2="-0.8" width="0.05" layer="21"/>
-<wire x1="-0.8" y1="-0.8" x2="-0.8" y2="0.8" width="0.05" layer="21"/>
-<circle x="-0.889" y="-1.016" radius="0.05" width="0.1" layer="21"/>
-<rectangle x1="0.375" y1="0.1" x2="0.625" y2="0.625" layer="29"/>
-<rectangle x1="-0.625" y1="0.1" x2="-0.375" y2="0.625" layer="29"/>
-<rectangle x1="0.375" y1="-0.625" x2="0.625" y2="-0.1" layer="29"/>
-<rectangle x1="-0.625" y1="-0.625" x2="-0.375" y2="-0.1" layer="29"/>
-<rectangle x1="-0.125" y1="0.1" x2="0.125" y2="0.625" layer="29"/>
-<rectangle x1="-0.125" y1="-0.625" x2="0.125" y2="-0.1" layer="29"/>
-</package>
 </packages>
 <packages3d>
 <package3d name="0402" urn="urn:adsk.eagle:package:39543023/1" type="box" library_version="72">
@@ -979,40 +960,6 @@ Source: www.silabs.com .. CP2101.pdf / cp2102.pdf</description>
 <wire x1="1.27" y1="0" x2="0" y2="0" width="0.6096" layer="94"/>
 <text x="2.54" y="-0.762" size="1.524" layer="95">&gt;NAME</text>
 <pin name="S" x="-2.54" y="0" visible="off" length="short" direction="pas"/>
-</symbol>
-<symbol name="74AUP2G14" library_version="108" library_locally_modified="yes">
-<wire x1="-1.524" y1="5.08" x2="-1.524" y2="2.54" width="0.254" layer="94"/>
-<wire x1="-1.524" y1="2.54" x2="-1.524" y2="0" width="0.254" layer="94"/>
-<wire x1="-1.524" y1="0" x2="3.556" y2="2.54" width="0.254" layer="94"/>
-<wire x1="3.556" y1="2.54" x2="-1.524" y2="5.08" width="0.254" layer="94"/>
-<circle x="3.556" y="2.54" radius="0.254" width="0.254" layer="94"/>
-<wire x1="-0.889" y1="1.778" x2="-0.508" y2="1.778" width="0.254" layer="94"/>
-<wire x1="-0.508" y1="1.778" x2="0.508" y2="1.778" width="0.254" layer="94"/>
-<wire x1="0.508" y1="1.778" x2="0.508" y2="3.302" width="0.254" layer="94"/>
-<wire x1="-0.508" y1="1.778" x2="-0.508" y2="3.302" width="0.254" layer="94"/>
-<wire x1="-0.508" y1="3.302" x2="0.508" y2="3.302" width="0.254" layer="94"/>
-<wire x1="0.508" y1="3.302" x2="0.889" y2="3.302" width="0.254" layer="94"/>
-<wire x1="5.08" y1="2.54" x2="3.556" y2="2.54" width="0.254" layer="94"/>
-<wire x1="-1.524" y1="2.54" x2="-2.54" y2="2.54" width="0.254" layer="94"/>
-<pin name="1A" x="-2.54" y="2.54" visible="off" length="point" direction="in"/>
-<pin name="1Y" x="5.08" y="2.54" visible="off" length="point" direction="out" rot="R180"/>
-<wire x1="-1.524" y1="-2.54" x2="-1.524" y2="-5.08" width="0.254" layer="94"/>
-<wire x1="-1.524" y1="-5.08" x2="-1.524" y2="-7.62" width="0.254" layer="94"/>
-<wire x1="-1.524" y1="-7.62" x2="3.556" y2="-5.08" width="0.254" layer="94"/>
-<wire x1="3.556" y1="-5.08" x2="-1.524" y2="-2.54" width="0.254" layer="94"/>
-<circle x="3.556" y="-5.08" radius="0.254" width="0.254" layer="94"/>
-<wire x1="-0.889" y1="-5.842" x2="-0.508" y2="-5.842" width="0.254" layer="94"/>
-<wire x1="-0.508" y1="-5.842" x2="0.508" y2="-5.842" width="0.254" layer="94"/>
-<wire x1="0.508" y1="-5.842" x2="0.508" y2="-4.318" width="0.254" layer="94"/>
-<wire x1="-0.508" y1="-5.842" x2="-0.508" y2="-4.318" width="0.254" layer="94"/>
-<wire x1="-0.508" y1="-4.318" x2="0.508" y2="-4.318" width="0.254" layer="94"/>
-<wire x1="0.508" y1="-4.318" x2="0.889" y2="-4.318" width="0.254" layer="94"/>
-<wire x1="5.08" y1="-5.08" x2="3.556" y2="-5.08" width="0.254" layer="94"/>
-<wire x1="-1.524" y1="-5.08" x2="-2.54" y2="-5.08" width="0.254" layer="94"/>
-<pin name="2A" x="-2.54" y="-5.08" visible="off" length="point" direction="in"/>
-<pin name="2Y" x="5.08" y="-5.08" visible="off" length="point" direction="out" rot="R180"/>
-<pin name="VCC" x="0" y="12.7" length="middle" direction="pwr" rot="R270"/>
-<pin name="GND" x="0" y="-15.24" visible="off" length="middle" direction="pwr" rot="R90"/>
 </symbol>
 </symbols>
 <devicesets>
@@ -1299,26 +1246,6 @@ Source: www.silabs.com .. CP2101.pdf / cp2102.pdf</description>
 <package3dinstances>
 <package3dinstance package3d_urn="urn:adsk.eagle:package:42529302/1"/>
 </package3dinstances>
-<technologies>
-<technology name=""/>
-</technologies>
-</device>
-</devices>
-</deviceset>
-<deviceset name="74AUP2G14" library_version="108" library_locally_modified="yes">
-<gates>
-<gate name="G$1" symbol="74AUP2G14" x="0" y="0"/>
-</gates>
-<devices>
-<device name="" package="X2-DFN1410-6">
-<connects>
-<connect gate="G$1" pin="1A" pad="P$1"/>
-<connect gate="G$1" pin="1Y" pad="P$6"/>
-<connect gate="G$1" pin="2A" pad="P$3"/>
-<connect gate="G$1" pin="2Y" pad="P$4"/>
-<connect gate="G$1" pin="GND" pad="P$2"/>
-<connect gate="G$1" pin="VCC" pad="P$5"/>
-</connects>
 <technologies>
 <technology name=""/>
 </technologies>
@@ -2461,15 +2388,11 @@ new: Attribute TP_SIGNAL_NAME&lt;br&gt;
 <part name="C4" library="pixel" library_urn="urn:adsk.eagle:library:14260538" deviceset="CAPACITOR" device="0603" package3d_urn="urn:adsk.eagle:package:39543025/1" value="100nF"/>
 <part name="SIO1" library="pixel" library_urn="urn:adsk.eagle:library:14260538" deviceset="1565322-1" device="" package3d_urn="urn:adsk.eagle:package:42529302/1"/>
 <part name="SIO4" library="pixel" library_urn="urn:adsk.eagle:library:14260538" deviceset="1565322-1" device="" package3d_urn="urn:adsk.eagle:package:42529302/1"/>
-<part name="SIO5" library="pixel" library_urn="urn:adsk.eagle:library:14260538" deviceset="1565322-1" device="" package3d_urn="urn:adsk.eagle:package:42529302/1"/>
-<part name="SIO8" library="pixel" library_urn="urn:adsk.eagle:library:14260538" deviceset="1565322-1" device="" package3d_urn="urn:adsk.eagle:package:42529302/1"/>
 <part name="SIO7" library="pixel" library_urn="urn:adsk.eagle:library:14260538" deviceset="1565322-1" device="" package3d_urn="urn:adsk.eagle:package:42529302/1"/>
 <part name="GND3" library="supply1" library_urn="urn:adsk.eagle:library:371" deviceset="GND" device=""/>
 <part name="TX" library="testpad" library_urn="urn:adsk.eagle:library:385" deviceset="TP" device="B2,54" package3d_urn="urn:adsk.eagle:package:27948/1"/>
 <part name="RX" library="testpad" library_urn="urn:adsk.eagle:library:385" deviceset="TP" device="B2,54" package3d_urn="urn:adsk.eagle:package:27948/1"/>
 <part name="GND" library="testpad" library_urn="urn:adsk.eagle:library:385" deviceset="TP" device="B2,54" package3d_urn="urn:adsk.eagle:package:27948/1"/>
-<part name="GATES" library="pixel" library_urn="urn:adsk.eagle:library:14260538" deviceset="74AUP2G14" device=""/>
-<part name="C5" library="pixel" library_urn="urn:adsk.eagle:library:14260538" deviceset="CAPACITOR" device="0603" package3d_urn="urn:adsk.eagle:package:39543025/1" value="100nF"/>
 </parts>
 <sheets>
 <sheet>
@@ -2536,17 +2459,11 @@ new: Attribute TP_SIGNAL_NAME&lt;br&gt;
 <instance part="SIO4" gate="G$1" x="48.26" y="-10.16" smashed="yes">
 <attribute name="NAME" x="50.8" y="-10.922" size="1.524" layer="95"/>
 </instance>
-<instance part="SIO5" gate="G$1" x="17.78" y="-30.48" smashed="yes" rot="R180">
-<attribute name="NAME" x="15.24" y="-29.718" size="1.524" layer="95" rot="R180"/>
-</instance>
-<instance part="SIO8" gate="G$1" x="48.26" y="-38.1" smashed="yes">
-<attribute name="NAME" x="50.8" y="-38.862" size="1.524" layer="95"/>
-</instance>
 <instance part="SIO7" gate="G$1" x="48.26" y="-20.32" smashed="yes">
 <attribute name="NAME" x="50.8" y="-21.082" size="1.524" layer="95"/>
 </instance>
-<instance part="GND3" gate="1" x="43.18" y="-58.42" smashed="yes">
-<attribute name="VALUE" x="40.64" y="-60.96" size="1.778" layer="96"/>
+<instance part="GND3" gate="1" x="43.18" y="-27.94" smashed="yes">
+<attribute name="VALUE" x="40.64" y="-30.48" size="1.778" layer="96"/>
 </instance>
 <instance part="TX" gate="G$1" x="30.48" y="5.08" smashed="yes">
 <attribute name="NAME" x="29.21" y="6.35" size="1.778" layer="95"/>
@@ -2559,11 +2476,6 @@ new: Attribute TP_SIGNAL_NAME&lt;br&gt;
 <instance part="GND" gate="G$1" x="-93.98" y="-83.82" smashed="yes">
 <attribute name="NAME" x="-95.25" y="-82.55" size="1.778" layer="95"/>
 <attribute name="TP_SIGNAL_NAME" x="-92.71" y="-85.09" size="1.778" layer="97"/>
-</instance>
-<instance part="GATES" gate="G$1" x="35.56" y="-35.56" smashed="yes" rot="R180"/>
-<instance part="C5" gate="G$1" x="22.86" y="-40.64" smashed="yes">
-<attribute name="NAME" x="20.57" y="-39.39" size="1.27" layer="95" font="vector" rot="R90" align="center"/>
-<attribute name="VALUE" x="25.16" y="-39.39" size="1.27" layer="96" font="vector" rot="R90" align="center"/>
 </instance>
 </instances>
 <busses>
@@ -2631,14 +2543,7 @@ new: Attribute TP_SIGNAL_NAME&lt;br&gt;
 <pinref part="SIO7" gate="G$1" pin="S"/>
 <pinref part="GND3" gate="1" pin="GND"/>
 <wire x1="45.72" y1="-20.32" x2="43.18" y2="-20.32" width="0.1524" layer="91"/>
-<wire x1="43.18" y1="-20.32" x2="43.18" y2="-55.88" width="0.1524" layer="91"/>
-<pinref part="GATES" gate="G$1" pin="GND"/>
-<wire x1="43.18" y1="-20.32" x2="35.56" y2="-20.32" width="0.1524" layer="91"/>
-<junction x="43.18" y="-20.32"/>
-<pinref part="C5" gate="G$1" pin="1"/>
-<wire x1="22.86" y1="-35.56" x2="22.86" y2="-20.32" width="0.1524" layer="91"/>
-<wire x1="22.86" y1="-20.32" x2="35.56" y2="-20.32" width="0.1524" layer="91"/>
-<junction x="35.56" y="-20.32"/>
+<wire x1="43.18" y1="-20.32" x2="43.18" y2="-25.4" width="0.1524" layer="91"/>
 </segment>
 </net>
 <net name="DM" class="0">
@@ -2749,16 +2654,6 @@ new: Attribute TP_SIGNAL_NAME&lt;br&gt;
 <wire x1="35.56" y1="27.94" x2="35.56" y2="35.56" width="0.1524" layer="91"/>
 <label x="35.56" y="30.48" size="1.778" layer="95" rot="R90"/>
 </segment>
-<segment>
-<pinref part="GATES" gate="G$1" pin="VCC"/>
-<wire x1="12.7" y1="-53.34" x2="22.86" y2="-53.34" width="0.1524" layer="91"/>
-<wire x1="22.86" y1="-53.34" x2="35.56" y2="-53.34" width="0.1524" layer="91"/>
-<wire x1="35.56" y1="-53.34" x2="35.56" y2="-48.26" width="0.1524" layer="91"/>
-<label x="15.24" y="-53.34" size="1.778" layer="95"/>
-<pinref part="C5" gate="G$1" pin="2"/>
-<wire x1="22.86" y1="-43.18" x2="22.86" y2="-53.34" width="0.1524" layer="91"/>
-<junction x="22.86" y="-53.34"/>
-</segment>
 </net>
 <net name="RXD" class="0">
 <segment>
@@ -2780,38 +2675,6 @@ new: Attribute TP_SIGNAL_NAME&lt;br&gt;
 <wire x1="38.1" y1="-7.62" x2="45.72" y2="-7.62" width="0.1524" layer="91"/>
 <wire x1="38.1" y1="2.54" x2="38.1" y2="-7.62" width="0.1524" layer="91"/>
 <junction x="38.1" y="-7.62"/>
-</segment>
-</net>
-<net name="!CTS" class="0">
-<segment>
-<pinref part="SIO8" gate="G$1" pin="S"/>
-<pinref part="GATES" gate="G$1" pin="1A"/>
-<wire x1="45.72" y1="-38.1" x2="38.1" y2="-38.1" width="0.1524" layer="91"/>
-</segment>
-</net>
-<net name="RTS" class="0">
-<segment>
-<pinref part="CP2102" gate="G$1" pin="RTS"/>
-<wire x1="20.32" y1="-12.7" x2="40.64" y2="-12.7" width="0.1524" layer="91"/>
-<wire x1="40.64" y1="-12.7" x2="40.64" y2="-30.48" width="0.1524" layer="91"/>
-<pinref part="GATES" gate="G$1" pin="2A"/>
-<wire x1="40.64" y1="-30.48" x2="38.1" y2="-30.48" width="0.1524" layer="91"/>
-</segment>
-</net>
-<net name="CTS" class="0">
-<segment>
-<pinref part="CP2102" gate="G$1" pin="CTS"/>
-<wire x1="20.32" y1="-15.24" x2="27.94" y2="-15.24" width="0.1524" layer="91"/>
-<wire x1="27.94" y1="-15.24" x2="27.94" y2="-38.1" width="0.1524" layer="91"/>
-<pinref part="GATES" gate="G$1" pin="1Y"/>
-<wire x1="27.94" y1="-38.1" x2="30.48" y2="-38.1" width="0.1524" layer="91"/>
-</segment>
-</net>
-<net name="!RTS" class="0">
-<segment>
-<pinref part="SIO5" gate="G$1" pin="S"/>
-<pinref part="GATES" gate="G$1" pin="2Y"/>
-<wire x1="20.32" y1="-30.48" x2="30.48" y2="-30.48" width="0.1524" layer="91"/>
 </segment>
 </net>
 </nets>
