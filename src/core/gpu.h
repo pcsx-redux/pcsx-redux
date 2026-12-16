@@ -245,8 +245,13 @@ class GPU {
         m_vram2MBGateOpen = false;
         m_dmaDirection = 0;
         m_dma2Waiting = false;
+        m_drawBusyUntil = 0;
+        m_copyDrawUntil = 0;
+        m_copyDrawCycles = 0;
+        m_copyBusyUntil = 0;
         vramConfigChanged();
         m_dataRet = 0;
+        m_readLatchPending = false;
         m_readFifo->reset();
         m_processor->reset();
         m_defaultProcessor.setActive();
@@ -449,50 +454,32 @@ class GPU {
     };
 
   public:
-    // X-only clip against the 1024-wide buffer. Used by the VRAM transfer
-    // paths when the bank gate is open: there the per-row Y counter WRAPS at
-    // the 10-bit boundary (resolveVramY -> y & 0x3ff) instead of clipping, so
-    // Y/h must be left untouched and only the X extent clamped. Hardware-
-    // measured on 573 silicon (transfer-wrap-y, 2026-06-15): a transfer that
-    // runs past Y=1023 wraps to Y=0 rather than dropping the overflow rows
-    // (verdict=WRAP for both upload and copy). psx-spx Wrapping note: Copy/Fill
-    // wrap to the opposite edge at the addressable VRAM size.
-    template <typename T, T wMax = 1024>
-    static bool clipX(T &x, T &w) {
-        bool clipped = false;
-        if (x >= wMax) {
-            x = wMax;
-            if (w != 0) {
-                w = 0;
-                return true;
-            }
-            return false;
-        }
-        if (x + w > wMax) {
-            clipped = true;
-            w = wMax - x;
-        }
-        return clipped;
+    // GP0(80h), A0h and C0h address every pixel modulo the VRAM size: the column wraps at 1024 and
+    // each row goes through resolveVramY, so a rectangle running past an edge carries on at the
+    // opposite one. Measured on v2 silicon (SCPH-1001, gpu-transfer-ffff): a 1024 wide upload at
+    // x=256 writes columns 256..1023 then 0..255 of the same rows. Returns whether the rectangle
+    // runs past the right edge.
+    static bool wrapTransferOrigin(unsigned &x, unsigned &y, unsigned w) {
+        x &= c_Coord10Mask;
+        y &= c_Coord10Mask;
+        return x + w > 1024;
     }
 
-    template <typename T, T wMax = 1024, T hMax = 512>
-    static bool clip(T &x, T &y, T &w, T &h) {
-        bool clipped = false;
-        x %= wMax;
-        y %= hMax;
-
-        if (x + w > wMax) {
-            x = 0;
-            clipped = true;
-        }
-
-        if (y + h > hMax) {
-            y = 0;
-            clipped = true;
-        }
-
-        return clipped;
+    // A GP0(80h), A0h or C0h rectangle as the GPU decodes it from the parameters as sent.
+    struct TransferArea {
+        unsigned x, y, w, h;
+        bool wraps;
+    };
+    static TransferArea decodeTransfer(unsigned x, unsigned y, unsigned w, unsigned h) {
+        // psx-spx "Masking for COPY Commands": effective transfer size is
+        // Xsiz_eff = ((Xsiz-1) AND 3FFh)+1, Ysiz_eff = ((Ysiz-1) AND 1FFh)+1.
+        TransferArea a = {x, y, ((w - 1) & 0x3ff) + 1, ((h - 1) & 0x1ff) + 1, false};
+        a.wraps = wrapTransferOrigin(a.x, a.y, a.w);
+        return a;
     }
+
+    // Whether column px lies in the w columns starting at x, counting the wrap at 1024.
+    static bool inTransferColumns(unsigned px, unsigned x, unsigned w) { return ((px - x) & c_Coord10Mask) < w; }
 
     enum class Shading { Flat, Gouraud };
     enum class Shape { Tri, Quad };
@@ -532,6 +519,9 @@ class GPU {
         // Sends the fill to the GPU, split in two where it runs past the last addressable row,
         // since the rows wrap to the top. Returns whether it was clipped or wrapped.
         bool draw(GPU *gpu) const;
+        // Sends x, y, w, h to the GPU as they are, without the GP0(02h) decode or the wrap: for a
+        // fill the emulator makes up itself, whose rectangle is already resolved.
+        void drawResolved(GPU *gpu) { gpu->write0(this); }
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         void reset() override { m_state = READ_COLOR; }
         bool isInside(unsigned x, unsigned y) override {
@@ -546,18 +536,19 @@ class GPU {
         struct Rect {
             unsigned x, y, w, h;
         };
-        // The rectangles the fill writes: one, or two where the rows run past wrapHeight.
+        // The rectangle the GPU decodes from the parameters as sent (x, y, w, h below).
+        Rect decoded() const;
+        // The rectangles the fill writes: none when the decoded width or height is 0, one, or
+        // two where the rows run past wrapHeight.
         unsigned rects(Rect out[2]) const;
 
         uint32_t color;
+        // The parameters as sent: the 16-bit halves of the second and third words. The copies
+        // draw() hands to write0() hold one resolved rectangle here instead.
         unsigned x, y, w, h;
-        // Row count the fill wraps at, taken from the bank gate when the command is decoded
+        // Row count the fill wraps at, taken from the bank gate when the command is received
         // (512 closed, 1024 open), so a logged fill replays and hit-tests like the live one.
         unsigned wrapHeight = 512;
-
-        struct {
-            unsigned x, y, w, h;
-        } raw;
 
         bool clipped = false;
 
@@ -568,7 +559,10 @@ class GPU {
     struct BlitVramVram final : public Command, public Logged {
         std::string_view getName() override { return "VRAM to VRAM blit"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
-        void execute(GPU *gpu) override { gpu->write0(this); }
+        void execute(GPU *gpu) override {
+            auto copy = resolved();
+            gpu->write0(&copy);
+        }
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override;
         void getVertices(AddTri &&, PixelOp) override;
@@ -576,15 +570,16 @@ class GPU {
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         void reset() override { m_state = READ_COMMAND; }
         bool isInside(unsigned x, unsigned y) override {
-            return (x >= this->dX) && (y >= this->dY) && (x < this->dX + this->w) && (y < this->dY + this->h);
+            const auto r = resolved();
+            return inTransferColumns(x, r.dX, r.w) && (y >= r.dY) && (y < r.dY + r.h);
         }
+        // A copy holding the decoded rectangles, the form write0() takes.
+        BlitVramVram resolved() const;
 
+        // The parameters as sent: the 16-bit halves of the three words. Decoded by resolved().
         unsigned sX, sY, dX, dY, w, h;
 
-        struct {
-            unsigned sX, sY, dX, dY, w, h;
-        } raw;
-
+        // Set on the resolved copy: the source or destination runs past column 1023.
         bool clipped = false;
 
       private:
@@ -618,17 +613,14 @@ class GPU {
         // GP1(01h) during an unfinished upload: writes the partial row, then the upload ends.
         void flushHeldRow();
         bool isInside(unsigned x, unsigned y) override {
-            return (x >= this->x) && (y >= this->y) && (x < this->x + this->w) && (y < this->y + this->h);
+            const auto a = decoded();
+            return inTransferColumns(x, a.x, a.w) && (y >= a.y) && (y < a.y + a.h);
         }
+        TransferArea decoded() const { return decodeTransfer(x, y, w, h); }
 
+        // The parameters as sent: the 16-bit halves of the two words. Decoded by decoded().
         unsigned x, y, w, h;
         Slice data;
-
-        struct {
-            unsigned x, y, w, h;
-        } raw;
-
-        bool clipped = false;
 
       private:
         enum { READ_COMMAND, READ_XY, READ_HW, READ_PIXELS } m_state = READ_COMMAND;
@@ -650,14 +642,10 @@ class GPU {
         void getVertices(AddTri &&, PixelOp) override;
         BlitVramRam(GPU *parent) : Command(parent) {}
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        TransferArea decoded() const { return decodeTransfer(x, y, w, h); }
 
+        // The parameters as sent: the 16-bit halves of the two words. Decoded by decoded().
         unsigned x, y, w, h;
-
-        struct {
-            unsigned x, y, w, h;
-        } raw;
-
-        bool clipped = false;
 
       private:
         enum { READ_COMMAND, READ_XY, READ_HW } m_state = READ_COMMAND;
@@ -765,6 +753,7 @@ class GPU {
         MaskBit(MaskBit &&other) = default;
         MaskBit &operator=(const MaskBit &other) = default;
         bool set, check;
+        uint32_t raw;
     };
 
     template <Shading shading, Shape shape, Textured textured, Blend blend, Modulation modulation>
@@ -799,6 +788,8 @@ class GPU {
         void getVertices(AddTri &&, PixelOp) override;
         Poly() {}
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        // Drawing time in CPU cycles, for GPUSTAT.26.
+        uint32_t drawCycles() const;
         void reset() override {
             m_state = READ_COLOR;
             m_count = 0;
@@ -890,6 +881,8 @@ class GPU {
             if constexpr (lineType == LineType::Simple) m_count = 0;
         }
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        // Drawing time in CPU cycles, for GPUSTAT.26.
+        uint32_t drawCycles() const;
         void reset() override {
             m_state = READ_COLOR;
             if constexpr (lineType == LineType::Simple) {
@@ -952,6 +945,8 @@ class GPU {
         void getVertices(AddTri &&, PixelOp) override;
         Rect() {}
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        // Drawing time in CPU cycles, for GPUSTAT.26.
+        uint32_t drawCycles() const;
         void reset() override { m_state = READ_COLOR; }
         bool isInside(unsigned x, unsigned y) override {
             return isInsideWrapped(x, y, [this](int x, int y) {
@@ -1016,6 +1011,27 @@ class GPU {
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
     };
+    // GP0(1Fh): sets GPUSTAT.24. Replay does not raise it again.
+    struct Irq1Request : public Logged {
+        std::string_view getName() override { return "IRQ Request"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+    };
+    // A GP0 word that starts no command the GPU acts on (GP0(00h), 03h-1Eh, E0h, E7h), as sent.
+    struct Nop : public Logged {
+        std::string_view getName() override { return "NOP"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+        explicit Nop(uint32_t value) : raw(value) {}
+        Nop(const Nop &other) = default;
+        uint32_t raw;
+    };
     struct CtrlIrqAck : public Logged {
         std::string_view getName() override { return "IRQ Ack"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
@@ -1023,6 +1039,30 @@ class GPU {
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
+    };
+    // GP1(09h): opens or closes the upper VRAM bank. Replay keeps the gate the GPU has now.
+    struct CtrlVramSize : public Logged {
+        std::string_view getName() override { return "VRAM Size"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+        explicit CtrlVramSize(uint32_t value) : raw(value) {}
+        CtrlVramSize(const CtrlVramSize &other) = default;
+        uint32_t raw;
+    };
+    // A GP1 word the emulated GPU does not act on, as sent.
+    struct CtrlUnknown : public Logged {
+        std::string_view getName() override { return "Unknown Control"; }
+        void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
+        void execute(GPU *gpu) override {}
+        void generateStatsInfo() override {}
+        void cumulateStats(GPUStats *) override {}
+        void getVertices(AddTri &&, PixelOp) override {}
+        explicit CtrlUnknown(uint32_t value) : raw(value) {}
+        CtrlUnknown(const CtrlUnknown &other) = default;
+        uint32_t raw;
     };
     struct CtrlDisplayEnable : public Logged {
         std::string_view getName() override { return "Display Enable"; }
@@ -1181,6 +1221,15 @@ class GPU {
     DrawingOffset m_lastOffset;
 
     uint32_t m_dataRet = 0;
+    // Once a VRAM read of two words or more is drained, GPUREAD holds its first word.
+    uint32_t m_readLatchNext = 0;
+    bool m_readLatchPending = false;
+    void drainReadLatch() {
+        if (m_readLatchPending && (m_readFifo->size() == 0)) {
+            m_dataRet = m_readLatchNext;
+            m_readLatchPending = false;
+        }
+    }
     uint32_t m_textureWindowRaw = 0;
     uint32_t m_drawingStartRaw = 0;
     uint32_t m_drawingEndRaw = 0;
@@ -1189,6 +1238,23 @@ class GPU {
     uint32_t m_dmaDirection = 0;     // GP1(04h).0-1
     // DMA2 sync-1 holding its remaining blocks in MADR/BCR until GP1(04h) gives it a DREQ.
     bool m_dma2Waiting = false;
+    // With SettingGpuDrawTiming on, the CPU cycle at which the GPU finishes drawing what it has
+    // been sent. GPUSTAT.26 reads 0 until then. Commands are still executed at once; only the
+    // status bit is held.
+    uint64_t m_drawBusyUntil = 0;
+    bool drawTiming() const;
+    void addDrawCycles(uint32_t cycles);
+    // GP0(80h) copies also count toward m_drawBusyUntil. m_copyDrawUntil is where the last one ends
+    // there and m_copyDrawCycles what pending copies added, so GP1(01h) can take them back out.
+    uint64_t m_copyDrawUntil = 0;
+    uint64_t m_copyDrawCycles = 0;
+    void addCopyDrawCycles(uint32_t cycles);
+    void cancelCopyDrawCycles();
+    bool drawing();
+    // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area.
+    uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows) const;
+    // CPU cycle at which the last GP0(80h) copy finishes; GPUSTAT bit 26 stays clear until then.
+    uint64_t m_copyBusyUntil = 0;
 
   public:
     // CHCR bit 24 was cleared: a sync-1 DMA2 waiting between blocks is over.

@@ -82,7 +82,7 @@ struct TriInput {
 // lives on the SoftRenderer instance and is mutated by setupSections*()
 // / nextRow*() across the scanline walk.
 //
-// clutP is only meaningful when the texture mode is Clut4 or Clut8.
+// clut is only meaningful when the texture mode is Clut4 or Clut8.
 // A pair of 16-bit VRAM pixels accessed as one 32-bit word. The pair can
 // start on any halfword, so it is not 4-byte aligned in general and must
 // not be dereferenced as a uint32_t pointer. The loads and stores go
@@ -132,7 +132,7 @@ struct RasterState {
     uint32_t setMask32;
     bool drawSemiTrans;
     int16_t m1, m2, m3;
-    int32_t clutP;  // (clutY << 10) + clutX; valid for Clut4/Clut8 only
+    const uint16_t *clut;  // the renderer's CLUT cache; valid for Clut4/Clut8 only
     // NTSC 480i with GP0(E1h).10 clear: rows whose (y & 1) equals this value
     // are not written. -1 never matches, so nothing is skipped.
     int8_t skipParity;
@@ -174,7 +174,7 @@ struct Sampler<TexMode::Clut4> {
         const int32_t filteredY = ((posY >> 16) & rs.texMaskY) | rs.texWindowY0;
         const uint8_t raw = rs.vram[(filteredY << 11) + yAdj + (filteredX >> 1)];
         const uint16_t idx = (raw >> ((filteredX & 1) << 2)) & 0xf;
-        return rs.vram16[rs.clutP + idx];
+        return rs.clut[idx];
     }
     static inline uint32_t packed(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY, int32_t difX,
                                   int32_t difY) {
@@ -191,7 +191,7 @@ struct Sampler<TexMode::Clut8> {
         const int32_t filteredX = ((posX >> 16) & rs.texMaskX) | rs.texWindowX0;
         const int32_t filteredY = ((posY >> 16) & rs.texMaskY) | rs.texWindowY0;
         const uint8_t idx = rs.vram[(filteredY << 11) + yAdj + filteredX];
-        return rs.vram16[rs.clutP + idx];
+        return rs.clut[idx];
     }
     static inline uint32_t packed(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY, int32_t difX,
                                   int32_t difY) {

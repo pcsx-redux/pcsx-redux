@@ -577,9 +577,9 @@ void impl::debug() {
                 m_channelDebugTypes[ch][m_currentDebugSample] = MUTED;
             } else if (s_chan[ch].data.get<Chan::Noise>().value) {
                 m_channelDebugTypes[ch][m_currentDebugSample] = NOISE;
-            } else if (s_chan[ch].data.get<Chan::FMod>().value == 1) {
+            } else if (s_chan[ch].data.get<Chan::FMod>().value & 1) {
                 m_channelDebugTypes[ch][m_currentDebugSample] = FMOD1;
-            } else if (s_chan[ch].data.get<Chan::FMod>().value == 2) {
+            } else if (s_chan[ch].data.get<Chan::FMod>().value & 2) {
                 m_channelDebugTypes[ch][m_currentDebugSample] = FMOD2;
             } else {
                 m_channelDebugTypes[ch][m_currentDebugSample] = DATA;

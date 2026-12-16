@@ -26,10 +26,69 @@ SOFTWARE.
 
 #include "support/file.h"
 
+#include <sys/stat.h>
+
 #include <algorithm>
+#include <cerrno>
 
 #include "support/slice.h"
 #include "support/windowswrapper.h"
+
+std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File> other) {
+    if (other.holds(this)) return true;
+    return std::nullopt;
+}
+std::optional<bool> PCSX::File::isEquivalent(std::filesystem::path) { return std::nullopt; }
+
+std::optional<bool> PCSX::File::equivalentPaths(const std::filesystem::path &mine, const std::filesystem::path &other) {
+    if (mine.empty() || other.empty()) return std::nullopt;
+    std::error_code ec;
+    auto mineStatus = std::filesystem::status(mine, ec);
+    if (ec || !std::filesystem::exists(mineStatus)) return std::nullopt;
+    auto otherStatus = std::filesystem::status(other, ec);
+    if (otherStatus.type() == std::filesystem::file_type::not_found) return false;
+    if (ec) return std::nullopt;
+    bool equivalent = std::filesystem::equivalent(mine, other, ec);
+    if (ec) return std::nullopt;
+    if (equivalent) return true;
+    // The open file may have been renamed, and something else put under its old name.
+    return std::nullopt;
+}
+
+std::optional<bool> PCSX::PosixFile::isEquivalent(PCSX::IO<PCSX::File> other) {
+    if (other.holds(this)) return true;
+    if (failed() || !other) return std::nullopt;
+    auto mine = identity();
+    auto theirs = other->identity();
+    if (mine && theirs) return *mine == *theirs;
+    return other->isEquivalent(m_filename);
+}
+
+std::optional<bool> PCSX::PosixFile::isEquivalent(std::filesystem::path path) {
+    if (failed()) return std::nullopt;
+#if !defined(_WIN32)
+    if (auto mine = identity()) {
+        if (path.empty()) return std::nullopt;
+        struct stat st;
+        if (::stat(path.c_str(), &st) == 0) return *mine == Identity{uint64_t(st.st_dev), uint64_t(st.st_ino)};
+        if ((errno == ENOENT) || (errno == ENOTDIR)) return false;
+        return std::nullopt;
+    }
+#endif
+    return equivalentPaths(m_filename, path);
+}
+
+// The CRT's fstat has no file index on Windows, so the path is all there is to compare there.
+std::optional<PCSX::File::Identity> PCSX::PosixFile::identity() {
+#if defined(_WIN32)
+    return std::nullopt;
+#else
+    if (failed()) return std::nullopt;
+    struct stat st;
+    if (fstat(fileno(m_handle), &st) != 0) return std::nullopt;
+    return Identity{uint64_t(st.st_dev), uint64_t(st.st_ino)};
+#endif
+}
 
 uint8_t PCSX::BufferFile::m_internalBuffer = 0;
 
@@ -82,35 +141,38 @@ void PCSX::BufferFile::closeInternal() {
     m_ptrW = 0;
 }
 
-ssize_t PCSX::BufferFile::rSeek(ssize_t pos, int wheel) {
+size_t PCSX::File::seekTarget(size_t current, size_t size, ssize_t pos, int wheel, size_t limit) {
+    size_t base;
     switch (wheel) {
         case SEEK_SET:
-            m_ptrR = pos;
-            break;
-        case SEEK_END:
-            m_ptrR = m_size - pos;
+            base = 0;
             break;
         case SEEK_CUR:
-            m_ptrR += pos;
+            base = current;
             break;
+        case SEEK_END:
+            base = size;
+            break;
+        default:
+            return current;
     }
-    m_ptrR = std::max(std::min(m_ptrR, m_size), size_t(0));
+    size_t target;
+    if (pos < 0) {
+        size_t back = size_t(-(pos + 1)) + 1;
+        target = back > base ? 0 : base - back;
+    } else {
+        target = size_t(pos) > limit - std::min(base, limit) ? limit : base + size_t(pos);
+    }
+    return std::min(target, limit);
+}
+
+ssize_t PCSX::BufferFile::rSeek(ssize_t pos, int wheel) {
+    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
     return m_ptrR;
 }
 
 ssize_t PCSX::BufferFile::wSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrW = pos;
-            break;
-        case SEEK_END:
-            m_ptrW = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrW += pos;
-            break;
-    }
-    m_ptrW = std::max(m_ptrW, size_t(0));
+    m_ptrW = seekTarget(m_ptrW, m_size, pos, wheel, c_unboundedSeek);
     return m_ptrW;
 }
 
@@ -227,6 +289,7 @@ ssize_t PCSX::PosixFile::rSeek(ssize_t pos, int wheel) {
     }
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     m_ptrR = ftell(m_handle);
+    m_atReadPtr = true;
     return m_ptrR;
 }
 
@@ -244,6 +307,7 @@ ssize_t PCSX::PosixFile::wSeek(ssize_t pos, int wheel) {
     }
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     m_ptrW = ftell(m_handle);
+    m_atReadPtr = false;
     return m_ptrW;
 }
 
@@ -251,6 +315,7 @@ size_t PCSX::PosixFile::size() {
     if (failed()) throw std::runtime_error("Invalid file");
     ssize_t ret = fseek(m_handle, 0, SEEK_END);
     if (ret < 0) throw std::runtime_error("Can't seek file...");
+    m_atReadPtr = false;
     return ftell(m_handle);
 }
 
@@ -262,6 +327,7 @@ ssize_t PCSX::PosixFile::read(void *dest, size_t size) {
     ret = fread(dest, 1, size, m_handle);
     if (ret < 0) throw std::runtime_error("Error reading file...");
     m_ptrR += ret;
+    m_atReadPtr = true;
     return ret;
 }
 
@@ -270,6 +336,7 @@ ssize_t PCSX::PosixFile::write(const void *src, size_t size) {
     ssize_t ret = fseek(m_handle, m_ptrW, SEEK_SET);
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     ret = fwrite(src, 1, size, m_handle);
+    m_atReadPtr = false;
     if (ret < 0) throw std::runtime_error("Error writing file...");
     if (size_t(ret) != size) m_writeFailed = true;
     m_ptrW += ret;
@@ -289,18 +356,7 @@ int PCSX::PosixFile::closeChecked() {
 }
 
 ssize_t PCSX::SubFile::rSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrR = pos;
-            break;
-        case SEEK_END:
-            m_ptrR = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrR += pos;
-            break;
-    }
-    m_ptrR = std::max(std::min(m_ptrR, m_size), size_t(0));
+    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
     return m_ptrR;
 }
 
@@ -326,18 +382,7 @@ ssize_t PCSX::SubFile::readAt(void *dest, size_t size, size_t ptr) {
 }
 
 ssize_t PCSX::SubFile::wSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrW = pos;
-            break;
-        case SEEK_END:
-            m_ptrW = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrW += pos;
-            break;
-    }
-    m_ptrW = std::max(std::min(m_ptrW, m_size), size_t(0));
+    m_ptrW = seekTarget(m_ptrW, m_size, pos, wheel, m_size);
     return m_ptrW;
 }
 

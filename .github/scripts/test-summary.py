@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Renders every JUnit XML file under a directory as a markdown table, for
-# $GITHUB_STEP_SUMMARY. Usage: test-summary.py <results-dir> [title]
+# Renders every JUnit or Catch2 XML file under a directory as a markdown table,
+# for $GITHUB_STEP_SUMMARY. Usage: test-summary.py <results-dir> [title]
 # A file that does not parse (a run that crashed mid-write) is reported as a
 # failure, never skipped.
 
@@ -35,6 +35,24 @@ def outcome(case):
     return "PASS", ""
 
 
+def text(node):
+    return " ".join((node.text or "").split())
+
+
+def catch2_outcome(case):
+    result = case.find("OverallResult")
+    if result is None:
+        return "ERROR", "no OverallResult"
+    if result.get("success") == "false":
+        failed = [text(e.find("Original")) for e in case.iter("Expression")
+                  if e.get("success") == "false" and e.find("Original") is not None]
+        failed += [text(f) for f in case.iter("Failure")]
+        return "FAIL", "; ".join(failed)
+    if result.get("skips", "0") != "0":
+        return "SKIP", "; ".join(text(s) for s in case.iter("Skip"))
+    return "PASS", ""
+
+
 def collect(directory):
     rows = []
     for root, _, files in os.walk(directory):
@@ -48,7 +66,13 @@ def collect(directory):
             except ET.ParseError as e:
                 rows.append((source, "", "ERROR", "", f"unreadable result file: {e}"))
                 continue
-            for suite in tree.getroot().iter("testsuite"):
+            top = tree.getroot()
+            if top.tag == "Catch2TestRun":
+                for case in top.iter("TestCase"):
+                    status, message = catch2_outcome(case)
+                    rows.append((source, top.get("name") or "", status, case.get("name") or "", message))
+                continue
+            for suite in top.iter("testsuite"):
                 for case in suite.findall("testcase"):
                     status, message = outcome(case)
                     group = case.get("classname") or suite.get("name") or ""

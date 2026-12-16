@@ -54,17 +54,28 @@ class CDRom {
     void defaultSeedIfMissing() {
         if (m_seed == 0) m_seed = m_powerOnSeed;
     }
+    // Save states without firstSectorPlayed: a play under way has played its first sector.
+    void defaultFirstSectorPlayed() {
+        if (m_status == Status::PlayingCDDA) m_firstSectorPlayed = true;
+    }
     bool isLidOpen();
+    // Closing the shell on a disc spins the motor back up. Metal Gear Solid checks a swapped
+    // disc with GetStat alone and rejects it while the motor bit stays clear.
     void closeLid() {
+        const bool wasOpen = isLidOpen();
         m_lidOpen = false;
         m_lidCloseScheduled = false;
+        if (wasOpen) lidClosed();
     }
     void openLid() {
         const bool wasOpen = isLidOpen();
         m_lidOpen = true;
         m_wasLidOpened = true;
         m_lidCloseScheduled = false;
-        if (!wasOpen) lidOpened();
+        if (!wasOpen) {
+            m_strictSpinDownPending = false;
+            lidOpened();
+        }
     }
     void scheduleCloseLid() {
         const bool wasOpen = isLidOpen();
@@ -73,7 +84,16 @@ class CDRom {
         m_lidCloseScheduled = true;
         using namespace std::chrono_literals;
         m_lidCloseAtCycles = g_emulator->m_cpu->m_regs.getFutureCycle(1s);
-        if (!wasOpen) lidOpened();
+        if (!wasOpen) {
+            m_strictSpinDownPending = false;
+            lidOpened();
+        }
+    }
+    // The open-to-closed transition: a stall spin-down from before the close no longer applies,
+    // and a disc spins up. It never stops a motor that is already running.
+    void lidClosed() {
+        m_strictSpinDownPending = false;
+        if (m_iso && !m_iso->failed()) m_motorOn = true;
     }
     void parseIso();
 
@@ -120,6 +140,19 @@ class CDRom {
     friend struct SaveStates::Access;
 
     bool dataFIFOHasData() { return m_dataFIFOIndex != m_dataFIFOSize; }
+    // Reading past the end of an 800h or 924h byte sector repeats the byte at [800h-8] or
+    // [924h-4]. Returns false for any other sector size, whose padding is not characterised.
+    bool dataFIFOPadding(uint8_t& value) const {
+        if (m_dataFIFOSize == 0x800) {
+            value = m_dataFIFO[0x800 - 8];
+            return true;
+        }
+        if (m_dataFIFOSize == 0x924) {
+            value = m_dataFIFO[0x924 - 4];
+            return true;
+        }
+        return false;
+    }
 
     bool m_lidOpen = false;
     bool m_wasLidOpened = false;
@@ -173,11 +206,17 @@ class CDRom {
     bool m_peakFlag = false;
     uint8_t m_playTrack = 0;
     uint32_t m_playStartCycle = 0;
+    bool m_firstSectorPlayed = false;
+    // Forward or Backward: the direction, and how many sectors have played since the last jump
+    // (one more than a jump's worth right after the command).
+    bool m_skipBackward = false;
+    uint8_t m_skipPlayed = 0;
     enum class Status : uint8_t {
         Idle,
         ReadingData,
         Seeking,
         PlayingCDDA,
+        Skipping,
     } m_status = Status::Idle;
     enum class Speed : uint8_t { Simple, Double } m_speed;
     enum class ReadSpan : uint8_t { S2048, S2328, S2340 } m_readSpan;

@@ -48,6 +48,9 @@ class CDRIsoFile : public File {
     virtual ssize_t read(void* dest, size_t size) override;
     virtual ssize_t write(const void* src, size_t size) override;
     virtual File* dup() override { return new CDRIsoFile(m_iso, m_lba, m_size, m_mode); };
+    // A view into the disc image, so it is whatever the image is.
+    virtual std::optional<bool> isEquivalent(IO<File> other) override;
+    virtual std::optional<bool> isEquivalent(std::filesystem::path path) override;
 
   private:
     std::shared_ptr<CDRIso> m_iso;

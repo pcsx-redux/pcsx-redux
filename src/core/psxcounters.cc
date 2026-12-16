@@ -458,7 +458,11 @@ uint32_t PCSX::Counters::readCounter(uint32_t index) {
 
     // Parasite Eve 2 fix - artificial clock jitter based on PCSX::Emulator::BIAS
     // TODO: any other games depend on getting excepted value from RCNT?
-    if (index == 2 && m_rcnts[index].counterState == CountToTarget &&
+    // PE2 decompresses a sector inside its CD ready callback and gives up on the load when timer 2
+    // (mode 248h, system clock / 8, target FFFFh) reaches 28224, one sector at double speed. The
+    // decompressor is plain code charged BIAS cycles per instruction here. The guard reads the reset
+    // at target mode bit: a target of FFFFh is scheduled as CountToOverflow.
+    if (index == 2 && (m_rcnts[index].mode & RcCountToTarget) &&
         (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingRCntFix>() ||
          ((m_rcnts[index].mode & 0x2FF) == JITTER_FLAGS))) {
         /*

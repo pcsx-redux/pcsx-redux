@@ -98,10 +98,10 @@ let
       hash = "sha256-BIhbhXV7q5vodJ3N14vN9mEVwqrP6z9zqEEQrfLPzvI=";
     })
     ({
-      owner = "rixnobis";
+      owner = "pcsx-redux";
       repo = "iec-60908b";
-      rev = "62f7068397b7fae3abcd44e3d1c85c793de8938a";
-      hash = "sha256-haVRc7iIXKk36OTMGCy065OJTiT+B7aFs5MYiWzMotA=";
+      rev = "158cf36c4305b454681cb3b91a0d19d3ffee3071";
+      hash = "sha256-Bs+vYAHNNYH+VB5M4BrbSwU/UCc1BfPkWyEb49DphGw=";
     })
     ({
       owner = "rixnobis";
@@ -121,8 +121,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "nugget";
-      rev = "7210b4da5121e82feb2c3c3fee8ae190ff8cf8ee";
-      hash = "sha256-PgTeMtyxYY1jePjM+LgKOtWvmpbuJ3ibEO1BW6K2V6g=";
+      rev = "26667931bc0f506fd6c5bb5e558921d131e8b430";
+      hash = "sha256-gnBjfr7R2+VDh0IVxaugkjzasDZapq4y+2VXg+kMi+w=";
       dest = "src/mips";
     })
     ({

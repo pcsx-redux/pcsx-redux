@@ -1353,26 +1353,26 @@ namespace ifd {
 		bool noBackHistory = m_backHistory.empty(), noForwardHistory = m_forwardHistory.empty();
 
 		ImGui::PushStyleColor(ImGuiCol_Button, 0);
-		if (noBackHistory) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
-		if (ImGui::ArrowButtonEx("##back", ImGuiDir_Left, ImVec2(GUI_ELEMENT_SIZE, GUI_ELEMENT_SIZE), m_backHistory.empty() * ImGuiItemFlags_Disabled)) {
+		ImGui::BeginDisabled(noBackHistory);
+		if (ImGui::ArrowButtonEx("##back", ImGuiDir_Left, ImVec2(GUI_ELEMENT_SIZE, GUI_ELEMENT_SIZE)) && !noBackHistory) {
 			std::filesystem::path newPath = m_backHistory.top();
 			m_backHistory.pop();
 			m_forwardHistory.push(m_currentDirectory);
 
 			m_setDirectory(newPath, false);
 		}
-		if (noBackHistory) ImGui::PopStyleVar();
+		ImGui::EndDisabled();
 		ImGui::SameLine();
 
-		if (noForwardHistory) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
-		if (ImGui::ArrowButtonEx("##forward", ImGuiDir_Right, ImVec2(GUI_ELEMENT_SIZE, GUI_ELEMENT_SIZE), m_forwardHistory.empty() * ImGuiItemFlags_Disabled)) {
+		ImGui::BeginDisabled(noForwardHistory);
+		if (ImGui::ArrowButtonEx("##forward", ImGuiDir_Right, ImVec2(GUI_ELEMENT_SIZE, GUI_ELEMENT_SIZE)) && !noForwardHistory) {
 			std::filesystem::path newPath = m_forwardHistory.top();
 			m_forwardHistory.pop();
 			m_backHistory.push(m_currentDirectory);
 
 			m_setDirectory(newPath, false);
 		}
-		if (noForwardHistory) ImGui::PopStyleVar();
+		ImGui::EndDisabled();
 		ImGui::SameLine();
 
 		if (ImGui::ArrowButtonEx("##up", ImGuiDir_Up, ImVec2(GUI_ELEMENT_SIZE, GUI_ELEMENT_SIZE))) {

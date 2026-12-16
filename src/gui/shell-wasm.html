@@ -18,6 +18,8 @@
     <script src="enable-threads.js"></script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Relative, so it resolves next to the page: CI stages resources/pcsx-redux.ico there as favicon.ico. -->
+    <link rel="icon" href="favicon.ico">
     <title>pcsx-redux - ps1dev tools</title>
     <style>
       :root { color-scheme: dark; }
@@ -56,6 +58,7 @@
         you load are read locally and never uploaded. <a href="/">More ps1dev tools</a>.</p>
       <p class="note" id="requirements">Needs a browser with WebGL 2 and SharedArrayBuffer: a current Chrome,
         Edge or Firefox. The first visit reloads the page once to enable the latter.</p>
+      <p class="note bad" id="persistence" hidden></p>
 
       <div id="controls">
         <span><button type="button" onclick="document.getElementById('loadFiles').click()">Load disc or exe...</button>
@@ -66,7 +69,7 @@
           <label><input type="checkbox" id="pointerLock" checked> lock mouse</label>
           <label><input type="checkbox" id="resize"> resize canvas</label></span>
         <label>Audio latency <input type="number" id="latency" min="0" max="100" step="5" disabled> ms</label>
-        <span class="hint">Then Emulation &rarr; Start.</span>
+        <span class="hint">Then Emulation &rarr; Start. Esc shows or hides the menu while it runs.</span>
       </div>
 
       <div class="spinner" id='spinner'></div>
@@ -174,6 +177,55 @@
         },
         canvas: canvasElement,
         setStatus: setStatus,
+        // The settings, memory cards and save states all live in the persistent directory, which
+        // is $HOME/.config/pcsx-redux (see System::getPersistentDir), and $HOME is /home/web_user
+        // here. That directory is backed by IndexedDB: its contents are read back before main()
+        // loads the settings, and autoPersist writes any file back out once it is closed.
+        // autoPersist writes the whole directory back, deleting anything missing locally, so only
+        // one tab may own it (a Web Lock held for the page's lifetime), and a failed read leaves
+        // the directory in memory only. Either way the emulator runs and forgets on reload.
+        preRun: [() => {
+          var dir = '/home/web_user/.config/pcsx-redux';
+          addRunDependency('persistent-dir');
+          var inMemory = (why, e) => {
+            // The status line is the runtime's to clear, so the warning gets its own note.
+            var note = document.getElementById('persistence');
+            note.textContent = why + ' Settings, memory cards and save states will not be kept.';
+            note.hidden = false;
+            console.error(note.textContent, e || '');
+            removeRunDependency('persistent-dir');
+          };
+          if (!navigator.locks) {
+            inMemory('Web Locks are unavailable, so the saved data cannot be shared safely.');
+            return;
+          }
+          navigator.locks.request('pcsx-redux-persistent-dir', { ifAvailable: true }, (lock) => {
+            if (!lock) {
+              inMemory('Another tab is already running PCSX-Redux and owns the saved data.');
+              return;
+            }
+            try {
+              FS.mkdirTree(dir);
+              FS.mount(IDBFS, { autoPersist: true }, dir);
+            } catch (e) {
+              inMemory('Could not set up persistent storage.', e);
+              return;
+            }
+            FS.syncfs(true, (err) => {
+              if (err) {
+                FS.unmount(dir);
+                inMemory('Could not read the saved data back.', err);
+              } else {
+                removeRunDependency('persistent-dir');
+              }
+            });
+            // Held until the page goes away.
+            return new Promise(() => {});
+          }).catch((e) => {
+            // The request itself can be refused (storage access denied), without the callback.
+            inMemory('Could not take the lock on the saved data.', e);
+          });
+        }],
         postRun: [() => {
           // main() has returned with the main loop registered, so the emulator exists.
           var latency = document.getElementById('latency');
@@ -192,6 +244,13 @@
           // Files picked or dropped while the runtime was still loading are opened now.
           window.pcsxReady = true;
           (window.pcsxPending || []).splice(0).forEach((list) => loadFiles(list));
+          // The window layout is only written out every few seconds, so a page about to go away
+          // writes the settings once more, which persists them.
+          var saveSettings = () => Module.ccall('pcsxSaveSettings', null, [], []);
+          window.addEventListener('pagehide', saveSettings);
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') saveSettings();
+          });
         }],
         totalDependencies: 0,
         monitorRunDependencies(left) {
@@ -208,6 +267,134 @@
           if (text) console.error('[post-exception status] ' + text);
         };
       };
+
+      // Booting from the address: ?exe=, ?iso= or ?cue= name what to boot, ?pcdrv= a zip unpacked as
+      // the PCdrv directory, and ?bundle= a single zip holding both, booting ?boot= inside it, or
+      // else the one .ps-exe, .exe or .cue at its root. URLs are relative to this page, and another
+      // origin has to send Access-Control-Allow-Origin. Everything is fetched into /web before main()
+      // runs, since main() refuses command line paths that do not exist yet.
+      (() => {
+        var params = new URLSearchParams(location.search);
+        if (!['exe', 'iso', 'cue', 'pcdrv', 'bundle'].some((k) => params.get(k))) return;
+        // emscripten takes this array as argv when the runtime script loads, well before preRun,
+        // and with ASSERTIONS it then guards Module.arguments against being replaced or written.
+        // main() is handed this same array, so the arguments are pushed into it once fetched.
+        var argv = Module.arguments = [];
+
+        var fetchBytes = (url) => {
+          var where = new URL(url, location.href).href;
+          var fail = (why) => { throw new Error('Could not load ' + where + ': ' + why); };
+          return fetch(where).then(
+            (r) => r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : fail('HTTP ' + r.status + ' ' + r.statusText),
+            () => fail('network error, or the server does not allow cross-origin requests'));
+        };
+        var write = (path, data) => {
+          FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
+          FS.writeFile(path, data);
+        };
+
+        // Reads a zip's central directory and inflates its entries: stored and deflate only,
+        // no zip64, which covers anything a ps1dev project ships.
+        var unzip = (zip) => {
+          var view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+          var end = zip.length - 22;
+          while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+          if (end < 0) return Promise.reject(new Error('not a zip file'));
+          var count = view.getUint16(end + 10, true), at = view.getUint32(end + 16, true);
+          var entries = [];
+          for (var i = 0; i < count; i++) {
+            if (view.getUint32(at, true) !== 0x02014b50) return Promise.reject(new Error('damaged zip directory'));
+            var method = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true);
+            var nameLength = view.getUint16(at + 28, true), local = view.getUint32(at + 42, true);
+            var name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength)).replace(/\\/g, '/');
+            at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+            if (name.endsWith('/')) continue;
+            if (name.split('/').some((part) => part === '..' || part === '') || method & ~8)
+              return Promise.reject(new Error('unsupported zip entry ' + name));
+            var start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+            var data = zip.subarray(start, start + size);
+            entries.push(Promise.resolve(method ? new Response(new Blob([data]).stream()
+              .pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer().then((b) => new Uint8Array(b)) : data)
+              .then(((name) => (data) => ({ name, data }))(name)));
+          }
+          return Promise.all(entries);
+        };
+        var unpack = (url, dir) => fetchBytes(url).then(unzip).then((files) => {
+          files.forEach((f) => write(dir + '/' + f.name, f.data));
+          return files.map((f) => f.name);
+        });
+        // A .cue brings the track files it names, fetched from next to it.
+        var fetchDisc = (url) => fetchBytes(url).then((data) => {
+          var base = new URL(url, location.href);
+          var name = base.pathname.split('/').pop() || 'disc.iso';
+          write('/web/disc/' + name, data);
+          if (!/\.cue$/i.test(name)) return '/web/disc/' + name;
+          var tracks = Array.from(new TextDecoder().decode(data).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim),
+                                  (m) => m[1]);
+          return Promise.all(tracks.map((t) => fetchBytes(new URL(t, base).href).then((b) => write('/web/disc/' + t, b))))
+            .then(() => '/web/disc/' + name);
+        });
+        var isExe = (path) => /\.(ps-?exe|exe|elf|psx|cpe)$/i.test(path);
+
+        var boot = () => {
+          // An exe can boot with a disc in the drive, but a bundle brings its own boot file and
+          // PCdrv directory, and there is one drive.
+          var given = ['exe', 'iso', 'cue', 'pcdrv', 'bundle'].filter((k) => params.get(k));
+          if ((params.get('bundle') && given.length > 1) || (params.get('iso') && params.get('cue')))
+            return Promise.reject(new Error('These cannot be combined: ' + given.join(', ') +
+                                            '. A bundle= goes alone, and a page takes one iso= or cue=.'));
+          var pcdrvBase = null, tasks = [];
+          if (params.get('bundle')) {
+            tasks.push(unpack(params.get('bundle'), '/web/bundle').then((names) => {
+              var pick = params.get('boot');
+              if (!pick) {
+                var roots = names.filter((n) => !n.includes('/') && /\.(ps-?exe|exe|cue)$/i.test(n));
+                if (roots.length !== 1)
+                  throw new Error('The bundle ' + params.get('bundle') + ' needs a boot= parameter: it has ' +
+                                  (roots.length ? roots.join(', ') : 'no .ps-exe, .exe or .cue') + ' at its root.');
+                pick = roots[0];
+              } else if (!names.includes(pick)) {
+                throw new Error('The bundle ' + params.get('bundle') + ' has no ' + pick + '.');
+              }
+              pcdrvBase = '/web/bundle';
+              return [isExe(pick) ? '-loadexe' : '-iso', '/web/bundle/' + pick];
+            }));
+          }
+          if (params.get('exe')) {
+            tasks.push(fetchBytes(params.get('exe')).then((data) => {
+              write('/web/boot.ps-exe', data);
+              return ['-loadexe', '/web/boot.ps-exe'];
+            }));
+          }
+          if (params.get('iso') || params.get('cue')) {
+            tasks.push(fetchDisc(params.get('cue') || params.get('iso')).then((path) => ['-iso', path]));
+          }
+          if (params.get('pcdrv')) {
+            tasks.push(unpack(params.get('pcdrv'), '/web/pcdrv').then(() => { pcdrvBase = '/web/pcdrv'; return []; }));
+          }
+          return Promise.all(tasks).then((lists) => {
+            var args = ['-run'].concat(...lists);
+            if (pcdrvBase) args.push('-pcdrv', '-pcdrvbase', pcdrvBase);
+            return args;
+          });
+        };
+
+        Module.preRun.push(() => {
+          addRunDependency('web-boot');
+          boot().then((args) => {
+            argv.push(...args);
+            console.log('Booting with ' + args.join(' '));
+          }).catch((e) => {
+            // The emulator still starts, with nothing loaded, so the file picker keeps working.
+            console.error(e);
+            var note = document.createElement('p');
+            note.className = 'note bad';
+            note.id = 'bootError';
+            note.textContent = e.message;
+            document.getElementById('controls').before(note);
+          }).finally(() => removeRunDependency('web-boot'));
+        });
+      })();
     </script>
     {{{ SCRIPT }}}
 #if MODULARIZE && !EXPORT_ES6
