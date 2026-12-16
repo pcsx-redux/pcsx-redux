@@ -66,7 +66,7 @@ end
 
 local function searcherBase(name, nestedName)
     local success, file, actualName = pcall(Support._internal.loadfile, nestedName, forwardedFrom())
-    if not success or not file then return 'no archive or relative file found for ' .. name .. ' as ?.lua' end
+    if not success or not file then return 'no archive or relative file found for ' .. name .. ' as ' .. nestedName end
     return function()
         local func, msg = loadstring(file, '@' .. actualName)
         if not func then return msg end
