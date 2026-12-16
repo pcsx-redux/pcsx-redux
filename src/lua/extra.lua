@@ -55,10 +55,10 @@ end
 
 local function pack(...) return { n = select('#', ...), ... } end
 
-runAs = function(func, name)
+runAs = function(func, name, ...)
     local stack = runningStack()
     stack[#stack + 1] = name
-    local ret = pack(pcall(func))
+    local ret = pack(pcall(func, ...))
     stack[#stack] = nil
     if not ret[1] then error(ret[2], 0) end
     return unpack(ret, 2, ret.n)
@@ -97,7 +97,7 @@ local function searcherBase(name, nestedName)
     if not success or not file then return 'no archive or relative file found for ' .. name .. ' as ' .. nestedName end
     local func, msg = loadstring(file, '@' .. actualName)
     if not func then error(msg, 0) end
-    return function() return runAs(func, actualName) end
+    return function(...) return runAs(func, actualName, ...) end
 end
 
 local function directArchiveSearcher(name)
