@@ -227,7 +227,8 @@ namespace {
 // Serves each canned HTTP response to one connection, in order, then closes it.
 class CannedServer {
   public:
-    explicit CannedServer(std::vector<std::string> responses) {
+    // Each response goes out after the delay, so a test can act while the download is in progress.
+    explicit CannedServer(std::vector<std::string> responses, std::chrono::milliseconds delay = {}) {
         // A proxy from the environment would take the request away from the listener.
         if (auto old = getenv("no_proxy")) m_oldNoProxy = old;
         setenv("no_proxy", "127.0.0.1", 1);
@@ -240,7 +241,7 @@ class CannedServer {
         socklen_t len = sizeof(addr);
         getsockname(m_listener, reinterpret_cast<sockaddr*>(&addr), &len);
         m_port = ntohs(addr.sin_port);
-        m_thread = std::thread([this, responses = std::move(responses)]() {
+        m_thread = std::thread([this, delay, responses = std::move(responses)]() {
             for (auto& response : responses) {
                 int c = accept(m_listener, nullptr, nullptr);
                 if (c < 0) return;
@@ -251,6 +252,7 @@ class CannedServer {
                     if (n <= 0) break;
                     request.append(buf, n);
                 }
+                std::this_thread::sleep_for(delay);
                 send(c, response.data(), response.size(), MSG_NOSIGNAL);
                 ::close(c);
             }
@@ -320,6 +322,19 @@ TEST(UvFile, RedirectDownloadSizedToTarget) {
     EXPECT_FALSE(file->failed());
     ASSERT_EQ(file->size(), 50u);
     EXPECT_EQ(file->readString(50), target);
+}
+
+// Asking for the size or eof of a download in progress leaves waitCache() usable afterwards.
+TEST(UvFile, WaitCacheAfterSizeAndEofDuringDownload) {
+    CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n0123456789"},
+                        std::chrono::milliseconds(300));
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
+    EXPECT_NE(file->cacheProgress(), 1.0f);
+    EXPECT_EQ(file->size(), 10u);
+    EXPECT_FALSE(file->eof());
+    EXPECT_NO_THROW(file->waitCache());
+    EXPECT_FALSE(file->failed());
 }
 #endif
 
