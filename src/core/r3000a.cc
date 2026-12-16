@@ -47,7 +47,7 @@
 
 int PCSX::R3000Acpu::psxInit() {
     g_system->printf(_("PCSX-Redux booting\n"));
-    g_system->printf(_("Copyright (C) 2019-%i PCSX-Redux authors\n"), 2025);
+    g_system->printf(_("Copyright (C) 2019-%i PCSX-Redux authors\n"), 2026);
     const auto& args = g_system->getArgs();
 
     if (g_emulator->settings.get<Emulator::SettingDynarec>()) {
@@ -374,15 +374,21 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                             m_regs.pc.increment();
                             return false;
                     }
-                    ssize_t ret = file->rSeek(regs.a2, wheel);
+                    // The guest passes a signed int offset.
+                    const int32_t offset = int32_t(regs.a2);
+                    ssize_t ret;
+                    try {
+                        ret = file->rSeek(offset, wheel);
+                        if (ret >= 0 && file->writable()) file->wSeek(offset, wheel);
+                    } catch (...) {
+                        // Some backends throw on a position before the start of the file.
+                        ret = -1;
+                    }
                     if (ret < 0) {
                         regs.v0 = -1;
                         regs.v1 = ret;
                         m_regs.pc.increment();
                         return false;
-                    }
-                    if (file->writable()) {
-                        file->wSeek(regs.a2, wheel);
                     }
 
                     if (ret >= 0) {

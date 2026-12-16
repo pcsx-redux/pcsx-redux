@@ -160,6 +160,17 @@ TEST(SPUSample, MatchesTheStandardTestVectors) {
     EXPECT_EQ(signature(ram.data(), walk(ram.data(), 0x5000)), 0x9fcd6f024aae4596u);
 }
 
+TEST(SPUSample, RecordLineStaysParseable) {
+    // %.4f would round these to 128.0000 and -0.0000; records() must read back what recordLine writes.
+    EXPECT_EQ(recordLine(1, 16, 127.99997), "spu-sample 0000000000000001 16 127.9999");
+    EXPECT_EQ(recordLine(2, 16, 128.0), "spu-sample 0000000000000002 16 127.9999");
+    EXPECT_EQ(recordLine(3, 16, -0.00001), "spu-sample 0000000000000003 16 0.0000");
+    const auto parsed = records(recordLine(1, 16, 127.99997) + "\n" + recordLine(3, 16, -0.00001));
+    ASSERT_EQ(parsed.size(), 2u);
+    EXPECT_NEAR(parsed.at(1).note, 127.9999, 1e-9);
+    EXPECT_DOUBLE_EQ(parsed.at(3).note, 0.0);
+}
+
 TEST(SPUSample, RecordsRoundTrip) {
     EXPECT_EQ(recordLine(0x849b04794e5240df, 48, 64.97123), "spu-sample 849b04794e5240df 48 64.9712");
     const auto parsed = records(
@@ -188,7 +199,7 @@ TEST(SPUSample, RecordsRoundTrip) {
     EXPECT_EQ(parsed.at(0xd7e212b88d167b07).size, 16u);
     EXPECT_DOUBLE_EQ(parsed.at(0xd7e212b88d167b07).note, 60.0);
     EXPECT_EQ(parsed.at(1).size, 524288u);
-    EXPECT_DOUBLE_EQ(parsed.at(1).note, 127.9999);
+    EXPECT_NEAR(parsed.at(1).note, 127.9999, 1e-9);
     EXPECT_EQ(parsed.at(10).size, 64u);
     EXPECT_DOUBLE_EQ(parsed.at(10).note, 62.25);
 }

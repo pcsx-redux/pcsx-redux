@@ -56,6 +56,15 @@ uint8_t* getParPtr();
 uint8_t* getRomPtr();
 uint8_t* getScratchPtr();
 psxRegisters* getRegisters();
+typedef struct {
+    bool enabled;
+    float yaw, pitch, roll;
+    float x, y, z;
+    float pivot;
+    bool clearFrame;
+    float clearColor[3];
+} FreeCamera;
+FreeCamera* getFreeCamera();
 void setPC(uint32_t pc);
 void setGPR(unsigned index, uint32_t value);
 uint8_t** getReadLUT();
@@ -181,6 +190,14 @@ void quit(int code);
 
 local C = ffi.load 'PCSX'
 
+-- These C calls signal events, and the Lua listeners run before the call returns. LuaJIT
+-- can't have such a call inside a trace: the nested Lua leaves the VM state set to the
+-- interpreter's, and the trace's next exit crashes. jit.off keeps the wrapper out of traces.
+local function noJit(f)
+    if type(rawget(_G, 'jit')) == 'table' and jit.off then jit.off(f) end
+    return f
+end
+
 -- Writing pc goes through the cpu, which drops a branch still pending in a delay slot.
 ffi.metatype('psxRegisters', {
     __index = function(regs, key)
@@ -202,10 +219,10 @@ local function removeBreakpoint(bp)
     end
 end
 
-local function defaultInvoker(address, width, cause)
+local defaultInvoker = noJit(function(address, width, cause)
     C.pauseEmulator()
     return true
-end
+end)
 
 local validBpTypes = { Exec = true, Read = true, Write = true }
 
@@ -266,17 +283,17 @@ local function printLike(callback, ...)
     callback(s)
 end
 
-local function jumpToPC(pc)
+local jumpToPC = noJit(function(pc)
     if type(pc) ~= 'number' then error 'PCSX.GUI.jumpToPC requires a numeric address' end
     C.jumpToPC(pc)
-end
+end)
 
-local function jumpToMemory(address, width)
+local jumpToMemory = noJit(function(address, width)
     if type(address) ~= 'number' then error 'PCSX.GUI.jumpToMemory requires a numeric address' end
     if width == nil then width = 1 end
     if type(width) ~= 'number' then error 'PCSX.GUI.jumpToMemory requires a numeric width' end
     C.jumpToMemory(address, width)
-end
+end)
 
 local function scheduleInterrupt(eCycle)
     if type(eCycle) ~= 'number' then error 'PCSX.scheduleInterrupt requires a numeric cycle count' end
@@ -293,6 +310,7 @@ PCSX = {
     getRomPtr = function() return C.getRomPtr() end,
     getScratchPtr = function() return C.getScratchPtr() end,
     getRegisters = function() return C.getRegisters() end,
+    getFreeCamera = function() return C.getFreeCamera() end,
     -- Unlike a store into getRegisters().GPR, also drops a load still pending for that register.
     setGPR = function(index, value)
         if type(index) ~= 'number' or index < 0 or index > 33 or index % 1 ~= 0 then
@@ -303,10 +321,10 @@ PCSX = {
     getReadLUT = function() return C.getReadLUT() end,
     getWriteLUT = function() return C.getWriteLUT() end,
     addBreakpoint = addBreakpoint,
-    pauseEmulator = function() C.pauseEmulator() end,
-    resumeEmulator = function() C.resumeEmulator() end,
-    softResetEmulator = function() C.softResetEmulator() end,
-    hardResetEmulator = function() C.hardResetEmulator() end,
+    pauseEmulator = noJit(function() C.pauseEmulator() end),
+    resumeEmulator = noJit(function() C.resumeEmulator() end),
+    softResetEmulator = noJit(function() C.softResetEmulator() end),
+    hardResetEmulator = noJit(function() C.hardResetEmulator() end),
     invalidateCache = function() C.invalidateCache() end,
     scheduleInterrupt = scheduleInterrupt,
     log = function(...) printLike(function(msg) C.luaLog(msg .. '\n') end, ...) end,
@@ -522,7 +540,7 @@ PCSX = {
         local slice = C.createSaveState()
         return Support.File._createSliceWrapper(slice)
     end,
-    loadSaveState = function(obj)
+    loadSaveState = noJit(function(obj)
         if type(obj) ~= 'table' then error('loadSaveState: requires an object as input') end
         if obj._type == 'Slice' then
             return C.loadSaveStateFromSlice(obj._wrapper)
@@ -531,10 +549,10 @@ PCSX = {
         else
             error('loadSaveState: requires a Slice or File as input')
         end
-    end,
+    end),
     getMemoryAsFile = function() return Support.File._createFileWrapper(C.getMemoryAsFile()) end,
     createRewindState = function() C.createRewindState() end,
-    rewindState = function() return C.rewindState() end,
+    rewindState = noJit(function() return C.rewindState() end),
     getRewindStateCount = function() return C.getRewindStateCount() end,
     quit = function(code) C.quit(code or 0) end,
 }

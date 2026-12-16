@@ -202,6 +202,12 @@ class impl final : public GPU, private SoftRenderer {
     // GP0(E1h).10 as last written by GP0(E1h).
     bool m_drawToDisplay = false;
     friend struct SkipParityOp;
+    friend struct PolygonModeOp;
+    // Copies emulator.PolygonMode to the renderer, at init and after each frame, like the OpenGL GPU does.
+    void latchPolygonMode();
+    int8_t m_pushedPolygonMode = 0;
+    template <Shading shading, Shape shape, Textured textured, Modulation modulation, typename Prim>
+    void drawPolygonWireOrPoints(Prim *prim, const int16_t *xs, const int16_t *ys);
     void updateSkipParity();
     template <typename Prim>
     void dispatchDraw(Prim *prim) {
@@ -217,6 +223,7 @@ class impl final : public GPU, private SoftRenderer {
     // texpage gets its dither bit forced. It follows the same rule over the same texpage sequence.
     bool m_statusDitherMode = false;
 
+    void exec(ClearCache *) { invalidateClutCache(); }
     void exec(FastFill *);
     void exec(BlitVramVram *);
     void exec(TPage *prim) { texturePage(prim); }

@@ -128,50 +128,43 @@ void PCSX::SPU::Interpolator::interpolateDown() {
 
 ////////////////////////////////////////////////////////////////////////
 
-void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType, bool isFModSource, bool unmuted) {
-    // Frequency modulator source channel.
-    if (isFModSource)
-        m_state[1] = fa;
+void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType, bool unmuted) {
+    // A muted voice stores silence; otherwise the sample is clamped.
+    if (!unmuted)
+        fa = 0;
     else {
-        // A muted voice stores silence; otherwise the sample is clamped.
-        if (!unmuted)
-            fa = 0;
-        else {
-            // The floor is -32768, not -32767: an ADPCM block can decode to the
-            // bottom of the int16 range, and clamping one short of it shaves an
-            // LSB that then rides into every interpolation window the sample
-            // appears in.
-            if (fa > 32767L) fa = 32767L;
-            if (fa < -32768L) fa = -32768L;
-        }
-
-        if (interpolationType >= 2) {
-            // Gauss/cubic interpolation.
-            int gpos = m_state[0];
-            gaussWindow(gpos) = fa;
-            gpos = (gpos + 1) & 3;
-            m_state[0] = gpos;
-        } else if (interpolationType == 1) {
-            // Simple interpolation. Helpers for simple linear interpolation: delay the real value for two slots and
-            // calculate the two deltas, for a look at the future behavior.
-            m_state[0] = 0;
-            m_state[1] = m_state[2];
-            m_state[2] = m_state[3];
-            m_state[3] = fa;
-            // Flag a new interpolation calculation.
-            m_state[4] = 1;
-        } else
-            // No interpolation.
-            m_state[1] = fa;
+        // The floor is -32768, not -32767: an ADPCM block can decode to the
+        // bottom of the int16 range, and clamping one short of it shaves an
+        // LSB that then rides into every interpolation window the sample
+        // appears in.
+        if (fa > 32767L) fa = 32767L;
+        if (fa < -32768L) fa = -32768L;
     }
+
+    if (interpolationType >= 2) {
+        // Gauss/cubic interpolation.
+        int gpos = m_state[0];
+        gaussWindow(gpos) = fa;
+        gpos = (gpos + 1) & 3;
+        m_state[0] = gpos;
+    } else if (interpolationType == 1) {
+        // Simple interpolation. Helpers for simple linear interpolation: delay the real value for two slots and
+        // calculate the two deltas, for a look at the future behavior.
+        m_state[0] = 0;
+        m_state[1] = m_state[2];
+        m_state[2] = m_state[3];
+        m_state[3] = fa;
+        // Flag a new interpolation calculation.
+        m_state[4] = 1;
+    } else
+        // No interpolation.
+        m_state[1] = fa;
 }
 
 ////////////////////////////////////////////////////////////////////////
 
-int PCSX::SPU::Interpolator::getVal(int interpolationType, bool isFModSource) {
+int PCSX::SPU::Interpolator::getVal(int interpolationType) {
     int fa;
-
-    if (isFModSource) return m_state[1];
 
     switch (interpolationType) {
         //--------------------------------------------------//

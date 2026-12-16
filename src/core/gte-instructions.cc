@@ -26,6 +26,9 @@
 // MVMVA is further templatized on mx, v, and cv for full compile-time
 // elimination of the matrix/vector selection branches.
 
+#include <algorithm>
+#include <cmath>
+
 #include "core/gte-internal.h"
 #include "core/gte.h"
 #include "core/pgxp_debug.h"
@@ -248,8 +251,72 @@ constexpr auto mvmvaTable = PCSX::GTEImpl::makeMvmvaTable<MvmvaFn, MvmvaEntry>(s
         }                                                 \
     } while (0)
 
+namespace {
+
+// Applies the debug free camera to the rotation and translation control registers for the
+// lifetime of the object, then puts the game's values back.
+class FreeCameraScope {
+  public:
+    explicit FreeCameraScope(const PCSX::GTE::FreeCamera& cam) {
+        if (!cam.enabled) return;
+        m_active = true;
+        auto* regs = ctrlRegs();
+        for (unsigned i = 0; i < 8; i++) m_saved[i] = regs[i].d;
+
+        const double cy = std::cos(cam.yaw), sy = std::sin(cam.yaw);
+        const double cp = std::cos(cam.pitch), sp = std::sin(cam.pitch);
+        const double cr = std::cos(cam.roll), sr = std::sin(cam.roll);
+        // D = Rz(roll) * Rx(pitch) * Ry(yaw)
+        const double d[3][3] = {
+            {cr * cy - sr * sp * sy, -sr * cp, cr * sy + sr * sp * cy},
+            {sr * cy + cr * sp * sy, cr * cp, sr * sy - cr * sp * cy},
+            {-cp * sy, sp, cp * cy},
+        };
+        const double r[3][3] = {
+            {double(r11()), double(r12()), double(r13())},
+            {double(r21()), double(r22()), double(r23())},
+            {double(r31()), double(r32()), double(r33())},
+        };
+        int16_t out[9];
+        for (unsigned i = 0; i < 3; i++) {
+            for (unsigned j = 0; j < 3; j++) {
+                double v = d[i][0] * r[0][j] + d[i][1] * r[1][j] + d[i][2] * r[2][j];
+                out[i * 3 + j] = int16_t(std::clamp(std::lround(v), -32768L, 32767L));
+            }
+        }
+        regs[0].sw.l = out[0];
+        regs[0].sw.h = out[1];
+        regs[1].sw.l = out[2];
+        regs[1].sw.h = out[3];
+        regs[2].sw.l = out[4];
+        regs[2].sw.h = out[5];
+        regs[3].sw.l = out[6];
+        regs[3].sw.h = out[7];
+        regs[4].sw.l = out[8];
+
+        const double t[3] = {double(trX()), double(trY()), double(trZ()) - cam.pivot};
+        const double offset[3] = {cam.x, cam.y, cam.z + cam.pivot};
+        for (unsigned i = 0; i < 3; i++) {
+            double v = d[i][0] * t[0] + d[i][1] * t[1] + d[i][2] * t[2] + offset[i];
+            regs[5 + i].sd = int32_t(std::clamp(std::llround(v), -2147483648LL, 2147483647LL));
+        }
+    }
+    ~FreeCameraScope() {
+        if (!m_active) return;
+        auto* regs = ctrlRegs();
+        for (unsigned i = 0; i < 8; i++) regs[i].d = m_saved[i];
+    }
+
+  private:
+    bool m_active = false;
+    uint32_t m_saved[8];
+};
+
+}  // namespace
+
 void PCSX::GTE::RTPS(uint32_t code) {
     uint32_t _op = code & 0x1ffffff;
+    FreeCameraScope freeCamera(m_freeCamera);
     gteFlag() = 0;
     switch (sfLmIndex(_op)) {
         case 0:
@@ -269,6 +336,7 @@ void PCSX::GTE::RTPS(uint32_t code) {
 
 void PCSX::GTE::RTPT(uint32_t code) {
     uint32_t _op = code & 0x1ffffff;
+    FreeCameraScope freeCamera(m_freeCamera);
     gteFlag() = 0;
     switch (sfLmIndex(_op)) {
         case 0:

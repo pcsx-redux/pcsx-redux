@@ -59,9 +59,9 @@ void main() {
     // identical on the display and silently break the viewer's mask-bit column.
     uint w = texelFetch(u_vram, ivec2(gl_FragCoord.xy), 0).r;
     Out_Color = vec4(float(w & 31u) / 31.0f,
-                     float((w >> 5) & 31u) / 31.0f,
-                     float((w >> 10) & 31u) / 31.0f,
-                     float((w >> 15) & 1u));
+                     float((w >> 5u) & 31u) / 31.0f,
+                     float((w >> 10u) & 31u) / 31.0f,
+                     float((w >> 15u) & 1u));
 }
 )";
 

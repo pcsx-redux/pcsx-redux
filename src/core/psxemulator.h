@@ -195,6 +195,9 @@ class Emulator {
     typedef Setting<bool, TYPESTRING("FastBoot"), false> SettingFastBoot;
     typedef Setting<bool, TYPESTRING("CDRomEntropySeed"), false> SettingCDRomEntropySeed;
     typedef Setting<bool, TYPESTRING("RCntFix")> SettingRCntFix;
+    // GPUSTAT bit 26 stays clear for each primitive's measured drawing time instead of the GPU
+    // drawing in zero time. Off by default.
+    typedef Setting<bool, TYPESTRING("GpuDrawTiming"), false> SettingGpuDrawTiming;
     // Strict hardware: opt-in behaviours that make the emulator fail where a real console
     // fails, instead of always succeeding. Off by default.
     typedef Setting<bool, TYPESTRING("StrictHardware"), false> SettingStrictHardware;
@@ -231,7 +234,7 @@ class Emulator {
     typedef Setting<int, TYPESTRING("ReportGLErrorsSeverity"), 1> SettingGLErrorReportingSeverity;
     typedef Setting<bool, TYPESTRING("FullCaching"), false> SettingFullCaching;
     typedef Setting<bool, TYPESTRING("HardwareRenderer"), false> SettingHardwareRenderer;
-    // OpenGL renderer only: 0 fills polygons, 1 draws them as wireframe, 2 draws their vertices.
+    // Both renderers: 0 fills polygons, 1 draws them as wireframe, 2 draws their vertices.
     typedef Setting<int, TYPESTRING("PolygonMode"), 0> SettingPolygonMode;
     typedef Setting<bool, TYPESTRING("ShownAutoUpdateConfig"), false> SettingShownAutoUpdateConfig;
     typedef Setting<bool, TYPESTRING("AutoUpdate"), false> SettingAutoUpdate;
@@ -254,14 +257,14 @@ class Emulator {
              SettingMemoryFillValue, Setting2MBVRAM, SettingGUITheme, SettingDither, SettingCachedDithering,
              SettingSoftGPUThreaded, SettingDeinterlace, SettingGLErrorReporting, SettingGLErrorReportingSeverity,
              SettingFullCaching, SettingHardwareRenderer, SettingPolygonMode, SettingShownAutoUpdateConfig,
-             SettingAutoUpdate, SettingMSAA,
-             SettingLinearFiltering, SettingKioskMode, SettingMcd1Pocketstation, SettingMcd2Pocketstation,
-             SettingPocketstationBios, SettingBiosBrowsePath, SettingEXP1Filepath, SettingEXP1BrowsePath,
-             SettingPIOConnected, SettingMapBrowsePath, SettingOpenDialogFavorites, SettingRewindInterval,
-             SettingRewindCount, SettingCDRomEntropySeed, SettingMcd1B, SettingMcd1C, SettingMcd1D, SettingMcd2B,
-             SettingMcd2C, SettingMcd2D, SettingMcd1BInserted, SettingMcd1CInserted, SettingMcd1DInserted,
-             SettingMcd2BInserted, SettingMcd2CInserted, SettingMcd2DInserted, SettingScreenshotDir,
-             SettingSaveStateDir, SettingStrictHardware, SettingStrictCDReadErrorRate, SettingStrictCDReadErrorSeed>
+             SettingAutoUpdate, SettingMSAA, SettingLinearFiltering, SettingKioskMode, SettingMcd1Pocketstation,
+             SettingMcd2Pocketstation, SettingPocketstationBios, SettingBiosBrowsePath, SettingEXP1Filepath,
+             SettingEXP1BrowsePath, SettingPIOConnected, SettingMapBrowsePath, SettingOpenDialogFavorites,
+             SettingRewindInterval, SettingRewindCount, SettingCDRomEntropySeed, SettingMcd1B, SettingMcd1C,
+             SettingMcd1D, SettingMcd2B, SettingMcd2C, SettingMcd2D, SettingMcd1BInserted, SettingMcd1CInserted,
+             SettingMcd1DInserted, SettingMcd2BInserted, SettingMcd2CInserted, SettingMcd2DInserted,
+             SettingScreenshotDir, SettingSaveStateDir, SettingStrictHardware, SettingStrictCDReadErrorRate,
+             SettingStrictCDReadErrorSeed, SettingGpuDrawTiming>
         settings;
     class PcsxConfig {
       public:

@@ -27,34 +27,12 @@ SOFTWARE.
 #include "support/mem4g.h"
 
 ssize_t PCSX::Mem4G::rSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrR = pos;
-            break;
-        case SEEK_END:
-            m_ptrR = c_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrR += pos;
-            break;
-    }
-    m_ptrR = std::max(std::min(m_ptrR, c_size), size_t(0));
+    m_ptrR = seekTarget(m_ptrR, c_size, pos, wheel, c_size);
     return m_ptrR;
 }
 
 ssize_t PCSX::Mem4G::wSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrW = pos;
-            break;
-        case SEEK_END:
-            m_ptrW = c_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrW += pos;
-            break;
-    }
-    m_ptrW = std::max(std::min(m_ptrW, c_size), size_t(0));
+    m_ptrW = seekTarget(m_ptrW, c_size, pos, wheel, c_size);
     return m_ptrW;
 }
 

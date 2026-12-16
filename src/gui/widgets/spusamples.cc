@@ -351,6 +351,7 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
           "underneath for everything but the sound. A replacement is tuned from its root key and pitch "
           "correction to sound the same note as the original, whose pitch is measured the same way as "
           "the export measures it."));
+    if (m_overlayStatusFor.owner_before(overlay) || overlay.owner_before(m_overlayStatusFor)) m_overlayStatus.clear();
     if (!m_overlayStatus.empty()) ImGui::TextUnformatted(m_overlayStatus.c_str());
 
     const bool showWaveform = m_selected && !m_waveform.empty();
@@ -469,10 +470,12 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
             auto loaded = data.empty() ? nullptr : SPU::Overlay::fromSF2(data.data(), data.size(), &skipped);
             if (!loaded) {
                 m_overlayStatus = _("Not a SoundFont file.");
+                m_overlayStatusFor = g_emulator->m_spu->getOverlay();
             } else {
                 m_overlayStatus = fmt::format(f_("{} replacements loaded, {} samples skipped for a name that is not a "
                                                  "signature or no spu-sample line."),
                                               loaded->size(), skipped);
+                m_overlayStatusFor = loaded;
                 g_emulator->m_spu->setOverlay(std::move(loaded));
             }
         }

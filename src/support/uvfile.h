@@ -41,6 +41,7 @@ SOFTWARE.
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "cq/concurrent_queue.h"
 #include "support/file.h"
@@ -83,7 +84,7 @@ class UvThreadOp : public UvThreadOpListType::Node {
         throw std::runtime_error("Not cachable");
     }
     bool caching() { return m_cache; }
-    float cacheProgress() { return m_cacheProgress.load(std::memory_order_relaxed); }
+    float cacheProgress() { return m_cacheProgress.load(std::memory_order_acquire); }
     void waitCache() { m_cacheBarrier.get_future().get(); }
 
     static void iterateOverAllOps(std::function<void(UvThreadOp*)> walker) {
@@ -166,6 +167,12 @@ class UvFile : public File, public UvThreadOp {
     virtual bool failed() final override { return m_failed; }
     virtual bool eof() final override;
     virtual std::filesystem::path filename() final override { return m_filename; }
+    virtual std::optional<bool> isEquivalent(IO<File> other) final override;
+    virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override;
+    virtual std::optional<Identity> identity() final override {
+        if (m_failed || m_download) return std::nullopt;
+        return m_identity;
+    }
     virtual File* dup() final override {
         return m_download   ? new UvFile(m_filename.string(), DOWNLOAD_URL)
                : writable() ? new UvFile(m_filename, FileOps::READWRITE)
@@ -217,6 +224,7 @@ class UvFile : public File, public UvThreadOp {
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
     void waitDownload();
+    void stopCaching(uv_loop_t* loop, bool error);
     virtual void downloadDone(CURLMsg* message) override;
     void finishDownload();
     size_t curlWriteFunction(char* ptr, size_t size);
@@ -240,6 +248,8 @@ class UvFile : public File, public UvThreadOp {
     std::shared_ptr<CachingDone> m_cachingDone;
     uv_async_t* m_cbAsync = nullptr;
     const std::filesystem::path m_filename;
+    // Taken at open, so it still holds once caching has closed the handle.
+    std::optional<Identity> m_identity;
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
     size_t m_size = 0;
@@ -280,6 +290,9 @@ class UvFifo : public File, public UvThreadOp {
     virtual size_t size() final override { return m_size.load(); }
     virtual bool eof() final override { return m_closed.load() && (m_size.load() == 0); }
     virtual bool failed() final override { return m_control->m_failed.test(); }
+    using File::isEquivalent;
+    // A network socket: no path names it.
+    virtual std::optional<bool> isEquivalent(std::filesystem::path) final override { return false; }
     bool isConnecting() { return m_control->m_connecting.test(); }
     // uv error code of a failed connect, or 0. Meaningful once failed() is set.
     // Without this a failed outgoing connection is a bare bool, which is enough
@@ -418,6 +431,47 @@ class UvFifoListener : public UvThreadOp {
     ConcurrentQueue<UvFifo*> m_pending;
     std::atomic<Status> m_status = Status::Stopped;
     std::atomic<int> m_lastErrorCode = 0;
+};
+
+// A one-shot HTTP request run on the shared curl multi handle of the uv thread. The completion callback
+// is delivered on the loop given to start(), never on the uv thread.
+class UvHttpRequest : public UvThreadOp {
+  public:
+    struct Request {
+        std::string method = "GET";
+        std::string url;
+        // Each entry is a full "Name: value" line.
+        std::vector<std::string> headers;
+        std::string body;
+        // Zero or negative means no timeout.
+        long timeoutMs = 0;
+    };
+    struct Response {
+        // Zero when the transfer itself failed, in which case error says why.
+        long status = 0;
+        std::string body;
+        std::string error;
+    };
+    static void start(Request&& request, uv_loop_t* loop, std::function<void(Response&&)>&& done);
+    // Fails every in-flight request, and any started later, with an error. Needed at shutdown, where a transfer
+    // without a timeout would otherwise keep its async handle, and so the main loop, alive forever.
+    static void cancelAll();
+
+  private:
+    UvHttpRequest(Request&& request, std::function<void(Response&&)>&& done)
+        : m_request(std::move(request)), m_done(std::move(done)) {}
+    virtual bool canCache() const override { return false; }
+    virtual void downloadDone(CURLMsg* message) override;
+    void begin();
+    void finish();
+    static size_t writeTrampoline(char* ptr, size_t size, size_t nmemb, void* userdata);
+
+    Request m_request;
+    Response m_response;
+    std::function<void(Response&&)> m_done;
+    uv_async_t* m_async = nullptr;
+    CURL* m_curlHandle = nullptr;
+    curl_slist* m_headers = nullptr;
 };
 
 }  // namespace PCSX

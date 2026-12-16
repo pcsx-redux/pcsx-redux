@@ -36,6 +36,8 @@ SOFTWARE.
 #include <concepts>
 #include <deque>
 #include <filesystem>
+#include <limits>
+#include <optional>
 #include <queue>
 #include <string>
 #include <string_view>
@@ -57,6 +59,9 @@ class File;
 
 template <class T>
 concept FileDerived = std::is_base_of<File, T>::value;
+
+template <FileDerived T>
+class IO;
 
 class File {
   public:
@@ -103,6 +108,18 @@ class File {
         if (eof()) return -1;
         return byte();
     }
+    // Whether this file and the other one share their underlying storage. std::nullopt means
+    // it can't be told, which callers must not read as false. Wrappers ask what they wrap.
+    virtual std::optional<bool> isEquivalent(IO<File>);
+    virtual std::optional<bool> isEquivalent(std::filesystem::path);
+    // Which file this is on its volume, taken from the open handle so it survives a rename:
+    // device and inode, or the volume serial and file index on Windows.
+    struct Identity {
+        uint64_t device = 0;
+        uint64_t inode = 0;
+        bool operator==(const Identity&) const = default;
+    };
+    virtual std::optional<Identity> identity() { return std::nullopt; }
 
     File(const File&) = delete;
     File(File&&) = delete;
@@ -253,6 +270,15 @@ class File {
   protected:
     File(FileType filetype) : m_filetype(filetype) {}
     const FileType m_filetype;
+    // Where a seek lands. SEEK_END adds pos to size, as fseek does, and the target is held to
+    // [0, limit]; an unknown wheel leaves current unchanged.
+    static size_t seekTarget(size_t current, size_t size, ssize_t pos, int wheel, size_t limit);
+    constexpr static size_t c_unboundedSeek = size_t(std::numeric_limits<ssize_t>::max());
+
+  protected:
+    // For a file with no identity: std::filesystem::equivalent on the name it was opened under,
+    // without throwing. Only a match or an absent destination are known; anything else is nullopt.
+    static std::optional<bool> equivalentPaths(const std::filesystem::path& mine, const std::filesystem::path& other);
 
   private:
     void addRef() { ++m_refCount; }
@@ -284,6 +310,7 @@ class IOBase {
     }
     auto operator<=>(const IOBase&) const = default;
     operator bool() const { return !!m_file; }
+    bool holds(const File* f) const { return m_file == f; }
 
   protected:
     IOBase() {}
@@ -377,6 +404,13 @@ class BufferFile : public File {
     virtual ssize_t write(const void* dest, size_t size) final override;
     virtual bool eof() final override;
     virtual File* dup() final override;
+    using File::isEquivalent;
+    // Memory this file allocated or acquired is its own; borrowed or referenced memory may
+    // come from anywhere, a mapped file included.
+    virtual std::optional<bool> isEquivalent(std::filesystem::path) final override {
+        if (m_owned) return false;
+        return std::nullopt;
+    }
 
     Slice borrow(size_t offset = 0);
 
@@ -410,8 +444,15 @@ class PosixFile : public File {
     }
     virtual bool failed() final override { return m_handle == nullptr; }
     virtual std::filesystem::path filename() final override { return m_filename; }
+    virtual std::optional<bool> isEquivalent(IO<File> other) final override;
+    virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override;
+    virtual std::optional<Identity> identity() final override;
     virtual int getc() final override {
         if (failed()) throw std::runtime_error("Invalid file");
+        if (!m_atReadPtr) {
+            if (fseek(m_handle, m_ptrR, SEEK_SET) < 0) throw std::runtime_error("Error seeking file...");
+            m_atReadPtr = true;
+        }
         int r = fgetc(m_handle);
         if (r >= 0) m_ptrR++;
         return r;
@@ -457,6 +498,8 @@ class PosixFile : public File {
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
     bool m_writeFailed = false;
+    // Whether the stdio cursor sits at m_ptrR with no write since, so getc() can read without a seek.
+    bool m_atReadPtr = true;
 };
 
 class SubFile : public File {
@@ -483,6 +526,14 @@ class SubFile : public File {
     virtual bool eof() final override { return m_ptrR == m_size; }
     virtual File* dup() final override { return new SubFile(m_file, m_start, m_size); }
     virtual bool failed() final override { return m_file->failed(); }
+    virtual std::optional<bool> isEquivalent(IO<File> other) final override {
+        if (other.holds(this)) return true;
+        return m_file->isEquivalent(other);
+    }
+    virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override {
+        return m_file->isEquivalent(path);
+    }
+    virtual std::optional<Identity> identity() final override { return m_file->identity(); }
 
   private:
     IO<File> m_file;
@@ -503,6 +554,9 @@ class Fifo : public File {
     virtual size_t size() final override { return m_size; }
     virtual ssize_t read(void* dest, size_t size) final override;
     virtual bool eof() final override { return m_slices.empty(); }
+    using File::isEquivalent;
+    // Lives only in memory: no path names it.
+    virtual std::optional<bool> isEquivalent(std::filesystem::path) final override { return false; }
 
     void pushSlice(Slice&& slice) {
         m_size += slice.size();

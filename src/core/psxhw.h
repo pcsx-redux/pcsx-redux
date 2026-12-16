@@ -128,7 +128,10 @@ class HW {
                     }
                     madr = nextMadr;
                 } while (!(madr & 0x800000));
-                if ((madr & 0xffffff) != 0xffffff) {
+                // Only a node address past RAM other than the FFFFFFh terminator is a bus error. A list
+                // that loops forever, which the walk above gives up on, raises none on hardware
+                // (gpu/dma-loop/loopRaisesNoDmaError, SCPH-1000 and SCPH-1001).
+                if ((madr & 0x800000) && ((madr & 0xffffff) != 0xffffff)) {
                     mem->dmaInterruptError();
                 }
             } else {

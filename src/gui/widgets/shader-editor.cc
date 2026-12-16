@@ -183,7 +183,7 @@ void main() {
     uint s0 = sample16(iUV & size);
     uint s1 = sample16((iUV + ivec2(1, 0)) & size);
 
-    uint fullSample = ((s1 << 16) | s0) >> ((icoords.x & 1) * 8);
+    uint fullSample = ((s1 << 16u) | s0) >> uint((icoords.x & 1) * 8);
     uint r = fullSample & 0xffu;
     uint g = (fullSample >> 8u) & 0xffu;
     uint b = (fullSample >> 16u) & 0xffu;

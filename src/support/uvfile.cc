@@ -34,6 +34,7 @@ SOFTWARE.
 
 #include <cstdint>
 #include <exception>
+#include <set>
 
 struct CurlContext {
     CurlContext(curl_socket_t sockfd, uv_loop_t *loop) : sockfd(sockfd) {
@@ -72,6 +73,10 @@ CURLM *PCSX::UvThreadOp::s_curlMulti = nullptr;
 uint64_t PCSX::UvThreadOp::s_readSequence = 0;
 uint64_t PCSX::UvThreadOp::s_writeSequence = 0;
 
+// Only touched from the uv thread; reset each time the thread starts, since a process can run several emulators.
+static std::set<PCSX::UvHttpRequest *> s_httpInFlight;
+static bool s_httpCancelled = false;
+
 void PCSX::UvThreadOp::startThread() {
     if (s_threadRunning) throw std::runtime_error("UV thread already running");
     std::promise<void> barrier;
@@ -95,6 +100,8 @@ void PCSX::UvThreadOp::startThread() {
         s_dataReadLastTick = 0;
         s_dataWrittenLastTick = 0;
         s_dataDownloadLastTick = 0;
+        s_httpInFlight.clear();
+        s_httpCancelled = false;
         uv_async_init(&s_uvLoop, &s_kicker, [](uv_async_t *async) {
             UvRequest req;
             while (s_queue.Dequeue(req)) {
@@ -231,9 +238,25 @@ void PCSX::UvFile::closeInternal() {
             cancelled.set_value();
         });
         done.wait();
-    } else if (m_cache && (m_cacheProgress.load(std::memory_order_acquire) != 1.0)) {
-        request([this](auto loop) { m_cachePtr = m_size; });
-        m_cacheBarrier.get_future().wait();
+    } else if (m_cache) {
+        // Same for a cache: a read that just finished can still be inside readCacheChunk() after it
+        // stored the final progress, and the stop request touches this file when it runs.
+        std::promise<bool> stopped;
+        auto done = stopped.get_future();
+        request([this, &stopped](auto loop) {
+            bool finished = m_cacheProgress.load(std::memory_order_acquire) == 1.0;
+            if (!finished) m_cachePtr = m_size;
+            stopped.set_value(finished);
+        });
+        if (!done.get()) {
+            // A read was in flight: it ends the cache when it lands. Wait for that, then for the uv
+            // thread to be done with this file.
+            m_cacheBarrier.get_future().wait();
+            std::promise<void> flushed;
+            auto flush = flushed.get_future();
+            request([&flushed](auto loop) { flushed.set_value(); });
+            flush.wait();
+        }
     }
     free(m_cache);
     m_cache = nullptr;
@@ -320,6 +343,7 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
     struct Info {
         std::promise<uv_file> handle;
         std::promise<size_t> size;
+        std::optional<Identity> identity;
         uv_fs_t req;
     };
     Info info;
@@ -337,7 +361,10 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
             req->data = info;
             int ret = uv_fs_fstat(loop, req, handle, [](uv_fs_t *req) {
                 auto info = reinterpret_cast<Info *>(req->data);
-                auto size = req->statbuf.st_size;
+                auto size = req->result == 0 ? req->statbuf.st_size : 0;
+                if ((req->result == 0) && (req->statbuf.st_dev || req->statbuf.st_ino)) {
+                    info->identity = Identity{req->statbuf.st_dev, req->statbuf.st_ino};
+                }
                 uv_fs_req_cleanup(req);
                 info->size.set_value(size);
             });
@@ -356,10 +383,38 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
     }
     m_handle = handle;
     m_size = size;
+    m_identity = info.identity;
     if (handle >= 0) {
         m_failed = false;
         m_pendingCloseInfo = new PendingCloseInfo();
     }
+}
+
+std::optional<bool> PCSX::UvFile::isEquivalent(PCSX::IO<PCSX::File> other) {
+    if (other.holds(this)) return true;
+    // A download's bytes come from the network, and its name is a URL, not a path.
+    if (m_failed || m_download || !other) return std::nullopt;
+    auto theirs = other->identity();
+    if (m_identity && theirs) return *m_identity == *theirs;
+    return other->isEquivalent(m_filename);
+}
+
+std::optional<bool> PCSX::UvFile::isEquivalent(std::filesystem::path path) {
+    if (m_failed) return std::nullopt;
+    if (m_download) return false;
+    if (!m_identity) return equivalentPaths(m_filename, path);
+    if (path.empty()) return std::nullopt;
+    auto u8path = path.u8string();
+    uv_fs_t req;
+    int ret = uv_fs_stat(nullptr, &req, reinterpret_cast<const char *>(u8path.c_str()), nullptr);
+    std::optional<bool> result;
+    if (ret == 0) {
+        result = *m_identity == Identity{req.statbuf.st_dev, req.statbuf.st_ino};
+    } else if ((ret == UV_ENOENT) || (ret == UV_ENOTDIR)) {
+        result = false;
+    }
+    uv_fs_req_cleanup(&req);
+    return result;
 }
 
 PCSX::UvFile::UvFile(const char *filename) : File(RO_SEEKABLE), m_filename(filename) {
@@ -451,8 +506,8 @@ void PCSX::UvThreadOp::processCurlMultiInfo() {
             UvThreadOp *self;
 
             curl_easy_getinfo(easy_handle, CURLINFO_PRIVATE, &self);
+            // Several transfers can finish in one tick; each one's barrier is set here or never.
             self->downloadDone(message);
-            break;
         }
     }
 }
@@ -474,34 +529,12 @@ void PCSX::UvFile::finishDownload() {
 }
 
 ssize_t PCSX::UvFile::rSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrR = pos;
-            break;
-        case SEEK_END:
-            m_ptrR = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrR += pos;
-            break;
-    }
-    m_ptrR = std::max(std::min(m_ptrR, m_size), size_t(0));
+    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
     return m_ptrR;
 }
 
 ssize_t PCSX::UvFile::wSeek(ssize_t pos, int wheel) {
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrW = pos;
-            break;
-        case SEEK_END:
-            m_ptrW = m_size - pos;
-            break;
-        case SEEK_CUR:
-            m_ptrW += pos;
-            break;
-    }
-    m_ptrW = std::max(m_ptrW, size_t(0));
+    m_ptrW = seekTarget(m_ptrW, m_size, pos, wheel, c_unboundedSeek);
     return m_ptrW;
 }
 
@@ -525,7 +558,7 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
         }
     }
 
-    // A finished download can be shorter than the size it announced, and the cursor may sit past it.
+    // A cache or download that ended short leaves m_size below where the cursor may already sit.
     if (m_ptrR >= m_size) return -1;
     size = std::min(m_size - m_ptrR, size);
     if (size == 0) return -1;
@@ -722,7 +755,7 @@ void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
 
 bool PCSX::UvFile::eof() {
     waitDownload();
-    return m_size == m_ptrR;
+    return m_ptrR >= m_size;
 }
 
 void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
@@ -741,7 +774,18 @@ void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
         auto file = reinterpret_cast<UvFile *>(req->data);
         file->readCacheChunkResult();
     });
-    if (ret != 0) throw std::runtime_error("uv_fs_read failed while caching");
+    if (ret != 0) {
+        uv_fs_req_cleanup(&m_cacheReq);
+        stopCaching(loop, true);
+    }
+}
+
+// This runs on the uv thread, where a throw is std::terminate. The cache ends at what was read, so a
+// file shorter than its stat size reads to its real end, and a read error also fails the file.
+void PCSX::UvFile::stopCaching(uv_loop_t *loop, bool error) {
+    if (error) m_failed = true;
+    m_size = m_cachePtr;
+    readCacheChunk(loop);
 }
 
 void PCSX::UvFile::readCacheChunkResult() {
@@ -750,7 +794,10 @@ void PCSX::UvFile::readCacheChunkResult() {
 
     uv_fs_req_cleanup(&m_cacheReq);
 
-    if (res < 0) throw std::runtime_error("uv_fs_read failed while caching");
+    if (res <= 0) {
+        stopCaching(loop, res < 0);
+        return;
+    }
 
     s_dataReadTotal += res;
 
@@ -1194,6 +1241,94 @@ void PCSX::UvFifoListener::stop() {
             uv_async_send(listener->m_async);
         });
     });
+}
+
+void PCSX::UvHttpRequest::start(Request &&request, uv_loop_t *loop, std::function<void(Response &&)> &&done) {
+    auto *op = new UvHttpRequest(std::move(request), std::move(done));
+    op->m_async = new uv_async_t();
+    op->m_async->data = op;
+    uv_async_init(loop, op->m_async, [](uv_async_t *handle) -> void {
+        auto *op = reinterpret_cast<UvHttpRequest *>(handle->data);
+        uv_close(reinterpret_cast<uv_handle_t *>(handle),
+                 [](uv_handle_t *handle_) { delete reinterpret_cast<uv_async_t *>(handle_); });
+        auto done = std::move(op->m_done);
+        auto response = std::move(op->m_response);
+        delete op;
+        done(std::move(response));
+    });
+    UvThreadOp::request([op](auto loop) { op->begin(); });
+}
+
+void PCSX::UvHttpRequest::cancelAll() {
+    request([](auto loop) {
+        s_httpCancelled = true;
+        auto pending = s_httpInFlight;
+        for (auto *op : pending) {
+            op->m_response.error = "Cancelled";
+            op->finish();
+        }
+    });
+}
+
+void PCSX::UvHttpRequest::begin() {
+    if (s_httpCancelled) {
+        m_response.error = "Cancelled";
+        uv_async_send(m_async);
+        return;
+    }
+    s_httpInFlight.insert(this);
+    m_curlHandle = curl_easy_init();
+    curl_easy_setopt(m_curlHandle, CURLOPT_URL, m_request.url.c_str());
+    curl_easy_setopt(m_curlHandle, CURLOPT_NOSIGNAL, 1L);
+    // Redirects are left to the script: following one would replay a custom method and body blindly.
+    curl_easy_setopt(m_curlHandle, CURLOPT_FOLLOWLOCATION, 0L);
+    if (m_request.method == "HEAD") {
+        curl_easy_setopt(m_curlHandle, CURLOPT_NOBODY, 1L);
+    } else {
+        curl_easy_setopt(m_curlHandle, CURLOPT_CUSTOMREQUEST, m_request.method.c_str());
+    }
+    // A HEAD never carries a body: setting one would make curl turn it into a POST.
+    if (m_request.method != "HEAD" && (!m_request.body.empty() || m_request.method == "POST" ||
+                                       m_request.method == "PUT" || m_request.method == "PATCH")) {
+        curl_easy_setopt(m_curlHandle, CURLOPT_POSTFIELDS, m_request.body.data());
+        curl_easy_setopt(m_curlHandle, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(m_request.body.size()));
+    }
+    for (const auto &header : m_request.headers) m_headers = curl_slist_append(m_headers, header.c_str());
+    // Never wait for a 100-continue round trip.
+    m_headers = curl_slist_append(m_headers, "Expect:");
+    curl_easy_setopt(m_curlHandle, CURLOPT_HTTPHEADER, m_headers);
+    if (m_request.timeoutMs > 0) curl_easy_setopt(m_curlHandle, CURLOPT_TIMEOUT_MS, m_request.timeoutMs);
+    curl_easy_setopt(m_curlHandle, CURLOPT_PRIVATE, dynamic_cast<UvThreadOp *>(this));
+    curl_easy_setopt(m_curlHandle, CURLOPT_WRITEDATA, this);
+    curl_easy_setopt(m_curlHandle, CURLOPT_WRITEFUNCTION, writeTrampoline);
+    curl_multi_add_handle(s_curlMulti, m_curlHandle);
+}
+
+size_t PCSX::UvHttpRequest::writeTrampoline(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    auto *self = reinterpret_cast<UvHttpRequest *>(userdata);
+    self->m_response.body.append(ptr, size * nmemb);
+    s_dataDownloadTotal += size * nmemb;
+    return size * nmemb;
+}
+
+void PCSX::UvHttpRequest::downloadDone(CURLMsg *message) {
+    if (message->data.result == CURLE_OK) {
+        curl_easy_getinfo(m_curlHandle, CURLINFO_RESPONSE_CODE, &m_response.status);
+    } else {
+        m_response.error = curl_easy_strerror(message->data.result);
+    }
+    finish();
+}
+
+void PCSX::UvHttpRequest::finish() {
+    s_httpInFlight.erase(this);
+    curl_multi_remove_handle(s_curlMulti, m_curlHandle);
+    curl_easy_cleanup(m_curlHandle);
+    curl_slist_free_all(m_headers);
+    m_curlHandle = nullptr;
+    m_headers = nullptr;
+    // The loop thread owns this object from here on.
+    uv_async_send(m_async);
 }
 
 #endif
