@@ -322,6 +322,8 @@ target("pcsx-redux", function()
                     -- filesystem and calls pcsxOpenFile on them, and its Fullscreen
                     -- button calls Module.requestFullscreen.
                     "-sEXPORTED_RUNTIME_METHODS=FS,ccall,requestFullscreen",
+                    -- IndexedDB backing for the persistent directory, mounted by the page.
+                    "-lidbfs.js",
                     "-Wl,--error-limit=0", {force = true})
     -- The virtual filesystem. findResource() walks seven candidate paths off
     -- m_binDir, and on wasm getExecutablePath() returns an empty string, so

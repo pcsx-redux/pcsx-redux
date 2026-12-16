@@ -37,6 +37,7 @@ SOFTWARE.
 #include "core/psxemulator.h"
 #include "core/spu.h"
 #include "gui/gui-platform.h"
+#include "gui/gui.h"
 
 namespace PCSX {
 namespace GUIPlatform {
@@ -90,6 +91,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxOpenFile(const char* path) {
 // value as the slider in the SPU configuration window.
 extern "C" EMSCRIPTEN_KEEPALIVE int pcsxGetLatencyMargin() { return PCSX::g_emulator->m_spu->getLatencyMargin(); }
 
-extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetLatencyMargin(int ms) { PCSX::g_emulator->m_spu->setLatencyMargin(ms); }
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetLatencyMargin(int ms) {
+    PCSX::g_emulator->m_spu->setLatencyMargin(ms);
+    if (PCSX::g_gui) PCSX::g_gui->saveCfg();
+}
+
+// Called by the page when it is hidden or about to go away. The settings file lives in the
+// IndexedDB-backed persistent directory, so writing it is what makes it survive a reload.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSaveSettings() {
+    if (PCSX::g_gui) PCSX::g_gui->saveCfg();
+}
 
 #endif  // __EMSCRIPTEN__
