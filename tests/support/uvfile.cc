@@ -346,6 +346,21 @@ TEST(UvFile, WriteAtGrowsSize) {
     std::filesystem::remove(path);
 }
 
+// A zero-byte writeAt past the end writes nothing, so it leaves the size alone, for both overloads.
+TEST(UvFile, EmptyWriteAtKeepsSize) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-writeat-empty.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_FALSE(file->failed());
+    EXPECT_EQ(file->writeAt("", 0, 4), 0);
+    EXPECT_EQ(file->size(), 0u);
+    file->writeAt(Slice(), 8);
+    EXPECT_EQ(file->size(), 0u);
+    EXPECT_EQ(file->closeAndWait(), 0);
+    EXPECT_EQ(std::filesystem::file_size(path), 0u);
+    std::filesystem::remove(path);
+}
+
 // Downloads that fail in the same uv tick all complete, so none is left waiting on its barrier.
 TEST(UvFile, SimultaneousDownloadFailuresAllComplete) {
     UvThreadOp::UvThread uvThread;
