@@ -69,7 +69,7 @@ jobs:
         run: |
           .github/scripts/appdistrib.sh buildid > buildid.json
           git config --global --add safe.directory /__w/pcsx-redux/pcsx-redux
-          make install install-openbios DESTDIR=AppDir/usr
+          make install install-openbios install-openpsk DESTDIR=AppDir/usr
           sed -i s:/usr/bin/:: AppDir/usr/share/applications/pcsx-redux.desktop
           echo '{' > version.json
           echo '  "version": "'`git rev-parse HEAD | cut -c 1-8`'",' >> version.json

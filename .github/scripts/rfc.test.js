@@ -156,3 +156,23 @@ test('the hourly run does not overwrite a newer verdict on a shared head', async
     await rfc.run({ github, context, core: { info() {}, warning() {} }, now: t0 + DAY });
     assert.deepStrictEqual(statuses.map((x) => x[1]).filter((x) => x !== 'failure'), []);
 });
+
+test('a pull request run from an older event writes the current head', async () => {
+    const statuses = [];
+    const prs = [{ number: 3, title: 'c', labels: [], head: { sha: 'new' }, user: { login: 'x' } }];
+    const github = {
+        paginate: async (fn, args) => fn(args),
+        rest: {
+            pulls: { list: () => prs },
+            issues: { listEvents: () => [], listForRepo: () => [] },
+            repos: {
+                listCommitStatusesForRef: async () => ({ data: [] }),
+                createCommitStatus: async (a) => statuses.push([a.sha, a.state]),
+            },
+        },
+    };
+    const payload = { action: 'synchronize', pull_request: { number: 3, head: { sha: 'old' } } };
+    const context = { repo: { owner: 'o', repo: 'r' }, eventName: 'pull_request_target', payload };
+    await rfc.run({ github, context, core: { info() {}, warning() {} }, now: t0 + DAY });
+    assert.deepStrictEqual(statuses.map((x) => x[0]), ['new']);
+});

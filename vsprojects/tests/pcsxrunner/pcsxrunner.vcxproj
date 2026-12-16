@@ -296,6 +296,13 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\srwrite.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\icache.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\irq-branch-slot.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\bios-loadexe.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\spu-players.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\libc-routines.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-timing.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-dma-chain.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\bus-timing.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gte-latency.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\timers.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-command.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-dma-dreq.cc" />
@@ -343,8 +350,10 @@
     <ClCompile Include="..\..\..\tests\core\posixfile-getc.cc" />
     <ClCompile Include="..\..\..\tests\core\i18n.cc" />
     <ClCompile Include="..\..\..\tests\core\memory-ramsize.cc" />
+    <ClCompile Include="..\..\..\tests\core\spu-dma-stale.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-displaystack.cc" />
     <ClCompile Include="..\..\..\tests\core\pocketstation-flash-sync.cc" />
+    <ClCompile Include="..\..\..\tests\core\pocketstation-sstate.cc" />
     <ClCompile Include="..\..\..\tests\core\spdwriter.cc" />
     <ClCompile Include="..\..\..\tests\core\commandline.cc" />
     <ClCompile Include="..\..\..\tests\core\gpulogger-hittest.cc" />
