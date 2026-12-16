@@ -66,10 +66,7 @@ local function texelCommands()
     })
     -- GP0(65h), opaque raw rectangle.
     append(words, { 0x65808080, xy(X, ROWS[3]), 0, xy(TEX_W, TEX_H) })
-    -- A fill away from the rows read ends the list, so the last batch is drawn by the
-    -- renderer's own flush. Left to the flush getVRAM() does, called from startup Lua,
-    -- the OpenGL renderer's last batch did not reach VRAM.
-    append(words, { 0x02000000, xy(992, 496), xy(16, 1) })
+    -- The opaque rectangle is still batched here: getVRAM() draws it.
     return words
 end
 

@@ -248,8 +248,8 @@ bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
         // tests/spu/flag07). The null-loop guard avoids following an address that was never set.
         // Anything else mutes the voice once this block has played, and kStopped holds that until
         // it does; the jump to the repeat address happens at the top of the next call.
-        cursor = ((blockFlags & 3) != 3 || voice->adpcm.loop() == nullptr) ? AdpcmDecoder::kStopped
-                                                                         : voice->adpcm.loop();
+        cursor =
+            ((blockFlags & 3) != 3 || voice->adpcm.loop() == nullptr) ? AdpcmDecoder::kStopped : voice->adpcm.loop();
     }
 
     // The address counter is 19 bits wide: a stream with no end flag runs off the top of

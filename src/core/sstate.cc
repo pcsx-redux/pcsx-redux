@@ -342,6 +342,10 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDStrictStalled{cd->m_strictStalled},
             CDStrictReadStartCycle{cd->m_strictReadStartCycle},
             CDStrictSpinDownPending{cd->m_strictSpinDownPending},
+            CDSkipBackward{cd->m_skipBackward},
+            CDSkipPlayed{cd->m_skipPlayed},
+            CDFirstSectorPlayed{cd->m_firstSectorPlayed},
+            CDHasFirstSectorPlayed{},
         },
         PocketStationSlot{},
         PocketStationSlot{},
@@ -368,6 +372,7 @@ std::string PCSX::SaveStates::save() {
     state.get<MemoryField>().get<BIUWritten>().value = g_emulator->m_mem->getBIUWritten();
     state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
+    state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value = true;
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
 
@@ -551,6 +556,14 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     gpu.get<GPUFieldFlags>() = (m_heldField ? 0 : 1) | (m_fieldPhase ? 2 : 0) | (m_dma2Waiting ? 4 : 0);
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
     gpu.get<GPUCopyBusyCycles>() = int64_t(m_copyBusyUntil - cycle) > 0 ? uint32_t(m_copyBusyUntil - cycle) : 0;
+    const auto left = [cycle](uint64_t until) {
+        return until > cycle ? uint32_t(std::min<uint64_t>(until - cycle, UINT32_MAX)) : uint32_t(0);
+    };
+    gpu.get<GPUDrawBusyCycles>() = left(m_drawBusyUntil);
+    // Only the part of the copies' share still ahead matters to a later GP1(01h).
+    const uint32_t copyDrawEnd = left(m_copyDrawUntil);
+    gpu.get<GPUCopyDrawEndCycles>() = copyDrawEnd;
+    gpu.get<GPUCopyDrawCycles>() = uint32_t(std::min<uint64_t>(m_copyDrawCycles, copyDrawEnd));
 }
 
 void PCSX::MDEC::serialize(SaveStateWrapper* w) {
@@ -666,6 +679,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_allocTracker->reset();
     state.commit();
     g_emulator->m_cdrom->defaultSeedIfMissing();
+    if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     // x86-64 recompiler might make save states with an unaligned PC, since it ignores the bottom 2 bits
@@ -820,6 +834,13 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     m_fieldPhase = fieldFlags & 2;
     m_dma2Waiting = fieldFlags & 4;
     m_copyBusyUntil = g_emulator->m_cpu->m_regs.cycle + gpu.get<GPUCopyBusyCycles>().value;
+    // Also after the GP1 replay, whose GP1(00h) clears them. Older states carry 0: not drawing.
+    const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+    const uint32_t drawBusy = gpu.get<GPUDrawBusyCycles>().value;
+    const uint32_t copyDrawEnd = gpu.get<GPUCopyDrawEndCycles>().value;
+    m_drawBusyUntil = drawBusy ? cycle + drawBusy : 0;
+    m_copyDrawUntil = copyDrawEnd ? cycle + copyDrawEnd : 0;
+    m_copyDrawCycles = copyDrawEnd ? gpu.get<GPUCopyDrawCycles>().value : 0;
 }
 
 void PCSX::GPU::snapshot(Snapshot& s) {
