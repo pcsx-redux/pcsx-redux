@@ -20,7 +20,7 @@ local lu = require 'luaunit'
 
 TestGdbReverse = {}
 
-local PORT = 3462
+local PORT = FREE_PORT or 3462
 local CODE = 0x80100000
 
 local client, co, buffer, packets

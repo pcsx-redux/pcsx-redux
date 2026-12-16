@@ -66,7 +66,8 @@ class MemoryCard {
     void createMcd(PCSX::u8string mcd);
     bool dataChanged() { return !m_savedToDisk; }
     // Defined in memorycard.cc: enable creates+boots the device (kernel from the
-    // SettingPocketstationBios path, flash from this slot's m_mcdData); disable tears it down.
+    // SettingPocketstationBios path, or the bundled OpenPSK when that is unset; flash from this
+    // slot's m_mcdData); disable tears it down.
     // Enabling a slot that already has a running device leaves it alone.
     void disablePocketstation();
     void enablePocketstation();
@@ -192,7 +193,7 @@ class MemoryCard {
     uint16_t m_directoryIndex = 0;
 
     // Owned ARM7 device, present only while pocketstation mode is enabled AND a valid kernel
-    // image is configured. Created/destroyed by enable/disablePocketstation().
+    // image is configured or bundled. Created/destroyed by enable/disablePocketstation().
     std::unique_ptr<PocketStation::PocketStation> m_pocketstation;
     // The flash image the device and m_mcdData last agreed on; see syncPocketstationFlash().
     std::vector<uint8_t> m_pocketstationFlashShadow;

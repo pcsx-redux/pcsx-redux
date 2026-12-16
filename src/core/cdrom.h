@@ -54,6 +54,10 @@ class CDRom {
     void defaultSeedIfMissing() {
         if (m_seed == 0) m_seed = m_powerOnSeed;
     }
+    // Save states without firstSectorPlayed: a play under way has played its first sector.
+    void defaultFirstSectorPlayed() {
+        if (m_status == Status::PlayingCDDA) m_firstSectorPlayed = true;
+    }
     bool isLidOpen();
     // Closing the shell on a disc spins the motor back up. Metal Gear Solid checks a swapped
     // disc with GetStat alone and rejects it while the motor bit stays clear.
@@ -202,11 +206,17 @@ class CDRom {
     bool m_peakFlag = false;
     uint8_t m_playTrack = 0;
     uint32_t m_playStartCycle = 0;
+    bool m_firstSectorPlayed = false;
+    // Forward or Backward: the direction, and how many sectors have played since the last jump
+    // (one more than a jump's worth right after the command).
+    bool m_skipBackward = false;
+    uint8_t m_skipPlayed = 0;
     enum class Status : uint8_t {
         Idle,
         ReadingData,
         Seeking,
         PlayingCDDA,
+        Skipping,
     } m_status = Status::Idle;
     enum class Speed : uint8_t { Simple, Double } m_speed;
     enum class ReadSpan : uint8_t { S2048, S2328, S2340 } m_readSpan;

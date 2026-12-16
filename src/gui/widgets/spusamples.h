@@ -23,6 +23,7 @@
 
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -35,6 +36,10 @@
 #include "supportpsx/spusample.h"
 
 namespace PCSX {
+
+namespace SPU {
+class Overlay;
+}
 
 namespace Widgets {
 
@@ -96,6 +101,9 @@ class SPUSamples {
     FileDialog<FileDialogMode::Open> m_overlayDialog;
     std::string m_exportStatus;
     std::string m_overlayStatus;
+    // The overlay that was current when m_overlayStatus was written. A drop on the main window can
+    // replace it, and then the status describes a pack that is no longer loaded.
+    std::weak_ptr<const SPU::Overlay> m_overlayStatusFor;
 };
 
 }  // namespace Widgets
