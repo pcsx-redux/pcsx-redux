@@ -955,6 +955,10 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     warnedNoScaleTable = false;
 }
 
+// The hblank count at which states without CountersBeam raised the vblank IRQ and presented the
+// frame, NTSC and PAL.
+static constexpr uint32_t kOldVBlankStart[] = {243, 256};
+
 void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& counters = w->state.get<CountersField>();
@@ -992,7 +996,11 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
         const uint32_t frame = (mode & 0x20) ? (pal ? 313 : 263) : (pal ? 314 : 263);
         m_inVBlank = (m_hSyncCount < y1) || (m_hSyncCount >= y2);
         m_lastLine = m_hSyncCount + 1 >= frame;
-        m_framePresented = !m_inVBlank;
+        // Those builds presented each frame on the hblank count's fixed vblank line. Once past it,
+        // the frame is presented, so neither this frame's Y2 nor its wrap presents it again; before
+        // it, the next Y2 or wrap does.
+        m_framePresented =
+            m_hSyncCount >= kOldVBlankStart[PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>()];
     }
     calculateHsync();
     if (!(beam & 1)) {
@@ -1002,7 +1010,6 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
         auto &gpu = PCSX::g_emulator->m_gpu;
         const uint32_t mode = gpu->getStatusControl(8);
         if (mode & 0x20) {
-            static constexpr uint32_t kOldVBlankStart[] = {243, 256};
             const auto video = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>();
             const uint32_t total = m_HSyncTotal[video];
             const uint32_t sinceVBlank = (m_hSyncCount % total + total - kOldVBlankStart[video]) % total;

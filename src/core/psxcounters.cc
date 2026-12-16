@@ -334,9 +334,11 @@ void PCSX::Counters::startLine() {
         if (mode & 0x20) gpu->m_fieldFlag = !gpu->m_fieldFlag;
     }
 
+    // Vblank sets at Y2 and clears at Y1. With Y1 == Y2 the clear wins, and the IRQ never comes:
+    // Y1=Y2=0 and Y1=Y2=80h raise none (measured on v2).
     const auto [y1, y2] = gpu->verticalRange();
     if (m_hSyncCount == y1) m_inVBlank = false;
-    if ((m_hSyncCount == y2) && !m_inVBlank) {
+    if ((m_hSyncCount == y2) && (y2 != y1) && !m_inVBlank) {
         m_inVBlank = true;
         vblankEdge();
     }

@@ -96,3 +96,33 @@ function TestSStateLegacyField:test_even_field_count()
     if not interpreter() then lu.skip('needs the interpreter') end
     lu.assertEquals(loadLegacy(0), 0x2000)
 end
+
+-- Those states presented each frame on hblank 243 (NTSC), so a count past it has been presented,
+-- and Y2 and the wrap must not present it again; before it, the next Y2 presents it. The loaded
+-- flag comes back as bit 3 of the beam field of a state saved straight after.
+local function presentedAfterLoad(hsync)
+    call(SETUP)
+    local state = pb.decode('SaveState', tostring(PCSX.createSaveState()))
+    state.counters.beam = nil
+    state.counters.hsync_count = hsync
+    state.counters.field_count = 0
+    state.gpu.field_flags = 0
+    lu.assertTrue(PCSX.loadSaveState(toSlice(pb.encode('SaveState', state))))
+    local saved = pb.decode('SaveState', tostring(PCSX.createSaveState()))
+    lu.assertEquals(bit.band(saved.counters.beam, 1), 1)
+    return bit.band(saved.counters.beam, 8) ~= 0
+end
+
+function TestSStateLegacyField:test_presented_before_vblank_line()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    lu.assertFalse(presentedAfterLoad(5))
+    lu.assertFalse(presentedAfterLoad(100))
+    lu.assertFalse(presentedAfterLoad(242))
+end
+
+function TestSStateLegacyField:test_presented_after_vblank_line()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    lu.assertTrue(presentedAfterLoad(243))
+    lu.assertTrue(presentedAfterLoad(250))
+    lu.assertTrue(presentedAfterLoad(260))
+end
