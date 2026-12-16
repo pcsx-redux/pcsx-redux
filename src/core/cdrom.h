@@ -58,6 +58,11 @@ class CDRom {
     void defaultFirstSectorPlayed() {
         if (m_status == Status::PlayingCDDA) m_firstSectorPlayed = true;
     }
+    // Save states without skipCommands: a pending jump is a single command's.
+    void defaultSkipCommands() {
+        m_skipCommands = 1;
+        m_skipCommandCycle = 0;
+    }
     bool isLidOpen();
     // Closing the shell on a disc spins the motor back up. Metal Gear Solid checks a swapped
     // disc with GetStat alone and rejects it while the motor bit stays clear.
@@ -211,6 +216,9 @@ class CDRom {
     // (one more than a jump's worth right after the command).
     bool m_skipBackward = false;
     uint8_t m_skipPlayed = 0;
+    // How many jumps the next jump is worth, and the cycle of the last command taken.
+    uint8_t m_skipCommands = 1;
+    uint64_t m_skipCommandCycle = 0;
     enum class Status : uint8_t {
         Idle,
         ReadingData,
