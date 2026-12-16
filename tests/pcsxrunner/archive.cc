@@ -527,3 +527,56 @@ end
 )"}});
     EXPECT_EQ(run(), 0);
 }
+
+// Two packages each requiring a sibling of the same name must each get their own sibling.
+TEST_F(ArchiveFilesTest, RequireSiblingsOfTheSameName) {
+    writeZip("files.zip", {{"pkgA/main.lua", "return require('child')\n"},
+                           {"pkgA/child.lua", "return 'A'\n"},
+                           {"pkgB/main.lua", "return require('child')\n"},
+                           {"pkgB/child.lua", "return 'B'\n"},
+                           {"autoexec.lua", R"(
+local a = require('pkgA.main')
+local b = require('pkgB.main')
+if a == 'A' and b == 'B' then
+    PCSX.quit(0)
+else
+    print('pkgA.main returned ' .. tostring(a) .. ', pkgB.main returned ' .. tostring(b))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// A loader registered in package.preload wins over an archived file of the same name.
+TEST_F(ArchiveFilesTest, RequirePreloadFirst) {
+    writeZip("files.zip", {{"pmod.lua", "return 'archive'\n"},
+                           {"autoexec.lua", R"(
+package.preload['pmod'] = function() return 'preload' end
+local r = require('pmod')
+if r == 'preload' then
+    PCSX.quit(0)
+else
+    print('pmod returned ' .. tostring(r))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// Each searcher miss is its own "\n\t"-prefixed line of the not-found error.
+TEST_F(ArchiveFilesTest, RequireMissMessageFormat) {
+    writeZip("files.zip", {{"x.lua", "return 1\n"},
+                           {"autoexec.lua", R"(
+local ok, msg = pcall(require, 'nope.x')
+msg = tostring(msg)
+local first = msg:find('\n', 1, true)
+local header = first and msg:sub(1, first - 1) or msg
+if not ok and header == "module 'nope.x' not found:" and not msg:find('[^\t]no archive') then
+    PCSX.quit(0)
+else
+    print('error was: [' .. msg .. ']')
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
