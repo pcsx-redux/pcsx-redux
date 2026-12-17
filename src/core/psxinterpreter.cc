@@ -129,6 +129,26 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
         return ((dcic & 0x80800000) == 0x80800000) && (dcic & 0x60000000);
     }
     virtual RunUntilResult RunUntil(uint32_t stopPC, uint64_t cycleBudget) override;
+    virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent, uint64_t& violations,
+                                    bool& clean) override;
+    /* Set while execBlock is inside an instruction's handler, which is where a Lua handler run by a
+       guest access gets called from: a PCSX.execSlots function or a Lua read or write handler. A
+       guest run started from there would execute instructions in the middle of this one, so
+       RunUntil and RunSlice refuse it. Cleared on the way out even when a handler throws. */
+    bool m_inInstruction = false;
+    struct InstructionScope {
+        bool& flag;
+        explicit InstructionScope(bool& f) : flag(f) { flag = true; }
+        ~InstructionScope() { flag = false; }
+    };
+    // Nothing the guest started is still pending in the cpu object: see RunSlice.
+    bool sliceIsClean() const {
+        if (m_nextIsDelaySlot || m_inDelaySlot || m_nextIsBranchSlot) return false;
+        for (const auto& delayedLoad : m_delayedLoadInfo) {
+            if (delayedLoad.active || delayedLoad.pcActive) return false;
+        }
+        return true;
+    }
     virtual void Clear(uint32_t Addr, uint32_t Size) override;
     // The interpreter fetches through the i-cache model, so a store leaves the cached copy alone
     // and a flush routine's own isolated tag stores invalidate the lines.
@@ -276,6 +296,20 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     void psxNULL(uint32_t code);
     void psxUserFetchError(uint32_t code);
     bool userAddressError(uint32_t addr, Exception e);
+    // A load or store arms the memory map for a data bus error just before its access; busError()
+    // disarms it and raises DBE if the access took one. EPC is the instruction after the access, as
+    // on silicon, and nothing is loaded or stored.
+    void armBusError() { PCSX::g_emulator->m_mem->m_busErrorArmed = true; }
+    bool busError() {
+        auto& mem = *PCSX::g_emulator->m_mem;
+        mem.m_busErrorArmed = false;
+        if (!mem.m_busErrorTaken) [[likely]]
+            return false;
+        mem.m_busErrorTaken = false;
+        PCSX::g_system->log(PCSX::LogClass::CPU, _("Data bus error from 0x%08x\n"), m_regs.pc - 4);
+        exception(Exception::DataBusError, m_inDelaySlot);
+        return true;
+    }
     void psxSPECIAL(uint32_t code);
     void psxREGIMM(uint32_t code);
     void psxCOP0(uint32_t code);
@@ -320,7 +354,9 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
         gteStall();
         // An unaligned store faults in GTE::SWC2 before it reads the register.
         if (((m_regs.GPR.r[_Rs_] + _Imm_) & 3) == 0) gteCheckStaleRead("SWC2", false, _Rt_);
+        armBusError();
         PCSX::g_emulator->m_gte->SWC2(code);
+        busError();
     }
 
     // A write to a GTE register (MTC2, CTC2, LWC2) only becomes visible to the third instruction
@@ -382,7 +418,10 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
             PCSX::g_emulator->m_gte->LWC2(code);
             return;
         }
-        gteQueueWrite(false, _Rt_, PCSX::g_emulator->m_mem->read32(addr));
+        armBusError();
+        const uint32_t value = PCSX::g_emulator->m_mem->read32(addr);
+        if (busError()) return;
+        gteQueueWrite(false, _Rt_, value);
     }
 
     static const intFunc_t s_psxBSC[64];
@@ -1004,22 +1043,24 @@ void InterpretedCPU::psxUserFetchError(uint32_t code) {
 void InterpretedCPU::psxLB(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     // load delay = 1 latency
+    armBusError();
+    const int32_t value = (int8_t)PCSX::g_emulator->m_mem->read8(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
-        delayedLoadRef<int32_t>(_Rt_) = (int8_t)PCSX::g_emulator->m_mem->read8(_oB_);
-    } else {
-        PCSX::g_emulator->m_mem->read8(_oB_);
+        delayedLoadRef<int32_t>(_Rt_) = value;
     }
 }
 
 void InterpretedCPU::psxLBU(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     // load delay = 1 latency
+    armBusError();
+    const uint32_t value = PCSX::g_emulator->m_mem->read8(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
-        delayedLoadRef(_Rt_) = PCSX::g_emulator->m_mem->read8(_oB_);
-    } else {
-        PCSX::g_emulator->m_mem->read8(_oB_);
+        delayedLoadRef(_Rt_) = value;
     }
 }
 
@@ -1034,11 +1075,12 @@ void InterpretedCPU::psxLH(uint32_t code) {
         return;
     }
 
+    armBusError();
+    const int32_t value = (short)PCSX::g_emulator->m_mem->read16(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
-        delayedLoadRef<int32_t>(_Rt_) = (short)PCSX::g_emulator->m_mem->read16(_oB_);
-    } else {
-        PCSX::g_emulator->m_mem->read16(_oB_);
+        delayedLoadRef<int32_t>(_Rt_) = value;
     }
 }
 
@@ -1053,11 +1095,12 @@ void InterpretedCPU::psxLHU(uint32_t code) {
         return;
     }
 
+    armBusError();
+    const uint32_t value = PCSX::g_emulator->m_mem->read16(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
-        delayedLoadRef(_Rt_) = PCSX::g_emulator->m_mem->read16(_oB_);
-    } else {
-        PCSX::g_emulator->m_mem->read16(_oB_);
+        delayedLoadRef(_Rt_) = value;
     }
 }
 
@@ -1072,7 +1115,9 @@ void InterpretedCPU::psxLW(uint32_t code) {
         return;
     }
 
+    armBusError();
     uint32_t val = PCSX::g_emulator->m_mem->read32(_oB_);
+    if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
         switch (_Rt_) {
@@ -1093,7 +1138,9 @@ void InterpretedCPU::psxLWL(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
+    armBusError();
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr & ~3, PCSX::Memory::leftByteMask(addr));
+    if (busError()) return;
 
     // load delay = 1 latency
     if (!_Rt_) return;
@@ -1112,7 +1159,9 @@ void InterpretedCPU::psxLWR(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
+    armBusError();
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr & ~3, PCSX::Memory::rightByteMask(addr));
+    if (busError()) return;
 
     // load delay = 1 latency
     if (!_Rt_) return;
@@ -1129,7 +1178,9 @@ void InterpretedCPU::psxLWR(uint32_t code) {
 
 void InterpretedCPU::psxSB(uint32_t code) {
     if (userAddressError(_oB_, Exception::StoreAddressError)) return;
+    armBusError();
     PCSX::g_emulator->m_mem->write8(_oB_, _rRt_);
+    busError();
 }
 void InterpretedCPU::psxSH(uint32_t code) {
     if (userAddressError(_oB_, Exception::StoreAddressError)) return;
@@ -1140,7 +1191,9 @@ void InterpretedCPU::psxSH(uint32_t code) {
         exception(Exception::StoreAddressError, m_inDelaySlot);
         return;
     }
+    armBusError();
     PCSX::g_emulator->m_mem->write16(_oB_, _rRt_);
+    busError();
 }
 
 void InterpretedCPU::psxSW(uint32_t code) {
@@ -1155,7 +1208,9 @@ void InterpretedCPU::psxSW(uint32_t code) {
     if ((_Rt_ == 31) && (_Rs_ == 29)) {
         PCSX::g_emulator->m_callStacks->storeRA(_oB_, _rRt_);
     }
+    armBusError();
     PCSX::g_emulator->m_mem->write32(_oB_, _rRt_);
+    busError();
 }
 
 void InterpretedCPU::psxSWL(uint32_t code) {
@@ -1163,11 +1218,24 @@ void InterpretedCPU::psxSWL(uint32_t code) {
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
     addr ^= shift;
-    // the preserved bytes aren't consumed, so msan doesn't check any of them
-    uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr, 0);
+    // the preserved bytes aren't consumed, so msan doesn't check any of them. The read is the
+    // emulator's own, not a guest access: the store alone decides a bus error, as for SW. A gap has
+    // nothing to preserve unless a Lua read handler stands in for a device there; that handler
+    // supplies the preserved bytes, since the Lua write path receives a whole word.
+    auto& mem_ = *PCSX::g_emulator->m_mem;
+    uint32_t mem = 0;
+    if (!mem_.decodesBusError(addr)) {
+        mem = mem_.read32Preserved(addr);
+    } else if (mem_.luaHandlesUnknown(false)) {
+        // Armed, a gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
+        armBusError();
+        mem = mem_.read32Preserved(addr);
+    }
 
+    armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) >> SWL_SHIFT[shift]) | (mem & SWL_MASK[shift]),
                                            PCSX::Memory::leftByteMask(shift));
+    busError();
     /*
     Mem = 1234.  Reg = abcd
     0   123a   (reg >> 24) | (mem & 0xffffff00)
@@ -1182,11 +1250,24 @@ void InterpretedCPU::psxSWR(uint32_t code) {
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
     addr ^= shift;
-    // the preserved bytes aren't consumed, so msan doesn't check any of them
-    uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr, 0);
+    // the preserved bytes aren't consumed, so msan doesn't check any of them. The read is the
+    // emulator's own, not a guest access: the store alone decides a bus error, as for SW. A gap has
+    // nothing to preserve unless a Lua read handler stands in for a device there; that handler
+    // supplies the preserved bytes, since the Lua write path receives a whole word.
+    auto& mem_ = *PCSX::g_emulator->m_mem;
+    uint32_t mem = 0;
+    if (!mem_.decodesBusError(addr)) {
+        mem = mem_.read32Preserved(addr);
+    } else if (mem_.luaHandlesUnknown(false)) {
+        // Armed, a gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
+        armBusError();
+        mem = mem_.read32Preserved(addr);
+    }
 
+    armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) << SWR_SHIFT[shift]) | (mem & SWR_MASK[shift]),
                                            PCSX::Memory::rightByteMask(shift));
+    busError();
 
     /*
     Mem = 1234.  Reg = abcd
@@ -1834,7 +1915,7 @@ PCSX::R3000Acpu::RunUntilResult InterpretedCPU::RunUntil(uint32_t stopPC, uint64
        here, since the execBlock below has debug off. An ExecutionFlow event listener is
        fine, since those fire from hasToRun() between blocks, which is the same point
        UI::shellReached does its own wholesale register surgery from. */
-    if (m_inRunUntil) return RunUntilResult::Reentered;
+    if (m_inRunUntil || m_inInstruction) return RunUntilResult::Reentered;
     m_inRunUntil = true;
     /* Even at a clean boundary a branch may have left a delay slot pending, and the callee
        must not inherit it. Park the bookkeeping and hand it back untouched. */
@@ -1905,6 +1986,91 @@ PCSX::R3000Acpu::RunUntilResult InterpretedCPU::RunUntil(uint32_t stopPC, uint64
     return result;
 }
 
+PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent,
+                                                         uint64_t& violations, bool& clean) {
+    ZoneScoped;
+    clean = true;
+    /* Same hazard as RunUntil: a nested run would re-enter execBlock on top of a live one. The
+       flag is shared, so each of the two refuses to start inside the other, and both refuse to
+       start from inside an instruction, whatever is running it. */
+    if (m_inRunUntil || m_inInstruction) return RunSliceResult::Reentered;
+    m_inRunUntil = true;
+    m_inRunSlice = true;
+    m_stopSlice = false;
+
+    /* Same reasoning as RunUntil: an exception here is part of the program, not an incident, and
+       the first-chance mask would pause the whole emulator over it. Unlike RunUntil it is not
+       reported, the guest's own handler deals with it and the slice carries on. */
+    auto& debugSettings = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>();
+    const uint32_t savedFirstChance = debugSettings.get<PCSX::Emulator::DebugSettings::FirstChanceException>();
+    debugSettings.get<PCSX::Emulator::DebugSettings::FirstChanceException>() = 0;
+    /* m_inISR is left alone: unlike RunUntil this doesn't listen for exceptions, so it is the
+       guest's own state, entered and left by its handlers, and the next slice inherits it. */
+    auto& mem = *PCSX::g_emulator->m_mem;
+    const uint64_t violationsBefore = mem.m_sandboxViolations;
+    mem.m_sandbox = sandbox;
+
+    struct HandBack {
+        std::function<void()> f;
+        ~HandBack() { f(); }
+    } handBack{[&]() {
+        debugSettings.get<PCSX::Emulator::DebugSettings::FirstChanceException>() = savedFirstChance;
+        mem.m_sandbox = false;
+        m_stopSlice = false;
+        m_inRunSlice = false;
+        m_inRunUntil = false;
+    }};
+
+    const uint64_t start = m_regs.cycle;
+    // Saturated: a budget near UINT64_MAX would otherwise wrap to a deadline already behind us.
+    const uint64_t deadline = (cycleBudget > UINT64_MAX - start) ? UINT64_MAX : start + cycleBudget;
+    auto result = RunSliceResult::Cycles;
+    /* A chain of branches each sitting in the previous one's delay slot is never clean, so the
+       walk to the boundary has to give up somewhere. No real code comes close. */
+    constexpr unsigned c_maxOvershoot = 4096;
+    unsigned overshoot = 0;
+    while (true) {
+        if (m_stopSlice) result = RunSliceResult::Stopped;
+        if ((result == RunSliceResult::Stopped) || (m_regs.cycle >= deadline)) {
+            if (sliceIsClean()) break;
+            if (++overshoot > c_maxOvershoot) {
+                result = RunSliceResult::Unclean;
+                break;
+            }
+        }
+        /* Asked before execBlock touches anything, so a refused instruction is never fetched
+           and leaves no trace. A load in flight from the instruction before it is retired, as
+           RunUntil does: it would land after this one anyway, and the boundary is clean then.
+           A refused delay slot can't be made clean without running it, so the branch stays
+           pending in the cpu object; resuming on the same cpu finishes it. */
+        if (sandbox && !mem.sandboxAllowsFetch(m_regs.pc)) [[unlikely]] {
+            mem.m_sandboxViolations++;
+            result = RunSliceResult::FetchViolation;
+            if (!m_nextIsDelaySlot) {
+                m_currentDelayedLoad ^= 1;
+                flushCurrentDelayedLoad();
+            }
+            break;
+        }
+        execBlock<false, false, true>();
+    }
+    if (result != RunSliceResult::Unclean) {
+        /* A multiply, divide or GTE command still running, and GTE register writes still
+           queued, are state of the cpu object that the next program would inherit as a stall or
+           a stale read. They are settled the way the interpreter settles a stall: the clock moves
+           to the ready time and the register writes land. Those cycles are this slice's, so the
+           caller's clock stays monotonic and the next program starts on an idle machine. */
+        const uint64_t ready = std::max(m_regs.muldivReady, m_regs.gteReady);
+        if (m_regs.cycle < ready) m_regs.cycle = ready;
+        while (m_gtePendingCount) gteCommitOldest();
+        assert(sliceIsClean() || (result == RunSliceResult::FetchViolation));
+    }
+    clean = sliceIsClean();
+    spent = m_regs.cycle - start;
+    violations = mem.m_sandboxViolations - violationsBefore;
+    return result;
+}
+
 void InterpretedCPU::Clear(uint32_t Addr, uint32_t Size) {
     for (auto i = 0; i < Size; i += 4) {
         flushICacheLine(Addr);
@@ -1946,7 +2112,10 @@ inline void InterpretedCPU::execBlock() {
         if ((m_regs.pc & 0xffc00000) == 0xbfc00000) m_regs.cycle += PCSX::Emulator::BIAS * 10;
 
         cIntFunc_t func = userFetchError ? &InterpretedCPU::psxUserFetchError : s_pPsxBSC[code >> 26];
-        (*this.*func)(code);
+        {
+            InstructionScope inInstruction(m_inInstruction);
+            (*this.*func)(code);
+        }
 
         m_currentDelayedLoad ^= 1;
         flushCurrentDelayedLoad();

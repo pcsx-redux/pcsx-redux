@@ -88,6 +88,8 @@ constexpr Option c_options[] = {
     {"interpreter", Kind::Switch, "Use the interpreter."},
     {"openglgpu", Kind::Switch, "Use the OpenGL GPU renderer."},
     {"softgpu", Kind::Switch, "Use the software GPU renderer."},
+    {"gpudrawtiming", Kind::Switch, "Make the CPU wait on GPU drawing time."},
+    {"no-gpudrawtiming", Kind::Switch, "Don't model GPU drawing time."},
     {"wavdump", Kind::Value, "Write the SPU output to this WAV file."},
     {"softgputhreaded", Kind::Switch, "Run the software GPU renderer on a separate thread."},
     {"no-softgputhreaded", Kind::Switch, "Run the software GPU renderer on the emulation thread."},

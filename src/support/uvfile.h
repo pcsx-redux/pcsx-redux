@@ -41,6 +41,7 @@ SOFTWARE.
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "cq/concurrent_queue.h"
 #include "support/file.h"
@@ -84,7 +85,7 @@ class UvThreadOp : public UvThreadOpListType::Node {
     }
     bool caching() { return m_cache; }
     float cacheProgress() { return m_cacheProgress.load(std::memory_order_acquire); }
-    void waitCache() { m_cacheBarrier.get_future().get(); }
+    void waitCache() { m_cacheDone.get(); }
 
     static void iterateOverAllOps(std::function<void(UvThreadOp*)> walker) {
         for (auto& f : s_allOps) walker(&f);
@@ -108,6 +109,8 @@ class UvThreadOp : public UvThreadOpListType::Node {
     uint8_t* m_cache = nullptr;
     std::atomic<float> m_cacheProgress = 0.0;
     std::promise<void> m_cacheBarrier;
+    // A promise hands out one future; every wait on the barrier goes through this shared one.
+    std::shared_future<void> m_cacheDone = m_cacheBarrier.get_future();
     struct UvRequest {
         std::function<void(uv_loop_t*)> functor;
         uint64_t sequence;
@@ -156,7 +159,7 @@ class UvFile : public File, public UvThreadOp {
     virtual ssize_t rTell() final override { return m_ptrR; }
     virtual ssize_t wSeek(ssize_t pos, int wheel) final override;
     virtual ssize_t wTell() final override { return m_ptrW; }
-    virtual size_t size() final override { return m_size; }
+    virtual size_t size() final override;
     virtual ssize_t read(void* dest, size_t size) final override;
     virtual ssize_t write(const void* dest, size_t size) final override;
     virtual void write(Slice&& slice) final override;
@@ -218,10 +221,12 @@ class UvFile : public File, public UvThreadOp {
 
   private:
     virtual void closeInternal() final override;
-    virtual bool canCache() const override { return true; }
+    // A download fills its own cache; startCaching() on one throws.
+    virtual bool canCache() const override { return !m_download; }
     void openwrapper(const char* filename, int flags);
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
+    void waitDownload();
     void stopCaching(uv_loop_t* loop, bool error);
     virtual void downloadDone(CURLMsg* message) override;
     void finishDownload();
@@ -429,6 +434,47 @@ class UvFifoListener : public UvThreadOp {
     ConcurrentQueue<UvFifo*> m_pending;
     std::atomic<Status> m_status = Status::Stopped;
     std::atomic<int> m_lastErrorCode = 0;
+};
+
+// A one-shot HTTP request run on the shared curl multi handle of the uv thread. The completion callback
+// is delivered on the loop given to start(), never on the uv thread.
+class UvHttpRequest : public UvThreadOp {
+  public:
+    struct Request {
+        std::string method = "GET";
+        std::string url;
+        // Each entry is a full "Name: value" line.
+        std::vector<std::string> headers;
+        std::string body;
+        // Zero or negative means no timeout.
+        long timeoutMs = 0;
+    };
+    struct Response {
+        // Zero when the transfer itself failed, in which case error says why.
+        long status = 0;
+        std::string body;
+        std::string error;
+    };
+    static void start(Request&& request, uv_loop_t* loop, std::function<void(Response&&)>&& done);
+    // Fails every in-flight request, and any started later, with an error. Needed at shutdown, where a transfer
+    // without a timeout would otherwise keep its async handle, and so the main loop, alive forever.
+    static void cancelAll();
+
+  private:
+    UvHttpRequest(Request&& request, std::function<void(Response&&)>&& done)
+        : m_request(std::move(request)), m_done(std::move(done)) {}
+    virtual bool canCache() const override { return false; }
+    virtual void downloadDone(CURLMsg* message) override;
+    void begin();
+    void finish();
+    static size_t writeTrampoline(char* ptr, size_t size, size_t nmemb, void* userdata);
+
+    Request m_request;
+    Response m_response;
+    std::function<void(Response&&)> m_done;
+    uv_async_t* m_async = nullptr;
+    CURL* m_curlHandle = nullptr;
+    curl_slist* m_headers = nullptr;
 };
 
 }  // namespace PCSX

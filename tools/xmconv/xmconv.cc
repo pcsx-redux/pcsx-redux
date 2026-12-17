@@ -717,6 +717,8 @@ Usage: {} input.xm|input.mod [-h] [-a amp] [-f] -o output.xmp -s output.smp
     fmt::print("Converting samples...\n");
     PCSX::IO<PCSX::File> encoded(new PCSX::PosixFile(samplesFile.value().c_str(), PCSX::FileOps::TRUNCATE));
     std::unique_ptr<PCSX::ADPCM::Encoder> encoder(new PCSX::ADPCM::Encoder);
+    // Looping samples force their loop start block to filter 0, which clips the next block without this.
+    encoder->setCarryCompensation(true);
     unsigned spuOffset = 0;
     for (unsigned i = 0; i < samples.size(); i++) {
         auto& s = samples[i];

@@ -30,6 +30,16 @@ jobs:
         path: |
           src/mips/openbios/openbios.bin
           src/mips/openbios/openbios.elf
+    - name: Build OpenPSK
+      run: |
+        apt update
+        apt install -y gcc-arm-none-eabi
+        make -C src/pocketstation/openpsk
+    - name: Upload OpenPSK for MacOS build job
+      uses: actions/upload-artifact@v4
+      with:
+        name: OpenPSK
+        path: src/pocketstation/openpsk/openpsk.bin
     - name: Build tests
       run: |
         make -C src/mips/openbios -j 2 clean
@@ -62,9 +72,14 @@ jobs:
       uses: actions/download-artifact@v4
       with:
         name: tests
+    - name: Download OpenPSK build
+      uses: actions/download-artifact@v4
+      with:
+        name: OpenPSK
     - name: Test
       run: |
         cp openbios.bin openbios.elf src/mips/openbios/
+        cp openpsk.bin src/pocketstation/openpsk/
         ./pcsx-redux -stdout -lua_stdout -testmode -no-gui-log -exec "dofile 'src/mips/tests/cdrom/common/create-test-iso.lua'"
         ./pcsx-redux-tests
     - name: Bundle
@@ -73,6 +88,8 @@ jobs:
       run: echo "BUILD=`echo ${GITHUB_SHA} | cut -c1-8`" >> $GITHUB_ENV
     - name: Injecting OpenBIOS
       run: cp openbios.bin openbios.elf PCSX-Redux.app/Contents/Resources/share/pcsx-redux/resources
+    - name: Injecting OpenPSK
+      run: cp openpsk.bin PCSX-Redux.app/Contents/Resources/share/pcsx-redux/resources
     - name: Install node
       uses: actions/setup-node@v4
       with:

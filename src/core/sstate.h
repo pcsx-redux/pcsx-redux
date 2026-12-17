@@ -117,11 +117,26 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("status"), 1> GPUStatus;
 typedef Protobuf::Field<Protobuf::FixedBytes<0x400>, TYPESTRING("control"), 2> GPUControl;
 typedef Protobuf::Field<Protobuf::FixedBytes<0x00200000>, TYPESTRING("vram"), 3> GPUVRam;
 typedef Protobuf::Field<Protobuf::FixedBytes<24>, TYPESTRING("environment"), 4> GPUEnvironment;
-// Bit 0: the frozen interlace field flag is 0. Bit 1: the field flag's phase is flipped. Bit 2:
-// DMA2 sync-1 waits between blocks for GP1(04h) to give it a DREQ. Absent on older states, which
-// then hold the flag at 1 with no flip and no DMA2 waiting.
+// Bit 0: the interlace field flag is 0. Bit 1, only in states without CountersBeam: the field flag
+// derived from the counters' field parity is flipped. Bit 2: DMA2 sync-1 waits between blocks for
+// GP1(04h) to give it a DREQ. Absent on older states, which then hold the flag at 1 and no DMA2
+// waiting.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("field_flags"), 5> GPUFieldFlags;
-typedef Protobuf::Message<TYPESTRING("GPU"), GPUStatus, GPUControl, GPUVRam, GPUEnvironment, GPUFieldFlags> GPU;
+// CPU cycles left on a running GP0(80h) copy, during which GPUSTAT bit 26 reads 0. Absent on older states.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_busy_cycles"), 6> GPUCopyBusyCycles;
+// With GPU drawing time on, CPU cycles left until the GPU is done drawing, during which GPUSTAT bit 26
+// reads 0; then how far off the last copy's share of it ends, and how much of it copies still hold.
+// Absent on older states.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("draw_busy_cycles"), 7> GPUDrawBusyCycles;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_draw_end_cycles"), 8> GPUCopyDrawEndCycles;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_draw_cycles"), 9> GPUCopyDrawCycles;
+// CPU cycles left in which GPUSTAT reads return the status from before a GP1(00h), and that status.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("reset_hold_cycles"), 10> GPUResetHoldCycles;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("reset_hold_status"), 11> GPUResetHoldStatus;
+typedef Protobuf::Message<TYPESTRING("GPU"), GPUStatus, GPUControl, GPUVRam, GPUEnvironment, GPUFieldFlags,
+                          GPUCopyBusyCycles, GPUDrawBusyCycles, GPUCopyDrawEndCycles, GPUCopyDrawCycles,
+                          GPUResetHoldCycles, GPUResetHoldStatus>
+    GPU;
 typedef Protobuf::MessageField<GPU, TYPESTRING("gpu"), 5> GPUField;
 
 typedef Protobuf::Field<Protobuf::FixedBytes<0x80000>, TYPESTRING("ram"), 1> SPURam;
@@ -379,13 +394,19 @@ typedef Protobuf::Message<TYPESTRING("Rcnt"), RcntMode, RcntTarget, RcntRate, Rc
                           RcntHoldFrom>
     Rcnt;
 typedef Protobuf::RepeatedField<Rcnt, 4, TYPESTRING("rcnts"), 1> Rcnts;
+// The scanline in the frame. States without CountersBeam counted hblanks from a fixed vblank line.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("hsync_count"), 2> HSyncCount;
 // Field 3 was spu_sync_countdown, dropped when the SPU stopped being pumped on the
 // CPU's scanline schedule. DO NOT REUSE FIELD NUMBER 3 in Counters.
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("psx_next_counter"), 4> PSXNextCounter;
+// Retired: the vblank field parity, before the beam ran at native field lengths. No longer written;
+// read only from states without CountersBeam. DO NOT REUSE FIELD NUMBER 5 in Counters.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("field_count"), 5> FieldCount;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("line_remainder"), 6> LineRemainder;
-typedef Protobuf::Message<TYPESTRING("Counters"), Rcnts, HSyncCount, PSXNextCounter, FieldCount, LineRemainder>
+// Bit 0: present. Bit 1: on the frame's last line. Bit 2: in vblank. Bit 3: the emulator's frame ran.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("beam"), 7> CountersBeam;
+typedef Protobuf::Message<TYPESTRING("Counters"), Rcnts, HSyncCount, PSXNextCounter, FieldCount, LineRemainder,
+                          CountersBeam>
     Counters;
 typedef Protobuf::MessageField<Counters, TYPESTRING("counters"), 10> CountersField;
 
@@ -521,6 +542,10 @@ typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("strictReadCount"), 52> 
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("strictStalled"), 53> CDStrictStalled;
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("strictReadStartCycle"), 54> CDStrictReadStartCycle;
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("strictSpinDownPending"), 55> CDStrictSpinDownPending;
+typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("skipBackward"), 56> CDSkipBackward;
+typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("skipPlayed"), 57> CDSkipPlayed;
+typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("firstSectorPlayed"), 58> CDFirstSectorPlayed;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("hasFirstSectorPlayed"), 59> CDHasFirstSectorPlayed;
 typedef Protobuf::Message<
     TYPESTRING("CDRom"), CDDataFIFO, CDDataFIFOIndex, CDDataFIFOSize, CDDataFIFOPending, CDRegisterAddress, CDMotorOn,
     CDSpeedChanged, CDInvalidLocL, CDDataRequested, CDSubheaderFilter, CDRealtime, CDReadingState, CDStartPlaying,
@@ -529,7 +554,8 @@ typedef Protobuf::Message<
     CDXAEnded, CDXAFirstSector, CDSoundMapEnabled, CDCurrentPosition, CDSeekPosition, CDLastLocP, CDLastLocL, CDSeed,
     CDLidOpen, CDWasLidOpened, CDLidCloseScheduled, CDLidCloseAtCycles, CDCommandFifo, CDCommandExecuting,
     CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset,
-    CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending>
+    CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending, CDSkipBackward, CDSkipPlayed,
+    CDFirstSectorPlayed, CDHasFirstSectorPlayed>
     CDRom;
 typedef Protobuf::MessageField<CDRom, TYPESTRING("cdrom"), 15> CDRomField;
 

@@ -23,6 +23,7 @@
 #include <zlib.h>
 
 #include <filesystem>
+#include <string_view>
 
 #include "cdrom/ppf.h"
 #include "core/psxemulator.h"
@@ -68,6 +69,9 @@ class CDRIso {
     unsigned m_cdrIsoMultidiskSelect;
 
     bool CheckSBI(const uint8_t* time);
+    bool hasSBI() const { return sbicount != 0; }
+    // True for the CD-ROM ID (SYSTEM.CNF boot name, e.g. SLES01906) of a disc that carries LibCrypt.
+    static bool isLibCryptDisc(std::string_view id);
 
     std::optional<bool> isEquivalent(IO<File> isoFile) {
         if (!m_cdHandle) return false;

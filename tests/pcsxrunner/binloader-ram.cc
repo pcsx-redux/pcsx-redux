@@ -31,6 +31,7 @@
 #include "support/file.h"
 #include "support/mem4g.h"
 #include "supportpsx/binloader.h"
+#include "zlib.h"
 
 // The caller's span check sees every span of a binary before any of it is read or written,
 // and a refusal from it leaves the destination untouched.
@@ -89,16 +90,38 @@ TEST(BinaryLoader, RefusedPSEXEWritesNothing) {
     EXPECT_TRUE(dest->isEmpty());
 }
 
-TEST(BinaryLoader, PSEXEClaimingAGigabyteIsRefusedBeforeReading) {
-    // The header lies about the size, so a read would come up short; the refusal has to
-    // come first.
+TEST(BinaryLoader, PSEXEHeaderSizeIsIgnored) {
+    // The load is sized by the file body, whatever the header claims, in either direction.
+    for (uint32_t claimed : {0x40000000u, 0x12cu}) {
+        Spans spans;
+        auto exe = makePSEXE(0x80010000, claimed, 0x800);
+        PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
+        EXPECT_TRUE(load(exe, dest, recordingInfo(spans)));
+        ASSERT_EQ(spans.size(), 1);
+        EXPECT_EQ(spans[0].second, 0x800);
+        EXPECT_EQ(dest->actualSize(), 0x800);
+    }
+}
+
+TEST(BinaryLoader, PSEXEInsidePSFKeepsTheDeclaredSize) {
+    // The EXE inside a PSF is a zlib stream with no known size, so the header's size stands.
+    auto exe = makePSEXE(0x80010000, 0x800, 0x800);
+    uLongf packedSize = compressBound(exe.size());
+    std::vector<uint8_t> packed(packedSize);
+    ASSERT_EQ(compress(packed.data(), &packedSize, exe.data(), exe.size()), Z_OK);
+    std::vector<uint8_t> psf(16 + packedSize);
+    auto put = [&psf](size_t offset, uint32_t value) { memcpy(psf.data() + offset, &value, 4); };
+    put(0, 0x01465350);
+    put(4, 0);
+    put(8, packedSize);
+    put(12, 0);
+    memcpy(psf.data() + 16, packed.data(), packedSize);
     Spans spans;
-    auto exe = makePSEXE(0x80010000, 0x40000000, 0x800);
     PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
-    EXPECT_THROW(load(exe, dest, recordingInfo(spans)), std::runtime_error);
+    EXPECT_TRUE(load(psf, dest, recordingInfo(spans)));
     ASSERT_EQ(spans.size(), 1);
-    EXPECT_EQ(spans[0].second, 0x40000000);
-    EXPECT_TRUE(dest->isEmpty());
+    EXPECT_EQ(spans[0].second, 0x800);
+    EXPECT_EQ(dest->actualSize(), 0x800);
 }
 
 TEST(BinaryLoader, PSEXEIsntBoundedWithoutACheck) {

@@ -224,8 +224,8 @@ bool PCSX::Widgets::MemcardManager::draw(GUI* gui, const char* title) {
             m_pocketstationBiosDialog.openDialog();
         }
         ImGuiHelpers::ShowHelpMarker(
-            _("A 16 KiB PocketStation BIOS (kernel) dump. Required to boot a real PocketStation; the card uses "
-              "canned responses without it."));
+            _("A 16 KiB PocketStation BIOS (kernel) dump. When none is set, the bundled OpenPSK kernel is used; "
+              "if that is missing too, the card uses canned responses."));
         if (m_pocketstationBiosDialog.draw()) {
             auto& browsePath = g_emulator->settings.get<Emulator::SettingBiosBrowsePath>();
             browsePath = m_pocketstationBiosDialog.m_currentPath;

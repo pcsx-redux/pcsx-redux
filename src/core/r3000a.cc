@@ -47,7 +47,7 @@
 
 int PCSX::R3000Acpu::psxInit() {
     g_system->printf(_("PCSX-Redux booting\n"));
-    g_system->printf(_("Copyright (C) 2019-%i PCSX-Redux authors\n"), 2025);
+    g_system->printf(_("Copyright (C) 2019-%i PCSX-Redux authors\n"), 2026);
     const auto& args = g_system->getArgs();
 
     if (g_emulator->settings.get<Emulator::SettingDynarec>()) {
@@ -219,7 +219,9 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
     unsigned ec = (code >> 2) & 0x1f;
     auto e = magic_enum::enum_cast<Exception>(ec);
     if (e.has_value()) {
-        if (!cop0 && debugSettings.get<Emulator::DebugSettings::PCdrv>() && (e.value() == Exception::Break)) {
+        // Not under runSlice's sandbox: PCdrv reaches host files, and guest memory past the sandbox's checks.
+        if (!cop0 && debugSettings.get<Emulator::DebugSettings::PCdrv>() && (e.value() == Exception::Break) &&
+            !g_emulator->m_mem->m_sandbox) {
             IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
             uint32_t code = (memFile->readAt<uint32_t>(m_regs.pc) >> 6) & 0xfffff;
             auto& regs = m_regs.GPR.n;

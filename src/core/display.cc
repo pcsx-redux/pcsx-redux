@@ -25,8 +25,9 @@
 void PCSX::GPU::Display::reset() {
     x1 = 0x200;
     x2 = 0x200 + 256 * 10;
+    // The range GP1(00h) leaves in GP1(07h), kDefaultVerticalRange.
     y1 = 0x10;
-    y2 = 0x10 + 0x240;
+    y2 = 0x100;
     enabled = false;
     CtrlDisplayMode mode;
     set(&mode);
