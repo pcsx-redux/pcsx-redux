@@ -31,7 +31,9 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -322,6 +324,42 @@ TEST(UvFile, RedirectDownloadSizedToTarget) {
     EXPECT_EQ(file->readString(50), target);
 }
 #endif
+
+// writeAt past the end grows the file, as write() does, with or without a cache.
+TEST(UvFile, WriteAtGrowsSize) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-writeat.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_FALSE(file->failed());
+    EXPECT_EQ(file->writeAt("abcd", 4, 0), 4);
+    EXPECT_EQ(file->size(), 4u);
+    Slice slice;
+    slice.copy("ef", 2);
+    file->writeAt(std::move(slice), 4);
+    EXPECT_EQ(file->size(), 6u);
+    EXPECT_EQ(file->closeAndWait(), 0);
+    EXPECT_EQ(std::filesystem::file_size(path), 6u);
+    std::ifstream in(path, std::ios::binary);
+    std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    EXPECT_EQ(contents, "abcdef");
+    std::filesystem::remove(path);
+}
+
+// A zero-byte writeAt past the end writes nothing, so it leaves the size alone, for both overloads.
+TEST(UvFile, EmptyWriteAtKeepsSize) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-writeat-empty.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_FALSE(file->failed());
+    EXPECT_EQ(file->writeAt("", 0, 4), 0);
+    EXPECT_EQ(file->size(), 0u);
+    file->writeAt(Slice(), 8);
+    EXPECT_EQ(file->size(), 0u);
+    EXPECT_EQ(file->closeAndWait(), 0);
+    EXPECT_EQ(std::filesystem::file_size(path), 0u);
+    std::filesystem::remove(path);
+}
 
 // Downloads that fail in the same uv tick all complete, so none is left waiting on its barrier.
 TEST(UvFile, SimultaneousDownloadFailuresAllComplete) {
