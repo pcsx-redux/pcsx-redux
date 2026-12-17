@@ -1,5 +1,6 @@
 /*
- * Pins the SPU-ADPCM encoder's default output to Sony's original encoder.
+ * Pins the SPU-ADPCM encoder's default output to Sony's original encoder, and
+ * the opt-in carry compensation to the case it exists for.
  *
  * The expected hashes are FNV-1a 64 over the bytes ENCVAG.DLL (Psy-Q SDK 4.4)
  * produces for the same signals with EncVagInit(mode), EncVag(..., ENC_VAG_1_SHOT)
@@ -7,8 +8,12 @@
  * identical on every host.
  */
 
+#include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 
+#include <algorithm>
+#include <numbers>
 #include <span>
 #include <vector>
 
@@ -84,4 +89,33 @@ TEST(ADPCMEncVag, DefaultMatchesSonyEncoder) {
             EXPECT_EQ(encode(pcm, c_modes[m]), c_encvag[s][m]) << "signal " << s << ", mode " << m;
         }
     }
+}
+
+// The stimulus measured on hardware (see setCarryCompensation): a silent block, then a 1500 Hz sine at
+// amplitude 20000 with every fourth block forced to filter 0. Returns the largest decoded error.
+static int forcedFilter0Error(bool compensate) {
+    Encoder encoder;
+    encoder.reset();
+    encoder.setCarryCompensation(compensate);
+    PCSX::ADPCM::Decoder decoder;
+    decoder.reset();
+    int worst = 0;
+    for (int b = 0; b < 17; b++) {
+        int16_t in[28], out[28];
+        uint8_t block[16];
+        for (int i = 0; i < 28; i++) {
+            const int n = (b - 1) * 28 + i;
+            in[i] =
+                b == 0 ? 0 : static_cast<int16_t>(lrint(20000.0 * sin(2.0 * std::numbers::pi * 1500.0 * n / 44100.0)));
+        }
+        encoder.processSPUBlock(in, block, Encoder::BlockAttribute::OneShot, b > 0 && (b - 1) % 4 == 3);
+        decoder.decodeSPUBlock(block, out);
+        for (int i = 0; i < 28; i++) worst = std::max(worst, abs(out[i] - in[i]));
+    }
+    return worst;
+}
+
+TEST(ADPCMEncVag, CarryCompensationAvoidsTheClipAfterAForcedFilter0Block) {
+    EXPECT_GT(forcedFilter0Error(false), 10000);
+    EXPECT_LT(forcedFilter0Error(true), 2100);
 }
