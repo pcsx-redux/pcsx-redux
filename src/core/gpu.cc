@@ -117,7 +117,23 @@ bool GPU::drawing() {
     return g_emulator->m_cpu->m_regs.cycle < m_drawBusyUntil;
 }
 
-uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows) const {
+int GPU::fieldSkipParity() {
+    // Same predicate as the renderers' row skip, without the Deinterlace setting: that one changes
+    // what is drawn on the host, not what the GPU spends.
+    if ((m_envRaw[1] & 0x400) || ((m_statusControl[8] & 0x2c) != 0x24)) return -1;
+    return readStatusFromBus() >> 31;
+}
+
+uint32_t GPU::drawnRows(int y0, int y1, int skipParity) {
+    if (y1 <= y0) return 0;
+    if (skipParity < 0) return y1 - y0;
+    // Rows in [0, n) whose (y & 1) is q: (n + 1 - q) / 2, floored; y0 can be negative.
+    const int q = skipParity ^ 1;
+    const auto below = [q](int n) { return (n + 1 - q) >= 0 ? (n + 1 - q) / 2 : -((q - n) / 2); };
+    return below(y1) - below(y0);
+}
+
+uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows, int skipParity) const {
     const int left = m_drawingStartRaw & 0x3ff, top = (m_drawingStartRaw >> 10) & 0x3ff;
     const int right = (m_drawingEndRaw & 0x3ff) + 1, bottom = ((m_drawingEndRaw >> 10) & 0x3ff) + 1;
     x0 = std::max(x0, left);
@@ -128,8 +144,8 @@ uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows) 
         *rows = 0;
         return 0;
     }
-    *rows = y1 - y0;
-    return uint32_t(x1 - x0) * uint32_t(y1 - y0);
+    *rows = drawnRows(y0, y1, skipParity);
+    return uint32_t(x1 - x0) * *rows;
 }
 
 // clang-format off
@@ -246,7 +262,7 @@ uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() co
     const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
     uint32_t rows;
     const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x + 1,
-                                                      ymax + offset.y + 1, &rows);
+                                                      ymax + offset.y + 1, &rows, m_gpu->fieldSkipParity());
     const float pixels = float(twiceArea) * 0.5f * float(clipped) / float(box);
     return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
 }
@@ -392,11 +408,15 @@ uint32_t GPU::Line<shading, lineType, blend>::drawCycles() const {
     constexpr float halfSlope = semi ? 4.35f : 3.09f;
     constexpr float steep = semi ? 7.9f : 4.9f;
     float total = shading == Shading::Gouraud ? 125.0f : 60.0f;
+    const int skipParity = m_gpu->fieldSkipParity();
     for (size_t i = 1; i < x.size(); i++) {
         const int dx = std::abs(x[i] - x[i - 1]), dy = std::abs(y[i] - y[i - 1]);
         if ((dx >= 1024) || (dy >= 512)) continue;
         const float perPixel = dy >= dx ? steep : horizontal + (halfSlope - horizontal) * 2.0f * float(dy) / float(dx);
-        total += perPixel * float(std::max(dx, dy) + 1);
+        // A field skip leaves out the pixels on skipped rows: a horizontal line there costs its setup only.
+        const int top = std::min(y[i], y[i - 1]) + offset.y;
+        const float drawn = float(drawnRows(top, top + dy + 1, skipParity)) / float(dy + 1);
+        total += perPixel * float(std::max(dx, dy) + 1) * drawn;
     }
     return uint32_t(total);
 }
@@ -415,8 +435,8 @@ uint32_t GPU::Rect<size, textured, blend, modulation>::drawCycles() const {
         }
     }
     uint32_t rows;
-    const uint32_t pixels =
-        m_gpu->clipToDrawingArea(x + offset.x, y + offset.y, x + offset.x + width, y + offset.y + height, &rows);
+    const uint32_t pixels = m_gpu->clipToDrawingArea(x + offset.x, y + offset.y, x + offset.x + width,
+                                                     y + offset.y + height, &rows, m_gpu->fieldSkipParity());
     return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
 }
 
@@ -1268,8 +1288,11 @@ void PCSX::GPU::FastFill::processWrite(Buffer &buf, Logged::Origin origin, uint3
             {
                 const Rect r = decoded();
                 if (r.w == 0 || r.h == 0) return;  // Xsiz=0 or Ysiz=0: no fill
-                // 10 cycles, 5 per row and 0.08 per pixel.
-                if (m_gpu->drawTiming()) m_gpu->addDrawCycles(10 + r.h * 5 + (r.w * r.h * 8) / 100);
+                // 10 cycles, 5 per row and 0.08 per pixel, over the rows a field skip leaves drawn.
+                if (m_gpu->drawTiming()) {
+                    const uint32_t rows = drawnRows(r.y, r.y + r.h, m_gpu->fieldSkipParity());
+                    m_gpu->addDrawCycles(10 + rows * 5 + (r.w * rows * 8) / 100);
+                }
             }
             clipped = draw(m_gpu);
             return;
