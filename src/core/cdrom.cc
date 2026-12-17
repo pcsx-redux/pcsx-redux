@@ -1379,7 +1379,8 @@ class CDRomImpl final : public PCSX::CDRom {
             if (!lost) {
                 const bool jumpPending =
                     wasSkipping && (m_skipPlayed > c_skipSectorsPerJump) && (m_skipBackward == backward);
-                m_skipCommands = jumpPending ? uint8_t(std::min(m_skipCommands + 1, 255)) : 1;
+                // 65535 jumps either way runs past both ends of any disc, so the cap never shows.
+                m_skipCommands = jumpPending ? uint16_t(std::min(m_skipCommands + 1, 65535)) : 1;
                 m_skipCommandCycle = now;
                 m_status = Status::Skipping;
                 m_skipBackward = backward;

@@ -217,7 +217,7 @@ class CDRom {
     bool m_skipBackward = false;
     uint8_t m_skipPlayed = 0;
     // How many jumps the next jump is worth, and the cycle of the last command taken.
-    uint8_t m_skipCommands = 1;
+    uint16_t m_skipCommands = 1;
     uint64_t m_skipCommandCycle = 0;
     enum class Status : uint8_t {
         Idle,
