@@ -77,6 +77,13 @@ class Encoder {
     // functions, which is by design with how ADPCM encoding works. The mode is set to Normal by default.
     void reset(Mode mode = Mode::Normal);
 
+    // Off by default, which follows the original encvag algorithm. When on, the filter and shift search
+    // adds the previous block's quantization errors to the first two samples of the block, the same way
+    // convert() does when quantizing. Without it, a block after a coarse one (for example a block forced
+    // to filter 0) can pick a shift too fine for its real residual, and the quantized values clip. This
+    // is not part of the original encvag API, and changes the output. reset() leaves it as it is.
+    void setCarryCompensation(bool enabled) { m_carryCompensation = enabled; }
+
     // Process a block of 28 samples, and set the filter and shift values for this block. This function is
     // not part of the original encvag API, but is exposed here to allow for more flexibility in the encoder.
     // The output is another block of 28 samples, but with the filter and shift values applied. The block
@@ -136,6 +143,7 @@ class Encoder {
     std::array<std::array<double, 2>, 2> m_anomalies;
     // Set by processSPUBlock for the duration of a single block, see forceFilter0 there.
     bool m_forceFilter0 = false;
+    bool m_carryCompensation = false;
     // Early versions of the encoder only used 4 filters, and the XA mode is meant to mimic that behavior.
     static constexpr std::array<std::array<double, 2>, 5> c_filters = {{
         {0.0, 0.0},            // 0
