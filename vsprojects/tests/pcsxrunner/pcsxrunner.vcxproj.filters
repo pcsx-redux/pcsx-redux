@@ -288,6 +288,9 @@
     <ClCompile Include="..\..\..\tests\core\gpulogger-hittest.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\gpu-field-skip.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\mdec-decoder.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
