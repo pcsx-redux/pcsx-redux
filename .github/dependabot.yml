@@ -11,8 +11,26 @@ updates:
     ignore:
       # nugget moves only together with the Redux change its tests need; a bare bump breaks the cdrom tests
       - dependency-name: "src/mips"
-      # pinned to a docking-branch release; the default branch has no docking
+      # Pinned to upstream release tags (imgui to a docking release). Dependabot would move
+      # these to the default branch head, so they are bumped by hand to the next release.
+      - dependency-name: "third_party/zlib"
       - dependency-name: "third_party/imgui"
+      - dependency-name: "third_party/libuv"
+      - dependency-name: "third_party/googletest"
+      - dependency-name: "third_party/fmt"
+      - dependency-name: "third_party/ELFIO"
+      - dependency-name: "third_party/luv"
+      - dependency-name: "third_party/freetype"
+      - dependency-name: "third_party/tracy"
+      - dependency-name: "third_party/magic_enum"
+      - dependency-name: "third_party/xbyak"
+      - dependency-name: "third_party/curl"
+      - dependency-name: "third_party/expected"
+      - dependency-name: "third_party/md4c"
+      - dependency-name: "third_party/SDL"
+      - dependency-name: "third_party/lua"
+      - dependency-name: "third_party/ftxui"
+      - dependency-name: "third_party/args"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
