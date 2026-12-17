@@ -259,7 +259,7 @@ void PCSX::UvFile::closeInternal() {
         if (!done.get()) {
             // A read was in flight: it ends the cache when it lands. Wait for that, then for the uv
             // thread to be done with this file.
-            m_cacheBarrier.get_future().wait();
+            m_cacheDone.wait();
             std::promise<void> flushed;
             auto flush = flushed.get_future();
             request([&flushed](auto loop) { flushed.set_value(); });
@@ -546,12 +546,22 @@ ssize_t PCSX::UvFile::wSeek(ssize_t pos, int wheel) {
     return m_ptrW;
 }
 
+// m_size of a download is written by the uv thread until the barrier; nothing reads it before then.
+void PCSX::UvFile::waitDownload() {
+    if (m_download && (m_cacheProgress.load(std::memory_order_acquire) != 1.0f)) m_cacheDone.wait();
+}
+
+size_t PCSX::UvFile::size() {
+    waitDownload();
+    return m_size;
+}
+
 ssize_t PCSX::UvFile::read(void *dest, size_t size) {
     float progress = m_cacheProgress.load(std::memory_order_acquire);
 
     if (progress != 1.0f) {
         if (m_download) {
-            m_cacheBarrier.get_future().wait();
+            m_cacheDone.wait();
             progress = 1.0f;
         }
     }
@@ -659,7 +669,7 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
 
     if (progress != 1.0f) {
         if (m_download) {
-            m_cacheBarrier.get_future().wait();
+            m_cacheDone.wait();
             progress = 1.0f;
         }
     }
@@ -753,7 +763,10 @@ void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
     if ((size != 0) && (ptr + size > m_size)) m_size = ptr + size;
 }
 
-bool PCSX::UvFile::eof() { return m_ptrR >= m_size; }
+bool PCSX::UvFile::eof() {
+    waitDownload();
+    return m_ptrR >= m_size;
+}
 
 void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
     if (m_cachePtr >= m_size) {
