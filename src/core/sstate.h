@@ -130,8 +130,12 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_busy_cycles"), 6> GPU
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("draw_busy_cycles"), 7> GPUDrawBusyCycles;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_draw_end_cycles"), 8> GPUCopyDrawEndCycles;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_draw_cycles"), 9> GPUCopyDrawCycles;
+// CPU cycles left in which GPUSTAT reads return the status from before a GP1(00h), and that status.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("reset_hold_cycles"), 10> GPUResetHoldCycles;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("reset_hold_status"), 11> GPUResetHoldStatus;
 typedef Protobuf::Message<TYPESTRING("GPU"), GPUStatus, GPUControl, GPUVRam, GPUEnvironment, GPUFieldFlags,
-                          GPUCopyBusyCycles, GPUDrawBusyCycles, GPUCopyDrawEndCycles, GPUCopyDrawCycles>
+                          GPUCopyBusyCycles, GPUDrawBusyCycles, GPUCopyDrawEndCycles, GPUCopyDrawCycles,
+                          GPUResetHoldCycles, GPUResetHoldStatus>
     GPU;
 typedef Protobuf::MessageField<GPU, TYPESTRING("gpu"), 5> GPUField;
 

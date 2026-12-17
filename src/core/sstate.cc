@@ -564,6 +564,9 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     const uint32_t copyDrawEnd = left(m_copyDrawUntil);
     gpu.get<GPUCopyDrawEndCycles>() = copyDrawEnd;
     gpu.get<GPUCopyDrawCycles>() = uint32_t(std::min<uint64_t>(m_copyDrawCycles, copyDrawEnd));
+    const bool held = m_resetHoldUntil && (int64_t(m_resetHoldUntil - cycle) > 0);
+    gpu.get<GPUResetHoldCycles>() = held ? uint32_t(m_resetHoldUntil - cycle) : 0;
+    gpu.get<GPUResetHoldStatus>() = held ? m_resetHoldStatus : 0;
 }
 
 void PCSX::MDEC::serialize(SaveStateWrapper* w) {
@@ -844,6 +847,9 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     m_drawBusyUntil = drawBusy ? cycle + drawBusy : 0;
     m_copyDrawUntil = copyDrawEnd ? cycle + copyDrawEnd : 0;
     m_copyDrawCycles = copyDrawEnd ? gpu.get<GPUCopyDrawCycles>().value : 0;
+    const uint32_t hold = gpu.get<GPUResetHoldCycles>().value;
+    m_resetHoldUntil = hold ? cycle + hold : 0;
+    m_resetHoldStatus = gpu.get<GPUResetHoldStatus>().value;
 }
 
 void PCSX::GPU::snapshot(Snapshot& s) {

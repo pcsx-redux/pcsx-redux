@@ -122,6 +122,10 @@ class GPU {
     // toggle it on the last scanline of every frame, and the frame it is set in is the long one;
     // while GP1(08h).5 is clear it holds. GP1(00h) sets it.
     bool m_fieldFlag = true;
+    // A GPUSTAT read in the two hblanks after GP1(00h) returns bit 23 from before it (measured on v0
+    // and v2 straight after the write, and the new value two hblanks later). GP1(03h) ends the hold.
+    uint64_t m_resetHoldUntil = 0;
+    uint32_t m_resetHoldStatus = 0;
     // Set while restoreState() replays the GP1 bank: the counters may not be restored yet, and
     // reading them would advance them, so the replay leaves the field flag alone.
     bool m_replayingGP1 = false;
@@ -261,7 +265,9 @@ class GPU {
         m_processor->reset();
         m_defaultProcessor.setActive();
         m_fieldFlag = true;
+        m_resetHoldUntil = 0;
         m_statusControl[7] = kDefaultVerticalRange;
+        m_statusControl[5] = 0x05000000;
     }
     virtual void clearVRAM() = 0;
     virtual GLuint getVRAMTexture() = 0;
