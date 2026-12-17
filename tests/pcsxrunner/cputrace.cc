@@ -23,6 +23,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -31,6 +33,7 @@
 #include "core/r3000a.h"
 #include "gtest/gtest.h"
 #include "main/main.h"
+#include "mips-common/util/encoder.hh"
 
 // A captured trace record, rendered back through PlaybackValueSource, must be
 // byte-identical to the live annotated disassembly taken at the moment of capture.
@@ -226,13 +229,62 @@ Stats runOne(const char* exe, bool debugger, uint64_t maxChecks) {
     return stats;
 }
 
+// A PS-EXE that loads a halfword with LHU, moves a word into the GTE with LWC2 and
+// back out with SWC2, then exits with code 0. In psyqo-tests those three classes
+// only come from the last test files, so how far into the run they show up moves
+// with every test nugget adds before them: at nugget 815005144 the isqrt sweeps
+// put the first LHU at #51.5M and the first LWC2/SWC2 at #51.9M, past both the
+// cap and the 1 GiB default store limit. This program reaches them in a dozen
+// instructions whatever psyqo-tests contains.
+std::string writeCopLoadStoreExe() {
+    using namespace Mips::Encoder;
+    constexpr uint32_t kBase = 0x80010000;
+    // lwc2/swc2 rt, offset(base); the encoder has no cop2 load/store.
+    auto lwc2 = [](uint32_t rt, int16_t offset, Reg base) {
+        return iclass(0b110010) | srcVal(base) | (rt << 16) | (uint16_t(offset));
+    };
+    auto swc2 = [](uint32_t rt, int16_t offset, Reg base) {
+        return iclass(0b111010) | srcVal(base) | (rt << 16) | (uint16_t(offset));
+    };
+    const uint32_t code[] = {
+        lui(Reg::T0, 0x4000),  // SR.CU2: the GTE is usable
+        mtc0(Reg::T0, 12),
+        nop(),
+        nop(),
+        lui(Reg::A0, kBase >> 16),
+        lhu(Reg::T1, 2, Reg::A0),
+        lwc2(0, 4, Reg::A0),  // VXY0
+        nop(),
+        nop(),
+        swc2(0, 0x400, Reg::A0),
+        lui(Reg::T2, 0x1f80),
+        sh(Reg::R0, 0x2082, Reg::T2),  // pcsx_exit(0)
+        j(kBase + 12 * 4),
+        nop(),
+    };
+    std::vector<uint8_t> exe(2048 + 2048, 0);
+    memcpy(exe.data(), "PS-X EXE", 8);
+    auto put = [&exe](size_t offset, uint32_t value) { memcpy(exe.data() + offset, &value, 4); };
+    put(0x10, kBase);  // pc0
+    put(0x18, kBase);  // t_addr
+    put(0x1c, 2048);   // t_size
+    memcpy(exe.data() + 2048, code, sizeof(code));
+    auto path = (std::filesystem::temp_directory_path() / "cputrace-cop-load-store.ps-exe").string();
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(exe.data()), exe.size());
+    out.close();
+    EXPECT_TRUE(out.good()) << path;
+    return path;
+}
+
 }  // namespace
 
 TEST(CpuTrace, PlaybackMatchesLive) {
     // Each program is chosen for the operand classes it reaches: cpu (LWL/LWR,
-    // HI/LO), cop0 (MFC0, debugger path), gte (MFC2/CFC2), psyqo (LH/LHU,
-    // LWC2/SWC2; runs ~17.6M instructions to completion), memcpy (SWL/SWR). Caps
-    // keep the run bounded.
+    // HI/LO), cop0 (MFC0, debugger path), gte (MFC2/CFC2), psyqo (LH, and a long
+    // stretch of compiled C++), memcpy (SWL/SWR), cop-load-store (LHU, LWC2/SWC2;
+    // see writeCopLoadStoreExe). Caps keep the run bounded.
+    const std::string copLoadStore = writeCopLoadStoreExe();
     struct {
         const char* exe;
         bool debugger;
@@ -243,6 +295,7 @@ TEST(CpuTrace, PlaybackMatchesLive) {
         {"src/mips/tests/gte/gte/gte.ps-exe", false, 8'000'000},
         {"src/mips/tests/psyqo/psyqo/psyqo-tests.ps-exe", false, 24'000'000},
         {"src/mips/tests/libc/memcpy/memcpy.ps-exe", false, 4'000'000},
+        {copLoadStore.c_str(), false, 2'000'000},  // ~815k of it is the BIOS boot
     };
     uint64_t total = 0, totalMismatches = 0;
     uint64_t coverage[C_COUNT] = {};

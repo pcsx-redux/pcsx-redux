@@ -108,17 +108,20 @@ class GPU {
         bool field;     // the interlace field flag, GPUSTAT.13 on a v2 GPU
         bool active;    // between the GP1(07h) Y1 and Y2 lines
     };
-    // Where the beam is, in the display mode `mode` (a GP1(08h) word).
-    BeamPosition beamPosition(uint32_t mode);
+    BeamPosition beamPosition();
+    // GP1(07h) Y1 and Y2. Before the first GP1(07h) and after GP1(00h) they are Y1=10h, Y2=100h
+    // (kDefaultVerticalRange). With Y1 == Y2 no line is displayed and no vblank IRQ comes.
+    std::pair<uint32_t, uint32_t> verticalRange() const {
+        return {m_statusControl[7] & 0x3ff, (m_statusControl[7] >> 10) & 0x3ff};
+    }
+    static constexpr uint32_t kDefaultVerticalRange = 0x07000000 | (0x100 << 10) | 0x10;
     // When 0 or 1, readStatusFromBus() reports this as GPUSTAT.31 in NTSC 480i instead of following the
     // emulated beam, and leaves GPUSTAT.13 clear. Set by the GPU dump player.
     int8_t m_fieldOverride = -1;
-    // The interlace field flag a v2 GPU reports as GPUSTAT.13. While GP1(08h).5 is set it toggles on
-    // the last scanline of every frame, and the frame it is set in is the long one; it is derived
-    // from the counters' field parity, flipped when m_fieldPhase is set. While GP1(08h).5 is clear
-    // it holds m_heldField. Both are save-stated.
-    bool m_heldField = true;
-    bool m_fieldPhase = false;
+    // The interlace field flag a v2 GPU reports as GPUSTAT.13. While GP1(08h).5 is set the counters
+    // toggle it on the last scanline of every frame, and the frame it is set in is the long one;
+    // while GP1(08h).5 is clear it holds. GP1(00h) sets it.
+    bool m_fieldFlag = true;
     // Set while restoreState() replays the GP1 bank: the counters may not be restored yet, and
     // reading them would advance them, so the replay leaves the field flag alone.
     bool m_replayingGP1 = false;
@@ -257,8 +260,8 @@ class GPU {
         m_readFifo->reset();
         m_processor->reset();
         m_defaultProcessor.setActive();
-        m_heldField = true;
-        m_fieldPhase = false;
+        m_fieldFlag = true;
+        m_statusControl[7] = kDefaultVerticalRange;
     }
     virtual void clearVRAM() = 0;
     virtual GLuint getVRAMTexture() = 0;
