@@ -93,7 +93,8 @@ PCSX::SoftGPU::SoftRenderer::SoftRenderer() { resetRenderer(); }
 
 PCSX::SoftGPU::SoftRenderer::~SoftRenderer() { disableCachedDithering(); }
 
-static void applyDitherCached(uint16_t *pdest, uint16_t *base, uint32_t r, uint32_t g, uint32_t b, uint16_t sM) {
+// Both return the dithered 5:5:5 colour for the pixel at pdest, mask bit clear.
+static uint16_t ditherCached(uint16_t *pdest, uint16_t *base, uint32_t r, uint32_t g, uint32_t b) {
     int x, y;
 
     x = pdest - base;
@@ -108,10 +109,10 @@ static void applyDitherCached(uint16_t *pdest, uint16_t *base, uint32_t r, uint3
     index <<= 4;
     index |= (y & 3) * 4 + (x & 3);
 
-    *pdest = s_ditherLUT[index] | sM;
+    return s_ditherLUT[index];
 }
 
-static void applyDither(uint16_t *pdest, uint16_t *base, uint32_t r, uint32_t g, uint32_t b, uint16_t sM) {
+static uint16_t dither(uint16_t *pdest, uint16_t *base, uint32_t r, uint32_t g, uint32_t b) {
     int x, y;
 
     x = pdest - base;
@@ -128,56 +129,48 @@ static void applyDither(uint16_t *pdest, uint16_t *base, uint32_t r, uint32_t g,
     uint32_t g5 = (uint32_t)ga >> 3;
     uint32_t b5 = (uint32_t)ba >> 3;
 
-    *pdest = ((uint16_t)b5 << 10) | ((uint16_t)g5 << 5) | (uint16_t)r5 | sM;
+    return ((uint16_t)b5 << 10) | ((uint16_t)g5 << 5) | (uint16_t)r5;
 }
 
+// A dithered pixel is dithered and dropped to 5 bits first, and only then blended with the
+// destination in 5 bits, quarter front included (gpu-raster dither-semi, SCPH-1001/5501/7001).
 template <bool useCachedDither>
 void PCSX::SoftGPU::SoftRenderer::applyShadeDither(uint16_t *pdest, int32_t m1, int32_t m2, int32_t m3, bool semiTrans,
                                                    uint16_t sM) {
-    int32_t r, g, b;
+    if (m1 & 0x7fffff00) m1 = 0xff;
+    if (m2 & 0x7fffff00) m2 = 0xff;
+    if (m3 & 0x7fffff00) m3 = 0xff;
+
+    uint16_t front;
+    if constexpr (useCachedDither) {
+        front = ditherCached(pdest, m_vram16, m1, m2, m3);
+    } else {
+        front = dither(pdest, m_vram16, m1, m2, m3);
+    }
 
     if (semiTrans) {
-        r = ((Channel555::R::extractRightAligned(*pdest)) << 3);
-        b = ((Channel555::B::extractRightAligned(*pdest)) << 3);
-        g = ((Channel555::G::extractRightAligned(*pdest)) << 3);
-
-        if (m_globalTextABR == GPU::BlendFunction::HalfBackAndHalfFront) {
-            // (B + F) / 2 preserving each channel's bit-0 carry
-            // (phase-12 abr0_tri_b31_f31). 8-bit per channel here.
-            r = (r + m1) >> 1;
-            b = (b + m2) >> 1;
-            g = (g + m3) >> 1;
-        } else if (m_globalTextABR == GPU::BlendFunction::FullBackAndFullFront) {
-            r += m1;
-            b += m2;
-            g += m3;
-        } else if (m_globalTextABR == GPU::BlendFunction::FullBackSubFullFront) {
-            r -= m1;
-            b -= m2;
-            g -= m3;
-            if (r & 0x80000000) r = 0;
-            if (b & 0x80000000) b = 0;
-            if (g & 0x80000000) g = 0;
-        } else {
-            r += (m1 >> 2);
-            b += (m2 >> 2);
-            g += (m3 >> 2);
+        // Channels at bits 0, 5 and 10.
+        const uint16_t back = *pdest;
+        int32_t c[3];
+        for (unsigned i = 0; i < 3; i++) {
+            const int32_t B = (back >> (i * 5)) & 0x1f;
+            const int32_t F = (front >> (i * 5)) & 0x1f;
+            int32_t v;
+            if (m_globalTextABR == GPU::BlendFunction::HalfBackAndHalfFront) {
+                v = BlendOp::halfBackHalfFront(B, F);
+            } else if (m_globalTextABR == GPU::BlendFunction::FullBackAndFullFront) {
+                v = BlendOp::fullBackFullFront(B, F);
+            } else if (m_globalTextABR == GPU::BlendFunction::FullBackSubFullFront) {
+                v = BlendOp::fullBackSubFullFront(B, F);
+            } else {
+                v = BlendOp::halfBackQuarter(B, F >> 2);
+            }
+            c[i] = std::min(v, 0x1f);
         }
-    } else {
-        r = m1;
-        b = m2;
-        g = m3;
+        front = (uint16_t)((c[2] << 10) | (c[1] << 5) | c[0]);
     }
 
-    if (r & 0x7fffff00) r = 0xff;
-    if (b & 0x7fffff00) b = 0xff;
-    if (g & 0x7fffff00) g = 0xff;
-
-    if constexpr (useCachedDither) {
-        applyDitherCached(pdest, m_vram16, r, b, g, sM);
-    } else {
-        applyDither(pdest, m_vram16, r, b, g, sM);
-    }
+    *pdest = front | sM;
 }
 
 template <bool useCachedDither>
