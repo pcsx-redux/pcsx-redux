@@ -1,0 +1,32 @@
+version: 2
+updates:
+  - package-ecosystem: "gitsubmodule"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      gitsubmodule:
+        patterns:
+          - "*"
+    ignore:
+      # nugget moves only together with the Redux change its tests need; a bare bump breaks the cdrom tests
+      - dependency-name: "src/mips"
+      # pinned to a docking-branch release; the default branch has no docking
+      - dependency-name: "third_party/imgui"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+  - package-ecosystem: "nuget"
+    directories:
+      - "/vsprojects/**"
+    schedule:
+      interval: "monthly"
+    groups:
+      nuget:
+        patterns:
+          - "*"
