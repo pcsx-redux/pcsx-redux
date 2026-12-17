@@ -530,8 +530,7 @@ end
 
 // Each searcher miss is its own "\n\t"-prefixed line of the not-found error.
 TEST_F(ArchiveFilesTest, RequireMissMessageFormat) {
-    writeZip("files.zip", {{"x.lua", "return 1\n"},
-                           {"autoexec.lua", R"(
+    writeZip("files.zip", {{"x.lua", "return 1\n"}, {"autoexec.lua", R"(
 local ok, msg = pcall(require, 'nope.x')
 msg = tostring(msg)
 local first = msg:find('\n', 1, true)
