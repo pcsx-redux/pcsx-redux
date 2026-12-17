@@ -17,6 +17,8 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <utility>
+
 #include "gpu/soft/soft.h"
 
 template <PCSX::SoftGPU::Line::Axis MajorAxis, PCSX::SoftGPU::Line::MajorSign MaSign,
@@ -40,8 +42,9 @@ void PCSX::SoftGPU::SoftRenderer::drawLineOctant(int x0, int y0, int x1, int y1,
     LineColorWalker<Shading> walker(rgb0, rgb1, steps);
     RasterState rs = makeBaseRasterState();
 
+    // The drawing area end (GP0(E4h)) is inclusive.
     auto plot = [&](int x, int y) {
-        if ((x >= drawX) && (x < drawW) && (y >= drawY) && (y < drawH)) {
+        if ((x >= drawX) && (x <= drawW) && (y >= drawY) && (y <= drawH)) {
             PixelWriter<false, GPU::Shading::Flat, WriteMode::Default>::scalar(rs, x, y, walker.current555());
         }
     };
@@ -104,7 +107,7 @@ void PCSX::SoftGPU::SoftRenderer::drawLine(int16_t x0, int16_t y0, int16_t x1, i
             // Zero-length line: hardware draws exactly one pixel at the vertex.
             // The GP0 command color arrives as a 24-bit BGR888 word; convert
             // to the BGR555 layout the writer expects before storing.
-            if ((x0 >= m_drawX) && (x0 < m_drawW) && (y0 >= m_drawY) && (y0 < m_drawH)) {
+            if ((x0 >= m_drawX) && (x0 <= m_drawW) && (y0 >= m_drawY) && (y0 <= m_drawH)) {
                 RasterState rs = makeBaseRasterState();
                 PixelWriter<false, GPU::Shading::Flat, WriteMode::Default>::scalar(rs, x0, y0,
                                                                                    Channel555::fromCommandColor(rgb0));
@@ -113,13 +116,14 @@ void PCSX::SoftGPU::SoftRenderer::drawLine(int16_t x0, int16_t y0, int16_t x1, i
         } else if (dy > 0) {
             drawAxisLine<Line::Axis::Y, Shading>(x0, y0, y1, rgb0, rgb1);
         } else {
-            drawAxisLine<Line::Axis::Y, Shading>(x0, y1, y0, rgb0, rgb1);
+            // Drawn from the other end: the colours travel with their vertices.
+            drawAxisLine<Line::Axis::Y, Shading>(x0, y1, y0, rgb1, rgb0);
         }
     } else if (dy == 0) {
         if (dx > 0) {
             drawAxisLine<Line::Axis::X, Shading>(y0, x0, x1, rgb0, rgb1);
         } else {
-            drawAxisLine<Line::Axis::X, Shading>(y0, x1, x0, rgb0, rgb1);
+            drawAxisLine<Line::Axis::X, Shading>(y0, x1, x0, rgb1, rgb0);
         }
     } else {
         if (dx < 0) {
@@ -129,6 +133,7 @@ void PCSX::SoftGPU::SoftRenderer::drawLine(int16_t x0, int16_t y0, int16_t x1, i
             y0 = y1;
             x1 = xt;
             y1 = yt;
+            std::swap(rgb0, rgb1);
 
             dx = x1 - x0;
             dy = y1 - y0;
