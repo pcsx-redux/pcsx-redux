@@ -127,6 +127,8 @@ class GPU {
     // field at a time while a dump is armed, so the dump's initial VRAM upload holds accurate fields.
     bool deinterlace();
     bool m_neverDeinterlace = false;
+    // How many rows of [y0, y1) are drawn when rows of parity skipParity are skipped (-1: none).
+    static uint32_t drawnRows(int y0, int y1, int skipParity);
     // Returns true when the transfer stopped part way, with MADR and BCR already set.
     bool dma(uint32_t madr, uint32_t bcr, uint32_t chcr);
     static void gpuInterrupt();
@@ -1251,8 +1253,12 @@ class GPU {
     void addCopyDrawCycles(uint32_t cycles);
     void cancelCopyDrawCycles();
     bool drawing();
-    // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area.
-    uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows) const;
+    // NTSC 480i with GP0(E1h).10 clear: drawing primitives and GP0(02h) skip the rows whose
+    // (y & 1) is this value, the field not being displayed. -1 otherwise.
+    int fieldSkipParity();
+    // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area. Rows whose
+    // parity is skipParity are left out of both the area and *rows.
+    uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows, int skipParity = -1) const;
     // CPU cycle at which the last GP0(80h) copy finishes; GPUSTAT bit 26 stays clear until then.
     uint64_t m_copyBusyUntil = 0;
 

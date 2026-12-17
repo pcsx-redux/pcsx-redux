@@ -472,6 +472,13 @@ int pcsxMain(int argc, char **argv) {
             emuSettings.get<PCSX::Emulator::SettingDynarec>() = false;
         }
 
+        if (args.has("gpudrawtiming")) {
+            emuSettings.get<PCSX::Emulator::SettingGpuDrawTiming>() = true;
+        }
+        if (args.has("no-gpudrawtiming")) {
+            emuSettings.get<PCSX::Emulator::SettingGpuDrawTiming>() = false;
+        }
+
         if (args.has("openglgpu")) {
             emuSettings.get<PCSX::Emulator::SettingHardwareRenderer>() = true;
         }
