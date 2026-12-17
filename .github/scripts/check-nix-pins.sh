@@ -10,6 +10,11 @@ cd "$(dirname "$0")/../.." || exit 2
 nix=pcsx-redux.nix
 [ -f "$nix" ] || { echo "$nix not found" >&2; exit 2; }
 
+if [ -n "${CI:-}" ] && ! git config --global --get-all safe.directory 2>/dev/null | grep -qxF "$PWD"; then
+    git config --global --add safe.directory "$PWD"
+fi
+git rev-parse --verify -q HEAD > /dev/null || { echo "cannot read HEAD here, the check is blind" >&2; exit 2; }
+
 entries=$(awk '
     /repo = "/ { if (repo != "") print repo, rev, dest; split($0, a, "\""); repo = a[2]; rev = ""; dest = "" }
     /rev = "/ { split($0, a, "\""); rev = a[2] }
