@@ -46,5 +46,7 @@ updates:
       interval: "monthly"
     groups:
       nuget:
+        # one PR per package across all the vsprojects directories, instead of one per directory
+        group-by: dependency-name
         patterns:
           - "*"
