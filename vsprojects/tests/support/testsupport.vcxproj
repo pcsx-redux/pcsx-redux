@@ -78,6 +78,7 @@
     <Microsoft-googletest-v140-windesktop-msvcstl-static-rt-dyn-Disable-gtest_main>true</Microsoft-googletest-v140-windesktop-msvcstl-static-rt-dyn-Disable-gtest_main>
   </PropertyGroup>
   <ItemGroup>
+    <ClCompile Include="..\..\..\tests\supportpsx\adpcm-encvag.cc" />
     <ClCompile Include="..\..\..\tests\supportpsx\ps1-packer-overlap.cc" />
     <ClCompile Include="..\..\..\tests\supportpsx\psyq-obj.cc" />
     <ClCompile Include="..\..\..\tests\support\ansi-sgr.cc" />
