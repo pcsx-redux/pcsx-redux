@@ -315,6 +315,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpustat26.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpustat-480i.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpustat-timeline.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\vblank-irq.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-polyline.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-texel16-semi.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-vram-move.cc" />
@@ -357,6 +358,7 @@
     <ClCompile Include="..\..\..\tests\core\spdwriter.cc" />
     <ClCompile Include="..\..\..\tests\core\commandline.cc" />
     <ClCompile Include="..\..\..\tests\core\gpulogger-hittest.cc" />
+    <ClCompile Include="..\..\..\tests\core\gpu-field-skip.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-sio1.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-sio1-edges.cc" />
     <ClCompile Include="..\..\..\tests\core\mdec-decoder.cc" />

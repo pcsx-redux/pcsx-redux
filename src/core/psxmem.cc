@@ -305,6 +305,8 @@ void PCSX::Memory::shutdown() {
 
 uint8_t PCSX::Memory::read8(uint32_t address) {
     g_emulator->m_cpu->m_regs.cycle += 1;
+    if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
+        return 0;
     if (isolatedLoad(address)) [[unlikely]] {
         return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag) >> ((address & 3) * 8);
     }
@@ -367,6 +369,8 @@ uint8_t PCSX::Memory::read8(uint32_t address) {
 
 uint16_t PCSX::Memory::read16(uint32_t address) {
     g_emulator->m_cpu->m_regs.cycle += 1;
+    if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
+        return 0;
     if (isolatedLoad(address)) [[unlikely]] {
         return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag) >> ((address & 2) * 8);
     }
@@ -465,6 +469,8 @@ void PCSX::Memory::writeIsolated(uint32_t address, uint32_t value) {
 
 uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
     if (readType == ReadType::Data) g_emulator->m_cpu->m_regs.cycle += 1;
+    if (m_sandbox && (readType == ReadType::Data) && sandboxBlocks(address)) [[unlikely]]
+        return 0;
     if ((readType == ReadType::Data) && isolatedLoad(address)) [[unlikely]] {
         return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag);
     }
@@ -618,6 +624,8 @@ bool PCSX::Memory::sendWriteToLua(const uint32_t address, const size_t size, uin
 
 void PCSX::Memory::write8(uint32_t address, uint32_t value) {
     g_emulator->m_cpu->m_regs.cycle += 1;
+    if (m_sandbox && sandboxBlocksByteStore(address, value)) [[unlikely]]
+        return;
     if (isolatedStore(address)) [[unlikely]] {
         writeIsolated(address, value);
         return;
@@ -665,6 +673,8 @@ void PCSX::Memory::write8(uint32_t address, uint32_t value) {
 
 void PCSX::Memory::write16(uint32_t address, uint32_t value) {
     g_emulator->m_cpu->m_regs.cycle += 1;
+    if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
+        return;
     if (isolatedStore(address)) [[unlikely]] {
         writeIsolated(address, value);
         return;
@@ -713,6 +723,8 @@ void PCSX::Memory::write16(uint32_t address, uint32_t value) {
 
 void PCSX::Memory::write32(uint32_t address, uint32_t value) {
     g_emulator->m_cpu->m_regs.cycle += 1;
+    if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
+        return;
     if (isolatedStore(address)) [[unlikely]] {
         writeIsolated(address, value);
         return;
@@ -770,6 +782,8 @@ void PCSX::Memory::write32(uint32_t address, uint32_t value) {
 uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
         g_emulator->m_cpu->m_regs.cycle += 1;
+        if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
+            return 0;
         switch (msanGetStatus(address, byteMask)) {
             case MsanStatus::UNINITIALIZED:
                 g_system->log(LogClass::CPU, _("32-bit read from usable but uninitialized msan memory: %8.8lx\n"),
@@ -787,9 +801,22 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
     return read32(address);
 }
 
+/* The word SWL and SWR read for the bytes they keep. That read is the emulator's, not the guest's:
+   under the sandbox a refused address reads 0 and charges its cycle as read32Masked would, but
+   counts nothing, and the store that follows counts the one forbidden access. */
+uint32_t PCSX::Memory::read32Preserved(uint32_t address) {
+    if (m_sandbox && !sandboxAllowsData(address)) [[unlikely]] {
+        g_emulator->m_cpu->m_regs.cycle += 1;
+        return 0;
+    }
+    return read32Masked(address, 0);
+}
+
 void PCSX::Memory::write32Masked(uint32_t address, uint32_t value, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
         g_emulator->m_cpu->m_regs.cycle += 1;
+        if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
+            return;
         if (!msanValidateWrite(address, byteMask)) {
             g_system->log(LogClass::CPU, _("32-bit write to unusable msan memory: %8.8lx\n"), address);
             g_system->testQuit(c_msanExitCode);

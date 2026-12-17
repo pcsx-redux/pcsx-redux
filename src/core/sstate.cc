@@ -553,7 +553,7 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     for (unsigned i = 0; i < 6; i++) {
         setU32(env + i * 4, m_envRaw[i + 1]);
     }
-    gpu.get<GPUFieldFlags>() = (m_heldField ? 0 : 1) | (m_fieldPhase ? 2 : 0) | (m_dma2Waiting ? 4 : 0);
+    gpu.get<GPUFieldFlags>() = (m_fieldFlag ? 0 : 1) | (m_dma2Waiting ? 4 : 0);
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
     gpu.get<GPUCopyBusyCycles>() = int64_t(m_copyBusyUntil - cycle) > 0 ? uint32_t(m_copyBusyUntil - cycle) : 0;
     const auto left = [cycle](uint64_t until) {
@@ -564,6 +564,9 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     const uint32_t copyDrawEnd = left(m_copyDrawUntil);
     gpu.get<GPUCopyDrawEndCycles>() = copyDrawEnd;
     gpu.get<GPUCopyDrawCycles>() = uint32_t(std::min<uint64_t>(m_copyDrawCycles, copyDrawEnd));
+    const bool held = m_resetHoldUntil && (int64_t(m_resetHoldUntil - cycle) > 0);
+    gpu.get<GPUResetHoldCycles>() = held ? uint32_t(m_resetHoldUntil - cycle) : 0;
+    gpu.get<GPUResetHoldStatus>() = held ? m_resetHoldStatus : 0;
 }
 
 void PCSX::MDEC::serialize(SaveStateWrapper* w) {
@@ -617,7 +620,7 @@ void PCSX::Counters::serialize(SaveStateWrapper* w) {
     }
     counters.get<HSyncCount>().value = m_hSyncCount;
     counters.get<PSXNextCounter>().value = m_psxNextCounter;
-    counters.get<FieldCount>().value = m_fieldCount;
+    counters.get<CountersBeam>().value = 1 | (m_lastLine ? 2 : 0) | (m_inVBlank ? 4 : 0) | (m_framePresented ? 8 : 0);
     counters.get<LineRemainder>().value = m_lineRemainder;
 }
 
@@ -828,10 +831,13 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     const bool vram1MB = w->state.get<SaveStateInfoField>().get<Version>().value == 4;
     restoreState(gpu.get<GPUStatus>().value, reinterpret_cast<const uint16_t*>(gpu.get<GPUVRam>().value),
                  vram1MB ? 512 : 1024, gpu.get<GPUEnvironment>().value);
+    // A state saved before the default range was stored holds a GP1(07h) never written as zero, which
+    // those builds read as the default range.
+    const bool legacyBeam = !(w->state.get<CountersField>().get<CountersBeam>().value & 1);
+    if (legacyBeam && (m_statusControl[7] == 0x07000000)) m_statusControl[7] = kDefaultVerticalRange;
     // After restoreState(), whose GP1 replay goes through the interlace switch logic.
     const uint32_t fieldFlags = gpu.get<GPUFieldFlags>().value;
-    m_heldField = !(fieldFlags & 1);
-    m_fieldPhase = fieldFlags & 2;
+    m_fieldFlag = !(fieldFlags & 1);
     m_dma2Waiting = fieldFlags & 4;
     m_copyBusyUntil = g_emulator->m_cpu->m_regs.cycle + gpu.get<GPUCopyBusyCycles>().value;
     // Also after the GP1 replay, whose GP1(00h) clears them. Older states carry 0: not drawing.
@@ -841,6 +847,9 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     m_drawBusyUntil = drawBusy ? cycle + drawBusy : 0;
     m_copyDrawUntil = copyDrawEnd ? cycle + copyDrawEnd : 0;
     m_copyDrawCycles = copyDrawEnd ? gpu.get<GPUCopyDrawCycles>().value : 0;
+    const uint32_t hold = gpu.get<GPUResetHoldCycles>().value;
+    m_resetHoldUntil = hold ? cycle + hold : 0;
+    m_resetHoldStatus = gpu.get<GPUResetHoldStatus>().value;
 }
 
 void PCSX::GPU::snapshot(Snapshot& s) {
@@ -946,6 +955,10 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     warnedNoScaleTable = false;
 }
 
+// The hblank count at which states without CountersBeam raised the vblank IRQ and presented the
+// frame, NTSC and PAL.
+static constexpr uint32_t kOldVBlankStart[] = {243, 256};
+
 void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& counters = w->state.get<CountersField>();
@@ -967,9 +980,46 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     }
     m_hSyncCount = counters.get<HSyncCount>().value;
     m_psxNextCounter = counters.get<PSXNextCounter>().value;
-    m_fieldCount = counters.get<FieldCount>().value;
-
+    const uint32_t beam = counters.get<CountersBeam>().value;
+    if (beam & 1) {
+        m_lastLine = beam & 2;
+        m_inVBlank = beam & 4;
+        m_framePresented = beam & 8;
+    } else {
+        // A pre-CountersBeam state stored the hblank count of the old fixed-length model and no beam
+        // flags. Derive the flags from that count against the current range; they re-converge within
+        // a frame once the counters start running. The field flag is worked out below.
+        auto &gpu = PCSX::g_emulator->m_gpu;
+        const auto [y1, y2] = gpu->verticalRange();
+        const uint32_t mode = gpu->getStatusControl(8);
+        const bool pal = mode & 0x08;
+        const uint32_t frame = (mode & 0x20) ? (pal ? 313 : 263) : (pal ? 314 : 263);
+        m_inVBlank = (m_hSyncCount < y1) || (m_hSyncCount >= y2);
+        m_lastLine = m_hSyncCount + 1 >= frame;
+        // Those builds presented each frame on the hblank count's fixed vblank line. Once past it,
+        // the frame is presented, so neither this frame's Y2 nor its wrap presents it again; before
+        // it, the next Y2 or wrap does.
+        m_framePresented =
+            m_hSyncCount >= kOldVBlankStart[PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>()];
+    }
     calculateHsync();
+    if (!(beam & 1)) {
+        // In 480i a pre-CountersBeam state reported the parity of the vblanks it counted, flipped by
+        // field_flags bit 1 and turned over on the frame's last line before Y2, with its hblank count
+        // taken from a fixed vblank line. Keep the field it reported at the saved position.
+        auto &gpu = PCSX::g_emulator->m_gpu;
+        const uint32_t mode = gpu->getStatusControl(8);
+        if (mode & 0x20) {
+            const auto video = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>();
+            const uint32_t total = m_HSyncTotal[video];
+            const uint32_t sinceVBlank = (m_hSyncCount % total + total - kOldVBlankStart[video]) % total;
+            const bool flipped = w->state.get<GPUField>().get<GPUFieldFlags>().value & 2;
+            const bool field = ((counters.get<FieldCount>().value & 1) == 0) != flipped;
+            const uint32_t frame = ((mode & 0x08) ? 312 : 262) + (field ? 1 : 0);
+            const uint32_t lastLine = frame - 1 - std::min(gpu->verticalRange().second, frame - 1);
+            gpu->m_fieldFlag = (sinceVBlank >= lastLine) ? !field : field;
+        }
+    }
     // The line in flight keeps its saved length, and the remainder carries on from where it was,
     // so a restored state replays the same hblank times. A state saved before the remainder was
     // stored loads it as 0.
