@@ -41,6 +41,9 @@ jobs:
       - name: Check Lua tests are in the solution
         if: matrix.arch == 'x86_64'
         run: ./.github/scripts/check-sln-lua.sh
+      - name: Check pcsx-redux.nix matches the submodules
+        if: matrix.arch == 'x86_64'
+        run: ./.github/scripts/check-nix-pins.sh
       - name: Fetch submodules
         run: ./.github/scripts/update-submodules.sh
       - run: |
