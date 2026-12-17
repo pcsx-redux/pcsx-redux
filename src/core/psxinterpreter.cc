@@ -131,6 +131,16 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     virtual RunUntilResult RunUntil(uint32_t stopPC, uint64_t cycleBudget) override;
     virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent, uint64_t& violations,
                                     bool& clean) override;
+    /* Set while execBlock is inside an instruction's handler, which is where a Lua handler run by a
+       guest access gets called from: a PCSX.execSlots function or a Lua read or write handler. A
+       guest run started from there would execute instructions in the middle of this one, so
+       RunUntil and RunSlice refuse it. Cleared on the way out even when a handler throws. */
+    bool m_inInstruction = false;
+    struct InstructionScope {
+        bool& flag;
+        explicit InstructionScope(bool& f) : flag(f) { flag = true; }
+        ~InstructionScope() { flag = false; }
+    };
     // Nothing the guest started is still pending in the cpu object: see RunSlice.
     bool sliceIsClean() const {
         if (m_nextIsDelaySlot || m_inDelaySlot || m_nextIsBranchSlot) return false;
@@ -1215,11 +1225,11 @@ void InterpretedCPU::psxSWL(uint32_t code) {
     auto& mem_ = *PCSX::g_emulator->m_mem;
     uint32_t mem = 0;
     if (!mem_.decodesBusError(addr)) {
-        mem = mem_.read32Masked(addr, 0);
+        mem = mem_.read32Preserved(addr);
     } else if (mem_.luaHandlesUnknown(false)) {
         // Armed, a gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
         armBusError();
-        mem = mem_.read32Masked(addr, 0);
+        mem = mem_.read32Preserved(addr);
     }
 
     armBusError();
@@ -1247,11 +1257,11 @@ void InterpretedCPU::psxSWR(uint32_t code) {
     auto& mem_ = *PCSX::g_emulator->m_mem;
     uint32_t mem = 0;
     if (!mem_.decodesBusError(addr)) {
-        mem = mem_.read32Masked(addr, 0);
+        mem = mem_.read32Preserved(addr);
     } else if (mem_.luaHandlesUnknown(false)) {
         // Armed, a gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
         armBusError();
-        mem = mem_.read32Masked(addr, 0);
+        mem = mem_.read32Preserved(addr);
     }
 
     armBusError();
@@ -1905,7 +1915,7 @@ PCSX::R3000Acpu::RunUntilResult InterpretedCPU::RunUntil(uint32_t stopPC, uint64
        here, since the execBlock below has debug off. An ExecutionFlow event listener is
        fine, since those fire from hasToRun() between blocks, which is the same point
        UI::shellReached does its own wholesale register surgery from. */
-    if (m_inRunUntil) return RunUntilResult::Reentered;
+    if (m_inRunUntil || m_inInstruction) return RunUntilResult::Reentered;
     m_inRunUntil = true;
     /* Even at a clean boundary a branch may have left a delay slot pending, and the callee
        must not inherit it. Park the bookkeeping and hand it back untouched. */
@@ -1981,8 +1991,9 @@ PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, b
     ZoneScoped;
     clean = true;
     /* Same hazard as RunUntil: a nested run would re-enter execBlock on top of a live one. The
-       flag is shared, so each of the two refuses to start inside the other. */
-    if (m_inRunUntil) return RunSliceResult::Reentered;
+       flag is shared, so each of the two refuses to start inside the other, and both refuse to
+       start from inside an instruction, whatever is running it. */
+    if (m_inRunUntil || m_inInstruction) return RunSliceResult::Reentered;
     m_inRunUntil = true;
     m_inRunSlice = true;
     m_stopSlice = false;
@@ -2011,7 +2022,8 @@ PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, b
     }};
 
     const uint64_t start = m_regs.cycle;
-    const uint64_t deadline = start + cycleBudget;
+    // Saturated: a budget near UINT64_MAX would otherwise wrap to a deadline already behind us.
+    const uint64_t deadline = (cycleBudget > UINT64_MAX - start) ? UINT64_MAX : start + cycleBudget;
     auto result = RunSliceResult::Cycles;
     /* A chain of branches each sitting in the previous one's delay slot is never clean, so the
        walk to the boundary has to give up somewhere. No real code comes close. */
@@ -2100,7 +2112,10 @@ inline void InterpretedCPU::execBlock() {
         if ((m_regs.pc & 0xffc00000) == 0xbfc00000) m_regs.cycle += PCSX::Emulator::BIAS * 10;
 
         cIntFunc_t func = userFetchError ? &InterpretedCPU::psxUserFetchError : s_pPsxBSC[code >> 26];
-        (*this.*func)(code);
+        {
+            InstructionScope inInstruction(m_inInstruction);
+            (*this.*func)(code);
+        }
 
         m_currentDelayedLoad ^= 1;
         flushCurrentDelayedLoad();

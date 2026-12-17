@@ -302,7 +302,7 @@ class R3000Acpu {
         OutOfCycles, /* the budget ran out first */
         Exception,   /* the guest took an exception */
         Unsupported, /* this cpu can't do it */
-        Reentered,   /* called from inside another RunUntil */
+        Reentered,   /* called from inside another RunUntil, or from inside an instruction */
     };
     /* Runs until pc reaches stopPC, the cycle budget is spent, or an exception is taken.
        Unlike Execute(), this doesn't run branchTest(), so counters, scheduled interrupts
@@ -321,7 +321,7 @@ class R3000Acpu {
         Cycles,         /* the budget ran out */
         Stopped,        /* stopSlice() was called */
         Unsupported,    /* this cpu can't do it */
-        Reentered,      /* called from inside another RunUntil or RunSlice */
+        Reentered,      /* called from inside another RunUntil or RunSlice, or an instruction */
         Unclean,        /* the guest never reached a clean boundary */
         FetchViolation, /* sandboxed, the next instruction is outside RAM; it didn't run */
     };

@@ -76,6 +76,7 @@ class Memory {
     // Aligned 32-bit accesses for LWL/LWR/SWL/SWR, which only consume or overwrite some bytes of the
     // word. Msan only checks the bytes set in byteMask (bit n = byte n of the word at address).
     uint32_t read32Masked(uint32_t address, uint32_t byteMask);
+    uint32_t read32Preserved(uint32_t address);
     void write32Masked(uint32_t address, uint32_t value, uint32_t byteMask);
     // Bytes of the aligned word touched by LWL/SWL and LWR/SWR, for the unaligned address
     static constexpr uint32_t leftByteMask(uint32_t address) { return (2 << (address & 3)) - 1; }
@@ -447,14 +448,20 @@ class Memory {
        are confined too, more tightly, by sandboxAllowsFetch(): only main RAM, through any
        segment or mirror, since the R3000A can't execute from the scratchpad. RunSlice asks it
        before every instruction, and a fetch it refuses counts a violation and ends the slice
-       before that instruction runs, with pc left on it. */
+       before that instruction runs, with pc left on it. PCdrv is off as well: a BREAK takes the
+       guest's own exception, as on hardware, rather than reaching host files and guest memory
+       from the emulator's side. */
     bool m_sandbox = false;
     uint64_t m_sandboxViolations = 0;
-    bool sandboxBlocks(uint32_t address) {
+    // Where a sandboxed guest's data accesses may go. Counts nothing.
+    bool sandboxAllowsData(uint32_t address) const {
         const uint32_t page = address >> 16;
         const uint8_t *pointer = m_readLUT[page];
-        if (pointer && (pointer >= m_wram) && (pointer < m_wram + ramSize())) return false;
-        if ((page == 0x1f80 || page == 0x9f80 || page == 0xbf80) && ((address & 0xffff) < 0x400)) return false;
+        if (pointer && (pointer >= m_wram) && (pointer < m_wram + ramSize())) return true;
+        return (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) && ((address & 0xffff) < 0x400);
+    }
+    bool sandboxBlocks(uint32_t address) {
+        if (sandboxAllowsData(address)) return false;
         m_sandboxViolations++;
         return true;
     }

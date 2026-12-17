@@ -702,3 +702,209 @@ function TestRunSlice:test_without_sandbox_rom_runs()
     lu.assertEquals(regs.pc, 0xbfc00004)
     lu.assertEquals(regs.GPR.n.t0, t0)
 end
+
+-- A budget too large for 64 bits means no limit, and so does one close enough to the top that
+-- adding it to the clock would wrap: neither may end the slice before it starts.
+function TestRunSlice:test_a_budget_past_the_top_means_no_limit()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    enableStores()
+    -- Moves the clock far enough along for the last budget to wrap it.
+    assemble(CODE, 'b -1\nnop')
+    fresh(CODE)
+    PCSX.runSlice { cycles = 8192 }
+    assemble(CODE, [[
+        lui   $t0, 0x1f80
+        addiu $t1, $zero, 3
+        addiu $t3, $t3, 1
+        sb    $t1, 0x2081($t0)
+        b     -3
+        nop
+    ]])
+    local savedSlot = PCSX.execSlots[3]
+    local calls
+    PCSX.execSlots[3] = function()
+        calls = calls + 1
+        if calls == 3 then PCSX.stopSlice() end
+    end
+    for _, budget in ipairs { math.huge, 2 ^ 64, 2 ^ 64 - 2048 } do
+        calls = 0
+        fresh(CODE)
+        lu.assertTrue(regs.cycle > 4096, 'needs a clock far enough along for the budget to wrap it')
+        local r = PCSX.runSlice { cycles = budget }
+        lu.assertEquals(r.status, 'stopped', tostring(budget))
+        lu.assertEquals(calls, 3, tostring(budget))
+        lu.assertEquals(regs.GPR.n.t3, 3, tostring(budget))
+    end
+    PCSX.execSlots[3] = savedSlot
+end
+
+-- Outside any slice, an execSlots handler still runs from the middle of the store that calls it,
+-- here one sitting in a taken branch's delay slot. A guest run started from there is refused
+-- before it executes anything, the fallthrough in particular.
+function TestRunSlice:test_runs_from_inside_an_instruction_are_refused()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    enableStores()
+    assemble(OTHER, 'jr $ra\nnop')
+    assemble(CODE, [[
+        lui   $t0, 0x1f80
+        addiu $t1, $zero, 9
+        b     2
+        sb    $t1, 0x2081($t0)
+        addiu $t2, $t2, 1
+        b     -1
+        nop
+    ]])
+    fresh(CODE)
+    local co = coroutine.running()
+    local calls, runSliceOk, runSliceErr, callOk, callErr = 0
+    local savedSlot = PCSX.execSlots[9]
+    PCSX.execSlots[9] = function()
+        calls = calls + 1
+        runSliceOk, runSliceErr = pcall(PCSX.runSlice, { cycles = 0 })
+        callOk, callErr = pcall(PCSX.callGuest, { pc = OTHER })
+        PCSX.pauseEmulator()
+        -- The first event loop tick after the pause still runs on the emulation stack.
+        local timer, ticks = luv.new_timer(), 0
+        timer:start(0, 1, function()
+            ticks = ticks + 1
+            if ticks < 2 then return end
+            timer:stop()
+            timer:close()
+            coroutine.resume(co)
+        end)
+    end
+    PCSX.resumeEmulator()
+    coroutine.yield()
+    PCSX.execSlots[9] = savedSlot
+    lu.assertEquals(calls, 1)
+    lu.assertFalse(runSliceOk)
+    lu.assertStrContains(tostring(runSliceErr), 'can\'t be nested')
+    lu.assertFalse(callOk)
+    lu.assertStrContains(tostring(callErr), 'can\'t be nested')
+    lu.assertEquals(regs.GPR.n.t2, 0, 'the branch fallthrough ran')
+end
+
+-- SWL and SWR read the word whose bytes they keep, but that read is the emulator's: one refused
+-- store is one violation.
+function TestRunSlice:test_sandbox_counts_a_refused_swl_or_swr_once()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    enableStores()
+    local sram = ffi.cast('uint32_t*', ffi.cast('void**', PCSX.getReadLUT())[0xbfa0])
+    lu.assertTrue(sram ~= nil)
+    sram[1] = 0
+    assemble(CODE, [[
+        lui   $t0, 0xbfa0
+        lui   $t1, 0x1234
+        swl   $t1, 5($t0)
+        swr   $t1, 6($t0)
+        b     -1
+        nop
+    ]])
+    fresh(CODE)
+    local r = PCSX.runSlice { cycles = 100, sandbox = true }
+    lu.assertEquals(r.violations, 2)
+    lu.assertEquals(sram[1], 0)
+end
+
+-- MSAN memory is no more reachable through the unaligned loads and stores than through LW and SW.
+function TestRunSlice:test_sandbox_covers_msan_through_unaligned_accesses()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    enableStores()
+    local lut = ffi.cast('void**', PCSX.getReadLUT())
+    -- MSAN can be started only once per run, and nothing here can stop it again.
+    if lut[0x2000] == nil then
+        assemble(CODE, [[
+            lui   $t0, 0x1f80
+            sb    $zero, 0x2089($t0)
+            b     -1
+            nop
+        ]])
+        fresh(CODE)
+        PCSX.runSlice { cycles = 20 }
+        lu.assertTrue(lut[0x2000] ~= nil, 'MSAN did not start')
+    end
+    -- Allocates a word and sets it, so reading it back is legal for MSAN.
+    assemble(CODE, [[
+        lui   $t0, 0x1f80
+        addiu $a0, $zero, 16
+        lw    $s0, 0x208c($t0)
+        lui   $t1, 0x1122
+        ori   $t1, $t1, 0x3344
+        sw    $t1, 0($s0)
+        b     -1
+        nop
+    ]])
+    fresh(CODE)
+    PCSX.runSlice { cycles = 50 }
+    local word = regs.GPR.n.s0
+    lu.assertTrue(word >= 0x20000000 and word < 0x80000000, string.format('s0 = 0x%08x', word))
+    assemble(CODE, [[
+        lui   $t1, 0xaabb
+        ori   $t1, $t1, 0xccdd
+        lwl   $t2, 3($s0)
+        lwr   $t3, 0($s0)
+        swl   $t1, 3($s0)
+        swr   $t1, 0($s0)
+        b     -1
+        nop
+    ]])
+    fresh(CODE)
+    regs.GPR.n.s0 = word
+    local r = PCSX.runSlice { cycles = 100, sandbox = true }
+    lu.assertEquals(r.violations, 4)
+    lu.assertEquals(regs.GPR.n.t2, 0)
+    lu.assertEquals(regs.GPR.n.t3, 0)
+    assemble(CODE, [[
+        lw    $t4, 0($s0)
+        nop
+        b     -1
+        nop
+    ]])
+    fresh(CODE)
+    regs.GPR.n.s0 = word
+    PCSX.runSlice { cycles = 50 }
+    lu.assertEquals(regs.GPR.n.t4, 0x11223344)
+end
+
+-- PCdrv would reach host files, and guest memory from the emulator's side. Under the sandbox a
+-- BREAK takes the guest's own exception instead.
+function TestRunSlice:test_sandbox_turns_pcdrv_off()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    enableStores()
+    assemble(0x80000080, [[
+        mfc0  $k0, $epc
+        mfc0  $k1, $cause
+        sw    $k0, 0x7f00($zero)
+        sw    $k1, 0x7f04($zero)
+        addiu $k0, $k0, 4
+        jr    $k0
+        rfe
+    ]])
+    assemble(CODE, [[
+        break 0x101
+        b     -1
+        nop
+    ]])
+    local function run(sandbox)
+        ram32(0x80007f00)[0] = 0
+        ram32(0x80007f04)[0] = 0
+        fresh(CODE)
+        regs.GPR.n.v0 = 0x55
+        return PCSX.runSlice { cycles = 200, sandbox = sandbox }
+    end
+    local savedPCdrv = PCSX.settings.emulator.Debug.PCdrv
+    PCSX.settings.emulator.Debug.PCdrv = true
+    -- Without the sandbox PCinit answers in v0, and no exception is taken.
+    local ok, err = pcall(run, false)
+    local plainV0, plainEPC = regs.GPR.n.v0, ram32(0x80007f00)[0]
+    local r
+    if ok then ok, r = pcall(run, true) end
+    PCSX.settings.emulator.Debug.PCdrv = savedPCdrv
+    lu.assertTrue(ok, tostring(err or r))
+    lu.assertEquals(plainV0, 0)
+    lu.assertEquals(plainEPC, 0)
+    lu.assertEquals(r.status, 'cycles')
+    lu.assertEquals(ram32(0x80007f00)[0], CODE)
+    lu.assertEquals(bit.band(ram32(0x80007f04)[0], 0x7c), 9 * 4) -- Bp
+    lu.assertEquals(regs.GPR.n.v0, 0x55)
+end

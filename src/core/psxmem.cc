@@ -782,6 +782,8 @@ void PCSX::Memory::write32(uint32_t address, uint32_t value) {
 uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
         g_emulator->m_cpu->m_regs.cycle += 1;
+        if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
+            return 0;
         switch (msanGetStatus(address, byteMask)) {
             case MsanStatus::UNINITIALIZED:
                 g_system->log(LogClass::CPU, _("32-bit read from usable but uninitialized msan memory: %8.8lx\n"),
@@ -799,9 +801,22 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
     return read32(address);
 }
 
+/* The word SWL and SWR read for the bytes they keep. That read is the emulator's, not the guest's:
+   under the sandbox a refused address reads 0 and charges its cycle as read32Masked would, but
+   counts nothing, and the store that follows counts the one forbidden access. */
+uint32_t PCSX::Memory::read32Preserved(uint32_t address) {
+    if (m_sandbox && !sandboxAllowsData(address)) [[unlikely]] {
+        g_emulator->m_cpu->m_regs.cycle += 1;
+        return 0;
+    }
+    return read32Masked(address, 0);
+}
+
 void PCSX::Memory::write32Masked(uint32_t address, uint32_t value, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
         g_emulator->m_cpu->m_regs.cycle += 1;
+        if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
+            return;
         if (!msanValidateWrite(address, byteMask)) {
             g_system->log(LogClass::CPU, _("32-bit write to unusable msan memory: %8.8lx\n"), address);
             g_system->testQuit(c_msanExitCode);

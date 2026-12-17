@@ -774,8 +774,8 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 regs.pc.raw() = savedPC;
                 regs.cycle = savedCycle;
                 return L.error(
-                    "callGuest can't be nested: this one was called from inside another guest call, from a Lua "
-                    "handler run by one of its accesses, such as a PCSX.execSlots function. An ExecutionFlow event "
+                    "callGuest can't be nested: this one was called from inside another guest call, or from a Lua "
+                    "handler run by a guest access, such as a PCSX.execSlots function. An ExecutionFlow event "
                     "listener is a fine place to call from; the middle of an instruction is not.");
             }
             if (outcome == R3000Acpu::RunUntilResult::Unsupported) {
@@ -929,7 +929,9 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
             L.pop();
             // Converting a negative or NaN double to an unsigned integer is undefined.
             if (!(cyclesArg >= 0)) return L.error("runSlice needs a non-negative number of cycles");
-            const uint64_t cycles = uint64_t(cyclesArg);
+            // So is converting one too large for it. 2^64 is the first double that doesn't fit, and
+            // anything from there up, math.huge included, means no limit.
+            const uint64_t cycles = (cyclesArg >= 18446744073709551616.0) ? UINT64_MAX : uint64_t(cyclesArg);
             L.getfield("sandbox", 1);
             const bool sandbox = L.toboolean();
             L.pop();
@@ -942,8 +944,8 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 case R3000Acpu::RunSliceResult::Reentered:
                     return L.error(
                         "runSlice can't be nested: this one was called from inside another runSlice or callGuest, "
-                        "from a Lua handler run by one of its accesses, such as a PCSX.execSlots function. Use "
-                        "PCSX.stopSlice() there instead.");
+                        "or from a Lua handler run by a guest access, such as a PCSX.execSlots function. Inside "
+                        "a runSlice, use PCSX.stopSlice() there instead.");
                 case R3000Acpu::RunSliceResult::Unsupported:
                     return L.error(
                         "runSlice needs the interpreter: the recompilers emit no per-instruction checks, so they "
