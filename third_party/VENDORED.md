@@ -35,6 +35,7 @@ Local overrides of submodule or upstream files, compared against the submodule p
 | Path | Overrides |
 |---|---|
 | `lua-wasm-patch` | four PUC-Lua sources from https://github.com/lua/lua at 1ab3208 |
+| `puc-lua-compat` | PUC-Lua 5.4.7 headers (`lua.h`, `luaconf.h`, `lauxlib.h`, `lualib.h`) for the wasm build, plus local shims `lua.hpp`, `luajit.h`, `lua51-compat.h` |
 | `libffi-wasm-config` | libffi headers for https://github.com/libffi/libffi at 303a003, `FFI_EXEC_STATIC_TRAMP` undefined |
 | `thorvg-config` | thorvg's generated `config.h` (1.1.2) and its GL loader |
 | `SDL_build_config.h` | SDL3's build config |
