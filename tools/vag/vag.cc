@@ -192,6 +192,12 @@ its period exact, unless -no-unroll is given or it wouldn't fit in sound RAM.
 
     std::filesystem::path outputPath = output.has_value() ? std::filesystem::path(*output) : input;
     if (!output) outputPath.replace_extension(raw ? ".spu" : ".vag");
+    // Truncating the output first would lose the input on a failed write.
+    std::error_code sameFile;
+    if (std::filesystem::equivalent(outputPath, input, sameFile)) {
+        fmt::print("The output file is the input file: {}\n", outputPath.string());
+        return -1;
+    }
     PCSX::IO<PCSX::File> out(new PCSX::PosixFile(outputPath, PCSX::FileOps::TRUNCATE));
     if (out->failed()) {
         fmt::print("Unable to open output file: {}\n", outputPath.string());
