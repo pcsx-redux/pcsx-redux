@@ -169,11 +169,13 @@ class File {
     // A failed or empty read gives an empty slice: read() returns -1 at the end of the file.
     Slice read(ssize_t size) {
         void* data = malloc(size);
+        if (!data) return {};
         return acquireRead(data, read(data, size));
     }
 
     Slice readAt(ssize_t size, ssize_t pos) {
         void* data = malloc(size);
+        if (!data) return {};
         return acquireRead(data, readAt(data, size, pos));
     }
 

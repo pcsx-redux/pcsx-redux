@@ -290,6 +290,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\memcpy.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\memset.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\pcdrv.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\pcdrv-args.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\psyqo.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\rumble.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sio1-misc.cc" />
