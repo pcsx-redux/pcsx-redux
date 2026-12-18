@@ -174,6 +174,10 @@ its period exact, unless -no-unroll is given or it wouldn't fit in sound RAM.
                        outputRate);
             return -1;
         }
+        if (end > double(UINT32_MAX)) {
+            fmt::print("The audio is too long for a looped VAG.\n");
+            return -1;
+        }
         options.loop = PCSX::VAG::Loop{uint32_t(start), uint32_t(end)};
         fmt::print("Loop from the WAV file: samples {} to {}\n", start, end);
     }
