@@ -262,6 +262,7 @@ void PCSX::Emulator::reset() {
     m_rewindCapturePending = false;
     m_rewindRestartPending = false;
     m_vsyncPending = 0;
+    m_frameStepStale = 0;
 }
 
 void PCSX::Emulator::shutdown() {
