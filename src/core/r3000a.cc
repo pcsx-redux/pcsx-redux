@@ -348,7 +348,15 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                         IO<File> file = *filei;
                         // Clamped first: read() allocates the size it is given.
                         size_t left = file->size() - file->rTell();
-                        auto slice = file->read(std::min(static_cast<size_t>(regs.a2), left));
+                        const size_t want = std::min(static_cast<size_t>(regs.a2), left);
+                        auto slice = file->read(want);
+                        // Nothing read with bytes left means the read itself failed.
+                        if (want && !slice.size()) {
+                            regs.v0 = -1;
+                            regs.v1 = -1;
+                            m_regs.pc.increment();
+                            return false;
+                        }
                         regs.v0 = 0;
                         regs.v1 = slice.size();
                         if (slice.size()) memFile->writeAt(std::move(slice), regs.a3);
