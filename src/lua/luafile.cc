@@ -84,6 +84,12 @@ void httpRequest(const char* method, const char* url, const char* const* headers
         void (*callback)(int64_t status, const void* body, uint64_t size, const char* error);
         std::string body;
     };
+    emscripten_fetch_attr_t attr;
+    emscripten_fetch_attr_init(&attr);
+    if (strlen(method) >= sizeof(attr.requestMethod)) {
+        callback(0, nullptr, 0, "HTTP method name too long");
+        return;
+    }
     auto context = new Context{callback, std::string(reinterpret_cast<const char*>(body), bodySize)};
     std::vector<std::string> split;
     for (uint64_t i = 0; i < headerCount; i++) {
@@ -99,9 +105,7 @@ void httpRequest(const char* method, const char* url, const char* const* headers
     for (auto& str : split) pairs.push_back(str.c_str());
     pairs.push_back(nullptr);
 
-    emscripten_fetch_attr_t attr;
-    emscripten_fetch_attr_init(&attr);
-    strncpy(attr.requestMethod, method, sizeof(attr.requestMethod) - 1);
+    strcpy(attr.requestMethod, method);
     attr.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY;
     attr.requestHeaders = pairs.data();
     if (bodySize) {
@@ -124,7 +128,11 @@ void httpRequest(const char* method, const char* url, const char* const* headers
     };
     attr.onsuccess = done;
     attr.onerror = done;
-    emscripten_fetch(&attr, url);
+    // A null return means emscripten could not even start the request, and then neither handler runs.
+    if (!emscripten_fetch(&attr, url)) {
+        callback(0, nullptr, 0, "unable to start the request");
+        delete context;
+    }
 #else
     PCSX::UvHttpRequest::Request request;
     request.method = method;
