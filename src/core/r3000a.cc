@@ -546,6 +546,7 @@ void PCSX::R3000Acpu::branchTestEvents() {
         checkAndUpdate(Schedule::GPUOTCDMA, gpuotcInterrupt);
         checkAndUpdate(Schedule::CDRDMA, g_emulator->m_cdrom->scheduledDmaCallback);
         checkAndUpdate(Schedule::LUA, g_emulator->m_lua->interrupt);
+        checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->captureIrqDue(); });
         m_regs.lowestTarget = lowestTarget;
     }
     auto& mem = g_emulator->m_mem;

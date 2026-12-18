@@ -43,6 +43,8 @@ class SPUInterface {
     virtual ~SPUInterface() {}
 
     void interrupt();
+    // CPU thread, from Schedule::SPUIRQ: the capture-area IRQ armed by the SPU is due now.
+    virtual void captureIrqDue() = 0;
     virtual bool open() = 0;
     virtual long init(void) = 0;
     virtual long shutdown(void) = 0;
