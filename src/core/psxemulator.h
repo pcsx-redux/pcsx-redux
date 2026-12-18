@@ -417,6 +417,9 @@ class Emulator {
     bool m_frameStepPending = false;
     // Bumped by each frameStep(), never 0 for a requested step.
     uint64_t m_frameStepGeneration = 0;
+    // Vsyncs still pending when the step was asked for: they belong to the frame already shown,
+    // so they are dispatched without ending the step.
+    unsigned m_frameStepStale = 0;
     EventBus::Listener m_listener;
 };
 

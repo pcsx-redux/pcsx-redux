@@ -305,6 +305,10 @@ void PCSX::Emulator::dispatchVSync() {
 
         // The vsyncs still pending stay so until the emulation runs again.
         if (frameStep && m_frameStepPending && m_frameStepGeneration == frameStep) {
+            if (m_frameStepStale) {
+                m_frameStepStale--;
+                continue;
+            }
             g_system->pause();
             break;
         }
@@ -315,6 +319,7 @@ void PCSX::Emulator::frameStep() {
     if (g_system->running()) return;
     m_frameStepPending = true;
     m_frameStepGeneration++;
+    m_frameStepStale = m_vsyncPending;
     g_system->resume();
 }
 
