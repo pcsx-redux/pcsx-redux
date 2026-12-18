@@ -128,8 +128,8 @@ let
     ({
       owner = "Taywee";
       repo = "args";
-      rev = "794f2dc7caa306984cf385cbb8e7176146514959";
-      hash = "sha256-S5FaAtPY/mXsQ8aYsluxwwYZ1CK20/DRew3ltRkm2z8=";
+      rev = "35414206ed9b8aa838a4a0b4c9194604c564d5ac";
+      hash = "sha256-bBW4ElztuMgtgeYF3VfEBA1Lgn+c2LYyjPFAMqDJWWw=";
     })
     ({
       owner = "pcsx-redux";
