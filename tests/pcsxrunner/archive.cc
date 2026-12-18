@@ -369,3 +369,181 @@ return autoexecGot
                            {"autoexec.lua", c_runA}});
     EXPECT_EQ(run(), 0);
 }
+
+// The `require` Lua function loads modules from archives, and resolves relative to the calling file.
+TEST_F(ArchiveFilesTest, Require) {
+    writeZip("files.zip", {{"archive-test-moddir/a.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive'
+end
+return M
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function()
+    local M = require('archive-test-moddir.a')
+    return M.exported()
+end)
+
+if success and result == 'from archive' then
+    PCSX.quit(0)
+else
+    print('archive-test-moddir.a returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+TEST_F(ArchiveFilesTest, RequireInit) {
+    writeZip("files.zip", {{"archive-test-moddir/a/init.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive'
+end
+return M
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function()
+    local M = require('archive-test-moddir.a')
+    return M.exported()
+end)
+
+if success and result == 'from archive' then
+    PCSX.quit(0)
+else
+    print('archive-test-moddir.a returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+TEST_F(ArchiveFilesTest, RequireBoth) {
+    writeZip("files.zip", {{"archive-test-moddir/a/init.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive but wrong file'
+end
+return M
+)"},
+                           {"archive-test-moddir/a.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive'
+end
+return M
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function()
+    local M = require('archive-test-moddir.a')
+    return M.exported()
+end)
+
+if success and result == 'from archive' then
+    PCSX.quit(0)
+else
+    print('archive-test-moddir.a returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+TEST_F(ArchiveFilesTest, RequireNotPresent) {
+    writeZip("files.zip", {{"archive-test-moddir/a/init.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive but wrong file'
+end
+return M
+)"},
+                           {"archive-test-moddir/a.lua", R"(
+local M = {}
+function M.exported()
+    return 'from archive'
+end
+return M
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(require, 'unknown.or.non.present.a')
+
+if success then
+    print('require of a missing module returned: ' .. tostring(result))
+    PCSX.quit(1)
+elseif not tostring(result):find('unknown.or.non.present.a', 1, true) then
+    print('error does not name the missing module: ' .. tostring(result))
+    PCSX.quit(1)
+else
+    PCSX.quit(0)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+TEST_F(ArchiveFilesTest, RequireSiblingOfCaller) {
+    writeZip("files.zip", {{"pkg/main.lua", R"(
+return require('child')
+)"},
+                           {"pkg/child.lua", R"(
+return 'sibling'
+)"},
+                           {"child.lua", R"(
+return 'root'
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function() return require('pkg.main') end)
+
+if success and result == 'sibling' then
+    PCSX.quit(0)
+else
+    print('pkg.main returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+TEST_F(ArchiveFilesTest, RequireSiblingOfCallerInit) {
+    writeZip("files.zip", {{"pkg/init.lua", R"(
+local ok, child = pcall(require, 'child')
+return child
+)"},
+                           {"pkg/child.lua", R"(
+return 'sibling'
+)"},
+                           {"child.lua", R"(
+return 'root'
+)"},
+                           {"autoexec.lua", R"(
+local success, result = pcall(function() return require('pkg') end)
+
+if success and result == 'sibling' then
+    PCSX.quit(0)
+else
+    print('pkg returned: ' .. tostring(result))
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// Each searcher miss is its own "\n\t"-prefixed line of the not-found error.
+TEST_F(ArchiveFilesTest, RequireMissMessageFormat) {
+    writeZip("files.zip", {{"x.lua", "return 1\n"}, {"autoexec.lua", R"(
+local ok, msg = pcall(require, 'nope.x')
+msg = tostring(msg)
+local first = msg:find('\n', 1, true)
+local header = first and msg:sub(1, first - 1) or msg
+local _, count = msg:gsub('no archive', '')
+if not ok and header == "module 'nope.x' not found:" and count == 2 and
+   msg:find('\n\tno archive or relative file found for nope.x as nope/x.lua\n', 1, true) and
+   msg:find('\n\tno archive or relative file found for nope.x as nope/x/init.lua\n', 1, true) then
+    PCSX.quit(0)
+else
+    print('error was: [' .. msg .. ']')
+    PCSX.quit(1)
+end
+)"}});
+    EXPECT_EQ(run(), 0);
+}

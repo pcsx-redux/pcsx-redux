@@ -45,6 +45,17 @@ typedef struct {
     psxCP2Data CP2D;
     psxCP2Ctrl CP2C;
     const uint32_t rawPC;
+    uint32_t code;
+    uint64_t cycle;
+    uint64_t previousCycles;
+    uint32_t scheduleMask;
+    bool spuInterrupt;
+    uint64_t scheduleTargets[32];
+    uint64_t lowestTarget;
+    uint64_t muldivReady;
+    uint64_t gteReady;
+    uint8_t iCacheAddr[0x1000];
+    uint8_t iCacheCode[0x1000];
 } psxRegisters;
 
 enum BreakpointType { Exec, Read, Write };

@@ -118,7 +118,10 @@ PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::validateEdcEcc(std::shared_ptr<CDRI
                              std::memcmp(buffer + 2348, zeroes, 4) != 0;
                 } else {
                     edcBad = std::memcmp(computed + 2072, buffer + 2072, 4) != 0;
-                    eccBad = std::memcmp(computed + 2076, buffer + 2076, 276) != 0;
+                    // Check the ECC against the sector's own bytes rather than against the regenerated
+                    // ECC: that one is computed over the corrected EDC, so a sector whose stored EDC is
+                    // wrong but whose ECC was generated over it would otherwise read as an ECC failure too.
+                    eccBad = !IEC60908b::checkECC(buffer);
                 }
             }
         }
@@ -610,7 +613,7 @@ headers and subheader file boundary markers.)"));
             const char* typeStr;
             switch (entry.type) {
                 case FlatEntry::File:
-                    typeStr = _("File");
+                    typeStr = C_("File type", "File");
                     break;
                 case FlatEntry::Directory:
                     typeStr = _("<DIR>");

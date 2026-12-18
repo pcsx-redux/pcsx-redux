@@ -31,7 +31,9 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -227,7 +229,8 @@ namespace {
 // Serves each canned HTTP response to one connection, in order, then closes it.
 class CannedServer {
   public:
-    explicit CannedServer(std::vector<std::string> responses) {
+    // Each response goes out after the delay, so a test can act while the download is in progress.
+    explicit CannedServer(std::vector<std::string> responses, std::chrono::milliseconds delay = {}) {
         // A proxy from the environment would take the request away from the listener.
         if (auto old = getenv("no_proxy")) m_oldNoProxy = old;
         setenv("no_proxy", "127.0.0.1", 1);
@@ -240,7 +243,7 @@ class CannedServer {
         socklen_t len = sizeof(addr);
         getsockname(m_listener, reinterpret_cast<sockaddr*>(&addr), &len);
         m_port = ntohs(addr.sin_port);
-        m_thread = std::thread([this, responses = std::move(responses)]() {
+        m_thread = std::thread([this, delay, responses = std::move(responses)]() {
             for (auto& response : responses) {
                 int c = accept(m_listener, nullptr, nullptr);
                 if (c < 0) return;
@@ -251,6 +254,7 @@ class CannedServer {
                     if (n <= 0) break;
                     request.append(buf, n);
                 }
+                std::this_thread::sleep_for(delay);
                 send(c, response.data(), response.size(), MSG_NOSIGNAL);
                 ::close(c);
             }
@@ -321,7 +325,103 @@ TEST(UvFile, RedirectDownloadSizedToTarget) {
     ASSERT_EQ(file->size(), 50u);
     EXPECT_EQ(file->readString(50), target);
 }
+
+// Asking for the size or eof of a download in progress leaves waitCache() usable afterwards.
+TEST(UvFile, WaitCacheAfterSizeAndEofDuringDownload) {
+    CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n0123456789"},
+                        std::chrono::milliseconds(300));
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
+    EXPECT_NE(file->cacheProgress(), 1.0f);
+    EXPECT_EQ(file->size(), 10u);
+    EXPECT_FALSE(file->eof());
+    EXPECT_NO_THROW(file->waitCache());
+    EXPECT_FALSE(file->failed());
+}
 #endif
+
+#if defined(__linux__)
+// Reading a download before it finished waits for it, so the size and the data are the final ones.
+TEST(UvFile, ReadBeforeDownloadFinishes) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 4), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+    std::string body = "0123456789abcdefghij";
+    std::thread server([listener, &body]() {
+        int c = accept(listener, nullptr, nullptr);
+        if (c < 0) return;
+        char buf[4096];
+        std::string request;
+        while (request.find("\r\n\r\n") == std::string::npos) {
+            auto n = recv(c, buf, sizeof(buf), 0);
+            if (n <= 0) break;
+            request.append(buf, n);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        std::string response = "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n" + body;
+        send(c, response.data(), response.size(), MSG_NOSIGNAL);
+        ::close(c);
+    });
+    std::string url = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port)) + "/";
+    // A proxy from the environment would take the request away from the listener.
+    setenv("no_proxy", "127.0.0.1", 1);
+    {
+        UvThreadOp::UvThread uvThread;
+        IO<UvFile> file(new UvFile(url, UvFile::DOWNLOAD_URL));
+        EXPECT_FALSE(file->eof());
+        char b[20] = {};
+        EXPECT_EQ(file->read(b, 20), 20);
+        EXPECT_EQ(std::string(b, 20), body);
+        EXPECT_EQ(file->size(), 20u);
+    }
+    // Wakes the accept() if curl never connected, so the join cannot hang.
+    ::shutdown(listener, SHUT_RDWR);
+    server.join();
+    ::close(listener);
+}
+#endif
+
+// writeAt past the end grows the file, as write() does, with or without a cache.
+TEST(UvFile, WriteAtGrowsSize) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-writeat.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_FALSE(file->failed());
+    EXPECT_EQ(file->writeAt("abcd", 4, 0), 4);
+    EXPECT_EQ(file->size(), 4u);
+    Slice slice;
+    slice.copy("ef", 2);
+    file->writeAt(std::move(slice), 4);
+    EXPECT_EQ(file->size(), 6u);
+    EXPECT_EQ(file->closeAndWait(), 0);
+    EXPECT_EQ(std::filesystem::file_size(path), 6u);
+    std::ifstream in(path, std::ios::binary);
+    std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    EXPECT_EQ(contents, "abcdef");
+    std::filesystem::remove(path);
+}
+
+// A zero-byte writeAt past the end writes nothing, so it leaves the size alone, for both overloads.
+TEST(UvFile, EmptyWriteAtKeepsSize) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-writeat-empty.bin";
+    IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+    ASSERT_FALSE(file->failed());
+    EXPECT_EQ(file->writeAt("", 0, 4), 0);
+    EXPECT_EQ(file->size(), 0u);
+    file->writeAt(Slice(), 8);
+    EXPECT_EQ(file->size(), 0u);
+    EXPECT_EQ(file->closeAndWait(), 0);
+    EXPECT_EQ(std::filesystem::file_size(path), 0u);
+    std::filesystem::remove(path);
+}
 
 // Downloads that fail in the same uv tick all complete, so none is left waiting on its barrier.
 TEST(UvFile, SimultaneousDownloadFailuresAllComplete) {
@@ -405,6 +505,19 @@ TEST(UvFile, CloseRacesCacheCompletion) {
         }
         file->close();
         delete file;
+    }
+    std::filesystem::remove(path);
+}
+
+// The UvFiles widget offers a Cache button on canCache(); a download caches itself and must not offer one.
+TEST(UvFile, DownloadCannotStartCaching) {
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile("bogus://x/", UvFile::DOWNLOAD_URL));
+    EXPECT_FALSE(static_cast<UvThreadOp*>(file.operator->())->canCache());
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-cancache.bin";
+    {
+        IO<UvFile> local(new UvFile(path, FileOps::TRUNCATE));
+        EXPECT_TRUE(static_cast<UvThreadOp*>(local.operator->())->canCache());
     }
     std::filesystem::remove(path);
 }
