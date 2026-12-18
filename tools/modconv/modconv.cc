@@ -199,6 +199,8 @@ closer than rounding, is rounded, and modconv says so.
     const auto notesUsed = PCSX::ModConv::notesPerSample(patternData, cellMap);
     std::vector<std::optional<PCSX::ModConv::Stretch>> stretches(32);
     std::unique_ptr<PCSX::ADPCM::Encoder> encoder(new PCSX::ADPCM::Encoder);
+    // Looping samples force their loop start block to filter 0, which clips the next block without this.
+    encoder->setCarryCompensation(true);
     for (unsigned i = 0; i < 31; i++) {
         encoder->reset();
         auto& sample = modFile.get<ModSamples>()[i];

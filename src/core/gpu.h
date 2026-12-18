@@ -108,17 +108,24 @@ class GPU {
         bool field;     // the interlace field flag, GPUSTAT.13 on a v2 GPU
         bool active;    // between the GP1(07h) Y1 and Y2 lines
     };
-    // Where the beam is, in the display mode `mode` (a GP1(08h) word).
-    BeamPosition beamPosition(uint32_t mode);
+    BeamPosition beamPosition();
+    // GP1(07h) Y1 and Y2. Before the first GP1(07h) and after GP1(00h) they are Y1=10h, Y2=100h
+    // (kDefaultVerticalRange). With Y1 == Y2 no line is displayed and no vblank IRQ comes.
+    std::pair<uint32_t, uint32_t> verticalRange() const {
+        return {m_statusControl[7] & 0x3ff, (m_statusControl[7] >> 10) & 0x3ff};
+    }
+    static constexpr uint32_t kDefaultVerticalRange = 0x07000000 | (0x100 << 10) | 0x10;
     // When 0 or 1, readStatusFromBus() reports this as GPUSTAT.31 in NTSC 480i instead of following the
     // emulated beam, and leaves GPUSTAT.13 clear. Set by the GPU dump player.
     int8_t m_fieldOverride = -1;
-    // The interlace field flag a v2 GPU reports as GPUSTAT.13. While GP1(08h).5 is set it toggles on
-    // the last scanline of every frame, and the frame it is set in is the long one; it is derived
-    // from the counters' field parity, flipped when m_fieldPhase is set. While GP1(08h).5 is clear
-    // it holds m_heldField. Both are save-stated.
-    bool m_heldField = true;
-    bool m_fieldPhase = false;
+    // The interlace field flag a v2 GPU reports as GPUSTAT.13. While GP1(08h).5 is set the counters
+    // toggle it on the last scanline of every frame, and the frame it is set in is the long one;
+    // while GP1(08h).5 is clear it holds. GP1(00h) sets it.
+    bool m_fieldFlag = true;
+    // A GPUSTAT read in the two hblanks after GP1(00h) returns bit 23 from before it (measured on v0
+    // and v2 straight after the write, and the new value two hblanks later). GP1(03h) ends the hold.
+    uint64_t m_resetHoldUntil = 0;
+    uint32_t m_resetHoldStatus = 0;
     // Set while restoreState() replays the GP1 bank: the counters may not be restored yet, and
     // reading them would advance them, so the replay leaves the field flag alone.
     bool m_replayingGP1 = false;
@@ -127,6 +134,8 @@ class GPU {
     // field at a time while a dump is armed, so the dump's initial VRAM upload holds accurate fields.
     bool deinterlace();
     bool m_neverDeinterlace = false;
+    // How many rows of [y0, y1) are drawn when rows of parity skipParity are skipped (-1: none).
+    static uint32_t drawnRows(int y0, int y1, int skipParity);
     // Returns true when the transfer stopped part way, with MADR and BCR already set.
     bool dma(uint32_t madr, uint32_t bcr, uint32_t chcr);
     static void gpuInterrupt();
@@ -255,8 +264,10 @@ class GPU {
         m_readFifo->reset();
         m_processor->reset();
         m_defaultProcessor.setActive();
-        m_heldField = true;
-        m_fieldPhase = false;
+        m_fieldFlag = true;
+        m_resetHoldUntil = 0;
+        m_statusControl[7] = kDefaultVerticalRange;
+        m_statusControl[5] = 0x05000000;
     }
     virtual void clearVRAM() = 0;
     virtual GLuint getVRAMTexture() = 0;
@@ -1251,8 +1262,12 @@ class GPU {
     void addCopyDrawCycles(uint32_t cycles);
     void cancelCopyDrawCycles();
     bool drawing();
-    // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area.
-    uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows) const;
+    // NTSC 480i with GP0(E1h).10 clear: drawing primitives and GP0(02h) skip the rows whose
+    // (y & 1) is this value, the field not being displayed. -1 otherwise.
+    int fieldSkipParity();
+    // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area. Rows whose
+    // parity is skipParity are left out of both the area and *rows.
+    uint32_t clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows, int skipParity = -1) const;
     // CPU cycle at which the last GP0(80h) copy finishes; GPUSTAT bit 26 stays clear until then.
     uint64_t m_copyBusyUntil = 0;
 

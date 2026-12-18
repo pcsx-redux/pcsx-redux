@@ -22,6 +22,34 @@
 #include "spu/externals.h"
 #include "spu/interface.h"
 
+// The capture and decode-buffer walk (0x000-0xfff) passes (address & 0x3ff) / 2 once every
+// 0x200 samples and only the sample clock moves it, so an IRQ address there is hit at a cycle
+// known in advance. The mixer thread runs behind the CPU by a variable amount, so the CPU
+// schedules that hit itself and mixes up to it there, rather than taking the IRQ whenever it
+// next polls the mixer's flag. Um Jammer Lammy streams its guitar into the reverb work area
+// from this IRQ and garbles when it arrives late (redux#2970).
+void PCSX::SPU::impl::armCaptureIrq() {
+    auto &cpu = PCSX::g_emulator->m_cpu;
+    const uint32_t addr = static_cast<uint32_t>(spuIrq) << 3;
+    if (!(m_ctrlShadow & ControlFlags::IRQEnable) || addr == 0 || addr >= 0x1000) {
+        cpu->unschedule(Schedule::SPUIRQ);
+        return;
+    }
+    const uint64_t now = cpu->m_regs.cycle;
+    const uint64_t slot = (addr & 0x3ff) >> 1;
+    // sampleAfter(now) is the first sample not produced yet; sample s is produced at s * cyclesPerSample.
+    const uint64_t first = sampleAfter(now);
+    uint64_t hit = first - (first % kCaptureRegionSamples) + slot;
+    if (hit < first) hit += kCaptureRegionSamples;
+    cpu->schedule(Schedule::SPUIRQ, static_cast<uint32_t>(sampleToCycle(hit) - now));
+}
+
+void PCSX::SPU::impl::captureIrqDue() {
+    catchUp(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    if (PCSX::g_emulator->m_cpu->m_regs.spuInterrupt.exchange(false)) interrupt();
+    armCaptureIrq();
+}
+
 // SPU RAM -> Main RAM DMA.
 void PCSX::SPU::impl::readDMAMem(uint16_t* mainMem, int size) {
     // The mixer writes the capture and reverb areas as it plays, and it runs behind the CPU:

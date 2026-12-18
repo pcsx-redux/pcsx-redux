@@ -98,6 +98,7 @@ class impl final : public SPUInterface {
     bool getDMAWaiting() final { return m_dmaWaiting; }
     void setDMAWaiting(bool waiting) final { m_dmaWaiting = waiting; }
     void resetCaptureBuffer() final;
+    void captureIrqDue() final;
     void writeDMAMem(uint16_t *, int) final;
     void readDMAMem(uint16_t *, int) final;
     void writeDMAEndsAt(uint64_t endCycle) final;
@@ -321,6 +322,9 @@ class impl final : public SPUInterface {
     // CPU thread. Returns once every sample up to `cycle` is mixed and every queued write
     // applied. A no-op while the mixer thread is not running.
     void catchUp(uint64_t cycle);
+    // CPU thread. Schedules Schedule::SPUIRQ at the next sample the capture/decode-buffer
+    // walk reaches the IRQ address, or clears it when that address is outside 0..0xfff.
+    void armCaptureIrq();
     // CPU thread. Stops the mixer, applies whatever is queued, and restarts it at `cycle`.
     void resync(uint64_t cycle);
     void pushEvent(uint64_t cycle, uint32_t reg, uint16_t value);

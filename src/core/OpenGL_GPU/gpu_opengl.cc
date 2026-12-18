@@ -357,24 +357,15 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
         // Semi-transparency is computed here rather than by GL blending: u_maskTex then holds the
         // destination as it was before the batch, which overlap flushes keep current. The math is the
         // GPU's in 5 bits per channel, with front = F and front / 4 = Fq, saturated to 31. A dithered
-        // primitive blends in 8 bits instead, the destination shifted up and front = F8, and is
-        // dithered before dropping to 5 bits.
+        // primitive's front is the 8-bit F8, saturated, dithered and dropped to 5 bits before the
+        // same blend.
         vec3 semiBlend(ivec3 F, ivec3 Fq, ivec3 F8) {
             vec4 dest = texelFetch(u_maskTex, ivec2(gl_FragCoord.xy), 0);
             ivec3 B = ivec3(floor(dest.rgb * 31.0 + 0.5));
             if (dither != 0) {
-                ivec3 B8 = B << 3;
-                ivec3 result8;
-                if (u_blendMode == 0) {
-                    result8 = (B8 + F8) >> 1;
-                } else if (u_blendMode == 1) {
-                    result8 = B8 + F8;
-                } else if (u_blendMode == 2) {
-                    result8 = max(B8 - F8, ivec3(0));
-                } else {
-                    result8 = B8 + (F8 >> 2);
-                }
-                return to5(min(result8, ivec3(255)));
+                ivec2 p = ivec2(gl_FragCoord.xy) & 3;
+                F = clamp(min(F8, ivec3(255)) + ditherTable[p.y * 4 + p.x], ivec3(0), ivec3(255)) >> 3;
+                Fq = F >> 2;
             }
             ivec3 result;
             if (u_blendMode == 0) {

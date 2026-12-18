@@ -351,10 +351,12 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 m_ctrlShadow = val;
                 m_ctrlWritesPending++;
                 if (m_dmaWaiting) dma4Resume();
+                armCaptureIrq();
                 break;
 
             case H_SPUirqAddr:
                 spuIrq = val;
+                armCaptureIrq();
                 break;
 
             // SPUSTAT is read-only: a write changes nothing, the IRQ9 flag included.

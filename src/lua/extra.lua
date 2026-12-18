@@ -94,19 +94,17 @@ end
 
 local function searcherBase(name, nestedName)
     local success, file, actualName = pcall(Support._internal.loadfile, nestedName, requireCaller())
-    if not success or not file then return '\n\tno archive or relative file found for ' .. name .. ' as ' .. nestedName end
+    if not success or not file then
+        return '\n\tno archive or relative file found for ' .. name .. ' as ' .. nestedName
+    end
     local func, msg = loadstring(file, '@' .. actualName)
     if not func then error(msg, 0) end
     return function(...) return runAs(func, actualName, ...) end
 end
 
-local function directArchiveSearcher(name)
-    return searcherBase(name, name:gsub('%.', '/') .. '.lua')
-end
+local function directArchiveSearcher(name) return searcherBase(name, name:gsub('%.', '/') .. '.lua') end
 
-local function initArchiveSearcher(name)
-    return searcherBase(name, name:gsub('%.', '/') .. '/init.lua')
-end
+local function initArchiveSearcher(name) return searcherBase(name, name:gsub('%.', '/') .. '/init.lua') end
 
 table.insert(package.searchers, 1, initArchiveSearcher)
 table.insert(package.searchers, 1, directArchiveSearcher)

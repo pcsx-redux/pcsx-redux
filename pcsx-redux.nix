@@ -121,15 +121,15 @@ let
     ({
       owner = "pcsx-redux";
       repo = "nugget";
-      rev = "451998e1986402563d769d22cd0dbb0db446b3d9";
-      hash = "sha256-DxbqLQPV5PmSaEVJcxL79TxbSddhDj+tH/G9OZU9tvs=";
+      rev = "64e5c63eb51fb43c9a2a11b924624155dcdd0682";
+      hash = "sha256-y8/Qp6Mh3StnzHbUaYVs8a4Y27RpS6UhZQ0w6D6owsI=";
       dest = "src/mips";
     })
     ({
       owner = "Taywee";
       repo = "args";
-      rev = "794f2dc7caa306984cf385cbb8e7176146514959";
-      hash = "sha256-S5FaAtPY/mXsQ8aYsluxwwYZ1CK20/DRew3ltRkm2z8=";
+      rev = "35414206ed9b8aa838a4a0b4c9194604c564d5ac";
+      hash = "sha256-bBW4ElztuMgtgeYF3VfEBA1Lgn+c2LYyjPFAMqDJWWw=";
     })
     ({
       owner = "pcsx-redux";

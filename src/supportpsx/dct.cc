@@ -261,8 +261,7 @@ DCT_AVX2_FUNC void dctBatchAvx2(int16_t *c, const int32_t *basis32) {
 const PCSX::DCT::Basis &PCSX::DCT::standardBasis() {
     static const Basis s_basis = [] {
         // cos(n * pi / 16) / 2, Q14. Same table the MDEC's own command 3 is handed
-        // by every shipping title, and the same one psxavenc builds from its SFn
-        // constants.
+        // by every shipping title.
         double sf[8];
         for (int n = 0; n < 8; n++) sf[n] = cos(n * std::numbers::pi / 16.0) / 2.0;
         static const int idx[8][8] = {{0, 0, 0, 0, 0, 0, 0, 0},     {1, 3, 5, 7, -7, -5, -3, -1},
@@ -571,7 +570,7 @@ constexpr VlcCode c_vlcEsc = {0x1, 6};
 // MSB-first into a 16-bit accumulator, flushed LOW BYTE FIRST. Sony's "coded bit
 // sequences are ordered starting with low-order bits" is about BYTE order, not the
 // bits inside a code - reversing those gives a well-formed stream that decodes to
-// garbage and reads like a quantization bug. Matches psxavenc's encode_bits.
+// garbage and reads like a quantization bug.
 struct BitWriter {
     std::vector<uint8_t> &out;
     uint32_t acc = 0;

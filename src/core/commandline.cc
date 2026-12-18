@@ -88,6 +88,8 @@ constexpr Option c_options[] = {
     {"interpreter", Kind::Switch, "Use the interpreter."},
     {"openglgpu", Kind::Switch, "Use the OpenGL GPU renderer."},
     {"softgpu", Kind::Switch, "Use the software GPU renderer."},
+    {"gpudrawtiming", Kind::Switch, "Make the CPU wait on GPU drawing time."},
+    {"no-gpudrawtiming", Kind::Switch, "Don't model GPU drawing time."},
     {"wavdump", Kind::Value, "Write the SPU output to this WAV file."},
     {"softgputhreaded", Kind::Switch, "Run the software GPU renderer on a separate thread."},
     {"no-softgputhreaded", Kind::Switch, "Run the software GPU renderer on the emulation thread."},
@@ -115,6 +117,8 @@ constexpr Option c_options[] = {
     {"pcdrvnet", Kind::Switch, "Let PCdrv open tcp://host:port network connections."},
     {"pcdrvnetallow", Kind::Value,
      "Comma separated host:port list that -pcdrvnet may connect to. Empty allows any destination."},
+    {"guestarg", Kind::List,
+     "An argument for the guest program, which it reads from PCdrv's args:// with -pcdrv. Can be repeated."},
 
     {"archive", Kind::List, "Mount this zip archive in the Lua environment. Can be repeated."},
     {"dofile", Kind::List, "Run this Lua file on startup. Can be repeated."},
