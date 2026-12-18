@@ -83,7 +83,7 @@ struct State {
     bool skipbackward = false;
     uint8_t skipplayed = 0;
     bool firstsectorplayed = false;
-    uint8_t skipcommands = 0;
+    uint16_t skipcommands = 0;
     uint64_t skipcommandcycle = 0;
 };
 
@@ -257,7 +257,7 @@ void fill(State& s) {
     s.skipbackward = true;
     s.skipplayed = 201;
     s.firstsectorplayed = true;
-    s.skipcommands = 7;
+    s.skipcommands = 300;
     s.skipcommandcycle = 0x0123456789abcdefull;
 }
 
