@@ -324,6 +324,8 @@ target("pcsx-redux", function()
                     "-sEXPORTED_RUNTIME_METHODS=FS,ccall,requestFullscreen",
                     -- IndexedDB backing for the persistent directory, mounted by the page.
                     "-lidbfs.js",
+                    -- Support.File.httpRequest goes through emscripten_fetch.
+                    "-sFETCH=1",
                     "-Wl,--error-limit=0", {force = true})
     -- The virtual filesystem. findResource() walks seven candidate paths off
     -- m_binDir, and on wasm getExecutablePath() returns an empty string, so

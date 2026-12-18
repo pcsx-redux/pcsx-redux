@@ -19,6 +19,15 @@
 
 #include "lua/luafile.h"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/fetch.h>
+
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+#endif
+
 #include "core/system.h"
 #include "lua-protobuf/pb.h"
 #include "lua/luawrapper.h"
@@ -69,7 +78,53 @@ void httpRequest(const char* method, const char* url, const char* const* headers
                  const void* body, uint64_t bodySize, int64_t timeoutMs,
                  void (*callback)(int64_t status, const void* body, uint64_t size, const char* error)) {
 #ifdef __EMSCRIPTEN__
-    callback(0, nullptr, 0, "HTTP requests are not supported on this platform");
+    // The browser's XHR does the transfer; its callbacks run on this (the main) thread once the event loop turns.
+    // Headers go to emscripten as a flat, null-terminated key/value array, and emscripten copies the strings.
+    struct Context {
+        void (*callback)(int64_t status, const void* body, uint64_t size, const char* error);
+        std::string body;
+    };
+    auto context = new Context{callback, std::string(reinterpret_cast<const char*>(body), bodySize)};
+    std::vector<std::string> split;
+    for (uint64_t i = 0; i < headerCount; i++) {
+        std::string_view line = headers[i];
+        auto colon = line.find(':');
+        if (colon == std::string_view::npos) continue;
+        auto value = line.substr(colon + 1);
+        while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.remove_prefix(1);
+        split.emplace_back(line.substr(0, colon));
+        split.emplace_back(value);
+    }
+    std::vector<const char*> pairs;
+    for (auto& str : split) pairs.push_back(str.c_str());
+    pairs.push_back(nullptr);
+
+    emscripten_fetch_attr_t attr;
+    emscripten_fetch_attr_init(&attr);
+    strncpy(attr.requestMethod, method, sizeof(attr.requestMethod) - 1);
+    attr.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY;
+    attr.requestHeaders = pairs.data();
+    if (bodySize) {
+        attr.requestData = context->body.data();
+        attr.requestDataSize = context->body.size();
+    }
+    attr.timeoutMSecs = timeoutMs > 0 ? timeoutMs : 0;
+    attr.userData = context;
+    // A non-2xx answer also lands in onerror, with its status and body; that is still a response, as on desktop.
+    // Status 0 is a transfer that never got one: a network error, a CORS refusal or a timeout.
+    auto done = [](emscripten_fetch_t* fetch) {
+        auto context = reinterpret_cast<Context*>(fetch->userData);
+        if (fetch->status == 0) {
+            context->callback(0, nullptr, 0, "request failed (network error, CORS refusal or timeout)");
+        } else {
+            context->callback(fetch->status, fetch->data, fetch->numBytes, nullptr);
+        }
+        emscripten_fetch_close(fetch);
+        delete context;
+    };
+    attr.onsuccess = done;
+    attr.onerror = done;
+    emscripten_fetch(&attr, url);
 #else
     PCSX::UvHttpRequest::Request request;
     request.method = method;
