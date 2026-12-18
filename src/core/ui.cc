@@ -125,6 +125,7 @@ void PCSX::UI::shellReached() {
     bool threw = false;
     try {
         BinaryLoader::Info info;
+        info.forcePsExe = m_exeToLoad.forcePsExe;
         info.spanCheck = [](uint32_t address, uint64_t size) {
             return g_emulator->m_mem->checkLoadSpan(address, size);
         };

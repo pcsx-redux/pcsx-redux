@@ -103,6 +103,29 @@ TEST(BinaryLoader, PSEXEHeaderSizeIsIgnored) {
     }
 }
 
+TEST(BinaryLoader, MagiclessPSEXENeedsForcing) {
+    // The BIOS never checks the magic, but nothing else identifies such a file, so it only loads
+    // as a PS-X EXE when the caller asks for it.
+    auto exe = makePSEXE(0x80010000, 0x800, 0x800);
+    memset(exe.data(), 0, 8);
+    {
+        PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
+        EXPECT_FALSE(load(exe, dest, {}));
+        EXPECT_TRUE(dest->isEmpty());
+    }
+    Spans spans;
+    auto info = recordingInfo(spans);
+    info.forcePsExe = true;
+    PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
+    PCSX::IO<PCSX::File> in(new PCSX::BufferFile(exe.data(), exe.size()));
+    std::map<uint32_t, std::string> symbols;
+    EXPECT_TRUE(PCSX::BinaryLoader::load(in, dest.asA<PCSX::File>(), info, symbols));
+    EXPECT_EQ(info.pc, 0x80010000);
+    ASSERT_EQ(spans.size(), 1);
+    EXPECT_EQ(dest->lowestAddress(), 0x80010000);
+    EXPECT_EQ(dest->actualSize(), 0x800);
+}
+
 TEST(BinaryLoader, PSEXEInsidePSFKeepsTheDeclaredSize) {
     // The EXE inside a PSF is a zlib stream with no known size, so the header's size stands.
     auto exe = makePSEXE(0x80010000, 0x800, 0x800);

@@ -54,6 +54,7 @@ class UI {
         }
         PCSX::u8string &&get() { return std::move(filename); }
         bool hasToPause() { return pauseAfterLoad; }
+        bool forcePsExe = false;
 
       private:
         PCSX::u8string filename;

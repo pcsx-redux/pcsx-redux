@@ -580,6 +580,7 @@ runner.init({
     if (args.has("run")) system->resume();
     s_ui->m_exeToLoad.set(MAKEU8(args.value("loadexe", "").c_str()));
     if (s_ui->m_exeToLoad.empty()) s_ui->m_exeToLoad.set(MAKEU8(args.value("exe", "").c_str()));
+    s_ui->m_exeToLoad.forcePsExe = args.has("forcepsexe");
 
     // A test run with PCSX_TEST_REPORT_DIR set keeps what the guest writes through
     // PCSX_CMD_REPORT_WRITE, named after the executable and the CPU core.

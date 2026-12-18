@@ -77,6 +77,7 @@ constexpr Option c_options[] = {
     {"disk", Kind::Value, "Same as -iso."},
     {"loadexe", Kind::Value, "Load this binary when the BIOS reaches the shell."},
     {"exe", Kind::Value, "Same as -loadexe."},
+    {"forcepsexe", Kind::Switch, "Load the -loadexe binary as a PS-X EXE even if its header has no PS-X EXE magic."},
     {"run", Kind::Switch, "Start the emulation right away."},
     {"8mb", Kind::Switch, "Emulate 8MB of main RAM."},
     {"2mb", Kind::Switch, "Emulate 2MB of main RAM."},
