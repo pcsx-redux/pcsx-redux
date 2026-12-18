@@ -87,6 +87,7 @@ bool breakpointEnabled(Breakpoint*);
 void removeBreakpoint(Breakpoint*);
 void pauseEmulator();
 void resumeEmulator();
+void frameStepEmulator();
 void softResetEmulator();
 void hardResetEmulator();
 void luaMessage(const char* msg, bool error);
@@ -334,6 +335,7 @@ PCSX = {
     addBreakpoint = addBreakpoint,
     pauseEmulator = noJit(function() C.pauseEmulator() end),
     resumeEmulator = noJit(function() C.resumeEmulator() end),
+    frameStepEmulator = noJit(function() C.frameStepEmulator() end),
     softResetEmulator = noJit(function() C.softResetEmulator() end),
     hardResetEmulator = noJit(function() C.hardResetEmulator() end),
     invalidateCache = function() C.invalidateCache() end,
