@@ -354,7 +354,11 @@ bool PCSX::BinaryLoader::load(IO<File> in, IO<File> dest, Info& info, std::map<u
     }
 
     if (in->failed()) return false;
-    if (info.forcePsExe) return loadPSEXE(in, dest, info, symbols, false, false);
+    if (info.forcePsExe) {
+        // Nothing identifies the file, so at least require a header and a body.
+        if (in->size() <= 2048) return false;
+        return loadPSEXE(in, dest, info, symbols, false, false);
+    }
     if (loadCPE(in, dest, info, symbols)) return true;
     in->rSeek(0, SEEK_SET);
     if (loadPSEXE(in, dest, info, symbols)) return true;

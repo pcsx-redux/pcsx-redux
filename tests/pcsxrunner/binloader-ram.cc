@@ -124,6 +124,16 @@ TEST(BinaryLoader, MagiclessPSEXENeedsForcing) {
     ASSERT_EQ(spans.size(), 1);
     EXPECT_EQ(dest->lowestAddress(), 0x80010000);
     EXPECT_EQ(dest->actualSize(), 0x800);
+
+    // A forced file with no body past the header is refused rather than run from a pc read out
+    // of whatever bytes it has.
+    std::vector<uint8_t> shortFile(16, 0);
+    PCSX::IO<PCSX::Mem4G> shortDest(new PCSX::Mem4G());
+    PCSX::BinaryLoader::Info shortInfo;
+    shortInfo.forcePsExe = true;
+    PCSX::IO<PCSX::File> shortIn(new PCSX::BufferFile(shortFile.data(), shortFile.size()));
+    EXPECT_FALSE(PCSX::BinaryLoader::load(shortIn, shortDest.asA<PCSX::File>(), shortInfo, symbols));
+    EXPECT_FALSE(shortInfo.pc.has_value());
 }
 
 TEST(BinaryLoader, PSEXEInsidePSFKeepsTheDeclaredSize) {
