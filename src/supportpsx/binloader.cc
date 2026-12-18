@@ -348,17 +348,16 @@ bool loadELF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
 }  // namespace PCSX
 
 bool PCSX::BinaryLoader::load(IO<File> in, IO<File> dest, Info& info, std::map<uint32_t, std::string>& symbols) {
+    // Nothing identifies a forced file, so at least require a header and a body, and refuse it
+    // before libps.exe gets loaded underneath.
+    if (info.forcePsExe && (in->failed() || in->size() <= 2048)) return false;
     {
         IO<File> ny(new PosixFile(in->filename().parent_path() / "libps.exe"));
         if (!ny->failed()) loadPSEXE(ny, dest, info, symbols);
     }
 
     if (in->failed()) return false;
-    if (info.forcePsExe) {
-        // Nothing identifies the file, so at least require a header and a body.
-        if (in->size() <= 2048) return false;
-        return loadPSEXE(in, dest, info, symbols, false, false);
-    }
+    if (info.forcePsExe) return loadPSEXE(in, dest, info, symbols, false, false);
     if (loadCPE(in, dest, info, symbols)) return true;
     in->rSeek(0, SEEK_SET);
     if (loadPSEXE(in, dest, info, symbols)) return true;
