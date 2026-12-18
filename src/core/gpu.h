@@ -854,6 +854,8 @@ class GPU {
                 } else if (shading == Shading::Flat) {
                     copy.colors[i] = flat;
                 }
+                // A raw texture decodes with neutral colours, and the renderers still read them.
+                if constexpr ((textured == Textured::Yes) && (m == Modulation::Off)) copy.colors[i] = 0x808080;
                 copy.x[i] = edits.x[i].value_or(x[i]);
                 copy.y[i] = edits.y[i].value_or(y[i]);
                 if constexpr (textured == Textured::Yes) {

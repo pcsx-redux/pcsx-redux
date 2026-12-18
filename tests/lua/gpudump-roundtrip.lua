@@ -213,7 +213,7 @@ local function checkRetype(path, everyNode)
     local ok = true
     local semiNodes, semiChanged = 0, 0
     local flatNodes, flatChanged, gouraudNodes = 0, 0, 0
-    local rawNodes, rawChanged = 0, 0
+    local rawNodes, rawChanged, rawUnmodulated = 0, 0, 0
     for i = 0, count - 1 do
         local name = player.getNodeName(i)
         if name == 'Polygon' or name == 'Line' or name == 'Rectangle' then
@@ -265,8 +265,20 @@ local function checkRetype(path, everyNode)
                         print(string.format('%s: node %d made raw still takes a colour', path, i))
                         ok = false
                     end
-                    local raw = diff()
-                    if tinted > 0 and raw ~= tinted then rawChanged = rawChanged + 1 end
+                    player.replay()
+                    local tintedRaw = player.getVRAM()
+                    player.clearNodeOverlay(i)
+                    player.setNodeRawTexture(i, true)
+                    player.replay()
+                    local raw = player.getVRAM()
+                    -- A raw texture is drawn with neutral colours, the logged ones and any edit alike.
+                    if countDiffs(tintedRaw, raw) ~= 0 then
+                        print(string.format('%s: node %d made raw still draws its colour edit', path, i))
+                        ok = false
+                    end
+                    local rawDiff = countDiffs(a, raw)
+                    if tinted > 0 and rawDiff ~= tinted then rawChanged = rawChanged + 1 end
+                    if rawDiff > 0 then rawUnmodulated = rawUnmodulated + 1 end
                 end
                 player.clearNodeOverlay(i)
             end
@@ -276,10 +288,11 @@ local function checkRetype(path, everyNode)
     local after = player.getLoggedCount()
     player.setLogging(false)
     print(string.format(
-              '%s: retype frame %d: semi %d/%d nodes changed, Gouraud %d/%d flat nodes changed (%d already Gouraud), raw texture %d/%d changed, %d pixels after revert',
+              '%s: retype frame %d: semi %d/%d nodes changed, Gouraud %d/%d flat nodes changed (%d already Gouraud), raw texture %d/%d changed (%d from logged), %d pixels after revert',
               path, busiestFrame, semiChanged, semiNodes, flatChanged, flatNodes, gouraudNodes, rawChanged, rawNodes,
-              reverted))
-    if everyNode and (semiChanged ~= semiNodes or flatChanged ~= flatNodes or rawChanged ~= rawNodes) then
+              rawUnmodulated, reverted))
+    if everyNode and (semiChanged ~= semiNodes or flatChanged ~= flatNodes or rawChanged ~= rawNodes or
+        rawUnmodulated == 0) then
         ok = false
     end
     return ok and semiChanged > 0 and (flatNodes == 0 or flatChanged > 0) and (rawNodes == 0 or rawChanged > 0) and
@@ -287,7 +300,7 @@ local function checkRetype(path, everyNode)
 end
 
 -- The shell draws one flat polygon, so the type edits also run on a hand-written dump holding a
--- modulated textured quad, a Gouraud triangle, two lines and a rectangle.
+-- modulated textured quad, a Gouraud textured triangle, a Gouraud triangle, two lines and a rectangle.
 local function writeSyntheticDump(path)
     local words = {}
     local function packet(kind, data)
@@ -308,6 +321,9 @@ local function writeSyntheticDump(path)
         0x2c808080, xy(10, 10), 0x00000000, xy(60, 10), 0x0108000f, xy(10, 60), 0x00000f00, xy(60, 60), 0x00000f0f,
     })
     packet(0x00, { 0x300000ff, xy(80, 10), 0x0000ff00, xy(130, 10), 0x00ff0000, xy(80, 60) })
+    packet(0x00, {
+        0x340000ff, xy(140, 10), 0x00000000, 0x0000ff00, xy(200, 10), 0x0108000f, 0x00ff0000, xy(140, 60), 0x00000f00,
+    })
     packet(0x00, { 0x4000ffff, xy(10, 80), xy(120, 90) })
     packet(0x00, { 0x50ff00ff, xy(10, 100), 0x0000ffff, xy(120, 110) })
     packet(0x00, { 0x60ff8000, xy(140, 80), xy(40, 30) })
