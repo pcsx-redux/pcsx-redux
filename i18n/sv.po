@@ -4725,7 +4725,7 @@ msgstr "Radera##{}"
 #: src/gui/widgets/memcard_manager.cc:307
 #, c++-format
 msgid "Erased file {}({}) off card {}"
-msgstr "Tog bort filen {} ({}) från kort {}"
+msgstr "Raderade filen {} ({}) från kort {}"
 
 #: src/gui/widgets/memcard_manager.cc:313
 #, c++-format
@@ -5002,7 +5002,7 @@ msgstr ""
 
 #: src/gui/widgets/network.cc:129
 msgid "GDB Server Trace"
-msgstr "GDB-server-spårning"
+msgstr "Spårning av GDB-servern"
 
 #: src/gui/widgets/network.cc:130
 msgid ""
@@ -5094,7 +5094,7 @@ msgstr "Kodändringar är bara möjliga i tolkat processorläge"
 
 #: src/gui/widgets/patches.cc:68
 msgid "Delete Patch?"
-msgstr "Ta bort ändringen?"
+msgstr "Ta bort kodändringen?"
 
 #: src/gui/widgets/patches.cc:88
 msgctxt "Patch type"
