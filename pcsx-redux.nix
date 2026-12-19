@@ -82,8 +82,8 @@ let
     ({
       owner = "epezent";
       repo = "implot";
-      rev = "d65a2bef53d32502407de3a4be80f191e2f412d7";
-      hash = "sha256-s7URArbirN8uiInhi95eQW7aoq5Clc67NzUCzcslAi8=";
+      rev = "d3a974d62bbe414135c8f29882c21f494684b1bf";
+      hash = "sha256-d0jyQDASB2HJ7eWEHkm1hMg8o/yUIeQQRxPiCFwtS3w=";
     })
     ({
       owner = "taocpp";
@@ -106,8 +106,8 @@ let
     ({
       owner = "rixnobis";
       repo = "cueparser";
-      rev = "f9637963701285969c088076a68bd7186ad68bee";
-      hash = "sha256-fgbX98NCsbldU5WcuIJigrTtW8EDDGEPS969Ev8StxA=";
+      rev = "9eacf51e56ff98dc5c9f53fbe55869abbddf156c";
+      hash = "sha256-Ek4gXKwuMFfDt5prrDLYD0pHMaiRMYyiyXurg2H0g6c=";
     })
     ({
       owner = "ArthurSonzogni";
@@ -134,8 +134,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "pocketstation";
-      rev = "aa9b04f90911eb72aed038591fbf8cb5008580b3";
-      hash = "sha256-us41lURoZ0exxiYvgiBpNgrk25qJ+Nhq6odvZp+k3eM=";
+      rev = "b9b813c5d89e18c8b91b71ded46678ed047a0326";
+      hash = "sha256-QuP3XTUrJjPzImZyFwvXOm5U2UQhBUTqcPRrs1hTo7w=";
       dest = "src/pocketstation";
     })
   ] ++ lib.optional stdenv.hostPlatform.isAarch {
