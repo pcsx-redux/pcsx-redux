@@ -213,6 +213,14 @@ class GPU {
     void snapshot(Snapshot &);
     void restore(const Snapshot &);
 
+    // The texture page, texture window, drawing area, offset and mask setting a frame starts from, so the
+    // GPU logger can replay a frame from its own start rather than from wherever the last pass left them.
+    struct DrawEnvironment {
+        uint32_t tpage, twindow, areaStart, areaEnd, offset, mask;
+    };
+    DrawEnvironment drawEnvironment() const;
+    void restoreDrawEnvironment(const DrawEnvironment &);
+
   private:
     void restoreState(uint32_t status, const uint16_t *vram, unsigned vramRows, const uint8_t *env);
     uint32_t s_usedAddr[3];
@@ -317,6 +325,10 @@ class GPU {
     };
 
     enum class BlendFunction;
+    enum class Shading;
+    enum class Textured;
+    enum class Blend;
+    enum class Modulation;
 
     struct Logged;
     typedef Intrusive::List<Logged> LoggedList;
@@ -335,11 +347,27 @@ class GPU {
             std::optional<uint32_t> colors[4];
             std::optional<int> x[4], y[4];
             std::optional<BlendFunction> blendFunction;
+            // Type changes that keep the data layout: replay draws the node as its sibling instantiation.
+            std::optional<Blend> blend;
+            std::optional<Shading> shading;
+            std::optional<Modulation> modulation;
+            // Texture off drops the UV, CLUT and texture page fields: replay draws the untextured type.
+            std::optional<Textured> textured;
+            // A textured colour of 0x80 is 1.0 and an untextured one is direct, so an untextured copy of a
+            // textured node shows at half brightness unless its colours are doubled.
+            bool doubleColors = false;
             bool empty() const {
                 for (unsigned i = 0; i < 4; i++) {
                     if (colors[i] || x[i] || y[i]) return false;
                 }
-                return !blendFunction;
+                return !blendFunction && !blend && !shading && !modulation && !textured && !doubleColors;
+            }
+            static uint32_t doubled(uint32_t color) {
+                uint32_t ret = 0;
+                for (unsigned shift = 0; shift < 24; shift += 8) {
+                    ret |= std::min<uint32_t>(((color >> shift) & 0xff) * 2, 0xff) << shift;
+                }
+                return ret;
             }
         };
 
@@ -376,8 +404,15 @@ class GPU {
         virtual void getVertices(AddTri &&, PixelOp) = 0;
         virtual bool isInside(unsigned x, unsigned y) { return false; }
         virtual bool editable() const { return false; }
-        // Whether replay reads an edited colour in this slot.
-        virtual bool colorEditable(unsigned slot) const { return false; }
+        // Whether replay reads an edited colour in this slot, once the edits' type changes apply.
+        virtual bool colorEditable(unsigned slot, const Overlay *edits) const { return false; }
+        // The type parameters an edit can change; unset where the node has no such parameter, or where
+        // changing it would change the data layout.
+        virtual std::optional<Blend> blendType() const { return {}; }
+        virtual std::optional<Shading> shadingType() const { return {}; }
+        virtual std::optional<Modulation> modulationType() const { return {}; }
+        // Set on textured nodes only: an untextured node has no texture fields to turn on.
+        virtual std::optional<Textured> texturedType() const { return {}; }
         virtual void executeEdited(GPU *gpu, const Overlay &) { execute(gpu); }
         virtual void drawEditor(Overlay &) {}
         void addLine(AddTri &&, int x1, int y1, int x2, int y2);
@@ -396,6 +431,10 @@ class GPU {
         static void editColor(Overlay &, unsigned i, uint32_t current);
         static void editXY(Overlay &, unsigned i, int currentX, int currentY);
         static void editBlendFunction(Overlay &, BlendFunction current);
+        static void editBlend(Overlay &, Blend current);
+        static void editShading(Overlay &, Shading current);
+        static void editModulation(Overlay &, Modulation current);
+        static void editTexture(Overlay &);
         static bool isInsideTriangle(int x, int y, int x1, int y1, int x2, int y2, int x3, int y3);
         static bool isInsideLine(int x, int y, int x1, int y1, int x2, int y2);
         // The pixel address wraps modulo 2048 on both axes, and vertex plus offset sums range over
@@ -778,21 +817,104 @@ class GPU {
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write0(this); }
         bool editable() const override { return true; }
-        bool colorEditable(unsigned slot) const override {
-            if constexpr ((textured == Textured::Yes) && (modulation == Modulation::Off)) return false;
-            return shading == Shading::Gouraud ? slot < count : slot == 0;
+        bool colorEditable(unsigned slot, const Overlay *edits) const override {
+            if constexpr (textured == Textured::Yes) {
+                const bool textureOff = edits && (edits->textured == Textured::No);
+                if (!textureOff &&
+                    (((edits && edits->modulation) ? *edits->modulation : modulation) == Modulation::Off)) {
+                    return false;
+                }
+            }
+            const Shading s = (edits && edits->shading) ? *edits->shading : shading;
+            return s == Shading::Gouraud ? slot < count : slot == 0;
+        }
+        std::optional<Blend> blendType() const override { return blend; }
+        std::optional<Shading> shadingType() const override { return shading; }
+        std::optional<Modulation> modulationType() const override {
+            if constexpr (textured == Textured::Yes) return modulation;
+            return {};
+        }
+        std::optional<Textured> texturedType() const override {
+            if constexpr (textured == Textured::Yes) return textured;
+            return {};
         }
         void executeEdited(GPU *gpu, const Overlay &edits) override {
-            auto copy = *this;
-            for (unsigned i = 0; i < count; i++) {
-                // A flat primitive's colour is vertex 0's, copied to every vertex at decode.
-                const auto &color = shading == Shading::Flat ? edits.colors[0] : edits.colors[i];
-                if (color) copy.colors[i] = *color;
-                if (edits.x[i]) copy.x[i] = *edits.x[i];
-                if (edits.y[i]) copy.y[i] = *edits.y[i];
+            if (edits.shading.value_or(shading) == Shading::Flat) {
+                executeEditedBlend<Shading::Flat>(gpu, edits);
+            } else {
+                executeEditedBlend<Shading::Gouraud>(gpu, edits);
             }
+        }
+        template <Shading s>
+        void executeEditedBlend(GPU *gpu, const Overlay &edits) const {
+            if (edits.blend.value_or(blend) == Blend::Off) {
+                executeEditedModulation<s, Blend::Off>(gpu, edits);
+            } else {
+                executeEditedModulation<s, Blend::Semi>(gpu, edits);
+            }
+        }
+        template <Shading s, Blend b>
+        void executeEditedModulation(GPU *gpu, const Overlay &edits) const {
+            // The modulation bit only exists in the layout of textured polygons.
+            if constexpr (textured == Textured::No) {
+                drawEditedAs<textured, s, b, modulation>(gpu, edits);
+            } else if (edits.textured == Textured::No) {
+                drawEditedAs<Textured::No, s, b, Modulation::Off>(gpu, edits);
+            } else if (edits.modulation.value_or(modulation) == Modulation::On) {
+                drawEditedAs<textured, s, b, Modulation::On>(gpu, edits);
+            } else {
+                drawEditedAs<textured, s, b, Modulation::Off>(gpu, edits);
+            }
+        }
+        // The colour a vertex starts from before its edit: a raw texture decodes with neutral colours, and
+        // an untextured copy of a node made raw starts from them too.
+        uint32_t baseColor(unsigned i, const Overlay &edits) const {
             if constexpr (textured == Textured::Yes) {
+                if (edits.modulation.value_or(modulation) == Modulation::Off) return 0x808080;
+            }
+            return colors[i];
+        }
+        // Every instantiation of one shape and texturing holds the same fields, so the edited copy can
+        // be any of them. An untextured copy of a textured node takes every field but the texture ones.
+        template <Textured t, Shading s, Blend b, Modulation m>
+        void drawEditedAs(GPU *gpu, const Overlay &edits) const {
+            Poly<s, shape, t, b, m> copy;
+            static_cast<Command &>(copy) = *this;
+            static_cast<Logged &>(copy) = *this;
+            copy.offset = offset;
+            if constexpr (t == Textured::Yes) {
+                copy.tpage = tpage;
+                copy.twindow = twindow;
+                copy.clutraw = clutraw;
                 if (edits.blendFunction) copy.tpage.setBlendFunction(*edits.blendFunction);
+            }
+            // A flat primitive's colour is vertex 0's, copied to every vertex at decode. A flat copy reads
+            // slot 0 alone, so an edit left on another vertex from a Gouraud setting is not drawn.
+            const uint32_t flat = edits.colors[0].value_or(baseColor(0, edits));
+            for (unsigned i = 0; i < count; i++) {
+                uint32_t color;
+                if constexpr (s == Shading::Flat) {
+                    color = flat;
+                } else if (edits.colors[i]) {
+                    color = *edits.colors[i];
+                } else if (shading == Shading::Flat) {
+                    color = flat;
+                } else {
+                    color = baseColor(i, edits);
+                }
+                if constexpr ((textured == Textured::Yes) && (t == Textured::Yes)) {
+                    // Drawn raw, the renderers still read the colours, and the edits are not offered.
+                    if (edits.modulation.value_or(modulation) == Modulation::Off) color = 0x808080;
+                } else if constexpr (textured == Textured::Yes) {
+                    if (edits.doubleColors) color = Overlay::doubled(color);
+                }
+                copy.colors[i] = color;
+                copy.x[i] = edits.x[i].value_or(x[i]);
+                copy.y[i] = edits.y[i].value_or(y[i]);
+                if constexpr (t == Textured::Yes) {
+                    copy.u[i] = u[i];
+                    copy.v[i] = v[i];
+                }
             }
             gpu->write0(&copy);
         }
@@ -869,17 +991,45 @@ class GPU {
         bool editable() const override { return true; }
         // A poly-line only has its first four vertices editable.
         unsigned editableCount() const { return std::min<size_t>(4, x.size()); }
-        bool colorEditable(unsigned slot) const override {
-            return shading == Shading::Gouraud ? slot < std::min<size_t>(editableCount(), colors.size()) : slot == 0;
+        bool colorEditable(unsigned slot, const Overlay *edits) const override {
+            const Shading s = (edits && edits->shading) ? *edits->shading : shading;
+            return s == Shading::Gouraud ? slot < std::min<size_t>(editableCount(), colors.size()) : slot == 0;
         }
+        std::optional<Blend> blendType() const override { return blend; }
+        std::optional<Shading> shadingType() const override { return shading; }
         void executeEdited(GPU *gpu, const Overlay &edits) override {
-            auto copy = *this;
-            if constexpr (shading == Shading::Flat) {
+            if (edits.shading.value_or(shading) == Shading::Flat) {
+                executeEditedBlend<Shading::Flat>(gpu, edits);
+            } else {
+                executeEditedBlend<Shading::Gouraud>(gpu, edits);
+            }
+        }
+        template <Shading s>
+        void executeEditedBlend(GPU *gpu, const Overlay &edits) const {
+            if (edits.blend.value_or(blend) == Blend::Off) {
+                drawEditedAs<s, Blend::Off>(gpu, edits);
+            } else {
+                drawEditedAs<s, Blend::Semi>(gpu, edits);
+            }
+        }
+        template <Shading s, Blend b>
+        void drawEditedAs(GPU *gpu, const Overlay &edits) const {
+            Line<s, lineType, b> copy;
+            static_cast<Command &>(copy) = *this;
+            static_cast<Logged &>(copy) = *this;
+            copy.x = x;
+            copy.y = y;
+            copy.colors = colors;
+            copy.offset = offset;
+            if constexpr (s == Shading::Flat) {
                 // The colour is vertex 0's, copied to every vertex at decode.
-                if (edits.colors[0]) std::fill(copy.colors.begin(), copy.colors.end(), *edits.colors[0]);
+                const uint32_t flat = edits.colors[0].value_or(colors.empty() ? 0 : colors[0]);
+                std::fill(copy.colors.begin(), copy.colors.end(), flat);
+            } else if ((shading == Shading::Flat) && edits.colors[0]) {
+                std::fill(copy.colors.begin(), copy.colors.end(), *edits.colors[0]);
             }
             for (unsigned i = 0; i < editableCount(); i++) {
-                if constexpr (shading == Shading::Gouraud) {
+                if constexpr (s == Shading::Gouraud) {
                     if (edits.colors[i] && (i < copy.colors.size())) copy.colors[i] = *edits.colors[i];
                 }
                 if (edits.x[i]) copy.x[i] = *edits.x[i];
@@ -940,16 +1090,59 @@ class GPU {
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write0(this); }
         bool editable() const override { return true; }
-        bool colorEditable(unsigned slot) const override {
-            return ((textured == Textured::No) || (modulation == Modulation::On)) && (slot == 0);
+        bool colorEditable(unsigned slot, const Overlay *edits) const override {
+            const bool textureOff = edits && (edits->textured == Textured::No);
+            return ((textured == Textured::No) || (modulation == Modulation::On) || textureOff) && (slot == 0);
+        }
+        // Modulation is not offered: a raw textured rectangle has no colour field.
+        std::optional<Blend> blendType() const override { return blend; }
+        std::optional<Textured> texturedType() const override {
+            if constexpr (textured == Textured::Yes) return textured;
+            return {};
         }
         // No blend function edit: the renderers draw a rectangle with the current texture page, not this one.
         void executeEdited(GPU *gpu, const Overlay &edits) override {
-            auto copy = *this;
-            if (edits.x[0]) copy.x = *edits.x[0];
-            if (edits.y[0]) copy.y = *edits.y[0];
-            if constexpr ((textured == Textured::No) || (modulation == Modulation::On)) {
-                if (edits.colors[0]) copy.color = *edits.colors[0];
+            if ((textured == Textured::Yes) && (edits.textured == Textured::No)) {
+                executeEditedBlend<Textured::No>(gpu, edits);
+            } else {
+                executeEditedBlend<textured>(gpu, edits);
+            }
+        }
+        template <Textured t>
+        void executeEditedBlend(GPU *gpu, const Overlay &edits) const {
+            if (edits.blend.value_or(blend) == Blend::Off) {
+                drawEditedAs<t, Blend::Off>(gpu, edits);
+            } else {
+                drawEditedAs<t, Blend::Semi>(gpu, edits);
+            }
+        }
+        // The untextured rectangles are only instantiated without modulation.
+        template <Textured t, Blend b>
+        void drawEditedAs(GPU *gpu, const Overlay &edits) const {
+            constexpr Modulation m = t == Textured::No ? Modulation::Off : modulation;
+            Rect<size, t, b, m> copy;
+            static_cast<Command &>(copy) = *this;
+            static_cast<Logged &>(copy) = *this;
+            copy.x = edits.x[0].value_or(x);
+            copy.y = edits.y[0].value_or(y);
+            copy.w = w;
+            copy.h = h;
+            copy.offset = offset;
+            if constexpr ((t == Textured::No) || (m == Modulation::On)) {
+                // A raw textured rectangle carries no colour; with the texture off it starts neutral.
+                uint32_t logged = 0x808080;
+                if constexpr ((textured == Textured::No) || (modulation == Modulation::On)) logged = color;
+                copy.color = edits.colors[0].value_or(logged);
+                if constexpr ((t == Textured::No) && (textured == Textured::Yes)) {
+                    if (edits.doubleColors) copy.color = Overlay::doubled(copy.color);
+                }
+            }
+            if constexpr (t == Textured::Yes) {
+                copy.u = u;
+                copy.v = v;
+                copy.tpage = tpage;
+                copy.twindow = twindow;
+                copy.clutraw = clutraw;
             }
             gpu->write0(&copy);
         }
