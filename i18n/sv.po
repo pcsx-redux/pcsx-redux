@@ -6130,7 +6130,7 @@ msgid ""
 "at the cost of extra power required."
 msgstr ""
 "Mer exakt synkronisering mellan CPU och SPU,\n"
-"men det kräver mer ström."
+"men med högre strömförbrukning."
 
 #: src/spu/cfg.cc:65
 msgid "Muted"
@@ -6172,7 +6172,7 @@ msgstr "Volym"
 
 #: src/spu/cfg.cc:75
 msgid "None - fastest"
-msgstr "Inget – snabbast"
+msgstr "Ingen – snabbast"
 
 #: src/spu/cfg.cc:75
 msgid "Simple interpolation"
@@ -6197,7 +6197,7 @@ msgstr "Mono"
 
 #: src/spu/cfg.cc:81
 msgid "Downmixes stereo to mono."
-msgstr "Mixa ned stereoljud till mono."
+msgstr "Mixar ned stereoljud till mono."
 
 #: src/spu/cfg.cc:82
 msgid "Speed multiplier"
