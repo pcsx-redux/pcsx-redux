@@ -31,6 +31,10 @@ updates:
       - dependency-name: "third_party/lua"
       - dependency-name: "third_party/ftxui"
       - dependency-name: "third_party/args"
+      # On a branch other than the default, so dependabot's proposal is not a forward move:
+      # luajit follows our fork's vendored-clib-virtual branch, capstone stays on the v5 line.
+      - dependency-name: "third_party/luajit"
+      - dependency-name: "third_party/capstone"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
