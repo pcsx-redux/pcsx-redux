@@ -178,23 +178,23 @@ msgstr "Kärnkontroll: hopp från 0x%08x till 0x%08x\n"
 
 #: src/core/debug.cc:193
 msgid "Read 8 map"
-msgstr "Karta över 8-bitars läsningar"
+msgstr "Byteläsning utanför kartan"
 
 #: src/core/debug.cc:200
 msgid "Read 16 map"
-msgstr "Karta över 16-bitars läsningar"
+msgstr "16-bitarsläsning utanför kartan"
 
 #: src/core/debug.cc:207
 msgid "Read 32 map"
-msgstr "Karta över 32-bitars läsningar"
+msgstr "Ordläsning utanför kartan"
 
 #: src/core/debug.cc:214
 msgid "Write 8 map"
-msgstr "Karta över 8-bitars skrivningar"
+msgstr "Byteskrivning utanför kartan"
 
 #: src/core/debug.cc:221
 msgid "Write 16 map"
-msgstr "Karta över 16-bitars skrivningar"
+msgstr "16-bitarskrivning utanför kartan"
 
 #: src/core/debug.cc:228
 msgid "Write 32 map"
@@ -2832,31 +2832,31 @@ msgstr "Kartlägg ordskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:407
 msgid "Break on execution map"
-msgstr "Bryt vid exekveringskartan"
+msgstr "Bryt vid exekvering utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:410
 msgid "Break on byte read map"
-msgstr "Bryt vid läsning av byte enligt minneskartan"
+msgstr "Bryt vid byteläsning utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:412
 msgid "Break on half read map"
-msgstr "Bryt vid halvordsläsning enligt minneskartan"
+msgstr "Bryt vid 16-bitarsläsning utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:414
 msgid "Break on word read map"
-msgstr "Bryt vid läsning av ord utanför minneskartan"
+msgstr "Bryt vid ordläsning utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:416
 msgid "Break on byte write map"
-msgstr "Bryt vid skrivning av byte utanför minneskartan"
+msgstr "Bryt vid byteskrivning utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:418
 msgid "Break on half write map"
-msgstr "Bryt vid halvordsskrivning enligt minneskartan"
+msgstr "Bryt vid 16-bitarskrivning utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:420
 msgid "Break on word write map"
-msgstr "Bryt vid ordskrivning utanför minneskartan"
+msgstr "Bryt vid ordskrivning utanför kartan"
 
 #: src/gui/widgets/call_profiler.cc:44
 msgid ""
