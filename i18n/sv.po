@@ -118,7 +118,7 @@ msgstr "Vertikalt visningsintervall: %d-%d"
 #: src/core/OpenGL_GPU/gpu_opengl.cc:727
 #, c-format
 msgid "Drawing area offset: (%d, %d)"
-msgstr "Ritningsområdets förskjutning: (%d, %d)"
+msgstr "Ritytans förskjutning: (%d, %d)"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:728
 #, c-format
@@ -245,12 +245,12 @@ msgstr "Exekvering"
 #: src/core/debug.h:52
 msgctxt "Breakpoint type"
 msgid "Read"
-msgstr "Läs"
+msgstr "Läsning"
 
 #: src/core/debug.h:52
 msgctxt "Breakpoint type"
 msgid "Write"
-msgstr "Skriv"
+msgstr "Skrivning"
 
 #: src/core/gdb-server.cc:71
 #, c-format
@@ -312,7 +312,7 @@ msgstr "GDB-klient"
 #: src/core/gpu.cc:531 src/core/gpu.cc:1080 src/core/psxhw.h:97
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
-msgstr "GPU DMA gick in i användbart men oinitierat msan-minne: %8.8lx\n"
+msgstr "GPU-DMA gick in i användbart men oinitierat MSan-minne: %8.8lx\n"
 
 #: src/core/gpu.cc:536 src/core/gpu.cc:1085 src/core/psxhw.h:102
 #, c-format
@@ -472,7 +472,7 @@ msgstr "DMA av"
 
 #: src/core/gpulogger.cc:660
 msgid "FIFO Query"
-msgstr "FIFO-fråga"
+msgstr "FIFO-förfrågan"
 
 #: src/core/gpulogger.cc:663
 msgid "DMA Read"
@@ -511,7 +511,7 @@ msgstr "24 bitar"
 #: src/core/gpulogger.cc:714
 #, c-format
 msgid "Display depth: %s"
-msgstr "Visningsdjup: %s"
+msgstr "Färgdjup: %s"
 
 #: src/core/gpulogger.cc:715
 #, c-format
@@ -676,8 +676,8 @@ msgstr "Handkontroll 2"
 #: src/core/pad.cc:1535
 msgid "Rescan gamepads and re-read game controllers database"
 msgstr ""
-"Sök efter spelkontroller på nytt och läs in databasen för spelkontroller "
-"igen"
+"Sök efter spelkontroller igen och läs in databasen med spelkontroller på "
+"nytt"
 
 #: src/core/pad.cc:1554
 msgid "Use raw input for mouse"
