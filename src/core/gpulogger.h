@@ -73,7 +73,10 @@ class GPULogger {
     bool followsEmulator() const { return m_followEmulator; }
     void setFrame(uint64_t frame);
     // Logging without the VRAM heatmaps, which need an OpenGL context; enable() sets those up.
-    void setLogging(bool enabled) { m_enabled = enabled; }
+    void setLogging(bool enabled) {
+        if (enabled && !m_enabled) m_frameEnvironmentValid = false;
+        m_enabled = enabled;
+    }
     size_t loggedCount() const { return m_list.size(); }
     GPU::LoggedList& frameLog() { return m_list; }
     void clearFrameLog() {
@@ -82,6 +85,8 @@ class GPULogger {
         // or published by the next setFrame().
         m_pendingNewFrame = true;
         m_overdrawDirty = false;
+        // Commands since the last frame boundary have run, so the log restarts from the state at its next one.
+        m_frameEnvironmentValid = false;
     }
     template <typename T>
     void addNode(const T& data, GPU::Logged::Origin origin, uint32_t value, uint32_t length) {
@@ -149,6 +154,7 @@ class GPULogger {
         if (enabled == m_enabled) return;
         m_enabled = enabled;
         if (enabled) {
+            m_frameEnvironmentValid = false;
             enable();
         } else {
             disable();
@@ -199,6 +205,9 @@ class GPULogger {
     GPU::LoggedList m_list;
     Slice m_vram;
     GPU::DrawEnvironment m_environment = {};
+    // Read at each frame boundary, before the frame's first command changes it.
+    GPU::DrawEnvironment m_frameEnvironment = {};
+    bool m_frameEnvironmentValid = false;
     float m_impact = 1.0f / 256.0f;
     float m_decayRate = 1.0f / 1024.0f;
 

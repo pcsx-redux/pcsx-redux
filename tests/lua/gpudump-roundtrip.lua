@@ -418,6 +418,57 @@ local function checkTextureOff(path)
                reverted == 0
 end
 
+-- Replay starts a frame from the drawing state at its boundary, before its first command, so a disabled
+-- GP0(E1h) at the start of a frame leaves the page the frame started with.
+local function checkDisabledFirstCommand(path)
+    local words = {}
+    local function packet(kind, data)
+        words[#words + 1] = kind * 0x1000000 + #data
+        for _, w in ipairs(data) do words[#words + 1] = w end
+    end
+    local function xy(x, y) return y * 0x10000 + x end
+    packet(0x01, { 0x00000000 })
+    packet(0x00, { 0xe1000108, 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023, 0xe5000000 })
+    for page = 0, 1 do
+        local texels = { 0xa0000000, xy(512 + page * 64, 0), xy(16, 16) }
+        for i = 0, 127 do texels[#texels + 1] = (page == 0 and 0x7c1f or 0x03e0) * 0x10001 end
+        packet(0x00, texels)
+    end
+    packet(0x05, {})
+    packet(0x02, {})
+    packet(0x00, { 0xe1000109 })
+    packet(0x00, { 0x65000000, xy(20, 20), 0x00000000, xy(16, 16) })
+    packet(0x02, {})
+    local f = io.open(path, 'wb')
+    f:write('PSXGPUDUMPv1r1\0\0')
+    local bytes = {}
+    for _, w in ipairs(words) do
+        bytes[#bytes + 1] = string.char(w % 256, math.floor(w / 256) % 256, math.floor(w / 65536) % 256,
+                                        math.floor(w / 16777216) % 256)
+    end
+    f:write(table.concat(bytes))
+    f:close()
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.seek(2)
+    local played = player.getVRAM()
+    local name = player.getNodeName(0)
+    player.replay()
+    local replayed = countDiffs(played, player.getVRAM())
+    player.setNodeEnabled(0, false)
+    player.replay()
+    local disabled = countDiffs(played, player.getVRAM())
+    player.setNodeEnabled(0, true)
+    player.replay()
+    local enabled = countDiffs(played, player.getVRAM())
+    player.setLogging(false)
+    os.remove(path)
+    print(string.format('%s: first node %s, %d pixels replayed, %d with it disabled, %d enabled again', path, name,
+                        replayed, disabled, enabled))
+    return name == 'Texture Page' and replayed == 0 and disabled == 256 and enabled == 0
+end
+
 local tmp = os.tmpname()
 os.remove(tmp)
 local first, second = tmp .. '-1.gpd', tmp .. '-2.gpd'
@@ -450,6 +501,7 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         writeSyntheticDump(synthetic)
         ok = checkRetype(synthetic, true) and ok
         ok = checkTextureOff(synthetic) and ok
+        ok = checkDisabledFirstCommand(tmp .. '-4.gpd') and ok
         os.remove(synthetic)
         stage = 2
     elseif stage == 2 and vsyncs >= 150 then

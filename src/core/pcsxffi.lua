@@ -180,6 +180,7 @@ bool setGPUDumpPlayerNodeGouraud(unsigned index, bool gouraud);
 bool setGPUDumpPlayerNodeRawTexture(unsigned index, bool raw);
 bool setGPUDumpPlayerNodeTextured(unsigned index, bool textured);
 bool setGPUDumpPlayerNodeDoubleColors(unsigned index, bool doubleColors);
+bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled);
 void clearGPUDumpPlayerNodeOverlay(unsigned index);
 void replayGPUDumpPlayer();
 LuaSlice* getGPUDumpPlayerVRAM();
@@ -560,6 +561,8 @@ PCSX = {
             setNodeDoubleColors = function(index, double)
                 return C.setGPUDumpPlayerNodeDoubleColors(index, double)
             end,
+            -- A disabled node is skipped by replay, as with its checkbox in the logger.
+            setNodeEnabled = function(index, enabled) return C.setGPUDumpPlayerNodeEnabled(index, enabled) end,
             clearNodeOverlay = function(index) C.clearGPUDumpPlayerNodeOverlay(index) end,
             replay = function() C.replayGPUDumpPlayer() end,
             getVRAM = function() return Support.File._createSliceWrapper(C.getGPUDumpPlayerVRAM()) end,

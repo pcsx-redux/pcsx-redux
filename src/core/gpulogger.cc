@@ -281,6 +281,10 @@ void PCSX::GPULogger::setFrame(uint64_t frame) {
     }
     m_overdrawDirty = false;
     m_frameCounter = frame;
+    if (gpu()) {
+        m_frameEnvironment = gpu()->drawEnvironment();
+        m_frameEnvironmentValid = true;
+    }
     if (frame > 0) dropFramesBefore(frame - 1);
 }
 
@@ -451,7 +455,9 @@ void PCSX::GPULogger::clearFrameIfRequested() {
 
 void PCSX::GPULogger::startNewFrame() {
     m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
-    m_environment = gpu()->drawEnvironment();
+    // By the time a frame's first command is logged, the decoder has already applied its state change. A
+    // log started or cleared mid-frame has no boundary yet, and starts from the state at its first command.
+    m_environment = m_frameEnvironmentValid ? m_frameEnvironment : gpu()->drawEnvironment();
 }
 
 void PCSX::GPULogger::replay(GPU* gpu) {
