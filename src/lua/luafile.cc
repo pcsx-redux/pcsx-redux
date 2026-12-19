@@ -22,6 +22,7 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten/fetch.h>
 
+#include <cctype>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -84,23 +85,43 @@ void httpRequest(const char* method, const char* url, const char* const* headers
         void (*callback)(int64_t status, const void* body, uint64_t size, const char* error);
         std::string body;
     };
+    // XHR throws on a malformed method or header before emscripten_fetch can report anything, and the throw never
+    // reaches the callback, so everything it would refuse is refused here first.
+    auto isToken = [](std::string_view s) {
+        if (s.empty()) return false;
+        for (char c : s) {
+            if (std::isalnum(static_cast<unsigned char>(c))) continue;
+            if (std::string_view("!#$%&'*+-.^_`|~").find(c) == std::string_view::npos) return false;
+        }
+        return true;
+    };
+    auto fail = [callback](const char* why) { callback(0, nullptr, 0, why); };
     emscripten_fetch_attr_t attr;
     emscripten_fetch_attr_init(&attr);
-    if (strlen(method) >= sizeof(attr.requestMethod)) {
-        callback(0, nullptr, 0, "HTTP method name too long");
-        return;
+    std::string_view methodView = method;
+    if (methodView.size() >= sizeof(attr.requestMethod)) return fail("HTTP method name too long");
+    if (!isToken(methodView)) return fail("invalid HTTP method");
+    std::string upper(methodView);
+    for (auto& c : upper) c = std::toupper(static_cast<unsigned char>(c));
+    // Browsers refuse these three, and emscripten reads the EM_IDB_ names as IndexedDB commands, not requests.
+    if (upper == "CONNECT" || upper == "TRACE" || upper == "TRACK" || upper.starts_with("EM_IDB_")) {
+        return fail("HTTP method not supported in the browser");
     }
-    auto context = new Context{callback, std::string(reinterpret_cast<const char*>(body), bodySize)};
     std::vector<std::string> split;
     for (uint64_t i = 0; i < headerCount; i++) {
         std::string_view line = headers[i];
         auto colon = line.find(':');
         if (colon == std::string_view::npos) continue;
+        auto name = line.substr(0, colon);
         auto value = line.substr(colon + 1);
         while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.remove_prefix(1);
-        split.emplace_back(line.substr(0, colon));
+        if (!isToken(name) || value.find_first_of(std::string_view("\r\n\0", 3)) != std::string_view::npos) {
+            return fail("invalid HTTP header");
+        }
+        split.emplace_back(name);
         split.emplace_back(value);
     }
+    auto context = new Context{callback, std::string(reinterpret_cast<const char*>(body), bodySize)};
     std::vector<const char*> pairs;
     for (auto& str : split) pairs.push_back(str.c_str());
     pairs.push_back(nullptr);
