@@ -4,8 +4,8 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 # 
 # Translators:
-# Daniel Nylander <po@danielnylander.se>, 2026
 # Rix, 2026
+# Daniel Nylander <po@danielnylander.se>, 2026
 # 
 #, fuzzy
 msgid ""
@@ -13,7 +13,7 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "PO-Revision-Date: 2021-03-27 04:53+0000\n"
-"Last-Translator: Rix, 2026\n"
+"Last-Translator: Daniel Nylander <po@danielnylander.se>, 2026\n"
 "Language-Team: Swedish (https://app.transifex.com/grumpycoders/teams/99251/sv/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -3381,10 +3381,11 @@ msgid ""
 "need it, such as Hot Wheels Turbo Racing. It can\n"
 "change the timing of other games."
 msgstr ""
-"Håller bit 26 i GPUSTAT (redo för ett kommando) nollställd\\nunder varje "
-"princips uppmätta rittid, i stället för att GPU:n\\nslutför all ritning "
-"direkt. Vissa spel, som Hot Wheels Turbo Racing,\\nbehöver detta. Det kan "
-"ändra tidpunkterna i andra spel."
+"Håller bit 26 i GPUSTAT (redo för ett kommando) nollställd\n"
+"under den uppmätta rittiden för varje primitiv, i stället för att\n"
+"GPU:n slutför varje ritoperation direkt. Vissa spel,\n"
+"som Hot Wheels Turbo Racing, behöver det. Det kan\n"
+"påverka tidsförloppet i andra spel."
 
 #: src/gui/widgets/emulation-config.cc:107
 msgid "2MB VRAM"
@@ -4839,7 +4840,7 @@ msgid ""
 "above applies to the next New scan."
 msgstr ""
 "Sökningen gjordes som {}, och Nästa fortsätter att använda samma typ. "
-"Värdetypen ovan används vid nästa sökning från början."
+"Värdetypen ovan används nästa gång du startar en ny sökning."
 
 #: src/gui/widgets/memory_observer.cc:299
 msgid "Scan type"
@@ -5450,7 +5451,7 @@ msgstr "Det gick inte att skriva hela SPD-filen."
 #: src/gui/widgets/spulogger.cc:160 src/gui/widgets/spusamples.cc:497
 #, c++-format
 msgid "Exported {} bytes."
-msgstr "{} byte exporterade."
+msgstr "Exporterade {} byte."
 
 #: src/gui/widgets/spulogger.h:37
 msgid "Export SPU dump"
