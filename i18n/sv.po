@@ -879,17 +879,17 @@ msgstr "Okänd 8-bitarsläsning i EXP1/PIO: %8.8lx\n"
 #: src/core/pio-cart.cc:228
 #, c-format
 msgid "Unknown 8-bit write in EXP1/PIO: %8.8lx\n"
-msgstr "Okänd 8-bitars skrivning i EXP1/PIO: %8.8lx\n"
+msgstr "Okänd 8-bitarskrivning i EXP1/PIO: %8.8lx\n"
 
 #: src/core/psxhw.cc:366
 #, c-format
 msgid "Called msanGetChainPtr with invalid header pointer %8.8lx\n"
-msgstr "Anrop av msanGetChainPtr med ogiltig pekare till rubriken %8.8lx\n"
+msgstr "msanGetChainPtr anropades med ogiltig pekare till rubriken %8.8lx\n"
 
 #: src/core/psxhw.cc:816
 #, c-format
 msgid "Called msanSetChainPtr with invalid header pointer %8.8lx\n"
-msgstr "Anrop av msanSetChainPtr med ogiltig pekare till rubriken %8.8lx\n"
+msgstr "msanSetChainPtr anropades med ogiltig pekare till rubriken %8.8lx\n"
 
 #: src/core/psxinterpreter.cc:289
 #, c-format
@@ -908,17 +908,17 @@ msgstr ""
 #: src/core/psxinterpreter.cc:499
 #, c-format
 msgid "Signed overflow in ADDI instruction from 0x%08x!\n"
-msgstr "Tecknat heltalsöverflöde i ADDI-instruktion vid 0x%08x!\n"
+msgstr "Signerat heltalsöverflöde i ADDI-instruktionen vid 0x%08x!\n"
 
 #: src/core/psxinterpreter.cc:589
 #, c-format
 msgid "Signed overflow in ADD instruction from 0x%08x!\n"
-msgstr "Tecknat heltalsöverflöde i ADD-instruktionen vid 0x%08x!\n"
+msgstr "Signerat heltalsöverflöde i ADD-instruktionen vid 0x%08x!\n"
 
 #: src/core/psxinterpreter.cc:628
 #, c-format
 msgid "Signed overflow in SUB instruction from 0x%08x!\n"
-msgstr "Tecknat heltalsöverflöde i SUB-instruktion vid 0x%08x!\n"
+msgstr "Signerat heltalsöverflöde i SUB-instruktionen vid 0x%08x!\n"
 
 #: src/core/psxinterpreter.cc:962
 #, c-format
