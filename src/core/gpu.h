@@ -211,6 +211,14 @@ class GPU {
     void snapshot(Snapshot &);
     void restore(const Snapshot &);
 
+    // The texture page, texture window, drawing area, offset and mask setting a frame starts from, so the
+    // GPU logger can replay a frame from its own start rather than from wherever the last pass left them.
+    struct DrawEnvironment {
+        uint32_t tpage, twindow, areaStart, areaEnd, offset, mask;
+    };
+    DrawEnvironment drawEnvironment() const;
+    void restoreDrawEnvironment(const DrawEnvironment &);
+
   private:
     void restoreState(uint32_t status, const uint16_t *vram, unsigned vramRows, const uint8_t *env);
     uint32_t s_usedAddr[3];

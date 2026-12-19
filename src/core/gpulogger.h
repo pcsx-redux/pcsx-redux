@@ -198,6 +198,7 @@ class GPULogger {
     std::vector<float> m_writtenOverdrawPixels, m_readOverdrawPixels;
     GPU::LoggedList m_list;
     Slice m_vram;
+    GPU::DrawEnvironment m_environment = {};
     float m_impact = 1.0f / 256.0f;
     float m_decayRate = 1.0f / 1024.0f;
 

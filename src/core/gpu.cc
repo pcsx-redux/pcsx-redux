@@ -1594,6 +1594,27 @@ PCSX::GPU::TPage::TPage(uint32_t value) {
     }
 }
 
+PCSX::GPU::DrawEnvironment PCSX::GPU::drawEnvironment() const {
+    // A textured primitive sets the texture page as well, so it comes from the decoder, not GP0(E1h).
+    return {m_lastTPage.raw & c_PacketInfoMask, m_envRaw[2] & c_PacketInfoMask, m_envRaw[3] & c_PacketInfoMask,
+            m_envRaw[4] & c_PacketInfoMask,    m_envRaw[5] & c_PacketInfoMask, m_envRaw[6] & c_PacketInfoMask};
+}
+
+void PCSX::GPU::restoreDrawEnvironment(const DrawEnvironment &env) {
+    TPage tpage(env.tpage);
+    write0(&tpage);
+    TWindow twindow(env.twindow);
+    write0(&twindow);
+    DrawingAreaStart start(env.areaStart);
+    write0(&start);
+    DrawingAreaEnd end(env.areaEnd);
+    write0(&end);
+    DrawingOffset offset(env.offset);
+    write0(&offset);
+    MaskBit mask(env.mask);
+    write0(&mask);
+}
+
 PCSX::GPU::TWindow::TWindow(uint32_t value) {
     x = value & c_TWindowFieldMask;
     y = (value >> 5) & c_TWindowFieldMask;

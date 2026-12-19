@@ -449,13 +449,19 @@ void PCSX::GPULogger::clearFrameIfRequested() {
     fill.drawResolved(gpu());
 }
 
-void PCSX::GPULogger::startNewFrame() { m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE); }
+void PCSX::GPULogger::startNewFrame() {
+    m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+    m_environment = gpu()->drawEnvironment();
+}
 
 void PCSX::GPULogger::replay(GPU* gpu) {
     // The snapshot holds every row getVRAM() returned, which includes the 2MB bank.
     if (m_vram.data()) {
         const int rows = m_vram.size() / (1024 * sizeof(uint16_t));
         gpu->partialUpdateVRAM(0, 0, 1024, rows, m_vram.data<uint16_t>());
+        // The last pass may have left another texture page or drawing area behind, through an edit or a
+        // disabled node, and a sprite drawn before the frame sets its own would use it.
+        gpu->restoreDrawEnvironment(m_environment);
     }
     for (auto& node : m_list) {
         if (!node.enabled) continue;

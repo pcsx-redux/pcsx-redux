@@ -202,6 +202,8 @@ local function checkRetype(path, everyNode)
         local logged = player.getLoggedCount()
         if logged > busiest then busiest, busiestFrame = logged, player.getFrame() end
     end
+    -- The written dump's last frame holds the primitives; the one before it, the state restoration.
+    if everyNode then busiestFrame = player.getFrame() end
     player.seek(busiestFrame)
     local count = player.getLoggedCount()
     player.replay()
@@ -300,8 +302,8 @@ local function checkRetype(path, everyNode)
 end
 
 -- The shell draws one flat polygon, so the type edits also run on a hand-written dump holding a
--- modulated textured quad, a Gouraud textured triangle, a Gouraud triangle, two lines, a rectangle and a
--- raw textured rectangle.
+-- modulated textured quad, a Gouraud textured triangle, a Gouraud triangle, two lines, a rectangle, two
+-- raw textured rectangles and a quad on a second texture page.
 local function writeSyntheticDump(path)
     local words = {}
     local function packet(kind, data)
@@ -317,7 +319,15 @@ local function writeSyntheticDump(path)
     -- Textured semi-transparency only blends texels with bit 15 set, so half of them carry it.
     for i = 0, 127 do texels[#texels + 1] = ((i % 2 == 0) and 0xfc1f or 0x03ff) * 0x10001 end
     packet(0x00, texels)
+    -- A second page at x 576, so the frame ends on another page than it starts from.
+    texels = { 0xa0000000, xy(576, 0), xy(16, 16) }
+    for i = 0, 127 do texels[#texels + 1] = ((i % 2 == 0) and 0x83e0 or 0x7c00) * 0x10001 end
+    packet(0x00, texels)
     packet(0x05, {})
+    -- An empty first frame, so the frame under test does not hold the state restoration.
+    packet(0x02, {})
+    -- A sprite before any polygon draws from the page the frame starts with.
+    packet(0x00, { 0x65000000, xy(230, 80), 0x00000000, xy(16, 16) })
     packet(0x00, {
         0x2c808080, xy(10, 10), 0x00000000, xy(60, 10), 0x0108000f, xy(10, 60), 0x00000f00, xy(60, 60), 0x00000f0f,
     })
@@ -330,6 +340,9 @@ local function writeSyntheticDump(path)
     packet(0x00, { 0x50ff00ff, xy(10, 100), 0x0000ffff, xy(120, 110) })
     packet(0x00, { 0x60ff8000, xy(140, 80), xy(40, 30) })
     packet(0x00, { 0x65000000, xy(200, 80), 0x00000000, xy(16, 16) })
+    packet(0x00, {
+        0x2c808080, xy(10, 130), 0x00000000, xy(60, 130), 0x0109000f, xy(10, 180), 0x00000f00, xy(60, 180), 0x00000f0f,
+    })
     packet(0x02, {})
     local f = io.open(path, 'wb')
     f:write('PSXGPUDUMPv1r1\0\0')
@@ -354,10 +367,15 @@ local function checkTextureOff(path)
         local logged = player.getLoggedCount()
         if logged > busiest then busiest, busiestFrame = logged, player.getFrame() end
     end
+    -- The written dump's last frame holds the primitives; the one before it, the state restoration.
+    busiestFrame = player.getFrame()
     player.seek(busiestFrame)
     local count = player.getLoggedCount()
+    local played = player.getVRAM()
     player.replay()
     local a = player.getVRAM()
+    -- The frame ends on another texture page than it starts from, and replay starts from the first.
+    local replayed = countDiffs(played, a)
     local nodes, changed, doubled, tinted, refused, inherited = 0, 0, 0, 0, 0, 0
     for i = 0, count - 1 do
         if player.setNodeTextured(i, false) then
@@ -394,9 +412,9 @@ local function checkTextureOff(path)
     local reverted = countDiffs(a, player.getVRAM())
     player.setLogging(false)
     print(string.format(
-              '%s: texture off frame %d: %d textured nodes, %d changed, %d changed again doubled, %d took a colour, %d untextured refused, %d flat made raw and Gouraud kept its colour, %d pixels after revert',
-              path, busiestFrame, nodes, changed, doubled, tinted, refused, inherited, reverted))
-    return nodes > 0 and changed == nodes and doubled == nodes and tinted == nodes and refused > 0 and inherited > 0 and
+              '%s: texture off frame %d: %d textured nodes, %d changed, %d changed again doubled, %d took a colour, %d untextured refused, %d flat made raw and Gouraud kept its colour, %d pixels after revert, %d pixels between the frame played and replayed',
+              path, busiestFrame, nodes, changed, doubled, tinted, refused, inherited, reverted, replayed))
+    return replayed == 0 and nodes > 0 and changed == nodes and doubled == nodes and tinted == nodes and refused > 0 and inherited > 0 and
                reverted == 0
 end
 
