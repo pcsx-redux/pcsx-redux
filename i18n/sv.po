@@ -198,7 +198,7 @@ msgstr "16-bitarskrivning utanför kartan"
 
 #: src/core/debug.cc:228
 msgid "Write 32 map"
-msgstr "Karta över 32-bitars skrivningar"
+msgstr "Ordskrivning utanför kartan"
 
 #: src/core/debug.cc:250
 #, c-format
@@ -3647,11 +3647,11 @@ msgstr "Rensningsfärg"
 
 #: src/gui/widgets/gpudump.cc:32
 msgid "Save GPU dump"
-msgstr "Spara GPU-fångst"
+msgstr "Spara GPU-dump"
 
 #: src/gui/widgets/gpudump.cc:33
 msgid "Open GPU dump"
-msgstr "Öppna GPU-fångst"
+msgstr "Öppna GPU-dump"
 
 #: src/gui/widgets/gpudump.cc:58
 msgid "GPU Dump Logger"
@@ -3663,7 +3663,7 @@ msgstr "Det gick inte att skapa dumpfilen."
 
 #: src/gui/widgets/gpudump.cc:85
 msgid "Not a GPU dump file."
-msgstr "Filen är inte en GPU-fångstfil."
+msgstr "Filen är inte en GPU-dumpfil."
 
 #: src/gui/widgets/gpudump.cc:93
 msgid "Recorder"
