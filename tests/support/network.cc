@@ -55,22 +55,29 @@ void pump(uv_loop_t* loop, int milliseconds = 300) {
 // so the restart case can watch a Failed endpoint recover.
 struct Squatter {
     Squatter(uv_loop_t* loop, int port) {
-        uv_tcp_init(loop, &m_tcp);
+        uv_tcp_init(loop, m_tcp);
         struct sockaddr_in addr;
         EXPECT_EQ(uv_ip4_addr("0.0.0.0", port, &addr), 0);
-        EXPECT_EQ(uv_tcp_bind(&m_tcp, reinterpret_cast<const sockaddr*>(&addr), 0), 0);
-        EXPECT_EQ(uv_listen(reinterpret_cast<uv_stream_t*>(&m_tcp), 16, [](uv_stream_t*, int) {}), 0);
+        EXPECT_EQ(uv_tcp_bind(m_tcp, reinterpret_cast<const sockaddr*>(&addr), 0), 0);
+        EXPECT_EQ(uv_listen(reinterpret_cast<uv_stream_t*>(m_tcp), 16, [](uv_stream_t*, int) {}), 0);
     }
     void release(uv_loop_t* loop) {
         if (m_released) return;
         m_released = true;
-        uv_close(reinterpret_cast<uv_handle_t*>(&m_tcp), [](uv_handle_t*) {});
+        close();
         pump(loop);
     }
     ~Squatter() {
-        if (!m_released) uv_close(reinterpret_cast<uv_handle_t*>(&m_tcp), [](uv_handle_t*) {});
+        if (!m_released) close();
     }
-    uv_tcp_t m_tcp = {};
+    // The handle outlives this object until the loop runs its close callback,
+    // which can be after the test body has returned, so the callback owns it.
+    void close() {
+        uv_close(reinterpret_cast<uv_handle_t*>(m_tcp),
+                 [](uv_handle_t* handle) { delete reinterpret_cast<uv_tcp_t*>(handle); });
+        m_tcp = nullptr;
+    }
+    uv_tcp_t* m_tcp = new uv_tcp_t();
     bool m_released = false;
 };
 
