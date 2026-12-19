@@ -61,22 +61,52 @@ void pump(uv_loop_t* loop, int milliseconds = 250) {
 // Takes a port and holds it, so UvFifoListener's bind is guaranteed to fail.
 struct Squatter {
     explicit Squatter(uv_loop_t* loop, unsigned port) {
-        uv_tcp_init(loop, &m_tcp);
+        uv_tcp_init(loop, m_tcp);
         struct sockaddr_in addr;
         EXPECT_EQ(uv_ip4_addr("0.0.0.0", port, &addr), 0);
-        EXPECT_EQ(uv_tcp_bind(&m_tcp, reinterpret_cast<const sockaddr*>(&addr), 0), 0);
-        EXPECT_EQ(uv_listen(reinterpret_cast<uv_stream_t*>(&m_tcp), 16, [](uv_stream_t*, int) {}), 0);
+        EXPECT_EQ(uv_tcp_bind(m_tcp, reinterpret_cast<const sockaddr*>(&addr), 0), 0);
+        EXPECT_EQ(uv_listen(reinterpret_cast<uv_stream_t*>(m_tcp), 16, [](uv_stream_t*, int) {}), 0);
     }
     void release(uv_loop_t* loop) {
         if (m_released) return;
         m_released = true;
-        uv_close(reinterpret_cast<uv_handle_t*>(&m_tcp), [](uv_handle_t*) {});
+        close();
     }
     ~Squatter() {
-        if (!m_released) uv_close(reinterpret_cast<uv_handle_t*>(&m_tcp), [](uv_handle_t*) {});
+        if (!m_released) close();
     }
-    uv_tcp_t m_tcp = {};
+    // The handle outlives this object until the loop runs its close callback,
+    // which can be after the test body has returned, so the callback owns it.
+    void close() {
+        uv_close(reinterpret_cast<uv_handle_t*>(m_tcp),
+                 [](uv_handle_t* handle) { delete reinterpret_cast<uv_tcp_t*>(handle); });
+        m_tcp = nullptr;
+    }
+    uv_tcp_t* m_tcp = new uv_tcp_t();
     bool m_released = false;
+};
+
+// A uv_async_t the loop can keep using after the test body has returned, which
+// is exactly what an early return from a fatal assertion does to a stack one.
+// The close callback frees it, and the Loop's destructor pumps until that has
+// run. A handle start() or setNotifier() never initialized is just freed.
+class AsyncHandle {
+  public:
+    AsyncHandle() : m_async(new uv_async_t()) {}
+    AsyncHandle(const AsyncHandle&) = delete;
+    AsyncHandle& operator=(const AsyncHandle&) = delete;
+    ~AsyncHandle() {
+        auto handle = reinterpret_cast<uv_handle_t*>(m_async);
+        if (handle->type == UV_UNKNOWN_HANDLE) {
+            delete m_async;
+        } else if (!uv_is_closing(handle)) {
+            uv_close(handle, [](uv_handle_t* handle) { delete reinterpret_cast<uv_async_t*>(handle); });
+        }
+    }
+    uv_async_t* get() { return m_async; }
+
+  private:
+    uv_async_t* m_async;
 };
 
 // Runs its function on every way out of a scope, including the early return of
@@ -101,10 +131,6 @@ class AtScopeExit {
 // otherwise kill the whole run instead of failing one test.
 [[maybe_unused]] const bool c_sigpipeIgnored = (std::signal(SIGPIPE, SIG_IGN), true);
 #endif
-
-void closeHandle(uv_handle_t* handle) {
-    if (!uv_is_closing(handle)) uv_close(handle, [](uv_handle_t*) {});
-}
 
 // Pumps until `done` is set. Used before letting storage go out of scope that
 // libuv or the worker thread may still touch, so giving up is not an option:
@@ -148,13 +174,12 @@ bool pumpFor(uv_loop_t* loop, Pred ready, int milliseconds) {
 
 // The teardown the guards below share: stop, wait for the listener's last
 // callback, then for the worker to have run everything queued before it.
-void stopAndDrain(uv_loop_t* loop, UvFifoListener& listener, uv_async_t& async, const bool& done) {
+void stopAndDrain(uv_loop_t* loop, UvFifoListener& listener, const bool& done) {
     listener.stop();
     pumpUntil(loop, done, "the listener to stop");
     std::atomic<bool> drained = false;
     WorkerBarrier::post(drained);
     pumpUntil(loop, drained, "the worker to drain");
-    closeAndWait(loop, reinterpret_cast<uv_handle_t*>(&async));
 }
 
 }  // namespace
@@ -167,8 +192,8 @@ TEST(UvFifoListener, StartStopOnFreePort) {
 
     int nullptrCallbacks = 0;
     UvFifoListener listener;
-    uv_async_t async = {};
-    listener.start(c_freePort, &loop, &async, [&nullptrCallbacks](UvFifo* fifo) {
+    AsyncHandle async;
+    listener.start(c_freePort, &loop, async.get(), [&nullptrCallbacks](UvFifo* fifo) {
         if (!fifo) nullptrCallbacks++;
     });
     pump(&loop);
@@ -184,7 +209,6 @@ TEST(UvFifoListener, StartStopOnFreePort) {
     EXPECT_EQ(listener.status(), UvFifoListener::Status::Stopped);
     EXPECT_EQ(nullptrCallbacks, 1);
 
-    uv_close(reinterpret_cast<uv_handle_t*>(&async), [](uv_handle_t*) {});
     pump(&loop);
 }
 
@@ -201,8 +225,8 @@ TEST(UvFifoListener, StopAfterFailedBindIsSafe) {
 
     int nullptrCallbacks = 0;
     UvFifoListener listener;
-    uv_async_t async = {};
-    listener.start(c_squattedPort, &loop, &async, [&nullptrCallbacks](UvFifo* fifo) {
+    AsyncHandle async;
+    listener.start(c_squattedPort, &loop, async.get(), [&nullptrCallbacks](UvFifo* fifo) {
         if (!fifo) nullptrCallbacks++;
     });
     pump(&loop);
@@ -224,9 +248,7 @@ TEST(UvFifoListener, StopAfterFailedBindIsSafe) {
 
     EXPECT_EQ(listener.status(), UvFifoListener::Status::Failed);
 
-    uv_close(reinterpret_cast<uv_handle_t*>(&async), [](uv_handle_t*) {});
     squatter.release(&loop);
-    pump(&loop);
 }
 
 // UvFifo has no readable callback of its own - data lands in a lock-free queue
@@ -243,8 +265,8 @@ TEST(UvFifo, ReadableNotifierFires) {
 
     UvFifo* accepted = nullptr;
     UvFifoListener listener;
-    uv_async_t listenerAsync = {};
-    listener.start(c_notifyPort, &loop, &listenerAsync, [&accepted](UvFifo* fifo) {
+    AsyncHandle listenerAsync;
+    listener.start(c_notifyPort, &loop, listenerAsync.get(), [&accepted](UvFifo* fifo) {
         if (fifo) accepted = fifo;
     });
     pump(&loop);
@@ -256,8 +278,8 @@ TEST(UvFifo, ReadableNotifierFires) {
     IO<File> serverSide(accepted);
 
     int notifications = 0;
-    uv_async_t notifyAsync = {};
-    accepted->setNotifier(&loop, &notifyAsync, [&notifications]() { notifications++; });
+    AsyncHandle notifyAsync;
+    accepted->setNotifier(&loop, notifyAsync.get(), [&notifications]() { notifications++; });
     pump(&loop);
     const int baseline = notifications;
 
@@ -287,8 +309,6 @@ TEST(UvFifo, ReadableNotifierFires) {
     serverSide.reset();
     listener.stop();
     pump(&loop);
-    uv_close(reinterpret_cast<uv_handle_t*>(&notifyAsync), [](uv_handle_t*) {});
-    uv_close(reinterpret_cast<uv_handle_t*>(&listenerAsync), [](uv_handle_t*) {});
     pump(&loop);
 }
 
@@ -339,9 +359,9 @@ TEST(UvFifo, CloseFlushesPendingWrites) {
     // the guard below is pumping, so none of them is left open.
     IO<File> serverSide;
     UvFifoListener listener;
-    uv_async_t listenerAsync = {};
+    AsyncHandle listenerAsync;
     bool listenerDone = false;
-    listener.start(c_flushPort, &loop, &listenerAsync, [&](UvFifo* fifo) {
+    listener.start(c_flushPort, &loop, listenerAsync.get(), [&](UvFifo* fifo) {
         if (!fifo) {
             listenerDone = true;
             return;
@@ -359,8 +379,6 @@ TEST(UvFifo, CloseFlushesPendingWrites) {
         std::atomic<bool> drained = false;
         WorkerBarrier::post(drained);
         pumpUntil(&loop, drained, "the worker to drain");
-        closeHandle(reinterpret_cast<uv_handle_t*>(&listenerAsync));
-        pump(&loop);
         serverSide.reset();
     });
     pump(&loop);
@@ -445,9 +463,9 @@ TEST(UvFifo, PeerTrafficAfterDropIsSafe) {
     // the guard below is pumping, so none of them is left open.
     IO<File> serverSide;
     UvFifoListener listener;
-    uv_async_t listenerAsync = {};
+    AsyncHandle listenerAsync;
     bool listenerDone = false;
-    listener.start(c_dropPort, &loop, &listenerAsync, [&](UvFifo* fifo) {
+    listener.start(c_dropPort, &loop, listenerAsync.get(), [&](UvFifo* fifo) {
         if (!fifo) {
             listenerDone = true;
             return;
@@ -465,8 +483,6 @@ TEST(UvFifo, PeerTrafficAfterDropIsSafe) {
         std::atomic<bool> drained = false;
         WorkerBarrier::post(drained);
         pumpUntil(&loop, drained, "the worker to drain");
-        closeHandle(reinterpret_cast<uv_handle_t*>(&listenerAsync));
-        pump(&loop);
         serverSide.reset();
     });
     pump(&loop);
@@ -548,9 +564,9 @@ TEST(UvFifoListener, StartStopCycles) {
         UvFifo* accepted = nullptr;
         IO<File> serverSide;
         UvFifoListener listener;
-        uv_async_t listenerAsync = {};
+        AsyncHandle listenerAsync;
         bool listenerDone = false;
-        listener.start(c_cyclePort, &loop, &listenerAsync, [&](UvFifo* fifo) {
+        listener.start(c_cyclePort, &loop, listenerAsync.get(), [&](UvFifo* fifo) {
             if (!fifo) {
                 listenerDone = true;
                 return;
@@ -561,7 +577,7 @@ TEST(UvFifoListener, StartStopCycles) {
         IO<File> client;
         AtScopeExit stopListener([&]() {
             client.reset();
-            stopAndDrain(&loop, listener, listenerAsync, listenerDone);
+            stopAndDrain(&loop, listener, listenerDone);
             serverSide.reset();
         });
         ASSERT_TRUE(pumpFor(&loop, [&]() { return listener.isListening(); }, 2000)) << "cycle " << i;
@@ -590,9 +606,9 @@ TEST(UvFifo, ClientPeerDropCycles) {
     UvFifo* accepted = nullptr;
     IO<File> serverSide;
     UvFifoListener listener;
-    uv_async_t listenerAsync = {};
+    AsyncHandle listenerAsync;
     bool listenerDone = false;
-    listener.start(c_clientDropPort, &loop, &listenerAsync, [&](UvFifo* fifo) {
+    listener.start(c_clientDropPort, &loop, listenerAsync.get(), [&](UvFifo* fifo) {
         if (!fifo) {
             listenerDone = true;
             return;
@@ -601,7 +617,7 @@ TEST(UvFifo, ClientPeerDropCycles) {
         serverSide.setFile(fifo);
     });
     AtScopeExit stopListener([&]() {
-        stopAndDrain(&loop, listener, listenerAsync, listenerDone);
+        stopAndDrain(&loop, listener, listenerDone);
         serverSide.reset();
     });
     ASSERT_TRUE(pumpFor(&loop, [&]() { return listener.isListening(); }, 2000));
