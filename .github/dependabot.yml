@@ -35,6 +35,10 @@ updates:
       # luajit follows our fork's vendored-clib-virtual branch, capstone stays on the v5 line.
       - dependency-name: "third_party/luajit"
       - dependency-name: "third_party/capstone"
+      # Upstream heads that break the build: PEGTL's default branch moved contrib/analyze.hpp to
+      # debug/, and stb's head dropped stb_image_resize2.h for its own repository.
+      - dependency-name: "third_party/PEGTL"
+      - dependency-name: "third_party/stb"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
