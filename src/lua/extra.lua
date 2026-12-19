@@ -21,6 +21,9 @@ uint64_t djbHash(const char* str, size_t len);
 
 local C = ffi.load 'SUPPORT_EXTRA'
 
+-- The wasm build runs PUC-Lua, where load takes the string and loadstring is gone.
+local loadstring = loadstring or load
+
 -- Relative names resolve next to the caller's own chunk, which the C side reads off the stack. A file
 -- run by dofile that forwards with a tail call ("return Support.extra.dofile(...)") has no frame left
 -- by then, and the frame the C side sees is the pcall in runAs. That shape is exact: only runAs calls
