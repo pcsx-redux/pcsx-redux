@@ -2377,12 +2377,12 @@ msgstr "Gå till minnesredigeraren nr 2 (Skift+klicka)"
 
 #: src/gui/widgets/assembly.cc:369
 msgid "Go to in Memory Editor #3 (Ctrl+Click)"
-msgstr "Visa i minnesredigeraren #3 (Ctrl+klicka)"
+msgstr "Gå till minnesredigeraren nr 3 (Ctrl+klicka)"
 
 #: src/gui/widgets/assembly.cc:372
 #, c++-format
 msgid "Go to in Memory Editor #{}"
-msgstr "Visa i minnesredigeraren #{}"
+msgstr "Gå till minnesredigeraren nr {}"
 
 #: src/gui/widgets/assembly.cc:376
 msgid "Create Memory Read Breakpoint"
@@ -2410,7 +2410,7 @@ msgstr "Gå till minnesredigeraren #%d"
 #: src/gui/widgets/assembly.cc:506
 #, c-format
 msgid "Go to in Memory Editor #%u"
-msgstr "Öppna i minnesredigeraren #%u"
+msgstr "Gå till minnesredigeraren nr %u"
 
 #: src/gui/widgets/assembly.cc:531
 msgid "Load symbols map"
@@ -2450,8 +2450,8 @@ msgid ""
 "When two instructions are detected to be a single pseudo-instruction, "
 "combine them into the actual pseudo-instruction."
 msgstr ""
-"När två instruktioner identifieras som en pseudoinstruktion ska de slås "
-"samman till den motsvarande pseudoinstruktionen."
+"När två instruktioner identifieras som en pseudoinstruktion kombineras de "
+"till en enda pseudoinstruktion."
 
 #: src/gui/widgets/assembly.cc:558
 msgid "Pseudo-instructions filling"
@@ -2462,8 +2462,8 @@ msgid ""
 "When combining two instructions into a single pseudo-instruction, add a "
 "placeholder for the second one."
 msgstr ""
-"När du kombinerar två instruktioner till en enda pseudoinstruktion lägger du"
-" till en platshållare för den andra instruktionen."
+"När två instruktioner kombineras till en pseudoinstruktion läggs en "
+"platshållare till för den andra instruktionen."
 
 #: src/gui/widgets/assembly.cc:568
 msgid "Delay slot notch"
@@ -2474,7 +2474,8 @@ msgid ""
 "Add a small visible notch to indicate instructions that are on the delay "
 "slot of a branch."
 msgstr ""
-"Lägg till ett litet synligt märke som markerar instruktioner i en hopplucka."
+"Lägg till en liten synlig markering vid instruktioner på fördröjningsplatsen"
+" efter en förgreningsinstruktion."
 
 #: src/gui/widgets/assembly.cc:577
 msgid "Draw arrows for jumps"
