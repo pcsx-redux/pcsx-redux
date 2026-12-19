@@ -29,7 +29,7 @@ jobs:
     container:
       image: ghcr.io/pcsx-redux/pcsx-redux-build:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           set-safe-directory: true
       - name: Fetch submodules
@@ -37,7 +37,7 @@ jobs:
       # Most dependencies resolve to system packages, but fmt still comes from
       # xmake's own repository and gets built from source. Cache it so that
       # only happens when xmake.lua changes.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: /tmp/xmake-global/.xmake/packages
           key: xmake-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('xmake.lua') }}
@@ -59,7 +59,7 @@ jobs:
           - src/mips/modplayer
           - src/mips/psyqo/examples/hello
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           set-safe-directory: true
       - name: Fetch submodules
@@ -87,17 +87,17 @@ jobs:
       EMSDK_COMMIT: db04e88298d9916fc51fcd3743045ca3eb695127
       EMSDK: /tmp/emsdk
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           set-safe-directory: true
           persist-credentials: false
       - name: Fetch submodules
         run: ./.github/scripts/update-submodules.sh
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: /tmp/emsdk
           key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: /tmp/xmake-global/.xmake/packages
           key: xmake-packages-wasm-${{ env.EMSDK_VERSION }}-${{ hashFiles('xmake.lua') }}
@@ -129,7 +129,7 @@ jobs:
           cp resources/pcsx-redux.ico dist/favicon.ico
           touch dist/.nojekyll
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pcsx-redux-wasm
           path: dist
@@ -150,7 +150,7 @@ jobs:
       group: wasm-deploy
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pcsx-redux-wasm
           path: dist

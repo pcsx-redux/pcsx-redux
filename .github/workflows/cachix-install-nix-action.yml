@@ -24,8 +24,8 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v30
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
       # pcsx-redux.nix pins nugget by hand, because src = self carries no
       # submodule content. Nothing ties that pin to the gitlink, so a submodule
       # bump would quietly keep building the old tree.
@@ -56,6 +56,6 @@ jobs:
     strategy:
       matrix: ${{fromJSON(needs.nix-matrix.outputs.matrix)}}
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v30
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
       - run: nix build -L '.#${{ matrix.attr }}'
