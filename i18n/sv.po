@@ -4309,7 +4309,7 @@ msgstr "Spelsetikett: %s"
 
 #: src/gui/widgets/isobrowser.cc:705
 msgid "Cache files"
-msgstr "Mellanlagra filer"
+msgstr "Cachelagra filer"
 
 #: src/gui/widgets/isobrowser.cc:714
 msgid "Compute CRCs"
@@ -4418,7 +4418,7 @@ msgstr "Spår"
 #: src/gui/widgets/isobrowser.cc:802
 msgctxt "Track position"
 msgid "Start"
-msgstr "Starta"
+msgstr "Början"
 
 #: src/gui/widgets/isobrowser.cc:803 src/gui/widgets/spulogger.cc:78
 msgid "Length"
@@ -4451,7 +4451,7 @@ msgstr "ISO-extrahering: kunde inte öppna målfilen.\n"
 #: src/gui/widgets/isobrowser.cc:904
 #, c-format
 msgid "ISO extract: failed while reading ISO data.\n"
-msgstr "ISO-extrahering: misslyckades vid läsning av ISO-data.\n"
+msgstr "ISO-extrahering: det gick inte att läsa ISO-data.\n"
 
 #: src/gui/widgets/isobrowser.cc:909
 #, c-format
@@ -4473,8 +4473,8 @@ msgid ""
 "ISO replace: replacement file is larger than target (%zu > %u). "
 "Truncating.\n"
 msgstr ""
-"ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Den kapas "
-"till målets storlek.\n"
+"ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Den "
+"trunkeras.\n"
 
 #: src/gui/widgets/isobrowser.cc:969
 #, c-format
@@ -4489,7 +4489,8 @@ msgstr "ISO-ersättning: det gick inte att skriva till ISO-avbildningen.\n"
 #: src/gui/widgets/isobrowser.cc:994
 #, c-format
 msgid "ISO replace: failed while zero-padding ISO.\n"
-msgstr "ISO-ersättning: det gick inte att fylla ut ISO-filen med nollor.\n"
+msgstr ""
+"ISO-ersättning: det gick inte att fylla ut ISO-avbildningen med nollor.\n"
 
 #: src/gui/widgets/isobrowser.cc:1012
 msgid "Flat view (by sector)"
@@ -4608,11 +4609,11 @@ msgstr "Rensa ångringsbufferten"
 #. happens as well.
 #: src/gui/widgets/memcard_manager.cc:164
 msgid "Memory Card 1 inserted"
-msgstr "Minneskort 1 isatt"
+msgstr "Minneskort 1 insatt"
 
 #: src/gui/widgets/memcard_manager.cc:168
 msgid "Memory Card 2 inserted"
-msgstr "Minneskort 2 isatt"
+msgstr "Minneskort 2 insatt"
 
 #: src/gui/widgets/memcard_manager.cc:174
 msgid ""
