@@ -1001,14 +1001,14 @@ msgstr "Läste in %i byte till EXP1 från filen: %s\n"
 
 #: src/core/psxmem.cc:222
 msgid "No BIOS loaded, emulation halted."
-msgstr "Ingen BIOS har lästs in. Emuleringen har stoppats."
+msgstr "Ingen BIOS-fil har lästs in; emuleringen har stoppats."
 
 #: src/core/psxmem.cc:223
 msgid ""
 "Set a BIOS file into the configuration, and do a hard reset of the emulator.\n"
 "The distributed OpenBIOS.bin file can be an appropriate BIOS replacement."
 msgstr ""
-"Ange en BIOS-fil i inställningarna och gör en hård omstart av emulatorn.\n"
+"Ange en BIOS-fil i konfigurationen och gör en hård återställning av emulatorn.\n"
 "Den medföljande OpenBIOS.bin-filen kan användas som ersättnings-BIOS."
 
 #: src/core/psxmem.cc:236
@@ -1048,12 +1048,12 @@ msgstr "Okänt BIOS lästes in (%08x)\n"
 #: src/core/psxmem.cc:325
 #, c-format
 msgid "8-bit read from usable but uninitialized msan memory: %8.8lx\n"
-msgstr "8-bitars läsning från användbart men oinitierat msan-minne: %8.8lx\n"
+msgstr "8-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:329
 #, c-format
 msgid "8-bit read from unusable msan memory: %8.8lx\n"
-msgstr "8-bitars läsning från otillgängligt msan-minne: %8.8lx\n"
+msgstr "8-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:360
 #, c-format
@@ -1063,12 +1063,12 @@ msgstr "8-bitars läsning från okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:387
 #, c-format
 msgid "16-bit read from usable but uninitialized msan memory: %8.8lx\n"
-msgstr "16-bitars läsning från användbart men oinitierat MSan-minne: %8.8lx\n"
+msgstr "16-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:391
 #, c-format
 msgid "16-bit read from unusable msan memory: %8.8lx\n"
-msgstr "16-bitars läsning från oanvändbart MSan-minne: %8.8lx\n"
+msgstr "16-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:419
 #, c-format
@@ -1078,12 +1078,12 @@ msgstr "16-bitars läsning från okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:485 src/core/psxmem.cc:775
 #, c-format
 msgid "32-bit read from usable but uninitialized msan memory: %8.8lx\n"
-msgstr "32-bitars läsning från användbart men oinitierat msan-minne: %8.8lx\n"
+msgstr "32-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:489 src/core/psxmem.cc:779
 #, c-format
 msgid "32-bit read from unusable msan memory: %8.8lx\n"
-msgstr "32-bitars läsning från oanvändbart msan-minne: %8.8lx\n"
+msgstr "32-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:519
 #, c-format
@@ -1093,7 +1093,7 @@ msgstr "32-bitars läsning från okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:635
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
-msgstr "8-bitars skrivning till otillgängligt msan-minne: %8.8lx\n"
+msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:659
 #, c-format
@@ -1103,7 +1103,7 @@ msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:682
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
-msgstr "16-bitars skrivning till oanvändbart MSan-minne: %8.8lx\n"
+msgstr "16-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:707
 #, c-format
