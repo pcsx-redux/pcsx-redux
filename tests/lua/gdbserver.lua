@@ -16,8 +16,8 @@
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 local lu = require 'luaunit'
 
--- Has to match the -gdb-port the runner passes.
-local PORT = 3464
+-- The runner sets FREE_PORT to the free port it passed as -gdb-port.
+local PORT = FREE_PORT or 3464
 
 TestGdbServer = {}
 

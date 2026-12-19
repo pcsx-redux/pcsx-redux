@@ -44,6 +44,110 @@
 
 namespace PCSX {
 
+namespace {
+
+// Drawing times in CPU cycles on the v2 GPU (SCPH-1001, SCPH-7001), from psx-spx's GPU Drawing
+// Timings page, measured with nugget's tests/gpu-timing: setup, plus a cost per row drawn, plus
+// a cost per pixel drawn.
+struct DrawCost {
+    uint32_t setup;
+    float perRow;
+    float perPixel;
+};
+
+// Whether a textured primitive's texel footprint fits the 2KB texture cache: 64x64 at 4bpp,
+// 64x32 at 8bpp, 32x32 at 15bpp. Past it, texels stream from VRAM at the uncached costs.
+bool fitsTextureCache(GPU::TexDepth depth, uint32_t texelsWide, uint32_t texelsHigh) {
+    uint32_t bits = depth == GPU::TexDepth::Tex4Bits ? 4 : depth == GPU::TexDepth::Tex8Bits ? 8 : 16;
+    return (uint64_t(texelsWide) * texelsHigh * bits) <= 2048 * 8;
+}
+
+// Textured and uncached. Semi-transparency was measured at 15bpp only; 4bpp and 8bpp use their
+// opaque costs.
+DrawCost uncachedCost(GPU::TexDepth depth, bool semi, int kind /* 0 tri, 1 quad, 2 rect */) {
+    static constexpr DrawCost table[3][4] = {
+        {{170, 6, 1.62f}, {420, 5, 2.25f}, {130, 4, 3.48f}, {165, 6, 3.88f}},
+        {{220, 9, 1.69f}, {470, 9, 2.31f}, {215, 9, 3.49f}, {215, 14, 3.90f}},
+        {{50, 1, 1.21f}, {300, 1, 1.88f}, {50, 3, 3.03f}, {50, 7, 3.49f}},
+    };
+    unsigned i = depth == GPU::TexDepth::Tex4Bits ? 0 : depth == GPU::TexDepth::Tex8Bits ? 1 : semi ? 3 : 2;
+    return table[kind][i];
+}
+
+// Twice the signed area of a triangle.
+int64_t area2(int x0, int y0, int x1, int y1, int x2, int y2) {
+    return int64_t(x1 - x0) * (y2 - y0) - int64_t(x2 - x0) * (y1 - y0);
+}
+
+}  // namespace
+
+bool GPU::drawTiming() const { return !m_detached && g_emulator->settings.get<Emulator::SettingGpuDrawTiming>(); }
+
+void GPU::addDrawCycles(uint32_t cycles) {
+    const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
+    m_drawBusyUntil = std::max(m_drawBusyUntil, now) + cycles;
+}
+
+void GPU::addCopyDrawCycles(uint32_t cycles) {
+    const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
+    if (m_copyDrawUntil <= now) m_copyDrawCycles = 0;
+    addDrawCycles(cycles);
+    m_copyDrawUntil = m_drawBusyUntil;
+    m_copyDrawCycles += cycles;
+}
+
+// The copy cycles still ahead end at m_copyDrawUntil; whatever was queued after them moves up.
+void GPU::cancelCopyDrawCycles() {
+    const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
+    if ((m_copyDrawUntil > now) && (m_drawBusyUntil > now)) {
+        const uint64_t left = std::min(m_copyDrawCycles, m_copyDrawUntil - now);
+        m_drawBusyUntil = std::max(m_drawBusyUntil - left, now);
+    }
+    m_copyDrawUntil = 0;
+    m_copyDrawCycles = 0;
+}
+
+// With SettingGpuDrawTiming off, nothing is outstanding: drop any backlog left from when it was on,
+// so turning it back on later does not bring an old deadline back.
+bool GPU::drawing() {
+    if (!drawTiming()) {
+        m_drawBusyUntil = 0;
+        return false;
+    }
+    return g_emulator->m_cpu->m_regs.cycle < m_drawBusyUntil;
+}
+
+int GPU::fieldSkipParity() {
+    // Same predicate as the renderers' row skip, without the Deinterlace setting: that one changes
+    // what is drawn on the host, not what the GPU spends.
+    if ((m_envRaw[1] & 0x400) || ((m_statusControl[8] & 0x2c) != 0x24)) return -1;
+    return readStatusFromBus() >> 31;
+}
+
+uint32_t GPU::drawnRows(int y0, int y1, int skipParity) {
+    if (y1 <= y0) return 0;
+    if (skipParity < 0) return y1 - y0;
+    // Rows in [0, n) whose (y & 1) is q: (n + 1 - q) / 2, floored; y0 can be negative.
+    const int q = skipParity ^ 1;
+    const auto below = [q](int n) { return (n + 1 - q) >= 0 ? (n + 1 - q) / 2 : -((q - n) / 2); };
+    return below(y1) - below(y0);
+}
+
+uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows, int skipParity) const {
+    const int left = m_drawingStartRaw & 0x3ff, top = (m_drawingStartRaw >> 10) & 0x3ff;
+    const int right = (m_drawingEndRaw & 0x3ff) + 1, bottom = ((m_drawingEndRaw >> 10) & 0x3ff) + 1;
+    x0 = std::max(x0, left);
+    y0 = std::max(y0, top);
+    x1 = std::min(x1, right);
+    y1 = std::min(y1, bottom);
+    if ((x1 <= x0) || (y1 <= y0)) {
+        *rows = 0;
+        return 0;
+    }
+    *rows = drawnRows(y0, y1, skipParity);
+    return uint32_t(x1 - x0) * *rows;
+}
+
 // clang-format off
 // clang-format doesn't understand duff's device pattern...
 template <GPU::Shading shading, GPU::Shape shape, GPU::Textured textured, GPU::Blend blend, GPU::Modulation modulation>
@@ -102,7 +206,65 @@ void GPU::Poly<shading, shape, textured, blend, modulation>::processWrite(Buffer
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+    if (m_gpu->drawTiming()) m_gpu->addDrawCycles(drawCycles());
     m_gpu->write0(this);
+}
+
+template <GPU::Shading shading, GPU::Shape shape, GPU::Textured textured, GPU::Blend blend, GPU::Modulation modulation>
+uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() const {
+    constexpr bool quad = shape == Shape::Quad;
+    constexpr bool semi = blend == Blend::Semi;
+    // Untextured and cached-textured rows, opaque then semi-transparent. Semi-transparent
+    // textured gouraud was not measured; it takes the textured flat semi-transparent costs.
+    static constexpr DrawCost flatCost[2][2] = {{{50, 2, 0.52f}, {50, 5, 0.78f}}, {{50, 5, 0.53f}, {50, 11, 0.79f}}};
+    static constexpr DrawCost gouraudCost[2][2] = {{{200, 2, 1.01f}, {200, 3, 1.04f}},
+                                                   {{335, 3, 1.02f}, {335, 6, 1.04f}}};
+    static constexpr DrawCost texturedCost[2][2] = {{{130, 2, 1.01f}, {130, 3, 1.04f}},
+                                                    {{215, 3, 1.02f}, {215, 6, 1.04f}}};
+    static constexpr DrawCost texturedGouraudCost[2][2] = {{{295, 2, 1.00f}, {295, 3, 1.04f}},
+                                                           {{495, 4, 1.01f}, {495, 6, 1.04f}}};
+    DrawCost cost;
+    if constexpr (textured == Textured::Yes) {
+        unsigned umin = 255, umax = 0, vmin = 255, vmax = 0;
+        for (unsigned i = 0; i < count; i++) {
+            umin = std::min(umin, u[i]);
+            umax = std::max(umax, u[i]);
+            vmin = std::min(vmin, v[i]);
+            vmax = std::max(vmax, v[i]);
+        }
+        if (fitsTextureCache(tpage.texDepth, umax - umin + 1, vmax - vmin + 1)) {
+            cost = shading == Shading::Gouraud ? texturedGouraudCost[quad][semi] : texturedCost[quad][semi];
+        } else {
+            cost = uncachedCost(tpage.texDepth, semi, quad ? 1 : 0);
+        }
+    } else {
+        cost = shading == Shading::Gouraud ? gouraudCost[quad][semi] : flatCost[quad][semi];
+    }
+    int xmin = x[0], xmax = x[0], ymin = y[0], ymax = y[0];
+    for (unsigned i = 1; i < count; i++) {
+        xmin = std::min(xmin, x[i]);
+        xmax = std::max(xmax, x[i]);
+        ymin = std::min(ymin, y[i]);
+        ymax = std::max(ymax, y[i]);
+    }
+    // The GPU skips a polygon if an edge of either triangle it draws, (v0, v1, v2) and (v1, v2, v3),
+    // spans 1024 or more columns or 512 or more rows, as the renderers do. v0-v3 is not compared,
+    // so a quad can be wider than that across it and still draw.
+    const auto overLimit = [this](unsigned a, unsigned b) {
+        return (std::abs(x[a] - x[b]) >= 1024) || (std::abs(y[a] - y[b]) >= 512);
+    };
+    if (overLimit(0, 1) || overLimit(1, 2) || overLimit(2, 0)) return cost.setup;
+    if constexpr (quad) {
+        if (overLimit(1, 3) || overLimit(3, 2)) return cost.setup;
+    }
+    int64_t twiceArea = std::abs(area2(x[0], y[0], x[1], y[1], x[2], y[2]));
+    if constexpr (quad) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
+    const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
+    uint32_t rows;
+    const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x + 1,
+                                                      ymax + offset.y + 1, &rows, m_gpu->fieldSkipParity());
+    const float pixels = float(twiceArea) * 0.5f * float(clipped) / float(box);
+    return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
 }
 
 template <GPU::Shading shading, GPU::LineType lineType, GPU::Blend blend>
@@ -162,6 +324,7 @@ void GPU::Line<shading, lineType, blend>::processWrite(Buffer & buf, Logged::Ori
     m_gpu->m_defaultProcessor.setActive();
     if ((colors.size() >= 2) && ((colors.size() == x.size()))) {
         m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+        if (m_gpu->drawTiming()) m_gpu->addDrawCycles(drawCycles());
         m_gpu->write0(this);
     } else {
         g_system->log(LogClass::GPU, "Got an invalid line command...\n");
@@ -230,9 +393,52 @@ void GPU::Rect<size, textured, blend, modulation>::processWrite(Buffer & buf, Lo
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+    if (m_gpu->drawTiming()) m_gpu->addDrawCycles(drawCycles());
     m_gpu->write0(this);
 }
 // clang-format on
+
+template <GPU::Shading shading, GPU::LineType lineType, GPU::Blend blend>
+uint32_t GPU::Line<shading, lineType, blend>::drawCycles() const {
+    // Per pixel along the major axis: 1.02 horizontal (0.95 semi-transparent), 3.09 (4.35) at a
+    // 1:2 slope, about 4.9 (7.6 to 8.2) once the line changes row on every pixel. Gouraud adds
+    // 40 to 90 to the setup of 60.
+    constexpr bool semi = blend == Blend::Semi;
+    constexpr float horizontal = semi ? 0.95f : 1.02f;
+    constexpr float halfSlope = semi ? 4.35f : 3.09f;
+    constexpr float steep = semi ? 7.9f : 4.9f;
+    float total = shading == Shading::Gouraud ? 125.0f : 60.0f;
+    const int skipParity = m_gpu->fieldSkipParity();
+    for (size_t i = 1; i < x.size(); i++) {
+        const int dx = std::abs(x[i] - x[i - 1]), dy = std::abs(y[i] - y[i - 1]);
+        if ((dx >= 1024) || (dy >= 512)) continue;
+        const float perPixel = dy >= dx ? steep : horizontal + (halfSlope - horizontal) * 2.0f * float(dy) / float(dx);
+        // A field skip leaves out the pixels on skipped rows: a horizontal line there costs its setup only.
+        const int top = std::min(y[i], y[i - 1]) + offset.y;
+        const float drawn = float(drawnRows(top, top + dy + 1, skipParity)) / float(dy + 1);
+        total += perPixel * float(std::max(dx, dy) + 1) * drawn;
+    }
+    return uint32_t(total);
+}
+
+template <GPU::Size size, GPU::Textured textured, GPU::Blend blend, GPU::Modulation modulation>
+uint32_t GPU::Rect<size, textured, blend, modulation>::drawCycles() const {
+    constexpr bool semi = blend == Blend::Semi;
+    // Untextured and cached-textured rectangles cost the same.
+    DrawCost cost = semi ? DrawCost{50, 8, 0.78f} : DrawCost{50, 2, 0.53f};
+    // The renderers mask a variable size to 10 bits of width and 9 of height: 1024 wide draws
+    // nothing, 1025 wide draws one column.
+    const int width = w & 0x3ff, height = h & 0x1ff;
+    if constexpr (textured == Textured::Yes) {
+        if (!fitsTextureCache(tpage.texDepth, std::min(width, 256), std::min(height, 256))) {
+            cost = uncachedCost(tpage.texDepth, semi, 2);
+        }
+    }
+    uint32_t rows;
+    const uint32_t pixels = m_gpu->clipToDrawingArea(x + offset.x, y + offset.y, x + offset.x + width,
+                                                     y + offset.y + height, &rows, m_gpu->fieldSkipParity());
+    return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
+}
 
 namespace {
 
@@ -286,6 +492,7 @@ PCSX::GPU::~GPU() {
 
 PCSX::GPU::GPU() {
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = i << 24;
+    m_statusControl[7] = kDefaultVerticalRange;
     for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
     [&]<size_t... Is>(std::index_sequence<Is...>) {
         ((m_polygons[Is] = polyCommand<Is>()), ...);
@@ -387,7 +594,8 @@ uint32_t PCSX::GPU::readStatus() {
     if (m_readFifo->size() != 0) ret |= GPUSTATUS_READYFORVRAM;
     // Bit 26 stays clear from a multi-word command's first word until its last one, and for
     // GP0(C0h) until the last word of the readout has been read.
-    if (!isIdle() || (m_readFifo->size() != 0)) ret &= ~GPUSTATUS_IDLE;
+    // It also stays clear while the GPU is still drawing the commands it has finished receiving.
+    if (!isIdle() || (m_readFifo->size() != 0) || drawing()) ret &= ~GPUSTATUS_IDLE;
     if (int64_t(m_copyBusyUntil - g_emulator->m_cpu->m_regs.cycle) > 0) ret &= ~GPUSTATUS_IDLE;
     if (m_irq1Flag) ret |= GPUSTATUS_IRQ1;
     if (dmaBlockRequestLow()) ret &= ~GPUSTATUS_READYFORCOMMANDS;
@@ -412,68 +620,43 @@ bool PCSX::GPU::deinterlace() {
     return g_emulator->settings.get<Emulator::SettingDeinterlace>();
 }
 
-// Measured on v2 GPUs (SCPH-1001, 5501, 7001, 9002) and a v0 one (SCPH-1000), counting hblanks
-// since the vblank IRQ. While GP1(08h).5 (interlace) is set, frames alternate between 263 and 262
-// lines (313 and 312 in PAL), and the field flag changes on the last scanline of each frame: it is
-// 1 through a long frame and 0 through a short one. Turning interlace off freezes the flag, and
-// GP1(00h) sets it. Progressive frames are 263 lines (314 in PAL). The vblank IRQ comes at line Y2.
-// Redux runs every frame at the progressive length and raises the IRQ at a fixed line, so this is
-// worked out from the lines since the IRQ, which is what a guest can observe.
-PCSX::GPU::BeamPosition PCSX::GPU::beamPosition(uint32_t mode) {
-    auto &counters = g_emulator->m_counters;
-    const bool pal = mode & 0x08;
-    uint32_t y1 = m_statusControl[7] & 0x3ff;
-    uint32_t y2 = (m_statusControl[7] >> 10) & 0x3ff;
-    // A range never written: Y1=10h, Y2=100h, the NTSC range the probes used by default.
-    if ((y1 | y2) == 0) {
-        y1 = 0x10;
-        y2 = 0x100;
-    }
-    const uint32_t sinceVBlank = counters->linesSinceVBlank();
-    bool field;
-    uint32_t frame;
-    if (mode & 0x20) {
-        field = counters->longField() != m_fieldPhase;
-        frame = (pal ? 312 : 262) + (field ? 1 : 0);
-    } else {
-        field = m_heldField;
-        // 263 or 314 lines on the console. Redux's counters run the same lengths unless the
-        // system type is forced against the game's mode; follow the counters then, so every line
-        // they count gets a position.
-        frame = counters->linesPerFrame();
-    }
-    const uint32_t vblank = std::min(y2, frame - 1);
-    const uint32_t lastLine = frame - 1 - vblank;
+PCSX::GPU::BeamPosition PCSX::GPU::beamPosition() {
     BeamPosition ret;
-    if (sinceVBlank < lastLine) {
-        ret.line = vblank + sinceVBlank;
-    } else if (sinceVBlank == lastLine) {
-        ret.line = frame - 1;
-    } else {
-        // Redux's frame can outlast the console's by a line (314 against 313 in PAL 480i); the
-        // beam stays on the last line before Y2 until the IRQ instead of reaching Y2 early.
-        ret.line = sinceVBlank - lastLine - 1;
-        if (vblank && (ret.line >= vblank)) ret.line = vblank - 1;
-    }
-    ret.field = ((mode & 0x20) && (sinceVBlank >= lastLine)) ? !field : field;
+    ret.line = g_emulator->m_counters->scanline();
+    ret.field = m_fieldFlag;
+    const auto [y1, y2] = verticalRange();
     ret.active = (ret.line >= y1) && (ret.line < y2);
     return ret;
 }
 
 uint32_t PCSX::GPU::readStatusFromBus() {
     uint32_t ret = readStatus() & ~0x80002000;
+    // Right after GP1(00h), bit 23 still reads its value from before the reset (SCPH-5501, 7001,
+    // 9002); two hblanks later it reads the new one. The hold length is a model choice, and the rest
+    // of the word is read live.
+    if (m_resetHoldUntil) {
+        if (g_emulator->m_cpu->m_regs.cycle < m_resetHoldUntil) {
+            ret = (ret & ~0x00800000) | (m_resetHoldStatus & 0x00800000);
+        } else {
+            m_resetHoldUntil = 0;
+        }
+    }
     const uint32_t mode = m_statusControl[8];
     // In 480i (GP1(08h) bits 5 and 2), bit 31 is 1 on the displayed lines of the frame that follows
-    // a long one and 0 everywhere else; in every other mode it is the line's parity on displayed
-    // lines and 0 elsewhere. Same on v0 and v2. Bit 13 is the field flag on v2 and stays clear in
+    // a long one; in every other mode it is the parity of the VRAM row being shown, GP1(05h) Y plus
+    // the line, on displayed lines. Outside the display range it is GP1(05h) Y's parity, 480i too.
+    // Same on v0 and v2. Bit 13 is the field flag on v2 and stays clear in
     // 480i on v0; there is no GPU revision setting, so this models v2.
     if (((mode & 0x2c) == 0x24) && (m_fieldOverride >= 0)) return ret | (uint32_t(m_fieldOverride) << 31);
     // A detached GPU (the dump player's) is not on the emulated machine's beam; reading the live
     // counters would advance them. It reports the held flag and no displayed line.
-    if (m_detached) return ret | (m_heldField ? 0x00002000 : 0);
-    const auto beam = beamPosition(mode);
+    if (m_detached) return ret | (m_fieldFlag ? 0x00002000 : 0);
+    const auto beam = beamPosition();
+    const uint32_t y = m_statusControl[5] >> 10;
     if (beam.field) ret |= 0x00002000;
-    if (beam.active && (((mode & 0x24) == 0x24) ? !beam.field : (beam.line & 1))) ret |= 0x80000000;
+    bool b31 = y & 1;
+    if (beam.active) b31 = ((mode & 0x24) == 0x24) ? !beam.field : ((y + beam.line) & 1);
+    if (b31) ret |= 0x80000000;
     return ret;
 }
 
@@ -678,17 +861,6 @@ void PCSX::GPU::writeStatus(uint32_t value) {
         events.record(HWEvents::GPUControl, value);
     }
     if (m_dumper) m_dumper->gp1(value);
-    if ((cmd == 8) && !m_detached && !m_replayingGP1) {
-        // Turning interlace off freezes the field flag; turning it on resumes the alternation
-        // from the frozen value.
-        const uint32_t old = m_statusControl[8];
-        if ((old & 0x20) && !(value & 0x20)) {
-            m_heldField = beamPosition(old).field;
-        } else if (!(old & 0x20) && (value & 0x20)) {
-            m_fieldPhase = false;
-            if (beamPosition(value).field != m_heldField) m_fieldPhase = true;
-        }
-    }
     m_statusControl[cmd] = value;
 
     switch (cmd) {
@@ -697,10 +869,23 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_processor->reset();
             m_defaultProcessor.setActive();
             m_dmaDirection = 0;
-            // GP1(00h) also resets the display mode, which readStatusFromBus() keys on, and sets
-            // the field flag.
+            if (!m_detached && !m_replayingGP1) {
+                m_resetHoldStatus = readStatusFromBus();
+                g_emulator->m_counters->gpuReset();
+                m_resetHoldUntil = g_emulator->m_cpu->m_regs.cycle + 2 * g_emulator->m_counters->cyclesPerLine();
+            }
+            m_drawBusyUntil = 0;
+            m_copyDrawUntil = 0;
+            m_copyDrawCycles = 0;
+            // GP1(00h) also resets the display mode, which readStatusFromBus() keys on, sets the
+            // field flag, and puts the vertical range back to Y1=10h, Y2=100h: after a range of 10h-80h
+            // or 10h-108h, the next vblank IRQs come at line 100h (measured on v2).
             m_statusControl[8] = 0x08000000;
-            m_heldField = true;
+            m_statusControl[7] = kDefaultVerticalRange;
+            // And display Y, which GPUSTAT.31 follows: after GP1(05h) Y=1, bit 31 reads 0 in the
+            // vblank lines that follow GP1(00h) (measured on v2), as the backends' display origin.
+            m_statusControl[5] = 0x05000000;
+            m_fieldFlag = true;
             CtrlReset ctrl;
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -709,8 +894,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
-            // GPUREAD keeps its value across GP1(00h).
+            // GPUREAD keeps its value across GP1(00h), but the next GP1(10h) answer keeps no high bits.
             m_readLatchPending = false;
+            m_queryKeep = 0;
             // GP1(00h) and GP1(01h) both end a running GP0(80h) copy: bit 26 sets on the next read.
             m_copyBusyUntil = 0;
         } break;
@@ -722,6 +908,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
                 m_defaultProcessor.setActive();
             }
             m_copyBusyUntil = 0;
+            cancelCopyDrawCycles();
             CtrlClearFifo ctrl;
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -732,6 +919,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             write1(&ctrl);
         } break;
         case 3: {
+            m_resetHoldUntil = 0;
             CtrlDisplayEnable ctrl(value);
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -778,6 +966,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             // default (all Y wraps within 1MB, regardless of fitment). Always
             // present in the 208-pin GPU silicon; retail boards just leave the
             // second 1MB chip unpopulated.
+            CtrlVramSize ctrl(value);
+            m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             drainRenderer();
             m_vram2MBGateOpen = value & 1;
             vramConfigChanged();
@@ -789,6 +979,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
         } break;
         default: {
             gotUnknown = true;
+            CtrlUnknown ctrl(value);
+            m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
         } break;
     }
 
@@ -808,26 +1000,41 @@ uint32_t PCSX::GPU::readData() {
 }
 
 void PCSX::GPU::write1(CtrlQuery *ctrl) {
+    // A v2 GPU writes only the answer's own field and keeps the bits above it from the last value
+    // GPUREAD was loaded with (a drained VRAM read or a previous answer); GP1(00h) clears those.
+    // Indices 7 and 8 write the whole word. A v0 GPU keeps bits 19-31 instead, not modelled.
+    uint32_t value, mask;
     switch (ctrl->type()) {
         case CtrlQuery::TextureWindow:
-            m_dataRet = m_textureWindowRaw;
-            return;
+            value = m_textureWindowRaw;
+            mask = 0xfffff;
+            break;
         case CtrlQuery::DrawAreaStart:
-            m_dataRet = m_drawingStartRaw;
-            return;
+            value = m_drawingStartRaw;
+            mask = 0xfffff;
+            break;
         case CtrlQuery::DrawAreaEnd:
-            m_dataRet = m_drawingEndRaw;
-            return;
+            value = m_drawingEndRaw;
+            mask = 0xfffff;
+            break;
         case CtrlQuery::DrawOffset:
-            m_dataRet = m_drawingOffsetRaw;
-            return;
+            value = m_drawingOffsetRaw;
+            mask = 0x3fffff;
+            break;
         // Index 7 answers 2 on a v2 GPU; a v0 GPU leaves GPUREAD unchanged.
         case CtrlQuery::GpuType:
-            m_dataRet = 2;
-            return;
+            value = 2;
+            mask = 0xffffffff;
+            break;
+        case CtrlQuery::Zero:
+            value = 0;
+            mask = 0xffffffff;
+            break;
         default:
             return;
     }
+    m_dataRet = (m_queryKeep & ~mask) | (value & mask);
+    m_queryKeep = m_dataRet;
 }
 
 void PCSX::GPU::dumpField() {
@@ -952,6 +1159,8 @@ void PCSX::GPU::Command::processWrite(Buffer &buf, Logged::Origin origin, uint32
                         m_gpu->m_fastFill.processWrite(buf, origin, originValue, length);
                     } break;
                     case 0x1f: {  // interrupt request (IRQ1)
+                        Irq1Request prim;
+                        m_gpu->m_logger->addNode(prim, origin, originValue, length);
                         m_gpu->requestIRQ1();
                     } break;
                     default: {
@@ -1032,6 +1241,10 @@ void PCSX::GPU::Command::processWrite(Buffer &buf, Logged::Origin origin, uint32
                 }
             } break;
         }
+        if (gotUnknown) {
+            Nop prim(value);
+            m_gpu->m_logger->addNode(prim, origin, originValue, length);
+        }
         if (gotUnknown && (value != 0)) {
             g_system->log(LogClass::GPU, "Got an unknown GPU data word: %08x (cmdType: %hhu, command: %hhu)\n", value,
                           cmdType, command);
@@ -1058,29 +1271,34 @@ void PCSX::GPU::FastFill::processWrite(Buffer &buf, Logged::Origin origin, uint3
         case READ_WH:
             w = value & 0xffff;
             h = value >> 16;
-            raw.x = x;
-            raw.y = y;
-            raw.w = w;
-            raw.h = h;
-            // GP0(02h) parameter masking (psx-spx): Xpos ignores its low 4 bits,
-            // Xsiz rounds UP to the next multiple of 16 within 0..400h, Ysiz is
-            // masked to 9 bits. A fill whose effective Xsiz or Ysiz is 0 does
-            // nothing at all - so a Ysiz that is a multiple of 512 (e.g. 512 -> 0)
-            // is silently rejected, and Param=400h is treated as Xsiz=0. This is
-            // pure command decode, independent of the bank gate / VRAM fitment;
-            // the 2MB Y reach is resolved downstream by resolveVramY, never
-            // masked away here.
-            x &= 0x3f0;
-            w = ((w & 0x3ff) + 0xf) & ~0xf;
-            h = h & 0x1ff;
             wrapHeight = m_gpu->vram2MBGateOpen() ? 1024 : 512;
             m_state = READ_COLOR;
             m_gpu->m_defaultProcessor.setActive();
+            // Logged with the parameters as sent; draw() decodes them, and a fill that decodes to
+            // nothing is still logged.
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
-            if (w == 0 || h == 0) return;  // Xsiz=0 or Ysiz=0: no fill
+            {
+                const Rect r = decoded();
+                if (r.w == 0 || r.h == 0) return;  // Xsiz=0 or Ysiz=0: no fill
+                // 10 cycles, 5 per row and 0.08 per pixel, over the rows a field skip leaves drawn.
+                if (m_gpu->drawTiming()) {
+                    const uint32_t rows = drawnRows(r.y, r.y + r.h, m_gpu->fieldSkipParity());
+                    m_gpu->addDrawCycles(10 + rows * 5 + (r.w * rows * 8) / 100);
+                }
+            }
             clipped = draw(m_gpu);
             return;
     }
+}
+
+PCSX::GPU::FastFill::Rect PCSX::GPU::FastFill::decoded() const {
+    // GP0(02h) parameter masking (psx-spx): Xpos ignores its low 4 bits, Xsiz rounds UP to the
+    // next multiple of 16 within 0..400h, Ysiz is masked to 9 bits. A fill whose effective Xsiz or
+    // Ysiz is 0 does nothing at all - so a Ysiz that is a multiple of 512 (e.g. 512 -> 0) is
+    // silently rejected, and Param=400h is treated as Xsiz=0. This is pure command decode,
+    // independent of the bank gate / VRAM fitment; the 2MB Y reach is resolved downstream by
+    // resolveVramY, never masked away here.
+    return {x & 0x3f0, y, ((w & 0x3ff) + 0xf) & ~0xfu, h & 0x1ff};
 }
 
 unsigned PCSX::GPU::FastFill::rects(Rect out[2]) const {
@@ -1088,7 +1306,10 @@ unsigned PCSX::GPU::FastFill::rects(Rect out[2]) const {
     // 1024 with it open, where the soft fillArea still drops the upper bank unless 2MB is
     // fitted. Measured on retail SCPH-1000/1001/5501/7001 with the gate closed: a fill at
     // y=256 h=480 writes rows 256-511 then 0-223. The upper bank wraps the same way mod 1024.
-    Rect r = {x % 1024, y % wrapHeight, w, h};
+    Rect r = decoded();
+    if ((r.w == 0) || (r.h == 0)) return 0;  // Xsiz=0 or Ysiz=0: no fill
+    r.x %= 1024;
+    r.y %= wrapHeight;
     if (r.x + r.w > 1024) r.x = 0;
     if (r.y + r.h <= wrapHeight) {
         out[0] = r;
@@ -1103,6 +1324,7 @@ unsigned PCSX::GPU::FastFill::rects(Rect out[2]) const {
 bool PCSX::GPU::FastFill::draw(GPU *gpu) const {
     Rect r[2];
     unsigned n = rects(r);
+    if (n == 0) return false;
     FastFill part = *this;
     for (unsigned i = 0; i < n; i++) {
         part.x = r[i].x;
@@ -1111,7 +1333,7 @@ bool PCSX::GPU::FastFill::draw(GPU *gpu) const {
         part.h = r[i].h;
         gpu->write0(&part);
     }
-    return (n > 1) || (r[0].x != x % 1024);
+    return (n > 1) || (r[0].x != decoded().x);
 }
 
 void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {
@@ -1123,15 +1345,15 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             [[fallthrough]];
         case READ_SRC_XY:
             value = buf.get();
-            sX = signExtend<int, 11>(value & 0xffff);
-            sY = signExtend<int, 11>(value >> 16);
+            sX = value & 0xffff;
+            sY = value >> 16;
             m_state = READ_DST_XY;
             if (buf.isEmpty()) return;
             [[fallthrough]];
         case READ_DST_XY:
             value = buf.get();
-            dX = signExtend<int, 11>(value & 0xffff);
-            dY = signExtend<int, 11>(value >> 16);
+            dX = value & 0xffff;
+            dY = value >> 16;
             m_state = READ_HW;
             if (buf.isEmpty()) return;
             [[fallthrough]];
@@ -1139,43 +1361,50 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             value = buf.get();
             w = value & 0xffff;
             h = value >> 16;
-            raw.sX = sX;
-            raw.sY = sY;
-            raw.dX = dX;
-            raw.dY = dY;
-            raw.w = w;
-            raw.h = h;
-            // psx-spx "Masking for COPY Commands": effective transfer size is
-            // Xsiz_eff = ((Xsiz-1) AND 3FFh)+1, Ysiz_eff = ((Ysiz-1) AND 1FFh)+1.
-            w = ((w - 1) & 0x3ff) + 1;
-            h = ((h - 1) & 0x1ff) + 1;
-            // Source and destination wrap per pixel: X at 1024, Y through resolveVramY in write0.
-            clipped = GPU::wrapTransferOrigin(sX, sY, w);
-            clipped |= GPU::wrapTransferOrigin(dX, dY, w);
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
+            // Logged with the parameters as sent; the copy runs on the decoded rectangles.
+            m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+            auto copy = resolved();
             // The copy runs at about 19 + 2.42 * ceil(w / 2) CPU cycles per row, measured on SCPH-1001
             // and SCPH-7001 over w 1..1023, h 1..64 (within 8% from h = 4 up; 1023x511 takes 688k
             // cycles, 7% more than this). Redux copies at once, so only bit 26 waits that long.
             // A copy queued behind one still running starts when that one ends.
             const uint64_t now = g_emulator->m_cpu->m_regs.cycle;
             const uint64_t start = int64_t(m_gpu->m_copyBusyUntil - now) > 0 ? m_gpu->m_copyBusyUntil : now;
-            m_gpu->m_copyBusyUntil = start + uint64_t(h) * (228 + 29 * ((w + 1) / 2)) / 12;
-            m_gpu->m_logger->addNode(*this, origin, origvalue, length);
-            m_gpu->write0(this);
+            m_gpu->m_copyBusyUntil = start + uint64_t(copy.h) * (228 + 29 * ((copy.w + 1) / 2)) / 12;
+            // 50 cycles, 21 per row and 1.26 per pixel.
+            if (m_gpu->drawTiming()) m_gpu->addCopyDrawCycles(50 + copy.h * 21 + (copy.w * copy.h * 126) / 100);
+            m_gpu->write0(&copy);
             return;
     }
 }
 
+PCSX::GPU::BlitVramVram PCSX::GPU::BlitVramVram::resolved() const {
+    // Source and destination wrap per pixel: X at 1024, Y through resolveVramY in write0.
+    const auto src = decodeTransfer(sX, sY, w, h);
+    const auto dst = decodeTransfer(dX, dY, w, h);
+    BlitVramVram copy = *this;
+    copy.sX = src.x;
+    copy.sY = src.y;
+    copy.dX = dst.x;
+    copy.dY = dst.y;
+    copy.w = src.w;
+    copy.h = src.h;
+    copy.clipped = src.wraps || dst.wraps;
+    return copy;
+}
+
 void PCSX::GPU::BlitRamVram::writeRow(GPU *gpu, unsigned row, const uint16_t *src, unsigned count,
                                       PartialUpdateVram mode) {
+    const auto a = decoded();
     // Drop writes to an opened-but-unpopulated upper bank (1MB fitment): they hit floating bus and are lost.
-    if (gpu->vramOpenBus(y + row)) return;
-    const unsigned vramY = gpu->resolveVramY(y + row);
+    if (gpu->vramOpenBus(a.y + row)) return;
+    const unsigned vramY = gpu->resolveVramY(a.y + row);
     src += row * m_stride;
     // Columns past 1023 wrap to the start of the same row.
-    const unsigned first = std::min(count, 1024 - x);
-    gpu->uploadVRAM(x, vramY, first, 1, src, mode);
+    const unsigned first = std::min(count, 1024 - a.x);
+    gpu->uploadVRAM(a.x, vramY, first, 1, src, mode);
     if (first < count) gpu->uploadVRAM(0, vramY, count - first, 1, src + first, mode);
 }
 
@@ -1183,8 +1412,9 @@ void PCSX::GPU::BlitRamVram::writeRow(GPU *gpu, unsigned row, const uint16_t *sr
 // upload that never finishes still leaves its complete rows in VRAM. A v0 GPU (SCPH-1000, early
 // SCPH-1001) writes every word as it arrives instead; that is not modelled.
 void PCSX::GPU::BlitRamVram::landRows(const uint16_t *src, size_t pixels) {
-    unsigned rows = std::min<size_t>(h, pixels / m_stride);
-    for (; m_rowsLanded < rows; m_rowsLanded++) writeRow(m_gpu, m_rowsLanded, src, w);
+    const auto a = decoded();
+    unsigned rows = std::min<size_t>(a.h, pixels / m_stride);
+    for (; m_rowsLanded < rows; m_rowsLanded++) writeRow(m_gpu, m_rowsLanded, src, a.w);
 }
 
 void PCSX::GPU::BlitRamVram::flushHeldRow() {
@@ -1192,17 +1422,18 @@ void PCSX::GPU::BlitRamVram::flushHeldRow() {
     const uint16_t *src = reinterpret_cast<const uint16_t *>(m_data.data());
     size_t pixels = m_data.size() / 2;
     landRows(src, pixels);
-    if (m_rowsLanded >= h) return;
+    const auto a = decoded();
+    if (m_rowsLanded >= a.h) return;
     size_t held = pixels - size_t(m_rowsLanded) * m_stride;
     // A row starting in the upper halfword of a word that ended the previous row keeps that lone
     // halfword until the next word arrives; GP1(01h) does not write it.
     if (held < 2) return;
-    writeRow(m_gpu, m_rowsLanded, src, std::min<size_t>(held, w));
+    writeRow(m_gpu, m_rowsLanded, src, std::min<size_t>(held, a.w));
 }
 
 void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {
     uint32_t value;
-    size_t size = (m_stride * h + 1) / 2;
+    size_t size = (m_stride * decoded().h + 1) / 2;
     bool done = false;
     switch (m_state) {
         case READ_COMMAND:
@@ -1220,24 +1451,15 @@ void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, ui
             value = buf.get();
             w = value & 0xffff;
             h = value >> 16;
-            raw.x = x;
-            raw.y = y;
-            raw.w = w;
-            raw.h = h;
-            // psx-spx "Masking for COPY Commands": the GPU transfers
-            // Xsiz_eff = ((Xsiz-1) AND 3FFh)+1 columns (1..1024) and
+            // The node keeps x, y, w, h as sent; decoded() applies psx-spx "Masking for COPY
+            // Commands": the GPU transfers Xsiz_eff = ((Xsiz-1) AND 3FFh)+1 columns (1..1024) and
             // Ysiz_eff = ((Ysiz-1) AND 1FFh)+1 rows (1..512). Inputs outside
             // those ranges wrap, so the FIFO handshake (and the destination
             // row loop) must use the effective counts. Using the raw value
             // desyncs the transfer: too few words sent stalls the GPU forever
             // waiting for the rest, too many corrupts the command stream.
-            w = ((w - 1) & 0x3ff) + 1;
-            h = ((h - 1) & 0x1ff) + 1;
-            m_stride = w;
-            size = (m_stride * h + 1) / 2;
-            // raw.{x,y,w,h} keep the values the game actually sent, for the logger.
-            // Wrapped here, before any pixel arrives, because rows land as they complete.
-            clipped = GPU::wrapTransferOrigin(x, y, w);
+            m_stride = decoded().w;
+            size = (m_stride * decoded().h + 1) / 2;
             m_rowsLanded = 0;
             m_data.clear();
             m_data.reserve(size * 4);
@@ -1267,14 +1489,15 @@ void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, ui
         m_state = READ_COMMAND;
         m_gpu->m_defaultProcessor.setActive();
         m_gpu->m_logger->addNode(*this, origin, origvalue, length);
-        landRows(data.data<uint16_t>(), size_t(m_stride) * h);
+        landRows(data.data<uint16_t>(), size_t(m_stride) * decoded().h);
         m_rowsLanded = 0;
     }
 }
 
 void PCSX::GPU::BlitRamVram::execute(GPU *gpu) {
     const uint16_t *src = data.data<uint16_t>();
-    for (unsigned row = 0; row < h; row++) writeRow(gpu, row, src, w, PartialUpdateVram::Asynchronous);
+    const auto a = decoded();
+    for (unsigned row = 0; row < a.h; row++) writeRow(gpu, row, src, a.w, PartialUpdateVram::Asynchronous);
 }
 
 void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {
@@ -1297,18 +1520,14 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             value = buf.get();
             w = value & 0xffff;
             h = value >> 16;
-            raw.x = x;
-            raw.y = y;
-            raw.w = w;
-            raw.h = h;
-            // psx-spx "Masking for COPY Commands": effective transfer size is
-            // Xsiz_eff = ((Xsiz-1) AND 3FFh)+1, Ysiz_eff = ((Ysiz-1) AND 1FFh)+1.
-            w = ((w - 1) & 0x3ff) + 1;
-            h = ((h - 1) & 0x1ff) + 1;
-            clipped = GPU::wrapTransferOrigin(x, y, w);
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
+            // Logged with the parameters as sent; the readback below runs on the decoded rectangle.
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+            const auto area = decoded();
+            const unsigned x = area.x, y = area.y, w = area.w, h = area.h;
+            // The read's words are copied now: on silicon a VRAM write issued before the CPU has read
+            // them all waits for the read to drain, so the read never returns the new data.
             m_gpu->m_vramReadSlice = m_gpu->getVRAM();
             // Silicon: a read of two words or more leaves its first word in GPUREAD once drained.
             // A one-word read leaves an older word there instead, which is not modelled.
@@ -1337,11 +1556,11 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                 // Columns past 1023 wrap to the start of the same row.
                 const size_t row = size_t(m_gpu->resolveVramY(l)) * 1024;
                 const unsigned cols = std::min(w, 1024 - x);
-                slice.borrow(m_gpu->m_vramReadSlice, (row + x) * 2, cols * 2);
+                slice.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + (row + x) * 2, cols * 2);
                 push(std::move(slice));
                 if (cols < w) {
                     Slice rest;
-                    rest.borrow(m_gpu->m_vramReadSlice, row * 2, (w - cols) * 2);
+                    rest.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + row * 2, (w - cols) * 2);
                     push(std::move(rest));
                 }
             }
@@ -1356,7 +1575,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                     pad.copy(&openBus, sizeof(openBus));
                 } else {
                     const size_t at = size_t(m_gpu->resolveVramY(l)) * 1024 + ((x + w) & c_Coord10Mask);
-                    pad.borrow(m_gpu->m_vramReadSlice, at * 2, 2);
+                    pad.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + at * 2, 2);
                 }
                 push(std::move(pad));
             }
@@ -1430,6 +1649,8 @@ PCSX::GPU::DrawingOffset::DrawingOffset(uint32_t value) {
 PCSX::GPU::MaskBit::MaskBit(uint32_t value) {
     set = value & 1;
     check = (value >> 1) & 1;
+
+    raw = value;
 }
 
 void PCSX::GPU::write0(BlitVramVram *prim) {

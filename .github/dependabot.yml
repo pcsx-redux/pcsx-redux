@@ -1,0 +1,56 @@
+version: 2
+updates:
+  - package-ecosystem: "gitsubmodule"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      gitsubmodule:
+        patterns:
+          - "*"
+    ignore:
+      # nugget moves only together with the Redux change its tests need; a bare bump breaks the cdrom tests
+      - dependency-name: "src/mips"
+      # Pinned to upstream release tags (imgui to a docking release). Dependabot would move
+      # these to the default branch head, so they are bumped by hand to the next release.
+      - dependency-name: "third_party/zlib"
+      - dependency-name: "third_party/imgui"
+      - dependency-name: "third_party/libuv"
+      - dependency-name: "third_party/googletest"
+      - dependency-name: "third_party/fmt"
+      - dependency-name: "third_party/ELFIO"
+      - dependency-name: "third_party/luv"
+      - dependency-name: "third_party/freetype"
+      - dependency-name: "third_party/tracy"
+      - dependency-name: "third_party/magic_enum"
+      - dependency-name: "third_party/xbyak"
+      - dependency-name: "third_party/curl"
+      - dependency-name: "third_party/expected"
+      - dependency-name: "third_party/md4c"
+      - dependency-name: "third_party/SDL"
+      - dependency-name: "third_party/lua"
+      - dependency-name: "third_party/ftxui"
+      - dependency-name: "third_party/args"
+      # On a branch other than the default, so dependabot's proposal is not a forward move:
+      # luajit follows our fork's vendored-clib-virtual branch, capstone stays on the v5 line.
+      - dependency-name: "third_party/luajit"
+      - dependency-name: "third_party/capstone"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+  - package-ecosystem: "nuget"
+    directories:
+      - "/vsprojects/**"
+    schedule:
+      interval: "monthly"
+    groups:
+      nuget:
+        # one PR per package across all the vsprojects directories, instead of one per directory
+        group-by: dependency-name
+        patterns:
+          - "*"

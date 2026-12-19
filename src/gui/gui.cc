@@ -77,6 +77,7 @@
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
 #include "spu/interface.h"
+#include "spu/overlay.h"
 #include "support/bezier.h"
 #include "support/mem4g.h"
 #include "support/uvfile.h"
@@ -561,6 +562,11 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     // A hard reset clears VRAM, but while paused nothing presents it, so the last frame would linger.
     m_listener.listen<Events::ExecutionFlow::Reset>([this](const auto& event) {
         if (event.hard) m_presentAfterHardReset = true;
+    });
+    m_listener.listen<Events::ExecutionFlow::SaveStateBiosMismatch>([this](const auto& event) {
+        addNotice(
+            fmt::format(f_("This state uses a different BIOS: {} replaces {}"), event.stateBios, event.currentBios),
+            NoticeKind::Warning);
     });
     m_listener.listen<Events::ExecutionFlow::Run>([this](const auto& event) {
         m_enableSplashScreen = false;
@@ -1198,6 +1204,8 @@ void PCSX::GUI::startFrame() {
             }
         } else if (ImGui::IsKeyPressed(ImGuiKey_Pause) || ImGui::IsKeyPressed(ImGuiKey_F5)) {
             g_system->resume();
+        } else if (ImGui::IsKeyPressed(ImGuiKey_F7)) {
+            g_emulator->frameStep();
         }
     } else {
         if (ImGui::IsKeyPressed(ImGuiKey_Pause) || ImGui::IsKeyPressed(ImGuiKey_F6)) g_system->pause();
@@ -1711,6 +1719,30 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
             g_system->log(LogClass::UI, "Temporary overriding bios with %s and hard resetting.\n", path.string());
             file->readAt(g_emulator->m_mem->m_bios, 512 * 1024, 0);
             return;
+        }
+    }
+
+    // Maybe it's a SoundFont carrying SPU sample replacements ?
+    if (file->size() >= 12) {
+        uint8_t header[12];
+        if (file->readAt(header, sizeof(header), 0) == ssize_t(sizeof(header)) && memcmp(header, "RIFF", 4) == 0 &&
+            memcmp(header + 8, "sfbk", 4) == 0) {
+            std::vector<uint8_t> data(file->size());
+            if (file->readAt(data.data(), data.size(), 0) == ssize_t(data.size())) {
+                unsigned skipped = 0;
+                auto overlay = SPU::Overlay::fromSF2(data.data(), data.size(), &skipped);
+                if (overlay && overlay->size() > 0) {
+                    g_system->log(LogClass::UI,
+                                  "Loaded %s as SPU sample overlay: %u replacements, %u samples skipped.\n",
+                                  path.string(), unsigned(overlay->size()), skipped);
+                    g_emulator->m_spu->setOverlay(std::move(overlay));
+                } else {
+                    g_system->log(LogClass::UI,
+                                  "%s is a SoundFont with no SPU sample replacements, keeping the current overlay.\n",
+                                  path.string());
+                }
+                return;
+            }
         }
     }
 

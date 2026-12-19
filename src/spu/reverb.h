@@ -63,6 +63,14 @@ class ReverbUnit {
     int mixLeft(int ns, uint16_t *spuMem, uint16_t spuCtrl);
     int mixRight();
 
+    // SPU IRQ9 from the work area. The caller sets irqIndex to the halfword index of
+    // the IRQ address (-1 for none) before mixLeft; every work-area access compares
+    // against it and sets irqHit. On hardware all 28 accesses of a 22.05kHz step
+    // match, reads and writes alike, and the write slots match even when the master
+    // enable bit stops the writes (nugget tests/spu/revirq).
+    int irqIndex = -1;
+    mutable bool irqHit = false;
+
     // Savestate bridge (freeze.cc only): mirror the resampling filter state to/from the
     // SPU-level savestate fields. A state saved without them carries zeroes, which is a
     // reset filter.
@@ -121,6 +129,9 @@ class ReverbUnit {
     // parameter because it is always 0 since the reverb moved to the psx-spx IIR offsets and it selects the whole
     // access.
     int wrapOffset(int offset, int extraSample) const;
+    // A write slot that writes nothing because the master enable is clear still
+    // addresses the work area, so it can still match the IRQ address.
+    void touch(int offset, int extraSample) const { wrapOffset(offset, extraSample); }
     int getBuffer(int offset, uint16_t *spuMem) const;
     template <int ExtraSample>
     void setBuffer(int offset, int value, uint16_t *spuMem);

@@ -117,6 +117,8 @@ bool dirTreeIsHidden(IsoDirTree* node);
 void dirTreeSetHidden(IsoDirTree* node, bool val);
 bool dirTreeShouldSkip(IsoDirTree* node);
 void dirTreeSetSkip(IsoDirTree* node, bool val);
+bool dirTreeShouldRecomputeEDC(IsoDirTree* node);
+void dirTreeSetRecomputeEDC(IsoDirTree* node, bool val);
 bool dirTreeHasAnchorLBA(IsoDirTree* node);
 uint32_t dirTreeGetAnchorLBA(IsoDirTree* node);
 void dirTreeSetAnchorLBA(IsoDirTree* node, uint32_t lba);
@@ -298,6 +300,8 @@ local function createDirTreeWrapper(node, xaFollowing)
         setHidden = function(self, val) C.dirTreeSetHidden(self._node, val) end,
         shouldSkip = function(self) return C.dirTreeShouldSkip(self._node) end,
         setSkip = function(self, val) C.dirTreeSetSkip(self._node, val) end,
+        shouldRecomputeEDC = function(self) return C.dirTreeShouldRecomputeEDC(self._node) end,
+        setRecomputeEDC = function(self, val) C.dirTreeSetRecomputeEDC(self._node, val) end,
         hasAnchorLBA = function(self) return C.dirTreeHasAnchorLBA(self._node) end,
         getAnchorLBA = function(self) return C.dirTreeGetAnchorLBA(self._node) end,
         setAnchorLBA = function(self, lba) C.dirTreeSetAnchorLBA(self._node, lba) end,

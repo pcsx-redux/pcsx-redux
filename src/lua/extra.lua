@@ -55,17 +55,61 @@ end
 
 local function pack(...) return { n = select('#', ...), ... } end
 
-runAs = function(func, name)
+runAs = function(func, name, ...)
     local stack = runningStack()
     stack[#stack + 1] = name
-    local ret = pack(pcall(func))
+    local ret = pack(pcall(func, ...))
     stack[#stack] = nil
     if not ret[1] then error(ret[2], 0) end
     return unpack(ret, 2, ret.n)
 end
 
-Support.extra = {
+local require = require
 
+local function requireCaller()
+    local level = 2
+    while true do
+        local info = getinfo(level, 'f')
+        if not info then return end
+        if info.func == require then break end
+        level = level + 1
+    end
+    level = level + 1
+    while true do
+        local info = getinfo(level, 'Sf')
+        if not info then return end
+        if info.func == runAs then
+            -- The chunk tail-called require, so its frame is gone and runAs is all that is left of it.
+            local stack = runningStack()
+            return stack[#stack]
+        end
+        if info.what ~= 'C' then
+            local source = info.source
+            if source:sub(1, 1) == '@' then return source:sub(2) end
+            return
+        end
+        level = level + 1
+    end
+end
+
+local function searcherBase(name, nestedName)
+    local success, file, actualName = pcall(Support._internal.loadfile, nestedName, requireCaller())
+    if not success or not file then
+        return '\n\tno archive or relative file found for ' .. name .. ' as ' .. nestedName
+    end
+    local func, msg = loadstring(file, '@' .. actualName)
+    if not func then error(msg, 0) end
+    return function(...) return runAs(func, actualName, ...) end
+end
+
+local function directArchiveSearcher(name) return searcherBase(name, name:gsub('%.', '/') .. '.lua') end
+
+local function initArchiveSearcher(name) return searcherBase(name, name:gsub('%.', '/') .. '/init.lua') end
+
+table.insert(package.searchers, 1, initArchiveSearcher)
+table.insert(package.searchers, 1, directArchiveSearcher)
+
+Support.extra = {
     loadfile = function(name)
         local file, actualName = Support._internal.loadfile(name, forwardedFrom())
         return loadstring(file, '@' .. actualName)

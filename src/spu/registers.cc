@@ -137,7 +137,7 @@ bool PCSX::SPU::impl::adpcmWalkReachedStop(EnvelopeCheckpoint& cp) {
             uint32_t next = cp.block + 16;
             if ((flags & 4) && !cp.ignoreLoop) cp.loop = cp.block;
             if (flags & 1) {
-                const bool repeat = flags == 3 && cp.loop != EnvelopeCheckpoint::kNoLoop;
+                const bool repeat = (flags & 3) == 3 && cp.loop != EnvelopeCheckpoint::kNoLoop;
                 next = repeat ? cp.loop : EnvelopeCheckpoint::kStopped;
             }
             if (next != EnvelopeCheckpoint::kStopped && next >= sizeof(spuMem)) next -= sizeof(spuMem);
@@ -351,10 +351,12 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 m_ctrlShadow = val;
                 m_ctrlWritesPending++;
                 if (m_dmaWaiting) dma4Resume();
+                armCaptureIrq();
                 break;
 
             case H_SPUirqAddr:
                 spuIrq = val;
+                armCaptureIrq();
                 break;
 
             // SPUSTAT is read-only: a write changes nothing, the IRQ9 flag included.

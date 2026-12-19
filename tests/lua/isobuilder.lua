@@ -825,3 +825,150 @@ function TestIsoBuilder:test_xaFields()
     lu.assertErrorMsgContains('must be a boolean', function() a:setXA{ interleaved = 1 } end)
     lu.assertErrorMsgContains('boolean or a table', function() a:setXA() end)
 end
+
+-- EDC as the Yellow Book defines it, computed here rather than by the library under test: a reflected CRC-32
+-- with polynomial 0xd8018001, zero initial value, stored little-endian.
+local edcTable = {}
+for i = 0, 255 do
+    local c = i
+    for _ = 1, 8 do
+        if bit.band(c, 1) ~= 0 then
+            c = bit.bxor(bit.rshift(c, 1), 0xd8018001)
+        else
+            c = bit.rshift(c, 1)
+        end
+    end
+    edcTable[i] = c
+end
+
+local function edcOf(frame, from, len)
+    local edc = 0
+    for i = from, from + len - 1 do edc = bit.bxor(edcTable[bit.band(bit.bxor(edc, frame[i]), 0xff)], bit.rshift(edc, 8)) end
+    return bit.tobit(edc)
+end
+
+local function storedEDC(frame, at)
+    return bit.tobit(frame[at] + frame[at + 1] * 0x100 + frame[at + 2] * 0x10000 + frame[at + 3] * 0x1000000)
+end
+
+local function fileLBA(iso, name)
+    for _, e in ipairs(iso:createReader():listDir('')) do if e.name == name .. ';1' then return e.lba end end
+end
+
+local function readFrames(iso, lba, count)
+    local raw = iso:open(lba, count * 2352, 'RAW')
+    local frames = ffi.new('uint8_t[?]', count * 2352)
+    for i = 0, count * 2352 - 1 do frames[i] = raw:readU8At(i) end
+    return frames
+end
+
+-- One retail-like sector of each form, as the builder itself writes them, check bytes and all.
+local function referenceFrames()
+    local out = Support.File.buffer()
+    local builder = PCSX.isoBuilder(out)
+    builder:writeLicense()
+    local root = builder:createRoot(1)
+    local function add(name, mode, size)
+        local content = Support.File.buffer()
+        content:write(ffi.cast('const char*', patternData(size)), size)
+        content:rSeek(0)
+        builder:createFile(root, name, content):setSectorMode(mode)
+    end
+    add('FORM1.BIN', 'M2_FORM1', 2048)
+    add('FORM2.BIN', 'M2_FORM2', 2324)
+    builder:close()
+    out:rSeek(0)
+    local iso = PCSX.openIso(out)
+    return readFrames(iso, fileLBA(iso, 'FORM1.BIN'), 1), readFrames(iso, fileLBA(iso, 'FORM2.BIN'), 1)
+end
+
+-- Builds a disc holding one M2_RAW file made of the given 2336-byte sectors and returns its raw frames.
+local function buildM2Raw(sectors, recompute, threads)
+    local payload = Support.File.buffer()
+    for _, s in ipairs(sectors) do payload:write(ffi.cast('const char*', s), 2336) end
+    payload:rSeek(0)
+    local out = Support.File.buffer()
+    local builder = PCSX.isoBuilder(out)
+    builder:writeLicense()
+    local root = builder:createRoot(1)
+    local file = builder:createFile(root, 'RAW.BIN', payload)
+    file:setSectorMode('M2_RAW')
+    if recompute ~= nil then file:setRecomputeEDC(recompute) end
+    builder:close(threads)
+    out:rSeek(0)
+    local iso = PCSX.openIso(out)
+    return readFrames(iso, fileLBA(iso, 'RAW.BIN'), #sectors)
+end
+
+local function m2Payload(frame)
+    local s = ffi.new('uint8_t[2336]')
+    ffi.copy(s, frame + 16, 2336)
+    return s
+end
+
+local function assertSameBytes(actual, actualBase, expected, expectedBase, size, what)
+    local bad, first = 0, nil
+    for i = 0, size - 1 do
+        if actual[actualBase + i] ~= expected[expectedBase + i] then
+            bad = bad + 1
+            first = first or i
+        end
+    end
+    lu.assertEquals(bad, 0, string.format('%s: %d of %d bytes differ, first at byte %s', what, bad, size, tostring(first)))
+end
+
+function TestIsoBuilder:test_recomputeEDCFlag()
+    local builder = PCSX.isoBuilder(Support.File.buffer())
+    local file = builder:createFile(builder:createRoot(1), 'A.BIN', Support.File.buffer())
+    lu.assertFalse(file:shouldRecomputeEDC())
+    file:setRecomputeEDC(true)
+    lu.assertTrue(file:shouldRecomputeEDC())
+    file:setRecomputeEDC(false)
+    lu.assertFalse(file:shouldRecomputeEDC())
+end
+
+-- Three M2_RAW sectors whose check bytes are wrong in the three ways an edited stream ends up with them: a Form 1
+-- sector with its EDC and ECC wiped, a Form 2 sector with a stale EDC, and a Form 2 sector with a zero EDC.
+local function damagedSectors()
+    local form1, form2 = referenceFrames()
+    -- The reference sectors have to carry real check bytes for this test to mean anything.
+    lu.assertEquals(storedEDC(form1, 2072), edcOf(form1, 16, 2056))
+    lu.assertEquals(storedEDC(form2, 2348), edcOf(form2, 16, 2332))
+    lu.assertNotEquals(storedEDC(form2, 2348), 0)
+    local wiped = m2Payload(form1)
+    ffi.fill(wiped + 2056, 2336 - 2056, 0)
+    local stale = m2Payload(form2)
+    stale[2332] = bit.bxor(stale[2332], 0xff)
+    local absent = m2Payload(form2)
+    ffi.fill(absent + 2332, 4, 0)
+    return form1, form2, { wiped, stale, absent }
+end
+
+function TestIsoBuilder:test_m2RawRecomputeOffIsVerbatim()
+    local _, _, sectors = damagedSectors()
+    for _, threads in ipairs({ 1, 4 }) do
+        local frames = buildM2Raw(sectors, false, threads)
+        for i, s in ipairs(sectors) do
+            assertSameBytes(frames, (i - 1) * 2352 + 16, s, 0, 2336,
+                            string.format('flag off, %d threads, sector %d', threads, i))
+        end
+        local default = buildM2Raw(sectors, nil, threads)
+        assertSameBytes(default, 0, frames, 0, 3 * 2352, string.format('flag unset, %d threads', threads))
+    end
+end
+
+function TestIsoBuilder:test_m2RawRecomputeOn()
+    local form1, form2, sectors = damagedSectors()
+    for _, threads in ipairs({ 1, 4 }) do
+        local frames = buildM2Raw(sectors, true, threads)
+        local what = string.format('flag on, %d threads', threads)
+        -- Form 1: EDC and both ECC parities come back exactly as a retail sector carries them.
+        lu.assertEquals(storedEDC(frames, 2072), edcOf(frames, 16, 2056), what .. ': form 1 EDC')
+        assertSameBytes(frames, 16, form1, 16, 2336, what .. ', form 1 sector')
+        -- Form 2 with a stale EDC: recomputed.
+        lu.assertEquals(storedEDC(frames, 2352 + 2348), edcOf(frames, 2352 + 16, 2332), what .. ': form 2 EDC')
+        assertSameBytes(frames, 2352 + 16, form2, 16, 2336, what .. ', form 2 sector')
+        -- Form 2 with a zero EDC: zero means the sector has no EDC, and it is left that way.
+        assertSameBytes(frames, 2 * 2352 + 16, sectors[3], 0, 2336, what .. ', form 2 sector without EDC')
+    end
+end

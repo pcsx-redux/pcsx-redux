@@ -269,6 +269,16 @@ void prepareM2RawFrame(uint8_t* frame, uint32_t lba, const uint8_t* data2336) {
     memcpy(frame + 16, data2336, 2336);
 }
 
+// Recompute the check bytes of a frame built by prepareM2RawFrame, for content flagged with setRecomputeEDC.
+// computeEDCECC picks the form from the subheader. A Form 2 EDC is optional and zero means the sector has
+// none, so a Form 2 sector supplied with a zero EDC keeps it.
+void recomputeM2RawFrame(uint8_t* frame) {
+    constexpr unsigned form2EDC = 16 + 8 + 2324;
+    const bool form2 = frame[18] & 0x20;
+    if (form2 && !frame[form2EDC] && !frame[form2EDC + 1] && !frame[form2EDC + 2] && !frame[form2EDC + 3]) return;
+    PCSX::IEC60908b::computeEDCECC(frame);
+}
+
 }  // namespace
 
 PCSX::ISO9660::DirTree* PCSX::ISO9660Builder::createRoot(unsigned sectorCount) {
@@ -891,7 +901,14 @@ void PCSX::ISO9660Builder::writeFiles(unsigned threadCount) {
                 // emits it as Mode 2 Form 1; do the same here.
                 auto mode = file->m_sectorMode == IEC60908b::SectorMode::M1 ? IEC60908b::SectorMode::M2_FORM1
                                                                             : file->m_sectorMode;
-                writeSectorAt(sectorData, IEC60908b::MSF(lba + 150), mode);
+                if (mode == IEC60908b::SectorMode::M2_RAW && file->m_recomputeEDC) {
+                    uint8_t frame[2352];
+                    prepareM2RawFrame(frame, lba, sectorData);
+                    recomputeM2RawFrame(frame);
+                    writeSectorAt(frame, IEC60908b::MSF(lba + 150), IEC60908b::SectorMode::RAW);
+                } else {
+                    writeSectorAt(sectorData, IEC60908b::MSF(lba + 150), mode);
+                }
                 lba++;
                 remaining -= toRead;
             }
@@ -906,6 +923,7 @@ void PCSX::ISO9660Builder::writeFiles(unsigned threadCount) {
         uint8_t frame[2352];
         uint32_t lba;
         bool needsECC;
+        bool suppliedChecks = false;  // M2_RAW content asking for setRecomputeEDC
         std::binary_semaphore done{0};
     };
 
@@ -979,7 +997,8 @@ void PCSX::ISO9660Builder::writeFiles(unsigned threadCount) {
                     break;
                 case IEC60908b::SectorMode::M2_RAW:
                     prepareM2RawFrame(work.frame, lba, data);
-                    work.needsECC = false;
+                    work.needsECC = file->m_recomputeEDC;
+                    work.suppliedChecks = true;
                     break;
                 case IEC60908b::SectorMode::RAW:
                     memcpy(work.frame, data, 2352);
@@ -1006,7 +1025,11 @@ void PCSX::ISO9660Builder::writeFiles(unsigned threadCount) {
                 uint32_t idx = nextWork.fetch_add(1, std::memory_order_relaxed);
                 if (idx >= totalFileSectors) break;
                 if (workItems[idx].needsECC) {
-                    compute_edcecc(workItems[idx].frame);
+                    if (workItems[idx].suppliedChecks) {
+                        recomputeM2RawFrame(workItems[idx].frame);
+                    } else {
+                        compute_edcecc(workItems[idx].frame);
+                    }
                 }
                 workItems[idx].done.release();
             }

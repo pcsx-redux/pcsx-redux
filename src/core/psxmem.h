@@ -76,6 +76,7 @@ class Memory {
     // Aligned 32-bit accesses for LWL/LWR/SWL/SWR, which only consume or overwrite some bytes of the
     // word. Msan only checks the bytes set in byteMask (bit n = byte n of the word at address).
     uint32_t read32Masked(uint32_t address, uint32_t byteMask);
+    uint32_t read32Preserved(uint32_t address);
     void write32Masked(uint32_t address, uint32_t value, uint32_t byteMask);
     // Bytes of the aligned word touched by LWL/SWL and LWR/SWR, for the unaligned address
     static constexpr uint32_t leftByteMask(uint32_t address) { return (2 << (address & 3)) - 1; }
@@ -247,7 +248,7 @@ class Memory {
     }
 
     template <uint16_t reg, typename T = uint32_t>
-    T readHardwareRegister() {
+    T readHardwareRegister() const {
         T *ptr = (T *)&m_hard[reg];
         if constexpr (std::endian::native == std::endian::big) {
             return PolyFill::byteSwap(*ptr);
@@ -284,6 +285,8 @@ class Memory {
 
     uint32_t getBiosCRC32() { return m_biosCRC; }
     std::string_view getBiosVersionString();
+    // A name for a 512K BIOS ROM image, for the user: the known model, OpenBIOS, or unknown, then its CRC32.
+    static std::string describeBios(const uint8_t* rom);
 
     bool loadEXP1FromFile(std::filesystem::path rom_path);
     int sendReadToLua(uint32_t address, size_t size);
@@ -347,11 +350,40 @@ class Memory {
     // How much address space the DRAM controller decodes for a RAM_SIZE value: /RAS0 then,
     // if enabled, /RAS1, each 1MB << ((bank size bit 1 << 1) | bit 11).
     static uint32_t ramWindow(uint32_t ramSizeRegister);
+    // /RAS0 alone, where the chips of a 2MB console sit.
+    static uint32_t ramBank0(uint32_t ramSizeRegister);
+    // Data bus errors. The interpreter arms the memory map around a guest load or store; an armed
+    // access that reaches the slow path at an address no device answers takes the fault instead
+    // (nothing is stored, the load value is dropped) and leaves m_busErrorTaken for the CPU to raise
+    // DBE. Debugger, DMA, Lua and dynarec accesses never arm it, so they behave as before: the
+    // dynarec calls the memory map from the middle of a block and has no way to leave it on a fault.
+    bool m_busErrorArmed = false;
+    bool m_busErrorTaken = false;
+    bool decodesBusError(uint32_t address) const;
+    // A Lua UnknownMemoryRead/UnknownMemoryWrite handler is a device the script puts in the gap,
+    // so it answers instead of the fault.
+    bool luaHandlesUnknown(bool write) const;
+    // True when an armed access lands in a gap. The access then goes nowhere else: it either takes
+    // the fault (m_busErrorTaken) or, with a Lua handler defined, goes to that handler alone.
+    bool takeBusError(uint32_t address, bool write) {
+        if (!m_busErrorArmed) [[likely]]
+            return false;
+        m_busErrorArmed = false;
+        if (!decodesBusError(address)) return false;
+        if (!luaHandlesUnknown(write)) m_busErrorTaken = true;
+        return true;
+    }
+    // What a load takeBusError took gets: all ones on a fault, else the Lua handler's answer.
+    uint32_t busErrorRead(uint32_t address, size_t size);
+    void busErrorWrite(uint32_t address, size_t size, uint32_t value) {
+        if (!m_busErrorTaken) sendWriteToLua(address, size, value);
+    }
     // Asks the read LUT whether every page of a span is RAM or BIOS ROM, and whether a span in
     // RAM is no larger than the RAM behind the window. Returns why not, if it isn't.
     std::optional<std::string> checkLoadSpan(uint32_t address, uint64_t size) const;
     bool isolatedLoad(uint32_t address) const;
     bool isolatedStore(uint32_t address) const;
+    void writeIsolated(uint32_t address, uint32_t value);
     uint8_t *unisolatedRamStore(uint32_t page) const;
     uint32_t getBIU() const { return m_BIU; }
     // For save states: the guest's own write to 0xfffe0130 also invalidates the code cache on
@@ -407,6 +439,47 @@ class Memory {
         if (m_readLUT[page] != nullptr) return;
         if ((page == 0x1f80 || page == 0x9f80 || page == 0xbf80) && ((address & 0xffff) < 0x400)) return;
         m_nonRamAccesses++;
+    }
+
+    /* PCSX.runSlice's sandbox. While it is on, the only guest data accesses that go anywhere are
+       the ones to main RAM, through every segment and mirror the LUT maps to it, and to the
+       scratchpad. Anything else reads 0 and drops its writes before reaching a device or a
+       LUT entry that isn't RAM, which is why the SRAM and ROM pages are refused here and not just
+       the hardware registers. The one exception is a nonzero byte store to the exec slot: that
+       is how the guest calls the host, and a zero would pause the emulator. Instruction fetches
+       are confined too, more tightly, by sandboxAllowsFetch(): only main RAM, through any
+       segment or mirror, since the R3000A can't execute from the scratchpad. RunSlice asks it
+       before every instruction, and a fetch it refuses counts a violation and ends the slice
+       before that instruction runs, with pc left on it. PCdrv is off as well: a BREAK takes the
+       guest's own exception, as on hardware, rather than reaching host files and guest memory
+       from the emulator's side. */
+    bool m_sandbox = false;
+    uint64_t m_sandboxViolations = 0;
+    // Where a sandboxed guest's data accesses may go. Counts nothing.
+    bool sandboxAllowsData(uint32_t address) const {
+        const uint32_t page = address >> 16;
+        const uint8_t *pointer = m_readLUT[page];
+        if (pointer && (pointer >= m_wram) && (pointer < m_wram + ramSize())) return true;
+        return (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) && ((address & 0xffff) < 0x400);
+    }
+    bool sandboxBlocks(uint32_t address) {
+        if (sandboxAllowsData(address)) return false;
+        m_sandboxViolations++;
+        return true;
+    }
+    // The one place that decides where a sandboxed guest may execute from. Counts nothing.
+    bool sandboxAllowsFetch(uint32_t address) const {
+        const uint8_t *pointer = m_readLUT[address >> 16];
+        return pointer && (pointer >= m_wram) && (pointer < m_wram + ramSize());
+    }
+    bool sandboxBlocksByteStore(uint32_t address, uint32_t value) {
+        const uint32_t page = address >> 16;
+        if ((page == 0x1f80 || page == 0x9f80 || page == 0xbf80) && ((address & 0xffff) == 0x2081)) {
+            if ((value & 0xff) != 0) return false;
+            m_sandboxViolations++;
+            return true;
+        }
+        return sandboxBlocks(address);
     }
 
     uint8_t *m_wram = nullptr;  // Kernel & User Memory (8 Meg)

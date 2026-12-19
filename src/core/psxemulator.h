@@ -195,6 +195,9 @@ class Emulator {
     typedef Setting<bool, TYPESTRING("FastBoot"), false> SettingFastBoot;
     typedef Setting<bool, TYPESTRING("CDRomEntropySeed"), false> SettingCDRomEntropySeed;
     typedef Setting<bool, TYPESTRING("RCntFix")> SettingRCntFix;
+    // GPUSTAT bit 26 stays clear for each primitive's measured drawing time instead of the GPU
+    // drawing in zero time. Off by default.
+    typedef Setting<bool, TYPESTRING("GpuDrawTiming"), false> SettingGpuDrawTiming;
     // Strict hardware: opt-in behaviours that make the emulator fail where a real console
     // fails, instead of always succeeding. Off by default.
     typedef Setting<bool, TYPESTRING("StrictHardware"), false> SettingStrictHardware;
@@ -261,7 +264,7 @@ class Emulator {
              SettingMcd1D, SettingMcd2B, SettingMcd2C, SettingMcd2D, SettingMcd1BInserted, SettingMcd1CInserted,
              SettingMcd1DInserted, SettingMcd2BInserted, SettingMcd2CInserted, SettingMcd2DInserted,
              SettingScreenshotDir, SettingSaveStateDir, SettingStrictHardware, SettingStrictCDReadErrorRate,
-             SettingStrictCDReadErrorSeed>
+             SettingStrictCDReadErrorSeed, SettingGpuDrawTiming>
         settings;
     class PcsxConfig {
       public:
@@ -323,6 +326,10 @@ class Emulator {
     // snapshot.
     // Called from R3000Acpu::branchTest(), where m_regs.pc is the real next pc.
     void dispatchVSync();
+    // Frame step: while paused, runs until the next vsync, and pauses there. Any other pause
+    // before that vsync, such as a breakpoint, cancels it.
+    void frameStep();
+    bool frameStepPending() const { return m_frameStepPending; }
     void setPGXPMode(uint32_t pgxpMode);
 
     // Rewind: ring of in-memory snapshots taken every RewindInterval frames, bounded to
@@ -407,6 +414,13 @@ class Emulator {
   private:
     PcsxConfig m_config;
     std::atomic<int> m_turboFactor{1};
+    bool m_frameStepPending = false;
+    // Bumped by each frameStep(), never 0 for a requested step.
+    uint64_t m_frameStepGeneration = 0;
+    // Vsyncs still pending when the step was asked for: they belong to the frame already shown,
+    // so they are dispatched without ending the step.
+    unsigned m_frameStepStale = 0;
+    EventBus::Listener m_listener;
 };
 
 }  // namespace PCSX
