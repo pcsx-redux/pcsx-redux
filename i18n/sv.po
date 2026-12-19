@@ -5103,7 +5103,7 @@ msgstr "Retur"
 
 #: src/gui/widgets/patches.cc:112
 msgid "Delete all Patches?"
-msgstr "Ta bort alla speländringar?"
+msgstr "Ta bort alla kodändringar?"
 
 #: src/gui/widgets/patches.cc:113
 msgid "Delete##patches"
@@ -5228,7 +5228,7 @@ msgstr "Färgväljare för rutnät"
 
 #: src/gui/widgets/ram-viewer.cc:582
 msgid "RAM Shader Editor"
-msgstr "Skuggprogramredigerare för RAM"
+msgstr "RAM-skuggprogramredigerare"
 
 #: src/gui/widgets/registers.cc:34
 #, c++-format
@@ -5268,7 +5268,7 @@ msgstr "Utförs efter nästa steg, som är dess fördröjningsplats."
 
 #: src/gui/widgets/registers.cc:199 src/gui/widgets/registers.cc:295
 msgid "Show fixed point"
-msgstr "Visa fixpunkt"
+msgstr "Visa fixpunktstal"
 
 #: src/gui/widgets/registers.cc:387
 msgid "Misc"
@@ -5338,7 +5338,7 @@ msgstr "Max"
 #: src/gui/widgets/shader-editor.cc:343
 #, c++-format
 msgid "Vertex Shader compilation error: {}\n"
-msgstr "Kompileringsfel i hörnskuggprogrammet: {}\n"
+msgstr "Kompileringsfel i vertexskuggprogrammet: {}\n"
 
 #: src/gui/widgets/shader-editor.cc:364
 #, c++-format
@@ -5369,7 +5369,7 @@ msgstr "Konfigurera skuggprogram"
 
 #: src/gui/widgets/shader-editor.cc:539
 msgid "Vertex Shader"
-msgstr "Hörnskuggprogram"
+msgstr "Vertexskuggprogram"
 
 #: src/gui/widgets/shader-editor.cc:545
 msgid "Pixel Shader"
@@ -5791,7 +5791,7 @@ msgstr "Återställ inaktiverade funktioner"
 
 #: src/gui/widgets/typed_debugger.cc:872
 msgid "FunctionBreakpoints"
-msgstr "FunctionBreakpoints"
+msgstr "Funktionsbrytpunkter"
 
 #: src/gui/widgets/typed_debugger.cc:885
 #, c++-format
