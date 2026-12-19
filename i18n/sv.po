@@ -924,14 +924,15 @@ msgstr "Tecknat heltalsöverflöde i SUB-instruktion vid 0x%08x!\n"
 #, c-format
 msgid "Attempted unaligned JR to 0x%08x from 0x%08x, firing exception!\n"
 msgstr ""
-"Försökte göra ett ojusterat JR-hopp till 0x%08x från 0x%08x, vilket utlöser "
+"Försökte göra ett ojusterat JR-hopp till 0x%08x från 0x%08x, vilket utlöste "
 "ett undantag!\n"
 
 #: src/core/psxinterpreter.cc:988
 #, c-format
 msgid "Attempted unaligned JALR to 0x%08x from 0x%08x, firing exception!\n"
 msgstr ""
-"Försökte utföra ojusterad JALR till 0x%08x från 0x%08x; undantag utlöses!\n"
+"Försökte utföra ett ojusterat JALR-hopp till 0x%08x från 0x%08x; det utlöste"
+" ett undantag!\n"
 
 #: src/core/psxinterpreter.cc:1052
 #, c-format
@@ -961,7 +962,7 @@ msgstr "Ojusterad adress 0x%08x i SW från 0x%08x\n"
 #: src/core/psxinterpreter.cc:1333
 #, c-format
 msgid "Encountered reserved opcode from 0x%08x, firing an exception\n"
-msgstr "Påträffade en reserverad opkod vid 0x%08x; ett undantag utlöses\n"
+msgstr "En reserverad opkod påträffades vid 0x%08x och utlöste ett undantag\n"
 
 #: src/core/psxinterpreter.cc:1386
 #, c-format
