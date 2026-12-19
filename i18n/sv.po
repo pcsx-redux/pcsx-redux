@@ -1877,7 +1877,7 @@ msgstr "Visa redigeraren för utdata-skuggprogram"
 
 #: src/gui/gui-menubar.cc:363
 msgid "Show Offscreen Shader Editor"
-msgstr "Redigerare för skuggprogram utanför bildrutan"
+msgstr "Visa redigeraren för skuggprogram för rendering utanför skärmen"
 
 #: src/gui/gui-menubar.cc:364
 msgid "Reset shaders"
@@ -1939,7 +1939,7 @@ msgstr "Ljudbuffert: %.2f ms (%i ljudramar)"
 #: src/gui/gui-menubar.cc:400
 msgctxt "Audio status"
 msgid "Idle"
-msgstr "Viloläge"
+msgstr "Inaktiv"
 
 #: src/gui/gui-menubar.cc:404
 msgid "Turbo"
@@ -1957,7 +1957,7 @@ msgid ""
 "\n"
 "The emulator will reboot to complete the operation."
 msgstr ""
-"Detta återställer alla inställningar till standardvärdena, inklusive fönsterlayouten, tangentbindningarna, sökvägarna till BIOS och minneskort samt innehållet i skuggprogramsredigerarna.\n"
+"Alla inställningar återställs till standardvärdena, även fönsterlayouten, kontrollbindningarna, sökvägarna till BIOS-filen och minneskorten samt innehållet i skuggprogramsredigerarna.\n"
 "\n"
 "Sparade tillstånd och minneskortens innehåll påverkas inte.\n"
 "\n"
@@ -2000,7 +2000,7 @@ msgstr ""
 #: src/gui/gui.cc:431
 #, c++-format
 msgid "Error compiling new shader code: {}"
-msgstr "Det gick inte att kompilera den nya skuggarkoden: {}"
+msgstr "Det gick inte att kompilera den nya skuggprogramkoden: {}"
 
 #: src/gui/gui.cc:793
 msgid ""
@@ -2012,7 +2012,7 @@ msgstr ""
 
 #: src/gui/gui.cc:806
 msgid "Main VRAM Viewer"
-msgstr "Huvudvisare för VRAM"
+msgstr "Huvudvisaren för VRAM"
 
 #: src/gui/gui.cc:807
 msgid "CLUT VRAM selector"
@@ -2314,7 +2314,7 @@ msgstr ""
 
 #: src/gui/widgets/about.cc:132
 msgid "OpenGL error reporting severity"
-msgstr "Allvarlighetsgrad för rapportering av OpenGL-fel"
+msgstr "Allvarlighetsgrad för OpenGL-felrapportering"
 
 #: src/gui/widgets/about.cc:135
 #, c-format
@@ -2349,7 +2349,7 @@ msgstr "Texturenheter: %d"
 
 #: src/gui/widgets/about.cc:145
 msgid "Extensions:"
-msgstr "Filändelser:"
+msgstr "Tillägg:"
 
 #: src/gui/widgets/assembly.cc:351
 msgid "Go to in Parallel Port Editor"
@@ -2369,11 +2369,11 @@ msgstr "Gå till BIOS-redigeraren"
 
 #: src/gui/widgets/assembly.cc:367
 msgid "Go to in Memory Editor #1 (Default Click)"
-msgstr "Visa i minnesredigeraren 1 (standardklick)"
+msgstr "Gå till minnesredigeraren nr 1 (vanligt klick)"
 
 #: src/gui/widgets/assembly.cc:368
 msgid "Go to in Memory Editor #2 (Shift+Click)"
-msgstr "Visa i minnesredigeraren #2 (Skift+klicka)"
+msgstr "Gå till minnesredigeraren nr 2 (Skift+klicka)"
 
 #: src/gui/widgets/assembly.cc:369
 msgid "Go to in Memory Editor #3 (Ctrl+Click)"
