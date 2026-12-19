@@ -1174,7 +1174,7 @@ msgstr "stacköverspill"
 
 #: src/core/r3000a.cc:68
 msgid "underflow"
-msgstr "stackunderspill"
+msgstr "stackunderflöde"
 
 #: src/core/r3000a.cc:129
 #, c-format
