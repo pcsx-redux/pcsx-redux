@@ -190,6 +190,155 @@ local function checkOverlay(path)
     return found ~= nil and edited > 0 and b > 0 and c == 0 and after == count
 end
 
+-- A type edit draws a node as its sibling with the same fields, and setting the logged type back
+-- replays the frame as logged.
+local function checkRetype(path, everyNode)
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.rewind()
+    local busiest, busiestFrame = 0, 0
+    while player.step() do
+        local logged = player.getLoggedCount()
+        if logged > busiest then busiest, busiestFrame = logged, player.getFrame() end
+    end
+    player.seek(busiestFrame)
+    local count = player.getLoggedCount()
+    player.replay()
+    local a = player.getVRAM()
+    local function diff()
+        player.replay()
+        return countDiffs(a, player.getVRAM())
+    end
+    local ok = true
+    local semiNodes, semiChanged = 0, 0
+    local flatNodes, flatChanged, gouraudNodes = 0, 0, 0
+    local rawNodes, rawChanged, rawUnmodulated = 0, 0, 0
+    for i = 0, count - 1 do
+        local name = player.getNodeName(i)
+        if name == 'Polygon' or name == 'Line' or name == 'Rectangle' then
+            -- Semi-transparency: exactly one of the two settings is the logged one and draws nothing new.
+            if player.setNodeSemiTransparent(i, true) then
+                semiNodes = semiNodes + 1
+                local on = diff()
+                player.setNodeSemiTransparent(i, false)
+                local off = diff()
+                if math.min(on, off) ~= 0 then
+                    print(string.format('%s: node %d semi-transparency on %d, off %d pixels', path, i, on, off))
+                    ok = false
+                end
+                if math.max(on, off) > 0 then
+                    semiChanged = semiChanged + 1
+                else
+                    print(string.format('%s: node %d (%s) draws the same either way', path, i, name))
+                end
+            end
+            player.clearNodeOverlay(i)
+            -- Shading: a flat node made Gouraud reads every vertex colour, and the reverse reads one.
+            if name ~= 'Rectangle' then
+                if player.setNodeColor(i, 1, 0xff0000) then
+                    gouraudNodes = gouraudNodes + 1
+                    player.clearNodeOverlay(i)
+                    if not player.setNodeGouraud(i, false) or player.setNodeColor(i, 1, 0xff0000) then
+                        print(string.format('%s: node %d made flat still takes a colour on vertex 1', path, i))
+                        ok = false
+                    end
+                elseif player.setNodeGouraud(i, true) then
+                    flatNodes = flatNodes + 1
+                    if not player.setNodeColor(i, 1, 0xff0000) then
+                        print(string.format('%s: node %d made Gouraud refuses a colour on vertex 1', path, i))
+                        ok = false
+                    elseif diff() > 0 then
+                        flatChanged = flatChanged + 1
+                    end
+                end
+                player.clearNodeOverlay(i)
+            end
+            -- Raw texture: the node stops reading its colour, so a colour edit stops drawing.
+            if player.setNodeRawTexture(i, false) then
+                rawNodes = rawNodes + 1
+                player.clearNodeOverlay(i)
+                if player.setNodeColor(i, 0, 0xff0000) then
+                    local tinted = diff()
+                    player.setNodeRawTexture(i, true)
+                    if player.setNodeColor(i, 0, 0xff0000) then
+                        print(string.format('%s: node %d made raw still takes a colour', path, i))
+                        ok = false
+                    end
+                    player.replay()
+                    local tintedRaw = player.getVRAM()
+                    player.clearNodeOverlay(i)
+                    player.setNodeRawTexture(i, true)
+                    player.replay()
+                    local raw = player.getVRAM()
+                    -- A raw texture is drawn with neutral colours, the logged ones and any edit alike.
+                    if countDiffs(tintedRaw, raw) ~= 0 then
+                        print(string.format('%s: node %d made raw still draws its colour edit', path, i))
+                        ok = false
+                    end
+                    local rawDiff = countDiffs(a, raw)
+                    if tinted > 0 and rawDiff ~= tinted then rawChanged = rawChanged + 1 end
+                    if rawDiff > 0 then rawUnmodulated = rawUnmodulated + 1 end
+                end
+                player.clearNodeOverlay(i)
+            end
+        end
+    end
+    local reverted = diff()
+    local after = player.getLoggedCount()
+    player.setLogging(false)
+    print(string.format(
+              '%s: retype frame %d: semi %d/%d nodes changed, Gouraud %d/%d flat nodes changed (%d already Gouraud), raw texture %d/%d changed (%d from logged), %d pixels after revert',
+              path, busiestFrame, semiChanged, semiNodes, flatChanged, flatNodes, gouraudNodes, rawChanged, rawNodes,
+              rawUnmodulated, reverted))
+    if everyNode and (semiChanged ~= semiNodes or flatChanged ~= flatNodes or rawChanged ~= rawNodes or
+        rawUnmodulated == 0) then
+        ok = false
+    end
+    return ok and semiChanged > 0 and (flatNodes == 0 or flatChanged > 0) and (rawNodes == 0 or rawChanged > 0) and
+               reverted == 0 and after == count
+end
+
+-- The shell draws one flat polygon, so the type edits also run on a hand-written dump holding a
+-- modulated textured quad, a Gouraud textured triangle, a Gouraud triangle, two lines and a rectangle.
+local function writeSyntheticDump(path)
+    local words = {}
+    local function packet(kind, data)
+        words[#words + 1] = kind * 0x1000000 + #data
+        for _, w in ipairs(data) do words[#words + 1] = w end
+    end
+    local function xy(x, y) return y * 0x10000 + x end
+    packet(0x01, { 0x00000000 })
+    -- 15-bit texture page at x 512; dither off.
+    packet(0x00, { 0xe1000108, 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023, 0xe5000000 })
+    packet(0x00, { 0x02404040, xy(0, 0), xy(256, 256) })
+    local texels = { 0xa0000000, xy(512, 0), xy(16, 16) }
+    -- Textured semi-transparency only blends texels with bit 15 set, so half of them carry it.
+    for i = 0, 127 do texels[#texels + 1] = ((i % 2 == 0) and 0xfc1f or 0x03ff) * 0x10001 end
+    packet(0x00, texels)
+    packet(0x05, {})
+    packet(0x00, {
+        0x2c808080, xy(10, 10), 0x00000000, xy(60, 10), 0x0108000f, xy(10, 60), 0x00000f00, xy(60, 60), 0x00000f0f,
+    })
+    packet(0x00, { 0x300000ff, xy(80, 10), 0x0000ff00, xy(130, 10), 0x00ff0000, xy(80, 60) })
+    packet(0x00, {
+        0x340000ff, xy(140, 10), 0x00000000, 0x0000ff00, xy(200, 10), 0x0108000f, 0x00ff0000, xy(140, 60), 0x00000f00,
+    })
+    packet(0x00, { 0x4000ffff, xy(10, 80), xy(120, 90) })
+    packet(0x00, { 0x50ff00ff, xy(10, 100), 0x0000ffff, xy(120, 110) })
+    packet(0x00, { 0x60ff8000, xy(140, 80), xy(40, 30) })
+    packet(0x02, {})
+    local f = io.open(path, 'wb')
+    f:write('PSXGPUDUMPv1r1\0\0')
+    local bytes = {}
+    for _, w in ipairs(words) do
+        bytes[#bytes + 1] = string.char(w % 256, math.floor(w / 256) % 256, math.floor(w / 65536) % 256,
+                                        math.floor(w / 16777216) % 256)
+    end
+    f:write(table.concat(bytes))
+    f:close()
+end
+
 local tmp = os.tmpname()
 os.remove(tmp)
 local first, second = tmp .. '-1.gpd', tmp .. '-2.gpd'
@@ -217,6 +366,11 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkEmptyFrame(first) and ok
         ok = checkSeek(first) and ok
         ok = checkOverlay(first) and ok
+        ok = checkRetype(first) and ok
+        local synthetic = tmp .. '-3.gpd'
+        writeSyntheticDump(synthetic)
+        ok = checkRetype(synthetic, true) and ok
+        os.remove(synthetic)
         stage = 2
     elseif stage == 2 and vsyncs >= 150 then
         -- The player keeps its GPU while the emulated one runs on.
