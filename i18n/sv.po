@@ -3585,7 +3585,7 @@ msgstr "Flagga"
 #: src/gui/widgets/fileviewers.cc:66
 #, c++-format
 msgid "View - {}"
-msgstr "Visa: {}"
+msgstr "Vy – {}"
 
 #: src/gui/widgets/fileviewers.cc:80
 msgid "The viewer failed, see the Lua console."
@@ -4858,7 +4858,7 @@ msgstr "Frys alla"
 
 #: src/gui/widgets/memory_observer.cc:386
 msgid "Unfreeze all"
-msgstr "Häv frysning för alla"
+msgstr "Avfrys alla"
 
 #: src/gui/widgets/memory_observer.cc:392
 msgid "Remove frozen addresses"
@@ -5263,7 +5263,7 @@ msgstr "gren: -> {:08x}"
 
 #: src/gui/widgets/registers.cc:90
 msgid "Taken after the next step, which is its delay slot."
-msgstr "Hämtas efter nästa steg, som är fördröjningsinstruktionen."
+msgstr "Utförs efter nästa steg, som är dess fördröjningsplats."
 
 #: src/gui/widgets/registers.cc:199 src/gui/widgets/registers.cc:295
 msgid "Show fixed point"
@@ -5499,8 +5499,7 @@ msgid ""
 "Sample starts come from key on events. Enable the SPU logger to collect "
 "them."
 msgstr ""
-"Samplingsstarter hämtas från tonanslag. Aktivera SPU-loggaren för att samla "
-"in dem."
+"Samplingar börjar vid tonanslag. Aktivera SPU-loggaren för att samla in dem."
 
 #: src/gui/widgets/spusamples.cc:329
 #, c++-format
@@ -5556,7 +5555,7 @@ msgstr "Samplingar"
 
 #: src/gui/widgets/spusamples.cc:367
 msgid "Key ons"
-msgstr "Tangentanslag"
+msgstr "Tonanslag"
 
 #: src/gui/widgets/spusamples.cc:368
 msgid "Voices"
@@ -5618,7 +5617,7 @@ msgstr "stämmer inte ({:+.0f} cent)"
 
 #: src/gui/widgets/spusamples.cc:446
 msgid "Sample"
-msgstr "Samplingsvärde"
+msgstr "Sampling"
 
 #: src/gui/widgets/spusamples.cc:471
 msgid "Not a SoundFont file."
