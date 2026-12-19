@@ -29,7 +29,7 @@ jobs:
           tar xf lcov-2.0.tar.gz
           cd lcov-2.0
           make install
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           set-safe-directory: true
       - name: Fetch submodules
@@ -55,4 +55,4 @@ jobs:
           luarocks install luacov-reporter-lcov
           luacov -r lcov
           lcov --ignore-errors mismatch --directory . --capture --output-file coverage.info
-      - uses: codecov/codecov-action@v2
+      - uses: codecov/codecov-action@v7

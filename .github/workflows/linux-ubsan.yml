@@ -19,12 +19,12 @@ jobs:
         TEST_RESULTS: /tmp/test-results
         BUILD: ubsan
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
         with:
           set-safe-directory: true
       - name: Fetch submodules
         run: ./.github/scripts/update-submodules.sh
-      - uses: n1hility/cancel-previous-runs@v2
+      - uses: n1hility/cancel-previous-runs@v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
       - run: |
@@ -47,7 +47,7 @@ jobs:
         run: python3 ./.github/scripts/test-summary.py "$TEST_RESULTS" "Tests, UBSan" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-ubsan
           path: /tmp/test-results
