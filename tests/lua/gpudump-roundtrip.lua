@@ -358,7 +358,7 @@ local function checkTextureOff(path)
     local count = player.getLoggedCount()
     player.replay()
     local a = player.getVRAM()
-    local nodes, changed, doubled, tinted, refused = 0, 0, 0, 0, 0
+    local nodes, changed, doubled, tinted, refused, inherited = 0, 0, 0, 0, 0, 0
     for i = 0, count - 1 do
         if player.setNodeTextured(i, false) then
             nodes = nodes + 1
@@ -371,7 +371,19 @@ local function checkTextureOff(path)
             player.setNodeDoubleColors(i, false)
             if player.setNodeColor(i, 0, 0xff0000) then
                 player.replay()
-                if countDiffs(off, player.getVRAM()) > 0 then tinted = tinted + 1 end
+                local flatTinted = player.getVRAM()
+                if countDiffs(off, flatTinted) > 0 then tinted = tinted + 1 end
+                -- A flat node made Gouraud starts every vertex at its flat colour, raw or not. A flat node
+                -- refuses a colour on vertex 1.
+                if not player.setNodeColor(i, 1, 0xff0000) and player.setNodeRawTexture(i, true) and
+                    player.setNodeGouraud(i, true) then
+                    player.replay()
+                    if countDiffs(flatTinted, player.getVRAM()) == 0 then
+                        inherited = inherited + 1
+                    else
+                        print(string.format('%s: node %d made raw and Gouraud lost its flat colour', path, i))
+                    end
+                end
             end
             player.clearNodeOverlay(i)
         elseif player.getNodeName(i) == 'Polygon' or player.getNodeName(i) == 'Rectangle' then
@@ -382,9 +394,10 @@ local function checkTextureOff(path)
     local reverted = countDiffs(a, player.getVRAM())
     player.setLogging(false)
     print(string.format(
-              '%s: texture off frame %d: %d textured nodes, %d changed, %d changed again doubled, %d took a colour, %d untextured refused, %d pixels after revert',
-              path, busiestFrame, nodes, changed, doubled, tinted, refused, reverted))
-    return nodes > 0 and changed == nodes and doubled == nodes and tinted == nodes and refused > 0 and reverted == 0
+              '%s: texture off frame %d: %d textured nodes, %d changed, %d changed again doubled, %d took a colour, %d untextured refused, %d flat made raw and Gouraud kept its colour, %d pixels after revert',
+              path, busiestFrame, nodes, changed, doubled, tinted, refused, inherited, reverted))
+    return nodes > 0 and changed == nodes and doubled == nodes and tinted == nodes and refused > 0 and inherited > 0 and
+               reverted == 0
 end
 
 local tmp = os.tmpname()

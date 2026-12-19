@@ -855,6 +855,14 @@ class GPU {
                 drawEditedAs<textured, s, b, Modulation::Off>(gpu, edits);
             }
         }
+        // The colour a vertex starts from before its edit: a raw texture decodes with neutral colours, and
+        // an untextured copy of a node made raw starts from them too.
+        uint32_t baseColor(unsigned i, const Overlay &edits) const {
+            if constexpr (textured == Textured::Yes) {
+                if (edits.modulation.value_or(modulation) == Modulation::Off) return 0x808080;
+            }
+            return colors[i];
+        }
         // Every instantiation of one shape and texturing holds the same fields, so the edited copy can
         // be any of them. An untextured copy of a textured node takes every field but the texture ones.
         template <Textured t, Shading s, Blend b, Modulation m>
@@ -869,30 +877,27 @@ class GPU {
                 copy.clutraw = clutraw;
                 if (edits.blendFunction) copy.tpage.setBlendFunction(*edits.blendFunction);
             }
-            // A flat primitive's colour is vertex 0's, copied to every vertex at decode.
-            const uint32_t flat = edits.colors[0].value_or(colors[0]);
+            // A flat primitive's colour is vertex 0's, copied to every vertex at decode. A flat copy reads
+            // slot 0 alone, so an edit left on another vertex from a Gouraud setting is not drawn.
+            const uint32_t flat = edits.colors[0].value_or(baseColor(0, edits));
             for (unsigned i = 0; i < count; i++) {
-                copy.colors[i] = colors[i];
+                uint32_t color;
                 if constexpr (s == Shading::Flat) {
-                    copy.colors[i] = flat;
+                    color = flat;
                 } else if (edits.colors[i]) {
-                    copy.colors[i] = *edits.colors[i];
+                    color = *edits.colors[i];
                 } else if (shading == Shading::Flat) {
-                    copy.colors[i] = flat;
+                    color = flat;
+                } else {
+                    color = baseColor(i, edits);
                 }
-                if constexpr (textured == Textured::Yes) {
-                    // A raw texture decodes with neutral colours, and the renderers still read them. Once
-                    // the texture is off the colour edits draw, and they start from that neutral colour.
-                    const bool raw = edits.modulation.value_or(modulation) == Modulation::Off;
-                    if constexpr (t == Textured::Yes) {
-                        if (raw) copy.colors[i] = 0x808080;
-                    } else {
-                        if (raw && !edits.colors[i] && !((s == Shading::Flat) && edits.colors[0])) {
-                            copy.colors[i] = 0x808080;
-                        }
-                        if (edits.doubleColors) copy.colors[i] = Overlay::doubled(copy.colors[i]);
-                    }
+                if constexpr ((textured == Textured::Yes) && (t == Textured::Yes)) {
+                    // Drawn raw, the renderers still read the colours, and the edits are not offered.
+                    if (edits.modulation.value_or(modulation) == Modulation::Off) color = 0x808080;
+                } else if constexpr (textured == Textured::Yes) {
+                    if (edits.doubleColors) color = Overlay::doubled(color);
                 }
+                copy.colors[i] = color;
                 copy.x[i] = edits.x[i].value_or(x[i]);
                 copy.y[i] = edits.y[i].value_or(y[i]);
                 if constexpr (t == Textured::Yes) {

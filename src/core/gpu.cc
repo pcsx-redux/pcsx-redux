@@ -1867,12 +1867,14 @@ template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Texture
           PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::drawEditor(Overlay &overlay) {
     // A flat polygon made Gouraud starts every vertex at the flat colour.
-    const uint32_t flat = overlay.colors[0].value_or(colors[0]);
+    const uint32_t flat = overlay.colors[0].value_or(baseColor(0, overlay));
     for (unsigned i = 0; i < count; i++) {
         ImGui::PushID(i);
         ImGui::Separator();
         ImGui::Text(_("Vertex %i"), i);
-        if (colorEditable(i, &overlay)) editColor(overlay, i, shading == Shading::Flat ? flat : colors[i]);
+        if (colorEditable(i, &overlay)) {
+            editColor(overlay, i, shading == Shading::Flat ? flat : baseColor(i, overlay));
+        }
         editXY(overlay, i, x[i], y[i]);
         ImGui::PopID();
     }
