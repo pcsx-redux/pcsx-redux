@@ -5867,11 +5867,11 @@ msgstr "Klassisk##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Default theme##Theme name"
-msgstr "Standardtema##Temanamn"
+msgstr "Standardtema##Theme name"
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Light##Theme name"
-msgstr "Ljust##Temanamn"
+msgstr "Ljust##Theme name"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Dracula##Theme name"
@@ -5957,10 +5957,10 @@ msgid ""
 "the update and manually apply it."
 msgstr ""
 "En uppdatering är tillgänglig.\n"
-"Klicka på ”Uppdatera” för att hämta och installera den.\n"
-"PCSX-Redux startas om automatiskt för att tillämpa den.\n"
+"Klicka på ”Uppdatera” för att hämta och installera uppdateringen.\n"
+"PCSX-Redux startas om automatiskt för att installera den.\n"
 "\n"
-"Klicka på ”Hämta” för att ladda ned uppdateringen\n"
+"Klicka på ”Hämta” för att hämta uppdateringen\n"
 "i webbläsaren och installera den manuellt."
 
 #: src/gui/widgets/updater.cc:83
@@ -5992,9 +5992,7 @@ msgstr "Uppdatera"
 msgid ""
 "An error has occured while downloading\n"
 "and/or applying the update."
-msgstr ""
-"Ett fel uppstod när uppdateringen skulle hämtas\n"
-"eller tillämpas."
+msgstr "Ett fel uppstod vid hämtning och/eller installation av uppdateringen."
 
 #: src/gui/widgets/updater.cc:118
 msgctxt "Update dialog button"
@@ -6030,7 +6028,7 @@ msgstr "Mellanlagring"
 
 #: src/gui/widgets/vram-viewer.cc:532
 msgid "VRAM Shader Editor"
-msgstr "Skuggprogramsredigerare för VRAM"
+msgstr "VRAM-skuggprogramredigerare"
 
 #: src/gui/widgets/vram-viewer.cc:643
 msgid "24 bits shift"
