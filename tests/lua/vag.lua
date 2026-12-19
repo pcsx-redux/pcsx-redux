@@ -82,8 +82,9 @@ end
 function TestVag:test_loopedWavFileWithPadByte()
     local data = {}
     for i = 0, 279 do data[#data + 1] = le16(bit.band(i * 97, 0x7fff)) end
-    local smpl = string.rep(le32(0), 7) .. le32(1) .. le32(0) .. le32(0) .. le32(0) .. le32(56) .. le32(167) ..
-                     le32(0) .. le32(0)
+    local smpl =
+        string.rep(le32(0), 7) .. le32(1) .. le32(0) .. le32(0) .. le32(0) .. le32(56) .. le32(167) .. le32(0) ..
+            le32(0)
     local body = 'WAVE' .. chunk('fmt ', le16(1) .. le16(1) .. le32(32000) .. le32(64000) .. le16(2) .. le16(16)) ..
                      chunk('LIST', 'INFOx') .. chunk('smpl', smpl) .. chunk('data', table.concat(data))
     local wav = Support.File.buffer()
@@ -117,6 +118,10 @@ function TestVag:test_rawSamplesFileAndErrors()
     -- An empty input still gets one silent audio block to end on.
     local _, empty = PCSX.Adpcm.EncodeVAG(Support.File.buffer())
     lu.assertEquals(empty.size, 48 + 3 * 16)
-    lu.assertErrorMsgContains('loop', function() PCSX.Adpcm.EncodeVAG(ffi.string(samples, 112), { loopStart = 10, loopEnd = 60 }) end)
-    lu.assertErrorMsgContains('16 bytes', function() PCSX.Adpcm.EncodeVAG(ffi.string(samples, 112), { name = string.rep('x', 17) }) end)
+    lu.assertErrorMsgContains('loop', function()
+        PCSX.Adpcm.EncodeVAG(ffi.string(samples, 112), { loopStart = 10, loopEnd = 60 })
+    end)
+    lu.assertErrorMsgContains('16 bytes', function()
+        PCSX.Adpcm.EncodeVAG(ffi.string(samples, 112), { name = string.rep('x', 17) })
+    end)
 end

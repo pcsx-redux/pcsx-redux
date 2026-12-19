@@ -843,7 +843,9 @@ end
 
 local function edcOf(frame, from, len)
     local edc = 0
-    for i = from, from + len - 1 do edc = bit.bxor(edcTable[bit.band(bit.bxor(edc, frame[i]), 0xff)], bit.rshift(edc, 8)) end
+    for i = from, from + len - 1 do
+        edc = bit.bxor(edcTable[bit.band(bit.bxor(edc, frame[i]), 0xff)], bit.rshift(edc, 8))
+    end
     return bit.tobit(edc)
 end
 
@@ -914,7 +916,8 @@ local function assertSameBytes(actual, actualBase, expected, expectedBase, size,
             first = first or i
         end
     end
-    lu.assertEquals(bad, 0, string.format('%s: %d of %d bytes differ, first at byte %s', what, bad, size, tostring(first)))
+    lu.assertEquals(bad, 0,
+                    string.format('%s: %d of %d bytes differ, first at byte %s', what, bad, size, tostring(first)))
 end
 
 function TestIsoBuilder:test_recomputeEDCFlag()
