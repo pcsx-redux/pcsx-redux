@@ -2787,7 +2787,7 @@ msgstr "Ta bort alla brytpunkter?"
 
 #: src/gui/widgets/breakpoints.cc:383
 msgid "Execution Map"
-msgstr "Karta över exekvering"
+msgstr "Exekveringskarta"
 
 #: src/gui/widgets/breakpoints.cc:384
 msgid "Clear maps"
@@ -2808,27 +2808,27 @@ msgstr "Mappa exekvering"
 
 #: src/gui/widgets/breakpoints.cc:393
 msgid "Map byte reads"
-msgstr "Mappa byteläsningar"
+msgstr "Kartlägg byteläsningar"
 
 #: src/gui/widgets/breakpoints.cc:395
 msgid "Map half reads"
-msgstr "Mappa 16-bitarsläsningar"
+msgstr "Kartlägg 16-bitarsläsningar"
 
 #: src/gui/widgets/breakpoints.cc:397
 msgid "Map word reads"
-msgstr "Mappa ordläsningar"
+msgstr "Kartlägg ordläsningar"
 
 #: src/gui/widgets/breakpoints.cc:399
 msgid "Map byte writes"
-msgstr "Mappa byteskrivningar"
+msgstr "Kartlägg byteskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:401
 msgid "Map half writes"
-msgstr "Mappa halvordsskrivningar"
+msgstr "Kartlägg 16-bitarskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:403
 msgid "Map word writes"
-msgstr "Mappa ordskrivningar"
+msgstr "Kartlägg ordskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:407
 msgid "Break on execution map"
