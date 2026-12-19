@@ -5992,7 +5992,7 @@ msgstr "Uppdatera"
 msgid ""
 "An error has occured while downloading\n"
 "and/or applying the update."
-msgstr "Ett fel uppstod vid hämtning och/eller installation av uppdateringen."
+msgstr "Ett fel uppstod vid hämtning och/eller installation av uppdateringen.\n"
 
 #: src/gui/widgets/updater.cc:118
 msgctxt "Update dialog button"
