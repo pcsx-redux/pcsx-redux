@@ -124,6 +124,7 @@ TEST(LuaFile, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.file"), 0); }
 TEST(LuaFile, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.file"), 0); }
 TEST(LuaAdpcm, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.adpcm"), 0); }
 TEST(LuaAdpcm, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.adpcm"), 0); }
+TEST(LuaVag, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.vag"), 0); }
 TEST(LuaMdec, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.mdec"), 0); }
 TEST(LuaMdec, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.mdec"), 0); }
 TEST(LuaAudioPlayback, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.audioplayback"), 0); }
@@ -131,7 +132,12 @@ TEST(LuaBIUCache, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.biucache"), 
 TEST(LuaBIUCache, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.biucache"), 0); }
 TEST(LuaCallGuest, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.callguest"), 0); }
 TEST(LuaCallGuest, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.callguest"), 0); }
+TEST(LuaRunSlice, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.runslice"), 0); }
+TEST(LuaRunSlice, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.runslice"), 0); }
 TEST(LuaGPUCopyBusy, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-copy-busy"), 0); }
+TEST(LuaGPUVRangeZero, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-vrange-zero"), 0); }
+TEST(LuaGPUResetDisplayY, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-reset-display-y"), 0); }
+TEST(LuaSStateLegacyField, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-legacy-field"), 0); }
 TEST(LuaGPUReadSaveState, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpuread-sstate"), 0); }
 TEST(LuaCompression, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.compression"), 0); }
 TEST(LuaCompression, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.compression"), 0); }
@@ -140,6 +146,8 @@ TEST(LuaTextTable, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.texttable")
 TEST(LuaHtml, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.html"), 0); }
 TEST(LuaRewind, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.rewind"), 0); }
 TEST(LuaRewind, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.rewind"), 0); }
+TEST(LuaFrameStep, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.framestep"), 0); }
+TEST(LuaFrameStep, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.framestep"), 0); }
 TEST(LuaHttpRequest, Interpreter) {
     EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", "18197", "-exec", "require 'tests.lua.http-request'"), 0);
 }

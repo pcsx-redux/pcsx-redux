@@ -85,7 +85,7 @@ class UvThreadOp : public UvThreadOpListType::Node {
     }
     bool caching() { return m_cache; }
     float cacheProgress() { return m_cacheProgress.load(std::memory_order_acquire); }
-    void waitCache() { m_cacheBarrier.get_future().get(); }
+    void waitCache() { m_cacheDone.get(); }
 
     static void iterateOverAllOps(std::function<void(UvThreadOp*)> walker) {
         for (auto& f : s_allOps) walker(&f);
@@ -109,6 +109,8 @@ class UvThreadOp : public UvThreadOpListType::Node {
     uint8_t* m_cache = nullptr;
     std::atomic<float> m_cacheProgress = 0.0;
     std::promise<void> m_cacheBarrier;
+    // A promise hands out one future; every wait on the barrier goes through this shared one.
+    std::shared_future<void> m_cacheDone = m_cacheBarrier.get_future();
     struct UvRequest {
         std::function<void(uv_loop_t*)> functor;
         uint64_t sequence;
@@ -157,7 +159,7 @@ class UvFile : public File, public UvThreadOp {
     virtual ssize_t rTell() final override { return m_ptrR; }
     virtual ssize_t wSeek(ssize_t pos, int wheel) final override;
     virtual ssize_t wTell() final override { return m_ptrW; }
-    virtual size_t size() final override { return m_size; }
+    virtual size_t size() final override;
     virtual ssize_t read(void* dest, size_t size) final override;
     virtual ssize_t write(const void* dest, size_t size) final override;
     virtual void write(Slice&& slice) final override;
@@ -219,10 +221,12 @@ class UvFile : public File, public UvThreadOp {
 
   private:
     virtual void closeInternal() final override;
-    virtual bool canCache() const override { return true; }
+    // A download fills its own cache; startCaching() on one throws.
+    virtual bool canCache() const override { return !m_download; }
     void openwrapper(const char* filename, int flags);
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
+    void waitDownload();
     void stopCaching(uv_loop_t* loop, bool error);
     virtual void downloadDone(CURLMsg* message) override;
     void finishDownload();

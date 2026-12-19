@@ -115,6 +115,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\cuepregap.lua = ..\tests\lua\cuepregap.lua
 		..\tests\lua\ffi-event-reentry.lua = ..\tests\lua\ffi-event-reentry.lua
 		..\tests\lua\file.lua = ..\tests\lua\file.lua
+		..\tests\lua\framestep.lua = ..\tests\lua\framestep.lua
 		..\tests\lua\gdb-reverse-shell.lua = ..\tests\lua\gdb-reverse-shell.lua
 		..\tests\lua\gdb-reverse.lua = ..\tests\lua\gdb-reverse.lua
 		..\tests\lua\gdbserver.lua = ..\tests\lua\gdbserver.lua
@@ -122,7 +123,9 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\gpuread-sstate.lua = ..\tests\lua\gpuread-sstate.lua
 		..\tests\lua\gpu-dfe-480i-deinterlace.lua = ..\tests\lua\gpu-dfe-480i-deinterlace.lua
 		..\tests\lua\gpu-irq-savestate.lua = ..\tests\lua\gpu-irq-savestate.lua
+		..\tests\lua\gpu-reset-display-y.lua = ..\tests\lua\gpu-reset-display-y.lua
 		..\tests\lua\gpu-texel16-semi.lua = ..\tests\lua\gpu-texel16-semi.lua
+		..\tests\lua\gpu-vrange-zero.lua = ..\tests\lua\gpu-vrange-zero.lua
 		..\tests\lua\gpudump-deinterlace.lua = ..\tests\lua\gpudump-deinterlace.lua
 		..\tests\lua\gpudump-roundtrip.lua = ..\tests\lua\gpudump-roundtrip.lua
 		..\tests\lua\gte-cop2-load-delay.lua = ..\tests\lua\gte-cop2-load-delay.lua
@@ -140,14 +143,17 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\pcdrv.lua = ..\tests\lua\pcdrv.lua
 		..\tests\lua\pcwrite.lua = ..\tests\lua\pcwrite.lua
 		..\tests\lua\rewind.lua = ..\tests\lua\rewind.lua
+		..\tests\lua\runslice.lua = ..\tests\lua\runslice.lua
 		..\tests\lua\scheduleinterrupt.lua = ..\tests\lua\scheduleinterrupt.lua
 		..\tests\lua\sio1-txirq.lua = ..\tests\lua\sio1-txirq.lua
 		..\tests\lua\spulogger.lua = ..\tests\lua\spulogger.lua
 		..\tests\lua\sqlite.lua = ..\tests\lua\sqlite.lua
+		..\tests\lua\sstate-bios-mismatch.lua = ..\tests\lua\sstate-bios-mismatch.lua
 		..\tests\lua\sstate-branchslot.lua = ..\tests\lua\sstate-branchslot.lua
 		..\tests\lua\sstate-cdrom-flags.lua = ..\tests\lua\sstate-cdrom-flags.lua
 		..\tests\lua\sstate-gpustat-display-mode.lua = ..\tests\lua\sstate-gpustat-display-mode.lua
 		..\tests\lua\sstate-gpustat-draw-env.lua = ..\tests\lua\sstate-gpustat-draw-env.lua
+		..\tests\lua\sstate-legacy-field.lua = ..\tests\lua\sstate-legacy-field.lua
 		..\tests\lua\sstate-pad.lua = ..\tests\lua\sstate-pad.lua
 		..\tests\lua\sstate-result.lua = ..\tests\lua\sstate-result.lua
 		..\tests\lua\sstate-sio1-edges.lua = ..\tests\lua\sstate-sio1-edges.lua
@@ -157,6 +163,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\startup-error.lua = ..\tests\lua\startup-error.lua
 		..\tests\lua\strict-cdrom-stall.lua = ..\tests\lua\strict-cdrom-stall.lua
 		..\tests\lua\texttable.lua = ..\tests\lua\texttable.lua
+		..\tests\lua\vag.lua = ..\tests\lua\vag.lua
 		..\tests\lua\webserver.lua = ..\tests\lua\webserver.lua
 	EndProjectSection
 EndProject
@@ -169,6 +176,8 @@ EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "uriparser", "uriparser\uriparser.vcxproj", "{6ACDC81A-F4D8-4C2D-8CCD-DB72A88FEBED}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "authoring", "authoring\authoring.vcxproj", "{74766710-2FA8-4400-B035-321B4A7ACD9C}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "vag", "vag\vag.vcxproj", "{F66CAE50-12BE-448B-A325-5D87ED455FBA}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "PEGTL", "PEGTL", "{EC169519-2509-4F22-9AAF-0BD6BD85BBE0}"
 	ProjectSection(SolutionItems) = preProject
@@ -840,6 +849,16 @@ Global
 		{74766710-2FA8-4400-B035-321B4A7ACD9C}.ReleaseWithClangCL|x64.Build.0 = ReleaseWithClangCL|x64
 		{74766710-2FA8-4400-B035-321B4A7ACD9C}.ReleaseWithTracy|x64.ActiveCfg = Release|x64
 		{74766710-2FA8-4400-B035-321B4A7ACD9C}.ReleaseWithTracy|x64.Build.0 = Release|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.Debug|x64.ActiveCfg = Debug|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.Debug|x64.Build.0 = Debug|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.Release|x64.ActiveCfg = Release|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.Release|x64.Build.0 = Release|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.ReleaseCLI|x64.ActiveCfg = ReleaseWithClangCL|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.ReleaseCLI|x64.Build.0 = ReleaseWithClangCL|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.ReleaseWithClangCL|x64.ActiveCfg = ReleaseWithClangCL|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.ReleaseWithClangCL|x64.Build.0 = ReleaseWithClangCL|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.ReleaseWithTracy|x64.ActiveCfg = Release|x64
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA}.ReleaseWithTracy|x64.Build.0 = Release|x64
 		{13621B3D-871A-46A0-935F-D92A585AE034}.Debug|x64.ActiveCfg = Debug|x64
 		{13621B3D-871A-46A0-935F-D92A585AE034}.Debug|x64.Build.0 = Debug|x64
 		{13621B3D-871A-46A0-935F-D92A585AE034}.Release|x64.ActiveCfg = Release|x64
@@ -980,6 +999,7 @@ Global
 		{78BBE8E9-710D-4A8C-8EC5-A8D7864F6DB8} = {64A05F50-3203-42CC-B632-09D6EE6EA856}
 		{6ACDC81A-F4D8-4C2D-8CCD-DB72A88FEBED} = {64A05F50-3203-42CC-B632-09D6EE6EA856}
 		{74766710-2FA8-4400-B035-321B4A7ACD9C} = {C6DD47BC-0C38-4AE6-B517-9675F3AC8A50}
+		{F66CAE50-12BE-448B-A325-5D87ED455FBA} = {C6DD47BC-0C38-4AE6-B517-9675F3AC8A50}
 		{EC169519-2509-4F22-9AAF-0BD6BD85BBE0} = {64A05F50-3203-42CC-B632-09D6EE6EA856}
 		{AF31872E-C7A9-4320-A974-649B7A6D20AB} = {EC169519-2509-4F22-9AAF-0BD6BD85BBE0}
 		{03EFC4EB-B318-443A-B155-332E81589CFB} = {AF31872E-C7A9-4320-A974-649B7A6D20AB}

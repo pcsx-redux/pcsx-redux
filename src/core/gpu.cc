@@ -117,7 +117,23 @@ bool GPU::drawing() {
     return g_emulator->m_cpu->m_regs.cycle < m_drawBusyUntil;
 }
 
-uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows) const {
+int GPU::fieldSkipParity() {
+    // Same predicate as the renderers' row skip, without the Deinterlace setting: that one changes
+    // what is drawn on the host, not what the GPU spends.
+    if ((m_envRaw[1] & 0x400) || ((m_statusControl[8] & 0x2c) != 0x24)) return -1;
+    return readStatusFromBus() >> 31;
+}
+
+uint32_t GPU::drawnRows(int y0, int y1, int skipParity) {
+    if (y1 <= y0) return 0;
+    if (skipParity < 0) return y1 - y0;
+    // Rows in [0, n) whose (y & 1) is q: (n + 1 - q) / 2, floored; y0 can be negative.
+    const int q = skipParity ^ 1;
+    const auto below = [q](int n) { return (n + 1 - q) >= 0 ? (n + 1 - q) / 2 : -((q - n) / 2); };
+    return below(y1) - below(y0);
+}
+
+uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows, int skipParity) const {
     const int left = m_drawingStartRaw & 0x3ff, top = (m_drawingStartRaw >> 10) & 0x3ff;
     const int right = (m_drawingEndRaw & 0x3ff) + 1, bottom = ((m_drawingEndRaw >> 10) & 0x3ff) + 1;
     x0 = std::max(x0, left);
@@ -128,8 +144,8 @@ uint32_t GPU::clipToDrawingArea(int x0, int y0, int x1, int y1, uint32_t *rows) 
         *rows = 0;
         return 0;
     }
-    *rows = y1 - y0;
-    return uint32_t(x1 - x0) * uint32_t(y1 - y0);
+    *rows = drawnRows(y0, y1, skipParity);
+    return uint32_t(x1 - x0) * *rows;
 }
 
 // clang-format off
@@ -246,7 +262,7 @@ uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() co
     const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
     uint32_t rows;
     const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x + 1,
-                                                      ymax + offset.y + 1, &rows);
+                                                      ymax + offset.y + 1, &rows, m_gpu->fieldSkipParity());
     const float pixels = float(twiceArea) * 0.5f * float(clipped) / float(box);
     return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
 }
@@ -392,11 +408,15 @@ uint32_t GPU::Line<shading, lineType, blend>::drawCycles() const {
     constexpr float halfSlope = semi ? 4.35f : 3.09f;
     constexpr float steep = semi ? 7.9f : 4.9f;
     float total = shading == Shading::Gouraud ? 125.0f : 60.0f;
+    const int skipParity = m_gpu->fieldSkipParity();
     for (size_t i = 1; i < x.size(); i++) {
         const int dx = std::abs(x[i] - x[i - 1]), dy = std::abs(y[i] - y[i - 1]);
         if ((dx >= 1024) || (dy >= 512)) continue;
         const float perPixel = dy >= dx ? steep : horizontal + (halfSlope - horizontal) * 2.0f * float(dy) / float(dx);
-        total += perPixel * float(std::max(dx, dy) + 1);
+        // A field skip leaves out the pixels on skipped rows: a horizontal line there costs its setup only.
+        const int top = std::min(y[i], y[i - 1]) + offset.y;
+        const float drawn = float(drawnRows(top, top + dy + 1, skipParity)) / float(dy + 1);
+        total += perPixel * float(std::max(dx, dy) + 1) * drawn;
     }
     return uint32_t(total);
 }
@@ -415,8 +435,8 @@ uint32_t GPU::Rect<size, textured, blend, modulation>::drawCycles() const {
         }
     }
     uint32_t rows;
-    const uint32_t pixels =
-        m_gpu->clipToDrawingArea(x + offset.x, y + offset.y, x + offset.x + width, y + offset.y + height, &rows);
+    const uint32_t pixels = m_gpu->clipToDrawingArea(x + offset.x, y + offset.y, x + offset.x + width,
+                                                     y + offset.y + height, &rows, m_gpu->fieldSkipParity());
     return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
 }
 
@@ -472,6 +492,7 @@ PCSX::GPU::~GPU() {
 
 PCSX::GPU::GPU() {
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = i << 24;
+    m_statusControl[7] = kDefaultVerticalRange;
     for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
     [&]<size_t... Is>(std::index_sequence<Is...>) {
         ((m_polygons[Is] = polyCommand<Is>()), ...);
@@ -599,68 +620,43 @@ bool PCSX::GPU::deinterlace() {
     return g_emulator->settings.get<Emulator::SettingDeinterlace>();
 }
 
-// Measured on v2 GPUs (SCPH-1001, 5501, 7001, 9002) and a v0 one (SCPH-1000), counting hblanks
-// since the vblank IRQ. While GP1(08h).5 (interlace) is set, frames alternate between 263 and 262
-// lines (313 and 312 in PAL), and the field flag changes on the last scanline of each frame: it is
-// 1 through a long frame and 0 through a short one. Turning interlace off freezes the flag, and
-// GP1(00h) sets it. Progressive frames are 263 lines (314 in PAL). The vblank IRQ comes at line Y2.
-// Redux runs every frame at the progressive length and raises the IRQ at a fixed line, so this is
-// worked out from the lines since the IRQ, which is what a guest can observe.
-PCSX::GPU::BeamPosition PCSX::GPU::beamPosition(uint32_t mode) {
-    auto &counters = g_emulator->m_counters;
-    const bool pal = mode & 0x08;
-    uint32_t y1 = m_statusControl[7] & 0x3ff;
-    uint32_t y2 = (m_statusControl[7] >> 10) & 0x3ff;
-    // A range never written: Y1=10h, Y2=100h, the NTSC range the probes used by default.
-    if ((y1 | y2) == 0) {
-        y1 = 0x10;
-        y2 = 0x100;
-    }
-    const uint32_t sinceVBlank = counters->linesSinceVBlank();
-    bool field;
-    uint32_t frame;
-    if (mode & 0x20) {
-        field = counters->longField() != m_fieldPhase;
-        frame = (pal ? 312 : 262) + (field ? 1 : 0);
-    } else {
-        field = m_heldField;
-        // 263 or 314 lines on the console. Redux's counters run the same lengths unless the
-        // system type is forced against the game's mode; follow the counters then, so every line
-        // they count gets a position.
-        frame = counters->linesPerFrame();
-    }
-    const uint32_t vblank = std::min(y2, frame - 1);
-    const uint32_t lastLine = frame - 1 - vblank;
+PCSX::GPU::BeamPosition PCSX::GPU::beamPosition() {
     BeamPosition ret;
-    if (sinceVBlank < lastLine) {
-        ret.line = vblank + sinceVBlank;
-    } else if (sinceVBlank == lastLine) {
-        ret.line = frame - 1;
-    } else {
-        // Redux's frame can outlast the console's by a line (314 against 313 in PAL 480i); the
-        // beam stays on the last line before Y2 until the IRQ instead of reaching Y2 early.
-        ret.line = sinceVBlank - lastLine - 1;
-        if (vblank && (ret.line >= vblank)) ret.line = vblank - 1;
-    }
-    ret.field = ((mode & 0x20) && (sinceVBlank >= lastLine)) ? !field : field;
+    ret.line = g_emulator->m_counters->scanline();
+    ret.field = m_fieldFlag;
+    const auto [y1, y2] = verticalRange();
     ret.active = (ret.line >= y1) && (ret.line < y2);
     return ret;
 }
 
 uint32_t PCSX::GPU::readStatusFromBus() {
     uint32_t ret = readStatus() & ~0x80002000;
+    // Right after GP1(00h), bit 23 still reads its value from before the reset (SCPH-5501, 7001,
+    // 9002); two hblanks later it reads the new one. The hold length is a model choice, and the rest
+    // of the word is read live.
+    if (m_resetHoldUntil) {
+        if (g_emulator->m_cpu->m_regs.cycle < m_resetHoldUntil) {
+            ret = (ret & ~0x00800000) | (m_resetHoldStatus & 0x00800000);
+        } else {
+            m_resetHoldUntil = 0;
+        }
+    }
     const uint32_t mode = m_statusControl[8];
     // In 480i (GP1(08h) bits 5 and 2), bit 31 is 1 on the displayed lines of the frame that follows
-    // a long one and 0 everywhere else; in every other mode it is the line's parity on displayed
-    // lines and 0 elsewhere. Same on v0 and v2. Bit 13 is the field flag on v2 and stays clear in
+    // a long one; in every other mode it is the parity of the VRAM row being shown, GP1(05h) Y plus
+    // the line, on displayed lines. Outside the display range it is GP1(05h) Y's parity, 480i too.
+    // Same on v0 and v2. Bit 13 is the field flag on v2 and stays clear in
     // 480i on v0; there is no GPU revision setting, so this models v2.
     if (((mode & 0x2c) == 0x24) && (m_fieldOverride >= 0)) return ret | (uint32_t(m_fieldOverride) << 31);
     // A detached GPU (the dump player's) is not on the emulated machine's beam; reading the live
     // counters would advance them. It reports the held flag and no displayed line.
-    if (m_detached) return ret | (m_heldField ? 0x00002000 : 0);
-    const auto beam = beamPosition(mode);
+    if (m_detached) return ret | (m_fieldFlag ? 0x00002000 : 0);
+    const auto beam = beamPosition();
+    const uint32_t y = m_statusControl[5] >> 10;
     if (beam.field) ret |= 0x00002000;
-    if (beam.active && (((mode & 0x24) == 0x24) ? !beam.field : (beam.line & 1))) ret |= 0x80000000;
+    bool b31 = y & 1;
+    if (beam.active) b31 = ((mode & 0x24) == 0x24) ? !beam.field : ((y + beam.line) & 1);
+    if (b31) ret |= 0x80000000;
     return ret;
 }
 
@@ -865,17 +861,6 @@ void PCSX::GPU::writeStatus(uint32_t value) {
         events.record(HWEvents::GPUControl, value);
     }
     if (m_dumper) m_dumper->gp1(value);
-    if ((cmd == 8) && !m_detached && !m_replayingGP1) {
-        // Turning interlace off freezes the field flag; turning it on resumes the alternation
-        // from the frozen value.
-        const uint32_t old = m_statusControl[8];
-        if ((old & 0x20) && !(value & 0x20)) {
-            m_heldField = beamPosition(old).field;
-        } else if (!(old & 0x20) && (value & 0x20)) {
-            m_fieldPhase = false;
-            if (beamPosition(value).field != m_heldField) m_fieldPhase = true;
-        }
-    }
     m_statusControl[cmd] = value;
 
     switch (cmd) {
@@ -884,13 +869,23 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_processor->reset();
             m_defaultProcessor.setActive();
             m_dmaDirection = 0;
+            if (!m_detached && !m_replayingGP1) {
+                m_resetHoldStatus = readStatusFromBus();
+                g_emulator->m_counters->gpuReset();
+                m_resetHoldUntil = g_emulator->m_cpu->m_regs.cycle + 2 * g_emulator->m_counters->cyclesPerLine();
+            }
             m_drawBusyUntil = 0;
             m_copyDrawUntil = 0;
             m_copyDrawCycles = 0;
-            // GP1(00h) also resets the display mode, which readStatusFromBus() keys on, and sets
-            // the field flag.
+            // GP1(00h) also resets the display mode, which readStatusFromBus() keys on, sets the
+            // field flag, and puts the vertical range back to Y1=10h, Y2=100h: after a range of 10h-80h
+            // or 10h-108h, the next vblank IRQs come at line 100h (measured on v2).
             m_statusControl[8] = 0x08000000;
-            m_heldField = true;
+            m_statusControl[7] = kDefaultVerticalRange;
+            // And display Y, which GPUSTAT.31 follows: after GP1(05h) Y=1, bit 31 reads 0 in the
+            // vblank lines that follow GP1(00h) (measured on v2), as the backends' display origin.
+            m_statusControl[5] = 0x05000000;
+            m_fieldFlag = true;
             CtrlReset ctrl;
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -924,6 +919,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             write1(&ctrl);
         } break;
         case 3: {
+            m_resetHoldUntil = 0;
             CtrlDisplayEnable ctrl(value);
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -1284,8 +1280,11 @@ void PCSX::GPU::FastFill::processWrite(Buffer &buf, Logged::Origin origin, uint3
             {
                 const Rect r = decoded();
                 if (r.w == 0 || r.h == 0) return;  // Xsiz=0 or Ysiz=0: no fill
-                // 10 cycles, 5 per row and 0.08 per pixel.
-                if (m_gpu->drawTiming()) m_gpu->addDrawCycles(10 + r.h * 5 + (r.w * r.h * 8) / 100);
+                // 10 cycles, 5 per row and 0.08 per pixel, over the rows a field skip leaves drawn.
+                if (m_gpu->drawTiming()) {
+                    const uint32_t rows = drawnRows(r.y, r.y + r.h, m_gpu->fieldSkipParity());
+                    m_gpu->addDrawCycles(10 + rows * 5 + (r.w * rows * 8) / 100);
+                }
             }
             clipped = draw(m_gpu);
             return;

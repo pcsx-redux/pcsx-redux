@@ -45,6 +45,17 @@ typedef struct {
     psxCP2Data CP2D;
     psxCP2Ctrl CP2C;
     const uint32_t rawPC;
+    uint32_t code;
+    uint64_t cycle;
+    uint64_t previousCycles;
+    uint32_t scheduleMask;
+    bool spuInterrupt;
+    uint64_t scheduleTargets[32];
+    uint64_t lowestTarget;
+    uint64_t muldivReady;
+    uint64_t gteReady;
+    uint8_t iCacheAddr[0x1000];
+    uint8_t iCacheCode[0x1000];
 } psxRegisters;
 
 enum BreakpointType { Exec, Read, Write };
@@ -76,6 +87,7 @@ bool breakpointEnabled(Breakpoint*);
 void removeBreakpoint(Breakpoint*);
 void pauseEmulator();
 void resumeEmulator();
+void frameStepEmulator();
 void softResetEmulator();
 void hardResetEmulator();
 void luaMessage(const char* msg, bool error);
@@ -323,6 +335,7 @@ PCSX = {
     addBreakpoint = addBreakpoint,
     pauseEmulator = noJit(function() C.pauseEmulator() end),
     resumeEmulator = noJit(function() C.resumeEmulator() end),
+    frameStepEmulator = noJit(function() C.frameStepEmulator() end),
     softResetEmulator = noJit(function() C.softResetEmulator() end),
     hardResetEmulator = noJit(function() C.hardResetEmulator() end),
     invalidateCache = function() C.invalidateCache() end,

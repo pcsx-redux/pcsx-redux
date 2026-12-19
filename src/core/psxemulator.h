@@ -326,6 +326,10 @@ class Emulator {
     // snapshot.
     // Called from R3000Acpu::branchTest(), where m_regs.pc is the real next pc.
     void dispatchVSync();
+    // Frame step: while paused, runs until the next vsync, and pauses there. Any other pause
+    // before that vsync, such as a breakpoint, cancels it.
+    void frameStep();
+    bool frameStepPending() const { return m_frameStepPending; }
     void setPGXPMode(uint32_t pgxpMode);
 
     // Rewind: ring of in-memory snapshots taken every RewindInterval frames, bounded to
@@ -410,6 +414,13 @@ class Emulator {
   private:
     PcsxConfig m_config;
     std::atomic<int> m_turboFactor{1};
+    bool m_frameStepPending = false;
+    // Bumped by each frameStep(), never 0 for a requested step.
+    uint64_t m_frameStepGeneration = 0;
+    // Vsyncs still pending when the step was asked for: they belong to the frame already shown,
+    // so they are dispatched without ending the step.
+    unsigned m_frameStepStale = 0;
+    EventBus::Listener m_listener;
 };
 
 }  // namespace PCSX
