@@ -134,8 +134,9 @@ PCSX::GPULogger::GPULogger(bool followEmulator) : m_listener(g_system->m_eventBu
 }
 
 void PCSX::GPULogger::enable() {
-    // Commands ran while logging was off, so the first logged frame starts from its first command.
-    m_frameEnvironmentValid = false;
+    // Commands ran unlogged while logging was off, so nothing logged before can be replayed with what
+    // follows, and disable() dropped its VRAM snapshot. The log restarts at the next command.
+    clearFrameLog();
     GLint textureUnits;
     glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &textureUnits);
     if (textureUnits < 5) return;

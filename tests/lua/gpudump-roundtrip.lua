@@ -462,11 +462,18 @@ local function checkDisabledFirstCommand(path)
     player.setNodeEnabled(0, true)
     player.replay()
     local enabled = countDiffs(played, player.getVRAM())
+    -- Commands run while logging is off are not logged, so turning it back on starts an empty log.
+    local logged = player.getLoggedCount()
+    player.setLogging(false)
+    player.setLogging(true)
+    local relogged = player.getLoggedCount()
     player.setLogging(false)
     os.remove(path)
-    print(string.format('%s: first node %s, %d pixels replayed, %d with it disabled, %d enabled again', path, name,
-                        replayed, disabled, enabled))
-    return name == 'Texture Page' and replayed == 0 and disabled == 256 and enabled == 0
+    print(string.format(
+              '%s: first node %s, %d pixels replayed, %d with it disabled, %d enabled again, %d then %d commands logged',
+              path, name, replayed, disabled, enabled, logged, relogged))
+    return name == 'Texture Page' and replayed == 0 and disabled == 256 and enabled == 0 and logged == 2 and
+               relogged == 0
 end
 
 local tmp = os.tmpname()

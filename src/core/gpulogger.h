@@ -74,7 +74,7 @@ class GPULogger {
     void setFrame(uint64_t frame);
     // Logging without the VRAM heatmaps, which need an OpenGL context; enable() sets those up.
     void setLogging(bool enabled) {
-        if (enabled && !m_enabled) m_frameEnvironmentValid = false;
+        if (enabled && !m_enabled) clearFrameLog();
         m_enabled = enabled;
     }
     size_t loggedCount() const { return m_list.size(); }
