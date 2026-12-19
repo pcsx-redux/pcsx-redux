@@ -1523,7 +1523,7 @@ msgstr "Plats {}"
 
 #: src/gui/gui-menubar.cc:86
 msgid "Show named save states"
-msgstr "Visa namngivna sparade tillstånd"
+msgstr "Visa namngivna sparlägen"
 
 #: src/gui/gui-menubar.cc:91
 msgid "Save global state"
@@ -1784,7 +1784,7 @@ msgstr "Visa GPU-loggaren"
 
 #: src/gui/gui-menubar.cc:328
 msgid "Show GPU dump recorder / player"
-msgstr "Visa verktyg för inspelning och uppspelning av GPU-fångster"
+msgstr "Visa verktyg för inspelning och uppspelning av GPU-dumpar"
 
 #: src/gui/gui-menubar.cc:329
 msgid "Show GPU debug"
