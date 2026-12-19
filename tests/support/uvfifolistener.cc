@@ -191,10 +191,13 @@ TEST(UvFifoListener, StartStopOnFreePort) {
     Loop loop;
 
     int nullptrCallbacks = 0;
+    bool listenerDone = false;
     UvFifoListener listener;
     AsyncHandle async;
-    listener.start(c_freePort, &loop, async.get(), [&nullptrCallbacks](UvFifo* fifo) {
-        if (!fifo) nullptrCallbacks++;
+    listener.start(c_freePort, &loop, async.get(), [&](UvFifo* fifo) {
+        if (fifo) return;
+        nullptrCallbacks++;
+        listenerDone = true;
     });
     pump(&loop);
 
@@ -203,13 +206,10 @@ TEST(UvFifoListener, StartStopOnFreePort) {
     EXPECT_EQ(listener.lastErrorCode(), 0);
     EXPECT_EQ(nullptrCallbacks, 0);
 
-    listener.stop();
-    pump(&loop);
+    stopAndDrain(&loop, listener, listenerDone);
 
     EXPECT_EQ(listener.status(), UvFifoListener::Status::Stopped);
     EXPECT_EQ(nullptrCallbacks, 1);
-
-    pump(&loop);
 }
 
 // The bug: start() on an occupied port hits the uv_tcp_bind failure path, which
@@ -264,10 +264,24 @@ TEST(UvFifo, ReadableNotifierFires) {
     Loop loop;
 
     UvFifo* accepted = nullptr;
+    // Owns every accepted fifo, including one delivered while the guard pumps.
+    IO<File> serverSide;
     UvFifoListener listener;
     AsyncHandle listenerAsync;
-    listener.start(c_notifyPort, &loop, listenerAsync.get(), [&accepted](UvFifo* fifo) {
-        if (fifo) accepted = fifo;
+    bool listenerDone = false;
+    listener.start(c_notifyPort, &loop, listenerAsync.get(), [&](UvFifo* fifo) {
+        if (!fifo) {
+            listenerDone = true;
+            return;
+        }
+        accepted = fifo;
+        serverSide.setFile(fifo);
+    });
+    // An early ASSERT return must still stop the listening server, or the
+    // worker's loop stays alive and the thread join hangs.
+    AtScopeExit stopListener([&]() {
+        stopAndDrain(&loop, listener, listenerDone);
+        serverSide.reset();
     });
     pump(&loop);
     ASSERT_EQ(listener.status(), UvFifoListener::Status::Listening);
@@ -275,7 +289,6 @@ TEST(UvFifo, ReadableNotifierFires) {
     IO<File> client(new UvFifo("127.0.0.1", c_notifyPort));
     pump(&loop);
     ASSERT_NE(accepted, nullptr);
-    IO<File> serverSide(accepted);
 
     int notifications = 0;
     AsyncHandle notifyAsync;
@@ -307,9 +320,6 @@ TEST(UvFifo, ReadableNotifierFires) {
 
     accepted->clearNotifier();
     serverSide.reset();
-    listener.stop();
-    pump(&loop);
-    pump(&loop);
 }
 
 // A failed outgoing connection has to end up in a state the UI can act on.
