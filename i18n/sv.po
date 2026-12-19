@@ -1113,7 +1113,7 @@ msgstr "16-bitars skrivning till okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:730 src/core/psxmem.cc:794
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
-msgstr "32-bitars skrivning till oanvändbart msan-minne: %8.8lx\n"
+msgstr "32-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:763
 #, c-format
@@ -1143,7 +1143,7 @@ msgstr "Ogiltig pekare skickades till MsanRealloc: %08x\n"
 #: src/core/psxmem.cc:1246
 #, c-format
 msgid "Unregistered msan chain header at %08x\n"
-msgstr "Oregistrerad msan-kedjerubrik vid %08x\n"
+msgstr "Oregistrerad MSan-kedjerubrik vid %08x\n"
 
 #: src/core/r3000a.cc:49
 #, c-format
@@ -1209,11 +1209,11 @@ msgstr "SIO1-klienten stöder inte råläge\n"
 
 #: src/core/sio1-server.cc:107
 msgid "SIO1 client disconnected\n"
-msgstr "SIO1-klient frånkopplad\n"
+msgstr "SIO1-klienten kopplades från\n"
 
 #: src/core/sio1.cc:83
 msgid "SIO1 client connected\n"
-msgstr "SIO1-klient ansluten\n"
+msgstr "SIO1-klienten anslöts\n"
 
 #: src/core/sio1.cc:99
 msgid ""
