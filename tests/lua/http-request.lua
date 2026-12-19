@@ -130,7 +130,8 @@ function TestHttpRequest:test_badArguments()
     lu.assertErrorMsgContains('NUL', Support.File.httpRequest, { url = 'http://x/', method = 'POST\0X' }, nop)
     lu.assertErrorMsgContains('NUL', Support.File.httpRequest, { url = 'http://x/\0y' }, nop)
     lu.assertErrorMsgContains('NUL', Support.File.httpRequest, { url = 'http://x/', headers = { A = 'b\0c' } }, nop)
-    passes = passes + 6
+    lu.assertErrorMsgContains('CR or LF', Support.File.httpRequest, { url = 'http://x/', headers = { A = 'b\r\nX-Evil: 1' } }, nop)
+    passes = passes + 7
 end
 
 function TestHttpRequest:test_throwingCallbackDoesNotStopOthers()

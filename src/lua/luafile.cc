@@ -86,11 +86,19 @@ LuaFile* openFileWithCallback(const char* url, void (*callback)()) {
         new PCSX::UvFile(url, [callback]() { callback(); }, PCSX::g_system->getLoop(), PCSX::UvFile::DOWNLOAD_URL));
 }
 
-// Headers are full "Name: value" lines. The callback runs on the main loop with a null error on success; the body
-// pointer is only valid for the duration of the call.
-void httpRequest(const char* method, const char* url, const char* const* headers, uint64_t headerCount,
-                 const void* body, uint64_t bodySize, int64_t timeoutMs,
-                 void (*callback)(int64_t status, const void* body, uint64_t size, const char* error)) {
+// Headers are full "Name: value" lines joined by newlines, one string rather than an array of them: the wasm build's
+// FFI handed this function unreadable pointers from a Lua-filled pointer array. The callback runs on the main loop with
+// a null error on success; the body pointer is only valid for the duration of the call.
+void httpRequest(const char* method, const char* url, const char* headers, const void* body, uint64_t bodySize,
+                 int64_t timeoutMs, void (*callback)(int64_t status, const void* body, uint64_t size, const char* error)) {
+    std::vector<std::string_view> lines;
+    for (std::string_view rest = headers ? headers : ""; !rest.empty();) {
+        auto nl = rest.find('\n');
+        auto line = rest.substr(0, nl);
+        if (!line.empty()) lines.push_back(line);
+        if (nl == std::string_view::npos) break;
+        rest.remove_prefix(nl + 1);
+    }
 #ifdef __EMSCRIPTEN__
     // The browser's XHR does the transfer; its callbacks run on this (the main) thread once the event loop turns.
     // Headers go to emscripten as a flat, null-terminated key/value array, and emscripten copies the strings.
@@ -121,8 +129,7 @@ void httpRequest(const char* method, const char* url, const char* const* headers
         return fail("HTTP method not supported in the browser");
     }
     std::vector<std::string> split;
-    for (uint64_t i = 0; i < headerCount; i++) {
-        std::string_view line = headers[i];
+    for (auto line : lines) {
         auto colon = line.find(':');
         if (colon == std::string_view::npos) continue;
         auto name = line.substr(0, colon);
@@ -173,7 +180,7 @@ void httpRequest(const char* method, const char* url, const char* const* headers
     PCSX::UvHttpRequest::Request request;
     request.method = method;
     request.url = url;
-    for (uint64_t i = 0; i < headerCount; i++) request.headers.emplace_back(headers[i]);
+    for (auto line : lines) request.headers.emplace_back(line);
     if (bodySize) request.body.assign(reinterpret_cast<const char*>(body), bodySize);
     request.timeoutMs = timeoutMs;
     PCSX::UvHttpRequest::start(std::move(request), PCSX::g_system->getLoop(),

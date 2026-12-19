@@ -326,6 +326,9 @@ target("pcsx-redux", function()
                     "-lidbfs.js",
                     -- Support.File.httpRequest goes through emscripten_fetch.
                     "-sFETCH=1",
+                    -- Without this, FETCH opens an IndexedDB of its own before main()
+                    -- and startup waits on it; httpRequest never uses that cache.
+                    "-sFETCH_SUPPORT_INDEXEDDB=0",
                     -- Without it, PCSX.addBreakpoint and a -exec script calling
                     -- Support.File.httpRequest abort with "Unable to grow wasm table".
                     "-sALLOW_TABLE_GROWTH=1",
