@@ -313,8 +313,14 @@ local function httpRequest(opts, callback)
     if type(callback) ~= 'function' then error('httpRequest needs a callback function') end
     local method = opts.method or 'GET'
     if type(method) ~= 'string' then error('httpRequest method must be a string') end
+    -- These reach C as NUL-terminated strings, which would cut them short at an embedded NUL.
+    if method:find('\0', 1, true) or opts.url:find('\0', 1, true) then error('httpRequest method and url cannot hold NUL') end
     local headers = {}
-    for name, value in pairs(opts.headers or {}) do table.insert(headers, tostring(name) .. ': ' .. tostring(value)) end
+    for name, value in pairs(opts.headers or {}) do
+        local line = tostring(name) .. ': ' .. tostring(value)
+        if line:find('\0', 1, true) then error('httpRequest headers cannot hold NUL') end
+        table.insert(headers, line)
+    end
     local cHeaders = ffi.new('const char*[?]', #headers + 1)
     for i, line in ipairs(headers) do cHeaders[i - 1] = line end
     local body = opts.body

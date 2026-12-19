@@ -126,7 +126,11 @@ function TestHttpRequest:test_badArguments()
     lu.assertErrorMsgContains('options table', Support.File.httpRequest, nil, function() end)
     lu.assertErrorMsgContains('url', Support.File.httpRequest, {}, function() end)
     lu.assertErrorMsgContains('callback', Support.File.httpRequest, { url = 'http://x/' })
-    passes = passes + 3
+    local function nop() end
+    lu.assertErrorMsgContains('NUL', Support.File.httpRequest, { url = 'http://x/', method = 'POST\0X' }, nop)
+    lu.assertErrorMsgContains('NUL', Support.File.httpRequest, { url = 'http://x/\0y' }, nop)
+    lu.assertErrorMsgContains('NUL', Support.File.httpRequest, { url = 'http://x/', headers = { A = 'b\0c' } }, nop)
+    passes = passes + 6
 end
 
 function TestHttpRequest:test_throwingCallbackDoesNotStopOthers()

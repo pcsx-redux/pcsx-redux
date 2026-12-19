@@ -20,6 +20,7 @@
 #include "lua/luafile.h"
 
 #ifdef __EMSCRIPTEN__
+#include <emscripten/em_js.h>
 #include <emscripten/fetch.h>
 
 #include <cctype>
@@ -38,6 +39,18 @@
 #include "support/zfile.h"
 
 namespace {
+
+#ifdef __EMSCRIPTEN__
+// xhr.open throws on a URL the browser cannot parse, before emscripten_fetch can report it.
+EM_JS(int, pcsxWasmUrlParses, (const char* url), {
+    try {
+        new URL(UTF8ToString(url), globalThis.location ? location.href : undefined);
+        return 1;
+    } catch (e) {
+        return 0;
+    }
+});
+#endif
 
 using LuaFile = PCSX::LuaFFI::LuaFile;
 
@@ -115,12 +128,14 @@ void httpRequest(const char* method, const char* url, const char* const* headers
         auto name = line.substr(0, colon);
         auto value = line.substr(colon + 1);
         while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.remove_prefix(1);
-        if (!isToken(name) || value.find_first_of(std::string_view("\r\n\0", 3)) != std::string_view::npos) {
-            return fail("invalid HTTP header");
-        }
+        // XHR takes a header value as a ByteString; UTF-8 above ASCII decodes to code points it can refuse.
+        bool badValue = false;
+        for (char c : value) badValue |= c == '\r' || c == '\n' || c == '\0' || static_cast<unsigned char>(c) >= 0x80;
+        if (!isToken(name) || badValue) return fail("invalid HTTP header");
         split.emplace_back(name);
         split.emplace_back(value);
     }
+    if (!pcsxWasmUrlParses(url)) return fail("invalid URL");
     auto context = new Context{callback, std::string(reinterpret_cast<const char*>(body), bodySize)};
     std::vector<const char*> pairs;
     for (auto& str : split) pairs.push_back(str.c_str());
