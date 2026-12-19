@@ -598,6 +598,8 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     const bool held = m_resetHoldUntil && (int64_t(m_resetHoldUntil - cycle) > 0);
     gpu.get<GPUResetHoldCycles>() = held ? uint32_t(m_resetHoldUntil - cycle) : 0;
     gpu.get<GPUResetHoldStatus>() = held ? m_resetHoldStatus : 0;
+    gpu.get<GPUReadValue>() = m_dataRet;
+    gpu.get<GPUQueryKeep>() = m_queryKeep;
 }
 
 void PCSX::MDEC::serialize(SaveStateWrapper* w) {
@@ -884,6 +886,9 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     const uint32_t hold = gpu.get<GPUResetHoldCycles>().value;
     m_resetHoldUntil = hold ? cycle + hold : 0;
     m_resetHoldStatus = gpu.get<GPUResetHoldStatus>().value;
+    // After the GP1 replay too: its GP1(00h) clears the kept bits.
+    m_dataRet = gpu.get<GPUReadValue>().value;
+    m_queryKeep = gpu.get<GPUQueryKeep>().value;
 }
 
 void PCSX::GPU::snapshot(Snapshot& s) {
@@ -893,6 +898,8 @@ void PCSX::GPU::snapshot(Snapshot& s) {
     Slice vram = getVRAM();
     const uint16_t* src = vram.data<uint16_t>();
     s.vram.assign(src, src + 1024 * 1024);
+    s.dataRet = m_dataRet;
+    s.queryKeep = m_queryKeep;
 }
 
 void PCSX::GPU::restore(const Snapshot& s) {
@@ -900,6 +907,8 @@ void PCSX::GPU::restore(const Snapshot& s) {
     restoreStatus(s.status);
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = s.control[i];
     restoreState(s.status, s.vram.data(), 1024, s.env);
+    m_dataRet = s.dataRet;
+    m_queryKeep = s.queryKeep;
 }
 
 void PCSX::GPU::restoreState(uint32_t status, const uint16_t* vram, unsigned vramRows, const uint8_t* env) {

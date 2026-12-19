@@ -133,9 +133,13 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("copy_draw_cycles"), 9> GPU
 // CPU cycles left in which GPUSTAT reads return the status from before a GP1(00h), and that status.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("reset_hold_cycles"), 10> GPUResetHoldCycles;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("reset_hold_status"), 11> GPUResetHoldStatus;
+// What GPUREAD reads once the read FIFO is empty, and the bits the next GP1(10h) answer keeps above its
+// field. Absent on older states, which then read 0 and keep nothing, as after a reset.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("read_value"), 12> GPUReadValue;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("query_keep"), 13> GPUQueryKeep;
 typedef Protobuf::Message<TYPESTRING("GPU"), GPUStatus, GPUControl, GPUVRam, GPUEnvironment, GPUFieldFlags,
                           GPUCopyBusyCycles, GPUDrawBusyCycles, GPUCopyDrawEndCycles, GPUCopyDrawCycles,
-                          GPUResetHoldCycles, GPUResetHoldStatus>
+                          GPUResetHoldCycles, GPUResetHoldStatus, GPUReadValue, GPUQueryKeep>
     GPU;
 typedef Protobuf::MessageField<GPU, TYPESTRING("gpu"), 5> GPUField;
 

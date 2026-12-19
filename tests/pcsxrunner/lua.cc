@@ -138,6 +138,7 @@ TEST(LuaGPUCopyBusy, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-copy-
 TEST(LuaGPUVRangeZero, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-vrange-zero"), 0); }
 TEST(LuaGPUResetDisplayY, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-reset-display-y"), 0); }
 TEST(LuaSStateLegacyField, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-legacy-field"), 0); }
+TEST(LuaGPUReadSaveState, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpuread-sstate"), 0); }
 TEST(LuaCompression, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.compression"), 0); }
 TEST(LuaCompression, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.compression"), 0); }
 TEST(LuaSQLite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sqlite"), 0); }
