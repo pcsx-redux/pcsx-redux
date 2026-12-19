@@ -35,6 +35,7 @@
 #include "core/psxhw.h"
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
+#include "support/imgui-helpers.h"
 
 #define GPUSTATUS_READYFORCOMMANDS 0x10000000  // GP0 FIFO empty
 #define GPUSTATUS_READYFORVRAM 0x08000000
@@ -1746,6 +1747,24 @@ void PCSX::GPU::Logged::editShading(Overlay &overlay, Shading current) {
     }
 }
 
+void PCSX::GPU::Logged::editTexture(Overlay &overlay) {
+    bool on = overlay.textured != Textured::No;
+    if (ImGui::Checkbox(_("Texture"), &on)) {
+        if (on) {
+            overlay.textured.reset();
+            overlay.doubleColors = false;
+        } else {
+            overlay.textured = Textured::No;
+        }
+    }
+    if (on) return;
+    ImGui::Checkbox(_("Double the colours"), &overlay.doubleColors);
+    ImGuiHelpers::ShowHelpMarker(
+        _("A textured colour of 0x80 is full brightness, while an untextured colour is drawn as is. Without "
+          "doubling, the colours of a node drawn without its texture show at half brightness. Untextured "
+          "semi-transparency takes its blend mode from the draw mode (GP0(E1h)), not from the node."));
+}
+
 void PCSX::GPU::Logged::editModulation(Overlay &overlay, Modulation current) {
     bool raw = overlay.modulation.value_or(current) == Modulation::Off;
     if (ImGui::Checkbox(_("Raw texture"), &raw)) {
@@ -1861,8 +1880,11 @@ void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::drawEditor(Ov
     editShading(overlay, shading);
     editBlend(overlay, blend);
     if constexpr (textured == Textured::Yes) {
-        editModulation(overlay, modulation);
-        editBlendFunction(overlay, tpage.blendFunction);
+        editTexture(overlay);
+        if (overlay.textured != Textured::No) {
+            editModulation(overlay, modulation);
+            editBlendFunction(overlay, tpage.blendFunction);
+        }
     }
 }
 
@@ -1980,13 +2002,14 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::drawLogNode(unsigned it
 
 template <PCSX::GPU::Size size, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend, PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Rect<size, textured, blend, modulation>::drawEditor(Overlay &overlay) {
-    // A textured rectangle without modulation has no colour field, so this cannot be a runtime test.
-    if constexpr ((textured == Textured::No) || (modulation == Modulation::On)) {
-        editColor(overlay, 0, color);
-    }
+    // A textured rectangle without modulation has no colour field, and starts neutral with the texture off.
+    uint32_t current = 0x808080;
+    if constexpr ((textured == Textured::No) || (modulation == Modulation::On)) current = color;
+    if (colorEditable(0, &overlay)) editColor(overlay, 0, current);
     editXY(overlay, 0, x, y);
     ImGui::Separator();
     editBlend(overlay, blend);
+    if constexpr (textured == Textured::Yes) editTexture(overlay);
 }
 
 static float triangleArea(float x1, float x2, float x3, float y1, float y2, float y3) {

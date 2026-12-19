@@ -178,6 +178,8 @@ bool setGPUDumpPlayerNodeColor(unsigned index, unsigned vertex, uint32_t color);
 bool setGPUDumpPlayerNodeSemiTransparent(unsigned index, bool semi);
 bool setGPUDumpPlayerNodeGouraud(unsigned index, bool gouraud);
 bool setGPUDumpPlayerNodeRawTexture(unsigned index, bool raw);
+bool setGPUDumpPlayerNodeTextured(unsigned index, bool textured);
+bool setGPUDumpPlayerNodeDoubleColors(unsigned index, bool doubleColors);
 void clearGPUDumpPlayerNodeOverlay(unsigned index);
 void replayGPUDumpPlayer();
 LuaSlice* getGPUDumpPlayerVRAM();
@@ -552,6 +554,12 @@ PCSX = {
             setNodeSemiTransparent = function(index, semi) return C.setGPUDumpPlayerNodeSemiTransparent(index, semi) end,
             setNodeGouraud = function(index, gouraud) return C.setGPUDumpPlayerNodeGouraud(index, gouraud) end,
             setNodeRawTexture = function(index, raw) return C.setGPUDumpPlayerNodeRawTexture(index, raw) end,
+            -- Draw a textured node without its texture, and with its colours doubled to make up for a
+            -- textured colour of 0x80 being full brightness. False on an untextured node.
+            setNodeTextured = function(index, textured) return C.setGPUDumpPlayerNodeTextured(index, textured) end,
+            setNodeDoubleColors = function(index, double)
+                return C.setGPUDumpPlayerNodeDoubleColors(index, double)
+            end,
             clearNodeOverlay = function(index) C.clearGPUDumpPlayerNodeOverlay(index) end,
             replay = function() C.replayGPUDumpPlayer() end,
             getVRAM = function() return Support.File._createSliceWrapper(C.getGPUDumpPlayerVRAM()) end,

@@ -300,7 +300,8 @@ local function checkRetype(path, everyNode)
 end
 
 -- The shell draws one flat polygon, so the type edits also run on a hand-written dump holding a
--- modulated textured quad, a Gouraud textured triangle, a Gouraud triangle, two lines and a rectangle.
+-- modulated textured quad, a Gouraud textured triangle, a Gouraud triangle, two lines, a rectangle and a
+-- raw textured rectangle.
 local function writeSyntheticDump(path)
     local words = {}
     local function packet(kind, data)
@@ -322,11 +323,13 @@ local function writeSyntheticDump(path)
     })
     packet(0x00, { 0x300000ff, xy(80, 10), 0x0000ff00, xy(130, 10), 0x00ff0000, xy(80, 60) })
     packet(0x00, {
-        0x340000ff, xy(140, 10), 0x00000000, 0x0000ff00, xy(200, 10), 0x0108000f, 0x00ff0000, xy(140, 60), 0x00000f00,
+        -- Unsaturated colours, so doubling them changes the drawing.
+        0x34000060, xy(140, 10), 0x00000000, 0x00006000, xy(200, 10), 0x0108000f, 0x00600000, xy(140, 60), 0x00000f00,
     })
     packet(0x00, { 0x4000ffff, xy(10, 80), xy(120, 90) })
     packet(0x00, { 0x50ff00ff, xy(10, 100), 0x0000ffff, xy(120, 110) })
     packet(0x00, { 0x60ff8000, xy(140, 80), xy(40, 30) })
+    packet(0x00, { 0x65000000, xy(200, 80), 0x00000000, xy(16, 16) })
     packet(0x02, {})
     local f = io.open(path, 'wb')
     f:write('PSXGPUDUMPv1r1\0\0')
@@ -337,6 +340,51 @@ local function writeSyntheticDump(path)
     end
     f:write(table.concat(bytes))
     f:close()
+end
+
+-- A textured node drawn without its texture draws something else, doubling its colours changes it
+-- again, and its colour becomes editable.
+local function checkTextureOff(path)
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.rewind()
+    local busiest, busiestFrame = 0, 0
+    while player.step() do
+        local logged = player.getLoggedCount()
+        if logged > busiest then busiest, busiestFrame = logged, player.getFrame() end
+    end
+    player.seek(busiestFrame)
+    local count = player.getLoggedCount()
+    player.replay()
+    local a = player.getVRAM()
+    local nodes, changed, doubled, tinted, refused = 0, 0, 0, 0, 0
+    for i = 0, count - 1 do
+        if player.setNodeTextured(i, false) then
+            nodes = nodes + 1
+            player.replay()
+            local off = player.getVRAM()
+            if countDiffs(a, off) > 0 then changed = changed + 1 end
+            player.setNodeDoubleColors(i, true)
+            player.replay()
+            if countDiffs(off, player.getVRAM()) > 0 then doubled = doubled + 1 end
+            player.setNodeDoubleColors(i, false)
+            if player.setNodeColor(i, 0, 0xff0000) then
+                player.replay()
+                if countDiffs(off, player.getVRAM()) > 0 then tinted = tinted + 1 end
+            end
+            player.clearNodeOverlay(i)
+        elseif player.getNodeName(i) == 'Polygon' or player.getNodeName(i) == 'Rectangle' then
+            refused = refused + 1
+        end
+    end
+    player.replay()
+    local reverted = countDiffs(a, player.getVRAM())
+    player.setLogging(false)
+    print(string.format(
+              '%s: texture off frame %d: %d textured nodes, %d changed, %d changed again doubled, %d took a colour, %d untextured refused, %d pixels after revert',
+              path, busiestFrame, nodes, changed, doubled, tinted, refused, reverted))
+    return nodes > 0 and changed == nodes and doubled == nodes and tinted == nodes and refused > 0 and reverted == 0
 end
 
 local tmp = os.tmpname()
@@ -370,6 +418,7 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         local synthetic = tmp .. '-3.gpd'
         writeSyntheticDump(synthetic)
         ok = checkRetype(synthetic, true) and ok
+        ok = checkTextureOff(synthetic) and ok
         os.remove(synthetic)
         stage = 2
     elseif stage == 2 and vsyncs >= 150 then
