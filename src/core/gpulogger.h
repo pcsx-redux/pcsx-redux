@@ -154,7 +154,6 @@ class GPULogger {
         if (enabled == m_enabled) return;
         m_enabled = enabled;
         if (enabled) {
-            m_frameEnvironmentValid = false;
             enable();
         } else {
             disable();
