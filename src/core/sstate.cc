@@ -371,6 +371,9 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDSkipPlayed{cd->m_skipPlayed},
             CDFirstSectorPlayed{cd->m_firstSectorPlayed},
             CDHasFirstSectorPlayed{},
+            CDSkipCommands{cd->m_skipCommands},
+            CDSkipCommandCycle{cd->m_skipCommandCycle},
+            CDHasSkipCommands{},
         },
         PocketStationSlot{},
         PocketStationSlot{},
@@ -398,6 +401,7 @@ std::string PCSX::SaveStates::save() {
     state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
     state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value = true;
+    state.get<CDRomField>().get<CDHasSkipCommands>().value = true;
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
 
@@ -711,6 +715,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     state.commit();
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
+    if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     // x86-64 recompiler might make save states with an unaligned PC, since it ignores the bottom 2 bits
