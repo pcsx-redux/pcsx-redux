@@ -1395,7 +1395,7 @@ msgid ""
 "change"
 msgstr ""
 "Överhopp vid senaste ritningen: ingen ritning sedan senaste återställningen "
-"eller ändring av tråddelning"
+"eller ändring av trådläget"
 
 #: src/gpu/soft/gpu.cc:400
 #, c-format
@@ -3409,7 +3409,7 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:117
 msgid "Rewind capture interval (frames; 0 = disabled)"
-msgstr "Intervall mellan återspolningsbilder (bildrutor; 0 = av)"
+msgstr "Intervall mellan återspolningsögonblicksbilder (bildrutor; 0 = av)"
 
 #: src/gui/widgets/emulation-config.cc:122
 msgid "Rewind history depth (snapshots)"
