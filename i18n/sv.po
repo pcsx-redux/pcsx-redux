@@ -688,8 +688,8 @@ msgid ""
 "When enabled, the cursor will be hidden and captured when the emulator is "
 "running. This is useful for games that require mouse input."
 msgstr ""
-"När denna funktion är aktiverad döljs markören och fångas upp när emulatorn "
-"körs. Detta är användbart för spel som kräver musinmatning."
+"När det här är aktiverat döljs markören och musinmatningen fångas upp när "
+"emulatorn körs. Det är användbart för spel som kräver musinmatning."
 
 #: src/core/pad.cc:1558
 msgid "Allow mouse capture toggle"
@@ -742,7 +742,7 @@ msgstr "Escape"
 
 #: src/core/pad.cc:1602
 msgid "Unbound"
-msgstr "Obundet"
+msgstr "Inte tilldelad"
 
 #: src/core/pad.cc:1607
 #, c++-format
@@ -752,7 +752,7 @@ msgstr "Okänd tangent {}"
 #: src/core/pad.cc:1612
 #, c++-format
 msgid "Keyboard {}"
-msgstr "Tangentbord {}"
+msgstr "Tangent {}"
 
 #: src/core/pad.cc:1631 src/gui/widgets/emulation-config.cc:140
 #: src/gui/widgets/gpulogger.cc:274
@@ -795,15 +795,15 @@ msgstr "Mus"
 
 #: src/core/pad.cc:1660
 msgid "Negcon (Unimplemented)"
-msgstr "Negcon (inte implementerat)"
+msgstr "neGcon (inte implementerad)"
 
 #: src/core/pad.cc:1661
 msgid "Gun (Unimplemented)"
-msgstr "Pistol (inte implementerad)"
+msgstr "Ljuspistol (inte implementerad)"
 
 #: src/core/pad.cc:1662
 msgid "Guncon (Unimplemented)"
-msgstr "Guncon (saknar stöd)"
+msgstr "GunCon (stöds inte)"
 
 #: src/core/pad.cc:1666 src/gui/widgets/pio-cart.cc:55
 msgid "Connected"
@@ -874,7 +874,7 @@ msgstr "Handkontroll"
 #: src/core/pio-cart.cc:214
 #, c-format
 msgid "Unknown 8-bit read in EXP1/PIO: %8.8lx\n"
-msgstr "Okänd 8-bitars läsning i EXP1/PIO: %8.8lx\n"
+msgstr "Okänd 8-bitarsläsning i EXP1/PIO: %8.8lx\n"
 
 #: src/core/pio-cart.cc:228
 #, c-format
