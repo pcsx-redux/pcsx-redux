@@ -433,7 +433,7 @@ msgstr "16 bitar"
 #: src/core/gpulogger.cc:617
 #, c-format
 msgid "Dithering: %s"
-msgstr "Dithering: %s"
+msgstr "Gitter: %s"
 
 #: src/core/gpulogger.cc:617 src/core/gpulogger.cc:633
 #: src/core/gpulogger.cc:702 src/core/gpulogger.cc:715
