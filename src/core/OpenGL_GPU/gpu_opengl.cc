@@ -1627,6 +1627,12 @@ template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Texture
 void PCSX::OpenGL_GPU::polyExec(Poly<shading, shape, textured, blend, modulation> *prim) {
     const auto &x = prim->x;
     const auto &y = prim->y;
+    if constexpr (textured == Textured::Yes) {
+        // A textured polygon's texpage attribute replaces the global texture page and blend mode
+        // that later rectangles and lines use, leaving the dither and draw-to-display bits. It does
+        // so even when the size limit below culls the polygon.
+        m_rectTexpage = (m_rectTexpage & ~0b0000100111111111u) | (prim->tpage.raw & 0b0000100111111111u);
+    }
     // A quad renders as (v0, v1, v2) and (v1, v2, v3), so its five triangle
     // edges are checked; v0-v3 belongs to neither triangle.
     if (edgeOverLimit(x[0], y[0], x[1], y[1]) || edgeOverLimit(x[1], y[1], x[2], y[2]) ||
@@ -1648,9 +1654,6 @@ void PCSX::OpenGL_GPU::polyExec(Poly<shading, shape, textured, blend, modulation
             setBlendingModeFromTexpage(m_rectTexpage);
         }
     } else if constexpr (textured == Textured::Yes) {
-        // A textured polygon's texpage attribute replaces the global texture page and blend mode
-        // that later rectangles and lines use, leaving the dither and draw-to-display bits.
-        m_rectTexpage = (m_rectTexpage & ~0b0000100111111111u) | (prim->tpage.raw & 0b0000100111111111u);
         if constexpr (blend == Blend::Semi) {
             setBlendingModeFromTexpage(prim->tpage.raw);
         }

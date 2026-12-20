@@ -193,6 +193,9 @@ void GPU::Poly<shading, shape, textured, blend, modulation>::processWrite(Buffer
                         tpage = TPage(value);
                         uint32_t lastTPage = m_gpu->m_lastTPage.raw & ~0b0000100111111111;
                         m_gpu->m_lastTPage = TPage(lastTPage | value);
+                        // Save states and snapshots replay GP0(E1h) from m_envRaw[1], and the polygon's
+                        // page is the one later sprites use, so the replayed word has to carry it.
+                        m_gpu->m_envRaw[1] = (m_gpu->m_envRaw[1] & ~0b0000100111111111) | value;
                     }
                 }
             }
