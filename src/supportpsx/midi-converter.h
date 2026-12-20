@@ -170,7 +170,8 @@ size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSample>& sa
                         std::map<SampleKey, size_t>& sampleMap, uint32_t& nextSpuAddr,
                         uint32_t maxSpuAddr = SPU_RAM_SIZE, bool warnPitchCeiling = false,
                         const std::map<SampleKey, int>* decimate = nullptr);
-std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor);
+std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart = 0,
+                                 size_t loopEnd = 0);
 double highBandShare(tsf* sf2, const SampleKey& key, int factor);
 int32_t findLoopPointTick(const MidiFile& midi);
 void extractMidiMetadata(const MidiFile& midi, std::string& trackName, std::string& copyright);
@@ -405,8 +406,11 @@ inline bool encodeSample(const int16_t* pcm, size_t sampleCount, bool loop, size
 
 // Low-pass below the new Nyquist (windowed sinc, 63 taps) and keep every factor-th sample. Used
 // by the converters' fit mode to shrink a sample that does not fit in SPU RAM; the caller divides
-// the sample rate by the same factor, so the pitch math stays right.
-inline std::vector<double> lowPassPcm(const std::vector<int16_t>& pcm, int factor) {
+// the sample rate by the same factor, so the pitch math stays right. When [loopStart, loopEnd) is
+// a loop, it plays back to back with itself, so the taps reading past its edges wrap around inside
+// it, and the taps of the samples before it read on into it rather than into what follows it.
+inline std::vector<double> lowPassPcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart = 0,
+                                      size_t loopEnd = 0) {
     constexpr int kHalf = 31;
     constexpr double kPi = 3.14159265358979323846;
     const double cutoff = 0.5 / factor;
@@ -420,11 +424,16 @@ inline std::vector<double> lowPassPcm(const std::vector<int16_t>& pcm, int facto
         sum += taps[i + kHalf];
     }
     for (auto& t : taps) t /= sum;
+    const bool loop = loopEnd > loopStart && loopEnd <= pcm.size();
+    const ptrdiff_t ls = (ptrdiff_t)loopStart, le = (ptrdiff_t)loopEnd, len = le - ls;
     std::vector<double> out(pcm.size());
     for (size_t n = 0; n < pcm.size(); n++) {
+        const bool wrap = loop && (ptrdiff_t)n < le;
+        const bool inLoop = wrap && (ptrdiff_t)n >= ls;
         double acc = 0.0;
         for (int i = -kHalf; i <= kHalf; i++) {
             ptrdiff_t k = (ptrdiff_t)n + i;
+            if ((wrap && k >= le) || (inLoop && k < ls)) k = ls + (((k - ls) % len) + len) % len;
             if (k < 0 || k >= (ptrdiff_t)pcm.size()) continue;
             acc += taps[i + kHalf] * pcm[k];
         }
@@ -433,9 +442,10 @@ inline std::vector<double> lowPassPcm(const std::vector<int16_t>& pcm, int facto
     return out;
 }
 
-inline std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor) {
+inline std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart,
+                                        size_t loopEnd) {
     if (factor <= 1) return pcm;
-    auto filtered = lowPassPcm(pcm, factor);
+    auto filtered = lowPassPcm(pcm, factor, loopStart, loopEnd);
     std::vector<int16_t> out;
     out.reserve(pcm.size() / factor + 1);
     for (size_t n = 0; n < filtered.size(); n += factor) {
@@ -664,7 +674,12 @@ inline size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSamp
         auto d = decimate->find(key);
         if (d != decimate->end()) factor = d->second;
     }
-    if (factor > 1) pcm = decimatePcm(pcm, factor);
+    if (factor > 1) {
+        // tsf's loop_end is inclusive.
+        pcm = keyHasLoop ? decimatePcm(pcm, factor, region->loop_start - region->offset,
+                                       region->loop_end - region->offset + 1)
+                         : decimatePcm(pcm, factor);
+    }
 
     // Handle loop points
     bool hasLoop = keyHasLoop;

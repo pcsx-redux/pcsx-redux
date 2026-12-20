@@ -196,3 +196,98 @@ TEST(MidiConverterFit, DecimateKeepsLowBandAndDropsHighBand) {
     EXPECT_LT(rms(highOut, 64) / rms(high, 64), 0.05);
     EXPECT_EQ(PCSX::MidiConverter::decimatePcm(low, 1), low);
 }
+
+namespace {
+
+// SPU ADPCM decoder, enough to read back what encodeSample wrote.
+std::vector<int16_t> decodeSpu(const std::vector<uint8_t>& adpcm) {
+    static const int pos[5] = {0, 60, 115, 98, 122};
+    static const int neg[5] = {0, 0, -52, -55, -60};
+    std::vector<int16_t> out;
+    int s1 = 0, s2 = 0;
+    for (size_t b = 0; b + 16 <= adpcm.size(); b += 16) {
+        int shift = adpcm[b] & 0x0f;
+        int filter = (adpcm[b] >> 4) & 0x07;
+        if (shift > 12) shift = 9;
+        if (filter > 4) filter = 4;
+        for (int i = 0; i < 28; i++) {
+            int nib = (adpcm[b + 2 + i / 2] >> ((i & 1) * 4)) & 0x0f;
+            int v = (int16_t)(nib << 12) >> shift;
+            v += (s1 * pos[filter] + s2 * neg[filter] + 32) >> 6;
+            v = std::clamp(v, -32768, 32767);
+            out.push_back((int16_t)v);
+            s2 = s1;
+            s1 = v;
+        }
+    }
+    return out;
+}
+
+// A synthetic one-sample font: tsf only needs fontSamples and the region for extractAndEncode.
+struct LoopedFont {
+    std::vector<float> data;
+    tsf font = {};
+    tsf_region region = {};
+    LoopedFont(const std::vector<int16_t>& pcm, unsigned ls, unsigned le, unsigned rate = 44100, int rootKey = 60) {
+        data.resize(pcm.size() + 1);
+        for (size_t i = 0; i < pcm.size(); i++) data[i] = pcm[i] / 32767.0f;
+        font.fontSamples = data.data();
+        region.loop_mode = TSF_LOOPMODE_CONTINUOUS;
+        region.sample_rate = rate;
+        region.lokey = 0;
+        region.hikey = 127;
+        region.hivel = 127;
+        region.offset = 0;
+        region.end = (unsigned)pcm.size();
+        region.loop_start = ls;
+        region.loop_end = le - 1;  // inclusive, like tsf
+        region.pitch_keycenter = rootKey;
+    }
+    PCSX::MidiConverter::SampleKey key() const {
+        return {region.offset,     region.end,  1, region.loop_start, region.loop_end, region.pitch_keycenter,
+                region.transpose, region.tune};
+    }
+    PCSX::MidiConverter::SpuSample encode(int factor) {
+        std::vector<PCSX::MidiConverter::SpuSample> samples;
+        std::map<PCSX::MidiConverter::SampleKey, size_t> sampleMap;
+        std::map<PCSX::MidiConverter::SampleKey, int> decimate;
+        decimate[key()] = factor;
+        uint32_t next = PCSX::MidiConverter::SPU_RAM_BASE;
+        PCSX::MidiConverter::extractAndEncode(&font, &region, samples, sampleMap, next,
+                                              PCSX::MidiConverter::SPU_RAM_SIZE, false, &decimate);
+        return samples.at(0);
+    }
+};
+
+}  // namespace
+
+// Review finding 1: the loop of a decimated sample is played back to back with itself, so the
+// low-pass around its edges must see the loop, not the silence before and after it.
+TEST(MidiConverterFit, DecimatedLoopEdgesAreFilteredPeriodically) {
+    // 448 samples of silence, a 560-sample loop of ten 56-sample cosine periods (so the loop
+    // edges sit at the peak, next to the silence), 200 samples of silence.
+    std::vector<int16_t> pcm(448 + 560 + 200, 0);
+    for (size_t i = 0; i < 560; i++) {
+        pcm[448 + i] = (int16_t)std::lround(16000.0 * cos(2.0 * std::numbers::pi * i / 56.0));
+    }
+    LoopedFont f(pcm, 448, 448 + 560);
+    auto s = f.encode(2);
+    ASSERT_TRUE(s.hasLoop);
+    auto dec = decodeSpu(s.adpcmData);
+    size_t loopStart = s.loopStartByte / 16 * 28;
+    ASSERT_EQ(dec.size() - loopStart, 280u);
+    double edge = 0.0, middle = 0.0;
+    for (size_t j = 0; j < 280; j++) {
+        double ideal = 16000.0 * cos(2.0 * std::numbers::pi * j / 28.0);
+        double err = fabs(dec[loopStart + j] - ideal);
+        // The first loop block comes right after silence, so the encoder cannot predict it and
+        // its error is ADPCM quantization, not filtering; leave it out.
+        if (j < 28) continue;
+        if (j < 70 || j >= 210) {
+            edge = std::max(edge, err);
+        } else {
+            middle = std::max(middle, err);
+        }
+    }
+    EXPECT_LT(edge, 2.0 * middle + 100.0) << "edge error " << edge << ", middle error " << middle;
+}
