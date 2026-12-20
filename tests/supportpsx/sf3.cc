@@ -291,3 +291,36 @@ TEST(MidiConverterFit, DecimatedLoopEdgesAreFilteredPeriodically) {
     }
     EXPECT_LT(edge, 2.0 * middle + 100.0) << "edge error " << edge << ", middle error " << middle;
 }
+
+// Review finding 2: decimating a loop must keep its duration, so a single-cycle loop keeps its
+// pitch. A 33-sample loop is 16.5 samples at half rate.
+TEST(MidiConverterFit, DecimatedLoopKeepsItsPitch) {
+    std::vector<int16_t> pcm(112 + 33 + 64);
+    for (size_t i = 0; i < pcm.size(); i++) {
+        pcm[i] = (int16_t)std::lround(12000.0 * sin(2.0 * std::numbers::pi * i / 33.0));
+    }
+    for (int factor : {1, 2, 4}) {
+        LoopedFont f(pcm, 112, 112 + 33);
+        auto s = f.encode(factor);
+        ASSERT_TRUE(s.hasLoop);
+        // The loop may hold several unrolled cycles: count them on the decoded loop, wrapped.
+        auto dec = decodeSpu(s.adpcmData);
+        size_t loopStart = s.loopStartByte / 16 * 28;
+        size_t loopSamples = dec.size() - loopStart;
+        int cycles = 0;
+        bool armed = false;
+        for (size_t j = 0; j < loopSamples; j++) {
+            int v = dec[loopStart + j];
+            if (v < -4000) armed = true;
+            if (armed && v > 4000) {
+                cycles++;
+                armed = false;
+            }
+        }
+        double playedRate = s.sampleRate * pow(2.0, s.tune / 1200.0);
+        double freqOut = playedRate * cycles / (double)loopSamples;
+        double freqIn = 44100.0 / 33.0;
+        double cents = 1200.0 * log2(freqOut / freqIn);
+        EXPECT_LT(fabs(cents), 1.0) << "factor " << factor << ": loop pitch off by " << cents << " cents";
+    }
+}

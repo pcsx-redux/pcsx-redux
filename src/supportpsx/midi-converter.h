@@ -480,16 +480,18 @@ inline double highBandShare(tsf* sf2, const SampleKey& key, int factor) {
 // starts on a block boundary, and the loop length is a whole number of blocks. The loop is
 // unrolled a few times when that brings its length closer to a block multiple, and the whole
 // sample is resampled to absorb the remainder. loopCents receives the pitch change caused by
-// the resampling, which the caller subtracts from the tone's tuning.
+// the resampling, which the caller subtracts from the tone's tuning. The fit mode aligns to
+// blocks of 28 * factor samples before decimating by factor, so the loop keeps its exact
+// duration through the decimation.
 inline std::vector<int16_t> alignLoop(const std::vector<int16_t>& pcm, size_t ls, size_t le, size_t& newLoopStart,
-                                      double& loopCents) {
+                                      double& loopCents, size_t blockSize = 28) {
     size_t loopLen = le - ls;
     size_t bestUnroll = 1, bestBlocks = 1;
     double bestError = 1e9;
     for (size_t unroll = 1; unroll <= 64 && (unroll == 1 || unroll * loopLen <= 4096); unroll++) {
         size_t len = unroll * loopLen;
-        size_t blocks = std::max<size_t>(1, (len + 14) / 28);
-        double error = fabs(log2((double)(blocks * 28) / (double)len));
+        size_t blocks = std::max<size_t>(1, (len + blockSize / 2) / blockSize);
+        double error = fabs(log2((double)(blocks * blockSize) / (double)len));
         if (error < bestError - 1e-9) {
             bestError = error;
             bestUnroll = unroll;
@@ -498,7 +500,7 @@ inline std::vector<int16_t> alignLoop(const std::vector<int16_t>& pcm, size_t ls
         if (error < 0.0005) break;  // under a cent
     }
     double srcLoop = (double)(bestUnroll * loopLen);
-    double dstLoop = (double)(bestBlocks * 28);
+    double dstLoop = (double)(bestBlocks * blockSize);
     double ratio = dstLoop / srcLoop;
     loopCents = 1200.0 * log2(ratio);
 
@@ -518,8 +520,8 @@ inline std::vector<int16_t> alignLoop(const std::vector<int16_t>& pcm, size_t ls
     // Loop start after resampling, moved forward to the next block boundary. The samples
     // skipped over are loop material, so the loop simply starts a little later in its cycle.
     size_t start = (size_t)ceil(ls * ratio);
-    newLoopStart = ((start + 27) / 28) * 28;
-    size_t total = newLoopStart + bestBlocks * 28;
+    newLoopStart = ((start + blockSize - 1) / blockSize) * blockSize;
+    size_t total = newLoopStart + bestBlocks * blockSize;
     std::vector<int16_t> out(total);
     for (size_t j = 0; j < total; j++) {
         double v = interp(j / ratio);
@@ -667,33 +669,31 @@ inline size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSamp
         pcm[i] = (int16_t)v;
     }
 
-    // Fit mode: a sample chosen for decimation is low-passed and thinned, its loop points and
-    // rate divided by the same factor.
+    // Fit mode: a sample chosen for decimation is low-passed and thinned, its rate divided by
+    // the same factor.
     int factor = 1;
     if (decimate) {
         auto d = decimate->find(key);
         if (d != decimate->end()) factor = d->second;
     }
-    if (factor > 1) {
-        // tsf's loop_end is inclusive.
-        pcm = keyHasLoop ? decimatePcm(pcm, factor, region->loop_start - region->offset,
-                                       region->loop_end - region->offset + 1)
-                         : decimatePcm(pcm, factor);
-    }
 
-    // Handle loop points
+    // Handle loop points. A decimated loop is aligned at the full rate on blocks of 28 * factor
+    // samples first, so it is a whole number of blocks after decimation without rounding its
+    // length, and its pitch correction is the one alignLoop computed.
     bool hasLoop = keyHasLoop;
     size_t loopStart = 0;
     double loopCents = 0.0;
     if (hasLoop) {
         // tsf's loop_end is inclusive.
-        size_t ls = (region->loop_start - region->offset) / factor;
-        size_t le = std::min<size_t>((region->loop_end - region->offset + 1) / factor, pcm.size());
-        if (le > ls) {
-            pcm = alignLoop(pcm, ls, le, loopStart, loopCents);
-        } else {
-            hasLoop = false;
+        size_t ls = region->loop_start - region->offset;
+        size_t le = region->loop_end - region->offset + 1;
+        pcm = alignLoop(pcm, ls, le, loopStart, loopCents, 28 * (size_t)factor);
+        if (factor > 1) {
+            pcm = decimatePcm(pcm, factor, loopStart, pcm.size());
+            loopStart /= factor;
         }
+    } else if (factor > 1) {
+        pcm = decimatePcm(pcm, factor);
     }
 
     SpuSample sample;
