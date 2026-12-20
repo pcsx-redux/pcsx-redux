@@ -1467,7 +1467,10 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
         }
         fmt::print("Fit: {} bytes over, rate of sample at {} divided by {} ({:.2f}% of its energy above the new "
                    "Nyquist)\n",
-                   ctxp->nextSpuAddr - ctxp->maxSpuAddr, best.offset, bestFactor, bestShare * 100.0);
+                   std::max<uint32_t>(ctxp->nextSpuAddr,
+                            PCSX::MidiConverter::SPU_RAM_BASE + PCSX::MidiConverter::paddedSampleBytes(ctxp->samples)) -
+                       ctxp->maxSpuAddr,
+                   best.offset, bestFactor, bestShare * 100.0);
         decimate[best] = bestFactor;
         tsf_close(ctxp->sf2);
         ctxp = runPass(decimate, false);
