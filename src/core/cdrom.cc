@@ -172,6 +172,7 @@ class CDRomImpl final : public PCSX::CDRom {
         m_responseFifo[0].clear();
         m_responseFifo[1].clear();
         m_readingState = ReadingState::None;
+        m_readingType = ReadingType::None;
     }
 
     void fifoScheduledCallback() override {
@@ -933,12 +934,15 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Opening the shell under a spinning disc stops the drive with an unsolicited error. On
     // hardware, after a completed SeekP: stat 16h (shell open, spindle, error), code 08h.
+    // Play, ReadN, ReadS and the seeks leave m_motorOn alone after a Stop, so an active read,
+    // play or seek counts as a spinning disc too.
+    bool discActive() const {
+        return (m_status != Status::Idle) || (m_readingType != ReadingType::None) ||
+               (m_readingState != ReadingState::None);
+    }
+
     void lidOpened() override {
-        // Play, ReadN, ReadS and the seeks leave m_motorOn alone after a Stop, so an active
-        // read or play counts as a spinning disc here too.
-        const bool active = (m_status != Status::Idle) || (m_readingType != ReadingType::None) ||
-                            (m_readingState != ReadingState::None);
-        if (!m_motorOn && !active) return;
+        if (!m_motorOn && !discActive()) return;
         abandonStall();
         // A seek or other timed command in flight does not complete.
         if (!m_commandExecuting.empty()) {
@@ -1953,9 +1957,14 @@ class CDRomImpl final : public PCSX::CDRom {
             case 0x21: {
                 // Switches: bit 0 is the sled at its inner limit (POS0), bit 1 the lid open. A
                 // SCPH-9002 spinning a disc answers 00h, a SCPH-1001 with the lid open 02h, and
-                // idle drives 01h. The head position is not modelled, so bit 0 stays clear.
+                // idle drives 01h. The sled is parked at POS0 whenever the motor is stopped (set
+                // within about 200ms of Stop completing on a SCPH-9002, reported here at once),
+                // and away from it while the disc spins, plays, seeks or is paused. A SCPH-1001
+                // with the lid open answered 02h, so bit 0 stays clear then.
                 QueueElement response;
-                response.pushPayloadData(isLidOpen() ? 0x02 : 0x00);
+                const bool lidOpen = isLidOpen();
+                const bool parked = !lidOpen && !m_motorOn && !discActive();
+                response.pushPayloadData((lidOpen ? 0x02 : 0x00) | (parked ? 0x01 : 0x00));
                 maybeTriggerIRQ(Cause::Acknowledge, response);
                 break;
             }
