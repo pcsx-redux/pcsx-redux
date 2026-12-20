@@ -484,7 +484,11 @@ template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Texture
           PCSX::GPU::Modulation modulation>
 void PCSX::SoftGPU::impl::exec(Poly<shading, shape, textured, blend, modulation> *prim) {
     if constexpr (textured == Textured::Yes) {
-        if (!m_disableTexturesInPolygons) loadClutCache(prim->clutX(), prim->clutY(), prim->tpage.texDepth);
+        if (!m_disableTexturesInPolygons) {
+            // Before the cull test: a culled textured polygon still changes the page later sprites use.
+            texturePage(&prim->tpage);
+            loadClutCache(prim->clutX(), prim->clutY(), prim->tpage.texDepth);
+        }
     }
     int16_t x0 = prim->x[0];
     int16_t y0 = prim->y[0];
@@ -884,31 +888,21 @@ void PCSX::SoftGPU::impl::write0(MaskBit *prim) {
     dispatch(prim);
 }
 
-// A textured polygon that is not culled loads its texpage, which shows in GPUSTAT. The cull test and the
-// dither forcing are pure functions of the primitive and of state this thread mirrors, so they run here,
+// A textured polygon loads its texpage into GPUSTAT even when the size limit culls it: the culled
+// polygon draws nothing, but GPUSTAT bits 0-8 and the page the next sprite samples both follow it
+// (measured on SCPH-1000, SCPH-1001, SCPH-5501 and SCPH-7001, nugget gpu-tpage-cull). The dither
+// forcing is a pure function of the primitive and of state this thread mirrors, so it runs here,
 // before the primitive is handed to the renderer.
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
           PCSX::GPU::Modulation modulation>
 void PCSX::SoftGPU::impl::dispatchPoly(Poly<shading, shape, textured, blend, modulation> *prim) {
     if constexpr (textured == Textured::Yes) {
         if (!m_disableTexturesInPolygons) {
-            int16_t x0 = prim->x[0], y0 = prim->y[0];
-            int16_t x1 = prim->x[1], y1 = prim->y[1];
-            int16_t x2 = prim->x[2], y2 = prim->y[2];
-            bool culled;
-            if constexpr (shape == Shape::Quad) {
-                int16_t x3 = prim->x[3], y3 = prim->y[3];
-                culled = checkCoord4(x0, y0, x1, y1, x2, y2, x3, y3);
-            } else {
-                culled = checkCoord3(x0, y0, x1, y1, x2, y2);
+            if (m_statusDitherMode) {
+                prim->tpage.dither = true;
+                prim->tpage.raw |= 0x200;
             }
-            if (!culled) {
-                if (m_statusDitherMode) {
-                    prim->tpage.dither = true;
-                    prim->tpage.raw |= 0x200;
-                }
-                polygonTexturePageStatus(prim->tpage);
-            }
+            polygonTexturePageStatus(prim->tpage);
         }
     }
     dispatchDraw(prim);

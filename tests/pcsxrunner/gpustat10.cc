@@ -35,3 +35,12 @@ TEST(GPUSTAT10, Dynarec) {
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
+
+// A textured polygon culled by the size limit still loads its texpage: GPUSTAT bits 0-8 and the
+// page a later sprite samples follow it, as measured on SCPH-1000, SCPH-1001, SCPH-5501 and SCPH-7001.
+TEST(GPUSTAT10, CulledPolygonLoadsTexpage) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-softgpu", "-dofile", "tests/lua/gpu-culled-poly-tpage.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}

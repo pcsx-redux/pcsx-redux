@@ -39,6 +39,15 @@ TEST(SaveStateGPU, DrawEnvironmentRoundTrips) {
     EXPECT_EQ(ret, 0);
 }
 
+// A textured polygon after the last GP0(E1h) sets the page later sprites sample; the replayed
+// GP0(E1h) on load has to carry it. A sprite drawn after the load must sample the polygon's page.
+TEST(SaveStateGPU, PolygonTexturePageRoundTrips) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-softgpu", "-dofile", "tests/lua/sstate-gpu-poly-tpage.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}
+
 // GP1(08h) is replayed after GP1(00h) on load, and GP1(00h) resets the display mode: a 480i mode set
 // before the save has to be the one a second save records.
 TEST(SaveStateGPU, DisplayModeRoundTrips) {
