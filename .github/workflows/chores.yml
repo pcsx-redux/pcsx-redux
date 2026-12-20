@@ -71,6 +71,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # The push below authenticates with EXPORT_PAT; the job token must not ride along.
+          persist-credentials: false
       - name: Filter repository
         env:
           FILTER_BRANCH_SQUELCH_WARNING: 1
@@ -88,6 +90,5 @@ jobs:
         env:
           PAT: ${{ secrets.EXPORT_PAT }}
         run: |
-          git config -l | grep 'http\..*\.extraheader' | cut -d= -f1 | xargs -L1 git config --unset-all
           git remote add support "https://rixnobis:$PAT@github.com/pcsx-redux/support.git"
           git push --force "https://rixnobis:$PAT@github.com/pcsx-redux/support.git" main
