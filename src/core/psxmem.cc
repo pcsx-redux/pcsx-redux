@@ -1029,12 +1029,12 @@ std::string_view PCSX::Memory::getBiosVersionString() {
     return it->second;
 }
 
-std::string PCSX::Memory::describeBios(const uint8_t* rom) {
+std::string PCSX::Memory::describeBios(const uint8_t *rom) {
     uint32_t crc = crc32(0L, Z_NULL, 0);
     crc = crc32(crc, rom, 0x00080000);
     auto it = s_knownBioses.find(crc);
     if (it != s_knownBioses.end()) return fmt::format("{} ({:08x})", it->second, crc);
-    if (strncmp(reinterpret_cast<const char*>(&rom[0x78]), "OpenBIOS", 8) == 0) {
+    if (strncmp(reinterpret_cast<const char *>(&rom[0x78]), "OpenBIOS", 8) == 0) {
         return fmt::format("OpenBIOS ({:08x})", crc);
     }
     return fmt::format(f_("unknown BIOS ({:08x})"), crc);

@@ -478,7 +478,7 @@ struct FieldPtr<FieldType, irqus::typestring<C...>, fieldNumberValue> {
     constexpr void reset() {}
     // What commit() is about to write, so a loader can look at it before the live copy is gone.
     // Its value is null when the stream did not carry the field.
-    constexpr const FieldType& pending() const { return copy; }
+    constexpr const FieldType &pending() const { return copy; }
     constexpr void commit() {
         // A field absent from the stream leaves the destination as it was.
         if (!copy.value) return;

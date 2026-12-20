@@ -8,9 +8,8 @@ local loads = 0
 local mismatches = {}
 local state
 local signature
-SaveStateLoadedListener = PCSX.Events.createEventListener('ExecutionFlow::SaveStateLoaded', function()
-    loads = loads + 1
-end)
+SaveStateLoadedListener = PCSX.Events.createEventListener('ExecutionFlow::SaveStateLoaded',
+                                                          function() loads = loads + 1 end)
 BiosMismatchListener = PCSX.Events.createEventListener('ExecutionFlow::SaveStateBiosMismatch', function(event)
     mismatches[#mismatches + 1] = {
         stateBios = event.stateBios,
@@ -32,7 +31,7 @@ BiosMismatchVsync = PCSX.Events.createEventListener('GPU::Vsync', function()
         if loads ~= 1 then return fail(2, 'the same-BIOS load did not happen: ' .. loads) end
         if #mismatches ~= 0 then
             return fail(3, 'same BIOS reported as a mismatch: ' .. tostring(mismatches[1].stateBios) .. ' / ' ..
-                tostring(mismatches[1].currentBios))
+                            tostring(mismatches[1].currentBios))
         end
         signature = rom[0x78]
         rom[0x78] = string.byte('X')
@@ -53,8 +52,9 @@ BiosMismatchVsync = PCSX.Events.createEventListener('GPU::Vsync', function()
         end
         if rom[0x78] ~= signature then return fail(8, 'the state did not restore its own BIOS') end
         if m.romAtEvent ~= signature or m.loadsAtEvent ~= 2 then
-            return fail(10, 'mismatch announced before the load completed: rom byte ' .. tostring(m.romAtEvent) ..
-                ', loads ' .. tostring(m.loadsAtEvent))
+            return fail(10,
+                        'mismatch announced before the load completed: rom byte ' .. tostring(m.romAtEvent) ..
+                            ', loads ' .. tostring(m.loadsAtEvent))
         end
         PCSX.quit(0)
     end

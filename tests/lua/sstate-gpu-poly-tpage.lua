@@ -38,8 +38,7 @@ end
 local setup = {
     0x020000f8, 0x00000200, 0x00100010, -- fill (512,0) 16x16 red
     0x0200f800, 0x00000300, 0x00100010, -- fill (768,0) 16x16 green
-    0xe3000000, 0xe407ffff, 0xe5000000,
-    0xe1000508, -- page A, draw-to-display allowed
+    0xe3000000, 0xe407ffff, 0xe5000000, 0xe1000508, -- page A, draw-to-display allowed
     0x25808080, 0x012c012c, 0x00000000, 0x012c013c, 0x010c000f, 0x013c012c, 0x00000f00, -- triangle, page B
 }
 local sprite = { 0x65000000, 0x00640064, 0x00000000, 0x00100010 }
