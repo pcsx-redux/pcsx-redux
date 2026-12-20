@@ -4623,10 +4623,7 @@ msgid ""
 "before enabling. Experimental."
 msgstr ""
 "Aktiverar PocketStation-emulering för det här minneskortet. Om en BIOS-"
-"avbildning anges nedan startar emulatorn en PocketStation med originalkärnan"
-" och kommunicerar med den via kortanslutningen. Annars används "
-"fördefinierade kommandosvar. Ange BIOS-filen innan du aktiverar emuleringen."
-" Experimentell funktion."
+"avbildning anges nedan startar emulatorn en PocketStation-instans."
 
 #: src/gui/widgets/memcard_manager.cc:185
 msgid "Port 1 tap slot B inserted"
