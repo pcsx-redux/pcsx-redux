@@ -90,7 +90,8 @@ LuaFile* openFileWithCallback(const char* url, void (*callback)()) {
 // FFI handed this function unreadable pointers from a Lua-filled pointer array. The callback runs on the main loop with
 // a null error on success; the body pointer is only valid for the duration of the call.
 void httpRequest(const char* method, const char* url, const char* headers, const void* body, uint64_t bodySize,
-                 int64_t timeoutMs, void (*callback)(int64_t status, const void* body, uint64_t size, const char* error)) {
+                 int64_t timeoutMs,
+                 void (*callback)(int64_t status, const void* body, uint64_t size, const char* error)) {
     std::vector<std::string_view> lines;
     for (std::string_view rest = headers ? headers : ""; !rest.empty();) {
         auto nl = rest.find('\n');
