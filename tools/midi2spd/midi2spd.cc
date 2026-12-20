@@ -1455,10 +1455,14 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
                    ctx.samples.size());
     }
     // The zero fill after the last sample is uploaded too, so it has to fit below the reverb area.
+    // Samples past the limit would be uploaded over the reverb buffer or past the end of SPU RAM,
+    // so refuse rather than write a stream that references them.
     const uint32_t paddedEnd = SPU_RAM_BASE + paddedSampleBytes(ctx.samples);
-    if (ctx.nextSpuAddr <= ctx.maxSpuAddr && paddedEnd > ctx.maxSpuAddr) {
-        fmt::print(stderr, "Warning: sample data padded to 64 bytes ends at {}, past the {} available\n", paddedEnd,
-                   ctx.maxSpuAddr);
+    if ((ctx.nextSpuAddr > ctx.maxSpuAddr) || (paddedEnd > ctx.maxSpuAddr)) {
+        fmt::print(stderr, "Error: sample data ends at {} (padded to 64 bytes: {}), past the {} available\n",
+                   ctx.nextSpuAddr, paddedEnd, ctx.maxSpuAddr);
+        tsf_close(ctx.sf2);
+        return -1;
     }
     fmt::print("Macros: {}\n", ctx.macroDefs.size());
     fmt::print("Peak voices: {} / {}\n", ctx.allocator.peakVoices, maxVoices);

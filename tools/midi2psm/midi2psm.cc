@@ -878,6 +878,14 @@ Usage: {} input.mid -s soundfont.sf2 -o output.psm -b output.vab [-i output.vb] 
     fmt::print("Samples: {}, SPU RAM used: {} / {} bytes ({:.1f}%)\n", ctx.samples.size(), ctx.nextSpuAddr,
                SPU_RAM_SIZE, ctx.nextSpuAddr * 100.0 / SPU_RAM_SIZE);
     fmt::print("PSM events: {}\n", ctx.psmEvents.size());
+    // Samples past the end of SPU RAM cannot be uploaded, so refuse rather than write a bank
+    // whose tones reference them.
+    if (ctx.nextSpuAddr > SPU_RAM_SIZE) {
+        fmt::print(stderr, "Error: sample data ends at {}, past the {} bytes of SPU RAM\n", ctx.nextSpuAddr,
+                   SPU_RAM_SIZE);
+        tsf_close(ctx.sf2);
+        return -1;
+    }
     fmt::print("Peak polyphony: {}\n", ctx.peakPolyphony);
     if (ctx.loopPointTick >= 0) {
         fmt::print("Loop point: tick {}\n", ctx.loopPointTick);
