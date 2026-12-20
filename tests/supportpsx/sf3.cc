@@ -344,3 +344,45 @@ TEST(MidiConverterFit, SingleBlockLoopHasStartAndEndFlags) {
     EXPECT_EQ(three.adpcmData[16 + 1], 0x06);
     EXPECT_EQ(three.adpcmData[32 + 1], 0x03);
 }
+
+// Review finding 4: a VAB tone folds the sample rate into its center note, so halving the rate
+// of a sample with a high root key can push the center past what the center and shift fields
+// hold. midi2psm's fit mode must not pick such a sample: the tone would play out of tune.
+TEST(MidiConverterFit, VabFitSkipsSamplesWhoseCenterOverflows) {
+    std::vector<int16_t> pcm(4096);
+    for (size_t i = 0; i < pcm.size(); i++) {
+        pcm[i] = (int16_t)std::lround(12000.0 * sin(2.0 * std::numbers::pi * i / 100.0));
+    }
+    LoopedFont f(pcm, 1024, 2024, 44100, 120);
+    auto full = f.encode(1);
+    int center, shift;
+    // At 44100 Hz the center is the root key itself.
+    EXPECT_TRUE(PCSX::MidiConverter::vabCenterShift(full.sampleRate, 120, 0, 0, center, shift));
+    EXPECT_EQ(center, 120);
+
+    std::vector<PCSX::MidiConverter::SpuSample> samples = {full};
+    std::map<PCSX::MidiConverter::SampleKey, size_t> sampleMap = {{f.key(), 0}};
+    std::map<PCSX::MidiConverter::SampleKey, int> decimate;
+    PCSX::MidiConverter::SampleKey key;
+    int factor = 0;
+    double share = 0.0;
+    bool picked = PCSX::MidiConverter::pickFitCandidate(&f.font, sampleMap, samples, decimate, true, key, factor,
+                                                        share);
+    if (picked) {
+        // Whatever the fit mode picks has to keep its pitch at the decimated rate.
+        auto half = f.encode(factor);
+        PCSX::MidiConverter::vabCenterShift(half.sampleRate, 120, 0, half.tune, center, shift);
+        double wanted = 120.0 + 12.0 * log2(44100.0 / half.sampleRate) - half.tune / 100.0;
+        double cents = (wanted - (center - shift / 100.0)) * 100.0;
+        EXPECT_LT(fabs(cents), 1.0) << "factor " << factor << ": center " << center << " shift " << shift
+                                    << " plays " << cents << " cents sharp";
+    }
+    EXPECT_FALSE(picked);
+    // The same sample with a low root key can be halved.
+    LoopedFont low(pcm, 1024, 2024, 44100, 60);
+    samples = {low.encode(1)};
+    sampleMap = {{low.key(), 0}};
+    EXPECT_TRUE(PCSX::MidiConverter::pickFitCandidate(&low.font, sampleMap, samples, decimate, true, key, factor,
+                                                       share));
+    EXPECT_EQ(factor, 2);
+}

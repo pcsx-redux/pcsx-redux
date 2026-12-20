@@ -478,6 +478,65 @@ inline double highBandShare(tsf* sf2, const SampleKey& key, int factor) {
     return total > 0.0 ? high / total : 0.0;
 }
 
+// A VAB tone stores its pitch as a center note (0-127) and a shift in cents (int8), for a player
+// that assumes 44100 Hz: it plays 2^((note - center) / 12) * 2^(shift / 1200). The sample rate
+// and the tuning fold into the center, and its fractional part into the shift with the sign
+// flipped. Returns false when the clamps lose part of the pitch, so the tone plays out of tune.
+inline bool vabCenterShift(uint32_t sampleRate, int rootKey, int transpose, int tune, int& centerNote,
+                           int& fineTuneCents) {
+    double semitonesAdj = 12.0 * log2(44100.0 / (double)sampleRate);
+    double adjustedCenter = (double)rootKey - transpose + semitonesAdj - tune / 100.0;
+    centerNote = (int)round(adjustedCenter);
+    fineTuneCents = (int)round((centerNote - adjustedCenter) * 100.0);
+
+    // Clamp center to valid MIDI range
+    // Moving the center up by one semitone needs 100 more cents of shift to keep the pitch.
+    if (centerNote < 0) {
+        fineTuneCents -= centerNote * 100;
+        centerNote = 0;
+    }
+    if (centerNote > 127) {
+        fineTuneCents -= (centerNote - 127) * 100;
+        centerNote = 127;
+    }
+
+    // Clamp fine tune to int8 range (-128 to +127 cents)
+    bool exact = fineTuneCents >= -128 && fineTuneCents <= 127;
+    if (fineTuneCents < -128) fineTuneCents = -128;
+    if (fineTuneCents > 127) fineTuneCents = 127;
+    return exact;
+}
+
+// Fit mode: pick the sample whose next halving (down to a quarter of its rate) loses the least
+// energy above the new Nyquist. Returns false when no sample can be halved again. With vabPitch,
+// a sample is only halved while its VAB center and shift can still hold its pitch; the tuning
+// used for that check is the current one, which can still move by the few cents of the loop
+// correction.
+inline bool pickFitCandidate(tsf* sf2, const std::map<SampleKey, size_t>& sampleMap,
+                             const std::vector<SpuSample>& samples, const std::map<SampleKey, int>& decimate,
+                             bool vabPitch, SampleKey& bestKey, int& bestFactor, double& bestShare) {
+    bool found = false;
+    for (auto& [key, idx] : sampleMap) {
+        auto d = decimate.find(key);
+        int next = (d == decimate.end() ? 1 : d->second) * 2;
+        if (next > 4) continue;
+        if (vabPitch) {
+            // The decimated rate is the region rate divided by next, which is the current rate halved.
+            const SpuSample& s = samples[idx];
+            int center, shift;
+            if (!vabCenterShift(s.sampleRate / 2, (int)s.rootKey, s.transpose, s.tune, center, shift)) continue;
+        }
+        double share = highBandShare(sf2, key, next);
+        if (!found || share < bestShare) {
+            found = true;
+            bestKey = key;
+            bestFactor = next;
+            bestShare = share;
+        }
+    }
+    return found;
+}
+
 // The SPU can only loop on 28-sample ADPCM block boundaries, and the loop always runs to the
 // end of the sample. Rebuild a looped sample so that it ends exactly at the loop end, the loop
 // starts on a block boundary, and the loop length is a whole number of blocks. The loop is

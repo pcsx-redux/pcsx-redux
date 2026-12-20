@@ -1465,26 +1465,17 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
     auto ctxp = runPass(decimate, true);
     if (!ctxp) return -1;
     while (fit && ctxp->nextSpuAddr > ctxp->maxSpuAddr) {
-        // Pick the sample whose next halving loses the least energy above the new Nyquist.
-        const SampleKey* best = nullptr;
+        SampleKey best;
         int bestFactor = 0;
         double bestShare = 0.0;
-        for (auto& [key, idx] : ctxp->sampleMap) {
-            auto d = decimate.find(key);
-            int next = (d == decimate.end() ? 1 : d->second) * 2;
-            if (next > 4) continue;
-            double share = PCSX::MidiConverter::highBandShare(ctxp->sf2, key, next);
-            if (!best || share < bestShare) {
-                best = &key;
-                bestFactor = next;
-                bestShare = share;
-            }
+        if (!PCSX::MidiConverter::pickFitCandidate(ctxp->sf2, ctxp->sampleMap, ctxp->samples, decimate, false, best,
+                                                   bestFactor, bestShare)) {
+            break;
         }
-        if (!best) break;
         fmt::print("Fit: {} bytes over, rate of sample at {} divided by {} ({:.2f}% of its energy above the new "
                    "Nyquist)\n",
-                   ctxp->nextSpuAddr - ctxp->maxSpuAddr, best->offset, bestFactor, bestShare * 100.0);
-        decimate[*best] = bestFactor;
+                   ctxp->nextSpuAddr - ctxp->maxSpuAddr, best.offset, bestFactor, bestShare * 100.0);
+        decimate[best] = bestFactor;
         tsf_close(ctxp->sf2);
         ctxp = runPass(decimate, false);
         if (!ctxp) return -1;

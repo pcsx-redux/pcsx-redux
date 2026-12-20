@@ -358,27 +358,9 @@ uint8_t ConvertContext::getOrAssignTone(uint8_t programIdx, int presetIndex, str
     // Compute adjusted center note: fold sample rate and transpose into center
     // so the player can assume 44100 Hz and just compute freq(note)/freq(center)*0x1000
     SpuSample& sample = samples[sampleIdx];
-    // The player computes 2^((note - center) / 12) * 2^(shift / 1200), so the fractional part of
-    // the center goes into the shift with its sign flipped, alongside the tuning.
-    double semitonesAdj = 12.0 * log2(44100.0 / (double)sample.sampleRate);
-    double adjustedCenter = (double)sample.rootKey - sample.transpose + semitonesAdj - sample.tune / 100.0;
-    int centerNote = (int)round(adjustedCenter);
-    int fineTuneCents = (int)round((centerNote - adjustedCenter) * 100.0);
-
-    // Clamp center to valid MIDI range
-    // Moving the center up by one semitone needs 100 more cents of shift to keep the pitch.
-    if (centerNote < 0) {
-        fineTuneCents -= centerNote * 100;
-        centerNote = 0;
-    }
-    if (centerNote > 127) {
-        fineTuneCents -= (centerNote - 127) * 100;
-        centerNote = 127;
-    }
-
-    // Clamp fine tune to int8 range (-128 to +127 cents)
-    if (fineTuneCents < -128) fineTuneCents = -128;
-    if (fineTuneCents > 127) fineTuneCents = 127;
+    int centerNote, fineTuneCents;
+    PCSX::MidiConverter::vabCenterShift(sample.sampleRate, (int)sample.rootKey, sample.transpose, sample.tune,
+                                        centerNote, fineTuneCents);
 
     va.get<VagCenter>().value = (uint8_t)centerNote;
     va.get<VagShift>().value = (uint8_t)(int8_t)fineTuneCents;
@@ -879,26 +861,18 @@ Usage: {} input.mid -s soundfont.sf2 -o output.psm -b output.vab [-i output.vb] 
     auto ctxp = runPass(decimate, true);
     if (!ctxp) return -1;
     while (fit && ctxp->nextSpuAddr > SPU_RAM_SIZE) {
-        // Pick the sample whose next halving loses the least energy above the new Nyquist.
-        const SampleKey* best = nullptr;
+        SampleKey best;
         int bestFactor = 0;
         double bestShare = 0.0;
-        for (auto& [key, idx] : ctxp->sampleMap) {
-            auto d = decimate.find(key);
-            int next = (d == decimate.end() ? 1 : d->second) * 2;
-            if (next > 4) continue;
-            double share = PCSX::MidiConverter::highBandShare(ctxp->sf2, key, next);
-            if (!best || share < bestShare) {
-                best = &key;
-                bestFactor = next;
-                bestShare = share;
-            }
+        if (!PCSX::MidiConverter::pickFitCandidate(ctxp->sf2, ctxp->sampleMap, ctxp->samples, decimate, true, best,
+                                                   bestFactor, bestShare)) {
+            fmt::print(stderr, "Fit: no sample left that can be halved again\n");
+            break;
         }
-        if (!best) break;
         fmt::print("Fit: {} bytes over, rate of sample at {} divided by {} ({:.2f}% of its energy above the new "
                    "Nyquist)\n",
-                   ctxp->nextSpuAddr - SPU_RAM_SIZE, best->offset, bestFactor, bestShare * 100.0);
-        decimate[*best] = bestFactor;
+                   ctxp->nextSpuAddr - SPU_RAM_SIZE, best.offset, bestFactor, bestShare * 100.0);
+        decimate[best] = bestFactor;
         tsf_close(ctxp->sf2);
         ctxp = runPass(decimate, false);
         if (!ctxp) return -1;
