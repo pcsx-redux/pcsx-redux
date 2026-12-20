@@ -484,11 +484,10 @@ template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Texture
           PCSX::GPU::Modulation modulation>
 void PCSX::SoftGPU::impl::exec(Poly<shading, shape, textured, blend, modulation> *prim) {
     if constexpr (textured == Textured::Yes) {
-        if (!m_disableTexturesInPolygons) {
-            // Before the cull test: a culled textured polygon still changes the page later sprites use.
-            texturePage(&prim->tpage);
-            loadClutCache(prim->clutX(), prim->clutY(), prim->tpage.texDepth);
-        }
+        // Before the cull test: a culled textured polygon still changes the page later sprites use.
+        // The debug setting that disables polygon textures only changes how this polygon is drawn.
+        texturePage(&prim->tpage);
+        if (!m_disableTexturesInPolygons) loadClutCache(prim->clutX(), prim->clutY(), prim->tpage.texDepth);
     }
     int16_t x0 = prim->x[0];
     int16_t y0 = prim->y[0];
@@ -897,13 +896,11 @@ template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Texture
           PCSX::GPU::Modulation modulation>
 void PCSX::SoftGPU::impl::dispatchPoly(Poly<shading, shape, textured, blend, modulation> *prim) {
     if constexpr (textured == Textured::Yes) {
-        if (!m_disableTexturesInPolygons) {
-            if (m_statusDitherMode) {
-                prim->tpage.dither = true;
-                prim->tpage.raw |= 0x200;
-            }
-            polygonTexturePageStatus(prim->tpage);
+        if (m_statusDitherMode) {
+            prim->tpage.dither = true;
+            prim->tpage.raw |= 0x200;
         }
+        polygonTexturePageStatus(prim->tpage);
     }
     dispatchDraw(prim);
 }
