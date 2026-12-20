@@ -478,6 +478,20 @@ inline double highBandShare(tsf* sf2, const SampleKey& key, int factor) {
     return total > 0.0 ? high / total : 0.0;
 }
 
+// The SPU DMA moves whole 64-byte blocks, so the sample data payload is padded to a multiple of 64.
+inline uint32_t paddedSampleBytes(const std::vector<SpuSample>& samples) {
+    uint32_t total = 0;
+    for (auto& s : samples) total += s.adpcmSize;
+    return (total + 63) & ~63u;
+}
+
+// Whether midi2spd's samples overflow the RAM below maxSpuAddr. The zero fill after the last
+// sample is uploaded too, so the padded end has to fit as well as the raw one. The fit mode
+// decimates until this is false, and the final check refuses the song when it is still true.
+inline bool spdSamplesOverflow(const std::vector<SpuSample>& samples, uint32_t nextSpuAddr, uint32_t maxSpuAddr) {
+    return nextSpuAddr > maxSpuAddr || SPU_RAM_BASE + paddedSampleBytes(samples) > maxSpuAddr;
+}
+
 // A VAB tone stores its pitch as a center note (0-127) and a shift in cents (int8), for a player
 // that assumes 44100 Hz: it plays 2^((note - center) / 12) * 2^(shift / 1200). The sample rate
 // and the tuning fold into the center, and its fractional part into the shift with the sign

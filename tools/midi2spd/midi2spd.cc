@@ -1218,13 +1218,6 @@ static void writeSampleDir(FilePtr& f, const std::vector<SpuSample>& samples) {
     }
 }
 
-// The SPU DMA moves whole 64-byte blocks, so the sample data payload is padded to a multiple of 64.
-static uint32_t paddedSampleBytes(const std::vector<SpuSample>& samples) {
-    uint32_t total = 0;
-    for (auto& s : samples) total += s.adpcmSize;
-    return (total + 63) & ~63u;
-}
-
 static void writeSamplePackets(FilePtr& f, const std::vector<SpuSample>& samples) {
     if (samples.empty()) return;
 
@@ -1464,7 +1457,7 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
     std::map<SampleKey, int> decimate;
     auto ctxp = runPass(decimate, true);
     if (!ctxp) return -1;
-    while (fit && ctxp->nextSpuAddr > ctxp->maxSpuAddr) {
+    while (fit && PCSX::MidiConverter::spdSamplesOverflow(ctxp->samples, ctxp->nextSpuAddr, ctxp->maxSpuAddr)) {
         SampleKey best;
         int bestFactor = 0;
         double bestShare = 0.0;
@@ -1495,7 +1488,7 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
     // Samples past the limit would be uploaded over the reverb buffer or past the end of SPU RAM,
     // so refuse rather than write a stream that references them.
     const uint32_t paddedEnd = SPU_RAM_BASE + paddedSampleBytes(ctx.samples);
-    if ((ctx.nextSpuAddr > ctx.maxSpuAddr) || (paddedEnd > ctx.maxSpuAddr)) {
+    if (PCSX::MidiConverter::spdSamplesOverflow(ctx.samples, ctx.nextSpuAddr, ctx.maxSpuAddr)) {
         fmt::print(stderr, "Error: sample data ends at {} (padded to 64 bytes: {}), past the {} available\n",
                    ctx.nextSpuAddr, paddedEnd, ctx.maxSpuAddr);
         tsf_close(ctx.sf2);

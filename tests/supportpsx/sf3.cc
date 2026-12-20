@@ -386,3 +386,22 @@ TEST(MidiConverterFit, VabFitSkipsSamplesWhoseCenterOverflows) {
                                                        share));
     EXPECT_EQ(factor, 2);
 }
+
+// Review finding 5: midi2spd uploads the sample body padded to 64 bytes and refuses the song when
+// the padded end passes the reverb area, so its fit mode has to keep going until that end fits.
+TEST(MidiConverterFit, SpdFitCountsTheUploadPadding) {
+    // The hall reverb leaves 479776 bytes; samples ending right there pad to 479824.
+    const uint32_t maxSpuAddr = 479776;
+    std::vector<PCSX::MidiConverter::SpuSample> samples(2);
+    samples[0].adpcmSize = 400000;
+    samples[1].adpcmSize = maxSpuAddr - PCSX::MidiConverter::SPU_RAM_BASE - 400000;
+    const uint32_t next = PCSX::MidiConverter::SPU_RAM_BASE + samples[0].adpcmSize + samples[1].adpcmSize;
+    ASSERT_EQ(next, maxSpuAddr);
+    const uint32_t paddedEnd = PCSX::MidiConverter::SPU_RAM_BASE + PCSX::MidiConverter::paddedSampleBytes(samples);
+    EXPECT_EQ(paddedEnd, 479824u);
+    EXPECT_TRUE(PCSX::MidiConverter::spdSamplesOverflow(samples, next, maxSpuAddr));
+    // 16 bytes less pads to exactly the limit, which fits.
+    samples[1].adpcmSize -= 16;
+    EXPECT_FALSE(PCSX::MidiConverter::spdSamplesOverflow(samples, next - 16, maxSpuAddr));
+    EXPECT_TRUE(PCSX::MidiConverter::spdSamplesOverflow(samples, maxSpuAddr + 16, maxSpuAddr));
+}
