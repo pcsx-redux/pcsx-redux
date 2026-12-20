@@ -124,6 +124,16 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
         script->writeString("\")\n");
     });
     script->writeString(
+        "$marker = Join-Path $binDir \"pcsx-redux-update.recovery\"\n"
+        "if (Test-Path -LiteralPath $marker) {\n"
+        "    foreach ($f in $files) { Remove-Item -Force -LiteralPath $f[0] -ErrorAction SilentlyContinue }\n"
+        "    Write-Host \"A previous update could not restore all files, and its .pcsx-update-old backups\"\n"
+        "    Write-Host \"are still in the folder below. Recover them, delete pcsx-redux-update.recovery,\"\n"
+        "    Write-Host \"then update again.\"\n"
+        "    Write-Host $binDir\n"
+        "    Read-Host -Prompt \"Press Enter to exit\"\n"
+        "    exit 1\n"
+        "}\n"
         "$replaced = @()\n"
         "foreach ($f in $files) {\n"
         "    $src = $f[0]; $dst = $f[1]; $old = $dst + \".pcsx-update-old\"\n"
@@ -165,6 +175,7 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
         "}\n"
         "foreach ($f in $files) { Remove-Item -Force -LiteralPath $f[0] -ErrorAction SilentlyContinue }\n"
         "if ($restoreFailed) {\n"
+        "    New-Item -Force -Path $marker -ItemType File | Out-Null\n"
         "    Write-Host \"The previous version could not be fully restored. Its files are kept with\"\n"
         "    Write-Host \"a .pcsx-update-old extension in the folder below: rename them back,\"\n"
         "    Write-Host \"or download from website.\"\n"
