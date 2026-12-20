@@ -164,3 +164,35 @@ TEST(SF3, TinySoundFontRejectedSampleIgnoresOffsetGenerators) {
     EXPECT_EQ(rejected.offset, rejected.end);
     tsf_close(font);
 }
+
+namespace {
+
+std::vector<int16_t> sine(double freq, double rate, size_t count) {
+    std::vector<int16_t> pcm(count);
+    for (size_t i = 0; i < count; i++) {
+        pcm[i] = (int16_t)std::lround(16000.0 * sin(2.0 * std::numbers::pi * freq * i / rate));
+    }
+    return pcm;
+}
+
+double rms(const std::vector<int16_t>& pcm, size_t skip) {
+    double sum = 0.0;
+    for (size_t i = skip; i < pcm.size() - skip; i++) sum += (double)pcm[i] * pcm[i];
+    return sqrt(sum / (pcm.size() - 2 * skip));
+}
+
+}  // namespace
+
+// The converters' fit mode halves a sample's rate. A tone well below the new Nyquist has to come
+// through at full level, one above it has to be filtered out rather than folded back.
+TEST(MidiConverterFit, DecimateKeepsLowBandAndDropsHighBand) {
+    auto low = sine(1000.0, 44100.0, 8820);
+    auto high = sine(15000.0, 44100.0, 8820);
+    auto lowOut = PCSX::MidiConverter::decimatePcm(low, 2);
+    auto highOut = PCSX::MidiConverter::decimatePcm(high, 2);
+    EXPECT_EQ(lowOut.size(), 4410u);
+    EXPECT_EQ(highOut.size(), 4410u);
+    EXPECT_NEAR(rms(lowOut, 64) / rms(low, 64), 1.0, 0.02);
+    EXPECT_LT(rms(highOut, 64) / rms(high, 64), 0.05);
+    EXPECT_EQ(PCSX::MidiConverter::decimatePcm(low, 1), low);
+}

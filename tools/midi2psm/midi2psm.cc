@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -218,6 +219,7 @@ struct ConvertContext {
     // Sample management
     std::vector<SpuSample> samples;
     std::map<SampleKey, size_t> sampleMap;
+    std::map<SampleKey, int> decimate;  // fit mode: samples encoded at 1/factor of their rate
     uint32_t nextSpuAddr;
 
     // Channel state
@@ -329,7 +331,7 @@ uint8_t ConvertContext::getOrAssignTone(uint8_t programIdx, int presetIndex, str
     progAtrs[programIdx].get<ProgTones>().value = build.toneCount;
 
     // Extract and encode the sample
-    size_t sampleIdx = extractAndEncode(sf2, region, samples, sampleMap, nextSpuAddr);
+    size_t sampleIdx = extractAndEncode(sf2, region, samples, sampleMap, nextSpuAddr, SPU_RAM_SIZE, false, &decimate);
 
     // Fill in the VagAtr entry
     VagAtr& va = vagAtrs[programIdx * 16 + toneIdx];
@@ -783,6 +785,7 @@ int main(int argc, char** argv) {
     args::ValueFlag<std::string> bankOutputFlag(parser, "bank", "", {"b"});
     args::ValueFlag<std::string> sampleOutputFlag(parser, "samples", "", {"i"});
     args::ValueFlag<unsigned> maxLayersFlag(parser, "maxlayers", "", {"l"});
+    args::Flag fitFlag(parser, "fit", "", {"f"});
     args::Flag helpFlag(parser, "help", "", {"h"});
     args::PositionalList<std::string> inputsList(parser, "inputs", "");
     PCSX::ToolArgs::parse(parser, argc, argv);
@@ -807,7 +810,7 @@ Part of PCSX-Redux - https://github.com/pcsx-redux/pcsx-redux
 
     if (asksForHelp || !oneInput || !hasOutput || !hasSoundfont || !hasBankOutput) {
         fmt::print(R"(
-Usage: {} input.mid -s soundfont.sf2 -o output.psm -b output.vab [-i output.vb] [-l maxlayers] [-h]
+Usage: {} input.mid -s soundfont.sf2 -o output.psm -b output.vab [-i output.vb] [-l maxlayers] [-f] [-h]
   input.mid          mandatory: the input MIDI file.
   -s soundfont.sf2   mandatory: the SoundFont instrument bank.
   -o output.psm      mandatory: the output PSM event stream file.
@@ -819,17 +822,13 @@ Usage: {} input.mid -s soundfont.sf2 -o output.psm -b output.vab [-i output.vb] 
   -l maxlayers       optional: max overlapping SF2 regions per note (default 0 = unlimited).
                      Setting to 1 disables layered instruments. Useful when voice
                      count is limited and layers cause excessive voice stealing.
+  -f                 optional: when the samples do not fit in SPU RAM, halve the rate of the
+                     samples that lose the least high-frequency content, one at a time (down
+                     to a quarter), until they fit.
   -h                 display this help and exit.
 )",
                    argv[0]);
         return asksForHelp ? 0 : -1;
-    }
-
-    // Read input MIDI file
-    FilePtr midiFile(new PCSX::PosixFile(std::string(inputs[0]).c_str()));
-    if (midiFile->failed()) {
-        fmt::print(stderr, "Error: unable to open MIDI file: {}\n", inputs[0]);
-        return -1;
     }
 
     // Read SoundFont file
@@ -844,28 +843,67 @@ Usage: {} input.mid -s soundfont.sf2 -o output.psm -b output.vab [-i output.vb] 
     auto sf2Slice = sf2File->read(sf2Size);
     const uint8_t* sf2Data = (const uint8_t*)sf2Slice.data();
 
-    // Parse MIDI
-    ConvertContext ctx;
-    if (!ctx.midi.parse(midiFile)) {
-        fmt::print(stderr, "Error: failed to parse MIDI file\n");
-        return -1;
-    }
-    fmt::print("MIDI: format {}, {} tracks, {} tpqn, {} events\n", ctx.midi.format, ctx.midi.trackCount, ctx.midi.tpqn,
-               ctx.midi.events.size());
-
-    // Load SoundFont
-    ctx.sf2 = tsf_load_memory(sf2Data, (int)sf2Size);
-    if (!ctx.sf2) {
-        fmt::print(stderr, "Error: failed to load SoundFont\n");
-        return -1;
-    }
-    fmt::print("SoundFont: {} presets\n", tsf_get_presetcount(ctx.sf2));
-
-    ctx.maxLayers = maxLayersOpt.value_or(0);
+    const bool fit = args::get(fitFlag);
+    // One conversion pass. Fit mode reruns it with more samples decimated until they fit.
+    auto runPass = [&](const std::map<SampleKey, int>& decimate, bool verbose) -> std::unique_ptr<ConvertContext> {
+        auto owned = std::make_unique<ConvertContext>();
+        ConvertContext& ctx = *owned;
+        ctx.decimate = decimate;
+        FilePtr midiFile(new PCSX::PosixFile(std::string(inputs[0]).c_str()));
+        if (midiFile->failed()) {
+            fmt::print(stderr, "Error: unable to open MIDI file: {}\n", inputs[0]);
+            return nullptr;
+        }
+        if (!ctx.midi.parse(midiFile)) {
+            fmt::print(stderr, "Error: failed to parse MIDI file\n");
+            return nullptr;
+        }
+        if (verbose) {
+            fmt::print("MIDI: format {}, {} tracks, {} tpqn, {} events\n", ctx.midi.format, ctx.midi.trackCount,
+                       ctx.midi.tpqn, ctx.midi.events.size());
+        }
+        ctx.sf2 = tsf_load_memory(sf2Data, (int)sf2Size);
+        if (!ctx.sf2) {
+            fmt::print(stderr, "Error: failed to load SoundFont\n");
+            return nullptr;
+        }
+        if (verbose) fmt::print("SoundFont: {} presets\n", tsf_get_presetcount(ctx.sf2));
+        ctx.maxLayers = maxLayersOpt.value_or(0);
+        ctx.generate();
+        return owned;
+    };
 
     // Generate PSM events and build VAB
     fmt::print("Converting...\n");
-    ctx.generate();
+    std::map<SampleKey, int> decimate;
+    auto ctxp = runPass(decimate, true);
+    if (!ctxp) return -1;
+    while (fit && ctxp->nextSpuAddr > SPU_RAM_SIZE) {
+        // Pick the sample whose next halving loses the least energy above the new Nyquist.
+        const SampleKey* best = nullptr;
+        int bestFactor = 0;
+        double bestShare = 0.0;
+        for (auto& [key, idx] : ctxp->sampleMap) {
+            auto d = decimate.find(key);
+            int next = (d == decimate.end() ? 1 : d->second) * 2;
+            if (next > 4) continue;
+            double share = PCSX::MidiConverter::highBandShare(ctxp->sf2, key, next);
+            if (!best || share < bestShare) {
+                best = &key;
+                bestFactor = next;
+                bestShare = share;
+            }
+        }
+        if (!best) break;
+        fmt::print("Fit: {} bytes over, rate of sample at {} divided by {} ({:.2f}% of its energy above the new "
+                   "Nyquist)\n",
+                   ctxp->nextSpuAddr - SPU_RAM_SIZE, best->offset, bestFactor, bestShare * 100.0);
+        decimate[*best] = bestFactor;
+        tsf_close(ctxp->sf2);
+        ctxp = runPass(decimate, false);
+        if (!ctxp) return -1;
+    }
+    ConvertContext& ctx = *ctxp;
 
     // Compute total tone count
     uint16_t totalTones = 0;

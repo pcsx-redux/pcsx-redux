@@ -168,7 +168,10 @@ void sf2RegionToSpuADSR(tsf_region* region, bool isDrum, uint16_t& adsrLo, uint1
 std::vector<tsf_region*> findRegions(tsf* sf2, int presetIndex, int note, int velocity);
 size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSample>& samples,
                         std::map<SampleKey, size_t>& sampleMap, uint32_t& nextSpuAddr,
-                        uint32_t maxSpuAddr = SPU_RAM_SIZE, bool warnPitchCeiling = false);
+                        uint32_t maxSpuAddr = SPU_RAM_SIZE, bool warnPitchCeiling = false,
+                        const std::map<SampleKey, int>* decimate = nullptr);
+std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor);
+double highBandShare(tsf* sf2, const SampleKey& key, int factor);
 int32_t findLoopPointTick(const MidiFile& midi);
 void extractMidiMetadata(const MidiFile& midi, std::string& trackName, std::string& copyright);
 
@@ -400,6 +403,68 @@ inline bool encodeSample(const int16_t* pcm, size_t sampleCount, bool loop, size
     return true;
 }
 
+// Low-pass below the new Nyquist (windowed sinc, 63 taps) and keep every factor-th sample. Used
+// by the converters' fit mode to shrink a sample that does not fit in SPU RAM; the caller divides
+// the sample rate by the same factor, so the pitch math stays right.
+inline std::vector<double> lowPassPcm(const std::vector<int16_t>& pcm, int factor) {
+    constexpr int kHalf = 31;
+    constexpr double kPi = 3.14159265358979323846;
+    const double cutoff = 0.5 / factor;
+    double taps[2 * kHalf + 1];
+    double sum = 0.0;
+    for (int i = -kHalf; i <= kHalf; i++) {
+        double x = 2.0 * cutoff * i;
+        double sinc = (i == 0) ? 1.0 : sin(kPi * x) / (kPi * x);
+        double window = 0.54 + 0.46 * cos(kPi * i / (kHalf + 1));
+        taps[i + kHalf] = 2.0 * cutoff * sinc * window;
+        sum += taps[i + kHalf];
+    }
+    for (auto& t : taps) t /= sum;
+    std::vector<double> out(pcm.size());
+    for (size_t n = 0; n < pcm.size(); n++) {
+        double acc = 0.0;
+        for (int i = -kHalf; i <= kHalf; i++) {
+            ptrdiff_t k = (ptrdiff_t)n + i;
+            if (k < 0 || k >= (ptrdiff_t)pcm.size()) continue;
+            acc += taps[i + kHalf] * pcm[k];
+        }
+        out[n] = acc;
+    }
+    return out;
+}
+
+inline std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor) {
+    if (factor <= 1) return pcm;
+    auto filtered = lowPassPcm(pcm, factor);
+    std::vector<int16_t> out;
+    out.reserve(pcm.size() / factor + 1);
+    for (size_t n = 0; n < filtered.size(); n += factor) {
+        double v = std::round(filtered[n]);
+        if (v > 32767.0) v = 32767.0;
+        if (v < -32768.0) v = -32768.0;
+        out.push_back((int16_t)v);
+    }
+    return out;
+}
+
+// Share of a sample's energy above the Nyquist of a rate divided by factor: what decimating it
+// by that factor throws away. The fit mode decimates the samples where this is smallest first.
+inline double highBandShare(tsf* sf2, const SampleKey& key, int factor) {
+    std::vector<int16_t> pcm(key.end - key.offset);
+    for (size_t i = 0; i < pcm.size(); i++) {
+        float v = sf2->fontSamples[key.offset + i] * 32767.0f;
+        pcm[i] = (int16_t)std::clamp(v, -32768.0f, 32767.0f);
+    }
+    auto low = lowPassPcm(pcm, factor);
+    double total = 0.0, high = 0.0;
+    for (size_t i = 0; i < pcm.size(); i++) {
+        double d = pcm[i] - low[i];
+        total += (double)pcm[i] * pcm[i];
+        high += d * d;
+    }
+    return total > 0.0 ? high / total : 0.0;
+}
+
 // The SPU can only loop on 28-sample ADPCM block boundaries, and the loop always runs to the
 // end of the sample. Rebuild a looped sample so that it ends exactly at the loop end, the loop
 // starts on a block boundary, and the loop length is a whole number of blocks. The loop is
@@ -565,7 +630,7 @@ inline std::vector<tsf_region*> findRegions(tsf* sf2, int presetIndex, int note,
 
 inline size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSample>& samples,
                                std::map<SampleKey, size_t>& sampleMap, uint32_t& nextSpuAddr, uint32_t maxSpuAddr,
-                               bool warnPitchCeiling) {
+                               bool warnPitchCeiling, const std::map<SampleKey, int>* decimate) {
     bool keyHasLoop = (region->loop_mode == TSF_LOOPMODE_CONTINUOUS || region->loop_mode == TSF_LOOPMODE_SUSTAIN) &&
                       region->loop_start >= region->offset && region->loop_end > region->loop_start &&
                       region->loop_end < region->end;
@@ -592,19 +657,32 @@ inline size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSamp
         pcm[i] = (int16_t)v;
     }
 
+    // Fit mode: a sample chosen for decimation is low-passed and thinned, its loop points and
+    // rate divided by the same factor.
+    int factor = 1;
+    if (decimate) {
+        auto d = decimate->find(key);
+        if (d != decimate->end()) factor = d->second;
+    }
+    if (factor > 1) pcm = decimatePcm(pcm, factor);
+
     // Handle loop points
     bool hasLoop = keyHasLoop;
     size_t loopStart = 0;
     double loopCents = 0.0;
     if (hasLoop) {
         // tsf's loop_end is inclusive.
-        size_t ls = region->loop_start - region->offset;
-        size_t le = region->loop_end - region->offset + 1;
-        pcm = alignLoop(pcm, ls, le, loopStart, loopCents);
+        size_t ls = (region->loop_start - region->offset) / factor;
+        size_t le = std::min<size_t>((region->loop_end - region->offset + 1) / factor, pcm.size());
+        if (le > ls) {
+            pcm = alignLoop(pcm, ls, le, loopStart, loopCents);
+        } else {
+            hasLoop = false;
+        }
     }
 
     SpuSample sample;
-    sample.sampleRate = region->sample_rate;
+    sample.sampleRate = region->sample_rate / factor;
     sample.rootKey = region->pitch_keycenter;
     sample.transpose = region->transpose;
     sample.tune = region->tune + (int)lround(loopCents);
