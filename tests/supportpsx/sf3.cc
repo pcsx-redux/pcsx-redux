@@ -244,8 +244,8 @@ struct LoopedFont {
         region.pitch_keycenter = rootKey;
     }
     PCSX::MidiConverter::SampleKey key() const {
-        return {region.offset,     region.end,  1, region.loop_start, region.loop_end, region.pitch_keycenter,
-                region.transpose, region.tune};
+        return {region.offset,          region.end,       1,          region.loop_start, region.loop_end,
+                region.pitch_keycenter, region.transpose, region.tune};
     }
     PCSX::MidiConverter::SpuSample encode(int factor) {
         std::vector<PCSX::MidiConverter::SpuSample> samples;
@@ -366,24 +366,24 @@ TEST(MidiConverterFit, VabFitSkipsSamplesWhoseCenterOverflows) {
     PCSX::MidiConverter::SampleKey key;
     int factor = 0;
     double share = 0.0;
-    bool picked = PCSX::MidiConverter::pickFitCandidate(&f.font, sampleMap, samples, decimate, true, key, factor,
-                                                        share);
+    bool picked =
+        PCSX::MidiConverter::pickFitCandidate(&f.font, sampleMap, samples, decimate, true, key, factor, share);
     if (picked) {
         // Whatever the fit mode picks has to keep its pitch at the decimated rate.
         auto half = f.encode(factor);
         PCSX::MidiConverter::vabCenterShift(half.sampleRate, 120, 0, half.tune, center, shift);
         double wanted = 120.0 + 12.0 * log2(44100.0 / half.sampleRate) - half.tune / 100.0;
         double cents = (wanted - (center - shift / 100.0)) * 100.0;
-        EXPECT_LT(fabs(cents), 1.0) << "factor " << factor << ": center " << center << " shift " << shift
-                                    << " plays " << cents << " cents sharp";
+        EXPECT_LT(fabs(cents), 1.0) << "factor " << factor << ": center " << center << " shift " << shift << " plays "
+                                    << cents << " cents sharp";
     }
     EXPECT_FALSE(picked);
     // The same sample with a low root key can be halved.
     LoopedFont low(pcm, 1024, 2024, 44100, 60);
     samples = {low.encode(1)};
     sampleMap = {{low.key(), 0}};
-    EXPECT_TRUE(PCSX::MidiConverter::pickFitCandidate(&low.font, sampleMap, samples, decimate, true, key, factor,
-                                                       share));
+    EXPECT_TRUE(
+        PCSX::MidiConverter::pickFitCandidate(&low.font, sampleMap, samples, decimate, true, key, factor, share));
     EXPECT_EQ(factor, 2);
 }
 

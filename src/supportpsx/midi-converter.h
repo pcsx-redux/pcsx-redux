@@ -170,8 +170,7 @@ size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSample>& sa
                         std::map<SampleKey, size_t>& sampleMap, uint32_t& nextSpuAddr,
                         uint32_t maxSpuAddr = SPU_RAM_SIZE, bool warnPitchCeiling = false,
                         const std::map<SampleKey, int>* decimate = nullptr);
-std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart = 0,
-                                 size_t loopEnd = 0);
+std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart = 0, size_t loopEnd = 0);
 double highBandShare(tsf* sf2, const SampleKey& key, int factor);
 int32_t findLoopPointTick(const MidiFile& midi);
 void extractMidiMetadata(const MidiFile& midi, std::string& trackName, std::string& copyright);
@@ -445,8 +444,7 @@ inline std::vector<double> lowPassPcm(const std::vector<int16_t>& pcm, int facto
     return out;
 }
 
-inline std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart,
-                                        size_t loopEnd) {
+inline std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart, size_t loopEnd) {
     if (factor <= 1) return pcm;
     auto filtered = lowPassPcm(pcm, factor, loopStart, loopEnd);
     std::vector<int16_t> out;
