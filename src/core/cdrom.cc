@@ -1953,9 +1953,13 @@ class CDRomImpl final : public PCSX::CDRom {
             case 0x21: {
                 // Switches: bit 0 is the sled at its inner limit (POS0), bit 1 the lid open. A
                 // SCPH-9002 spinning a disc answers 00h, a SCPH-1001 with the lid open 02h, and
-                // idle drives 01h. The head position is not modelled, so bit 0 stays clear.
+                // idle drives 01h. The sled is parked at POS0 whenever the motor is stopped (set
+                // within about 200ms of Stop completing on a SCPH-9002, reported here at once),
+                // and away from it while the disc spins or is paused. A SCPH-1001 with the lid
+                // open answered 02h, so bit 0 stays clear then.
                 QueueElement response;
-                response.pushPayloadData(isLidOpen() ? 0x02 : 0x00);
+                const bool lidOpen = isLidOpen();
+                response.pushPayloadData((lidOpen ? 0x02 : 0x00) | ((!lidOpen && !m_motorOn) ? 0x01 : 0x00));
                 maybeTriggerIRQ(Cause::Acknowledge, response);
                 break;
             }
