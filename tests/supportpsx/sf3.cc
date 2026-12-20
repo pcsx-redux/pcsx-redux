@@ -443,3 +443,25 @@ TEST(MidiConverterFit, VabFitJudgesTheHalvedTuning) {
     EXPECT_EQ(checked, 5 * 26 * 11);
     EXPECT_EQ(mismatches, 0);
 }
+
+// Third review round: the fit mode scores a candidate on the PCM that is encoded. A looped sample
+// is cut at its loop end and filtered with periodic loop context, so samples after the loop end
+// must not move its score, or a harmless tail could steer the fit onto a worse candidate.
+TEST(MidiConverterFit, HighBandShareIgnoresThePostLoopTail) {
+    std::vector<int16_t> quiet(4096), noisy(4096);
+    uint32_t lcg = 12345;
+    for (size_t i = 0; i < quiet.size(); i++) {
+        int16_t v = (int16_t)std::lround(12000.0 * sin(2.0 * std::numbers::pi * i / 100.0));
+        quiet[i] = noisy[i] = v;
+        if (i >= 2024) {
+            lcg = lcg * 1664525u + 1013904223u;
+            quiet[i] = 0;
+            noisy[i] = (int16_t)((int)(lcg >> 16) % 20000 - 10000);
+        }
+    }
+    LoopedFont a(quiet, 1024, 2024), b(noisy, 1024, 2024);
+    double sa = PCSX::MidiConverter::highBandShare(&a.font, a.key(), 2);
+    double sb = PCSX::MidiConverter::highBandShare(&b.font, b.key(), 2);
+    EXPECT_LT(sa, 0.001);
+    EXPECT_NEAR(sa, sb, 1e-9) << "post-loop tail moved the score from " << sa << " to " << sb;
+}

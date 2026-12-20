@@ -460,13 +460,18 @@ inline std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int fac
 
 // Share of a sample's energy above the Nyquist of a rate divided by factor: what decimating it
 // by that factor throws away. The fit mode decimates the samples where this is smallest first.
+// A looped sample is scored like it is encoded: cut at its loop end and filtered with periodic
+// loop context, so PCM after the loop end, which is never played, does not count.
 inline double highBandShare(tsf* sf2, const SampleKey& key, int factor) {
-    std::vector<int16_t> pcm(key.end - key.offset);
+    // tsf's loop_end is inclusive.
+    size_t loopStart = key.hasLoop ? key.loopStart - key.offset : 0;
+    size_t loopEnd = key.hasLoop ? key.loopEnd - key.offset + 1 : 0;
+    std::vector<int16_t> pcm(key.hasLoop ? loopEnd : key.end - key.offset);
     for (size_t i = 0; i < pcm.size(); i++) {
         float v = sf2->fontSamples[key.offset + i] * 32767.0f;
         pcm[i] = (int16_t)std::clamp(v, -32768.0f, 32767.0f);
     }
-    auto low = lowPassPcm(pcm, factor);
+    auto low = lowPassPcm(pcm, factor, loopStart, loopEnd);
     double total = 0.0, high = 0.0;
     for (size_t i = 0; i < pcm.size(); i++) {
         double d = pcm[i] - low[i];
