@@ -324,3 +324,23 @@ TEST(MidiConverterFit, DecimatedLoopKeepsItsPitch) {
         EXPECT_LT(fabs(cents), 1.0) << "factor " << factor << ": loop pitch off by " << cents << " cents";
     }
 }
+
+// Review finding 3: a loop that is a single ADPCM block is both the loop start and the loop
+// end, so its flags need the start bit and the end bit (0x07), or the voice runs past it.
+TEST(MidiConverterFit, SingleBlockLoopHasStartAndEndFlags) {
+    std::vector<int16_t> pcm(84);
+    for (size_t i = 0; i < pcm.size(); i++) pcm[i] = (int16_t)(1000 * (i % 28));
+    PCSX::MidiConverter::SpuSample one, two, three;
+    PCSX::MidiConverter::encodeSample(pcm.data(), 28, true, 0, one);
+    PCSX::MidiConverter::encodeSample(pcm.data(), 56, true, 28, two);
+    PCSX::MidiConverter::encodeSample(pcm.data(), 84, true, 28, three);
+    ASSERT_EQ(one.adpcmData.size(), 16u);
+    EXPECT_EQ(one.adpcmData[1], 0x07);
+    ASSERT_EQ(two.adpcmData.size(), 32u);
+    EXPECT_EQ(two.adpcmData[1], 0x00);
+    EXPECT_EQ(two.adpcmData[16 + 1], 0x07);
+    // A longer loop keeps separate start and end blocks.
+    ASSERT_EQ(three.adpcmData.size(), 48u);
+    EXPECT_EQ(three.adpcmData[16 + 1], 0x06);
+    EXPECT_EQ(three.adpcmData[32 + 1], 0x03);
+}

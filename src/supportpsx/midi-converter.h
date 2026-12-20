@@ -375,10 +375,10 @@ inline bool encodeSample(const int16_t* pcm, size_t sampleCount, bool loop, size
     for (size_t b = 0; b < totalBlocks; b++) {
         PCSX::ADPCM::Encoder::BlockAttribute attr;
         if (loop) {
-            if (b == loopStartBlock) {
-                attr = PCSX::ADPCM::Encoder::BlockAttribute::LoopStart;
-            } else if (b == totalBlocks - 1) {
+            if (b == totalBlocks - 1) {
                 attr = PCSX::ADPCM::Encoder::BlockAttribute::LoopEnd;
+            } else if (b == loopStartBlock) {
+                attr = PCSX::ADPCM::Encoder::BlockAttribute::LoopStart;
             } else if (b > loopStartBlock) {
                 attr = PCSX::ADPCM::Encoder::BlockAttribute::LoopBody;
             } else {
@@ -389,6 +389,9 @@ inline bool encodeSample(const int16_t* pcm, size_t sampleCount, bool loop, size
                                           : PCSX::ADPCM::Encoder::BlockAttribute::OneShot;
         }
         encoder.processSPUBlock(&padded[b * 28], &out.adpcmData[b * 16], attr);
+        // A loop of a single block starts and ends on it. The encoder has no attribute for that,
+        // so add the loop start bit to the loop end flags: 0x03 | 0x04 = 0x07.
+        if (loop && b == loopStartBlock && b == totalBlocks - 1) out.adpcmData[b * 16 + 1] |= 0x04;
     }
 
     if (!loop) {
