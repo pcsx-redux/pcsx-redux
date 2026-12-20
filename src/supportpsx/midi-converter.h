@@ -519,11 +519,30 @@ inline bool vabCenterShift(uint32_t sampleRate, int rootKey, int transpose, int 
     return exact;
 }
 
+// How alignLoop will rebuild a loop of loopLen samples on blocks of blockSize samples: the unroll
+// count and the block count it picks, and the pitch change in cents that the resampling causes.
+inline double alignLoopPlan(size_t loopLen, size_t blockSize, size_t& bestUnroll, size_t& bestBlocks) {
+    bestUnroll = 1;
+    bestBlocks = 1;
+    double bestError = 1e9;
+    for (size_t unroll = 1; unroll <= 64 && (unroll == 1 || unroll * loopLen <= 4096); unroll++) {
+        size_t len = unroll * loopLen;
+        size_t blocks = std::max<size_t>(1, (len + blockSize / 2) / blockSize);
+        double error = fabs(log2((double)(blocks * blockSize) / (double)len));
+        if (error < bestError - 1e-9) {
+            bestError = error;
+            bestUnroll = unroll;
+            bestBlocks = blocks;
+        }
+        if (error < 0.0005) break;  // under a cent
+    }
+    return 1200.0 * log2((double)(bestBlocks * blockSize) / (double)(bestUnroll * loopLen));
+}
+
 // Fit mode: pick the sample whose next halving (down to a quarter of its rate) loses the least
 // energy above the new Nyquist. Returns false when no sample can be halved again. With vabPitch,
-// a sample is only halved while its VAB center and shift can still hold its pitch; the tuning
-// used for that check is the current one, which can still move by the few cents of the loop
-// correction.
+// a sample is only halved while its VAB center and shift can still hold its pitch, checked with
+// the tuning the halved sample will store.
 inline bool pickFitCandidate(tsf* sf2, const std::map<SampleKey, size_t>& sampleMap,
                              const std::vector<SpuSample>& samples, const std::map<SampleKey, int>& decimate,
                              bool vabPitch, SampleKey& bestKey, int& bestFactor, double& bestShare) {
@@ -533,10 +552,18 @@ inline bool pickFitCandidate(tsf* sf2, const std::map<SampleKey, size_t>& sample
         int next = (d == decimate.end() ? 1 : d->second) * 2;
         if (next > 4) continue;
         if (vabPitch) {
-            // The decimated rate is the region rate divided by next, which is the current rate halved.
+            // The decimated rate is the region rate divided by next, which is the current rate halved,
+            // and the tuning is the one the halved pass will store: the region tune plus the loop
+            // correction alignLoop makes on blocks of 28 * next samples.
             const SpuSample& s = samples[idx];
+            int tune = key.tune;
+            if (key.hasLoop) {
+                size_t unroll, blocks;
+                // tsf's loop_end is inclusive.
+                tune += (int)lround(alignLoopPlan(key.loopEnd - key.loopStart + 1, 28 * (size_t)next, unroll, blocks));
+            }
             int center, shift;
-            if (!vabCenterShift(s.sampleRate / 2, (int)s.rootKey, s.transpose, s.tune, center, shift)) continue;
+            if (!vabCenterShift(s.sampleRate / 2, (int)s.rootKey, s.transpose, tune, center, shift)) continue;
         }
         double share = highBandShare(sf2, key, next);
         if (!found || share < bestShare) {
@@ -560,23 +587,9 @@ inline bool pickFitCandidate(tsf* sf2, const std::map<SampleKey, size_t>& sample
 inline std::vector<int16_t> alignLoop(const std::vector<int16_t>& pcm, size_t ls, size_t le, size_t& newLoopStart,
                                       double& loopCents, size_t blockSize = 28) {
     size_t loopLen = le - ls;
-    size_t bestUnroll = 1, bestBlocks = 1;
-    double bestError = 1e9;
-    for (size_t unroll = 1; unroll <= 64 && (unroll == 1 || unroll * loopLen <= 4096); unroll++) {
-        size_t len = unroll * loopLen;
-        size_t blocks = std::max<size_t>(1, (len + blockSize / 2) / blockSize);
-        double error = fabs(log2((double)(blocks * blockSize) / (double)len));
-        if (error < bestError - 1e-9) {
-            bestError = error;
-            bestUnroll = unroll;
-            bestBlocks = blocks;
-        }
-        if (error < 0.0005) break;  // under a cent
-    }
-    double srcLoop = (double)(bestUnroll * loopLen);
-    double dstLoop = (double)(bestBlocks * blockSize);
-    double ratio = dstLoop / srcLoop;
-    loopCents = 1200.0 * log2(ratio);
+    size_t bestUnroll, bestBlocks;
+    loopCents = alignLoopPlan(loopLen, blockSize, bestUnroll, bestBlocks);
+    double ratio = (double)(bestBlocks * blockSize) / (double)(bestUnroll * loopLen);
 
     // Source reader that wraps inside the loop, so the loop is resampled as a periodic signal.
     auto src = [&](long i) -> double {

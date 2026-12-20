@@ -405,3 +405,41 @@ TEST(MidiConverterFit, SpdFitCountsTheUploadPadding) {
     EXPECT_FALSE(PCSX::MidiConverter::spdSamplesOverflow(samples, next - 16, maxSpuAddr));
     EXPECT_TRUE(PCSX::MidiConverter::spdSamplesOverflow(samples, maxSpuAddr + 16, maxSpuAddr));
 }
+
+// Second review round: midi2psm's fit check has to judge a halving with the tuning the halved
+// sample will store, which carries the loop correction for blocks of 28 * factor samples, not
+// the current one. Sweep root keys, tunes and loop lengths around the clamp limit and require
+// that a sample is picked exactly when its halved encoding still holds its pitch.
+TEST(MidiConverterFit, VabFitJudgesTheHalvedTuning) {
+    std::vector<int16_t> pcm(4096);
+    for (size_t i = 0; i < pcm.size(); i++) {
+        pcm[i] = (int16_t)std::lround(12000.0 * sin(2.0 * std::numbers::pi * i / 31.0));
+    }
+    int checked = 0, mismatches = 0;
+    for (int rootKey = 114; rootKey <= 118; rootKey++) {
+        for (int tune = -50; tune <= 0; tune += 2) {
+            for (unsigned loopLen = 150; loopLen <= 160; loopLen++) {
+                LoopedFont f(pcm, 1024, 1024 + loopLen, 44100, rootKey);
+                f.region.tune = tune;
+                std::vector<PCSX::MidiConverter::SpuSample> samples = {f.encode(1)};
+                std::map<PCSX::MidiConverter::SampleKey, size_t> sampleMap = {{f.key(), 0}};
+                std::map<PCSX::MidiConverter::SampleKey, int> decimate;
+                PCSX::MidiConverter::SampleKey key;
+                int factor = 0, center, shift;
+                double share = 0.0;
+                bool picked = PCSX::MidiConverter::pickFitCandidate(&f.font, sampleMap, samples, decimate, true, key,
+                                                                    factor, share);
+                auto half = f.encode(2);
+                bool holds = PCSX::MidiConverter::vabCenterShift(half.sampleRate, rootKey, 0, half.tune, center, shift);
+                checked++;
+                if (picked != holds) {
+                    mismatches++;
+                    ADD_FAILURE() << "root " << rootKey << " tune " << tune << " loop " << loopLen << ": picked "
+                                  << picked << ", halved tune " << half.tune << " holds " << holds;
+                }
+            }
+        }
+    }
+    EXPECT_EQ(checked, 5 * 26 * 11);
+    EXPECT_EQ(mismatches, 0);
+}
