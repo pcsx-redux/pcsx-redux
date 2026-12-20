@@ -172,6 +172,7 @@ class CDRomImpl final : public PCSX::CDRom {
         m_responseFifo[0].clear();
         m_responseFifo[1].clear();
         m_readingState = ReadingState::None;
+        m_readingType = ReadingType::None;
     }
 
     void fifoScheduledCallback() override {
