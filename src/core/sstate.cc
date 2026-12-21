@@ -36,6 +36,7 @@
 #include "core/sio.h"
 #include "core/sio1.h"
 #include "spu/interface.h"
+#include "support/zfile.h"
 
 namespace {
 
@@ -782,6 +783,20 @@ bool PCSX::SaveStates::load(std::string_view data) {
     announceBiosMismatch(biosMismatch);
 
     return true;
+}
+
+bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
+    uint8_t magic[2];
+    if (file->failed() || file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return false;
+    if (magic[0] != 0x1f || magic[1] != 0x8b) return false;
+    file->rSeek(0, SEEK_SET);
+    ZReader z(file);
+    if (z.failed()) return false;
+    // The SaveStateInfo message is field 1, so its version string sits in the first few bytes.
+    char head[64];
+    ssize_t n = z.read(head, sizeof(head));
+    if (n <= 0) return false;
+    return std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
 }
 
 bool PCSX::SaveStates::loadSafe(std::string&& data) {

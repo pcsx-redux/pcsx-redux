@@ -1678,6 +1678,13 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
     bool success = false;
     IO<File> file = new PosixFile(path);
 
+    // Is this a save state ?
+    if (SaveStates::looksLikeSaveState(file)) {
+        loadSaveState(std::filesystem::absolute(path));
+        return;
+    }
+    file->rSeek(0, SEEK_SET);
+
     // Is this something that looks like a binary we can load ?
     try {
         BinaryLoader::Info info;
