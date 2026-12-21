@@ -1596,8 +1596,11 @@ PCSX::GPU::TPage::TPage(uint32_t value) {
 
 PCSX::GPU::DrawEnvironment PCSX::GPU::drawEnvironment() const {
     // A textured primitive sets the texture page as well, so it comes from the decoder, not GP0(E1h).
-    return {m_lastTPage.raw & c_PacketInfoMask, m_envRaw[2] & c_PacketInfoMask, m_envRaw[3] & c_PacketInfoMask,
-            m_envRaw[4] & c_PacketInfoMask,    m_envRaw[5] & c_PacketInfoMask, m_envRaw[6] & c_PacketInfoMask};
+    DrawEnvironment env = {m_lastTPage.raw & c_PacketInfoMask, m_envRaw[2] & c_PacketInfoMask,
+                           m_envRaw[3] & c_PacketInfoMask,     m_envRaw[4] & c_PacketInfoMask,
+                           m_envRaw[5] & c_PacketInfoMask,     m_envRaw[6] & c_PacketInfoMask};
+    for (unsigned i = 0; i < 6; i++) env.display[i] = m_statusControl[DrawEnvironment::c_displayCommands[i]];
+    return env;
 }
 
 void PCSX::GPU::restoreDrawEnvironment(const DrawEnvironment &env) {
@@ -2291,10 +2294,102 @@ bool PCSX::GPU::Logged::isInsideLine(int x, int y, int x1, int y1, int x2, int y
     }
 }
 
-void PCSX::GPU::getRestoreSequence(std::vector<uint32_t> &gp0, std::vector<uint32_t> &gp1) const {
-    gp1.clear();
-    gp1.push_back(0x00000000);
-    for (unsigned cmd : {3, 8, 6, 7, 5, 4}) gp1.push_back(m_statusControl[cmd]);
-    gp0.clear();
-    for (unsigned cmd = 1; cmd <= 6; cmd++) gp0.push_back(m_envRaw[cmd]);
+void PCSX::GPU::LoggedControl::encode(GPUDumper &out) const { out.gp1(value); }
+
+void PCSX::GPU::ClearCache::encode(GPUDumper &out) const { out.gp0(0x01000000); }
+void PCSX::GPU::Irq1Request::encode(GPUDumper &out) const { out.gp0(0x1f000000); }
+void PCSX::GPU::Nop::encode(GPUDumper &out) const { out.gp0(raw); }
+void PCSX::GPU::TPage::encode(GPUDumper &out) const { out.gp0(0xe1000000 | raw); }
+void PCSX::GPU::TWindow::encode(GPUDumper &out) const { out.gp0(0xe2000000 | raw); }
+void PCSX::GPU::DrawingAreaStart::encode(GPUDumper &out) const { out.gp0(0xe3000000 | raw); }
+void PCSX::GPU::DrawingAreaEnd::encode(GPUDumper &out) const { out.gp0(0xe4000000 | raw); }
+void PCSX::GPU::DrawingOffset::encode(GPUDumper &out) const { out.gp0(0xe5000000 | raw); }
+void PCSX::GPU::MaskBit::encode(GPUDumper &out) const { out.gp0(0xe6000000 | raw); }
+
+static uint32_t halves(unsigned low, unsigned high) { return (low & 0xffff) | (high << 16); }
+
+void PCSX::GPU::FastFill::encode(GPUDumper &out) const {
+    out.gp0(0x02000000 | color);
+    out.gp0(halves(x, y));
+    out.gp0(halves(w, h));
+}
+
+void PCSX::GPU::BlitVramVram::encode(GPUDumper &out) const {
+    out.gp0(0x80000000);
+    out.gp0(halves(sX, sY));
+    out.gp0(halves(dX, dY));
+    out.gp0(halves(w, h));
+}
+
+void PCSX::GPU::BlitRamVram::encode(GPUDumper &out) const {
+    out.gp0(0xa0000000);
+    out.gp0(halves(x, y));
+    out.gp0(halves(w, h));
+    out.gp0LE(data.data<uint32_t>(), data.size() / 4);
+}
+
+void PCSX::GPU::BlitVramRam::encode(GPUDumper &out) const {
+    out.gp0(0xc0000000);
+    out.gp0(halves(x, y));
+    out.gp0(halves(w, h));
+    const auto a = decoded();
+    out.read((a.w * a.h + 1) / 2);
+}
+
+template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
+          PCSX::GPU::Modulation modulation>
+void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::encode(GPUDumper &out) const {
+    uint32_t command = 0x20;
+    if constexpr (shading == Shading::Gouraud) command |= 0x10;
+    if constexpr (shape == Shape::Quad) command |= 0x08;
+    if constexpr (textured == Textured::Yes) command |= 0x04;
+    if constexpr (blend == Blend::Semi) command |= 0x02;
+    if constexpr (modulation == Modulation::Off) command |= 0x01;
+    for (unsigned i = 0; i < count; i++) {
+        if (i == 0) {
+            out.gp0((command << 24) | colors[0]);
+        } else if constexpr (shading == Shading::Gouraud) {
+            out.gp0(colors[i]);
+        }
+        out.gp0(encodeXY(x[i], y[i]));
+        if constexpr (textured == Textured::Yes) {
+            const uint32_t attribute = i == 0 ? clutraw : i == 1 ? tpage.raw : 0;
+            out.gp0(u[i] | (v[i] << 8) | (attribute << 16));
+        }
+    }
+}
+
+template <PCSX::GPU::Shading shading, PCSX::GPU::LineType lineType, PCSX::GPU::Blend blend>
+void PCSX::GPU::Line<shading, lineType, blend>::encode(GPUDumper &out) const {
+    uint32_t command = 0x40;
+    if constexpr (shading == Shading::Gouraud) command |= 0x10;
+    if constexpr (lineType == LineType::Poly) command |= 0x08;
+    if constexpr (blend == Blend::Semi) command |= 0x02;
+    for (unsigned i = 0; i < x.size(); i++) {
+        if (i == 0) {
+            out.gp0((command << 24) | colors[0]);
+        } else if constexpr (shading == Shading::Gouraud) {
+            out.gp0(colors[i]);
+        }
+        out.gp0(encodeXY(x[i], y[i]));
+    }
+    // No vertex or colour written above matches the terminator: the bits it tests are clear in them.
+    if constexpr (lineType == LineType::Poly) out.gp0(0x55555555);
+}
+
+template <PCSX::GPU::Size size, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend, PCSX::GPU::Modulation modulation>
+void PCSX::GPU::Rect<size, textured, blend, modulation>::encode(GPUDumper &out) const {
+    uint32_t command = 0x60;
+    if constexpr (size == Size::S1) command |= 0x08;
+    if constexpr (size == Size::S8) command |= 0x10;
+    if constexpr (size == Size::S16) command |= 0x18;
+    if constexpr (textured == Textured::Yes) command |= 0x04;
+    if constexpr (blend == Blend::Semi) command |= 0x02;
+    if constexpr (modulation == Modulation::Off) command |= 0x01;
+    uint32_t rgb = 0;
+    if constexpr ((textured == Textured::No) || (modulation == Modulation::On)) rgb = color;
+    out.gp0((command << 24) | rgb);
+    out.gp0(encodeXY(x, y));
+    if constexpr (textured == Textured::Yes) out.gp0(u | (v << 8) | (uint32_t(clutraw) << 16));
+    if constexpr (size == Size::Variable) out.gp0(halves(w, h));
 }

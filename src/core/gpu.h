@@ -189,7 +189,6 @@ class GPU {
     uint32_t getDrawingEndRaw() const { return m_drawingEndRaw; }
     uint32_t getDrawingOffsetRaw() const { return m_drawingOffsetRaw; }
     // Words that bring a freshly reset GPU to the current state, VRAM excluded.
-    void getRestoreSequence(std::vector<uint32_t> &gp0, std::vector<uint32_t> &gp1) const;
 
     bool m_showCfg = false;
     bool m_showDebug = false;
@@ -215,6 +214,10 @@ class GPU {
     // GPU logger can replay a frame from its own start rather than from wherever the last pass left them.
     struct DrawEnvironment {
         uint32_t tpage, twindow, areaStart, areaEnd, offset, mask;
+        // The GP1 words for the display, in the order a dump sends them. Replay leaves the display alone.
+        static constexpr unsigned c_displayCommands[6] = {3, 8, 6, 7, 5, 4};
+        uint32_t display[6];
+        uint32_t displayMode() const { return display[1]; }
     };
     DrawEnvironment drawEnvironment() const;
     void restoreDrawEnvironment(const DrawEnvironment &);
@@ -411,8 +414,12 @@ class GPU {
         // Set on textured nodes only: an untextured node has no texture fields to turn on.
         virtual std::optional<Textured> texturedType() const { return {}; }
         virtual void executeEdited(GPU *gpu, const Overlay &) { execute(gpu); }
+        // Writes the node to a GPU dump, as the GP0 or GP1 words that decode to it.
+        virtual void encode(GPUDumper &) const = 0;
+        virtual void encodeEdited(GPUDumper &out, const Overlay &) const { encode(out); }
         virtual void drawEditor(Overlay &) {}
         void addLine(AddTri &&, int x1, int y1, int x2, int y2);
+        static uint32_t encodeXY(int x, int y) { return (uint32_t(x) & 0x7ff) | ((uint32_t(y) & 0x7ff) << 16); }
 
         uint64_t frame;
         uint32_t value, length;
@@ -553,6 +560,7 @@ class GPU {
         std::string_view getName() override { return "Clear Cache"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write0(this); }
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
@@ -562,6 +570,7 @@ class GPU {
         std::string_view getName() override { return "Fast Fill"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { draw(gpu); }
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override;
         void getVertices(AddTri &&, PixelOp) override;
@@ -613,6 +622,7 @@ class GPU {
             auto copy = resolved();
             gpu->write0(&copy);
         }
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override;
         void getVertices(AddTri &&, PixelOp) override;
@@ -640,6 +650,7 @@ class GPU {
         std::string_view getName() override { return "RAM to VRAM blit"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override;
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override;
         void getVertices(AddTri &&, PixelOp) override;
@@ -687,6 +698,7 @@ class GPU {
         std::string_view getName() override { return "VRAM to RAM blit"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override {}
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override;
         void getVertices(AddTri &&, PixelOp) override;
@@ -706,6 +718,7 @@ class GPU {
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void drawLogNodeCommon();
         void execute(GPU *gpu) override { gpu->write0(this); }
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
@@ -733,6 +746,7 @@ class GPU {
         std::string_view getName() override { return "Texture Window"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write0(this); }
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
@@ -749,6 +763,7 @@ class GPU {
         std::string_view getName() override { return "Drawing Area Start"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write0(this); }
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
@@ -764,6 +779,7 @@ class GPU {
         std::string_view getName() override { return "Drawing Area End"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write0(this); }
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
@@ -779,6 +795,7 @@ class GPU {
         std::string_view getName() override { return "Drawing Offset"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write0(this); }
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
@@ -795,6 +812,7 @@ class GPU {
         std::string_view getName() override { return "Mask Bit"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write0(this); }
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
@@ -836,31 +854,40 @@ class GPU {
             return {};
         }
         void executeEdited(GPU *gpu, const Overlay &edits) override {
+            withEdits(edits, [gpu](auto &copy) { gpu->write0(&copy); });
+        }
+        void encode(GPUDumper &) const override;
+        void encodeEdited(GPUDumper &out, const Overlay &edits) const override {
+            withEdits(edits, [&out](auto &copy) { copy.encode(out); });
+        }
+        // Calls sink with an edited copy of the node, of the type the edits ask for.
+        template <typename Sink>
+        void withEdits(const Overlay &edits, Sink &&sink) const {
             if (edits.shading.value_or(shading) == Shading::Flat) {
-                executeEditedBlend<Shading::Flat>(gpu, edits);
+                withEditedBlend<Shading::Flat>(edits, sink);
             } else {
-                executeEditedBlend<Shading::Gouraud>(gpu, edits);
+                withEditedBlend<Shading::Gouraud>(edits, sink);
             }
         }
-        template <Shading s>
-        void executeEditedBlend(GPU *gpu, const Overlay &edits) const {
+        template <Shading s, typename Sink>
+        void withEditedBlend(const Overlay &edits, Sink &&sink) const {
             if (edits.blend.value_or(blend) == Blend::Off) {
-                executeEditedModulation<s, Blend::Off>(gpu, edits);
+                withEditedModulation<s, Blend::Off>(edits, sink);
             } else {
-                executeEditedModulation<s, Blend::Semi>(gpu, edits);
+                withEditedModulation<s, Blend::Semi>(edits, sink);
             }
         }
-        template <Shading s, Blend b>
-        void executeEditedModulation(GPU *gpu, const Overlay &edits) const {
+        template <Shading s, Blend b, typename Sink>
+        void withEditedModulation(const Overlay &edits, Sink &&sink) const {
             // The modulation bit only exists in the layout of textured polygons.
             if constexpr (textured == Textured::No) {
-                drawEditedAs<textured, s, b, modulation>(gpu, edits);
+                withEditsAs<textured, s, b, modulation>(edits, sink);
             } else if (edits.textured == Textured::No) {
-                drawEditedAs<Textured::No, s, b, Modulation::Off>(gpu, edits);
+                withEditsAs<Textured::No, s, b, Modulation::Off>(edits, sink);
             } else if (edits.modulation.value_or(modulation) == Modulation::On) {
-                drawEditedAs<textured, s, b, Modulation::On>(gpu, edits);
+                withEditsAs<textured, s, b, Modulation::On>(edits, sink);
             } else {
-                drawEditedAs<textured, s, b, Modulation::Off>(gpu, edits);
+                withEditsAs<textured, s, b, Modulation::Off>(edits, sink);
             }
         }
         // The colour a vertex starts from before its edit: a raw texture decodes with neutral colours, and
@@ -873,8 +900,8 @@ class GPU {
         }
         // Every instantiation of one shape and texturing holds the same fields, so the edited copy can
         // be any of them. An untextured copy of a textured node takes every field but the texture ones.
-        template <Textured t, Shading s, Blend b, Modulation m>
-        void drawEditedAs(GPU *gpu, const Overlay &edits) const {
+        template <Textured t, Shading s, Blend b, Modulation m, typename Sink>
+        void withEditsAs(const Overlay &edits, Sink &&sink) const {
             Poly<s, shape, t, b, m> copy;
             static_cast<Command &>(copy) = *this;
             static_cast<Logged &>(copy) = *this;
@@ -913,7 +940,7 @@ class GPU {
                     copy.v[i] = v[i];
                 }
             }
-            gpu->write0(&copy);
+            sink(copy);
         }
         void drawEditor(Overlay &) override;
         void generateStatsInfo() override;
@@ -995,22 +1022,31 @@ class GPU {
         std::optional<Blend> blendType() const override { return blend; }
         std::optional<Shading> shadingType() const override { return shading; }
         void executeEdited(GPU *gpu, const Overlay &edits) override {
+            withEdits(edits, [gpu](auto &copy) { gpu->write0(&copy); });
+        }
+        void encode(GPUDumper &) const override;
+        void encodeEdited(GPUDumper &out, const Overlay &edits) const override {
+            withEdits(edits, [&out](auto &copy) { copy.encode(out); });
+        }
+        // Calls sink with an edited copy of the node, of the type the edits ask for.
+        template <typename Sink>
+        void withEdits(const Overlay &edits, Sink &&sink) const {
             if (edits.shading.value_or(shading) == Shading::Flat) {
-                executeEditedBlend<Shading::Flat>(gpu, edits);
+                withEditedBlend<Shading::Flat>(edits, sink);
             } else {
-                executeEditedBlend<Shading::Gouraud>(gpu, edits);
+                withEditedBlend<Shading::Gouraud>(edits, sink);
             }
         }
-        template <Shading s>
-        void executeEditedBlend(GPU *gpu, const Overlay &edits) const {
+        template <Shading s, typename Sink>
+        void withEditedBlend(const Overlay &edits, Sink &&sink) const {
             if (edits.blend.value_or(blend) == Blend::Off) {
-                drawEditedAs<s, Blend::Off>(gpu, edits);
+                withEditsAs<s, Blend::Off>(edits, sink);
             } else {
-                drawEditedAs<s, Blend::Semi>(gpu, edits);
+                withEditsAs<s, Blend::Semi>(edits, sink);
             }
         }
-        template <Shading s, Blend b>
-        void drawEditedAs(GPU *gpu, const Overlay &edits) const {
+        template <Shading s, Blend b, typename Sink>
+        void withEditsAs(const Overlay &edits, Sink &&sink) const {
             Line<s, lineType, b> copy;
             static_cast<Command &>(copy) = *this;
             static_cast<Logged &>(copy) = *this;
@@ -1032,7 +1068,7 @@ class GPU {
                 if (edits.x[i]) copy.x[i] = *edits.x[i];
                 if (edits.y[i]) copy.y[i] = *edits.y[i];
             }
-            gpu->write0(&copy);
+            sink(copy);
         }
         void drawEditor(Overlay &) override;
         void generateStatsInfo() override;
@@ -1099,23 +1135,32 @@ class GPU {
         }
         // No blend function edit: the renderers draw a rectangle with the current texture page, not this one.
         void executeEdited(GPU *gpu, const Overlay &edits) override {
+            withEdits(edits, [gpu](auto &copy) { gpu->write0(&copy); });
+        }
+        void encode(GPUDumper &) const override;
+        void encodeEdited(GPUDumper &out, const Overlay &edits) const override {
+            withEdits(edits, [&out](auto &copy) { copy.encode(out); });
+        }
+        // Calls sink with an edited copy of the node, of the type the edits ask for.
+        template <typename Sink>
+        void withEdits(const Overlay &edits, Sink &&sink) const {
             if ((textured == Textured::Yes) && (edits.textured == Textured::No)) {
-                executeEditedBlend<Textured::No>(gpu, edits);
+                withEditedBlend<Textured::No>(edits, sink);
             } else {
-                executeEditedBlend<textured>(gpu, edits);
+                withEditedBlend<textured>(edits, sink);
             }
         }
-        template <Textured t>
-        void executeEditedBlend(GPU *gpu, const Overlay &edits) const {
+        template <Textured t, typename Sink>
+        void withEditedBlend(const Overlay &edits, Sink &&sink) const {
             if (edits.blend.value_or(blend) == Blend::Off) {
-                drawEditedAs<t, Blend::Off>(gpu, edits);
+                withEditsAs<t, Blend::Off>(edits, sink);
             } else {
-                drawEditedAs<t, Blend::Semi>(gpu, edits);
+                withEditsAs<t, Blend::Semi>(edits, sink);
             }
         }
         // The untextured rectangles are only instantiated without modulation.
-        template <Textured t, Blend b>
-        void drawEditedAs(GPU *gpu, const Overlay &edits) const {
+        template <Textured t, Blend b, typename Sink>
+        void withEditsAs(const Overlay &edits, Sink &&sink) const {
             constexpr Modulation m = t == Textured::No ? Modulation::Off : modulation;
             Rect<size, t, b, m> copy;
             static_cast<Command &>(copy) = *this;
@@ -1141,7 +1186,7 @@ class GPU {
                 copy.twindow = twindow;
                 copy.clutraw = clutraw;
             }
-            gpu->write0(&copy);
+            sink(copy);
         }
         void drawEditor(Overlay &) override;
         void generateStatsInfo() override {}
@@ -1199,7 +1244,12 @@ class GPU {
         enum { READ_COLOR, READ_XY, READ_UV, READ_HW } m_state = READ_COLOR;
     };
 
-    struct CtrlReset : public Logged {
+    // A GP1 write. The logger keeps the word as sent in value.
+    struct LoggedControl : public Logged {
+        void encode(GPUDumper &) const override;
+    };
+
+    struct CtrlReset : public LoggedControl {
         std::string_view getName() override { return "Reset"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write1(this); }
@@ -1207,7 +1257,7 @@ class GPU {
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
     };
-    struct CtrlClearFifo : public Logged {
+    struct CtrlClearFifo : public LoggedControl {
         std::string_view getName() override { return "Clear Fifo"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write1(this); }
@@ -1220,6 +1270,7 @@ class GPU {
         std::string_view getName() override { return "IRQ Request"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override {}
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
@@ -1229,6 +1280,7 @@ class GPU {
         std::string_view getName() override { return "NOP"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override {}
+        void encode(GPUDumper &) const override;
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
@@ -1236,7 +1288,7 @@ class GPU {
         Nop(const Nop &other) = default;
         uint32_t raw;
     };
-    struct CtrlIrqAck : public Logged {
+    struct CtrlIrqAck : public LoggedControl {
         std::string_view getName() override { return "IRQ Ack"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override {}
@@ -1245,7 +1297,7 @@ class GPU {
         void getVertices(AddTri &&, PixelOp) override {}
     };
     // GP1(09h): opens or closes the upper VRAM bank. Replay keeps the gate the GPU has now.
-    struct CtrlVramSize : public Logged {
+    struct CtrlVramSize : public LoggedControl {
         std::string_view getName() override { return "VRAM Size"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override {}
@@ -1257,7 +1309,7 @@ class GPU {
         uint32_t raw;
     };
     // A GP1 word the emulated GPU does not act on, as sent.
-    struct CtrlUnknown : public Logged {
+    struct CtrlUnknown : public LoggedControl {
         std::string_view getName() override { return "Unknown Control"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override {}
@@ -1268,7 +1320,7 @@ class GPU {
         CtrlUnknown(const CtrlUnknown &other) = default;
         uint32_t raw;
     };
-    struct CtrlDisplayEnable : public Logged {
+    struct CtrlDisplayEnable : public LoggedControl {
         std::string_view getName() override { return "Display Enable"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write1(this); }
@@ -1281,7 +1333,7 @@ class GPU {
         CtrlDisplayEnable &operator=(const CtrlDisplayEnable &other) = default;
         bool enable;
     };
-    struct CtrlDmaSetting : public Logged {
+    struct CtrlDmaSetting : public LoggedControl {
         std::string_view getName() override { return "DMA Setting"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write1(this); }
@@ -1294,7 +1346,7 @@ class GPU {
         CtrlDmaSetting &operator=(const CtrlDmaSetting &other) = default;
         enum class Dma { Off, FifoQuery, Write, Read } dma;
     };
-    struct CtrlDisplayStart : public Logged {
+    struct CtrlDisplayStart : public LoggedControl {
         std::string_view getName() override { return "Display Start"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write1(this); }
@@ -1308,7 +1360,7 @@ class GPU {
         CtrlDisplayStart &operator=(const CtrlDisplayStart &other) = default;
         unsigned x, y;
     };
-    struct CtrlHorizontalDisplayRange : public Logged {
+    struct CtrlHorizontalDisplayRange : public LoggedControl {
         std::string_view getName() override { return "Horizontal Display Range"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write1(this); }
@@ -1322,7 +1374,7 @@ class GPU {
         CtrlHorizontalDisplayRange &operator=(const CtrlHorizontalDisplayRange &other) = default;
         unsigned x0, x1;
     };
-    struct CtrlVerticalDisplayRange : public Logged {
+    struct CtrlVerticalDisplayRange : public LoggedControl {
         std::string_view getName() override { return "Vertical Display Range"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write1(this); }
@@ -1336,7 +1388,7 @@ class GPU {
         CtrlVerticalDisplayRange &operator=(const CtrlVerticalDisplayRange &other) = default;
         unsigned y0, y1;
     };
-    struct CtrlDisplayMode : public Logged {
+    struct CtrlDisplayMode : public LoggedControl {
         std::string_view getName() override { return "Display Mode"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write1(this); }
@@ -1359,7 +1411,7 @@ class GPU {
         enum { CD_15BITS, CD_24BITS } depth;
         bool interlace;
     };
-    struct CtrlQuery : public Logged {
+    struct CtrlQuery : public LoggedControl {
         std::string_view getName() override { return "Query"; }
         void drawLogNode(unsigned itemIndex, const DrawLogSettings &) override;
         void execute(GPU *gpu) override { gpu->write1(this); }

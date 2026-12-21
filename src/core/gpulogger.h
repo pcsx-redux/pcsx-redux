@@ -28,6 +28,7 @@
 
 #include "core/gpu.h"
 #include "support/eventbus.h"
+#include "support/file.h"
 #include "support/opengl.h"
 #include "support/slice.h"
 
@@ -147,6 +148,12 @@ class GPULogger {
     // Reading the counts back stalls the GL pipeline once per frame, so it only runs when asked for.
     bool m_overdrawStats = false;
     void replay(GPU*);
+    // Whether the log holds a frame that saveFrame() can write.
+    bool canSaveFrame() const;
+    // Writes the logged frame as a one-frame GPU dump that draws what replay() does: from the state the frame
+    // started with, the enabled nodes with their edits. A dump holds 1MB of VRAM, so a frame using the second
+    // bank is refused.
+    bool saveFrame(IO<File> file);
     void highlight(GPU::Logged* node, bool only = false);
     void enable();
     void disable();

@@ -357,6 +357,9 @@ bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled) {
     node->enabled = enabled;
     return true;
 }
+bool saveGPUDumpPlayerFrame(PCSX::LuaFFI::LuaFile* file) {
+    return PCSX::g_emulator->m_gpuDumpPlayer->logger()->saveFrame(file->file);
+}
 void clearGPUDumpPlayerNodeOverlay(unsigned index) {
     auto node = getGPUDumpPlayerNode(index);
     if (node) node->overlay.reset();
@@ -548,6 +551,7 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, setGPUDumpPlayerNodeTextured);
     REGISTER(L, setGPUDumpPlayerNodeDoubleColors);
     REGISTER(L, setGPUDumpPlayerNodeEnabled);
+    REGISTER(L, saveGPUDumpPlayerFrame);
     REGISTER(L, clearGPUDumpPlayerNodeOverlay);
     REGISTER(L, replayGPUDumpPlayer);
     REGISTER(L, getGPUDumpPlayerVRAM);

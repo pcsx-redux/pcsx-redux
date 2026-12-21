@@ -301,16 +301,34 @@ local function checkRetype(path, everyNode)
                reverted == 0 and after == count
 end
 
--- The shell draws one flat polygon, so the type edits also run on a hand-written dump holding a
--- modulated textured quad, a Gouraud textured triangle, a Gouraud triangle, two lines, a rectangle, two
--- raw textured rectangles and a quad on a second texture page.
-local function writeSyntheticDump(path)
+local function xy(x, y) return y * 0x10000 + x end
+
+-- Returns a function adding a packet to a dump, and one writing the dump to path.
+local function dumpWriter(path)
     local words = {}
     local function packet(kind, data)
         words[#words + 1] = kind * 0x1000000 + #data
         for _, w in ipairs(data) do words[#words + 1] = w end
     end
-    local function xy(x, y) return y * 0x10000 + x end
+    local function save()
+        local bytes = {}
+        for _, w in ipairs(words) do
+            bytes[#bytes + 1] = string.char(w % 256, math.floor(w / 256) % 256, math.floor(w / 65536) % 256,
+                                            math.floor(w / 16777216) % 256)
+        end
+        local f = io.open(path, 'wb')
+        f:write('PSXGPUDUMPv1r1\0\0')
+        f:write(table.concat(bytes))
+        f:close()
+    end
+    return packet, save
+end
+
+-- The shell draws one flat polygon, so the type edits also run on a hand-written dump holding a
+-- modulated textured quad, a Gouraud textured triangle, a Gouraud triangle, two lines, a rectangle, two
+-- raw textured rectangles and a quad on a second texture page.
+local function writeSyntheticDump(path)
+    local packet, save = dumpWriter(path)
     packet(0x01, { 0x00000000 })
     -- 15-bit texture page at x 512; dither off.
     packet(0x00, { 0xe1000108, 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023, 0xe5000000 })
@@ -344,15 +362,7 @@ local function writeSyntheticDump(path)
         0x2c808080, xy(10, 130), 0x00000000, xy(60, 130), 0x0109000f, xy(10, 180), 0x00000f00, xy(60, 180), 0x00000f0f,
     })
     packet(0x02, {})
-    local f = io.open(path, 'wb')
-    f:write('PSXGPUDUMPv1r1\0\0')
-    local bytes = {}
-    for _, w in ipairs(words) do
-        bytes[#bytes + 1] = string.char(w % 256, math.floor(w / 256) % 256, math.floor(w / 65536) % 256,
-                                        math.floor(w / 16777216) % 256)
-    end
-    f:write(table.concat(bytes))
-    f:close()
+    save()
 end
 
 -- A textured node drawn without its texture draws something else, doubling its colours changes it
@@ -421,12 +431,7 @@ end
 -- Replay starts a frame from the drawing state at its boundary, before its first command, so a disabled
 -- GP0(E1h) at the start of a frame leaves the page the frame started with.
 local function checkDisabledFirstCommand(path)
-    local words = {}
-    local function packet(kind, data)
-        words[#words + 1] = kind * 0x1000000 + #data
-        for _, w in ipairs(data) do words[#words + 1] = w end
-    end
-    local function xy(x, y) return y * 0x10000 + x end
+    local packet, save = dumpWriter(path)
     packet(0x01, { 0x00000000 })
     packet(0x00, { 0xe1000108, 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023, 0xe5000000 })
     for page = 0, 1 do
@@ -439,15 +444,7 @@ local function checkDisabledFirstCommand(path)
     packet(0x00, { 0xe1000109 })
     packet(0x00, { 0x65000000, xy(20, 20), 0x00000000, xy(16, 16) })
     packet(0x02, {})
-    local f = io.open(path, 'wb')
-    f:write('PSXGPUDUMPv1r1\0\0')
-    local bytes = {}
-    for _, w in ipairs(words) do
-        bytes[#bytes + 1] = string.char(w % 256, math.floor(w / 256) % 256, math.floor(w / 65536) % 256,
-                                        math.floor(w / 16777216) % 256)
-    end
-    f:write(table.concat(bytes))
-    f:close()
+    save()
     if not PCSX.GPU.DumpPlayer.load(path) then return false end
     local player = PCSX.GPU.DumpPlayer
     player.setLogging(true)
@@ -474,6 +471,171 @@ local function checkDisabledFirstCommand(path)
               path, name, replayed, disabled, enabled, logged, relogged))
     return name == 'Texture Page' and replayed == 0 and disabled == 256 and enabled == 0 and logged == 2 and
                relogged == 0
+end
+
+-- One of every GP0 command the logger keeps, and a few GP1 ones, in a frame that starts from a display
+-- setup of its own.
+local displaySetup = { 0x03000000, 0x08000001, 0x06c60260, 0x07040010, 0x05002810, 0x04000002 }
+local function writeCommandsDump(path)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    packet(0x00, { 0xe1000108, 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023, 0xe5000000 })
+    local texels = { 0xa0000000, xy(512, 0), xy(16, 16) }
+    for i = 0, 127 do texels[#texels + 1] = (0x8000 + i * 57) * 0x10001 end
+    packet(0x00, texels)
+    packet(0x01, displaySetup)
+    packet(0x05, {})
+    packet(0x02, {})
+    packet(0x00, { 0x02302010, xy(0, 0), xy(320, 240) })
+    packet(0x00, { 0x00000000, 0x01000000, 0xe1000128, 0xe2000421 })
+    -- An odd pixel count, so the last word is half used, and a copy and a read of it.
+    packet(0x00, { 0xa0000000, xy(10, 10), xy(5, 3), 0x12345678, 0x9abcdef0, 0x0fedcba9, 0x87654321, 0x13572468,
+                   0x24681357, 0x7fff7fff, 0x00001111 })
+    packet(0x00, { 0x80000000, xy(10, 10), xy(1020, 20), xy(8, 6) })
+    packet(0x00, { 0xc0000000, xy(10, 10), xy(5, 3) })
+    packet(0x03, { 8 })
+    -- An offset and coordinates below zero.
+    packet(0x00, { 0xe5000000 + 10 * 0x800 + 0x7f6 })
+    packet(0x00, { 0x32000080, 0xfffa0000 + 40, 0x00008000, xy(120, 20), 0x00800000, xy(60, 70) })
+    packet(0x00, { 0x48ffffff, xy(20, 90), xy(60, 100), xy(100, 90), xy(140, 110), xy(150, 80), 0x55555555 })
+    packet(0x00, { 0x5a0000ff, xy(20, 120), 0x0000ff00, xy(60, 130), 0x00ff0000, xy(100, 120), 0x50005000 })
+    packet(0x00, { 0x42404040, xy(20, 140), xy(100, 150) })
+    packet(0x00, { 0x6800ffff, xy(200, 20) })
+    packet(0x00, { 0x72204060, xy(200, 30) })
+    packet(0x00, { 0x7c406080, xy(200, 50), 0x00000000 })
+    packet(0x00, { 0x76808080, xy(220, 50), 0x00000204 })
+    packet(0x00, { 0x67000000, xy(200, 80), 0x00000301, xy(13, 9) })
+    packet(0x00, { 0x3e602040, xy(20, 160), 0x00000000, 0x00206040, xy(80, 160), 0x0148000f, 0x00402060, xy(20, 200),
+                   0x00000f00, 0x00806020, xy(80, 200), 0x00000f0f })
+    -- The mask setting makes the second rectangle keep the first one's pixels.
+    packet(0x00, { 0xe6000003, 0x600000ff, xy(240, 100), xy(20, 20), 0x6000ff00, xy(230, 110), xy(20, 20) })
+    packet(0x00, { 0xe6000000, 0xe3000000 + 130 * 0x400 + 200, 0xe4000000 + 160 * 0x400 + 260 })
+    packet(0x00, { 0x60ffffff, xy(180, 120), xy(120, 60) })
+    packet(0x01, { 0x05000000 })
+    packet(0x02, {})
+    save()
+end
+
+-- The GP1 words of a dump, up to its trace begin marker.
+local function readDisplaySetup(path)
+    local f = io.open(path, 'rb')
+    local data = f:read('*a')
+    f:close()
+    local function word(i) return ffi.cast('const uint32_t*', data)[i] end
+    local setup, i = {}, 4
+    while i * 4 < #data do
+        local kind, length = math.floor(word(i) / 0x1000000), word(i) % 0x1000000
+        if kind == 5 then break end
+        if kind == 1 then for j = 1, length do setup[#setup + 1] = word(i + j) end end
+        i = i + 1 + length
+    end
+    return setup
+end
+
+-- A frame saved from the logger plays as the frame's replay, for the frame as logged and for every kind of
+-- edit.
+local function checkSaveFrame(path, setup)
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.rewind()
+    local busiest, busiestFrame = 0, 0
+    while player.step() do
+        local logged = player.getLoggedCount()
+        if logged > busiest then busiest, busiestFrame = logged, player.getFrame() end
+    end
+    -- The hand-written dumps end on the frame that holds the primitives.
+    if setup then busiestFrame = player.getFrame() end
+    player.seek(busiestFrame)
+    local count = player.getLoggedCount()
+    local names = {}
+    for i = 0, count - 1 do names[#names + 1] = player.getNodeName(i) end
+    player.replay()
+    local plain = player.getVRAM()
+    local saves = {}
+    local function save(label, disabled)
+        player.replay()
+        local vram = player.getVRAM()
+        local file = string.format('%s-save-%d.gpd', path, #saves)
+        saves[#saves + 1] = {
+            label = label,
+            file = file,
+            vram = vram,
+            disabled = disabled,
+            edited = countDiffs(plain, vram) > 0,
+            saved = player.saveFrame(file),
+        }
+    end
+    save('as logged')
+    -- One dump per kind of edit, with every node that takes it edited.
+    local function edit(label, set)
+        local any = false
+        for i = 0, count - 1 do any = set(i) or any end
+        if any then save(label) end
+        for i = 0, count - 1 do player.clearNodeOverlay(i) end
+    end
+    edit('coloured', function(i) return player.setNodeColor(i, 0, 0x30a050) end)
+    for _, on in ipairs({ true, false }) do
+        edit('semi ' .. tostring(on), function(i) return player.setNodeSemiTransparent(i, on) end)
+        edit('raw ' .. tostring(on), function(i) return player.setNodeRawTexture(i, on) end)
+        edit('Gouraud ' .. tostring(on), function(i)
+            if not player.setNodeGouraud(i, on) then return false end
+            if on then player.setNodeColor(i, 1, 0x20ff80) end
+            return true
+        end)
+    end
+    edit('untextured', function(i) return player.setNodeTextured(i, false) end)
+    edit('untextured, doubled', function(i)
+        return player.setNodeTextured(i, false) and player.setNodeDoubleColors(i, true)
+    end)
+    -- Not on the shell's frame, which sets the display mode: with that node disabled, replay keeps the mode
+    -- the GPU has now, and the saved frame the one it started with.
+    for parity = 0, setup and 1 or -1 do
+        local disabled = {}
+        for i = parity, count - 1, 2 do
+            player.setNodeEnabled(i, false)
+            disabled[i] = true
+        end
+        save(string.format('every other node disabled from %d', parity), disabled)
+        for i in pairs(disabled) do player.setNodeEnabled(i, true) end
+    end
+    local bad, edited, first = 0, 0, nil
+    for n, s in ipairs(saves) do
+        local diffs, same = -1, true
+        if s.saved and player.load(s.file) then
+            if n == 1 then first = readDisplaySetup(s.file) end
+            player.step()
+            diffs = countDiffs(s.vram, player.getVRAM())
+            -- The state restoration is logged in the same frame, ahead of the saved commands.
+            local expected = {}
+            for i, name in ipairs(names) do
+                if not (s.disabled and s.disabled[i - 1]) then expected[#expected + 1] = name end
+            end
+            local offset = player.getLoggedCount() - #expected
+            for i, name in ipairs(expected) do same = same and player.getNodeName(offset + i - 1) == name end
+            same = same and not player.step()
+        end
+        if diffs ~= 0 or not same then
+            print(string.format('%s: saved frame, %s: %d pixels differ, commands %s', path, s.label, diffs,
+                                same and 'match' or 'differ'))
+            bad = bad + 1
+        end
+        if s.edited then edited = edited + 1 end
+        os.remove(s.file)
+    end
+    player.setLogging(false)
+    local display = first ~= nil and first[1] == 0
+    if display and setup then
+        for i, w in ipairs(setup) do
+            if first[i + 1] ~= w then
+                print(string.format('%s: saved display word %08x, expected %08x', path, first[i + 1] or 0, w))
+                display = false
+            end
+        end
+    end
+    print(string.format('%s: saved frame %d, %d commands: %d dumps, %d unlike the logged frame, %d mismatches', path,
+                        busiestFrame, count, #saves, edited, bad))
+    return bad == 0 and edited > 0 and display
 end
 
 local tmp = os.tmpname()
@@ -509,6 +671,10 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkRetype(synthetic, true) and ok
         ok = checkTextureOff(synthetic) and ok
         ok = checkDisabledFirstCommand(tmp .. '-4.gpd') and ok
+        ok = checkSaveFrame(first) and ok
+        ok = checkSaveFrame(synthetic, {}) and ok
+        writeCommandsDump(synthetic)
+        ok = checkSaveFrame(synthetic, displaySetup) and ok
         os.remove(synthetic)
         stage = 2
     elseif stage == 2 and vsyncs >= 150 then

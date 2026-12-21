@@ -23,7 +23,9 @@
 #include <limits>
 #include <utility>
 
+#include "core/cdrom.h"
 #include "core/gpu.h"
+#include "core/gpudump.h"
 #include "core/gte.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
@@ -481,6 +483,31 @@ void PCSX::GPULogger::replay(GPU* gpu) {
         }
     }
     gpu->vblank(true);
+}
+
+bool PCSX::GPULogger::canSaveFrame() const {
+    return m_vram.data() && !m_list.empty() && !gpu()->vram2MBGateOpen();
+}
+
+bool PCSX::GPULogger::saveFrame(IO<File> file) {
+    if (!canSaveFrame() || !file || file->failed()) return false;
+    GPUDumper out;
+    out.beginFrame(file, m_vram.data<uint16_t>(), m_environment,
+                   m_followEmulator ? g_emulator->m_cdrom->getCDRomID() : g_emulator->m_gpuDumpPlayer->gameID());
+    // The dump starts from the display mode the frame started with, while replay keeps the one the GPU has now.
+    // They only draw differently in a frame that enters or leaves 480i with that node disabled.
+    // In 480i the renderers skip the rows of the displayed field, and replay follows the GPU's current one.
+    if ((m_environment.displayMode() & 0x2c) == 0x24) out.field(gpu()->readStatusFromBus() >> 31);
+    for (auto& node : m_list) {
+        if (!node.enabled) continue;
+        if (node.overlay && !node.overlay->empty()) {
+            node.encodeEdited(out, *node.overlay);
+        } else {
+            node.encode(out);
+        }
+    }
+    out.endFrame();
+    return true;
 }
 
 void PCSX::GPULogger::highlight(GPU::Logged* node, bool only) {

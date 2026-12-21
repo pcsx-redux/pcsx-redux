@@ -26,6 +26,7 @@
 #include "core/psxemulator.h"
 #include "core/system.h"
 #include "fmt/format.h"
+#include "support/file.h"
 #include "support/imgui-helpers.h"
 
 namespace {
@@ -84,7 +85,10 @@ void outlineNode(PCSX::GPU::Logged& logged, ToScreen&& toScreen, Emit&& emit) {
 
 }  // namespace
 
-PCSX::Widgets::GPULogger::GPULogger(bool& show) : m_show(show), m_listener(g_system->m_eventBus) {
+PCSX::Widgets::GPULogger::GPULogger(bool& show, std::vector<std::string>& favorites)
+    : m_show(show),
+      m_listener(g_system->m_eventBus),
+      m_saveDialog([]() { return _("Save GPU frame"); }, favorites) {
     m_listener.listen<Events::GUI::VRAMHover>([this](auto event) {
         if (!m_filterProbing) return;
         m_filter.x = event.x;
@@ -107,6 +111,7 @@ void PCSX::Widgets::GPULogger::draw(PCSX::GPULogger* logger, const char* title, 
 
     drawMenuBar();
     drawLoggerOptions(logger);
+    drawSaveFrame(logger, replayAllowed);
     NodeFlags flags;
     flags.setHighlightRange = m_setHighlightRange;
     m_setHighlightRange = false;
@@ -146,6 +151,8 @@ void PCSX::Widgets::GPULogger::draw(PCSX::GPULogger* logger, const char* title, 
 
     ImGui::EndChild();
     ImGui::End();
+
+    handleSaveDialog(logger, replayAllowed);
 
     if (m_replay && replayAllowed) {
         logger->replay(logger->gpu());
@@ -209,6 +216,33 @@ void PCSX::Widgets::GPULogger::drawLoggerOptions(PCSX::GPULogger* logger) {
     ImGuiHelpers::ShowHelpMarker(
         _("When enabled, the logger display will also show where did the command come from, which can be useful to "
           "debug or reverse engineer, but will also clutter the logger view."));
+}
+
+void PCSX::Widgets::GPULogger::drawSaveFrame(PCSX::GPULogger* logger, bool allowed) {
+    ImGui::BeginDisabled(!allowed || !logger->canSaveFrame());
+    if (ImGui::Button(_("Save frame..."))) m_saveDialog.openDialog();
+    ImGui::EndDisabled();
+    ImGuiHelpers::ShowHelpMarker(
+        _("Saves the logged frame as a GPU dump that draws what a replay shows: commands unchecked for replay are "
+          "left out, and edited ones are saved with their edits. Available while the GPU is stopped."));
+    if (!m_saveError.empty()) ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "%s", m_saveError.c_str());
+}
+
+void PCSX::Widgets::GPULogger::handleSaveDialog(PCSX::GPULogger* logger, bool allowed) {
+    if (!m_saveDialog.draw()) return;
+    auto& selected = m_saveDialog.selected();
+    if (selected.empty()) return;
+    // The dialog does not stop the emulation from being resumed behind it.
+    if (!allowed || !logger->canSaveFrame()) {
+        m_saveError = _("No stopped frame to save.");
+        return;
+    }
+    IO<File> file = new PosixFile(selected[0], FileOps::TRUNCATE);
+    if (logger->saveFrame(file)) {
+        m_saveError.clear();
+    } else {
+        m_saveError = _("Unable to create the dump file.");
+    }
 }
 
 void PCSX::Widgets::GPULogger::drawNodeButtons(NodeFlags& flags) {
