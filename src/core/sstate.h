@@ -22,6 +22,7 @@
 #include <string_view>
 
 #include "spu/types.h"
+#include "support/file.h"
 #include "support/protobuf.h"
 #include "support/settings.h"
 
@@ -633,6 +634,9 @@ bool load(std::string_view data);
 // if the data does not parse as a save state, or if a load done right away
 // failed. A queued load that parsed fine is applied by the main loop.
 bool loadSafe(std::string &&data);
+// True when the file is a save state as written by the GUI: gzip-compressed, and
+// carrying the "PCSX-Redux SaveState v" version string near the start.
+bool looksLikeSaveState(IO<File> file);
 
 /* The in-memory pair. capture()/restore() are save()/load() with the protobuf encode and
    decode taken out: the message already owns a copy of every field, and commit() has always
