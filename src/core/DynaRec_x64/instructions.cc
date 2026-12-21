@@ -819,7 +819,7 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
         const auto pointer = PCSX::g_emulator->m_mem->pointerRead(addr);
 
-        if (pointer != nullptr && (_Rt_) != 0) {
+        if (pointer != nullptr && (_Rt_) != 0 && !PCSX::g_emulator->m_mem->loadFillsScratchpad(addr)) {
             allocateRegWithoutLoad(_Rt_);
             m_gprs[_Rt_].setWriteback(true);
             load<size, signExtend>(m_gprs[_Rt_].allocatedReg, pointer);

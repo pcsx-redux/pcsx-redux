@@ -335,6 +335,7 @@ class Memory {
 
     // BIU_CONFIG (0xfffe0130) bits the memory map decodes.
     static constexpr uint32_t c_biuTag = 1 << 2;   // TAG: isolated stores reach the i-cache tags
+    static constexpr uint32_t c_biuRAM = 1 << 3;   // RAM: the data cache's memory is the scratchpad
     static constexpr uint32_t c_biuDS = 1 << 7;    // DS: data cache (scratchpad) enable
     static constexpr uint32_t c_biuIS1 = 1 << 11;  // IS1: i-cache enable
     // The running configuration: i-cache and scratchpad on, tag test mode off. RAM stores take the
@@ -384,6 +385,15 @@ class Memory {
     bool isolatedLoad(uint32_t address) const;
     bool isolatedStore(uint32_t address) const;
     void writeIsolated(uint32_t address, uint32_t value);
+    void fillScratchpad(uint32_t address);
+    // With DS set and RAM clear the scratchpad's memory works as a data cache whose tag never matches
+    // main RAM: every cached load from RAM misses, and fills one scratchpad word, the one picked by
+    // address bits 9-2, with the whole word holding the loaded value, whatever the load's width.
+    // KSEG1 loads and all stores leave the scratchpad alone. nugget tests/cpu/dcache measures it.
+    static bool biuDataCacheFills(uint32_t biu) { return (biu & (c_biuDS | c_biuRAM)) == c_biuDS; }
+    bool loadFillsScratchpad(uint32_t address) const {
+        return biuDataCacheFills(m_BIU) && ((address & 0x7f800000) == 0) && (m_readLUT[address >> 16] != nullptr);
+    }
     uint8_t *unisolatedRamStore(uint32_t page) const;
     uint32_t getBIU() const { return m_BIU; }
     // For save states: the guest's own write to 0xfffe0130 also invalidates the code cache on
