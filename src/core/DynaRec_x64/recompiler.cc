@@ -113,6 +113,7 @@ void DynaRecCPU::Reset() {
     Init();
 }
 
+static_assert(sizeof(DynaRecCPU) <= PCSX::R3000Acpu::c_storageSize);
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::getDynaRec() { return std::unique_ptr<PCSX::R3000Acpu>(new DynaRecCPU()); }
 
 /// Params: A program counter value

@@ -123,16 +123,17 @@ class CallStacks {
   public:
     CallStacks() : m_listener(g_system->m_eventBus) {
         m_pathNodes.push_back({0, 0});
-        m_listener.listen<Events::ExecutionFlow::Reset>([this](const auto& event) {
-            m_callstacks.clear();
-            m_current = nullptr;
-            m_currentSP = 0;
-            m_currentPath = 0;
-            m_pendingReturn = 0;
-            m_delaySlotPC = 0;
-        });
+        m_listener.listen<Events::ExecutionFlow::Reset>([this](const auto& event) { clear(); });
     }
     ~CallStacks() { m_callstacks.destroyAll(); }
+    void clear() {
+        m_callstacks.destroyAll();
+        m_current = nullptr;
+        m_currentSP = 0;
+        m_currentPath = 0;
+        m_pendingReturn = 0;
+        m_delaySlotPC = 0;
+    }
     void setSP(uint32_t oldSP, uint32_t newSP);
     void offsetSP(uint32_t oldSP, int32_t offset);
     void storeRA(uint32_t sp, uint32_t ra);

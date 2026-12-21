@@ -27,6 +27,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 
@@ -617,6 +618,26 @@ class R3000Acpu {
         }
         return g_system->running();
     }
+    // A load between two instructions that has yet to land in its register, keeping the masked bits.
+    struct PendingLoad {
+        uint32_t index;
+        uint32_t value;
+        uint32_t mask;
+    };
+    virtual std::optional<PendingLoad> takePendingLoad() {
+        auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
+        if (!delayedLoad.active) return std::nullopt;
+        delayedLoad.active = false;
+        return PendingLoad{delayedLoad.index, delayedLoad.value, delayedLoad.mask};
+    }
+    virtual void setPendingLoad(const PendingLoad& load) {
+        auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
+        delayedLoad.index = load.index;
+        delayedLoad.value = load.value;
+        delayedLoad.mask = load.mask;
+        delayedLoad.active = true;
+    }
+
     void processA0KernelCall(uint32_t call);
     void processB0KernelCall(uint32_t call);
     void logA0KernelCall(uint32_t call);
@@ -804,6 +825,39 @@ Formula One 2001
     void pcdrvReadNet(PCdrvFile &file, IO<File> &memFile);
 
   public:
+    // Replacing the running cpu, see Emulator::applyPendingBackendSwap(). release() takes everything
+    // the machine or the user put in this cpu, and adopt() hands it to a new one, after its Init().
+    // A new member that has to outlive the cpu goes in here.
+    struct Handoff {
+        ~Handoff() { pcdrvFiles.destroyAll(); }
+        psxRegisters regs = {};
+        std::map<uint32_t, std::string> symbols;
+        float scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {};
+        bool shellStarted = false;
+        bool frameDone = false;
+        bool inISR = false;
+        StackBounds stackBounds;
+        std::optional<PendingLoad> pendingLoad;
+        GTEPendingWrite gtePending[3] = {};
+        uint32_t gtePendingCount = 0;
+        PCdrvFiles pcdrvFiles;
+        std::list<uint16_t> availableFDs;
+    };
+    std::unique_ptr<Handoff> release();
+    void adopt(std::unique_ptr<Handoff>&& handoff);
+    // The branch before the next instruction has not jumped yet. The recompilers run a branch and
+    // its delay slot as one, so they can't take over there. Only the interpreter ever stops there.
+    bool isMidBranch() const {
+        return m_nextIsDelaySlot || m_nextIsBranchSlot || m_delayedLoadInfo[0].pcActive ||
+               m_delayedLoadInfo[1].pcActive;
+    }
+
+    // Every cpu is built in the same storage, one at a time, so that m_regs keeps its address when
+    // one replaces another: Lua scripts hold on to PCSX.getRegisters().
+    static constexpr size_t c_storageSize = 64 * 1024;
+    static void* operator new(size_t size);
+    static void operator delete(void* ptr);
+
     void closeAllPCdrvFiles() {
         m_pcdrvFiles.destroyAll();
         m_availableFDs.clear();

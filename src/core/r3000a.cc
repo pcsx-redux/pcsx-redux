@@ -26,6 +26,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstring>
+#include <iterator>
 #include <magic_enum/magic_enum_all.hpp>
 #include <memory>
 #include <optional>
@@ -644,6 +646,65 @@ void PCSX::R3000Acpu::branchTestEvents() {
 void PCSX::R3000Acpu::psxSetPGXPMode(uint32_t pgxpMode) {
     SetPGXPMode(pgxpMode);
     // g_emulator->m_cpu->Reset();
+}
+
+std::unique_ptr<PCSX::R3000Acpu::Handoff> PCSX::R3000Acpu::release() {
+    auto handoff = std::make_unique<Handoff>();
+    memcpy(reinterpret_cast<void*>(&handoff->regs), &m_regs, sizeof(m_regs));
+    handoff->symbols = std::move(m_symbols);
+    std::copy(std::begin(m_scheduleScales), std::end(m_scheduleScales), std::begin(handoff->scheduleScales));
+    handoff->shellStarted = m_shellStarted;
+    handoff->frameDone = m_frameDone;
+    handoff->inISR = m_inISR;
+    handoff->stackBounds = m_stackBounds;
+    handoff->pendingLoad = takePendingLoad();
+    std::copy(std::begin(m_gtePending), std::end(m_gtePending), std::begin(handoff->gtePending));
+    handoff->gtePendingCount = m_gtePendingCount;
+    while (!m_pcdrvFiles.empty()) {
+        auto file = m_pcdrvFiles.begin();
+        handoff->pcdrvFiles.insert(file->getKey(), &*file);
+    }
+    handoff->availableFDs = std::move(m_availableFDs);
+    return handoff;
+}
+
+void PCSX::R3000Acpu::adopt(std::unique_ptr<Handoff>&& handoff) {
+    memcpy(reinterpret_cast<void*>(&m_regs), &handoff->regs, sizeof(m_regs));
+    m_symbols = std::move(handoff->symbols);
+    std::copy(std::begin(handoff->scheduleScales), std::end(handoff->scheduleScales), std::begin(m_scheduleScales));
+    m_shellStarted = handoff->shellStarted;
+    m_frameDone = handoff->frameDone;
+    m_inISR = handoff->inISR;
+    m_stackBounds = handoff->stackBounds;
+    if (handoff->pendingLoad) setPendingLoad(*handoff->pendingLoad);
+    std::copy(std::begin(handoff->gtePending), std::end(handoff->gtePending), std::begin(m_gtePending));
+    m_gtePendingCount = handoff->gtePendingCount;
+    while (!handoff->pcdrvFiles.empty()) {
+        auto file = handoff->pcdrvFiles.begin();
+        m_pcdrvFiles.insert(file->getKey(), &*file);
+    }
+    m_availableFDs = std::move(handoff->availableFDs);
+    // The recompilers do not keep the i-cache up to date, and ignore the low bits of pc.
+    invalidateCache();
+    m_regs.pc.raw() &= ~3;
+}
+
+alignas(64) static uint8_t s_cpuStorage[PCSX::R3000Acpu::c_storageSize];
+static bool s_cpuStorageUsed = false;
+
+void* PCSX::R3000Acpu::operator new(size_t size) {
+    // The tests can have a second one alive for a moment.
+    if (s_cpuStorageUsed || size > sizeof(s_cpuStorage)) return ::operator new(size);
+    s_cpuStorageUsed = true;
+    return s_cpuStorage;
+}
+
+void PCSX::R3000Acpu::operator delete(void* ptr) {
+    if (ptr == s_cpuStorage) {
+        s_cpuStorageUsed = false;
+    } else {
+        ::operator delete(ptr);
+    }
 }
 
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::Interpreted() {

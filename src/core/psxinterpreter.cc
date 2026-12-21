@@ -2210,6 +2210,7 @@ void InterpretedCPU::SetPGXPMode(uint32_t pgxpMode) {
     InterpretedCPU::Reset();
 }
 
+static_assert(sizeof(InterpretedCPU) <= PCSX::R3000Acpu::c_storageSize);
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::getInterpreted() {
     return std::unique_ptr<PCSX::R3000Acpu>(new InterpretedCPU());
 }

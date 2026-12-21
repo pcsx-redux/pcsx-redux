@@ -722,6 +722,7 @@ void DynaRecCPU::handleShellReached() {
     gen.L(alreadyReached);
 }
 
+static_assert(sizeof(DynaRecCPU) <= PCSX::R3000Acpu::c_storageSize);
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::getDynaRec() { return std::unique_ptr<PCSX::R3000Acpu>(new DynaRecCPU()); }
 
 #endif  // DYNAREC_AA64

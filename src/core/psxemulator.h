@@ -332,6 +332,15 @@ class Emulator {
     bool frameStepPending() const { return m_frameStepPending; }
     void setPGXPMode(uint32_t pgxpMode);
 
+    // Brings the CPU core in line with SettingDynarec without a restart. From inside Execute(), or
+    // with the CPU paused between a branch and its delay slot, the switch is only marked, and the
+    // main loop does it with applyPendingBackendSwap() once backendSwapReady(); the return value
+    // then only says it was queued. Otherwise it returns false if the core could not be replaced,
+    // and the machine keeps running on the one it had.
+    bool applyBackendSettings();
+    bool backendSwapReady() const;
+    bool applyPendingBackendSwap();
+
     // Rewind: ring of in-memory snapshots taken every RewindInterval frames, bounded to
     // RewindCount entries. Entries are SaveStates::capture()d messages, restored with
     // SaveStates::restore(), so neither direction goes through the protobuf encoding.
@@ -413,6 +422,7 @@ class Emulator {
 
   private:
     PcsxConfig m_config;
+    bool m_backendSwapPending = false;
     std::atomic<int> m_turboFactor{1};
     bool m_frameStepPending = false;
     // Bumped by each frameStep(), never 0 for a requested step.

@@ -96,6 +96,8 @@ void jumpToPC(uint32_t address);
 void jumpToMemory(uint32_t address, unsigned width);
 void invalidateCache();
 void scheduleInterrupt(uint32_t eCycle);
+bool applyBackendSettings();
+bool isDynarec();
 
 typedef struct {
     uint32_t pc, code, regRs, regRt, regRd, hilo, cop, memValue;
@@ -340,10 +342,15 @@ PCSX = {
     hardResetEmulator = noJit(function() C.hardResetEmulator() end),
     invalidateCache = function() C.invalidateCache() end,
     scheduleInterrupt = scheduleInterrupt,
+    -- Switches the CPU core to match settings.emulator.Dynarec, keeping the machine running.
+    -- From an event listener the switch waits for the next vsync, and this returns true once
+    -- it is queued. PCSX.CPU.isDynarec() tells which core is running.
+    applyBackendSettings = noJit(function() return C.applyBackendSettings() end),
     log = function(...) printLike(function(msg) C.luaLog(msg .. '\n') end, ...) end,
     GUI = { jumpToPC = jumpToPC, jumpToMemory = jumpToMemory },
     WebServer = { Handlers = {} },
     CPU = {
+        isDynarec = function() return C.isDynarec() end,
         -- Binary CPU trace. Records are fixed PCSX_TraceEntry structs; the store is
         -- chunked, so read() flattens a range into a fresh FFI array
         -- you can inspect, ffi.string(), or write to a File. getLine() renders the

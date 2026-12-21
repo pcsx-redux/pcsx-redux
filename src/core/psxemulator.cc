@@ -447,4 +447,47 @@ void PCSX::Emulator::dropRewindSnapshotsAfter(uint64_t cycle) {
 
 void PCSX::Emulator::setPGXPMode(uint32_t pgxpMode) { m_cpu->psxSetPGXPMode(pgxpMode); }
 
+bool PCSX::Emulator::applyBackendSettings() {
+    m_backendSwapPending = true;
+    // Same reason as SaveStates::loadSafe(): Counters::update() and branchTest() are on the stack
+    // and hold on to the cpu. Execute() unwinds at the next vsync anyway, see dispatchVSync().
+    if (g_system->inExecute() || !backendSwapReady()) return true;
+    return applyPendingBackendSwap();
+}
+
+bool PCSX::Emulator::backendSwapReady() const { return m_backendSwapPending && !m_cpu->isMidBranch(); }
+
+bool PCSX::Emulator::applyPendingBackendSwap() {
+    m_backendSwapPending = false;
+    const bool dynarec = settings.get<SettingDynarec>();
+    if (dynarec == m_cpu->isDynarec()) return true;
+
+    // The mixer thread raises its interrupt in the cpu's registers, under this lock.
+    m_spu->lockSPURAM();
+    auto handoff = m_cpu->release();
+    m_cpu->Shutdown();
+    // Destroyed before the next one is built, so that it gets the same storage.
+    m_cpu.reset();
+    m_cpu = dynarec ? Cpus::DynaRec() : Cpus::Interpreted();
+    if (!m_cpu || !m_cpu->Init()) {
+        m_cpu.reset();
+        m_cpu = Cpus::Interpreted();
+        m_cpu->Init();
+    }
+    m_cpu->psxSetPGXPMode(m_config.PGXP_Mode);
+    m_cpu->adopt(std::move(handoff));
+    m_spu->unlockSPURAM();
+
+    if (m_cpu->isDynarec()) {
+        // Only the interpreter feeds these two.
+        if (m_profiler->running()) m_profiler->stop();
+        m_allocTracker->reset();
+    } else {
+        // The recompilers do not follow calls, so what was recorded before them is out of date.
+        m_callStacks->clear();
+    }
+    g_system->printf(_("CPU type: %s\n"), m_cpu->getName().c_str());
+    return dynarec == m_cpu->isDynarec();
+}
+
 PCSX::Emulator* PCSX::g_emulator;
