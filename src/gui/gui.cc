@@ -38,6 +38,7 @@
 #include <magic_enum/magic_enum_all.hpp>
 #include <type_traits>
 #include <unordered_set>
+#include <utility>
 
 #include "clip/clip.h"
 #include "core/callstacks.h"
@@ -132,7 +133,10 @@ PCSX::GUI::GUI(std::vector<std::string>& favorites)
 
 using json = nlohmann::json;
 
-static std::function<void(const char*)> s_imguiUserErrorFunctor = nullptr;
+static PCSX::GUI::ImguiUserErrorHandler s_imguiUserErrorFunctor = nullptr;
+PCSX::GUI::ImguiUserErrorHandler PCSX::GUI::setImguiUserErrorHandler(ImguiUserErrorHandler&& handler) {
+    return std::exchange(s_imguiUserErrorFunctor, std::move(handler));
+}
 static void thrower(const char* msg) { throw std::runtime_error(msg); }
 extern "C" void pcsxStaticImguiUserError(const char* msg) {
     if (s_imguiUserErrorFunctor) {
@@ -207,24 +211,6 @@ void PCSX::GUI::setRawMouseMotion() {
 }
 
 void LoadImguiBindings(lua_State* lState);
-
-ImFont* PCSX::GUI::loadFont(const PCSX::u8string& name, int size, ImGuiIO& io, bool combine) {
-    decltype(s_imguiUserErrorFunctor) backup = [](const char*) {};
-    std::swap(backup, s_imguiUserErrorFunctor);
-    ImFontConfig cfg;
-    cfg.MergeMode = combine;
-    cfg.Flags |= ImFontFlags_NoLoadError;
-    ImFont* ret = nullptr;
-    std::filesystem::path path = name;
-    g_system->findResource(
-        [&ret, fonts = io.Fonts, size, &cfg](const std::filesystem::path& filename) mutable {
-            ret = fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(filename.u8string().c_str()), size, &cfg);
-            return ret != nullptr;
-        },
-        path, "fonts", std::filesystem::path("third_party") / "noto");
-    std::swap(backup, s_imguiUserErrorFunctor);
-    return ret;
-}
 
 void PCSX::GUI::glErrorCallback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
                                 const GLchar* message) {
@@ -531,7 +517,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     m_hasCoreProfile = true;
 
     // SDL_WINDOW_HIGH_PIXEL_DENSITY makes window-coords vs pixel-coords meaningful
-    // on macOS Retina + Windows per-monitor DPI; required for the changeScale path.
+    // on macOS Retina + Windows per-monitor DPI; required for the Fonts::setScale path.
     const SDL_WindowFlags windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     m_window = SDL_CreateWindow(settings.get<WindowTitle>().c_str(), 1280, 800, windowFlags);
     if (m_window) {
@@ -713,7 +699,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     m_onChangedViewportOldCallback = platform_io.Platform_OnChangedViewport;
     platform_io.Platform_OnChangedViewport = [](ImGuiViewport* viewport) {
         if (g_gui->m_onChangedViewportOldCallback) g_gui->m_onChangedViewportOldCallback(viewport);
-        g_gui->changeScale(viewport->DpiScale);
+        g_gui->m_fonts.setScale(viewport->DpiScale);
     };
     m_destroyWindowOldCallback = platform_io.Platform_DestroyWindow;
     platform_io.Platform_DestroyWindow = [](ImGuiViewport* viewport) {
@@ -978,7 +964,7 @@ void PCSX::GUI::startFrame() {
                 // with different DPI. This is the case GLFW didn't fire and is the
                 // recurring high-DPI bug we're fixing in this phase.
                 if (event.window.windowID == SDL_GetWindowID(m_window)) {
-                    changeScale(SDL_GetWindowDisplayScale(m_window));
+                    m_fonts.setScale(SDL_GetWindowDisplayScale(m_window));
                     m_setupScreenSize = true;
                 }
                 break;
@@ -1057,45 +1043,7 @@ void PCSX::GUI::startFrame() {
 
     auto& io = ImGui::GetIO();
 
-    if (m_reloadFonts) {
-        m_reloadFonts = false;
-        auto scales = m_allScales;
-        if (scales.empty()) scales.emplace(1.0f);
-
-        // ImGui v1.92 retired ImGui_ImplOpenGL3_{Destroy,Create}FontsTexture and
-        // ImFontAtlas::Build() in favour of the dynamic-texture protocol; the
-        // backend pulls fresh glyphs from the atlas as it grows. We still
-        // rebuild the per-scale font map below so each pinned scale has a
-        // matching ImFont with the right LegacySize ready for PushFont; actual
-        // per-size glyph data is allocated lazily inside ImFontBaked when those
-        // fonts are first rendered.
-        m_mainFonts.clear();
-        m_monoFonts.clear();
-
-        io.Fonts->Clear();
-        io.Fonts->AddFontDefault();
-        for (auto& scale : scales) {
-            m_mainFonts[scale] =
-                loadFont(MAKEU8("NotoSans-Regular.ttf"), settings.get<MainFontSize>().value * scale, io, false);
-            for (auto& e : g_system->getLocaleExtra()) {
-                loadFont(e, settings.get<MainFontSize>().value * scale, io, true);
-            }
-            // try loading the japanese font for memory card manager
-            m_hasJapanese =
-                loadFont(MAKEU8("NotoSansCJKjp-Regular.otf"), settings.get<MainFontSize>().value * scale, io, true);
-            m_monoFonts[scale] =
-                loadFont(MAKEU8("NotoMono-Regular.ttf"), settings.get<MonoFontSize>().value * scale, io, false);
-            // NotoMono has no U+2713 (cester's pass mark) and no CJK; merge them in from the japanese font.
-            loadFont(MAKEU8("NotoSansCJKjp-Regular.otf"), settings.get<MonoFontSize>().value * scale, io, true);
-        }
-        // Pick the font matching the current DPI scale as the default; in
-        // v1.92 ImGui draws frames at Style.FontSizeBase unless overridden by
-        // PushFont, so we have to push that size up to match or the default
-        // frame text would render at the smallest pinned scale.
-        ImFont* mainFont = getMainFont();
-        io.FontDefault = mainFont;
-        if (mainFont) ImGui::GetStyle().FontSizeBase = mainFont->LegacySize;
-    }
+    m_fonts.reloadIfNeeded(settings.get<MainFontSize>().value, settings.get<MonoFontSize>().value);
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -1718,50 +1666,4 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
     // Iso loader is last because its detection is the most broken at the moment.
     g_emulator->m_cdrom->setIso(new CDRIso(path));
     g_emulator->m_cdrom->parseIso();
-}
-
-ImFont* PCSX::GUI::findClosestFont(const std::map<float, ImFont*>& fonts) {
-    if (fonts.empty()) return ImGui::GetIO().Fonts[0].Fonts[0];
-    float scale = m_currentScale;
-    auto it = fonts.find(scale);
-    if (it != fonts.end()) return it->second;
-
-    m_reloadFonts = true;
-    float currentDistance = 9999.0f;
-    ImFont* currentFont = nullptr;
-    for (auto& font : fonts) {
-        float d = fabs(font.first - scale);
-        if (d < currentDistance) {
-            currentDistance = d;
-            currentFont = font.second;
-        }
-    }
-
-    return currentFont;
-}
-
-void PCSX::GUI::changeScale(float scale) {
-    if (scale <= 0.0f) return;
-    m_currentScale = scale;
-    // Track this scale so the font reload pass bakes glyphs pre-sized for it;
-    // if it's a previously-unseen scale, request a reload so the per-scale font
-    // map gets a matching entry. v1.92's dynamic font system also handles
-    // unbaked sizes lazily via PushFont(font, size), but the pre-baked path
-    // still avoids a same-frame atlas grow on viewport DPI flips.
-    if (m_allScales.insert(scale).second) {
-        m_reloadFonts = true;
-        return;
-    }
-    // Already-pinned scale: no font reload needed, but the default frame font
-    // and base size still have to track the new closest-scale match. v1.92
-    // draws default-context frames at Style.FontSizeBase, so we have to keep
-    // it in sync with the active main font's LegacySize on every DPI flip,
-    // not only the first one.
-    if (ImGui::GetCurrentContext()) {
-        ImFont* mainFont = getMainFont();
-        if (mainFont) {
-            ImGui::GetIO().FontDefault = mainFont;
-            ImGui::GetStyle().FontSizeBase = mainFont->LegacySize;
-        }
-    }
 }

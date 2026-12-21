@@ -26,7 +26,6 @@
 #include <magic_enum/magic_enum_all.hpp>
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,6 +34,7 @@
 #include "core/system.h"
 #include "core/ui.h"
 #include "fmt/printf.h"
+#include "gui/fonts.h"
 #include "gui/notifiers.h"
 #include "gui/widgets/about.h"
 #include "gui/widgets/alloc_tracker.h"
@@ -226,7 +226,6 @@ class GUI final : public UI {
     void (*m_onChangedViewportOldCallback)(ImGuiViewport *viewport) = nullptr;
     void (*m_destroyWindowOldCallback)(ImGuiViewport *viewport) = nullptr;
     void glErrorCallback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar *message);
-    void changeScale(float scale);
     bool m_onlyLogGLErrors = false;
     std::vector<std::string> m_glErrors;
 
@@ -247,6 +246,9 @@ class GUI final : public UI {
         static unsigned m_id;
     };
     static void openUrl(std::string_view url);
+    // Sets what gets called when ImGui reports a misuse of its API, and returns what was there.
+    typedef std::function<void(const char *)> ImguiUserErrorHandler;
+    static ImguiUserErrorHandler setImguiUserErrorHandler(ImguiUserErrorHandler &&handler);
     void setOnlyLogGLErrors(bool value) { m_onlyLogGLErrors = value; }
     class ScopedOnlyLog {
       public:
@@ -535,16 +537,7 @@ class GUI final : public UI {
     bool m_reportGLErrors = false;
     std::string m_imguiUserError;
 
-    std::map<float, ImFont *> m_mainFonts;
-    std::map<float, ImFont *> m_monoFonts;
-    ImFont *findClosestFont(const std::map<float, ImFont *> &fonts);
-    std::set<float> m_allScales;
-    bool m_hasJapanese = false;
-    float m_currentScale = 1.0f;
-
-    ImFont *loadFont(const PCSX::u8string &name, int size, ImGuiIO &io, bool combine);
-
-    bool m_reloadFonts = true;
+    Fonts m_fonts;
     Widgets::ShaderEditor m_outputShaderEditor = {"output"};
 
     Widgets::Updater m_updater;
@@ -554,14 +547,14 @@ class GUI final : public UI {
     std::unique_ptr<uint32_t[]> getSplashScreen(uint32_t destWidth, uint32_t destHeight);
 
   public:
-    bool hasJapanese() { return m_hasJapanese; }
+    bool hasJapanese() { return m_fonts.hasJapanese(); }
     bool m_setupScreenSize = true;
     bool m_announcedStartupControllers = false;
     bool m_clearTextures = true;
     bool m_presentAfterHardReset = false;
     Widgets::ShaderEditor m_offscreenShaderEditor = {"offscreen"};
-    ImFont *getMainFont() { return findClosestFont(m_mainFonts); }
-    ImFont *getMonoFont() { return findClosestFont(m_monoFonts); }
+    ImFont *getMainFont() { return m_fonts.getMain(); }
+    ImFont *getMonoFont() { return m_fonts.getMono(); }
     // ImGui v1.92's PushFont takes a size. We pass the closest-matching font's
     // LegacySize (the size that was passed to AddFontFromFileTTF) so the
     // per-scale font map continues to drive rendering size, matching pre-1.92
