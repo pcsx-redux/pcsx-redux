@@ -22,13 +22,13 @@
 #include <stdint.h>
 
 #include <array>
+#include <filesystem>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "core/gpu.h"
 #include "support/eventbus.h"
-#include "support/file.h"
 #include "support/opengl.h"
 #include "support/slice.h"
 
@@ -150,10 +150,12 @@ class GPULogger {
     void replay(GPU*);
     // Whether the log holds a frame that saveFrame() can write.
     bool canSaveFrame() const;
-    // Writes the logged frame as a one-frame GPU dump that draws what replay() does: from the state the frame
-    // started with, the enabled nodes with their edits. A dump holds 1MB of VRAM, so a frame using the second
-    // bank is refused.
-    bool saveFrame(IO<File> file);
+    // Writes the logged frame as a one-frame GPU dump: the state the frame started with, then the enabled nodes
+    // with their edits. It draws what replay() does, except for the rows skipped in 480i: a dump plays from the
+    // frame's own display mode and never deinterlaces, while replay follows the GPU's current mode and the
+    // Deinterlace setting. A dump holds 1MB of VRAM, so a frame that had the second bank open is refused.
+    // Returns false if the frame cannot be saved, leaving an existing file alone, or if writing the file fails.
+    bool saveFrame(const std::filesystem::path& path);
     void highlight(GPU::Logged* node, bool only = false);
     void enable();
     void disable();
@@ -214,6 +216,8 @@ class GPULogger {
     // Read at each frame boundary, before the frame's first command changes it.
     GPU::DrawEnvironment m_frameEnvironment = {};
     bool m_frameEnvironmentValid = false;
+    // Whether the GP1(09h) gate was open at any point of the logged frame.
+    bool m_secondBankOpen = false;
     float m_impact = 1.0f / 256.0f;
     float m_decayRate = 1.0f / 1024.0f;
 

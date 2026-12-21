@@ -31,6 +31,7 @@
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "imgui/imgui.h"
+#include "support/file.h"
 
 namespace {
 
@@ -325,6 +326,8 @@ void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin ori
     node->frame = frame;
     node->generateStatsInfo();
     m_list.push_back(node);
+    // GP1(09h) is logged before it applies, so a frame that closes the gate still counts as having it open.
+    m_secondBankOpen |= gpu()->vram2MBGateOpen();
     checkVramBreakpoints(node);
 
     if (!m_hasFramebuffers) return;
@@ -460,8 +463,10 @@ void PCSX::GPULogger::clearFrameIfRequested() {
 
 void PCSX::GPULogger::startNewFrame() {
     m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+    m_secondBankOpen = false;
     // By the time a frame's first command is logged, the decoder has already applied its state change. A
-    // log started or cleared mid-frame has no boundary yet, and starts from the state at its first command.
+    // log started or cleared mid-frame has no boundary yet, and starts from the state at its first command,
+    // that command's own change included.
     m_environment = m_frameEnvironmentValid ? m_frameEnvironment : gpu()->drawEnvironment();
 }
 
@@ -486,17 +491,18 @@ void PCSX::GPULogger::replay(GPU* gpu) {
 }
 
 bool PCSX::GPULogger::canSaveFrame() const {
-    return m_vram.data() && !m_list.empty() && !gpu()->vram2MBGateOpen();
+    return m_vram.data() && !m_list.empty() && !m_secondBankOpen;
 }
 
-bool PCSX::GPULogger::saveFrame(IO<File> file) {
-    if (!canSaveFrame() || !file || file->failed()) return false;
+bool PCSX::GPULogger::saveFrame(const std::filesystem::path& path) {
+    if (!canSaveFrame()) return false;
+    auto posix = new PosixFile(path, FileOps::TRUNCATE);
+    IO<File> file = posix;
+    if (file->failed()) return false;
     GPUDumper out;
     out.beginFrame(file, m_vram.data<uint16_t>(), m_environment,
                    m_followEmulator ? g_emulator->m_cdrom->getCDRomID() : g_emulator->m_gpuDumpPlayer->gameID());
-    // The dump starts from the display mode the frame started with, while replay keeps the one the GPU has now.
-    // They only draw differently in a frame that enters or leaves 480i with that node disabled.
-    // In 480i the renderers skip the rows of the displayed field, and replay follows the GPU's current one.
+    // In 480i the renderers skip the rows of the displayed field.
     if ((m_environment.displayMode() & 0x2c) == 0x24) out.field(gpu()->readStatusFromBus() >> 31);
     for (auto& node : m_list) {
         if (!node.enabled) continue;
@@ -506,8 +512,9 @@ bool PCSX::GPULogger::saveFrame(IO<File> file) {
             node.encode(out);
         }
     }
-    out.endFrame();
-    return true;
+    // Data still buffered can fail to be written at the close.
+    const bool written = out.endFrame();
+    return (posix->closeChecked() == 0) && written;
 }
 
 void PCSX::GPULogger::highlight(GPU::Logged* node, bool only) {

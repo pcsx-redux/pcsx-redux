@@ -83,7 +83,8 @@ class GPUDumper {
     // Writes a dump of a single frame, from a given starting state instead of a running GPU's. The commands
     // go in between the two calls. The VRAM is the lower 1MB, 1024 by 512.
     void beginFrame(IO<File> file, const uint16_t* vram, const GPU::DrawEnvironment& env, std::string_view gameID);
-    void endFrame();
+    // Leaves the file open, for the caller to close. Returns whether every write went through.
+    bool endFrame();
 
   private:
     enum class State { Idle, Armed, Recording };
@@ -101,6 +102,7 @@ class GPUDumper {
     std::vector<uint32_t> m_pending;
     uint32_t m_pendingReads = 0;
     std::vector<uint32_t> m_out;
+    bool m_writeFailed = false;
     uint64_t m_frames = 0;
     int32_t m_lastField = -1;
     unsigned m_armedVsyncs = 0;

@@ -100,15 +100,19 @@ void PCSX::GPUDumper::beginFrame(IO<File> file, const uint16_t* vram, const GPU:
     begin(vram, env, gameID);
 }
 
-void PCSX::GPUDumper::endFrame() {
+bool PCSX::GPUDumper::endFrame() {
     flushPending();
     const uint32_t stamp[2] = {0, 0};
     packet(VSync, stamp, 2);
-    stop();
+    flushFile();
+    m_file.reset();
+    m_state = State::Idle;
+    return !m_writeFailed;
 }
 
 void PCSX::GPUDumper::begin(const uint16_t* pixels, const GPU::DrawEnvironment& env, std::string_view gameID) {
     m_out.clear();
+    m_writeFailed = false;
     m_pending.clear();
     m_pendingReads = 0;
     m_pendingType = 0;
@@ -183,7 +187,8 @@ void PCSX::GPUDumper::string(uint8_t type, std::string_view str) {
 void PCSX::GPUDumper::flushFile() {
     if (m_out.empty()) return;
     for (auto& w : m_out) w = SWAP_LE32(w);
-    m_file->write(m_out.data(), m_out.size() * 4);
+    const ssize_t size = m_out.size() * 4;
+    if (m_file->write(m_out.data(), size) != size) m_writeFailed = true;
     m_out.clear();
 }
 

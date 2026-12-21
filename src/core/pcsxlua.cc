@@ -357,8 +357,8 @@ bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled) {
     node->enabled = enabled;
     return true;
 }
-bool saveGPUDumpPlayerFrame(PCSX::LuaFFI::LuaFile* file) {
-    return PCSX::g_emulator->m_gpuDumpPlayer->logger()->saveFrame(file->file);
+bool saveGPUDumpPlayerFrame(const char* path) {
+    return PCSX::g_emulator->m_gpuDumpPlayer->logger()->saveFrame(path);
 }
 void clearGPUDumpPlayerNodeOverlay(unsigned index) {
     auto node = getGPUDumpPlayerNode(index);

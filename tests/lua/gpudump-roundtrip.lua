@@ -638,6 +638,58 @@ local function checkSaveFrame(path, setup)
     return bad == 0 and edited > 0 and display
 end
 
+-- A frame that cannot be saved is refused without touching the file: one that had the second 1MB of VRAM
+-- open, even if it closed it again, and an empty log. So is a file that takes no bytes.
+local function checkSaveRefused(path)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    packet(0x05, {})
+    packet(0x02, {})
+    packet(0x00, { 0x600000ff, xy(10, 10), xy(20, 20) })
+    packet(0x02, {})
+    packet(0x01, { 0x09000001 })
+    packet(0x00, { 0x600000ff, xy(10, 10), xy(20, 20) })
+    packet(0x01, { 0x09000000 })
+    packet(0x00, { 0x6000ff00, xy(40, 10), xy(20, 20) })
+    packet(0x02, {})
+    save()
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    local file = path .. '-kept'
+    local function attempt()
+        local f = io.open(file, 'wb')
+        f:write('kept')
+        f:close()
+        local saved = player.saveFrame(file)
+        f = io.open(file, 'rb')
+        local kept = f:read('*a') == 'kept'
+        f:close()
+        return saved, kept
+    end
+    player.setLogging(true)
+    player.seek(1)
+    player.seek(2)
+    local plain = attempt()
+    local full = true
+    local probe = io.open('/dev/full', 'rb')
+    if probe then
+        probe:close()
+        full = player.saveFrame('/dev/full') == false
+    end
+    player.seek(3)
+    local bank, bankKept = attempt()
+    player.setLogging(false)
+    player.setLogging(true)
+    local empty, emptyKept = attempt()
+    player.setLogging(false)
+    os.remove(file)
+    os.remove(path)
+    print(string.format('%s: saved %s, second bank %s (kept %s), empty log %s (kept %s), full disk refused %s', path,
+                        tostring(plain), tostring(bank), tostring(bankKept), tostring(empty), tostring(emptyKept),
+                        tostring(full)))
+    return plain and full and not bank and bankKept and not empty and emptyKept
+end
+
 local tmp = os.tmpname()
 os.remove(tmp)
 local first, second = tmp .. '-1.gpd', tmp .. '-2.gpd'
@@ -671,6 +723,7 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkRetype(synthetic, true) and ok
         ok = checkTextureOff(synthetic) and ok
         ok = checkDisabledFirstCommand(tmp .. '-4.gpd') and ok
+        ok = checkSaveRefused(tmp .. '-5.gpd') and ok
         ok = checkSaveFrame(first) and ok
         ok = checkSaveFrame(synthetic, {}) and ok
         writeCommandsDump(synthetic)

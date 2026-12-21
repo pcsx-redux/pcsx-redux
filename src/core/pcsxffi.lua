@@ -181,7 +181,7 @@ bool setGPUDumpPlayerNodeRawTexture(unsigned index, bool raw);
 bool setGPUDumpPlayerNodeTextured(unsigned index, bool textured);
 bool setGPUDumpPlayerNodeDoubleColors(unsigned index, bool doubleColors);
 bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled);
-bool saveGPUDumpPlayerFrame(LuaFile*);
+bool saveGPUDumpPlayerFrame(const char* path);
 void clearGPUDumpPlayerNodeOverlay(unsigned index);
 void replayGPUDumpPlayer();
 LuaSlice* getGPUDumpPlayerVRAM();
@@ -567,14 +567,9 @@ PCSX = {
             clearNodeOverlay = function(index) C.clearGPUDumpPlayerNodeOverlay(index) end,
             replay = function() C.replayGPUDumpPlayer() end,
             -- Writes the logged frame as a dump of its own, drawing what replay() does: edits applied, disabled
-            -- nodes left out. False when no frame is logged.
-            saveFrame = function(file)
-                if type(file) == 'string' then file = Support.File.open(file, 'TRUNCATE') end
-                if type(file) ~= 'table' or file._type ~= 'File' then
-                    error('saveFrame: requires a File or a filename')
-                end
-                return C.saveGPUDumpPlayerFrame(file._wrapper)
-            end,
+            -- nodes left out. False when no frame is logged, when the frame had the second 1MB of VRAM open,
+            -- or when the file cannot be written. A refused frame leaves an existing file alone.
+            saveFrame = function(path) return C.saveGPUDumpPlayerFrame(path) end,
             getVRAM = function() return Support.File._createSliceWrapper(C.getGPUDumpPlayerVRAM()) end,
         },
     },

@@ -26,7 +26,6 @@
 #include "core/psxemulator.h"
 #include "core/system.h"
 #include "fmt/format.h"
-#include "support/file.h"
 #include "support/imgui-helpers.h"
 
 namespace {
@@ -223,8 +222,8 @@ void PCSX::Widgets::GPULogger::drawSaveFrame(PCSX::GPULogger* logger, bool allow
     if (ImGui::Button(_("Save frame..."))) m_saveDialog.openDialog();
     ImGui::EndDisabled();
     ImGuiHelpers::ShowHelpMarker(
-        _("Saves the logged frame as a GPU dump that draws what a replay shows: commands unchecked for replay are "
-          "left out, and edited ones are saved with their edits. Available while the GPU is stopped."));
+        _("Saves the logged frame as a GPU dump: commands unchecked for replay are left out, and edited ones are "
+          "saved with their edits. Available while the GPU is stopped, for frames that only use 1MB of VRAM."));
     if (!m_saveError.empty()) ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "%s", m_saveError.c_str());
 }
 
@@ -237,11 +236,10 @@ void PCSX::Widgets::GPULogger::handleSaveDialog(PCSX::GPULogger* logger, bool al
         m_saveError = _("No stopped frame to save.");
         return;
     }
-    IO<File> file = new PosixFile(selected[0], FileOps::TRUNCATE);
-    if (logger->saveFrame(file)) {
+    if (logger->saveFrame(selected[0])) {
         m_saveError.clear();
     } else {
-        m_saveError = _("Unable to create the dump file.");
+        m_saveError = _("Unable to write the dump file.");
     }
 }
 
