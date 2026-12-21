@@ -35,26 +35,30 @@ bool PCSX::Update::canFullyApply() { return true; }
 
 bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
     if (!m_hasUpdate) return false;
-    auto tmp = std::filesystem::temp_directory_path();
-
-    std::error_code ec;
-    std::filesystem::remove(tmp / "pcsx-redux-update.started", ec);
-
     ZipArchive zip(m_download);
     if (zip.failed()) return false;
+
+    // Everything this run stages goes in a directory of its own, so that two instances updating at the
+    // same time cannot overwrite each other's files after they have been checked.
+    std::error_code ec;
+    auto tmp = std::filesystem::temp_directory_path(ec);
+    if (ec) return false;
+    tmp /= fmt::format("pcsx-redux-update-{}-{}", GetCurrentProcessId(), GetTickCount64());
+    if (!std::filesystem::create_directory(tmp, ec)) return false;
+
     IO<File> script(new PosixFile(tmp / "pcsx-redux-update.ps1", FileOps::TRUNCATE));
     if (script->failed()) return false;
 
-    script->writeString("New-Item -Path \"");
+    script->writeString("$staging = \"");
     script->writeString(tmp.string());
-    script->writeString("pcsx-redux-update.started\" -ItemType File | Out-Null\n");
+    script->writeString("\"\n");
+    // The finally block runs on every way out, exit included, and removes the staging directory.
+    script->writeString("try {\n");
+    script->writeString("New-Item -Path \"$staging\\pcsx-redux-update.started\" -ItemType File | Out-Null\n");
     script->writeString("Write-Host \"Waiting for PCSX-Redux to close in order to self-update...\"\n");
     script->writeString("Wait-Process -Id ");
     script->writeString(std::to_string(GetCurrentProcessId()));
     script->writeString(" -ErrorAction SilentlyContinue\n");
-    script->writeString("Remove-Item -Path \"");
-    script->writeString(tmp.string());
-    script->writeString("pcsx-redux-update.started\"\n");
     script->writeString("$Confirmation = Read-Host -Prompt \"Proceed with the upgrade (y/n)?\"\n");
     script->writeString("if ($Confirmation -ne \"y\") {\n");
     script->writeString("    Write-Host \"Cancelling update.\"\n");
@@ -175,7 +179,6 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
         "        if ($r[2]) { Remove-Item -Force -LiteralPath $r[1] -ErrorAction SilentlyContinue }\n"
         "    }\n"
         "}\n"
-        "foreach ($f in $files) { Remove-Item -Force -LiteralPath $f[0] -ErrorAction SilentlyContinue }\n"
         "if (-not $restoreFailed) {\n"
         "    try {\n"
         "        Remove-Item -Force -LiteralPath $marker -ErrorAction Stop\n"
@@ -203,12 +206,16 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
     script->writeString("\"\n");
 
     script->writeString("Start-Process -FilePath \"pcsx-redux.exe\"\n");
+    script->writeString("} finally {\n");
+    script->writeString("    Remove-Item -Recurse -Force -LiteralPath $staging -ErrorAction SilentlyContinue\n");
+    script->writeString("}\n");
 
     script->close();
 
     std::string cmd;
-    cmd = "cmd.exe /c powershell.exe -ExecutionPolicy Bypass -file ";
+    cmd = "cmd.exe /c powershell.exe -ExecutionPolicy Bypass -file \"";
     cmd += (tmp / "pcsx-redux-update.ps1").string();
+    cmd += "\"";
 #ifdef UNICODE
     int needed;
     wchar_t* str;
