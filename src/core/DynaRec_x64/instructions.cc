@@ -768,7 +768,7 @@ void DynaRecCPU::recompileLoadWithDelay(uint32_t code, LoadDelayDependencyType t
             callMemoryFunc(&PCSX::Memory::read16);
             break;
         case 32:
-            callMemoryFunc(&PCSX::Memory::read32);
+            callRead32();
             break;
     }
 
@@ -842,7 +842,7 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
             callMemoryFunc(&PCSX::Memory::read16);
             break;
         case 32:
-            callMemoryFunc(&PCSX::Memory::read32);
+            callRead32();
             break;
     }
 

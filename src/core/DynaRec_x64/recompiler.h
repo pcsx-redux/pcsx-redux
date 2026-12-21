@@ -413,6 +413,13 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         emitMemberFunctionCall(func, object);
     }
 
+    // Memory::read32 with the guest address in arg2. The read type is a real argument, so it has to be loaded.
+    void callRead32() {
+        static_assert(static_cast<int>(PCSX::Memory::ReadType::Data) == 0);
+        gen.xor_(arg3, arg3);
+        callMemoryFunc(&PCSX::Memory::read32);
+    }
+
     template <typename T>
     void callGTEFunc(T func) {
         void* object = PCSX::g_emulator->m_gte.get();
