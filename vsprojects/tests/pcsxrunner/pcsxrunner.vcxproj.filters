@@ -147,6 +147,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-dma-forced.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-half-culled-quad.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-irq.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
