@@ -267,6 +267,9 @@
     <ClCompile Include="..\..\..\tests\core\zfile-seek.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\sstate-magic.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\file-seek.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

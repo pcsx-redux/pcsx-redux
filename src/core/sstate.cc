@@ -790,11 +790,12 @@ bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
     if (file->failed() || file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return false;
     if (magic[0] != 0x1f || magic[1] != 0x8b) return false;
     file->rSeek(0, SEEK_SET);
-    ZReader z(file);
-    if (z.failed()) return false;
+    // Through IO so that releasing it ends the inflate stream; the input file stays open.
+    IO<File> z(new ZReader(file));
+    if (z->failed()) return false;
     // The SaveStateInfo message is field 1, so its version string sits in the first few bytes.
     char head[64];
-    ssize_t n = z.read(head, sizeof(head));
+    ssize_t n = z->read(head, sizeof(head));
     if (n <= 0) return false;
     return std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
 }
