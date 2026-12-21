@@ -96,7 +96,10 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
     script->writeString("\n");
     // The finally block runs on every way out, exit included, and removes the staging directory.
     script->writeString("try {\n");
-    script->writeString("New-Item -Path \"$staging\\pcsx-redux-update.started\" -ItemType File | Out-Null\n");
+    // Without the marker the emulator keeps waiting, and so would this script, on the emulator. Failing to
+    // create it has to end the script.
+    script->writeString("New-Item -Path \"$staging\\pcsx-redux-update.started\" -ItemType File -ErrorAction Stop ");
+    script->writeString("| Out-Null\n");
     script->writeString("Write-Host \"Waiting for PCSX-Redux to close in order to self-update...\"\n");
     script->writeString("Wait-Process -Id ");
     script->writeString(std::to_string(GetCurrentProcessId()));
