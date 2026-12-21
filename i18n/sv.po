@@ -1058,7 +1058,7 @@ msgstr "8-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:360
 #, c-format
 msgid "8-bit read from unknown address: %8.8lx\n"
-msgstr "8-bitars läsning från okänd adress: %8.8lx\n"
+msgstr "8-bitarsläsning från okänd adress: %8.8lx"
 
 #: src/core/psxmem.cc:387
 #, c-format
@@ -1098,7 +1098,7 @@ msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:659
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
-msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
+msgstr "8-bitars skrivning till okänd adress: %8.8lx"
 
 #: src/core/psxmem.cc:682
 #, c-format
@@ -1108,7 +1108,7 @@ msgstr "16-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:707
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
-msgstr "16-bitars skrivning till okänd adress: %8.8lx\n"
+msgstr "16-bitars skrivning till okänd adress: %8.8lx"
 
 #: src/core/psxmem.cc:730 src/core/psxmem.cc:794
 #, c-format
@@ -1118,7 +1118,7 @@ msgstr "32-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:763
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
-msgstr "32-bitars skrivning till okänd adress: %8.8lx\n"
+msgstr "32-bitars skrivning till okänd adress: %8.8lx"
 
 #: src/core/psxmem.cc:1118
 #, c-format
@@ -1486,7 +1486,7 @@ msgstr "Öppna diskavbildning"
 
 #: src/gui/gui-menubar.cc:49
 msgid "Reload Disk Image"
-msgstr "Läs in skivavbilden igen"
+msgstr "Läs in skivavbildningen igen"
 
 #: src/gui/gui-menubar.cc:55 src/gui/widgets/isobrowser.cc:654
 msgid "Close Disk Image"
@@ -1761,7 +1761,7 @@ msgstr "Visa frikamera"
 
 #: src/gui/gui-menubar.cc:296
 msgid "First Chance Exceptions"
-msgstr "Undantag vid första chansen"
+msgstr "Undantag vid första hanteringsförsöket"
 
 #: src/gui/gui-menubar.cc:316
 msgid "VRAM viewers"
@@ -2340,7 +2340,7 @@ msgstr "Renderare"
 
 #: src/gui/widgets/about.cc:139
 msgid "Shading language version"
-msgstr "Version av skuggspråket"
+msgstr "Version av skuggningsspråket"
 
 #: src/gui/widgets/about.cc:142
 #, c-format
@@ -3164,7 +3164,7 @@ msgstr "Ingen indata"
 
 #: src/gui/widgets/dalos.cc:263
 msgid "The input is too short."
-msgstr "Inmatningen är för kort."
+msgstr "Indata är för korta."
 
 #: src/gui/widgets/dalos.cc:328
 msgid "Lua is not available."
@@ -4473,8 +4473,8 @@ msgid ""
 "ISO replace: replacement file is larger than target (%zu > %u). "
 "Truncating.\n"
 msgstr ""
-"ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Den "
-"trunkeras.\n"
+"ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Förkortar "
+"den."
 
 #: src/gui/widgets/isobrowser.cc:969
 #, c-format
@@ -4768,7 +4768,7 @@ msgstr "Importera en minneskortfil"
 
 #: src/gui/widgets/memcard_manager.h:44
 msgid "Export Memory Card file"
-msgstr "Exportera minneskortsfil"
+msgstr "Exportera minneskortets fil"
 
 #: src/gui/widgets/memcard_manager.h:45
 msgid "Select Pocketstation BIOS"
@@ -4827,7 +4827,7 @@ msgstr "Ny skanning"
 
 #: src/gui/widgets/memory_observer.cc:269
 msgid "Display as fixed-point values"
-msgstr "Visa som fastpunktsvärden"
+msgstr "Visa som fixtal"
 
 #: src/gui/widgets/memory_observer.cc:273
 msgid "Value type"
@@ -4900,11 +4900,11 @@ msgstr "Sekvensstorlek:"
 
 #: src/gui/widgets/memory_observer.cc:482
 msgid "8 bytes (fast)"
-msgstr "8 byte (snabb)"
+msgstr "8 byte (snabbt)"
 
 #: src/gui/widgets/memory_observer.cc:486
 msgid "16 bytes (fast)"
-msgstr "16 byte (snabb)"
+msgstr "16 byte (snabbt)"
 
 #: src/gui/widgets/memory_observer.cc:490
 msgid "Arbitrary"
@@ -5096,7 +5096,7 @@ msgstr "Ta bort kodändringen?"
 #: src/gui/widgets/patches.cc:88
 msgctxt "Patch type"
 msgid "Return"
-msgstr "Retur"
+msgstr "Återgå"
 
 #: src/gui/widgets/patches.cc:112
 msgid "Delete all Patches?"
@@ -5864,23 +5864,23 @@ msgstr "Klassisk##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Default theme##Theme name"
-msgstr "Standardtema##Theme name"
+msgstr "Standardtema##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:84
 msgid "Light##Theme name"
-msgstr "Ljust##Theme name"
+msgstr "Ljust##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Dracula##Theme name"
-msgstr "Dracula##Theme name"
+msgstr "Dracula##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Mono##Theme name"
-msgstr "Mono##Theme name"
+msgstr "Mono##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:85
 msgid "Olive##Theme name"
-msgstr "Olive##Theme name"
+msgstr "Olive##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:90
 msgid "Themes"
@@ -5996,7 +5996,7 @@ msgstr ""
 #: src/gui/widgets/updater.cc:118
 msgctxt "Update dialog button"
 msgid "Download"
-msgstr "Ladda ner"
+msgstr "Hämta"
 
 #: src/gui/widgets/updater.cc:128
 msgid "An error has occured while downloading the update."
@@ -6009,7 +6009,7 @@ msgstr "UvFiles"
 #: src/gui/widgets/uvfiles.cc:32
 #, c-format
 msgid "Read rate: %s"
-msgstr "Läsfrekvens: %s"
+msgstr "Läshastighet: %s"
 
 #: src/gui/widgets/uvfiles.cc:34
 #, c-format
@@ -6131,7 +6131,7 @@ msgstr ""
 
 #: src/spu/cfg.cc:65
 msgid "Muted"
-msgstr "Tystad"
+msgstr "Ljud av"
 
 #: src/spu/cfg.cc:69
 msgid "Enable streaming"
