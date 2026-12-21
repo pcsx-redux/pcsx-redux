@@ -36,7 +36,6 @@
 #include <fstream>
 #include <iomanip>
 #include <magic_enum/magic_enum_all.hpp>
-#include <numbers>
 #include <type_traits>
 #include <unordered_set>
 
@@ -54,7 +53,6 @@
 #include "core/ramlogger.h"
 #include "core/screenshot.h"
 #include "core/sio1.h"
-#include "core/sstate.h"
 #include "fmt/chrono.h"
 #include "gui/gui-platform.h"
 #include "gui/gui.h"
@@ -78,67 +76,11 @@
 #include "lua/luawrapper.h"
 #include "spu/interface.h"
 #include "spu/overlay.h"
-#include "support/bezier.h"
+#include "support/imgui-helpers.h"
 #include "support/mem4g.h"
-#include "support/uvfile.h"
-#include "support/zfile.h"
 #include "supportpsx/binloader.h"
 #include "thorvg/inc/thorvg.h"
 #include "tracy/Tracy.hpp"
-
-unsigned PCSX::GUI::MarkDown::m_id = 0;
-
-PCSX::GUI::MarkDown::MarkDown(GUI* gui) : m_gui(gui) {}
-
-PCSX::GUI::MarkDown::MarkDown(GUI* gui, std::map<std::string_view, std::function<void()>>&& customURLs)
-    : m_customURLs(std::move(customURLs)), m_gui(gui) {}
-
-int PCSX::GUI::MarkDown::print(const std::string_view text) {
-    const char* ptr = text.data();
-    const char* end = ptr + text.size();
-    return imgui_md::print(ptr, end);
-}
-
-void PCSX::GUI::MarkDown::open_url() const {
-    if (m_href.starts_with("http")) {
-        openUrl(m_href);
-        return;
-    }
-    auto i = m_customURLs.find(m_href);
-    if (i != m_customURLs.end()) i->second();
-}
-
-bool PCSX::GUI::MarkDown::get_image(image_info& nfo) const { return false; }
-
-void PCSX::GUI::MarkDown::BLOCK_CODE(const MD_BLOCK_CODE_DETAIL* d, bool e) {
-    imgui_md::BLOCK_CODE(d, e);
-    if (e) {
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 5.0f);
-        auto color = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
-        ImGui::PushStyleColor(ImGuiCol_Text, color);
-        ImGui::PushID(m_id++);
-        ImGui::BeginChild("pre", ImVec2(-FLT_MIN, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-        m_gui->useMonoFont();
-    } else {
-        ImGui::PopFont();
-        ImGui::EndChild();
-        ImGui::PopID();
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar();
-    }
-}
-
-void PCSX::GUI::MarkDown::SPAN_CODE(bool e) {
-    imgui_md::SPAN_CODE(e);
-    if (e) {
-        auto color = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
-        ImGui::PushStyleColor(ImGuiCol_Text, color);
-        m_gui->useMonoFont();
-    } else {
-        ImGui::PopFont();
-        ImGui::PopStyleColor();
-    }
-}
 
 #ifdef _WIN32
 extern "C" {
@@ -1778,117 +1720,6 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
     g_emulator->m_cdrom->parseIso();
 }
 
-bool PCSX::GUI::getSaveStateExists(uint32_t slot) {
-    if (slot >= 10) {
-        return false;
-    }
-    auto saveFilename = buildSaveStateFilename(slot);
-    return saveStateExists(saveFilename);
-}
-
-std::string PCSX::GUI::getSaveStatePrefix(bool includeSeparator) {
-    // the ID of the game. Every savestate is marked with the ID of the game it's from.
-    const auto gameID = g_emulator->m_cdrom->getCDRomID();
-    // Check if the game has a non-NULL ID or a game hasn't been loaded. Some stuff like PS-X
-    // EXEs don't have proper IDs
-    if (!gameID.empty()) {
-        // For games with an ID of SLUS00213 for example, this will generate a state named
-        // SLUS00213.sstate
-        return fmt::format("{}{}", gameID, includeSeparator ? "_" : "");
-    } else {
-        // For games without IDs, identify them via filename
-        const auto& iso = g_emulator->m_cdrom->getIso()->getIsoPath().filename();
-        const auto lastFile = iso.empty() ? "BIOS" : iso.string();
-        return fmt::format("{}{}", lastFile, includeSeparator ? "_" : "");
-    }
-}
-
-std::string PCSX::GUI::getSaveStatePostfix() { return ".sstate"; }
-
-static std::filesystem::path resolveOutputDir(const std::filesystem::path& setting) {
-    std::filesystem::path dir = setting.empty() ? PCSX::g_system->getPersistentDir() : setting;
-    // Callers prepend this to relative names, so a relative result would get prefixed twice.
-    if (dir.is_relative()) {
-        std::error_code ec;
-        auto abs = std::filesystem::absolute(dir, ec);
-        if (!ec) dir = abs;
-    }
-    return dir;
-}
-
-std::filesystem::path PCSX::GUI::getSaveStateDir() {
-    return resolveOutputDir(g_emulator->settings.get<Emulator::SettingSaveStateDir>().value);
-}
-
-std::filesystem::path PCSX::GUI::getScreenshotDir() {
-    return resolveOutputDir(g_emulator->settings.get<Emulator::SettingScreenshotDir>().value);
-}
-
-std::string PCSX::GUI::buildSaveStateFilename(int i) {
-    return fmt::format("{}{}{}", getSaveStatePrefix(false), getSaveStatePostfix(), i);
-}
-
-std::string PCSX::GUI::buildSaveStateFilename(std::string saveStateName) {
-    return fmt::format("{}{}{}", getSaveStatePrefix(true), saveStateName, getSaveStatePostfix());
-}
-
-bool PCSX::GUI::saveSaveState(std::filesystem::path filename) {
-    if (filename.is_relative()) {
-        filename = getSaveStateDir() / filename;
-    }
-    // TODO: yeet this to libuv's threadpool.
-    IO<UvFile> file(new UvFile(filename, FileOps::TRUNCATE));
-    bool success = !file->failed();
-    if (success) {
-        ZWriter save(file, ZWriter::GZIP);
-        save.writeString(SaveStates::save());
-        save.close();
-    }
-    // The writes are queued; only the close reports whether they landed.
-    if (file->closeAndWait() != 0) success = false;
-    if (success) {
-        addNotice(fmt::format(f_("State saved to {}"), filename.filename().string()), NoticeKind::Info);
-    } else {
-        addNotice(fmt::format(f_("Failed to save state to {}"), filename.filename().string()), NoticeKind::Error);
-    }
-    return success;
-}
-
-bool PCSX::GUI::loadSaveState(std::filesystem::path filename) {
-    if (filename.is_relative()) {
-        filename = getSaveStateDir() / filename;
-    }
-    ZReader save(new PosixFile(filename));
-    if (save.failed()) {
-        addNotice(fmt::format(f_("Failed to load state from {}"), filename.filename().string()), NoticeKind::Error);
-        return false;
-    }
-    std::ostringstream os;
-    constexpr unsigned buff_size = 1 << 16;
-    char* buff = new char[buff_size];
-    bool error = false;
-
-    while (!save.eof()) {
-        auto cnt = save.read(buff, buff_size);
-        if (cnt == 0) break;
-        if (cnt < 0) {
-            error = true;
-            break;
-        }
-        os.write(buff, cnt);
-    }
-
-    save.close();
-    delete[] buff;
-
-    if (error || !SaveStates::loadSafe(os.str())) {
-        addNotice(fmt::format(f_("Failed to load state from {}"), filename.filename().string()), NoticeKind::Error);
-        return false;
-    }
-    addNotice(fmt::format(f_("State loaded from {}"), filename.filename().string()), NoticeKind::Info);
-    return true;
-}
-
 void PCSX::GUI::PassiveNotifier::draw() {
     constexpr double c_duration = 3.0;
     constexpr double c_fadeTime = 0.5;
@@ -1948,149 +1779,6 @@ void PCSX::GUI::PassiveNotifier::draw() {
     }
 }
 
-bool PCSX::GUI::deleteSaveState(std::filesystem::path filename) {
-    if (filename.is_relative()) {
-        filename = getSaveStateDir() / filename;
-    }
-    std::error_code ec;
-    return std::filesystem::remove(filename, ec);
-}
-
-bool PCSX::GUI::saveSaveStateSlot(uint32_t slot) { return saveSaveState(buildSaveStateFilename(slot)); }
-
-bool PCSX::GUI::loadSaveStateSlot(uint32_t slot) { return loadSaveState(buildSaveStateFilename(slot)); }
-
-bool PCSX::GUI::deleteSaveStateSlot(uint32_t slot) { return deleteSaveState(buildSaveStateFilename(slot)); }
-
-bool PCSX::GUI::saveStateExists(std::filesystem::path filename) {
-    if (filename.is_relative()) {
-        filename = getSaveStateDir() / filename;
-    }
-    ZReader save(new PosixFile(filename));
-    return !save.failed();
-}
-
-std::vector<std::pair<std::filesystem::path, std::string>> PCSX::GUI::getNamedSaveStates() {
-    return m_namedSaveStates.getNamedSaveStates(this);
-}
-
-PCSX::GUI::TvgViewport* PCSX::GUI::getTvgViewport(unsigned viewportId) {
-    if (!m_tvgInitialized) return nullptr;
-    auto [it, inserted] = m_tvgViewports.try_emplace(viewportId);
-    auto& vp = it->second;
-    if (inserted) {
-        vp.root = tvg::Scene::gen();
-        vp.root->ref();
-        vp.transient = tvg::Scene::gen();
-        vp.transient->ref();
-    }
-    return &vp;
-}
-
-tvg::Scene* PCSX::GUI::getTvgViewportScene(unsigned viewportId) {
-    auto vp = getTvgViewport(viewportId);
-    return vp ? vp->root : nullptr;
-}
-
-void PCSX::GUI::renderTvgViewport(ImGuiViewport* viewport, SDL_Window* window) {
-    auto it = m_tvgViewports.find(viewport->ID);
-    if (it == m_tvgViewports.end()) return;
-    auto& vp = it->second;
-
-    int winWidth, winHeight, fbWidth, fbHeight;
-    SDL_GetWindowSize(window, &winWidth, &winHeight);
-    SDL_GetWindowSizeInPixels(window, &fbWidth, &fbHeight);
-    if ((winWidth <= 0) || (winHeight <= 0) || (fbWidth <= 0) || (fbHeight <= 0)) return;
-
-    auto glContext = SDL_GL_GetCurrentContext();
-    if (!vp.canvas) {
-        vp.canvas = tvg::GlCanvas::gen();
-        if (!vp.canvas) return;
-        vp.canvas->add(vp.root);
-        vp.canvas->add(vp.transient);
-    }
-    if ((vp.glContext != glContext) || (vp.width != fbWidth) || (vp.height != fbHeight)) {
-        if (vp.canvas->target(nullptr, nullptr, glContext, 0, fbWidth, fbHeight, tvg::ColorSpace::ABGR8888S) !=
-            tvg::Result::Success) {
-            return;
-        }
-        vp.glContext = glContext;
-        vp.width = fbWidth;
-        vp.height = fbHeight;
-    }
-
-    // Paints are expressed in ImGui coordinates, which are absolute when multi-viewports are enabled.
-    float scale = float(fbWidth) / float(winWidth);
-    tvg::Matrix m = {scale, 0.0f, -viewport->Pos.x * scale, 0.0f, scale, -viewport->Pos.y * scale, 0.0f, 0.0f, 1.0f};
-    vp.root->transform(m);
-    vp.transient->transform(m);
-
-    vp.canvas->update();
-    if (vp.canvas->draw(false) == tvg::Result::Success) vp.canvas->sync();
-}
-
-void PCSX::GUI::destroyTvgViewport(unsigned viewportId, SDL_Window* window) {
-    auto it = m_tvgViewports.find(viewportId);
-    if (it == m_tvgViewports.end()) return;
-    auto& vp = it->second;
-    if (vp.canvas) {
-        // The canvas releases its GL objects on destruction, so its context needs to be current.
-        auto previousWindow = SDL_GL_GetCurrentWindow();
-        auto previousContext = SDL_GL_GetCurrentContext();
-        bool switchContext = window && vp.glContext && (previousContext != vp.glContext);
-        if (switchContext) SDL_GL_MakeCurrent(window, static_cast<SDL_GLContext>(vp.glContext));
-        delete vp.canvas;
-        if (switchContext) SDL_GL_MakeCurrent(previousWindow, previousContext);
-    }
-    vp.root->unref();
-    vp.transient->unref();
-    m_tvgViewports.erase(it);
-}
-
-void PCSX::GUI::drawBezierArrow(float width, ImVec2 start, ImVec2 c1, ImVec2 c2, ImVec2 end, ImVec4 innerColor,
-                                ImVec4 outerColor) {
-    auto vp = getTvgViewport(ImGui::GetWindowViewport()->ID);
-    if (!vp) return;
-    float angle = Bezier::angle(start, c1, c2, end, 1.0f);
-
-    auto drawArrow = [&](float w, ImVec4 color, float headLength, float headNotch, float headWidth) {
-        uint8_t r = color.x * 255, g = color.y * 255, b = color.z * 255, a = color.w * 255;
-
-        // The butt of the arrow.
-        auto butt = tvg::Shape::gen();
-        butt->appendCircle(start.x, start.y, w / 2.0f, w / 2.0f);
-        butt->fill(r, g, b, a);
-        vp->transient->add(butt);
-
-        // The shaft of the arrow itself.
-        auto shaft = tvg::Shape::gen();
-        shaft->moveTo(start.x, start.y);
-        shaft->cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y);
-        shaft->strokeWidth(w);
-        shaft->strokeFill(r, g, b, a);
-        shaft->strokeCap(tvg::StrokeCap::Butt);
-        vp->transient->add(shaft);
-
-        // The arrowhead.
-        float bump = w / 1.5f;
-        auto head = tvg::Shape::gen();
-        head->moveTo(0.0f, 0.0f);
-        head->lineTo(-bump * headLength, bump * headWidth);
-        head->lineTo(-bump * headNotch, 0.0f);
-        head->lineTo(-bump * headLength, -bump * headWidth);
-        head->close();
-        head->strokeWidth(w);
-        head->strokeFill(r, g, b, a);
-        head->strokeCap(tvg::StrokeCap::Butt);
-        head->rotate(angle * 180.0f / std::numbers::pi_v<float>);
-        head->translate(end.x, end.y);
-        vp->transient->add(head);
-    };
-
-    drawArrow(width * 2.0f, outerColor, 2.0f, 1.6f, 1.0f);
-    drawArrow(width, innerColor, 3.55f, 2.85f, 1.65f);
-}
-
 ImFont* PCSX::GUI::findClosestFont(const std::map<float, ImFont*>& fonts) {
     if (fonts.empty()) return ImGui::GetIO().Fonts[0].Fonts[0];
     float scale = m_currentScale;
@@ -2134,24 +1822,5 @@ void PCSX::GUI::changeScale(float scale) {
             ImGui::GetIO().FontDefault = mainFont;
             ImGui::GetStyle().FontSizeBase = mainFont->LegacySize;
         }
-    }
-}
-
-void PCSX::GUI::saveScreenShot() {
-    std::filesystem::path path =
-        getScreenshotDir() / (getSaveStatePrefix(true) + PCSX::ScreenShot::getDateString() + ".png");
-    auto screenshot = g_emulator->m_gpu->takeScreenShot();
-    clip::image img = PCSX::ScreenShot::convertScreenshotToImage(std::move(screenshot));
-    auto pathStr = path.u8string();
-    // The PNG writer takes UTF-8 on every platform.
-    std::string utf8Path(reinterpret_cast<const char*>(pathStr.c_str()), pathStr.size());
-    bool success = PCSX::ScreenShot::writeImagePNG(utf8Path, std::move(img));
-
-    if (success) {
-        auto successMsg = fmt::format(f_("Screenshot saved to {}\n"), utf8Path);
-        g_system->log(LogClass::UI, std::move(successMsg));
-        addNotice(fmt::format(f_("Screenshot saved to {}"), path.filename().string()), NoticeKind::Info);
-    } else {
-        addNotice(_("Failed to save screenshot"), NoticeKind::Error);
     }
 }
