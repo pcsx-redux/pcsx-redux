@@ -27,6 +27,7 @@
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
 #include "core/r3000a.h"
+#include "core/siobaudtimer.h"
 #include "core/sstate.h"
 #include "support/eventbus.h"
 
@@ -106,6 +107,7 @@ class SIO {
 
     uint8_t read8();
     uint16_t readStatus16();
+    uint32_t readStatus32();
     uint16_t readMode16() { return m_regs.mode; }
     uint16_t readCtrl16() { return m_regs.control; }
     uint16_t readBaud16() { return m_regs.baud; }
@@ -290,6 +292,8 @@ class SIO {
     SIORegisters m_regs = {
         .status = StatusFlags::TX_DATACLEAR | StatusFlags::TX_FINISHED,  // Transfer Ready and the Buffer is Empty
     };
+    SIOBaudTimer m_baudTimer;
+    uint32_t baudTimerSum() const;
 
     uint8_t m_currentDevice = DeviceType::None;
     // The first byte of the current pad access: 01h, or 01h to 04h for a multitap's slots.

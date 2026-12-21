@@ -269,6 +269,9 @@ uint32_t PCSX::HW::read32(uint32_t add) {
             hard |= g_emulator->m_sio->read8() << 16;
             hard |= g_emulator->m_sio->read8() << 24;
             break;
+        case 0x1f801044:
+            hard = g_emulator->m_sio->readStatus32();
+            break;
         case 0x1f801050:  // rx/tx data register
             hard = g_emulator->m_sio1->readData32();
             break;

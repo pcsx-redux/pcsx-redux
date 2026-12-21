@@ -271,6 +271,8 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             SIOMCD2DDataOffset{g_emulator->m_sio->m_tapMemoryCard[5].m_dataOffset},
             SIOPad1{},
             SIOPad2{},
+            SIOBaudTimerStart{g_emulator->m_sio->m_baudTimer.m_start},
+            SIOBaudTimerRemaining{g_emulator->m_sio->m_baudTimer.m_remaining},
         },
         Hardware{},
         Counters{},
@@ -670,6 +672,8 @@ void PCSX::SIO1::serialize(SaveStateWrapper* w) {
     sio1.get<SIO1StateMisc>().value = m_regs.guizmo;
     sio1.get<SIO1StateCycleCount>().value = m_cycleCount;
     sio1.get<SIO1StateBaudRate>().value = m_baudRate;
+    sio1.get<SIO1StateBaudTimerStart>().value = m_baudTimer.m_start;
+    sio1.get<SIO1StateBaudTimerRemaining>().value = m_baudTimer.m_remaining;
 }
 
 void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
@@ -687,6 +691,8 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
     m_regs.guizmo = sio1.get<SIO1StateMisc>().value;
     m_cycleCount = sio1.get<SIO1StateCycleCount>().value;
     m_baudRate = sio1.get<SIO1StateBaudRate>().value;
+    m_baudTimer.m_start = sio1.get<SIO1StateBaudTimerStart>().value;
+    m_baudTimer.m_remaining = sio1.get<SIO1StateBaudTimerRemaining>().value;
 }
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {

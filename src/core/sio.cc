@@ -223,6 +223,7 @@ void PCSX::SIO::reset() {
     m_regs.mode = 0;
     m_regs.control = 0;
     m_regs.baud = 0;
+    m_baudTimer = {};
     m_bufferIndex = 0;
     deselectCards();
     m_currentDevice = DeviceType::None;
@@ -464,7 +465,13 @@ void PCSX::SIO::write8(uint8_t value) {
 
 void PCSX::SIO::writeStatus16(uint16_t value) {}
 
-void PCSX::SIO::writeMode16(uint16_t value) { m_regs.mode = value; }
+void PCSX::SIO::writeMode16(uint16_t value) {
+    if ((value ^ m_regs.mode) & 3) {
+        const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+        m_baudTimer.carryOn(cycle, m_baudTimer.value(cycle, baudTimerSum(), false));
+    }
+    m_regs.mode = value;
+}
 
 void PCSX::SIO::writeCtrl16(uint16_t value) {
     const bool deselected = (m_regs.control & ControlFlags::SELECT_ENABLE) && (!(value & ControlFlags::SELECT_ENABLE));
@@ -522,6 +529,7 @@ void PCSX::SIO::writeCtrl16(uint16_t value) {
         g_emulator->m_cpu->unschedule(Schedule::SIO);
         m_regs.mode = 0;
         m_regs.baud = 0;
+        m_baudTimer = {};
         m_regs.control = 0;
         m_currentDevice = DeviceType::None;
     }
@@ -538,7 +546,15 @@ void PCSX::SIO::writeCtrl16(uint16_t value) {
     }
 }
 
-void PCSX::SIO::writeBaud16(uint16_t value) { m_regs.baud = value; }
+void PCSX::SIO::writeBaud16(uint16_t value) {
+    m_regs.baud = value;
+    m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
+}
+
+uint32_t PCSX::SIO::baudTimerSum() const {
+    static constexpr uint8_t c_factors[4] = {1, 1, 16, 64};
+    return uint32_t(m_regs.baud) * c_factors[m_regs.mode & 3];
+}
 
 uint8_t PCSX::SIO::read8() {
     uint8_t ret = 0xFF;
@@ -553,11 +569,12 @@ uint8_t PCSX::SIO::read8() {
     return ret;
 }
 
-uint16_t PCSX::SIO::readStatus16() {
-    uint16_t hard = m_regs.status;
-
-    return hard;
+uint32_t PCSX::SIO::readStatus32() {
+    const uint32_t timer = m_baudTimer.value(g_emulator->m_cpu->m_regs.cycle, baudTimerSum(), false);
+    return (m_regs.status & 0x7ff) | (timer << 11);
 }
+
+uint16_t PCSX::SIO::readStatus16() { return readStatus32(); }
 
 void PCSX::SIO::scheduledCallback() {
     m_regs.status |= StatusFlags::IRQ;
