@@ -732,9 +732,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     // it seems to be anyway on some drivers, so let's kill it there.
     glDisable(GL_DEPTH_TEST);
     // offscreen stuff
-    glGenFramebuffers(1, &m_offscreenFrameBuffer);
-    glGenTextures(2, m_offscreenTextures);
-    glGenRenderbuffers(1, &m_offscreenDepthBuffer);
+    m_offscreenBuffers.init();
 
     m_mainVRAMviewer.setMain();
     m_mainVRAMviewer.setTitle(l_("Main VRAM Viewer"));
@@ -807,7 +805,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     });
 
     startFrame();
-    m_currentTexture ^= 1;
+    m_offscreenBuffers.swap();
     flip();
 }
 
@@ -1015,29 +1013,11 @@ void PCSX::GUI::startFrame() {
         m_renderSize = m_fullWindowRender ? ImVec2(w, h) : m_outputWindowSize;
         ImGuiHelpers::normalizeDimensions(m_renderSize, renderRatio);
 
-        // Reset texture and framebuffer storage
-        glBindTexture(GL_TEXTURE_2D, m_offscreenTextures[0]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_renderSize.x, m_renderSize.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
-        glBindTexture(GL_TEXTURE_2D, m_offscreenTextures[1]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_renderSize.x, m_renderSize.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
-
+        m_offscreenBuffers.resize(m_renderSize);
         if (m_clearTextures || m_enableSplashScreen) {
             m_clearTextures = false;
-            std::unique_ptr<uint32_t[]> splashImageData = getSplashScreen(m_renderSize.x, m_renderSize.y);
-
-            // Upload to both textures
-            for (int i = 0; i < 2; i++) {
-                glBindTexture(GL_TEXTURE_2D, m_offscreenTextures[i]);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_renderSize.x, m_renderSize.y, GL_RGBA, GL_UNSIGNED_BYTE,
-                                splashImageData.get());
-            }
+            m_offscreenBuffers.fill(getSplashScreen(m_renderSize.x, m_renderSize.y).get());
         }
-
-        glBindRenderbuffer(GL_RENDERBUFFER, m_offscreenDepthBuffer);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_renderSize.x, m_renderSize.y);
         m_setupScreenSize = false;
     }
 
@@ -1053,11 +1033,7 @@ void PCSX::GUI::startFrame() {
         io.WantSaveIniSettings = false;
         saveCfg();
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, m_offscreenFrameBuffer);
-    GLenum DrawBuffers[1] = {GL_COLOR_ATTACHMENT0};
-
-    // this call seems to sometime fails when the window is minimized...?
-    glDrawBuffers(1, DrawBuffers);  // "1" is the size of DrawBuffers
+    m_offscreenBuffers.bind();
 
     // If kiosk mode is enabled, ignore hotkeys
     if (g_emulator->settings.get<Emulator::SettingKioskMode>().value) return;
@@ -1128,26 +1104,6 @@ void PCSX::GUI::startFrame() {
 }
 
 void PCSX::GUI::setViewport() { glViewport(0, 0, m_renderSize.x, m_renderSize.y); }
-
-void PCSX::GUI::flip() {
-    glBindFramebuffer(GL_FRAMEBUFFER, m_offscreenFrameBuffer);
-    glBindTexture(GL_TEXTURE_2D, m_offscreenTextures[m_currentTexture]);
-
-    glBindRenderbuffer(GL_RENDERBUFFER, m_offscreenDepthBuffer);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_offscreenDepthBuffer);
-    GLuint texture = m_offscreenTextures[m_currentTexture];
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-    GLenum DrawBuffers[1] = {GL_COLOR_ATTACHMENT0};
-
-    // this call seems to sometime fails when the window is minimized...?
-    glDrawBuffers(1, DrawBuffers);  // "1" is the size of DrawBuffers
-    assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-    glClearColor(0, 0, 0, 0);
-    GUIPlatform::clearDepth(0.0);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glDisable(GL_CULL_FACE);
-    m_currentTexture ^= 1;
-}
 
 void PCSX::GUI::endFrame() {
     constexpr float renderRatio = 3.0f / 4.0f;

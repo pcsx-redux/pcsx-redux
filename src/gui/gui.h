@@ -36,6 +36,7 @@
 #include "fmt/printf.h"
 #include "gui/fonts.h"
 #include "gui/notifiers.h"
+#include "gui/offscreen-buffers.h"
 #include "gui/widgets/about.h"
 #include "gui/widgets/alloc_tracker.h"
 #include "gui/widgets/assembly.h"
@@ -268,7 +269,7 @@ class GUI final : public UI {
     void setLua(Lua L);
     void close();
     void update(bool vsync = false);
-    void flip();
+    void flip() { m_offscreenBuffers.flip(); }
     void setViewport();
     void setFullscreen(bool fullscreen);
     void setRawMouseMotion();
@@ -353,10 +354,7 @@ class GUI final : public UI {
     void renderTvgViewport(ImGuiViewport *viewport, SDL_Window *window);
     void destroyTvgViewport(unsigned viewportId, SDL_Window *window);
 
-    unsigned int m_offscreenFrameBuffer = 0;
-    unsigned int m_offscreenTextures[2] = {0, 0};
-    unsigned int m_offscreenDepthBuffer = 0;
-    int m_currentTexture = 0;
+    OffscreenBuffers m_offscreenBuffers;
 
     ImVec4 m_backgroundColor = ImColor(114, 144, 154);
     ImVec2 m_framebufferSize = ImVec2(1, 1);  // Size of the SDL window framebuffer (in pixels)
