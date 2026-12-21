@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <string>
 #include <string_view>
@@ -514,6 +515,7 @@ struct ConvertContext {
     tsf* sf2;
     std::vector<SpuSample> samples;
     std::map<SampleKey, size_t> sampleMap;  // key -> index in samples
+    std::map<SampleKey, int> decimate;      // fit mode: samples encoded at 1/factor of their rate
     VoiceAllocator allocator;
     ChannelState channels[16];
     std::vector<StreamEvent> stream;
@@ -1019,7 +1021,8 @@ void ConvertContext::generateStream() {
 
             // Trigger a voice for each matching region (layered sounds)
             for (auto* region : regions) {
-                size_t sampleIdx = extractAndEncode(sf2, region, samples, sampleMap, nextSpuAddr, maxSpuAddr, true);
+                size_t sampleIdx =
+                    extractAndEncode(sf2, region, samples, sampleMap, nextSpuAddr, maxSpuAddr, true, &decimate);
                 if (sampleIdx == (size_t)-1) continue;
 
                 auto& sample = samples[sampleIdx];
@@ -1215,13 +1218,6 @@ static void writeSampleDir(FilePtr& f, const std::vector<SpuSample>& samples) {
     }
 }
 
-// The SPU DMA moves whole 64-byte blocks, so the sample data payload is padded to a multiple of 64.
-static uint32_t paddedSampleBytes(const std::vector<SpuSample>& samples) {
-    uint32_t total = 0;
-    for (auto& s : samples) total += s.adpcmSize;
-    return (total + 63) & ~63u;
-}
-
 static void writeSamplePackets(FilePtr& f, const std::vector<SpuSample>& samples) {
     if (samples.empty()) return;
 
@@ -1323,6 +1319,7 @@ int main(int argc, char** argv) {
     args::ValueFlag<std::string> sampleOutputFlag(parser, "samples", "", {"i"});
     args::ValueFlag<std::string> reverbFlag(parser, "reverb", "", {"r"});
     args::ValueFlag<unsigned> maxLayersFlag(parser, "maxlayers", "", {"l"});
+    args::Flag fitFlag(parser, "fit", "", {"f"});
     args::Flag helpFlag(parser, "help", "", {"h"});
     args::PositionalList<std::string> inputsList(parser, "inputs", "");
     PCSX::ToolArgs::parse(parser, argc, argv);
@@ -1347,7 +1344,7 @@ Part of PCSX-Redux - https://github.com/pcsx-redux/pcsx-redux
 
     if (asksForHelp || !oneInput || !hasOutput || !hasSoundfont) {
         fmt::print(R"(
-Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices] [-r reverb] [-h]
+Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices] [-r reverb] [-f] [-h]
   input.mid          mandatory: the input MIDI file.
   -s soundfont.sf2   mandatory: the SoundFont instrument bank.
   -o output.spd      mandatory: the output SPUDUMP file.
@@ -1361,6 +1358,9 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
   -l maxlayers       optional: max overlapping SF2 regions per note (default 0 = unlimited).
                      Setting to 1 disables layered instruments. Useful when voice
                      count is limited and layers cause excessive voice stealing.
+  -f                 optional: when the samples do not fit in SPU RAM, halve the rate of the
+                     samples that lose the least high-frequency content, one at a time (down
+                     to a quarter), until they fit.
   -h                 display this help and exit.
 )",
                    argv[0]);
@@ -1370,12 +1370,6 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
     unsigned maxVoices = maxVoicesOpt.value_or(16);
     if (maxVoices > 24) maxVoices = 24;
 
-    // Read input MIDI file
-    FilePtr midiFile(new PCSX::PosixFile(std::string(inputs[0]).c_str()));
-    if (midiFile->failed()) {
-        fmt::print(stderr, "Error: unable to open MIDI file: {}\n", inputs[0]);
-        return -1;
-    }
     // Read SoundFont file
     FilePtr sf2File(new PCSX::PosixFile(soundfont.value().c_str()));
     if (sf2File->failed()) {
@@ -1388,62 +1382,101 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
     auto sf2Slice = sf2File->read(sf2Size);
     const uint8_t* sf2Data = (const uint8_t*)sf2Slice.data();
 
-    // Parse MIDI
-    ConvertContext ctx;
-    if (!ctx.midi.parse(midiFile)) {
-        fmt::print(stderr, "Error: failed to parse MIDI file\n");
-        return -1;
-    }
-    fmt::print("MIDI: format {}, {} tracks, {} tpqn, {} events\n", ctx.midi.format, ctx.midi.trackCount, ctx.midi.tpqn,
-               ctx.midi.events.size());
+    const bool fit = args::get(fitFlag);
+    // One conversion pass. Fit mode reruns it with more samples decimated until they fit.
+    auto runPass = [&](const std::map<SampleKey, int>& decimate, bool verbose) -> std::unique_ptr<ConvertContext> {
+        auto owned = std::make_unique<ConvertContext>();
+        ConvertContext& ctx = *owned;
+        ctx.decimate = decimate;
+        FilePtr midiFile(new PCSX::PosixFile(std::string(inputs[0]).c_str()));
+        if (midiFile->failed()) {
+            fmt::print(stderr, "Error: unable to open MIDI file: {}\n", inputs[0]);
+            return nullptr;
+        }
+        if (!ctx.midi.parse(midiFile)) {
+            fmt::print(stderr, "Error: failed to parse MIDI file\n");
+            return nullptr;
+        }
+        if (verbose) {
+            fmt::print("MIDI: format {}, {} tracks, {} tpqn, {} events\n", ctx.midi.format, ctx.midi.trackCount,
+                       ctx.midi.tpqn, ctx.midi.events.size());
+        }
 
-    // Load SoundFont
-    ctx.sf2 = tsf_load_memory(sf2Data, (int)sf2Size);
-    if (!ctx.sf2) {
-        fmt::print(stderr, "Error: failed to load SoundFont\n");
-        return -1;
-    }
-    fmt::print("SoundFont: {} presets\n", tsf_get_presetcount(ctx.sf2));
+        // Load SoundFont
+        ctx.sf2 = tsf_load_memory(sf2Data, (int)sf2Size);
+        if (!ctx.sf2) {
+            fmt::print(stderr, "Error: failed to load SoundFont\n");
+            return nullptr;
+        }
+        if (verbose) fmt::print("SoundFont: {} presets\n", tsf_get_presetcount(ctx.sf2));
 
-    ctx.maxVoices = maxVoices;
-    ctx.maxLayers = maxLayersOpt.value_or(0);
-    ctx.nextSpuAddr = 0x1010;
-    ctx.loopPointTick = -1;
+        ctx.maxVoices = maxVoices;
+        ctx.maxLayers = maxLayersOpt.value_or(0);
+        ctx.nextSpuAddr = 0x1010;
+        ctx.loopPointTick = -1;
 
-    // Select reverb preset
-    ctx.reverbPreset = REVERB_DEFAULT_PRESET;  // hall by default
-    if (reverbOpt.has_value()) {
-        std::string rv = reverbOpt.value();
-        ctx.reverbPreset = -1;
-        for (int i = 0; i < REVERB_PRESET_COUNT; i++) {
-            if (rv == REVERB_PRESETS[i].name) {
-                ctx.reverbPreset = i;
-                break;
+        // Select reverb preset
+        ctx.reverbPreset = REVERB_DEFAULT_PRESET;  // hall by default
+        if (reverbOpt.has_value()) {
+            std::string rv = reverbOpt.value();
+            ctx.reverbPreset = -1;
+            for (int i = 0; i < REVERB_PRESET_COUNT; i++) {
+                if (rv == REVERB_PRESETS[i].name) {
+                    ctx.reverbPreset = i;
+                    break;
+                }
+            }
+            if (ctx.reverbPreset < 0) {
+                fmt::print(stderr, "Error: unknown reverb preset '{}'. Available:", rv);
+                for (int i = 0; i < REVERB_PRESET_COUNT; i++) fmt::print(stderr, " {}", REVERB_PRESETS[i].name);
+                fmt::print(stderr, "\n");
+                tsf_close(ctx.sf2);
+                return nullptr;
             }
         }
-        if (ctx.reverbPreset < 0) {
-            fmt::print(stderr, "Error: unknown reverb preset '{}'. Available:", rv);
-            for (int i = 0; i < REVERB_PRESET_COUNT; i++) fmt::print(stderr, " {}", REVERB_PRESETS[i].name);
-            fmt::print(stderr, "\n");
-            tsf_close(ctx.sf2);
-            return -1;
+
+        // Compute max SPU address: total RAM minus reverb buffer at top
+        if (ctx.reverbPreset > 0 && ctx.reverbPreset < REVERB_PRESET_COUNT) {
+            ctx.maxSpuAddr = SPU_RAM_SIZE - REVERB_PRESETS[ctx.reverbPreset].bufferSize;
+            if (verbose) {
+                fmt::print("Reverb: {} (buffer: {} bytes, usable sample RAM: {} bytes)\n",
+                           REVERB_PRESETS[ctx.reverbPreset].name, REVERB_PRESETS[ctx.reverbPreset].bufferSize,
+                           ctx.maxSpuAddr - SPU_RAM_BASE);
+            }
+        } else {
+            ctx.maxSpuAddr = SPU_RAM_SIZE;
+            if (verbose) fmt::print("Reverb: off\n");
         }
-    }
 
-    // Compute max SPU address: total RAM minus reverb buffer at top
-    if (ctx.reverbPreset > 0 && ctx.reverbPreset < REVERB_PRESET_COUNT) {
-        ctx.maxSpuAddr = SPU_RAM_SIZE - REVERB_PRESETS[ctx.reverbPreset].bufferSize;
-        fmt::print("Reverb: {} (buffer: {} bytes, usable sample RAM: {} bytes)\n",
-                   REVERB_PRESETS[ctx.reverbPreset].name, REVERB_PRESETS[ctx.reverbPreset].bufferSize,
-                   ctx.maxSpuAddr - SPU_RAM_BASE);
-    } else {
-        ctx.maxSpuAddr = SPU_RAM_SIZE;
-        fmt::print("Reverb: off\n");
-    }
+        // Generate the stream (this also builds the sample bank on-demand)
+        ctx.generateStream();
+        return owned;
+    };
 
-    // Generate the stream (this also builds the sample bank on-demand)
     fmt::print("Converting...\n");
-    ctx.generateStream();
+    std::map<SampleKey, int> decimate;
+    auto ctxp = runPass(decimate, true);
+    if (!ctxp) return -1;
+    while (fit && PCSX::MidiConverter::spdSamplesOverflow(ctxp->samples, ctxp->nextSpuAddr, ctxp->maxSpuAddr)) {
+        SampleKey best;
+        int bestFactor = 0;
+        double bestShare = 0.0;
+        if (!PCSX::MidiConverter::pickFitCandidate(ctxp->sf2, ctxp->sampleMap, ctxp->samples, decimate, false, best,
+                                                   bestFactor, bestShare)) {
+            break;
+        }
+        fmt::print("Fit: {} bytes over, rate of sample at {} divided by {} ({:.2f}% of its energy above the new "
+                   "Nyquist)\n",
+                   std::max<uint32_t>(ctxp->nextSpuAddr,
+                            PCSX::MidiConverter::SPU_RAM_BASE + PCSX::MidiConverter::paddedSampleBytes(ctxp->samples)) -
+                       ctxp->maxSpuAddr,
+                   best.offset, bestFactor, bestShare * 100.0);
+        decimate[best] = bestFactor;
+        tsf_close(ctxp->sf2);
+        ctxp = runPass(decimate, false);
+        if (!ctxp) return -1;
+    }
+    ConvertContext& ctx = *ctxp;
 
     fmt::print("Samples: {}, SPU RAM used: {} / {} bytes ({:.1f}%)\n", ctx.samples.size(), ctx.nextSpuAddr,
                ctx.maxSpuAddr, ctx.nextSpuAddr * 100.0 / ctx.maxSpuAddr);
@@ -1458,7 +1491,7 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
     // Samples past the limit would be uploaded over the reverb buffer or past the end of SPU RAM,
     // so refuse rather than write a stream that references them.
     const uint32_t paddedEnd = SPU_RAM_BASE + paddedSampleBytes(ctx.samples);
-    if ((ctx.nextSpuAddr > ctx.maxSpuAddr) || (paddedEnd > ctx.maxSpuAddr)) {
+    if (PCSX::MidiConverter::spdSamplesOverflow(ctx.samples, ctx.nextSpuAddr, ctx.maxSpuAddr)) {
         fmt::print(stderr, "Error: sample data ends at {} (padded to 64 bytes: {}), past the {} available\n",
                    ctx.nextSpuAddr, paddedEnd, ctx.maxSpuAddr);
         tsf_close(ctx.sf2);
