@@ -22,7 +22,6 @@
 #include <GL/gl3w.h>
 #include <stdarg.h>
 
-#include <deque>
 #include <functional>
 #include <magic_enum/magic_enum_all.hpp>
 #include <map>
@@ -36,6 +35,7 @@
 #include "core/system.h"
 #include "core/ui.h"
 #include "fmt/printf.h"
+#include "gui/notifiers.h"
 #include "gui/widgets/about.h"
 #include "gui/widgets/alloc_tracker.h"
 #include "gui/widgets/assembly.h"
@@ -280,56 +280,9 @@ class GUI final : public UI {
             m_luaConsole.addLog(msg);
         }
     }
-    class Notifier {
-      public:
-        Notifier(std::function<const char *()> title) : m_title(title) {}
-        void notify(const std::string &message) {
-            m_message = message;
-            m_toOpen = true;
-        }
-        bool draw() {
-            if (m_toOpen) {
-                ImGui::OpenPopup(m_title());
-                m_toOpen = false;
-            }
-            bool done = false;
-            if (ImGui::BeginPopupModal(m_title(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-                ImGui::TextUnformatted(m_message.c_str());
-                if (ImGui::Button(_("Ok"), ImVec2(120, 0))) {
-                    ImGui::CloseCurrentPopup();
-                    done = true;
-                }
-                ImGui::EndPopup();
-            }
-            return done;
-        }
-
-      private:
-        const std::function<const char *()> m_title;
-        bool m_toOpen = false;
-        std::string m_message;
-    };
     void addNotification(const std::string &notification) { m_notifier.notify(notification); }
 
-    // Short-lived messages drawn at the bottom of the main viewport, which fade out on their own and never
-    // take focus. Use them for anything the user doesn't have to act on, failures included: a state that
-    // couldn't be saved is an Error notice. The kind only picks the colour of the bar on the left. If the
-    // user has to do something about it, use addNotification instead.
-    enum class NoticeKind { Info, Warning, Error };
-    class PassiveNotifier {
-      public:
-        void notify(const std::string &message, NoticeKind kind) { m_pending.push_back({message, kind, 0.0}); }
-        void draw();
-
-      private:
-        struct Notice {
-            std::string message;
-            NoticeKind kind;
-            double shownAt;
-        };
-        std::deque<Notice> m_pending;
-        std::deque<Notice> m_shown;
-    };
+    using NoticeKind = PCSX::NoticeKind;
     void addNotice(const std::string &notice, NoticeKind kind) { m_passiveNotifier.notify(notice, kind); }
 
     void magicOpen(const char *path);
