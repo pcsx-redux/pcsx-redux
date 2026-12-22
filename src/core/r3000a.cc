@@ -576,11 +576,11 @@ void PCSX::R3000Acpu::branchTestEvents() {
 
     const uint32_t scheduleMask = m_regs.scheduleMask;
 
-    int32_t lowestDistance = std::numeric_limits<int64_t>::max();
-    uint64_t lowestTarget = cycle;
     uint64_t* targets = m_regs.scheduleTargets;
 
-    if ((scheduleMask != 0) && (m_regs.lowestTarget < cycle)) {
+    if ((scheduleMask != 0) && (m_regs.lowestTarget <= cycle)) {
+        // The callbacks may schedule more events, which lowers this one too.
+        m_regs.lowestTarget = std::numeric_limits<int64_t>::max();
 #define checkAndUpdate(irq_, act)                             \
     {                                                         \
         constexpr unsigned irq = static_cast<unsigned>(irq_); \
@@ -589,9 +589,8 @@ void PCSX::R3000Acpu::branchTestEvents() {
             uint64_t target = targets[irq];                   \
             int64_t dist = target - cycle;                    \
             if (dist > 0) {                                   \
-                if (lowestDistance > dist) {                  \
-                    lowestDistance = dist;                    \
-                    lowestTarget = target;                    \
+                if (target < m_regs.lowestTarget) {           \
+                    m_regs.lowestTarget = target;             \
                 }                                             \
             } else {                                          \
                 m_regs.scheduleMask &= ~mask;                 \
@@ -612,7 +611,6 @@ void PCSX::R3000Acpu::branchTestEvents() {
         checkAndUpdate(Schedule::CDRDMA, g_emulator->m_cdrom->scheduledDmaCallback);
         checkAndUpdate(Schedule::LUA, g_emulator->m_lua->interrupt);
         checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->captureIrqDue(); });
-        m_regs.lowestTarget = lowestTarget;
     }
     auto& mem = g_emulator->m_mem;
     auto istat = mem->readHardwareRegister<Memory::ISTAT>();
