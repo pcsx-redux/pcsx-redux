@@ -841,19 +841,73 @@ bool PCSX::SaveStates::load(std::string_view data) {
     return true;
 }
 
-bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
+namespace {
+
+// What reads the message of a save state file. The message only holds submessages, so it can't start with the
+// bytes of a gzip or zlib header. The file has to be seekable.
+PCSX::IO<PCSX::File> openMessage(PCSX::IO<PCSX::File> file) {
     uint8_t magic[2];
-    if (file->failed() || file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return false;
-    if (magic[0] != 0x1f || magic[1] != 0x8b) return false;
+    if (file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return file;
     file->rSeek(0, SEEK_SET);
+    const bool gzip = (magic[0] == 0x1f) && (magic[1] == 0x8b);
+    const bool zlib = ((magic[0] & 0x8f) == 0x08) && ((((magic[0] << 8) | magic[1]) % 31) == 0);
+    if (!gzip && !zlib) return file;
     // Through IO so that releasing it ends the inflate stream; the input file stays open.
-    IO<File> z(new ZReader(file));
-    if (z->failed()) return false;
-    // The SaveStateInfo message is field 1, so its version string sits in the first few bytes.
-    char head[64];
-    ssize_t n = z->read(head, sizeof(head));
-    if (n <= 0) return false;
-    return std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
+    return new PCSX::ZReader(file);
+}
+
+}  // namespace
+
+bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
+    constexpr unsigned c_maxFields = 64;
+    constexpr uint64_t c_maxSize = 64 * 1024 * 1024;
+
+    if (file->failed()) return false;
+    auto in = openMessage(file);
+    if (in->failed()) return false;
+    // The version string is in field 1. That comes first in what we write, but tools editing a state can put
+    // the fields in any order.
+    uint64_t pos = 0;
+    for (unsigned i = 0; i < c_maxFields; i++) {
+        char head[64];
+        const ssize_t n = in->readAt(head, sizeof(head), pos);
+        if (n <= 0) return false;
+        try {
+            Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(head), n);
+            const uint64_t tag = slice.getVarInt();
+            const uint64_t size = slice.getVarInt();
+            if (((tag & 7) != 2) || ((tag >> 3) == 0)) return false;
+            if (tag == ((1 << 3) | 2)) {
+                return std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
+            }
+            if (size > c_maxSize) return false;
+            pos += n - slice.bytesLeft() + size;
+            if (pos > c_maxSize) return false;
+        } catch (const Protobuf::OutOfBoundError&) {
+            return false;
+        } catch (const Protobuf::CorruptedWireFormat&) {
+            return false;
+        }
+    }
+    return false;
+}
+
+std::optional<std::string> PCSX::SaveStates::readFile(IO<File> file) {
+    if (file->failed()) return std::nullopt;
+    auto in = openMessage(file);
+    if (in->failed()) return std::nullopt;
+    std::string data;
+    constexpr size_t c_chunkSize = 1 << 16;
+    while (!in->eof()) {
+        const size_t got = data.size();
+        data.resize(got + c_chunkSize);
+        const ssize_t n = in->read(data.data() + got, c_chunkSize);
+        data.resize(got + std::max<ssize_t>(n, 0));
+        if (n == 0) break;
+        // Reading right at the end of an uncompressed file is an error too.
+        if ((n < 0) && !in->eof()) return std::nullopt;
+    }
+    return data;
 }
 
 std::optional<PCSX::SaveStates::Picture> PCSX::SaveStates::readThumbnail(IO<File> file) {
@@ -862,11 +916,8 @@ std::optional<PCSX::SaveStates::Picture> PCSX::SaveStates::readThumbnail(IO<File
     constexpr uint32_t c_maxDimension = 1024;
 
     if (file->failed()) return std::nullopt;
-    uint8_t magic[2];
-    if (file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return std::nullopt;
-    file->rSeek(0, SEEK_SET);
-    IO<File> in = file;
-    if ((magic[0] == 0x1f) && (magic[1] == 0x8b)) in.setFile(new ZReader(file));
+    auto in = openMessage(file);
+    if (in->failed()) return std::nullopt;
 
     std::string data;
     auto readUpTo = [&](size_t size) {

@@ -18,7 +18,6 @@
  ***************************************************************************/
 
 #include <filesystem>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -114,30 +113,8 @@ bool PCSX::GUI::loadSaveState(std::filesystem::path filename) {
     if (filename.is_relative()) {
         filename = getSaveStateDir() / filename;
     }
-    ZReader save(new PosixFile(filename));
-    if (save.failed()) {
-        addNotice(fmt::format(f_("Failed to load state from {}"), filename.filename().string()), NoticeKind::Error);
-        return false;
-    }
-    std::ostringstream os;
-    constexpr unsigned buff_size = 1 << 16;
-    char* buff = new char[buff_size];
-    bool error = false;
-
-    while (!save.eof()) {
-        auto cnt = save.read(buff, buff_size);
-        if (cnt == 0) break;
-        if (cnt < 0) {
-            error = true;
-            break;
-        }
-        os.write(buff, cnt);
-    }
-
-    save.close();
-    delete[] buff;
-
-    if (error || !SaveStates::loadSafe(os.str())) {
+    auto data = SaveStates::readFile(new PosixFile(filename));
+    if (!data || !SaveStates::loadSafe(std::move(*data))) {
         addNotice(fmt::format(f_("Failed to load state from {}"), filename.filename().string()), NoticeKind::Error);
         return false;
     }

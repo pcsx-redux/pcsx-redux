@@ -64,8 +64,28 @@ TEST(SaveStateMagic, GzippedStateIsRecognised) {
     EXPECT_EQ(first, 0x1f);
 }
 
-TEST(SaveStateMagic, UncompressedStateIsNotRecognised) {
-    EXPECT_FALSE(PCSX::SaveStates::looksLikeSaveState(wrap(encodeHead("PCSX-Redux SaveState v5"), false)));
+TEST(SaveStateMagic, UncompressedStateIsRecognised) {
+    EXPECT_TRUE(PCSX::SaveStates::looksLikeSaveState(wrap(encodeHead("PCSX-Redux SaveState v5"), false)));
+    EXPECT_FALSE(PCSX::SaveStates::looksLikeSaveState(wrap(encodeHead("Something Else v5"), false)));
+}
+
+// Tools which decode a state, edit it and encode it again don't have to keep the order of the fields.
+TEST(SaveStateMagic, FieldsCanBeInAnyOrder) {
+    const std::string memory = std::string("\x1a\xa0\x8d\x06", 4) + std::string(100000, '\0');
+    for (bool gzip : {true, false}) {
+        EXPECT_TRUE(PCSX::SaveStates::looksLikeSaveState(wrap(memory + encodeHead("PCSX-Redux SaveState v5"), gzip)));
+        EXPECT_FALSE(PCSX::SaveStates::looksLikeSaveState(wrap(memory, gzip)));
+    }
+}
+
+TEST(SaveStateFile, ReadsCompressedAndRawStates) {
+    const auto data = encodeHead("PCSX-Redux SaveState v5") + std::string(300000, 'x');
+    for (bool gzip : {true, false}) EXPECT_TRUE(PCSX::SaveStates::readFile(wrap(data, gzip)) == data);
+}
+
+TEST(SaveStateFile, RejectsWhatCantBeRead) {
+    EXPECT_FALSE(PCSX::SaveStates::readFile(new PCSX::PosixFile("does-not-exist.sstate")));
+    EXPECT_FALSE(PCSX::SaveStates::readFile(wrap(std::string("\x1f\x8b") + std::string(1000, 'x'), false)));
 }
 
 TEST(SaveStateMagic, OtherGzipIsNotRecognised) {
