@@ -1209,6 +1209,8 @@ end
 -- What is wrong with a later track, or with the layout, is found out before writing the first one.
 function TestIsoBuilder:test_audioChecksComeFirst()
     local first, second = os.tmpname(), os.tmpname()
+    -- On Windows, tmpname() only makes up a name.
+    Support.File.open(second, 'TRUNCATE'):close()
     local function refused(message, prepare)
         local file = Support.File.open(first, 'TRUNCATE')
         file:write('precious')
