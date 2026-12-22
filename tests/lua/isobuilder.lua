@@ -1167,6 +1167,29 @@ function TestIsoBuilder:test_audioOutputsAreTheirOwn()
         lu.assertError(function() builder:addAudioTrack(arguments[1], path, arguments[2]) end)
         check()
     end
+
+    -- Neither must a disc which can't be built: too many tracks, or a file which is on the disc itself,
+    -- whichever of the two came first.
+    local full = audioDisc(Support.File.buffer())
+    for _ = 1, 98 do full:addAudioTrack(audioContent(2352, 1), Support.File.buffer()) end
+    lu.assertErrorMsgContains('too many', function() full:addAudioTrack(audioContent(2352, 1), path) end)
+    check()
+    local before, beforeRoot = audioDisc(Support.File.buffer())
+    before:createFile(beforeRoot, 'FILE.BIN', Support.File.open(path))
+    lu.assertErrorMsgContains('of its own', function() before:addAudioTrack(audioContent(2352, 1), path) end)
+    check()
+    local after, afterRoot = audioDisc(Support.File.buffer())
+    after:addAudioTrack(audioContent(2352, 1), path)
+    after:createFile(afterRoot, 'FILE.BIN', Support.File.open(path))
+    lu.assertErrorMsgContains('of its own', function() after:close() end)
+    check()
+
+    -- One file for two tracks, under the same name or not.
+    local twice = audioDisc(Support.File.buffer())
+    twice:addAudioTrack(audioContent(2352, 1), path)
+    lu.assertErrorMsgContains('of its own', function() twice:addAudioTrack(audioContent(2352, 1), path) end)
+    twice:addAudioTrack(audioContent(2352, 1), (path:gsub('([/\\])([^/\\]*)$', '%1.%1%2')))
+    lu.assertErrorMsgContains('of its own', function() twice:close() end)
     os.remove(path)
 
     local content, out = audioContent(2352, 1), Support.File.buffer()

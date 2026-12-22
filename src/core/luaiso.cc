@@ -389,22 +389,21 @@ PCSX::ISO9660::DirTree* hlCreateFile(PCSX::ISO9660Builder* b, PCSX::ISO9660::Dir
     return b->createFile(parent, name, content->file);
 }
 
-// Takes either an output or a path to create one at. Returns 0 and fills in the error for Lua when the track
-// can't be added.
+// Takes either an output or the path of one to create at close(). Returns 0 and fills in the error for Lua when
+// the track can't be added.
 uint32_t isoBuilderAddAudioTrack(PCSX::ISO9660Builder* b, PCSX::LuaFFI::LuaFile* content, PCSX::LuaFFI::LuaFile* out,
                                  const char* path, uint32_t pregap, const char** message) {
     static thread_local std::string error;
     try {
         if (!path) return b->addAudioTrack(content->file, out->file, pregap);
-        const std::filesystem::path filename = MAKEU8(path);
-        // Opening it empties it, so what can go wrong has to be checked first.
-        if (content->file->failed()) throw std::runtime_error("cannot read the audio track");
-        if (content->file->isEquivalent(filename).value_or(false) || b->usesFile(filename)) {
-            throw std::runtime_error("an audio track needs an output of its own");
-        }
-        PCSX::IO<PCSX::UvFile> file(new PCSX::UvFile(filename, PCSX::FileOps::TRUNCATE));
+        PCSX::ISO9660Builder::AudioOutput output;
+        output.path = MAKEU8(path);
+        output.open = [filename = output.path]() -> PCSX::IO<PCSX::File> {
+            return new PCSX::UvFile(filename, PCSX::FileOps::TRUNCATE);
+        };
         // Its writes are queued, and only closing it tells whether they went through.
-        return b->addAudioTrack(content->file, file, pregap, [file]() mutable { return file->closeAndWait() == 0; });
+        output.finish = [](PCSX::IO<PCSX::File> file) { return file.asA<PCSX::UvFile>()->closeAndWait() == 0; };
+        return b->addAudioTrack(content->file, output, pregap);
     } catch (const std::exception& e) {
         error = e.what();
         *message = error.c_str();

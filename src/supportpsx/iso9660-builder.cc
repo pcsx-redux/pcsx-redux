@@ -320,35 +320,49 @@ PCSX::ISO9660::DirTree* PCSX::ISO9660Builder::createFile(ISO9660::DirTree* paren
     return raw;
 }
 
-unsigned PCSX::ISO9660Builder::addAudioTrack(IO<File> content, IO<File> out, uint32_t pregap,
-                                             std::function<bool()> finish) {
-    if (!content || content->failed()) throw std::runtime_error("ISO9660Builder: cannot read the audio track");
+unsigned PCSX::ISO9660Builder::addAudioTrack(IO<File> content, IO<File> out, uint32_t pregap) {
     if (!out || out->failed()) throw std::runtime_error("ISO9660Builder: cannot write the audio track");
-    // A disc has up to 99 tracks, and the first one is the data.
-    if (m_audioTracks.size() >= 98) throw std::runtime_error("ISO9660Builder: too many audio tracks");
-    // Not being able to tell gets the benefit of the doubt.
-    auto same = [](IO<File> a, IO<File> b) { return a && b && a->isEquivalent(b).value_or(false); };
-    bool shared = same(out, content) || same(out, m_out);
-    for (const auto& other : m_audioTracks) {
-        shared = shared || same(out, other.out) || same(out, other.content) || same(content, other.out);
-    }
-    if (shared) throw std::runtime_error("ISO9660Builder: an audio track needs an output of its own");
     AudioTrack track;
     track.content = content;
     track.out = out;
-    track.finish = finish;
     track.pregap = pregap;
+    return addAudioTrack(track);
+}
+
+unsigned PCSX::ISO9660Builder::addAudioTrack(IO<File> content, const AudioOutput& output, uint32_t pregap) {
+    AudioTrack track;
+    track.content = content;
+    track.output = output;
+    track.pregap = pregap;
+    return addAudioTrack(track);
+}
+
+unsigned PCSX::ISO9660Builder::addAudioTrack(AudioTrack track) {
+    if (!track.content || track.content->failed()) {
+        throw std::runtime_error("ISO9660Builder: cannot read the audio track");
+    }
+    // A disc has up to 99 tracks, and the first one is the data.
+    if (m_audioTracks.size() >= 98) throw std::runtime_error("ISO9660Builder: too many audio tracks");
+    checkAudioOutput(track);
     m_audioTracks.push_back(track);
     return m_audioTracks.size() + 1;
 }
 
-bool PCSX::ISO9660Builder::usesFile(const std::filesystem::path& path) const {
-    auto same = [&path](IO<File> file) { return file && file->isEquivalent(path).value_or(false); };
-    if (same(m_out)) return true;
-    for (const auto& track : m_audioTracks) {
-        if (same(track.out) || same(track.content)) return true;
+void PCSX::ISO9660Builder::checkAudioOutput(const AudioTrack& track) const {
+    // Not being able to tell gets the benefit of the doubt.
+    auto isOutput = [](IO<File> file, const AudioTrack& of) {
+        if (!file) return false;
+        return (of.out ? file->isEquivalent(of.out) : file->isEquivalent(of.output.path)).value_or(false);
+    };
+    bool shared = isOutput(track.content, track) || isOutput(m_out, track);
+    for (const auto& node : m_nodes) shared = shared || isOutput(node->m_content, track);
+    for (const auto& other : m_audioTracks) {
+        if (&other == &track) continue;
+        shared = shared || isOutput(other.content, track) || isOutput(other.out, track);
+        shared = shared || isOutput(track.content, other);
+        shared = shared || (!track.output.path.empty() && (track.output.path == other.output.path));
     }
-    return false;
+    if (shared) throw std::runtime_error("ISO9660Builder: an audio track needs an output of its own");
 }
 
 const PCSX::ISO9660Builder::AudioTrack& PCSX::ISO9660Builder::audioTrack(unsigned track) const {
@@ -1145,6 +1159,12 @@ void PCSX::ISO9660Builder::writePostgap() {
 // a decoded file is only an estimate, so the length is what actually comes out of it.
 void PCSX::ISO9660Builder::writeAudioTracks() {
     for (auto& track : m_audioTracks) {
+        // Again, since the disc may have got more files after the track was added.
+        checkAudioOutput(track);
+        if (!track.out) {
+            track.out = track.output.open();
+            if (track.out->failed()) throw std::runtime_error("ISO9660Builder: cannot write the audio track");
+        }
         if (track.out->size() != 0) {
             throw std::runtime_error("ISO9660Builder: the output of an audio track isn't empty");
         }
@@ -1184,7 +1204,7 @@ void PCSX::ISO9660Builder::writeAudioTracks() {
             track.sectors += sectors;
         }
         if (track.sectors == 0) throw std::runtime_error("ISO9660Builder: empty audio track");
-        if (track.finish && !track.finish()) {
+        if (track.output.finish && !track.output.finish(track.out)) {
             throw std::runtime_error("ISO9660Builder: failed writing an audio track");
         }
     }

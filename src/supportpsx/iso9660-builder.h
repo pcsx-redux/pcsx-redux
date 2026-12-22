@@ -65,14 +65,19 @@ class ISO9660Builder {
 
     // Adds an audio track after the data one. The content is raw 44100Hz 16 bits stereo little endian
     // samples, and its last sector gets padded with silence. The track goes to a file of its own, which
-    // starts with the pregap, and has to be empty. Once it is written, finish gets called if there is one, and
-    // returns whether everything went through. Returns the track number, the first one being 2.
+    // starts with the pregap, and has to be empty. Returns the track number, the first one being 2.
     // The data track then ends with 150 empty sectors, like on pressed discs.
     static constexpr uint32_t c_standardPregap = 150;
-    unsigned addAudioTrack(IO<File> content, IO<File> out, uint32_t pregap = c_standardPregap,
-                           std::function<bool()> finish = nullptr);
-    // Whether this path is one of the files the disc is made of so far, contents of the audio tracks included.
-    bool usesFile(const std::filesystem::path& path) const;
+    unsigned addAudioTrack(IO<File> content, IO<File> out, uint32_t pregap = c_standardPregap);
+    // Same, for an output which only gets opened when it is time to write it, since that empties it: nothing
+    // happens to the file if anything is wrong before that. Once the track is written, finish returns whether
+    // everything went through.
+    struct AudioOutput {
+        std::filesystem::path path;
+        std::function<IO<File>()> open;
+        std::function<bool(IO<File>)> finish;
+    };
+    unsigned addAudioTrack(IO<File> content, const AudioOutput& output, uint32_t pregap = c_standardPregap);
     // Creates the directory entry of an audio track, what a .DA file is.
     ISO9660::DirTree* createAudioFile(ISO9660::DirTree* parent, const std::string& name, unsigned track);
     // Where the audio of a track starts, past its pregap, and its length in sectors. Computed at close().
@@ -87,12 +92,15 @@ class ISO9660Builder {
     struct AudioTrack {
         IO<File> content;
         IO<File> out;
-        std::function<bool()> finish;
+        AudioOutput output;
         uint32_t pregap = 0;
         uint32_t lba = 0;
         uint32_t sectors = 0;
     };
     const AudioTrack& audioTrack(unsigned track) const;
+    unsigned addAudioTrack(AudioTrack track);
+    // Throws if the output of the track is something the disc is made of, or the output of another track.
+    void checkAudioOutput(const AudioTrack& track) const;
 
     // Add a child node to a parent's child list (maintains insertion order).
     void appendChild(ISO9660::DirTree* parent, ISO9660::DirTree* child);

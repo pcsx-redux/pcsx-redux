@@ -466,8 +466,8 @@ local function createIsoBuilderWrapper(wrapper)
             return createDirTreeWrapper(C.hlCreateFile(self._wrapper, parent._node, name, fileHandle._wrapper),
                                         self._xaFollowing)
         end,
-        -- Adds an audio track, written to a file of its own. The output is a filename, or a File along with
-        -- opts.name, the name the cue sheet should have for it.
+        -- Adds an audio track, written to a file of its own. The output is a filename, which gets created by
+        -- close(), or a File along with opts.name, the name the cue sheet should have for it.
         addAudioTrack = function(self, content, output, opts)
             opts = opts or {}
             if type(content) ~= 'table' or content._type ~= 'File' then
