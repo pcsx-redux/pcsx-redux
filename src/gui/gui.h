@@ -251,11 +251,12 @@ class GUI final : public UI {
     void setOnlyLogGLErrors(bool value) { m_onlyLogGLErrors = value; }
     class ScopedOnlyLog {
       public:
-        ScopedOnlyLog(GUI *gui) : m_gui(gui) { gui->setOnlyLogGLErrors(true); }
-        ~ScopedOnlyLog() { m_gui->setOnlyLogGLErrors(false); }
+        ScopedOnlyLog(GUI *gui) : m_gui(gui), m_previous(gui->m_onlyLogGLErrors) { gui->setOnlyLogGLErrors(true); }
+        ~ScopedOnlyLog() { m_gui->setOnlyLogGLErrors(m_previous); }
 
       private:
         GUI *m_gui = nullptr;
+        const bool m_previous;
     };
     std::vector<std::string> getGLerrors() { return std::move(m_glErrors); }
     GUI(std::vector<std::string> &favorites);
