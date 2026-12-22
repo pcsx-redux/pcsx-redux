@@ -75,6 +75,7 @@ class Interpolator {
     // it owes one, emits at the current fractional position, then advances.
     static constexpr int32_t kUnity = 0x10000;
     bool owesSample() const { return m_spos >= kUnity; }
+    int owedSamples() const { return m_spos / kUnity; }
     void tookSample() { m_spos -= kUnity; }
     void advance() { m_spos += m_sinc; }
     void setStep(int32_t step) { m_sinc = step ? step : 1; }

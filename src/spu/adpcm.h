@@ -36,23 +36,25 @@ namespace SPU {
 // exposes the cursor so that code can keep driving it.
 class AdpcmDecoder {
   public:
-    // Key-on: rewind the decode cursor to the sample start and clear the IIR
-    // history, exactly as StartSound used to do inline.
-    void keyOn() {
+    // Key-on: rewind the decode cursor to the sample start. The IIR history is not
+    // cleared, the new sample's first block starts from what the voice decoded last.
+    // `pending` is how many more samples the voice would have taken before it stopped.
+    void keyOn(int pending) {
+        holdHistory(pending);
         m_curr = m_start;
         m_block = nullptr;
-        m_s1 = 0;
-        m_s2 = 0;
+        m_taken = 0;
     }
 
     // Key-on timeline. A KEY ON write reaching the mixer at sample `applied` is serviced
     // on the first odd sample after it. The voice then stays silent for four samples: on
     // each of the first three it fetches the header of the first block and applies its
-    // loop-start flag, ENDX is cleared on the first, and the envelope's first step and the
-    // first decoded sample come on the fifth. A CPU write to the repeat address only stops
+    // loop-start flag, ENDX is cleared on the first, and the envelope's first step comes on the
+    // fifth. The readout starts two samples before that and runs unheard. A CPU write to the repeat address only stops
     // loop-start flags from replacing it once the third fetch has passed.
     static constexpr int kKeyOnHeaderFetches = 3;
     static constexpr int kKeyOnSilentSamples = 4;
+    static constexpr int kKeyOnReadoutLead = 2;
     static constexpr uint64_t keyOnServiceSample(uint64_t applied) { return (applied + 1) | 1; }
 
     // Seed the timeline for a key-on that reached the mixer at sample `applied`.
@@ -68,6 +70,10 @@ class AdpcmDecoder {
     void tickStartupDelay() {
         if (startupDelayActive()) m_keyOnAge++;
     }
+    // Whether the readout is already running unheard on the coming sample.
+    bool readoutLeads() const {
+        return startupDelayActive() && m_keyOnAge >= m_keyOnService + kKeyOnSilentSamples - kKeyOnReadoutLead;
+    }
     // Whether a repeat address write landing now holds against loop-start flags.
     bool repeatWriteLatches() const {
         return !startupDelayActive() || m_keyOnAge >= m_keyOnService + kKeyOnHeaderFetches;
@@ -81,6 +87,7 @@ class AdpcmDecoder {
         m_block = nullptr;
         m_s1 = 0;
         m_s2 = 0;
+        m_taken = 0;
     }
 
     // Cursor sentinel for a voice that decoded a stop/loop-end block with no loop
@@ -133,8 +140,15 @@ class AdpcmDecoder {
     DecodeResult decodeBlock(uint8_t *block);
 
     static constexpr int kSamplesPerBlock = 28;
+    // Slots of the savestate's per-voice sample buffer. The interpolator uses 28 to 32.
+    static constexpr int kTailSlot = 33;
+    static constexpr int kTakenSlot = 38;
+    static constexpr int kSavedSlots = 39;
     bool bufferExhausted() const { return m_pos >= kSamplesPerBlock; }
-    int32_t takeSample() { return m_samples[m_pos++]; }
+    int32_t takeSample() {
+        m_taken++;
+        return m_samples[m_pos++];
+    }
     // Key-on leaves the buffer empty so the first sample forces a decode.
     void emptyBuffer() {
         m_pos = kSamplesPerBlock;
@@ -142,6 +156,14 @@ class AdpcmDecoder {
     }
 
   private:
+    struct History {
+        int32_t s1;
+        int32_t s2;
+    };
+    // Decode the 28 samples of `block` into `out`, starting from and returning a history.
+    static History decodeSamples(const uint8_t *block, History history, int32_t *out);
+    void holdHistory(int pending);
+
     // ADPCM IIR filter coefficient pairs, indexed by the block's predictor. The
     // coefficients are Q6 fixed point; a feedback term is shifted by one bit less and
     // keeps a guard bit until the two are summed.
@@ -159,6 +181,9 @@ class AdpcmDecoder {
     int m_keyOnService = 0;                    // samples from that to the key-on service
     int32_t m_samples[kSamplesPerBlock] = {};  // the decoded block
     int m_pos = kSamplesPerBlock;              // read cursor into it
+    static constexpr int kTailSamples = kTakenSlot - kTailSlot;
+    int32_t m_tail[kTailSamples] = {};  // the last samples of the block before it
+    uint32_t m_taken = 0;               // samples taken since key-on
 };
 
 }  // namespace SPU

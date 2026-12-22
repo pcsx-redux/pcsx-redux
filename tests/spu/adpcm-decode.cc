@@ -94,3 +94,43 @@ TEST(SPUAdpcmDecode, shifts13To15LeaveOnlyTheSign) {
         EXPECT_EQ(decode(shift, filled(0x77)), std::vector<int32_t>(28, 0)) << "shift " << shift;
     }
 }
+
+// The history a key-on leaves is the end of a 12 sample group counted from the voice's own
+// key-on, wherever the old voice was in its 28 sample blocks. The pairs are from silicon.
+TEST(SPUAdpcmDecode, keyOnKeepsTheHistoryOfTheLastDecodedGroup) {
+    // Four filter 2 blocks, so that neighbouring samples all differ, then a silent filter 4 one.
+    uint8_t ram[16 * 5] = {};
+    for (int block = 0; block < 4; block++) {
+        ram[block * 16] = 0x24;
+        for (int i = 0; i < 14; i++) ram[block * 16 + 2 + i] = kMixed[(i * 3 + block) % 14];
+    }
+    ram[16 * 4] = 0x4c;
+    std::vector<int32_t> old;
+    AdpcmDecoder reference;
+    for (int block = 0; block < 4; block++) {
+        reference.decodeBlock(ram + block * 16);
+        while (!reference.bufferExhausted()) old.push_back(reference.takeSample());
+    }
+
+    struct Case {
+        int newest;  // last sample the old voice played
+        int group;   // last sample of the group the history comes from
+    };
+    // In turn: 8 samples ahead, 3 behind, 8 ahead in the next block, 3 behind in the previous one.
+    for (const auto &[newest, group] : {Case{3, 11}, Case{14, 11}, Case{15, 23}, Case{26, 23}, Case{27, 35},
+                                        Case{38, 35}, Case{75, 83}, Case{86, 83}}) {
+        AdpcmDecoder decoder;
+        for (int taken = 0; taken <= newest; taken++) {
+            if (decoder.bufferExhausted()) {
+                decoder.setCurr(ram + (taken / 28 + 1) * 16);
+                decoder.decodeBlock(ram + taken / 28 * 16);
+            }
+            decoder.takeSample();
+        }
+        decoder.setStart(ram + 16 * 4);
+        decoder.keyOn(0);
+        decoder.decodeBlock(decoder.curr());
+        EXPECT_EQ(decoder.takeSample(), ((old[group] * 122 >> 5) + (old[group - 1] * -60 >> 5)) >> 1)
+            << "newest " << newest;
+    }
+}

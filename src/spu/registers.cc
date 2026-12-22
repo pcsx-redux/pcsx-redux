@@ -161,6 +161,8 @@ void PCSX::SPU::impl::resetAdpcmWalk(int ch) {
     cp.left = 0;
     cp.pos = settings.get<Interpolation>() >= 2 ? Interpolator::kGaussKeyOnPosition : 0x10000;
     cp.pitchStep = std::max(1, m_pitchShadow[ch] << 4);
+    // The readout has a lead on the envelope's first step.
+    cp.pos += AdpcmDecoder::kKeyOnReadoutLead * cp.pitchStep;
     cp.ended = false;
     cp.untracked = m_fmodShadow[ch] == 1;
 }

@@ -20,6 +20,7 @@
 #include "spu/adpcm.h"
 
 #include <algorithm>
+#include <iterator>
 
 void PCSX::SPU::AdpcmDecoder::saveTo(Protobuf::Int32 &history1, Protobuf::Int32 &history2, Protobuf::Int32 &startOffset,
                                      Protobuf::Int32 &currOffset, Protobuf::Int32 &loopOffset, uint8_t *ramBase,
@@ -39,6 +40,8 @@ void PCSX::SPU::AdpcmDecoder::saveTo(Protobuf::Int32 &history1, Protobuf::Int32 
     storeOffset(m_curr, currOffset);
     storeOffset(m_loop, loopOffset);
     for (int i = 0; i < kSamplesPerBlock; i++) sb[i].value = m_samples[i];
+    for (int i = 0; i < kTailSamples; i++) sb[kTailSlot + i].value = m_tail[i];
+    sb[kTakenSlot].value = m_taken;
     sbPos.value = m_pos;
 }
 
@@ -62,21 +65,31 @@ void PCSX::SPU::AdpcmDecoder::loadFrom(const Protobuf::Int32 &history1, const Pr
     for (int i = 0; i < kSamplesPerBlock; i++) m_samples[i] = sb[i].value;
     m_pos = sbPos.value;
     m_block = nullptr;
+    for (int i = 0; i < kTailSamples; i++) m_tail[i] = sb[kTailSlot + i].value;
+    m_taken = sb[kTakenSlot].value;
+    // An older state has no count. Take the block being played for the first one.
+    if (m_taken == 0 && m_pos < kSamplesPerBlock) m_taken = m_pos;
 }
 
 PCSX::SPU::AdpcmDecoder::DecodeResult PCSX::SPU::AdpcmDecoder::decodeBlock(uint8_t *block) {
     m_block = block;
+    std::copy(std::end(m_samples) - kTailSamples, std::end(m_samples), m_tail);
+    const History history = decodeSamples(block, {m_s1, m_s2}, m_samples);
+    m_s1 = history.s1;
+    m_s2 = history.s2;
+    // The caller reads this block from the top.
+    m_pos = 0;
+    return {block + 16, block[1]};
+}
+
+PCSX::SPU::AdpcmDecoder::History PCSX::SPU::AdpcmDecoder::decodeSamples(const uint8_t *block, History history,
+                                                                        int32_t *out) {
     // Header byte 0: high nibble selects the IIR predictor, low nibble is the
     // per-sample right shift. Byte 1 holds the loop/repeat/end flags.
     // Only five filters exist: 5..15 decode without any feedback, like filter 0.
-    const int rawPredictor = *block >> 4;
+    const int rawPredictor = block[0] >> 4;
     const int predictor = rawPredictor < kFilterCount ? rawPredictor : 0;
-    const int shift = *block++ & 0xf;
-    const int flags = *block++;
-
-    // Two running IIR taps, kept in locals across the 28 samples then stored back.
-    int history1 = m_s1;
-    int history2 = m_s2;
+    const int shift = block[0] & 0xf;
 
     // Decode one 4-bit sample already positioned at bits 12..15 and sign-extended
     // to 16 bits: shift it down, then add the predictor's feedback. Each feedback
@@ -85,23 +98,42 @@ PCSX::SPU::AdpcmDecoder::DecodeResult PCSX::SPU::AdpcmDecoder::decodeBlock(uint8
     // Measured on SCPH-1000, 1001, 5501 and 9002 (nugget tests/spu/adpcm-decode).
     auto decodeSample = [&](int sample) {
         const int residual = shift < 13 ? sample >> shift : (sample < 0 ? -128 : 0);
-        const int feedback = ((history1 * kFilterCoeff[predictor][0]) >> kGuardedCoeffShift) +
-                             ((history2 * kFilterCoeff[predictor][1]) >> kGuardedCoeffShift);
-        const int out = std::clamp(residual + (feedback >> 1), -32768, 32767);
-        history2 = history1;
-        history1 = out;
-        return out;
+        const int feedback = ((history.s1 * kFilterCoeff[predictor][0]) >> kGuardedCoeffShift) +
+                             ((history.s2 * kFilterCoeff[predictor][1]) >> kGuardedCoeffShift);
+        const int sum = std::clamp(residual + (feedback >> 1), -32768, 32767);
+        history = {sum, history.s1};
+        return sum;
     };
 
-    for (unsigned n = 0; n < 28; block++) {
-        const int nibbles = *block;
-        m_samples[n++] = decodeSample(static_cast<int16_t>((nibbles & 0x0f) << 12));
-        m_samples[n++] = decodeSample(static_cast<int16_t>((nibbles & 0xf0) << 8));
+    for (int n = 0; n < kSamplesPerBlock; n += 2) {
+        const int nibbles = block[2 + n / 2];
+        out[n] = decodeSample(static_cast<int16_t>((nibbles & 0x0f) << 12));
+        out[n + 1] = decodeSample(static_cast<int16_t>((nibbles & 0xf0) << 8));
     }
+    return history;
+}
 
-    m_s1 = history1;
-    m_s2 = history2;
-    // The caller reads this block from the top.
-    m_pos = 0;
-    return {block, flags};
+// The hardware decodes 12 samples at a time, counted from key-on, and a key-on leaves the
+// history at the end of one of these groups: the one that ends between 3 samples before and
+// 8 samples after the last one played. Ours is at the end of a 28 sample block, so look the
+// two samples up, in the block before or the block after when they are not in this one.
+// Measured on SCPH-1000 and SCPH-5501.
+void PCSX::SPU::AdpcmDecoder::holdHistory(int pending) {
+    // Nothing decoded since the last key-on: the history it left still stands.
+    if (m_taken == 0) return;
+    constexpr int kGroup = 12;
+    const int64_t played = int64_t(m_taken) + pending;
+    const int64_t groupEnd = (played + 8) / kGroup * kGroup;
+    if (groupEnd == 0) return;
+    int32_t window[kTailSamples + 2 * kSamplesPerBlock];
+    auto block = std::copy(std::begin(m_tail), std::end(m_tail), window);
+    auto next = std::copy(std::begin(m_samples), std::end(m_samples), block);
+    const auto newest = block + m_pos + (groupEnd - m_taken) - 1;
+    if (newest >= next) {
+        if (!m_curr || stopped()) return;
+        decodeSamples(m_curr, {m_s1, m_s2}, next);
+    }
+    if (newest - 1 < window || newest >= next + kSamplesPerBlock) return;
+    m_s1 = newest[0];
+    m_s2 = newest[-1];
 }

@@ -60,8 +60,10 @@ inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
     voice->adsr.keyOn();
     m_reverb.start(voice, spuCtrl);
 
-    // Rewind the decode cursor to the sample start and clear the IIR history.
-    voice->adpcm.keyOn();
+    // Rewind the decode cursor to the sample start. On hardware the old sample plays until
+    // two samples before the key-on is serviced, which can be one more than the mixer gave it.
+    const bool lateService = AdpcmDecoder::keyOnServiceSample(m_mixPos) - m_mixPos > 1;
+    voice->adpcm.keyOn(lateService ? voice->interp.owedSamples() : 0);
     // Key-on reaches the mixer at the head of this chunk; see AdpcmDecoder::startKeyOn.
     voice->adpcm.startKeyOn(m_mixPos);
 
@@ -281,6 +283,18 @@ void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n) {
     }
 }
 
+// Move the voice's owed samples from the decoder into the interpolation window. Returns false
+// when the voice has run off the end of its sample.
+bool PCSX::SPU::impl::fillWindow(int ch, SPUCHAN *voice) {
+    while (voice->interp.owesSample()) {
+        if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) return false;
+        voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>(),
+                               (spuCtrl & ControlFlags::Mute) != 0);
+        voice->interp.tookSample();
+    }
+    return true;
+}
+
 template <PCSX::SPU::FModRole Role, PCSX::SPU::SampleSource Src>
 void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1Index, int32_t &capVoice3Index, int n) {
     // A pitch-mod source hands its post-ADSR, pre-volume output to the next voice
@@ -338,8 +352,8 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
 
         voice->volume.step();
 
-        // Key-on timeline: silence with decode, pitch and envelope frozen until the voice is
-        // serviced and has fetched its first header three times.
+        // Key-on timeline: silence until the voice is serviced and has fetched its first header
+        // three times. The readout already runs on the last samples of it.
         if (voice->adpcm.startupDelayActive()) {
             const int fetch = voice->adpcm.keyOnAge() - voice->adpcm.keyOnService();
             if (fetch >= 0 && fetch < AdpcmDecoder::kKeyOnHeaderFetches) {
@@ -347,6 +361,10 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
                 if (fetch == 0) spuEndx &= ~(1u << ch);
                 uint8_t *first = voice->adpcm.start();
                 if ((first[1] & 4) && !voice->data.get<Chan::IgnoreLoop>().value) voice->adpcm.setLoop(first);
+            }
+            if (voice->adpcm.readoutLeads() && fillWindow(ch, voice)) {
+                if (voice->overlay.active()) voice->overlay.next(voice->interp.step());
+                voice->interp.advance();
             }
             voice->adpcm.tickStartupDelay();
             sval = 0;
@@ -363,28 +381,19 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         // A noise voice still walks its ADPCM stream. The decoded samples are
         // thrown away below, but the cursor advance, the IRQ address check and
         // the ENDX latch all hang off the block boundary.
-        while (voice->interp.owesSample()) {
-            if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) {
-                // The voice ran off the end of its sample on a previous pass. It is silent
-                // now, but its capture mirror still fills: ns samples are already done this
-                // chunk, so write silence for the remaining n-ns.
-                on = false;
-                voice->adsr.ex().get<exVolume>().value = 0;
-                voice->adsr.ex().get<exEnvelopeVol>().value = 0;
-                captureVoiceSilence(ch, capVoice1Index, capVoice3Index, ns, n);
-                // The sweep keeps running for the rest of the chunk, and so does the readout.
-                for (int rest = ns + 1; rest < n; rest++) voice->volume.step();
-                walkSilentVoice(ch, voice, n - ns);
-                // Done with this channel.
-                return;
-            }
-
-            rawSample = voice->adpcm.takeSample();
-
-            // Store the value for interpolation.
-            voice->interp.storeVal(rawSample, settings.get<Interpolation>(), (spuCtrl & ControlFlags::Mute) != 0);
-
-            voice->interp.tookSample();
+        if (!fillWindow(ch, voice)) {
+            // The voice ran off the end of its sample on a previous pass. It is silent
+            // now, but its capture mirror still fills: ns samples are already done this
+            // chunk, so write silence for the remaining n-ns.
+            on = false;
+            voice->adsr.ex().get<exVolume>().value = 0;
+            voice->adsr.ex().get<exEnvelopeVol>().value = 0;
+            captureVoiceSilence(ch, capVoice1Index, capVoice3Index, ns, n);
+            // The sweep keeps running for the rest of the chunk, and so does the readout.
+            for (int rest = ns + 1; rest < n; rest++) voice->volume.step();
+            walkSilentVoice(ch, voice, n - ns);
+            // Done with this channel.
+            return;
         }
 
         if constexpr (Src == SampleSource::Noise) {

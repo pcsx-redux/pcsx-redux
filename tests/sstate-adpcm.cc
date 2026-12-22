@@ -20,7 +20,7 @@ uint8_t *const kHighBase = reinterpret_cast<uint8_t *>(uintptr_t(0x78351234a000u
 
 struct Fields {
     PCSX::Protobuf::Int32 h1, h2, start, curr, loop, pos;
-    PCSX::Protobuf::Int32 sb[AdpcmDecoder::kSamplesPerBlock];
+    PCSX::Protobuf::Int32 sb[AdpcmDecoder::kSavedSlots];
 };
 
 void save(const AdpcmDecoder &d, Fields &f, uint8_t *base) {
