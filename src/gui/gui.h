@@ -22,6 +22,7 @@
 #include <GL/gl3w.h>
 #include <stdarg.h>
 
+#include <algorithm>
 #include <functional>
 #include <magic_enum/magic_enum_all.hpp>
 #include <map>
@@ -248,12 +249,38 @@ class GUI final : public UI {
     typedef SettingNested<TYPESTRING("SPULogger"), Widgets::SPULogger::ViewSettings> SPULoggerView;
     typedef SettingNested<TYPESTRING("ScopeProfiler"), Widgets::ScopeProfiler::ViewSettings> ScopeProfilerView;
     typedef SettingNested<TYPESTRING("MsanViewer"), Widgets::MsanViewer::ViewSettings> MsanViewerView;
+    struct MemoryEditorOptions {
+        typedef Setting<int, TYPESTRING("Columns"), 16> Columns;
+        typedef Setting<bool, TYPESTRING("DataPreview"), true> DataPreview;
+        typedef Setting<bool, TYPESTRING("HexII"), false> HexII;
+        typedef Setting<bool, TYPESTRING("Ascii"), true> Ascii;
+        typedef Setting<bool, TYPESTRING("GreyOutZeroes"), true> GreyOutZeroes;
+        typedef Setting<bool, TYPESTRING("UpperCase"), false> UpperCase;
+        typedef Settings<Columns, DataPreview, HexII, Ascii, GreyOutZeroes, UpperCase> ViewSettings;
+    };
+    typedef SettingNested<TYPESTRING("MemoryEditor1"), MemoryEditorOptions::ViewSettings> MemoryEditor1View;
+    typedef SettingNested<TYPESTRING("MemoryEditor2"), MemoryEditorOptions::ViewSettings> MemoryEditor2View;
+    typedef SettingNested<TYPESTRING("MemoryEditor3"), MemoryEditorOptions::ViewSettings> MemoryEditor3View;
+    typedef SettingNested<TYPESTRING("MemoryEditor4"), MemoryEditorOptions::ViewSettings> MemoryEditor4View;
+    typedef SettingNested<TYPESTRING("MemoryEditor5"), MemoryEditorOptions::ViewSettings> MemoryEditor5View;
+    typedef SettingNested<TYPESTRING("MemoryEditor6"), MemoryEditorOptions::ViewSettings> MemoryEditor6View;
+    typedef SettingNested<TYPESTRING("MemoryEditor7"), MemoryEditorOptions::ViewSettings> MemoryEditor7View;
+    typedef SettingNested<TYPESTRING("MemoryEditor8"), MemoryEditorOptions::ViewSettings> MemoryEditor8View;
+    typedef SettingNested<TYPESTRING("ParallelPortEditor"), MemoryEditorOptions::ViewSettings> ParallelPortEditorView;
+    typedef SettingNested<TYPESTRING("ScratchpadEditor"), MemoryEditorOptions::ViewSettings> ScratchpadEditorView;
+    typedef SettingNested<TYPESTRING("HWRegsEditor"), MemoryEditorOptions::ViewSettings> HWRegsEditorView;
+    typedef SettingNested<TYPESTRING("BiosEditor"), MemoryEditorOptions::ViewSettings> BiosEditorView;
+    typedef SettingNested<TYPESTRING("VRAMEditor"), MemoryEditorOptions::ViewSettings> VRAMEditorView;
+    typedef SettingNested<TYPESTRING("SPURAMEditor"), MemoryEditorOptions::ViewSettings> SPURAMEditorView;
     typedef SettingNested<
         TYPESTRING("Views"),
         Settings<RegistersView, RAMViewerView, LogView, MainVRAMViewerView, CLUTVRAMViewerView, VRAMViewer1View,
                  VRAMViewer2View, VRAMViewer3View, VRAMViewer4View, CDRomViewerView, MemoryObserverView,
                  TypedDebuggerView, MemcardManagerView, AssemblyView, DisassemblyView, IsoBrowserView, LuaConsoleView,
-                 LuaInspectorView, LuaEditorView, SPULoggerView, ScopeProfilerView, MsanViewerView>>
+                 LuaInspectorView, LuaEditorView, SPULoggerView, ScopeProfilerView, MsanViewerView, MemoryEditor1View,
+                 MemoryEditor2View, MemoryEditor3View, MemoryEditor4View, MemoryEditor5View, MemoryEditor6View,
+                 MemoryEditor7View, MemoryEditor8View, ParallelPortEditorView, ScratchpadEditorView, HWRegsEditorView,
+                 BiosEditorView, VRAMEditorView, SPURAMEditorView>>
         Views;
     Settings<Fullscreen, FullWindowRender, ShowMenu, ShowLog, WindowPosX, WindowPosY, WindowSizeX, WindowSizeY,
              WindowMaximized, IdleSwapInterval, ShowLuaConsole, ShowLuaInspector, ShowLuaEditor, ShowMainVRAMViewer,
@@ -436,26 +463,43 @@ class GUI final : public UI {
     bool m_outputWindowFocused = false;
     Widgets::Log m_log = {settings.get<ShowLog>().value, view<LogView>()};
     struct MemoryEditorWrapper {
-        MemoryEditorWrapper(GUI *gui, bool &show, size_t &offsetAddr, size_t baseAddr = 0x0000)
-            : m_show(show), m_offsetAddr(offsetAddr), m_baseAddr(baseAddr) {
-            editor.OptShowDataPreview = true;
-            editor.OptUpperCaseHex = false;
+        MemoryEditorWrapper(GUI *gui, bool &show, size_t &offsetAddr, MemoryEditorOptions::ViewSettings &view,
+                            size_t baseAddr = 0x0000)
+            : m_show(show), m_offsetAddr(offsetAddr), m_view(view), m_baseAddr(baseAddr) {
             editor.PushMonoFont = [gui]() { gui->useMonoFont(); };
         }
         bool &m_show;
         size_t &m_offsetAddr;
+        MemoryEditorOptions::ViewSettings &m_view;
         const size_t m_baseAddr;
         MemoryEditor editor{m_show, m_baseAddr, m_offsetAddr};
         std::function<const char *()> title;
 
         void MenuItem() { ImGui::MenuItem(title(), nullptr, &m_show); }
+        // The editor keeps its options in its own fields, so they're copied from the settings and back.
+        void drawWindow(size_t size) {
+            typedef MemoryEditorOptions O;
+            editor.Cols = std::clamp(m_view.get<O::Columns>().value, 4, 32);
+            editor.OptShowDataPreview = m_view.get<O::DataPreview>();
+            editor.OptShowHexII = m_view.get<O::HexII>();
+            editor.OptShowAscii = m_view.get<O::Ascii>();
+            editor.OptGreyOutZeroes = m_view.get<O::GreyOutZeroes>();
+            editor.OptUpperCaseHex = m_view.get<O::UpperCase>();
+            editor.DrawWindow(title(), size);
+            m_view.get<O::Columns>() = editor.Cols;
+            m_view.get<O::DataPreview>() = editor.OptShowDataPreview;
+            m_view.get<O::HexII>() = editor.OptShowHexII;
+            m_view.get<O::Ascii>() = editor.OptShowAscii;
+            m_view.get<O::GreyOutZeroes>() = editor.OptGreyOutZeroes;
+            m_view.get<O::UpperCase>() = editor.OptUpperCaseHex;
+        }
         void draw(void *mem, size_t size) {
             editor.ReadFn = [mem](size_t off) -> ImU8 { return ((ImU8 *)mem)[off]; };
             editor.WriteFn = [mem](size_t off, ImU8 d) { ((ImU8 *)mem)[off] = d; };
             editor.Cache.BulkReadFn = [mem](void *dest, size_t off, size_t len) {
                 memcpy(dest, (ImU8 *)mem + off, len);
             };
-            editor.DrawWindow(title(), size);
+            drawWindow(size);
         }
         void draw(IO<File> file, size_t size) {
             IO<File> sub(new SubFile(file, m_baseAddr, size, FileOps::READWRITE));
@@ -468,33 +512,43 @@ class GUI final : public UI {
             editor.Cache.BulkReadFn = [sub](void *dest, size_t off, size_t len) mutable {
                 sub->readAt(dest, len, off);
             };
-            editor.DrawWindow(title(), size);
+            drawWindow(size);
         }
     };
     std::string m_stringHolder;
     const size_t wramBaseAddr = 0x80000000;
     MemoryEditorWrapper m_mainMemEditors[8] = {
-        {this, settings.get<ShowMemoryEditor1>().value, settings.get<MemoryEditor1Addr>().value, wramBaseAddr},
-        {this, settings.get<ShowMemoryEditor2>().value, settings.get<MemoryEditor2Addr>().value, wramBaseAddr},
-        {this, settings.get<ShowMemoryEditor3>().value, settings.get<MemoryEditor3Addr>().value, wramBaseAddr},
-        {this, settings.get<ShowMemoryEditor4>().value, settings.get<MemoryEditor4Addr>().value, wramBaseAddr},
-        {this, settings.get<ShowMemoryEditor5>().value, settings.get<MemoryEditor5Addr>().value, wramBaseAddr},
-        {this, settings.get<ShowMemoryEditor6>().value, settings.get<MemoryEditor6Addr>().value, wramBaseAddr},
-        {this, settings.get<ShowMemoryEditor7>().value, settings.get<MemoryEditor7Addr>().value, wramBaseAddr},
-        {this, settings.get<ShowMemoryEditor8>().value, settings.get<MemoryEditor8Addr>().value, wramBaseAddr},
+        {this, settings.get<ShowMemoryEditor1>().value, settings.get<MemoryEditor1Addr>().value,
+         view<MemoryEditor1View>(), wramBaseAddr},
+        {this, settings.get<ShowMemoryEditor2>().value, settings.get<MemoryEditor2Addr>().value,
+         view<MemoryEditor2View>(), wramBaseAddr},
+        {this, settings.get<ShowMemoryEditor3>().value, settings.get<MemoryEditor3Addr>().value,
+         view<MemoryEditor3View>(), wramBaseAddr},
+        {this, settings.get<ShowMemoryEditor4>().value, settings.get<MemoryEditor4Addr>().value,
+         view<MemoryEditor4View>(), wramBaseAddr},
+        {this, settings.get<ShowMemoryEditor5>().value, settings.get<MemoryEditor5Addr>().value,
+         view<MemoryEditor5View>(), wramBaseAddr},
+        {this, settings.get<ShowMemoryEditor6>().value, settings.get<MemoryEditor6Addr>().value,
+         view<MemoryEditor6View>(), wramBaseAddr},
+        {this, settings.get<ShowMemoryEditor7>().value, settings.get<MemoryEditor7Addr>().value,
+         view<MemoryEditor7View>(), wramBaseAddr},
+        {this, settings.get<ShowMemoryEditor8>().value, settings.get<MemoryEditor8Addr>().value,
+         view<MemoryEditor8View>(), wramBaseAddr},
     };
     MemoryEditorWrapper m_parallelPortEditor = {this, settings.get<ShowParallelPortEditor>().value,
-                                                settings.get<ParallelPortEditorAddr>().value, 0x1f000000};
+                                                settings.get<ParallelPortEditorAddr>().value,
+                                                view<ParallelPortEditorView>(), 0x1f000000};
     MemoryEditorWrapper m_scratchPadEditor = {this, settings.get<ShowScratchpadEditor>().value,
-                                              settings.get<ScratchpadEditorAddr>().value, 0x1f800000};
+                                              settings.get<ScratchpadEditorAddr>().value, view<ScratchpadEditorView>(),
+                                              0x1f800000};
     MemoryEditorWrapper m_hwrEditor = {this, settings.get<ShowHWRegsEditor>().value,
-                                       settings.get<HWRegsEditorAddr>().value, 0x1f801000};
+                                       settings.get<HWRegsEditorAddr>().value, view<HWRegsEditorView>(), 0x1f801000};
     MemoryEditorWrapper m_biosEditor = {this, settings.get<ShowBiosEditor>().value,
-                                        settings.get<BiosEditorAddr>().value, 0xbfc00000};
+                                        settings.get<BiosEditorAddr>().value, view<BiosEditorView>(), 0xbfc00000};
     MemoryEditorWrapper m_vramEditor = {this, settings.get<ShowVRAMEditor>().value,
-                                        settings.get<VRAMEditorAddr>().value};
+                                        settings.get<VRAMEditorAddr>().value, view<VRAMEditorView>()};
     MemoryEditorWrapper m_spuRamEditor = {this, settings.get<ShowSPURAMEditor>().value,
-                                          settings.get<SPURAMEditorAddr>().value};
+                                          settings.get<SPURAMEditorAddr>().value, view<SPURAMEditorView>()};
     Widgets::MemoryObserver m_memoryObserver = {settings.get<ShowMemoryObserver>().value, view<MemoryObserverView>()};
     Widgets::TypedDebugger m_typedDebugger;
     Widgets::Patches m_patches = {settings.get<ShowPatches>().value};
