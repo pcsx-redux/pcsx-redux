@@ -464,3 +464,25 @@ TEST_F(SPUMix, ReverbAddresses) {
     mix(2 * 50);
     EXPECT_NEAR(loud(download(c_area, c_region)), 50, 1);
 }
+
+// A voice whose envelope has ended still reads its sample, at the pitch it has now.
+TEST_F(SPUMix, ASilentVoiceFollowsItsPitch) {
+    playLevel(1);
+    mix(100);
+    write(0x0c1a, 0);
+    write(H_SPUoff1, 2);
+    mix(200);
+    const auto reads = [&] {
+        write(H_SPUctrl, 0xc000);
+        write(H_SPUirqAddr, 0x1080 >> 3);
+        mix(100);
+        write(H_SPUctrl, 0xc040);
+        mix(100);
+        return (m_spu->readRegister(H_SPUstat) & 0x40) != 0;
+    };
+    EXPECT_TRUE(reads());
+    write(0x0c14, 0);
+    EXPECT_FALSE(reads());
+    write(0x0c14, 0x1000);
+    EXPECT_TRUE(reads());
+}

@@ -264,12 +264,13 @@ bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
 // The readout half of a voice that is not being synthesized. Advance the pitch counter
 // over the batch and decode blocks as it consumes them, throwing the samples away: what
 // is wanted is the block boundary, where the IRQ address check and the ENDX latch live.
-// A voice with no pitch programmed never advances, which is the one way psx-spx suggests
-// the readout can actually be stopped ("except, probably they CAN be stopped, by setting
-// the sample rate to zero?"). A voice silenced by an end block resumes here from its repeat
-// address, see decodeNextBlock.
-void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n) {
+// Pitch 0 is the one way to stop the readout. A voice silenced by an end block resumes here
+// from its repeat address, see decodeNextBlock.
+// The pitch is live, modulation included (nugget tests/spu/silent-pitch): `modulator` is the
+// voice below for a modulated one, and null for the others.
+void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *modulator) {
     for (int ns = 0; ns < n; ns++) {
+        if (modulator) FModChangeFrequency(voice, modulator[ns]);
         while (voice->interp.owesSample()) {
             if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) return;
             // Read and discard: only the cursor motion matters here.
@@ -326,6 +327,9 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         newChannelMask &= ~(1 << ch);
     }
 
+    // A new PSX frequency was programmed.
+    if (actFreq != usedFreq) VoiceChangeFrequency(voice);
+
     if (!on) {
         // The volume sweep runs whether or not the voice is playing.
         for (int ns = 0; ns < n; ns++) voice->volume.step();
@@ -334,14 +338,11 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         // pattern has finished the Release period - so even inaudible voices can trigger
         // IRQs" (psx-spx, SPU Interrupt / Voice Interrupt). The noise path below says the
         // same thing about a voice whose samples are discarded, and this is the same case.
-        walkSilentVoice(ch, voice, n);
+        walkSilentVoice(ch, voice, n, kIsFModTarget ? modulator : nullptr);
         // Nothing reaches the mix, but the capture mirror keeps filling.
         captureVoiceSilence(ch, capVoice1Index, capVoice3Index, 0, n);
         return;
     }
-
-    // A new PSX frequency was programmed.
-    if (actFreq != usedFreq) VoiceChangeFrequency(voice);
 
     // Collect this chunk of the channel's audio.
     for (int ns = 0; ns < n; ns++) {
@@ -388,7 +389,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             captureVoiceSilence(ch, capVoice1Index, capVoice3Index, ns, n);
             // The sweep keeps running for the rest of the chunk, and so does the readout.
             for (int rest = ns + 1; rest < n; rest++) voice->volume.step();
-            walkSilentVoice(ch, voice, n - ns);
+            walkSilentVoice(ch, voice, n - ns, kIsFModTarget ? modulator + ns : nullptr);
             // Done with this channel.
             return;
         }

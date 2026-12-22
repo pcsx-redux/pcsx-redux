@@ -264,7 +264,7 @@ class impl final : public SPUInterface {
     // Moves the samples a voice owes into its interpolation window. Same return value.
     bool fillWindow(int ch, SPUCHAN *voice);
     void triggerIrq();
-    void walkSilentVoice(int ch, SPUCHAN *voice, int n);
+    void walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *modulator);
     void captureVoiceSilence(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int fromSample, int n);
     void captureVoiceSample(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int sample);
     void writeCaptureBufferCD(int numbSamples);
