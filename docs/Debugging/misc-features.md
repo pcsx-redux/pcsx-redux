@@ -39,6 +39,8 @@ The CD-ROM viewer (`Debug > CD-Rom`) shows, next to the picture of the disc, wha
 
 Some games ask the drive how often it saw the license string, to detect a modchip. To test or debug such a check, enable `Modchip in the CD-ROM drive` in `Configuration > Emulation`: the drive then answers like one with a modchip.
 
+It can also break on the CPU registers, with the `Register Read` and `Register Write` types, optionally only when the value matches a condition. The context menu of each register in the Registers window has `Break on read` and `Break on write` for the same purpose. These need the interpreter, with the debugger enabled.
+
 ## ISO browser file viewer
 
 In the ISO browser (`Debug > CD-Rom > Show Iso Browser`), right-clicking a file offers `View`, next to `Extract`, `Replace` and `Hex Edit`. It opens a `View - <file>` window with these tabs:
