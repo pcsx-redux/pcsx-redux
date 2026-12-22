@@ -507,6 +507,7 @@ void PCSX::MDEC::scheduledCallback1() {
     if (!dma.stopped) mem->setMADR<1>(dma.address);
     mem->clearDMABusy<1>();
     mem->dmaInterrupt<1>();
+    run();
 }
 
 // What indexes an array must be in range, whatever file it came from.
@@ -526,7 +527,13 @@ void PCSX::MDEC::restoreOldState(uint32_t reg0, uint32_t reg1, uint32_t rl, uint
     s = {};
     s.enables = c_enableIn | c_enableOut;
     s.counter = 0xffff;
-    if ((reg1 & 0x20000000) && ((reg0 >> 29) == 1) && (rlEnd > rl)) {
+    // The end of the stream can leave some of the input as it was, and that must not read as a block.
+    std::fill(std::begin(s.fifo), std::end(s.fifo), c_padding << 16 | c_padding);
+    const bool decoding = (reg1 & 0x20000000) && ((reg0 >> 29) == 1);
+    if (decoding && (rlEnd <= rl)) {
+        // All of it was decoded, and DMA0 was only going to end together with the DMA1 that is still running.
+        s.dma0 = {1, rl, 1, 2, 1, 1};
+    } else if (decoding) {
         // It was reading the stream straight out of memory, and could stop at an odd halfword.
         const uint32_t from = rl & ~3;
         const uint32_t words = (rlEnd - from + 3) / 4;

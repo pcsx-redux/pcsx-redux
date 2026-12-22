@@ -31,6 +31,7 @@
 #include "core/commandline.h"
 #include "core/gpu.h"
 #include "core/mdec-decoder.h"
+#include "core/mdec.h"
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
 #include "core/psxmem.h"
@@ -482,6 +483,88 @@ TEST_F(MDECRamEnd, SaveStateKeepsAHalfTakenMacroblock) {
     EXPECT_EQ(wram32(next), 0u);
     dma(1, next, (11 << 16) | 32, 0x01000200);
     for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
+}
+
+// Save states used to hold two registers and a position in the stream in RAM, and DMA0 ended together with the
+// DMA1 that took the last of the picture.
+class MDECOldSaveState : public MDECRamEnd {
+   protected:
+    static constexpr uint32_t c_decode = 0x38000020;
+    static constexpr uint32_t c_macroblockBytes = 24;  // In the stream.
+
+    // Takes the first blocks of the picture and makes the state an older version would have saved then.
+    void takeAndSave(uint32_t blocks, bool ended, uint32_t streamPos, uint32_t taken, const uint32_t *macroblock) {
+        using namespace PCSX::SaveStates;
+        setUpMdec();
+        memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+        dmaIn(c_decode, c_stream);
+        dma(1, c_picture, (blocks << 16) | 32, 0x01000200);
+        if (ended) finish(PCSX::Schedule::MDECOUTDMA);
+        ASSERT_TRUE(busy(0));
+        cancel(PCSX::Schedule::MDECINDMA);
+        auto state = constructSaveState();
+        capture(state);
+        auto &mdec = state.get<MDECField>();
+        mdec.get<MDECChipVersion>().value = 0;
+        mdec.get<MDECReg0>().value = c_decode;
+        mdec.get<MDECReg1>().value = 0x30000000;
+        mdec.get<MDECRl>().value = c_stream + streamPos - 0x100000;
+        mdec.get<MDECRlEnd>().value = c_stream + 128 - 0x100000;
+        mdec.get<MDECBlockBufferPos>().value = taken;
+        uint8_t buffer[768] = {};
+        if (macroblock) memcpy(buffer, macroblock, 512);
+        mdec.get<MDECBlockBuffer>().copyFrom(buffer);
+        mdec.get<MDECDMAADR>().value = 0;
+        reset();
+        restore(state);
+    }
+    bool cancel(PCSX::Schedule event) {
+        const uint32_t mask = 1 << static_cast<unsigned>(event);
+        const bool scheduled = m_emulator->m_cpu->m_regs.scheduleMask & mask;
+        m_emulator->m_cpu->m_regs.scheduleMask &= ~mask;
+        return scheduled;
+    }
+    void finish(PCSX::Schedule event) {
+        ASSERT_TRUE(cancel(event));
+        if (event == PCSX::Schedule::MDECOUTDMA) {
+            m_emulator->m_mdec->scheduledCallback1();
+        } else {
+            m_emulator->m_mdec->scheduledCallback0();
+        }
+    }
+    bool busy(unsigned n) { return m_hw->read32(0x1f801088 + n * 0x10) & 0x01000000; }
+    void expectDone() {
+        finish(PCSX::Schedule::MDECOUTDMA);
+        finish(PCSX::Schedule::MDECINDMA);
+        EXPECT_FALSE(busy(0));
+        EXPECT_FALSE(busy(1));
+        EXPECT_EQ(m_hw->read32(0x1f801824) & 0xa0000000, 0x80000000u);
+        for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), m_ref[i]) << i;
+    }
+};
+
+TEST_F(MDECOldSaveState, BetweenTwoSlices) {
+    takeAndSave(8, true, 2 * c_macroblockBytes, 0, nullptr);
+    dma(1, c_picture + 256 * 4, (8 << 16) | 32, 0x01000200);
+    expectDone();
+}
+
+TEST_F(MDECOldSaveState, InsideAMacroblock) {
+    takeAndSave(5, true, 2 * c_macroblockBytes, 32 * 4, m_ref + 128);
+    dma(1, c_picture + 132 * 4, (11 << 16) | 32, 0x01000200);
+    expectDone();
+}
+
+TEST_F(MDECOldSaveState, DuringTheLastSlice) {
+    // The stream is padded, or it is not.
+    for (uint32_t streamPos : {4 * c_macroblockBytes, 128u}) {
+        SCOPED_TRACE(streamPos);
+        takeAndSave(16, false, streamPos, 0, nullptr);
+        ASSERT_TRUE(busy(1));
+        expectDone();
+        TearDown();
+        SetUp();
+    }
 }
 
 // A block count of zero is 10000h of them, which cannot fit.
