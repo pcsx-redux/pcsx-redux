@@ -776,7 +776,7 @@ void PCSX::SPU::impl::mixChunk(int n) {
     const bool reverbIrq = (spuCtrl & ControlFlags::IRQEnable) && irqAddress;
     m_reverb.irqIndex = reverbIrq ? static_cast<int>((irqAddress - spuRamBase) >> 1) : -1;
     for (ns = 0; ns < n; ns++) {
-        SSumL[ns] += m_reverb.mixLeft(ns, spuMem, spuCtrl);
+        SSumL[ns] += m_reverb.mixLeft(ns, m_mixPos + ns, spuMem, spuCtrl);
         if (m_reverb.irqHit) {
             m_reverb.irqHit = false;
             triggerIrq();

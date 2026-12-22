@@ -228,8 +228,7 @@ typedef Protobuf::RepeatedField<Protobuf::Int32, 39, TYPESTRING("reverbFirInL"),
 typedef Protobuf::RepeatedField<Protobuf::Int32, 39, TYPESTRING("reverbFirInR"), 23> SPUReverbFirInR;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 20, TYPESTRING("reverbFirOutL"), 24> SPUReverbFirOutL;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 20, TYPESTRING("reverbFirOutR"), 25> SPUReverbFirOutR;
-typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("reverbAltLeftTick"), 26> SPUReverbAltLeftTick;
-typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("reverbCallCount"), 27> SPUReverbCallCount;
+// Skip IDs 26 and 27, which side of the reverb was next: that follows from the sample position.
 // The reverb work-area address (REVERBInfo::CurrAddr), in samples. Zero in a state saved without it.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("reverbCurrAddr"), 28> SPUReverbCurrAddr;
 // The noise clock's position in its period, in samples. Older states carry noiseCount instead.
@@ -256,7 +255,7 @@ typedef Protobuf::Message<
     TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
     CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx,
     SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR,
-    SPUReverbAltLeftTick, SPUReverbCallCount, SPUReverbCurrAddr, SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL,
+    SPUReverbCurrAddr, SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL,
     SPUXARingR, SPUXARingPos, SPUXAInputsTaken, SPUXALastL, SPUXALastR, SPUCDFeedCycle, SPUDMAWaiting>
     SPU;
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;

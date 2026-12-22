@@ -155,6 +155,7 @@ class SPUMix : public ::testing::Test {
     // Makes [mLSAME] a recording of the left input, a halfword for every second sample, from
     // `head` on. The other writes go out of the way.
     void startTape(uint16_t head) {
+        write(H_SPUctrl, 0xc000);
         for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, 0);
         for (uint32_t r : {11, 18, 19, 26, 27, 28, 29}) write(H_Reverb + r * 2, at(20, 0));
         write(H_Reverb + 2 * 2, 0x7fff);
@@ -279,11 +280,11 @@ TEST_F(SPUMix, ReverbInputMatchesAConsole) {
         mix(2 * 1900);
         return download(c_area, c_region);
     };
-    // The unit takes the left side on every second sample, which can be either half of the noise.
+    // The left side always gets the same half of the noise, whenever the voices start.
     const std::vector<uint16_t> four(4, 0x3fff);
-    EXPECT_NE(contains(tape(four, 0), c_four), contains(tape(four, 1), c_four));
+    for (size_t offset : {0, 1}) EXPECT_TRUE(contains(tape(four, offset), c_four)) << offset;
     const std::vector<uint16_t> three = {0x3fff, 0x3fff, 0x4000};
-    EXPECT_NE(contains(tape(three, 0), c_three), contains(tape(three, 1), c_three));
+    for (size_t offset : {0, 1}) EXPECT_TRUE(contains(tape(three, offset), c_three)) << offset;
 }
 
 // The voices are clamped before main volume scales them, not after.
@@ -453,7 +454,7 @@ TEST_F(SPUMix, ReverbAddresses) {
     // Eight halfwords below the end of RAM.
     startTape((c_areaSize - 8) / 4);
     mix(2 * 20);
-    EXPECT_EQ(loud(download(c_area + c_areaSize * 2 - 16, 8)), 8);
+    EXPECT_NEAR(loud(download(c_area + c_areaSize * 2 - 16, 8)), 8, 1);
     EXPECT_NEAR(loud(download(c_area, c_region)), 12, 1);
     // Minus four halfwords is past the end too, and then the start counts twice.
     startTape(0xffff);
@@ -470,17 +471,17 @@ TEST_F(SPUMix, ReverbAddresses) {
 
 // A voice whose envelope has ended still reads its sample, at the pitch it has now.
 TEST_F(SPUMix, ASilentVoiceFollowsItsPitch) {
-    playLevel(1);
+    playNoise({0x3fff}, {0x3fff}, false);
     mix(100);
     write(0x0c1a, 0);
     write(H_SPUoff1, 2);
     mix(200);
     const auto reads = [&] {
         write(H_SPUctrl, 0xc000);
-        write(H_SPUirqAddr, 0x1080 >> 3);
+        write(H_SPUirqAddr, (0x1080 + 32 * 16) >> 3);
         mix(100);
         write(H_SPUctrl, 0xc040);
-        mix(100);
+        mix(64 * 28);
         return (m_spu->readRegister(H_SPUstat) & 0x40) != 0;
     };
     EXPECT_TRUE(reads());

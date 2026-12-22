@@ -62,8 +62,8 @@ class ReverbUnit {
         mixStart[ns << 1] += left;
         mixStart[(ns << 1) + 1] += right;
     }
-    // Produce the left/right wet-out sample, in half units.
-    int mixLeft(int ns, uint16_t *spuMem, uint16_t spuCtrl);
+    // Produce the left/right wet-out sample, in half units. `position` counts samples like key-on does.
+    int mixLeft(int ns, uint64_t position, uint16_t *spuMem, uint16_t spuCtrl);
     int mixRight();
 
     // SPU IRQ9 from the work area. The caller sets irqIndex to the halfword index of
@@ -78,24 +78,18 @@ class ReverbUnit {
     // SPU-level savestate fields. A state saved without them carries zeroes, which is a
     // reset filter.
     template <typename InL, typename InR, typename OutL, typename OutR>
-    void saveTo(InL &inL, InR &inR, OutL &outL, OutR &outR, Protobuf::Bool &altLeftTick,
-                Protobuf::Int32 &callCount) const {
+    void saveTo(InL &inL, InR &inR, OutL &outL, OutR &outR) const {
         saveHistory(m_h44L, inL);
         saveHistory(m_h44R, inR);
         saveHistory(m_h22L, outL);
         saveHistory(m_h22R, outR);
-        altLeftTick.value = m_altLeftTick;
-        callCount.value = m_callCount;
     }
     template <typename InL, typename InR, typename OutL, typename OutR>
-    void loadFrom(const InL &inL, const InR &inR, const OutL &outL, const OutR &outR, const Protobuf::Bool &altLeftTick,
-                  const Protobuf::Int32 &callCount) {
+    void loadFrom(const InL &inL, const InR &inR, const OutL &outL, const OutR &outR) {
         loadHistory(m_h44L, inL);
         loadHistory(m_h44R, inR);
         loadHistory(m_h22L, outL);
         loadHistory(m_h22R, outR);
-        m_altLeftTick = altLeftTick.value;
-        m_callCount = callCount.value;
     }
 
   private:
@@ -121,7 +115,6 @@ class ReverbUnit {
     int m_h22L[kFirOutTaps] = {};
     int m_h22R[kFirOutTaps] = {};
     bool m_altLeftTick = false;  // which half of the 22.05kHz iteration this 44.1kHz cycle runs
-    int m_callCount = 0;         // 44.1kHz cycles run with reverb on; its parity picks m_altLeftTick
 
     void resetFilterState();
     void firPushIn(int l, int r);

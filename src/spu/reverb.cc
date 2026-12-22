@@ -107,7 +107,6 @@ void PCSX::SPU::ReverbUnit::resetFilterState() {
     std::fill(std::begin(m_h22L), std::end(m_h22L), 0);
     std::fill(std::begin(m_h22R), std::end(m_h22R), 0);
     m_altLeftTick = false;
-    m_callCount = 0;
 }
 
 void PCSX::SPU::ReverbUnit::firPushIn(int l, int r) {
@@ -119,17 +118,14 @@ void PCSX::SPU::ReverbUnit::firPushIn(int l, int r) {
     m_h44R[0] = r;
 }
 
-// The FIR histories and the L/R parity are reverb-unit state too; a reset that left
-// them would replay the previous tail through h22[9].
+// The FIR histories are reverb-unit state too; a reset that left them would replay the previous tail through h22[9].
 void PCSX::SPU::ReverbUnit::reset() {
     memset((void*)&rvb, 0, sizeof(REVERBInfo));
     resetFilterState();
 }
 
-int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
+int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, uint16_t spuCtrl) {
     // This function is called at 44.1 kHz.
-    m_callCount++;
-
     // psx-spx: the unit spends "one 44100h cycle on left calculations, and the next on
     // right". A complete 22.05kHz iteration is therefore two 44.1kHz cycles, each half
     // running the same formula against that channel's half of the register set, and the
@@ -139,7 +135,9 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
     // Games that stream audio into the work area depend on this.
     const bool writeEnabled = (spuCtrl & kReverbMasterEnable) != 0;
     firPushIn(finish(mixStart[ns << 1]), finish(mixStart[(ns << 1) + 1]));
-    m_altLeftTick = (m_callCount & 1) != 0;
+    // Consoles take a voice keyed on into the left side on the same one of its samples every time:
+    // the turns and the key-on service run off one clock (nugget tests/spu/reverb-core).
+    m_altLeftTick = (position & 1) == 0;
     const int in = firDecimate(m_altLeftTick ? m_h44L : m_h44R);
     const int sSame = m_altLeftTick ? rvb.IIR_SRC_A0 : rvb.IIR_SRC_A1;
     const int dSame = m_altLeftTick ? rvb.IIR_DEST_A0 : rvb.IIR_DEST_A1;

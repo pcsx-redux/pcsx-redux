@@ -91,8 +91,7 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     saveEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
 
     m_reverb.saveTo(spu.get<SaveStates::SPUReverbFirInL>(), spu.get<SaveStates::SPUReverbFirInR>(),
-                    spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>(),
-                    spu.get<SaveStates::SPUReverbAltLeftTick>(), spu.get<SaveStates::SPUReverbCallCount>());
+                    spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>());
     spu.get<SaveStates::SPUReverbCurrAddr>().value = m_reverb.rvb.CurrAddr;
 
     // The state holds the 32 entries of each ring.
@@ -209,12 +208,11 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
                      spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
 
     // Repair some globals. The reverb unit is reset first so nothing from before the load
-    // survives; the filter history and L/R parity come from the state (zero, a reset filter, when
+    // survives; the filter history comes from the state (zero, a reset filter, when
     // it predates them) and the register replay below rebuilds its configuration.
     m_reverb.reset();
     m_reverb.loadFrom(spu.get<SaveStates::SPUReverbFirInL>(), spu.get<SaveStates::SPUReverbFirInR>(),
-                      spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>(),
-                      spu.get<SaveStates::SPUReverbAltLeftTick>(), spu.get<SaveStates::SPUReverbCallCount>());
+                      spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>());
     for (unsigned i = 0; i <= 62; i += 2) writeRegister(H_Reverb + i, regArea[(H_Reverb + i - 0xc00) >> 1]);
     writeRegister(H_SPUReverbAddr, regArea[(H_SPUReverbAddr - 0xc00) >> 1]);
     writeRegister(H_SPUrvolL, regArea[(H_SPUrvolL - 0xc00) >> 1]);
