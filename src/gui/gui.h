@@ -249,6 +249,9 @@ class GUI final : public UI {
     typedef SettingNested<TYPESTRING("SPULogger"), Widgets::SPULogger::ViewSettings> SPULoggerView;
     typedef SettingNested<TYPESTRING("ScopeProfiler"), Widgets::ScopeProfiler::ViewSettings> ScopeProfilerView;
     typedef SettingNested<TYPESTRING("MsanViewer"), Widgets::MsanViewer::ViewSettings> MsanViewerView;
+    typedef SettingNested<TYPESTRING("OutputShaderEditor"), Widgets::ShaderEditor::ViewSettings> OutputShaderEditorView;
+    typedef SettingNested<TYPESTRING("OffscreenShaderEditor"), Widgets::ShaderEditor::ViewSettings>
+        OffscreenShaderEditorView;
     struct MemoryEditorOptions {
         typedef Setting<int, TYPESTRING("Columns"), 16> Columns;
         typedef Setting<bool, TYPESTRING("DataPreview"), true> DataPreview;
@@ -277,10 +280,11 @@ class GUI final : public UI {
         Settings<RegistersView, RAMViewerView, LogView, MainVRAMViewerView, CLUTVRAMViewerView, VRAMViewer1View,
                  VRAMViewer2View, VRAMViewer3View, VRAMViewer4View, CDRomViewerView, MemoryObserverView,
                  TypedDebuggerView, MemcardManagerView, AssemblyView, DisassemblyView, IsoBrowserView, LuaConsoleView,
-                 LuaInspectorView, LuaEditorView, SPULoggerView, ScopeProfilerView, MsanViewerView, MemoryEditor1View,
-                 MemoryEditor2View, MemoryEditor3View, MemoryEditor4View, MemoryEditor5View, MemoryEditor6View,
-                 MemoryEditor7View, MemoryEditor8View, ParallelPortEditorView, ScratchpadEditorView, HWRegsEditorView,
-                 BiosEditorView, VRAMEditorView, SPURAMEditorView>>
+                 LuaInspectorView, LuaEditorView, SPULoggerView, ScopeProfilerView, MsanViewerView,
+                 OutputShaderEditorView, OffscreenShaderEditorView, MemoryEditor1View, MemoryEditor2View,
+                 MemoryEditor3View, MemoryEditor4View, MemoryEditor5View, MemoryEditor6View, MemoryEditor7View,
+                 MemoryEditor8View, ParallelPortEditorView, ScratchpadEditorView, HWRegsEditorView, BiosEditorView,
+                 VRAMEditorView, SPURAMEditorView>>
         Views;
     Settings<Fullscreen, FullWindowRender, ShowMenu, ShowLog, WindowPosX, WindowPosY, WindowSizeX, WindowSizeY,
              WindowMaximized, IdleSwapInterval, ShowLuaConsole, ShowLuaInspector, ShowLuaEditor, ShowMainVRAMViewer,
@@ -647,7 +651,7 @@ class GUI final : public UI {
     std::string m_imguiUserError;
 
     Fonts m_fonts;
-    Widgets::ShaderEditor m_outputShaderEditor = {"output"};
+    Widgets::ShaderEditor m_outputShaderEditor = {"output", &view<OutputShaderEditorView>()};
 
     // The shader editors, the GPU, the SPU and the pads keep their windows' visibility in their own
     // flags, and the GPU only exists once the emulator is initialized, after the settings were read.
@@ -669,7 +673,7 @@ class GUI final : public UI {
     bool m_announcedStartupControllers = false;
     bool m_clearTextures = true;
     bool m_presentAfterHardReset = false;
-    Widgets::ShaderEditor m_offscreenShaderEditor = {"offscreen"};
+    Widgets::ShaderEditor m_offscreenShaderEditor = {"offscreen", &view<OffscreenShaderEditorView>()};
     ImFont *getMainFont() { return m_fonts.getMain(); }
     ImFont *getMonoFont() { return m_fonts.getMono(); }
     // ImGui v1.92's PushFont takes a size. We pass the closest-matching font's

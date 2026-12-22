@@ -248,11 +248,12 @@ PCSX::Widgets::ShaderEditor::ShaderEditor(const std::string &base, const std::st
     }
 }
 
-PCSX::Widgets::ShaderEditor::ShaderEditor(const std::string &base)
+PCSX::Widgets::ShaderEditor::ShaderEditor(const std::string &base, ViewSettings *view)
     : m_baseFilename(base),
       m_defaultVS(c_defaultVertexShader),
       m_defaultPS(c_defaultPixelShader),
       m_defaultL(c_defaultLuaInvoker),
+      m_view(view ? *view : m_ownView),
       m_index(++s_index) {
     setDefaults();
     std::filesystem::path f = resolveBase(base);
@@ -298,12 +299,14 @@ void PCSX::Widgets::ShaderEditor::setDefaults() {
     m_vertexShaderEditor.setText(c_defaultVertexShader);
     m_pixelShaderEditor.setText(c_defaultPixelShader);
     m_luaEditor.setText(c_defaultLuaInvoker);
+    m_invokerLoaded = false;
 }
 
 void PCSX::Widgets::ShaderEditor::setFallbacks() {
     m_vertexShaderEditor.setText(c_fallbackVertexShader);
     m_pixelShaderEditor.setText(c_fallbackPixelShader);
     m_luaEditor.setText(c_defaultLuaInvoker);
+    m_invokerLoaded = false;
 }
 
 void PCSX::Widgets::ShaderEditor::init() {
@@ -412,7 +415,8 @@ PCSX::OpenGL::Status PCSX::Widgets::ShaderEditor::compile(GUI *gui,
     auto L = *g_emulator->m_lua;
     std::filesystem::path f = resolveBase(m_baseFilename);
 
-    if (m_autocompile) {
+    if (m_autocompile || !m_invokerLoaded) {
+        m_invokerLoaded = true;
         m_lastLuaErrors.clear();
         auto oldNormalPrinter = L.normalPrinter;
         auto oldErrorPrinter = L.errorPrinter;

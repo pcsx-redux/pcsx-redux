@@ -30,6 +30,7 @@
 #include "gui/widgets/zep.h"
 #include "lua/luawrapper.h"
 #include "support/opengl.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -39,9 +40,15 @@ namespace Widgets {
 
 class ShaderEditor {
   public:
+    typedef Setting<bool, TYPESTRING("AutoCompile"), true> AutoCompile;
+    typedef Setting<bool, TYPESTRING("AutoSave"), true> AutoSave;
+    typedef Setting<bool, TYPESTRING("ShowAll"), false> ShowAll;
+    typedef Settings<AutoCompile, AutoSave, ShowAll> ViewSettings;
+
     ShaderEditor(const std::string& base, const std::string_view& dVS, const std::string_view& dPS,
                  const std::string_view& dL);
-    ShaderEditor(const std::string& base);
+    // Without a view, the options only last as long as the editor.
+    ShaderEditor(const std::string& base, ViewSettings* view = nullptr);
     OpenGL::Status compile(GUI* gui, const std::vector<std::string_view>& mandatoryAttributes = {});
     bool isProgramCompiled() { return m_shaderProgram != 0; }
     GLuint getProgram() { return m_shaderProgram; }
@@ -58,7 +65,10 @@ class ShaderEditor {
 
     void setTextVS(std::string_view VS) { m_vertexShaderEditor.setText(std::string(VS)); }
     void setTextPS(std::string_view PS) { m_pixelShaderEditor.setText(std::string(PS)); }
-    void setTextL(std::string_view L) { m_luaEditor.setText(std::string(L)); }
+    void setTextL(std::string_view L) {
+        m_luaEditor.setText(std::string(L));
+        m_invokerLoaded = false;
+    }
 
     void setDefaults();
     void setFallbacks();
@@ -95,9 +105,13 @@ class ShaderEditor {
     std::string m_errorMessage;
     std::vector<std::string> m_lastLuaErrors;
     bool m_displayError = false;
-    bool m_autocompile = true;
-    bool m_autosave = true;
-    bool m_showAll = false;
+    ViewSettings m_ownView;
+    ViewSettings& m_view = m_ownView;
+    bool& m_autocompile = m_view.get<AutoCompile>().value;
+    bool& m_autosave = m_view.get<AutoSave>().value;
+    bool& m_showAll = m_view.get<ShowAll>().value;
+    // The Lua invoker draws the output, so it has to run once even without auto compile.
+    bool m_invokerLoaded = false;
     bool m_setupVAO = true;
 
     static lua_Number s_index;

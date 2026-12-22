@@ -19,6 +19,8 @@
 
 #include "support/settings.h"
 
+#include <array>
+
 #include "gtest/gtest.h"
 #include "lua/luawrapper.h"
 
@@ -47,7 +49,7 @@ TEST(Settings, ColorDefault) {
 
 TEST(Settings, ColorRoundTrip) {
     All settings;
-    settings.get<Viewer>().get<GridColor>() = {1.0f, 0.0f, 0.5f, 2.0f};
+    settings.get<Viewer>().get<GridColor>() = std::array<float, 4>{1.0f, 0.0f, 0.5f, 2.0f};
     const auto saved = settings.serialize();
     EXPECT_EQ(saved["Viewer"]["GridColor"], "#ff0080ff");
     All loaded;
@@ -58,12 +60,12 @@ TEST(Settings, ColorRoundTrip) {
 TEST(Settings, BadColorFallsBackToTheDefault) {
     for (const char* bad : {"", "#", "336699cc", "#336699", "#336699cg", "#336699cc0", "#-36699cc", "#+36699cc"}) {
         All settings;
-        settings.get<Viewer>().get<GridColor>() = {1.0f, 1.0f, 1.0f, 1.0f};
+        settings.get<Viewer>().get<GridColor>() = std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f};
         settings.deserialize({{"Viewer", {{"GridColor", bad}}}});
         EXPECT_EQ(settings.serialize()["Viewer"]["GridColor"], "#336699cc") << bad;
     }
     All settings;
-    settings.get<Viewer>().get<GridColor>() = {1.0f, 1.0f, 1.0f, 1.0f};
+    settings.get<Viewer>().get<GridColor>() = std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f};
     settings.deserialize({{"Viewer", {{"GridColor", 12}}}});
     EXPECT_EQ(settings.serialize()["Viewer"]["GridColor"], "#336699cc");
 }
