@@ -49,12 +49,22 @@ class HW {
     void dmaExec(uint32_t chcr) {
         auto &mem = g_emulator->m_mem;
         uint32_t written = chcr;
+        const bool wasBusy = mem->template getCHCR<n>() & 0x01000000;
         if constexpr (n == 6) {
             // Only bits 24, 28 and 30 of DMA6 CHCR are writable; bit 1 (step backwards) always reads 1.
             chcr = (chcr & 0x51000000) | 0x00000002;
         }
         mem->setCHCR<n>(chcr);
         if (!(chcr & 0x01000000)) dmaBusyCleared(n);
+        // The words are moved at once here, and the channel stays busy until its event. BCR has counted down to 0
+        // by then, which isn't the 10000h blocks it would be for a new transfer.
+        if constexpr (n <= 2) {
+            constexpr Schedule c_events[] = {Schedule::MDECINDMA, Schedule::MDECOUTDMA, Schedule::GPUDMA};
+            if (wasBusy && ((chcr & 0x01000600) == 0x01000200) && ((mem->template getBCR<n>() >> 16) == 0) &&
+                g_emulator->m_cpu->isScheduled(c_events[n])) {
+                return;
+            }
+        }
         if ((chcr & 0x01000000) && mem->template isDMAEnabled<n>()) {
             uint32_t madr = mem->template getMADR<n>();
             auto &events = *g_emulator->m_hwEvents;

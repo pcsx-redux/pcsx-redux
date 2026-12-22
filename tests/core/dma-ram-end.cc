@@ -149,6 +149,7 @@ class DMARamEnd : public ::testing::Test {
         return m_emulator->m_gpu->getVRAM().data<uint16_t>()[y * 1024 + x];
     }
     void dma(unsigned n, uint32_t madr, uint32_t bcr, uint32_t chcr) {
+        m_hw->write32(0x1f801088 + n * 0x10, chcr & ~0x11000000);  // done with the last one
         m_hw->write32(0x1f801080 + n * 0x10, madr);
         m_hw->write32(0x1f801084 + n * 0x10, bcr);
         m_hw->write32(0x1f801088 + n * 0x10, chcr);
@@ -624,6 +625,18 @@ TEST_F(MDECRamEnd, BlockCountZeroRunsOutOfTheWindow) {
     EXPECT_TRUE(error());
     EXPECT_EQ(m_hw->read32(0x1f801090), c_window);
     EXPECT_EQ(m_hw->read32(0x1f801094), ((0x10000u - 0x20) << 16) | 32);
+}
+
+// The words are all moved when the first write returns, but the channel is still busy: nothing starts again.
+TEST_F(DMARamEnd, ChcrWrittenAgainWhileBusy) {
+    setRam(false);
+    m_emulator->m_gpu->writeStatus(0x04000002);
+    dma(2, 0x100000, (1 << 16) | 16, 0x01000201);
+    ASSERT_NE(m_hw->read32(0x1f8010a8) & 0x01000000, 0u);
+    m_hw->write32(0x1f8010a8, 0x01000201);
+    EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x100040u);
+    EXPECT_EQ(m_hw->read32(0x1f8010a4), 16u);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
 }
 
 // A block count of zero is 10000h of them, which cannot fit.
