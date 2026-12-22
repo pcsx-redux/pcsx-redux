@@ -153,8 +153,10 @@ void PCSX::Counters::reset(uint32_t index) {
             count = now > m_rcnts[index].cycleStart ? cyclesToTicks(index, now - m_rcnts[index].cycleStart) : 0;
             scheduleEvent(index, count);
         } else {
-            count = readCounterInternal(index);
-            writeCounterInternal(index, count);
+            // The counter runs on through the target, so its start stays where it is. Counter 1 on hblanks
+            // gets here up to a cycle before the hblank itself: the target still counts as reached.
+            count = std::max<uint32_t>(readCounterInternal(index), m_rcnts[index].target);
+            scheduleEvent(index, count);
         }
 
         if (m_rcnts[index].mode & RcIrqOnTarget) {
@@ -473,9 +475,10 @@ void PCSX::Counters::writeTarget(uint32_t index, uint32_t value) {
     update();
 
     // The target is only 16 bits. To make sure of this, the 32-bit write handlers mask it with 0xFFFF
+    // The count goes on undisturbed, prescaler phase included, also when the new target is below it.
+    const uint32_t count = readCounterInternal(index);
     m_rcnts[index].target = value;
-    writeCounterInternal(index, readCounterInternal(index));
-    anchorToHblank(index);
+    scheduleEvent(index, count);
     set();
 }
 
