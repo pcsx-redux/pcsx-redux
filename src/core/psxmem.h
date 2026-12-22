@@ -186,10 +186,12 @@ class Memory {
         }
     }
 
+    // A bus error needs no enable bit, and sets bit 31 along with bit 15 (SCPH-1000, 1001, 5501 and 7001,
+    // nugget tests/dma/ram-edge). The IRQ comes from bit 31 going up.
     void dmaInterruptError() {
         uint32_t icr = readHardwareRegister<DMA_ICR>();
-        writeHardwareRegister<DMA_ICR>(icr | 0x00008000);
-        setIRQ(8);
+        writeHardwareRegister<DMA_ICR>(icr | 0x80008000);
+        if ((icr & 0x80000000) == 0) setIRQ(8);
     }
 
     template <unsigned n>

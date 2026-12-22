@@ -340,6 +340,23 @@ TEST_F(DMARamEnd, OtcStopsBelowZero) {
     EXPECT_NE(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
 }
 
+TEST_F(DMARamEnd, BusErrorRaisesBit31AndOneIrq) {
+    setRam(false);
+    m_hw->write32(0x1f8010f4, 0x7f000000);
+    m_hw->write32(0x1f801070, 0);
+    dma(6, 0x000008, 8, 0x11000002);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4), 0x80008000u);
+    EXPECT_EQ(m_hw->read32(0x1f801070) & 8, 8u);
+    // Bit 31 is still up, so a second error is not a second IRQ until DICR is written with bit 15 clear.
+    m_hw->write32(0x1f801070, 0);
+    dma(6, 0x000008, 8, 0x11000002);
+    EXPECT_EQ(m_hw->read32(0x1f801070) & 8, 0u);
+    m_hw->write32(0x1f8010f4, 0);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4), 0u);
+    dma(6, 0x000008, 8, 0x11000002);
+    EXPECT_EQ(m_hw->read32(0x1f801070) & 8, 8u);
+}
+
 TEST_F(DMARamEnd, OtcCountZeroIsTheMaximum) {
     setRam(false);
     dma(6, 0x100000, 0, 0x11000002);
