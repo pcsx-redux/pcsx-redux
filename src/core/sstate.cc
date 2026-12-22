@@ -125,6 +125,13 @@ void PCSX::SaveStates::Access::boundIndices() {
     auto& sio = *g_emulator->m_sio;
     sio.m_maxBufferIndex = std::min<uint32_t>(sio.m_maxBufferIndex, sizeof(sio.m_buffer) - 1);
     sio.m_bufferIndex = std::min(sio.m_bufferIndex, sio.m_maxBufferIndex);
+    auto& cpu = *g_emulator->m_cpu;
+    cpu.m_currentDelayedLoad &= 1;
+    for (auto& delayedLoad : cpu.m_delayedLoadInfo) {
+        if (delayedLoad.index < 32) continue;
+        delayedLoad.index = 0;
+        delayedLoad.active = false;
+    }
 }
 
 PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {

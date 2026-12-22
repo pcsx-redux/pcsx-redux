@@ -62,7 +62,15 @@ typedef Protobuf::Message<TYPESTRING("SIO"), BufferMaxIndex, BufferIndex, PadSta
                           CurrentCommand, Sector, DataOffset>
     Serial;
 typedef Protobuf::MessageField<Serial, TYPESTRING("sio"), 7> SerialField;
-typedef Protobuf::Message<TYPESTRING("SaveState"), SerialField, CDField> Partial;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("index"), 1> LoadIndex;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("active"), 4> LoadActive;
+typedef Protobuf::Message<TYPESTRING("DelaySlotInfo"), LoadIndex, LoadActive> Load;
+typedef Protobuf::MessageField<Load, TYPESTRING("delay_slot_info_1"), 14> Load1;
+typedef Protobuf::MessageField<Load, TYPESTRING("delay_slot_info_2"), 15> Load2;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("current_delayed_load"), 16> CurrentLoad;
+typedef Protobuf::Message<TYPESTRING("Registers"), Load1, Load2, CurrentLoad> CPU;
+typedef Protobuf::MessageField<CPU, TYPESTRING("registers"), 4> CPUField;
+typedef Protobuf::Message<TYPESTRING("SaveState"), CPUField, SerialField, CDField> Partial;
 
 constexpr uint32_t c_far = 0x40000000;
 constexpr uint32_t c_fifoSize = 2352;
@@ -176,6 +184,23 @@ TEST_F(SaveStateBounds, CDRomDataFIFOKeepsAGoodState) {
     EXPECT_EQ(after.get<CDField>().get<FIFOIndex>().value, 0x10u);
     EXPECT_EQ(after.get<CDField>().get<FIFOSize>().value, 0x800u);
     EXPECT_EQ(after.get<CDField>().get<FIFOPending>().value, 0x924u);
+}
+
+TEST_F(SaveStateBounds, DelayedLoads) {
+    Partial damage;
+    auto& cpu = damage.get<CPUField>();
+    cpu.get<Load1>().get<LoadIndex>().value = c_far;
+    cpu.get<Load1>().get<LoadActive>().value = true;
+    cpu.get<Load2>().get<LoadIndex>().value = 31;
+    cpu.get<Load2>().get<LoadActive>().value = true;
+    cpu.get<CurrentLoad>().value = c_far + 1;
+    loadDamaged(damage);
+    const auto after = current().get<CPUField>();
+    EXPECT_EQ(after.get<CurrentLoad>().value, 1u);
+    EXPECT_FALSE(after.get<Load1>().get<LoadActive>().value);
+    EXPECT_LT(after.get<Load1>().get<LoadIndex>().value, 32u);
+    EXPECT_TRUE(after.get<Load2>().get<LoadActive>().value);
+    EXPECT_EQ(after.get<Load2>().get<LoadIndex>().value, 31u);
 }
 
 TEST_F(SaveStateBounds, PadBuffer) {
