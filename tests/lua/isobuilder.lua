@@ -1278,6 +1278,13 @@ function TestIsoBuilder:test_audioOutputStartsAtZero()
     lu.assertTrue(tostring(out:readAt(2352, 2352)) == tostring(audioContent(2352, 1):read(2352)))
 end
 
+-- A pregap that would push a track's LBA past 32 bits is rejected in the layout pass, before any write.
+function TestIsoBuilder:test_audioLayoutMustFit()
+    local builder = audioDisc(Support.File.buffer())
+    builder:addAudioTrack(audioContent(2352, 1), Support.File.buffer(), { pregap = 0xfffffff0 })
+    lu.assertErrorMsgContains("don't fit", function() builder:close() end)
+end
+
 function TestIsoBuilder:test_audioIOErrors()
     -- A file which stops delivering before its end.
     local builder = audioDisc(Support.File.buffer())

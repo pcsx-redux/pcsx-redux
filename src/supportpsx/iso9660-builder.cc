@@ -638,12 +638,15 @@ void PCSX::ISO9660Builder::computeLayout() {
 }
 
 void PCSX::ISO9660Builder::computeAudioLayout() {
-    uint32_t currentSector = m_totalSectors;
+    uint64_t currentSector = m_totalSectors;
     for (auto& track : m_audioTracks) {
-        track.lba = currentSector + track.pregap;
-        currentSector = track.lba + track.sectors;
+        const uint64_t lba = currentSector + track.pregap;
+        const uint64_t end = lba + track.sectors;
+        if (end > 0xffffffffu) throw std::runtime_error("ISO9660Builder: the audio tracks don't fit on the disc");
+        track.lba = uint32_t(lba);
+        currentSector = end;
     }
-    m_discSectors = currentSector;
+    m_discSectors = uint32_t(currentSector);
 }
 
 // Serialize a directory entry record into a buffer. Returns number of bytes written.
