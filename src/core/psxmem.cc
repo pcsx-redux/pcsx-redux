@@ -354,10 +354,8 @@ uint8_t PCSX::Memory::read8(uint32_t address) {
         const uint8_t ret = L.tonumber();
         L.pop();
         return ret;
-    } else if (address == 0x1f000004 || address == 0x1f000084) {
-        // EXP1 not mapped, likely the bios looking for pre/post boot entry point
-        // We probably don't want to pause here so just throw it a dummy value
-        return 0xff;
+    } else if (inEmptyExpansion(address)) {
+        emptyExpansionAccess(address, false);
     } else if (isiCacheEnabled()) {
         g_system->log(LogClass::CPU, _("8-bit read from unknown address: %8.8lx\n"), address);
         if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
@@ -413,12 +411,14 @@ uint16_t PCSX::Memory::read16(uint32_t address) {
             return g_emulator->m_hw->read16(address);
         }
     } else if ((page & 0x1fff) >= 0x1f00 && (page & 0x1fff) < 0x1f80 && pioConnected) {
-        return g_emulator->m_pioCart->read8(address);
+        return g_emulator->m_pioCart->read16(address);
     } else if (sendReadToLua(address, 2)) {
         auto L = *g_emulator->m_lua;
         const uint16_t ret = L.tonumber();
         L.pop();
         return ret;
+    } else if (inEmptyExpansion(address)) {
+        emptyExpansionAccess(address, false);
     } else if (isiCacheEnabled()) {
         g_system->log(LogClass::CPU, _("16-bit read from unknown address: %8.8lx\n"), address);
         if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
@@ -521,6 +521,8 @@ uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
         const uint32_t ret = L.tonumber();
         L.pop();
         return ret;
+    } else if ((readType == ReadType::Data) && inEmptyExpansion(address)) {
+        emptyExpansionAccess(address, false);
     } else if (isiCacheEnabled()) {
         g_system->log(LogClass::CPU, _("32-bit read from unknown address: %8.8lx\n"), address);
         if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
@@ -662,6 +664,8 @@ void PCSX::Memory::write8(uint32_t address, uint32_t value) {
     } else if ((page & 0x1fff) >= 0x1f00 && (page & 0x1fff) < 0x1f80 && pioConnected) {
         g_emulator->m_pioCart->write8(address, value);
     } else if (sendWriteToLua(address, 1, value)) {
+    } else if (inEmptyExpansion(address)) {
+        emptyExpansionAccess(address, true);
     } else if (isiCacheEnabled()) {
         g_emulator->m_cpu->ClearStore(address);
         g_system->log(LogClass::CPU, _("8-bit write to unknown address: %8.8lx\n"), address);
@@ -712,6 +716,8 @@ void PCSX::Memory::write16(uint32_t address, uint32_t value) {
     } else if ((page & 0x1fff) >= 0x1f00 && (page & 0x1fff) < 0x1f80 && pioConnected) {
         g_emulator->m_pioCart->write16(address, value);
     } else if (sendWriteToLua(address, 2, value)) {
+    } else if (inEmptyExpansion(address)) {
+        emptyExpansionAccess(address, true);
     } else if (isiCacheEnabled()) {
         g_emulator->m_cpu->ClearStore(address);
         g_system->log(LogClass::CPU, _("16-bit write to unknown address: %8.8lx\n"), address);
@@ -770,6 +776,8 @@ void PCSX::Memory::write32(uint32_t address, uint32_t value) {
         if (biuCacheMaintenance(value)) g_emulator->m_cpu->biuCacheFlush();
         setLuts();
     } else if (sendWriteToLua(address, 4, value)) {
+    } else if (inEmptyExpansion(address)) {
+        emptyExpansionAccess(address, true);
     } else if (isiCacheEnabled()) {
         g_emulator->m_cpu->ClearStore(address);
         g_system->log(LogClass::CPU, _("32-bit write to unknown address: %8.8lx\n"), address);
@@ -974,6 +982,28 @@ bool PCSX::Memory::decodesBusError(uint32_t address) const {
     }
     if (physical >= 0x1fc00000) return pastWindow(physical - 0x1fc00000, readHardwareRegister<0x1010>());
     return false;
+}
+
+bool PCSX::Memory::inEmptyExpansion(uint32_t address) const {
+    const uint32_t segment = address >> 29;
+    if ((segment != 0) && (segment != 4) && (segment != 5)) return false;
+    if (g_emulator->settings.get<Emulator::SettingPIOConnected>().value) return false;
+    const uint32_t base = 0x1f000000 | (readHardwareRegister<0x1000>() & 0x00ffffff);
+    // 0 is the reset value, before the BIOS sets the window.
+    const uint32_t delaySize = readHardwareRegister<0x1008>();
+    const uint32_t size = delaySize == 0 ? 0x00800000 : uint32_t(1) << ((delaySize >> 16) & 0x1f);
+    const uint32_t physical = address & 0x1fffffff;
+    return (physical >= base) && ((physical - base) < size) && (physical < 0x1f800000);
+}
+
+void PCSX::Memory::emptyExpansionAccess(uint32_t address, bool write) {
+    const auto& debugSettings = g_emulator->settings.get<Emulator::SettingDebugSettings>();
+    if (!debugSettings.get<Emulator::DebugSettings::EmptyExpansion>()) return;
+    g_system->log(
+        LogClass::CPU,
+        write ? _("Write to the empty expansion port: %8.8lx\n") : _("Read from the empty expansion port: %8.8lx\n"),
+        address);
+    if (debugSettings.get<Emulator::DebugSettings::Debug>()) g_system->pause();
 }
 
 std::optional<std::string> PCSX::Memory::checkLoadSpan(uint32_t address, uint64_t size) const {

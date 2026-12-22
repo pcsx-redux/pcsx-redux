@@ -238,6 +238,11 @@ can slow down emulation to a noticeable extent.)"));
 too soon after a write to it, which on the console
 returns the old value. Pauses when the debugger is
 enabled. Requires the interpreter.)"));
+        changed |= ImGui::Checkbox(_("Catch expansion port accesses"),
+                                   &debugSettings.get<Emulator::DebugSettings::EmptyExpansion>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Logs reads and writes to the expansion port while no
+cartridge is connected. Pauses when the debugger is
+enabled. The BIOS makes some at boot.)"));
     }
     ImGui::End();
 
