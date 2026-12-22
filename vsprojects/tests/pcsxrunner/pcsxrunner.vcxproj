@@ -287,6 +287,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gte.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\libc.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\lua.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\lwl-cases.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\memcpy.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\memset.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\pcdrv.cc" />
