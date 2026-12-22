@@ -401,7 +401,9 @@
                                   (m) => m[1]);
           var outside = tracks.find((t) => t.split(/[\\/]/).some((part) => part === '..' || part === ''));
           if (outside) throw new Error('The cue sheet names a file outside its own directory: ' + outside);
-          return Promise.all(tracks.map((t) => fetchBytes(new URL(t, base).href).then((b) => write('/web/disc/' + t, b))))
+          // Track names are file names: a '#', a '%' or an 'https:' in one means nothing special.
+          var trackURL = (t) => new URL(t.split(/[\\/]/).map(encodeURIComponent).join('/'), base).href;
+          return Promise.all(tracks.map((t) => fetchBytes(trackURL(t)).then((b) => write('/web/disc/' + t, b))))
             .then(() => '/web/disc/' + name);
         });
         var isExe = (path) => /\.(ps-?exe|exe|elf|psx|cpe)$/i.test(path);
