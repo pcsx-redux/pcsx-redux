@@ -327,6 +327,12 @@
     <ClCompile Include="..\..\..\tests\core\mdec-decoder.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\iso9660-index.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\cdrom-unlock.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\memorycard.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

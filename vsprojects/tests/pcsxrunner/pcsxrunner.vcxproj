@@ -371,6 +371,8 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-sio1-edges.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-bios.cc" />
     <ClCompile Include="..\..\..\tests\core\mdec-decoder.cc" />
+    <ClCompile Include="..\..\..\tests\core\iso9660-index.cc" />
+    <ClCompile Include="..\..\..\tests\core\cdrom-unlock.cc" />
     <ClCompile Include="..\..\..\tests\core\memorycard.cc" />
     <ClCompile Include="..\..\..\tests\core\memeditor-route.cc" />
     <ClCompile Include="..\..\..\tests\core\callstacks-paths.cc" />

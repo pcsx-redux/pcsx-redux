@@ -204,6 +204,7 @@
     <ClInclude Include="..\..\src\core\callstacks.h" />
     <ClInclude Include="..\..\src\core\callprofiler.h" />
     <ClInclude Include="..\..\src\core\shmdisplay.h" />
+    <ClInclude Include="..\..\src\core\cdrom-unlock.h" />
     <ClInclude Include="..\..\src\core\cdrom.h" />
     <ClInclude Include="..\..\src\core\cdromlogger.h" />
     <ClInclude Include="..\..\src\core\commandline.h" />
