@@ -20,7 +20,7 @@ struct Case {
 };
 
 constexpr Case c_cases[] = {
-    {0, 0x807c},                       // linear increase, shift 31 step 0: one step per 1 << 20 samples
+    {0, 0x807c},                       // linear increase, shift 31 step 0: one step per 32768 samples
     {0, 0x8000 | (20 << 2)},           // linear increase
     {0, 0xc000 | (14 << 2) | 1},       // exponential increase, crosses the knee
     {0x3fff, 0xe000 | (13 << 2) | 2},  // exponential decrease from the top
@@ -33,9 +33,9 @@ constexpr Case c_cases[] = {
 
 TEST(SPUVoiceVolume, readerMatchesPerSampleSteppingAcrossLongGaps) {
     constexpr uint64_t c_end = (9u << 20) + 12345;
-    for (const auto &c : c_cases) {
+    for (const auto& c : c_cases) {
         PCSX::SPU::VoiceVolume once, every, mix;
-        for (auto *v : {&once, &every}) {
+        for (auto* v : {&once, &every}) {
             v->setLeft(c.start, 0);
             v->setLeft(static_cast<int16_t>(c.sweep), 0);
         }
@@ -44,7 +44,7 @@ TEST(SPUVoiceVolume, readerMatchesPerSampleSteppingAcrossLongGaps) {
         uint16_t first = every.currentLeft(0);
         bool moved = false;
         for (uint64_t n = 1; n <= c_end; n++) {
-            mix.step();
+            mix.step(n);
             const uint16_t v = every.currentLeft(n);
             if (v != first) moved = true;
             ASSERT_EQ(static_cast<int16_t>(v) >> 1, mix.left()) << "sweep " << std::hex << c.sweep << " sample " << n;

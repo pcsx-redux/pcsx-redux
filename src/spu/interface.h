@@ -377,6 +377,7 @@ class impl final : public SPUInterface {
     // The first sample that SPUCNT bit 15 = 0 reaches, while m_ctrlShadow has it at 0.
     uint64_t m_offSample = 0;
     void setEnabled(bool enabled, uint64_t cycle);
+    void SetEnvelope(int ch, uint16_t val, uint64_t cycle);
     // CTRL writes queued and not yet applied by the mixer. While any is, the mixer's SPUSTAT
     // bit 6 may predate an acknowledge the CPU has already written.
     std::atomic<uint32_t> m_ctrlWritesPending = 0;

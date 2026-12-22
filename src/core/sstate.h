@@ -250,13 +250,17 @@ typedef Protobuf::Field<Protobuf::Int16, TYPESTRING("xaLastR"), 36> SPUXALastR;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("cdFeedCycle"), 37> SPUCDFeedCycle;
 // A sync-1 DMA4 waiting between blocks for SPUCNT's transfer mode. False in a state saved without it.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("dmaWaiting"), 38> SPUDMAWaiting;
+// ids 39 to 44 are taken by the XA resampler
+// Main volume's level, for a sweep. A state saved without it starts the sweep over from 0.
+typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelL"), 45> SPUMainLevelL;
+typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelR"), 46> SPUMainLevelR;
 
-typedef Protobuf::Message<TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl,
-                          SPUStat, CBStartIndex, CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight,
-                          SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx, SPUMainVolWritten, EnvelopeCheckpoints,
-                          SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR, SPUReverbCurrAddr,
-                          SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL, SPUXARingR, SPUXARingPos,
-                          SPUXAInputsTaken, SPUXALastL, SPUXALastR, SPUCDFeedCycle, SPUDMAWaiting>
+typedef Protobuf::Message<
+    TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
+    CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx,
+    SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR,
+    SPUReverbCurrAddr, SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL, SPUXARingR, SPUXARingPos, SPUXAInputsTaken,
+    SPUXALastL, SPUXALastR, SPUCDFeedCycle, SPUDMAWaiting, SPUMainLevelL, SPUMainLevelR>
     SPU;
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;
 

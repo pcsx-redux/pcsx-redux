@@ -126,6 +126,20 @@ uint16_t PCSX::SPU::impl::reconstructEnvelope(int ch, uint64_t cycle) {
     return (uint16_t)cp.cachedVol;
 }
 
+// CPU side of a write to ENVX. The mixer's next sample goes on from it.
+void PCSX::SPU::impl::SetEnvelope(int ch, uint16_t val, uint64_t cycle) {
+    auto& cp = m_envelopeCheckpoint[ch];
+    reconstructEnvelope(ch, cycle);
+    // Ended by an end block or with the SPU off: nothing but a key-on brings the voice back.
+    if (!cp.keyedOn || cp.ended) return;
+    AdsrEnvelope envelope;
+    envelope.ex().get<exState>().value = cp.cachedState;
+    envelope.setLevel(static_cast<int16_t>(val));
+    cp.cachedState = envelope.ex().get<exState>().value;
+    cp.cachedVol = envelope.ex().get<exEnvelopeVol>().value;
+    cp.cachedOn = true;
+}
+
 // CPU side of SPUCNT bit 15. It ends every voice, and every key-on that is serviced while it is 0.
 // Off and on again between two samples goes unnoticed.
 void PCSX::SPU::impl::setEnabled(bool enabled, uint64_t cycle) {
@@ -327,6 +341,9 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
             case 10:
                 decodeAdsrHigh(m_adsrShadow[ch], val);
                 break;
+            case 12:
+                SetEnvelope(ch, val, cycle);
+                break;
             case 6:
                 // Logged post-truncation, with the raw register value kept alongside, so a game
                 // setting a start address off the block grid stays visible.
@@ -371,6 +388,13 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 m_ctrlWritesPending++;
                 if (m_dmaWaiting) dma4Resume();
                 armCaptureIrq();
+                break;
+
+            case H_SPUmvolL:
+                m_mainVolume.setLeft(val, cycleToSample(cycle));
+                break;
+            case H_SPUmvolR:
+                m_mainVolume.setRight(val, cycleToSample(cycle));
                 break;
 
             case H_SPUirqAddr:
@@ -482,9 +506,14 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
             case 10:
                 decodeAdsrHigh(s_chan[ch].adsr, val);
                 break;
-            // TODO: emulate the ADSR volume.
-            case 12:
-                break;
+            // ENVX. A voice released down to 0 is heard again, one that was killed is not.
+            case 12: {
+                auto& voice = s_chan[ch];
+                if (voice.adsr.killed()) break;
+                voice.adsr.setLevel(static_cast<int16_t>(val));
+                if (voice.data.get<Chan::New>().value || !voice.adpcm.start() || !voice.adpcm.curr()) break;
+                voice.data.get<Chan::On>().value = true;
+            } break;
             // Loop address.
             case 14: {
                 // Align to a 16-byte boundary.
@@ -810,6 +839,12 @@ uint16_t PCSX::SPU::impl::readRegister(uint32_t reg) {
 
         case H_SPUirqAddr:
             return spuIrq;
+
+        // Main volume as it is now, a sweep's level included.
+        case H_SPUmvolxL:
+            return m_mainVolume.currentLeft(cycleToSample(readerCycle()));
+        case H_SPUmvolxR:
+            return m_mainVolume.currentRight(cycleToSample(readerCycle()));
     }
 
     return regArea[(r - 0xc00) >> 1];

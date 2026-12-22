@@ -222,6 +222,7 @@ bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
             return false;
         }
         cursor = voice->adpcm.loop();
+        voice->adsr.kill();
     }
 
     auto &ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
@@ -343,7 +344,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
 
     if (!on) {
         // The volume sweep runs whether or not the voice is playing.
-        for (int ns = 0; ns < n; ns++) voice->volume.step();
+        for (int ns = 0; ns < n; ns++) voice->volume.step(m_mixPos + ns);
         // Silent is not stopped. "All voices are permanently reading data from SPU RAM -
         // even in Noise mode, even if the Voice Volume is zero, and even if the ADSR
         // pattern has finished the Release period - so even inaudible voices can trigger
@@ -359,7 +360,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
     for (int ns = 0; ns < n; ns++) {
         int rawSample;
 
-        voice->volume.step();
+        voice->volume.step(m_mixPos + ns);
 
         if constexpr (kIsFModTarget) {
             // Modulated by the voice below us. A silent modulator is a factor of 1,
@@ -400,7 +401,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             voice->adsr.kill();
             captureVoiceSilence(ch, capVoice1Index, capVoice3Index, ns, n);
             // The sweep keeps running for the rest of the chunk, and so does the readout.
-            for (int rest = ns + 1; rest < n; rest++) voice->volume.step();
+            for (int rest = ns + 1; rest < n; rest++) voice->volume.step(m_mixPos + rest);
             walkSilentVoice(ch, voice, n - ns, kIsFModTarget ? modulator + ns : nullptr);
             // Done with this channel.
             return;
@@ -777,10 +778,7 @@ void PCSX::SPU::impl::mixChunk(int n) {
     // Voices, CD audio and reverb are one sum with one clamp, and main volume scales what the
     // clamp leaves: a loud mix stays distorted under a low main volume. Voices and reverb match
     // the digital output of an SCPH-1001 bit for bit; for CD audio it was the reverb input that
-    // was measured. A chunk ends where the next queued write comes due, so one volume holds for
-    // the whole chunk.
-    const int mainLeft = m_mainLeftWritten ? m_mainVolume.leftLevel() : kVolumeUnity;
-    const int mainRight = m_mainRightWritten ? m_mainVolume.rightLevel() : kVolumeUnity;
+    // was measured.
     const auto output = [volumeDivisor](int sum, int level) {
         const int out = (std::clamp(sum >> 1, -0x8000, 0x7fff) * level) >> 15;
         return static_cast<int16_t>(std::min(out, 0x7fff) / volumeDivisor);
@@ -793,11 +791,12 @@ void PCSX::SPU::impl::mixChunk(int n) {
             m_reverb.irqHit = false;
             triggerIrq();
         }
-        *pS++ = output(SSumL[ns], mainLeft);
+        m_mainVolume.step(m_mixPos + ns);
+        *pS++ = output(SSumL[ns], m_mainLeftWritten ? m_mainVolume.leftLevel() : kVolumeUnity);
         SSumL[ns] = 0;
 
         SSumR[ns] += m_reverb.mixRight();
-        *pS++ = output(SSumR[ns], mainRight);
+        *pS++ = output(SSumR[ns], m_mainRightWritten ? m_mainVolume.rightLevel() : kVolumeUnity);
         SSumR[ns] = 0;
     }
 

@@ -493,6 +493,100 @@ TEST_F(SPUMix, ASilentVoiceFollowsItsPitch) {
     EXPECT_TRUE(reads());
 }
 
+// The envelope goes on from a level written to ENVX, in the phase it is in. A voice that has ended is
+// in its release, so it comes back and fades again. What ENVX says is what is heard.
+TEST_F(SPUMix, WritingEnvx) {
+    const auto envx = [&] { return static_cast<int16_t>(m_spu->readRegister(0x0c1c)); };
+    playLevel(1);
+    write(0x0c18, 0x00ff);
+    write(0x0c1a, 0x1fdf);  // sustain and release hold their level
+    mix(600);
+    write(H_SPUmvolL, 0x3fff);
+    const int full = mix(4)[2 * 3];
+    for (const int level : {0x2000, 0x7000, -0x7000, 0}) {
+        SCOPED_TRACE(level);
+        write(0x0c1c, level);
+        EXPECT_EQ(envx(), level);
+        const int heard = mix(20)[2 * 19];
+        EXPECT_NEAR(heard, full * level / 0x7ff7, 4);
+        EXPECT_EQ(envx(), level);
+    }
+    write(0x0c1a, 0x1fc8);
+    write(0x0c1c, 0x7000);
+    write(H_SPUoff1, 2);
+    mix(2000);
+    EXPECT_EQ(envx(), 0);
+    EXPECT_EQ(mix(20)[2 * 19], 0);
+    write(0x0c1c, 0x6000);
+    EXPECT_EQ(envx(), 0x6000);
+    mix(200);
+    const int fading = envx();
+    EXPECT_GT(fading, 0x1000);
+    EXPECT_LT(fading, 0x5f00);
+    EXPECT_NEAR(mix(1)[0], full * fading / 0x7ff7, 100);
+    mix(2000);
+    EXPECT_EQ(envx(), 0);
+    EXPECT_EQ(mix(20)[2 * 19], 0);
+
+    // Only a key-on brings back a voice that an end block without repeat, or switching the SPU off,
+    // has ended.
+    const auto staysSilent = [&] {
+        EXPECT_EQ(envx(), 0);
+        write(0x0c1c, 0x6000);
+        const auto out = mix(400);
+        EXPECT_EQ(out[2 * 4], 0);
+        EXPECT_EQ(out[2 * 399], 0);
+        EXPECT_EQ(envx(), 0);
+    };
+    write(0x0c1a, 0x1fdf);
+    write(H_SPUon1, 2);
+    mix(100);
+    write(H_SPUctrl, 0x4000);
+    mix(4);
+    write(H_SPUctrl, 0xc000);
+    mix(4);
+    staysSilent();
+    std::vector<uint16_t> oneShot(8, 0x7777);
+    oneShot[0] = 0x0100;
+    upload(0x2000, oneShot);
+    write(0x0c16, 0x2000 >> 3);
+    write(H_SPUon1, 2);
+    mix(200);
+    staysSilent();
+}
+
+// Two voices, an envelope and main volume, started at different times, step on the same samples.
+TEST_F(SPUMix, SweepsStepTogether) {
+    playLevel(3);
+    write(0x0c38, 0x44f0);  // attack, a step every 64 samples like the sweeps below
+    write(H_SPUon1, 8);
+    mix(37);
+    write(0x0c10, 0x8000 | (0x11 << 2));
+    mix(11);
+    write(0x0c20, 0x8000 | (0x11 << 2));
+    mix(29);
+    write(H_SPUmvolL, 0);
+    write(H_SPUmvolL, 0x8000 | (0x11 << 2));
+    mix(100);
+    const auto levels = [&] {
+        std::array<uint16_t, 4> now;
+        size_t i = 0;
+        for (uint32_t r : {0x0e04, 0x0e08, 0x0c3c, 0x0db8}) now[i++] = m_spu->readRegister(r);
+        return now;
+    };
+    int steps = 0;
+    auto before = levels();
+    for (int i = 0; i < 640; i++) {
+        mix(1);
+        const auto now = levels();
+        const bool moved = now[0] != before[0];
+        for (size_t v = 1; v < now.size(); v++) EXPECT_EQ(now[v] != before[v], moved) << v << " at " << i;
+        steps += moved;
+        before = now;
+    }
+    EXPECT_EQ(steps, 10);
+}
+
 // The start of a block raises the interrupt as long as the block plays, its second half only while
 // samples 12 to 15 are read. 100h is 16 output samples for each one read.
 TEST_F(SPUMix, TheInterruptComparesTheHalfwordBeingRead) {

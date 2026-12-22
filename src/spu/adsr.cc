@@ -87,15 +87,8 @@ constexpr int kMaxRateIndex = 127;
 constexpr int kFrozenRate = 0x7f;
 constexpr int kFrozenCoarseRate = 0x1f;
 
-// A rate with a period of P samples steps on the samples where the low bits of a free-running
-// counter shared by all voices read P/2. Key-on does not reset it, so two voices on the same rate
-// step on the same samples whenever they were keyed on. On silicon the counter's phase against the
-// capture position (SPUSTAT bit 11) changes from one power-on to the next; this value puts a
-// 256-sample period's steps 49 samples after a bit 11 edge, as on one SCPH-1001 run.
-constexpr uint64_t kStepCounterPhase = 79;
 bool stepLands(int rateIndex, uint64_t sample) {
-    const uint64_t period = EnvelopeTables::denominator.data[rateIndex];
-    return ((sample + kStepCounterPhase) & (period - 1)) == (period >> 1);
+    return PCSX::SPU::StepCounter::lands(EnvelopeTables::denominator.data[rateIndex], sample);
 }
 }  // namespace
 
@@ -220,12 +213,19 @@ void PCSX::SPU::AdsrEnvelope::keyOn() {
 }
 
 void PCSX::SPU::AdsrEnvelope::kill() {
-    m_adsrx.get<exState>().value = ADSRState::Stopped;
+    m_adsrx.get<exState>().value = ADSRState::Killed;
     commit(0);
 }
 
+void PCSX::SPU::AdsrEnvelope::setLevel(int16_t level) {
+    auto &state = m_adsrx.get<exState>().value;
+    if (state == ADSRState::Killed) return;
+    if (state == ADSRState::Stopped) state = ADSRState::Release;
+    commit(level);
+}
+
 int PCSX::SPU::AdsrEnvelope::step(bool stopRequested, bool &channelOn, uint64_t sample) {
-    if (stopRequested) {
+    if (stopRequested && !killed()) {
         m_adsrx.get<exState>().value = ADSRState::Release;
     }
 

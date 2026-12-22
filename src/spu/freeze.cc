@@ -84,6 +84,8 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     spu.get<SaveStates::SPUWriteDMALandedCycle>().value = m_writeDMALandedCycle;
     spu.get<SaveStates::SPUDMAWaiting>().value = m_dmaWaiting;
     spu.get<SaveStates::SPUMainVolWritten>().value = mixVolumeWrittenMask();
+    spu.get<SaveStates::SPUMainLevelL>().value = m_mainVolume.leftLevel();
+    spu.get<SaveStates::SPUMainLevelR>().value = m_mainVolume.rightLevel();
 
     m_noise.saveTo(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
                    spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
@@ -226,6 +228,8 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
 
     // The replays above were queued: apply them now, with the mixer stopped.
     drainEventsNow();
+    m_mainVolume.resumeSweeps(static_cast<int16_t>(spu.get<SaveStates::SPUMainLevelL>().value),
+                              static_cast<int16_t>(spu.get<SaveStates::SPUMainLevelR>().value));
     // The reverb address replay moved the work-area address back to the start of the area. A
     // state that saved the address puts it back; one from before that field carries zero, and
     // keeps the start.
