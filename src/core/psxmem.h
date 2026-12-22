@@ -528,6 +528,8 @@ class Memory {
     // DMA channels only reach the first 8MB, where the RAM window is. The first address past it stops
     // the channel with a bus error (nugget tests/dma/ram-edge, SCPH-1000, 1001, 5501 and 7001).
     static constexpr uint32_t c_dmaWindow = 0x00800000;
+    // A zero in BCR's block count or block size is 10000h.
+    static constexpr uint32_t dmaCount(uint32_t field) { return field ? field : 0x10000; }
     bool dmaReaches(uint32_t address) const {
         return (address < c_dmaWindow) || (msanInitialized() && inMsanRange(address));
     }

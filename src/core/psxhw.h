@@ -69,6 +69,8 @@ class HW {
                 madr &= 0x7ffffc;
             }
             uint32_t bcr = mem->template getBCR<n>();
+            // A block size of 0 is 10000h words; only DMA2 moves them here, the others move nothing.
+            const uint32_t blockSize = (n == 2) ? Memory::dmaCount(bcr & 0xffff) : (bcr & 0xffff);
             uint32_t mode = (chcr & 0x00000600) >> 9;
             if constexpr (n == 0) {
                 dma0(madr, bcr, chcr);
@@ -138,16 +140,14 @@ class HW {
                     mem->dmaInterruptError();
                 }
             } else {
-                uint32_t blocSize = bcr >> 16;
-                if (blocSize == 0) blocSize = 0x10000;
-                uint32_t size = blocSize * (bcr & 0xffff);
+                uint32_t size = Memory::dmaCount(bcr >> 16) * blockSize;
                 madr = madr + size * 4;
             }
             if constexpr ((n == 0) || (n == 1) || (n == 2) || (n == 4)) {
                 // A block that leaves the window stops the channel: MADR and BCR stay at that block.
                 const uint32_t start = mem->template getMADR<n>() & 0x7ffffc;
-                const uint64_t blockBytes = uint64_t(bcr & 0xffff) * 4;
-                const uint32_t blocks = (bcr >> 16) ? bcr >> 16 : 0x10000;
+                const uint64_t blockBytes = uint64_t(blockSize) * 4;
+                const uint32_t blocks = Memory::dmaCount(bcr >> 16);
                 const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
                 if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
                     uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;

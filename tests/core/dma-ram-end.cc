@@ -378,10 +378,33 @@ TEST_F(DMARamEnd, OtcInsideRam) {
     EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
 }
 
-TEST_F(DMARamEnd, GpuBlockSizeZeroDoesNotDivide) {
+TEST_F(DMARamEnd, GpuBlockSizeZeroIsTheMaximum) {
     setRam(false);
-    m_emulator->m_gpu->writeStatus(0x04000002);
-    dma(2, 0x1000, 1u << 16, 0x01000201);
+    auto gpu = m_emulator->m_gpu.get();
+    gpu->writeStatus(0x04000002);
+    setWram32(0x100000 + 0x3fffc, 0x7fff7fff);
+    for (uint32_t w : {0xa0000000u, 0u, (256u << 16) | 512u}) gpu->writeData(w);
+    dma(2, 0x100000, 1u << 16, 0x01000201);
+    EXPECT_EQ(vram(511, 255), 0x7fff);
+    EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x140000u);
+    EXPECT_EQ(m_hw->read32(0x1f8010a4), 0u);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+}
+
+TEST_F(DMARamEnd, GpuBlockCountZeroIsTheMaximum) {
+    // Forced and forward, so the same count goes through the block by block path as well.
+    for (uint32_t chcr : {0x01000201u, 0x11000201u}) {
+        setRam(false);
+        auto gpu = m_emulator->m_gpu.get();
+        gpu->writeStatus(0x04000002);
+        const uint16_t mark = (chcr & 0x10000000) ? 0x1234 : 0x7fff;
+        setWram32(0x100000 + 0x3fffc, mark * 0x10001u);
+        for (uint32_t w : {0xa0000000u, 0u, (256u << 16) | 512u}) gpu->writeData(w);
+        dma(2, 0x100000, 1, chcr);
+        EXPECT_EQ(vram(511, 255), mark);
+        EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x140000u);
+        EXPECT_EQ(m_hw->read32(0x1f8010a4), 1u);
+    }
 }
 
 // Four macroblocks of flat blocks, each luma block its own grey, in 32 words with padding: 512 words of
