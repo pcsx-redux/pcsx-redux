@@ -26,13 +26,43 @@
 #include "mips-common/util/decoder.hh"
 #include "support/imgui-helpers.h"
 
+static uint32_t getMemoryValue(uint32_t addr, int width, bool isSigned) {
+    PCSX::IO<PCSX::File> mem = PCSX::g_emulator->m_mem->getMemoryAsFile();
+
+    switch (width) {
+        case 1: {
+            if (isSigned) {
+                return mem->readAt<int8_t>(addr);
+            } else {
+                return mem->readAt<uint8_t>(addr);
+            }
+        } break;
+        case 2: {
+            if (isSigned) {
+                return mem->readAt<int16_t>(addr);
+            } else {
+                return mem->readAt<uint16_t>(addr);
+            }
+        } break;
+        case 4: {
+            return mem->readAt<uint32_t>(addr);
+            break;
+        }
+    }
+    return 0;
+}
+
 static uint32_t getValueAboutToWrite(PCSX::R3000Acpu& cpu) {
     // The breakpoint triggers before the store runs, when m_regs.code is still the instruction before it.
     Mips::Decoder::Instruction instr(cpu.readICache(cpu.m_regs.pc));
-    if (instr.isStore()) {
-        return instr.getValueToStore(cpu.m_regs.GPR, cpu.m_regs.CP2D.r);
-    }
-    return 0;
+    if (!instr.isStore()) return 0;
+    auto& gpr = cpu.m_regs.GPR;
+    const uint32_t value = instr.getValueToStore(gpr, cpu.m_regs.CP2D.r);
+    const auto mnemonic = instr.mnemonic();
+    if ((mnemonic != Mips::Decoder::Instruction::SWL) && (mnemonic != Mips::Decoder::Instruction::SWR)) return value;
+    // These two keep the rest of the word that is there.
+    const uint32_t old = getMemoryValue(instr.getStoreAddress(gpr) & ~3, 4, false);
+    return (old & ~instr.getStoreMask(gpr)) | value;
 }
 
 // Tells whether the value being read or written should stop the emulation. Change compares against the last
@@ -69,32 +99,6 @@ static const char* getBreakpointConditionName(PCSX::Debug::BreakpointCondition c
             return C_("Breakpoint condition", "Equal");
     }
     return _("Unknown");
-}
-
-static uint32_t getMemoryValue(uint32_t addr, int width, bool isSigned) {
-    PCSX::IO<PCSX::File> mem = PCSX::g_emulator->m_mem->getMemoryAsFile();
-
-    switch (width) {
-        case 1: {
-            if (isSigned) {
-                return mem->readAt<int8_t>(addr);
-            } else {
-                return mem->readAt<uint8_t>(addr);
-            }
-        } break;
-        case 2: {
-            if (isSigned) {
-                return mem->readAt<int16_t>(addr);
-            } else {
-                return mem->readAt<uint16_t>(addr);
-            }
-        } break;
-        case 4: {
-            return mem->readAt<uint32_t>(addr);
-            break;
-        }
-    }
-    return 0;
 }
 
 static const ImVec4 s_normalColor = ImColor(0xff, 0xff, 0xff);
