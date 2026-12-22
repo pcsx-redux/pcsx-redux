@@ -637,6 +637,13 @@ class impl final : public SPUInterface {
         std::array<uint32_t, MAXCHAN> loop = {};
     };
     KeySlot m_keySlot;
+    // Written by the mixer when a voice starts, for settleKeys(): the sample, and the repeat address after
+    // what the old note read there.
+    struct Started {
+        uint64_t sample = 0;
+        uint32_t loop = 0;
+    };
+    std::array<Started, MAXCHAN> m_started = {};
     bool keysLookedAt(uint64_t cycle) const;
     void readRepeatAddresses();
     void moveKeyOn(int ch, uint64_t cycle);

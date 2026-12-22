@@ -889,6 +889,15 @@ void PCSX::SPU::impl::settleKeys(uint64_t cycle) {
     if (!m_keySlot.pending || !keysLookedAt(cycle)) return;
     m_keySlot.pending = false;
     const auto& keys = m_keySlot.keys;
+    if (keys.on[0] || keys.on[1]) {
+        // The old note of a voice may have come to a loop start since the write.
+        catchUp(cycle);
+        const uint64_t service = AdpcmDecoder::keyOnServiceSample(sampleAfter(m_keySlot.cycle));
+        for (unsigned ch = 0; ch < MAXCHAN; ch++) {
+            const auto& started = m_started[ch];
+            if (started.sample + 1 == service) m_keySlot.loop[ch] = started.loop;
+        }
+    }
     SoundOff(0, 16, keys.off[0], m_keySlot.cycle);
     SoundOff(16, 24, keys.off[1], m_keySlot.cycle);
     SoundOn(0, 16, keys.on[0], m_keySlot.cycle);
@@ -969,7 +978,6 @@ void PCSX::SPU::impl::SoundOnApply(int start, int end, uint16_t val) {
     for (int ch = start; ch < end; ch++, val >>= 1) {
         if ((val & 1) && s_chan[ch].adpcm.start()) {
             if (s_chan[ch].data.get<Chan::New>().value || s_chan[ch].adpcm.ignoresKeys()) continue;
-            s_chan[ch].data.get<Chan::IgnoreLoop>().value = false;
             s_chan[ch].data.get<Chan::New>().value = true;
             // Bitfield for faster testing.
             newChannelMask |= (1 << ch);

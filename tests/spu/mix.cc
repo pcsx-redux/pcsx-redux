@@ -1150,6 +1150,65 @@ TEST_F(SPUMix, AHeaderChangedWhileItsBlockIsRead) {
     check(0x0000, 0x0400, 1225, {-1, -1, -1, 1215});
 }
 
+// A voice keyed on again reads on in its old sample up to the slot of the key-on, that one included. A
+// loop start read there still moves the repeat address, unless that was written (SCPH-1001, 5501, 7001).
+TEST_F(SPUMix, AKeyOnWhileTheOldSampleReadsItsLoopStart) {
+    write(H_SPUReverbAddr, 0xffff);
+    write(0x0c10, 0x3fff);
+    write(0x0c18, 0x00ff);
+    write(0x0c1a, 0x1fdf);
+    std::vector<uint16_t> data(4 * 8, 0x1111);
+    for (int block = 0; block < 4; block++) data[block * 8] = 0;
+    data[3 * 8] = 0x0300;
+    upload(0x4000, data);
+    data[8] = 0x0400;
+    upload(0x3000, data);
+    // Where the second note goes on at its end: the loop of the first one, or this, which ends.
+    data[0] = 0x0100;
+    upload(0x5000, data);
+    const auto play = [&](int again, uint16_t before, uint16_t after, uint16_t second = 0x4000) {
+        silence(0x3000, 0x1000);
+        write(0x0c16, 0x3000 >> 3);
+        write(0x0c1e, 0x5000 >> 3);
+        mix(4);
+        if (m_sample & 1) mix(1);
+        write(H_SPUon1, 2);
+        while (!m_spu->readRegister(0x0c1c)) mix(1);
+        write(0x0c16, second >> 3);
+        if (before) write(0x0c1e, before);
+        mix(again);
+        write(H_SPUon1, 2);
+        if (after) write(0x0c1e, after);
+        // The last sample the old note was heard in, counted like `again`.
+        int gone = again;
+        while (true) {
+            // Read with the mixer level with the CPU, as its thread is.
+            catchUp();
+            const bool on = m_spu->readRegister(0x0c1c) != 0;
+            follow();
+            if (!on) break;
+            gone++;
+        }
+        mix(8);
+        return std::make_pair(gone, m_spu->readRegister(0x0c1e));
+    };
+    // Undisturbed, the repeat address moves at 19.
+    for (int again = 10; again < 30; again++) {
+        SCOPED_TRACE(::testing::Message() << "again after " << again);
+        const auto seen = play(again, 0, 0);
+        EXPECT_EQ(seen.second, (seen.first >= 19 ? 0x3010 : 0x5000) >> 3) << seen.first;
+        // ENVX goes by the same address as the mixer.
+        mix(300);
+        const bool on = m_spu->readRegister(0x0c1c) != 0;
+        EXPECT_EQ(on, seen.first >= 19);
+        EXPECT_EQ(mix(1)[0] != 0, on);
+        EXPECT_EQ(play(again, 0x0a10, 0).second, 0x0a10);
+        EXPECT_EQ(play(again, 0, 0x0a20).second, 0x0a20);
+        // The new note's own loop start is not held off by a write that early.
+        EXPECT_EQ(play(again, 0, 0x0a20, 0x3010).second, 0x3010 >> 3);
+    }
+}
+
 // A header, or a start address, that changes while a key-on reads it. Where the note goes on is the same
 // for the mixer and for ENVX.
 TEST_F(SPUMix, ChangesWhileAKeyOnReadsTheHeader) {

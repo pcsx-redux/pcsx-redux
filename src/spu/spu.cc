@@ -60,10 +60,17 @@ constexpr int kCaptureSampleMax = 32767;
 inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
     voice->adsr.keyOn();
 
-    // The old sample was heard up to the sample before this one, and read once more for it.
+    // The old sample was heard up to the sample before this one, and read once more for it. A loop start
+    // read there moves the repeat address, and a write to that holds against it, before the key-on or
+    // after (SCPH-1001, 5501, 7001).
+    auto &ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
     checkVoiceIrq(voice);
-    if (voice->adpcm.wantsGroup(readAhead())) voice->adpcm.readGroup(spuRamBase, true);
+    voice->adpcm.latchLoopStart(ignoreLoop);
+    if (voice->adpcm.wantsGroup(readAhead())) voice->adpcm.readGroup(spuRamBase, ignoreLoop);
     watchVoiceIrq(voice);
+    ignoreLoop = false;
+    const uint8_t *loop = voice->adpcm.loop();
+    m_started[voice - s_chan] = {m_mixPos, loop ? uint32_t(loop - spuRamBase) : EnvelopeCheckpoint::kNoLoop};
     voice->adpcm.keyOn();
     // Key-on reaches the mixer at the head of this chunk; see AdpcmDecoder::startKeyOn.
     voice->adpcm.startKeyOn(m_mixPos);
