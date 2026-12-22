@@ -33,9 +33,9 @@ class Counters {
     uint32_t readCounterInternal(uint32_t index);
     void writeCounterInternal(uint32_t index, uint32_t value, int64_t startAdjust = 0);
     // Cycles a counter sits at 0 after a reset on target before counting again. Measured as 2 on
-    // the system clock for Timer 2 (period target + 2); 0 on sysclock/8. Timers 0 and 1 unmeasured.
+    // the system clock for all three timers (period target + 2); 0 on sysclock/8 and the dotclock.
     uint32_t resetDwell(uint32_t index) const {
-        return (index == 2 && m_rcnts[index].rate == 1 && m_rcnts[index].rateDen == 1) ? 2 : 0;
+        return (index < 3 && m_rcnts[index].rate == 1 && m_rcnts[index].rateDen == 1) ? 2 : 0;
     }
     // A counter ticks every rate / rateDen CPU cycles. Only the dotclock has a fractional rate.
     void setRate(uint32_t index, uint32_t rate, uint32_t rateDen = 1) {
@@ -75,6 +75,7 @@ class Counters {
 
     void set();
     void reset(uint32_t index);
+    void requestIrq(uint32_t index, uint16_t condition);
     void calculateHsync();
     uint32_t nextLineLength();
     uint32_t wholeCyclesPerLine() const { return m_lineNum / m_lineDen; }
@@ -84,10 +85,11 @@ class Counters {
         uint16_t mode, target;
         uint32_t rate, irq, counterState, irqState;
         uint32_t rateDen = 1, startFrac = 0;
-        // Gate modes: the count is frozen before pauseUntil, and from holdFrom on when it is set.
-        uint64_t pauseUntil = 0, holdFrom = 0;
+        // Gate modes: the count stands still from holdFrom on when it is set. blankEnd is when the
+        // hblank in progress ends, for counter 0 with its gate enabled, and 0 once it has.
+        uint64_t blankEnd = 0, holdFrom = 0;
         uint64_t cycle, cycleStart;
-        uint32_t gateStarted;  // Gate mode 3: first blank has occurred, counter is free running
+        uint32_t gateStarted;  // Gate mode 3: the first blanking has ended, counter is free running
     };
 
     // Gate mode helpers - derived from mode register, not stored
@@ -148,8 +150,14 @@ class Counters {
     // A scanline lasts m_lineNum / m_lineDen CPU cycles, which is not a whole number. Each line
     // gets the floor or the ceiling, and m_lineRemainder carries the fraction to the next one.
     uint64_t m_lineNum = 1, m_lineDen = 1, m_lineRemainder = 0;
-    uint64_t m_hblankCycles = 539;
-    // A counter held by gate mode 2 cannot reach an event past the hold.
+    uint64_t hblankLength() const;
+    // The CPU cycle a counter counts up to: its gate can have stopped it earlier.
+    uint64_t gatedCycle(uint32_t index) const;
+    void blankingStarts(uint32_t index, uint64_t when);
+    void blankingEnds(uint32_t index, uint64_t when);
+    // Start the count from 0 at a cycle that can lie before the current one.
+    void startCounterAt(uint32_t index, uint64_t when);
+    // A counter held by its gate cannot reach an event past the hold.
     bool eventHeld(uint32_t index) const {
         const auto& r = m_rcnts[index];
         return r.holdFrom && (r.cycleStart + r.cycle > r.holdFrom);

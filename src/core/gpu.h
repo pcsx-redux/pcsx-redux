@@ -115,6 +115,11 @@ class GPU {
     std::pair<uint32_t, uint32_t> verticalRange() const {
         return {m_statusControl[7] & 0x3ff, (m_statusControl[7] >> 10) & 0x3ff};
     }
+    // GP1(06h) X1 and X2, in video cycles. GP1(00h) sets X1=200h, X2=C00h.
+    std::pair<uint32_t, uint32_t> horizontalRange() const {
+        return {m_statusControl[6] & 0xfff, (m_statusControl[6] >> 12) & 0xfff};
+    }
+    static constexpr uint32_t kDefaultHorizontalRange = 0x06000000 | (0xc00 << 12) | 0x200;
     static constexpr uint32_t kDefaultVerticalRange = 0x07000000 | (0x100 << 10) | 0x10;
     // When 0 or 1, readStatusFromBus() reports this as GPUSTAT.31 in NTSC 480i instead of following the
     // emulated beam, and leaves GPUSTAT.13 clear. Set by the GPU dump player.
@@ -271,6 +276,7 @@ class GPU {
         m_fieldFlag = true;
         m_resetHoldUntil = 0;
         m_statusControl[7] = kDefaultVerticalRange;
+        m_statusControl[6] = kDefaultHorizontalRange;
         m_statusControl[5] = 0x05000000;
     }
     virtual void clearVRAM() = 0;

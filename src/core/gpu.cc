@@ -495,6 +495,7 @@ PCSX::GPU::~GPU() {
 PCSX::GPU::GPU() {
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = i << 24;
     m_statusControl[7] = kDefaultVerticalRange;
+    m_statusControl[6] = kDefaultHorizontalRange;
     for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
     [&]<size_t... Is>(std::index_sequence<Is...>) {
         ((m_polygons[Is] = polyCommand<Is>()), ...);
@@ -884,6 +885,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             // or 10h-108h, the next vblank IRQs come at line 100h (measured on v2).
             m_statusControl[8] = 0x08000000;
             m_statusControl[7] = kDefaultVerticalRange;
+            m_statusControl[6] = kDefaultHorizontalRange;
             // And display Y, which GPUSTAT.31 follows: after GP1(05h) Y=1, bit 31 reads 0 in the
             // vblank lines that follow GP1(00h) (measured on v2), as the backends' display origin.
             m_statusControl[5] = 0x05000000;
