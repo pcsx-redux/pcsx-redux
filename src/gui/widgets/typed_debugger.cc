@@ -53,6 +53,7 @@ void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportT
     std::istringstream file(std::string(fileContents), std::ios_base::in);
     std::string line;
     while (std::getline(file, line)) {
+        if (line.ends_with('\r')) line.pop_back();
         // For data types.
         std::string name;
         std::vector<FieldOrArgumentData> fields;
@@ -69,7 +70,7 @@ void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportT
                 switch (importType) {
                     case ImportType::DataTypes:
                         // @todo: implement robust typedef handling.
-                        if (s.front() == '_') {
+                        if (s.starts_with('_')) {
                             s.erase(0, 1);
                         }
                         name = s;
@@ -103,6 +104,11 @@ void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportT
                 data.type = matches[1].str();
                 data.name = matches[2].str();
                 data.size = parseNumber(matches[3].str()).value_or(0);
+            } else if (importType == ImportType::DataTypes) {
+                continue;
+            } else {
+                // It still takes the place of an argument.
+                data.type = data.name = "?";
             }
 
             switch (importType) {
@@ -196,7 +202,7 @@ PCSX::Widgets::TypedDebugger::~TypedDebugger() {
     if (!m_functionBreakpoints.empty()) g_emulator->m_debug->removeBreakpoints(m_functionBreakpoints);
 }
 
-void PCSX::Widgets::TypedDebugger::populate(WatchTreeNode* node) {
+void PCSX::Widgets::TypedDebugger::populate(WatchTreeNode* node, const std::vector<std::string>& parents) {
     const auto type = node->type;
 
     const std::regex arrayRegex(R"((.*)\[(\d+)\])");
@@ -218,16 +224,20 @@ void PCSX::Widgets::TypedDebugger::populate(WatchTreeNode* node) {
         for (size_t i = 0; i < std::min(numChildren, c_maxArrayElements); ++i) {
             WatchTreeNode newNode{elementType, std::string(node->name + "[" + std::to_string(i) + "]"), elementSize};
             node->children.push_back(newNode);
-            populate(&node->children.back());
+            populate(&node->children.back(), parents);
         }
     } else if (m_structs.contains(type)) {
+        // A structure can't hold itself, but the imported file can say that it does.
+        if (std::find(parents.begin(), parents.end(), type) != parents.end()) return;
+        auto path = parents;
+        path.push_back(type);
         const size_t numChildren = m_structs[type].size();
 
         for (size_t i = 0; i < numChildren; ++i) {
             const auto& field = m_structs[type][i];
             WatchTreeNode newNode{field.type, field.name, field.size};
             node->children.push_back(newNode);
-            populate(&node->children.back());
+            populate(&node->children.back(), path);
         }
     }
 }

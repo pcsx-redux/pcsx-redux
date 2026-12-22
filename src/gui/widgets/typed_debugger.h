@@ -84,7 +84,7 @@ class TypedDebugger {
 
     using StructFields = std::vector<FieldOrArgumentData>;
     // Populates a node according to its type.
-    void populate(WatchTreeNode* node);
+    void populate(WatchTreeNode* node, const std::vector<std::string>& parents = {});
 
     // For an explanation of the meaning of addressOfPointer, see declaration of displayNode().
     struct AddressNodeTuple {
