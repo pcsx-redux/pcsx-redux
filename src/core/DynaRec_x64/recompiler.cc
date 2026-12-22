@@ -154,12 +154,15 @@ void DynaRecCPU::uncompileAll() {
 }
 
 DynarecCallback DynaRecCPU::enterUncachedBlock() {
-    const auto block = m_uncachedBlocks.find(m_regs.pc & ~3);
+    const uint32_t pc = m_regs.pc & ~3;
+    const auto block = m_uncachedBlocks.find(pc);
+    // RAM_SIZE can put other memory behind the same address.
     if (block != m_uncachedBlocks.end() &&
+        block->second.words.front().first == PCSX::g_emulator->m_mem->getPointer<uint32_t>(pc) &&
         std::ranges::all_of(block->second.words, [](const auto& word) { return *word.first == word.second; })) {
         return block->second.code;
     }
-    return recompile(m_regs.pc, false);
+    return recompile(pc, false);
 }
 
 void DynaRecCPU::flushCache() {

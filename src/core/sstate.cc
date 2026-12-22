@@ -655,14 +655,14 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
 
 void PCSX::MDEC::serialize(SaveStateWrapper* w) {
     using namespace SaveStates;
-    uint8_t* base = (uint8_t*)&PCSX::g_emulator->m_mem->m_wram[0x100000];
     auto& mdecSave = w->state.get<MDECField>();
 
     mdecSave.get<MDECReg0>().value = mdec.reg0;
     mdecSave.get<MDECReg1>().value = mdec.reg1;
-    mdecSave.get<MDECRl>().value = reinterpret_cast<uint8_t*>(mdec.rl) - base;
-    mdecSave.get<MDECRlEnd>().value = reinterpret_cast<uint8_t*>(mdec.rl_end) - base;
-    mdecSave.get<MDECBlockBufferPos>().value = mdec.block_buffer_pos ? mdec.block_buffer_pos - base : 0;
+    // Both relative to 1MB, modulo 2^32.
+    mdecSave.get<MDECRl>().value = mdec.rl - 0x100000;
+    mdecSave.get<MDECRlEnd>().value = mdec.rl_end - 0x100000;
+    mdecSave.get<MDECBlockBufferPos>().value = mdec.block_buffer_pos;
     mdecSave.get<MDECBlockBuffer>().copyFrom(mdec.block_buffer);
     mdecSave.get<MDECDMAADR>().value = mdec.pending_dma1.adr;
     mdecSave.get<MDECDMABCR>().value = mdec.pending_dma1.bcr;
@@ -1093,15 +1093,15 @@ void PCSX::GPU::restoreState(uint32_t status, const uint16_t* vram, unsigned vra
 
 void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     using namespace SaveStates;
-    uint8_t* base = (uint8_t*)&g_emulator->m_mem->m_wram[0x100000];
     auto& mdecSave = w->state.get<MDECField>();
 
     mdec.reg0 = mdecSave.get<MDECReg0>().value;
     mdec.reg1 = mdecSave.get<MDECReg1>().value;
-    mdec.rl = reinterpret_cast<uint16_t*>(mdecSave.get<MDECRl>().value + base);
-    mdec.rl_end = reinterpret_cast<uint16_t*>(mdecSave.get<MDECRlEnd>().value + base);
-    const auto& pos = mdecSave.get<MDECBlockBufferPos>().value;
-    mdec.block_buffer_pos = pos ? pos + base : nullptr;
+    mdec.rl = (mdecSave.get<MDECRl>().value + 0x100000) & ~1;
+    mdec.rl_end = (mdecSave.get<MDECRlEnd>().value + 0x100000) & ~1;
+    // Older states hold part of a host pointer here, which says nothing about the position.
+    const uint32_t pos = mdecSave.get<MDECBlockBufferPos>().value;
+    mdec.block_buffer_pos = pos < sizeof(mdec.block_buffer) ? pos & ~3 : 0;
     mdecSave.get<MDECBlockBuffer>().copyTo(mdec.block_buffer);
     mdec.pending_dma1.adr = mdecSave.get<MDECDMAADR>().value;
     mdec.pending_dma1.bcr = mdecSave.get<MDECDMABCR>().value;
