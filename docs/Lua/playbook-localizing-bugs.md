@@ -1,3 +1,7 @@
+---
+description: "How to find where a PlayStation bug comes from with PCSX-Redux and Lua: memory breakpoints, BIOS call logs, GPU dumps and a worked example."
+---
+
 # Playbook: finding where a bug lives
 
 When a game misbehaves in the emulator, the first question is where the problem is: in the game's own code doing something unexpected, in the CPU emulation, in the GPU, or somewhere else entirely. This page goes through the tools that answer that question from Lua: breakpoints to see what the game's code is doing, and GPU dumps to take the game out of the equation altogether. It builds on the scripted session from the [previous playbook](playbook-scripted-session.md), and the examples were run against Crash Bandicoot (USA) on its title menu.

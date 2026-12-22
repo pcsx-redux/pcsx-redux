@@ -1,3 +1,7 @@
+---
+description: "How to use a SQLite database from a PCSX-Redux Lua script, to keep notes, symbols or translation work on a PlayStation game."
+---
+
 # SQLite
 
 `PCSX.SQLite` is a binding to [SQLite](https://sqlite.org/), built into PCSX-Redux. It is meant for scripts that need to keep structured data around between sessions, such as notes, symbol tables, or translation work, without writing their own file format.

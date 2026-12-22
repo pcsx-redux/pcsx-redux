@@ -1,3 +1,7 @@
+---
+description: "How to pan, zoom and read the PlayStation's video memory in the PCSX-Redux VRAM viewer, including its lens and its other viewers."
+---
+
 # VRAM viewer
 
 ## Navigating

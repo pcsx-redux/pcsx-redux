@@ -1,3 +1,7 @@
+---
+description: "How to list the sound samples a PlayStation game plays, export them as a SoundFont and play replacements for them in PCSX-Redux."
+---
+
 # SPU samples and replacement packs
 
 The SPU samples window lists the ADPCM samples a game has keyed on, exports them as a SoundFont, and can play a SoundFont of replacements in place of the originals. The file format is described in the [SPU sample replacement standard](https://github.com/ps1dev/standards/blob/main/SPUSAMPLE.md), so a pack made here can be read by other tools.

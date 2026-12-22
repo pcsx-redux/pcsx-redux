@@ -1,3 +1,7 @@
+---
+description: "How to decode and encode the text of a PlayStation game with a table file in PCSX-Redux, from Lua or in the Text viewer."
+---
+
 # Text tables
 
 `PCSX.TextTable` converts between the bytes a game stores its strings in and readable text, using a table file in the layout romhacking tools have long used: one `HEX=text` entry per line. It is meant for dumping a game's script to text, editing it, and inserting it back.

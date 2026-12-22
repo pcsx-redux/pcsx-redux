@@ -1,3 +1,7 @@
+---
+description: "How to set execution, read and write breakpoints on PlayStation code from Lua in PCSX-Redux, and run your own function when they trigger."
+---
+
 # Breakpoints
 If the debugger is activated, and while using the interpreter, the Lua code can insert powerful breakpoints using the following API:
 

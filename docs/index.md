@@ -1,6 +1,14 @@
-Welcome to the [PCSX-Redux emulator](https://github.com/grumpycoders/pcsx-redux) documentation.
+---
+description: "Documentation of PCSX-Redux, a PlayStation (PS1) emulator with a debugger, a GDB server and a Lua API, made for PS1 development and reverse engineering."
+---
 
-You can get the emulator for various platforms here: [https://github.com/grumpycoders/pcsx-redux#where](https://github.com/grumpycoders/pcsx-redux#where)
+# PCSX-Redux documentation
+
+Welcome to the documentation of [PCSX-Redux](https://github.com/pcsx-redux/pcsx-redux), a PlayStation 1 emulator and debugger.
+
+![A PS1 program paused in PCSX-Redux, with its picture, code, memory and video memory in separate windows](images/debugger-overview.png)
+
+You can get the emulator for various platforms here: [https://github.com/pcsx-redux/pcsx-redux#where](https://github.com/pcsx-redux/pcsx-redux#where)
 
 To discuss this emulator specifically, please join our Discord server:
 

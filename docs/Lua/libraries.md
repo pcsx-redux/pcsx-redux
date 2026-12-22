@@ -1,3 +1,7 @@
+---
+description: "The Lua libraries that come with the PCSX-Redux PlayStation emulator, such as Dear ImGui, OpenGL, Luv, Zlib, SQLite and LPeg."
+---
+
 # Loaded libraries
 
 ## Basic Lua

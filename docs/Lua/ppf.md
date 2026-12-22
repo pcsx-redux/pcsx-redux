@@ -1,3 +1,7 @@
+---
+description: "How to load, create and save PPF patches for PlayStation disc images from Lua in PCSX-Redux, with a worked example."
+---
+
 # PPF patches
 
 ## Introduction & Rationale

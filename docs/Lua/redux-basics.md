@@ -1,3 +1,7 @@
+---
+description: "The basic Lua functions for controlling the PCSX-Redux PlayStation emulator: settings, pads, execution, snapshots, GPU, SPU and disc."
+---
+
 # Redux basic API
 
 ## Settings

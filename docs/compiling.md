@@ -1,3 +1,7 @@
+---
+description: "How to build the PCSX-Redux PlayStation emulator on Windows, Linux and macOS, and how to install the MIPS toolchain that compiles PS1 code."
+---
+
 # Compiling PCSX-Redux
 
 ## Getting the sources

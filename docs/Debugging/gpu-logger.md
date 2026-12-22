@@ -1,3 +1,7 @@
+---
+description: "How to read the PCSX-Redux GPU logger: the PlayStation GPU commands of a frame, how to outline their primitives in VRAM, and the frame replay."
+---
+
 # GPU Logger
 
 The GPU logger is a tool that allows you to see the GPU commands being executed by the emulator, and the resulting VRAM changes. It can be used to debug the GPU, and to understand how the executed software is rendering the scene. The logger will have the primitives sent since the last vsync, and will automatically clear the log when the first command after a new vsync is received. Note that if the PlayStation software isn't running at full FPS, the rendering of one of its frames may span over multiple vsyncs, and the logger will then only have the part sent since the last vsync.

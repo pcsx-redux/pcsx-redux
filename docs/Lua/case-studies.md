@@ -1,3 +1,7 @@
+---
+description: "Lua scripts for real PlayStation games in PCSX-Redux: reading and changing values in Spyro: Year of the Dragon and Crash Bandicoot."
+---
+
 # Case studies
 
 ## Spyro: Year of the Dragon

@@ -1,3 +1,7 @@
+---
+description: "The command line flags of the PCSX-Redux PlayStation emulator, what happens when a file is missing, and where it keeps its settings."
+---
+
 # Command Line Flags
 
 You can launch `pcsx-redux` with the following command line parameters:

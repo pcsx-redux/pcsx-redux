@@ -1,3 +1,7 @@
+---
+description: "How to debug a PlayStation program with GDB and PCSX-Redux, with setup steps for VS Code, Geany and CLion on Windows and Linux."
+---
+
 # GDB server 
 
 The GDB server allows you to set breakpoints  and control your PSX program's execution from your gdb compatible IDE.

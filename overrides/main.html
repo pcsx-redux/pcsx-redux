@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% set section = page.ancestors[0].title if page and page.ancestors else "" %}
+{% if page and page.is_homepage %}
+  {% set window_title = "PCSX-Redux documentation - PlayStation (PS1) emulator and debugger" %}
+{% elif page and page.title %}
+  {% set window_title = (page.title | striptags) ~ (" - " ~ section if section and section not in page.title else "") ~ " - PCSX-Redux PS1 emulator docs" %}
+{% else %}
+  {% set window_title = config.site_name %}
+{% endif %}
+
+{% block htmltitle %}
+<title>{{ window_title }}</title>
+{% endblock %}
+
+{% block extrahead %}
+{% if page and page.canonical_url %}
+<meta property="og:type" content="{{ 'website' if page.is_homepage else 'article' }}">
+<meta property="og:site_name" content="{{ config.site_name }}">
+<meta property="og:title" content="{{ window_title }}">
+<meta property="og:description" content="{{ page.meta.description or config.site_description }}">
+<meta property="og:url" content="{{ page.canonical_url }}">
+<meta property="og:image" content="{{ config.site_url }}images/debugger-overview.png">
+<meta property="og:image:alt" content="A PS1 program paused in PCSX-Redux, with its picture, code, memory and video memory in separate windows.">
+<meta name="twitter:card" content="summary_large_image">
+{% endif %}
+{% endblock %}
+
+{% block footer %}
+{% include "partials/sites.html" %}
+{{ super() }}
+{% endblock %}

@@ -1,3 +1,7 @@
+---
+description: "How to emulate a cartridge on the PlayStation's parallel port (EXP1) from a Lua script in PCSX-Redux, with examples."
+---
+
 # Expansion carts in Lua
 
 ## Introduction & Rationale

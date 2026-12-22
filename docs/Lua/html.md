@@ -1,3 +1,7 @@
+---
+description: "PCSX.Html builds HTML from Lua tables in the PCSX-Redux PlayStation emulator, for pages served by its web server."
+---
+
 # HTML builder
 
 ## Introduction

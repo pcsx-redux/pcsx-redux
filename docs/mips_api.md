@@ -1,3 +1,7 @@
+---
+description: "The registers and functions a PS1 program can use to talk to PCSX-Redux while it runs in the emulator, with the kernel checker and the memory sanitizer."
+---
+
 # Mips API
 
 ## Description

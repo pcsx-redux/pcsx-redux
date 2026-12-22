@@ -1,3 +1,7 @@
+---
+description: "OpenBIOS, an open-source replacement for the PlayStation (PS1) BIOS: what it is for, how to build it, how it is organized and its legal status."
+---
+
 # Openbios
 
 [Openbios](https://github.com/pcsx-redux/nugget/tree/main/openbios) is, as its name implies, an open-source alternative to a retail PSX bios that can be non-trivial to dump.

@@ -1,3 +1,7 @@
+---
+description: "How to connect Ghidra's debugger to the PCSX-Redux GDB server and step through a running PlayStation program."
+---
+
 # Connecting Ghidra to PCSX-Redux
 
 Since version 10.3, Ghidra now supports debugging MIPS targets. This allows for a much more powerful reverse engineering experience than what was previously possible with the GDB server. This document will explain how to set up Ghidra to debug PCSX-Redux, as it is not entirely straightforward.
