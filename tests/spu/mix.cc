@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "core/psxemulator.h"
+#include "core/psxhw.h"
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
@@ -747,7 +748,7 @@ TEST_F(SPUMix, KeysRightAfterAKeyOnAreLost) {
 }
 
 // A start address written after the key-on counts until the voice has fetched its first header twice,
-// 2 or 3 samples after the write, depending on where in its slot the key-on came (SCPH-5501, 7001).
+// 2 or 3 samples after the write, depending on where in its slot the key-on came (SCPH-1001, 5501, 7001).
 TEST_F(SPUMix, AStartAddressRightAfterAKeyOnCounts) {
     const auto envx = [&] { return m_spu->readRegister(0x0c1c); };
     playLevel(1);  // a loop at 1080h
@@ -929,6 +930,22 @@ TEST_F(SPUMix, ASecondKeyWriteReplacesTheFirst) {
             EXPECT_EQ(playing() & both, on ? (c.second == H_SPUon1 ? 2 : 0) : both);
         }
     }
+}
+
+// The SPU answers byte and word loads too.
+TEST_F(SPUMix, RegistersReadAtEveryWidth) {
+    auto& hw = *m_emulator->m_hw;
+    std::unique_ptr<PCSX::SPUInterface> mine = std::move(m_spu);
+    std::swap(m_emulator->m_spu, mine);
+    hw.write16(0x1f801c14, 0x1234);
+    hw.write16(0x1f801c16, 0x5678);
+    EXPECT_EQ(hw.read16(0x1f801c14), 0x1234);
+    EXPECT_EQ(hw.read32(0x1f801c14), 0x56781234);
+    EXPECT_EQ(hw.read32(0xbf801c14), 0x56781234);
+    EXPECT_EQ(hw.read8(0x1f801c14), 0x34);
+    EXPECT_EQ(hw.read8(0x1f801c15), 0x12);
+    std::swap(m_emulator->m_spu, mine);
+    m_spu.reset(static_cast<PCSX::SPU::impl*>(mine.release()));
 }
 
 // Two voices, an envelope and main volume, started at different times, step on the same samples.

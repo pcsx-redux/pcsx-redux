@@ -63,6 +63,9 @@ static constexpr bool readsAllOnes(uint32_t hwadd) {
     return ((hwadd >= 0x1f801e80) && (hwadd < 0x1f802000)) || ((hwadd >= 0x1f802000) && (hwadd < 0x1f802080));
 }
 
+// The SPU's registers, and the current volumes of its voices from 1F801E00h.
+static constexpr bool isSPURegister(uint32_t hwadd) { return (hwadd >= 0x1f801c00) && (hwadd < 0x1f801e60); }
+
 void PCSX::HW::reset() {
     if (g_emulator->settings.get<Emulator::SettingSpuIrq>()) g_emulator->m_mem->setIRQ(0x200);
 
@@ -145,6 +148,8 @@ uint8_t PCSX::HW::read8(uint32_t add) {
             break;
         default:
             if (readsAllOnes(hwadd)) return 0xff;
+            // The SPU answers in halfwords.
+            if (isSPURegister(hwadd)) return read16(hwadd & ~1) >> ((hwadd & 1) * 8);
             hard = g_emulator->m_mem->m_hard[hwadd & 0xffff];
             return hard;
     }
@@ -254,8 +259,7 @@ uint16_t PCSX::HW::read16(uint32_t add) {
             break;
 
         default:
-            // SPU registers, plus the per-voice current volume block at 1f801e00h.
-            if ((hwadd >= 0x1f801c00) && (hwadd < 0x1f801e60)) {
+            if (isSPURegister(hwadd)) {
                 hard = g_emulator->m_spu->readRegister(add);
             } else if (readsAllOnes(hwadd)) {
                 hard = 0xffff;
@@ -390,6 +394,10 @@ uint32_t PCSX::HW::read32(uint32_t add) {
         }
         default: {
             if (readsAllOnes(hwadd)) return 0xffffffff;
+            if (isSPURegister(hwadd)) {
+                const uint32_t low = read16(hwadd);
+                return low | uint32_t(read16(hwadd + 2)) << 16;
+            }
             uint32_t *ptr = (uint32_t *)&g_emulator->m_mem->m_hard[hwadd & 0xffff];
             hard = SWAP_LEu32(*ptr);
             return hard;

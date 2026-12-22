@@ -52,7 +52,7 @@ class AdpcmDecoder {
     // loop-start flag, ENDX is cleared on the first, and the envelope's first step comes on the
     // fifth. The readout starts two samples before that and runs unheard. A CPU write to the
     // repeat address only stops loop-start flags from replacing it once the third fetch has
-    // passed. A start address written on the first two of them still counts (SCPH-5501, 7001).
+    // passed. A start address written on the first two of them still counts (SCPH-1001, 5501, 7001).
     static constexpr int kKeyOnHeaderFetches = 3;
     static constexpr int kKeyOnStartReads = 2;
     static constexpr int kKeyOnSilentSamples = 4;
