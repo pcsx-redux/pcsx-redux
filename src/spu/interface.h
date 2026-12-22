@@ -37,6 +37,7 @@
 #include "spu/reverb.h"
 #include "spu/sdlaudio.h"
 #include "spu/types.h"
+#include "spu/xa-resampler.h"
 #include "support/file.h"
 #include "support/settings.h"
 
@@ -629,14 +630,8 @@ class impl final : public SPUInterface {
     int iLeftXAVol = 32767;
     int iRightXAVol = 32767;
 
-    // XA resampler ring (see FeedXA).
-    int16_t xaRingL[32] = {0};
-    int16_t xaRingR[32] = {0};
-    unsigned xaRingPos = 0;
-    int xaSixStep = 6;
-    int16_t xaLastL = 0, xaLastR = 0;
+    XAResampler xaResampler;
     uint8_t xaAtv[4] = {0x80, 0, 0x80, 0};
-    int16_t zigzag(const int16_t *ring, unsigned table);
 
     SDLAudio m_audioOut = {settings};
 

@@ -777,6 +777,8 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
     if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();
+    // The state does not say what format an XA stream has: its next sector does.
+    g_emulator->m_cdrom->forgetXAFormat();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     // x86-64 recompiler might make save states with an unaligned PC, since it ignores the bottom 2 bits

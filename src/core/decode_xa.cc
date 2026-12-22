@@ -115,7 +115,9 @@ typedef struct {
 //============================================
 static int parse_xa_audio_sector(xa_decode_t *xdp, xa_subheader_t *subheadp, unsigned char *sectorp,
                                  int is_first_sector) {
-    if (is_first_sector) {
+    // A loaded save state is mid-stream with the format unknown (freq 0) and the history restored.
+    const bool restored = xdp->freq == 0;
+    if (is_first_sector || restored) {
         int freq;
         int nbits;
         int stereo;
@@ -154,13 +156,16 @@ static int parse_xa_audio_sector(xa_decode_t *xdp, xa_subheader_t *subheadp, uns
         }
 
         if (freq == 0) return -1;
+        xdp->emphasis = AUDIO_CODING_GET_EMPHASIS(subheadp->coding);
 
         if ((xdp->freq != freq) || (xdp->nbits != nbits) || (xdp->stereo != stereo)) {
             xdp->freq = freq;
             xdp->nbits = nbits;
             xdp->stereo = stereo;
+            if (is_first_sector) {
             ADPCM_InitDecode(&xdp->left);
             ADPCM_InitDecode(&xdp->right);
+            }
 
             // 18 groups of 28 samples per block; stereo pairs two blocks per frame.
             xdp->nsamples = 18 * 28 * (nbits == 8 ? 4 : 8);

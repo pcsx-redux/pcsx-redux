@@ -1194,6 +1194,7 @@ class CDRomImpl final : public PCSX::CDRom {
                 // R gets ATV1+ATV2).
                 m_xaOut.freq = m_xa.freq;
                 m_xaOut.nbits = m_xa.nbits;
+                m_xaOut.emphasis = m_xa.emphasis;
                 m_xaOut.stereo = 1;
                 m_xaOut.nsamples = m_xa.nsamples;
                 if (m_xa.stereo) {

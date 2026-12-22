@@ -63,6 +63,8 @@ class CDRom {
         m_skipCommands = 1;
         m_skipCommandCycle = 0;
     }
+    // The next XA sector sets the format of its stream, whether or not it starts one.
+    void forgetXAFormat() { m_xa.freq = 0; }
     bool isLidOpen();
     // Closing the shell on a disc spins the motor back up. Metal Gear Solid checks a swapped
     // disc with GetStat alone and rejects it while the motor bit stays clear.

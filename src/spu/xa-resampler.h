@@ -1,0 +1,96 @@
+/***************************************************************************
+ *   Copyright (C) 2026 PCSX-Redux authors                                 *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
+ ***************************************************************************/
+
+#pragma once
+
+#include <stdint.h>
+
+#include <algorithm>
+
+namespace PCSX {
+
+namespace SPU {
+
+// The CD decoder's path from XA samples to 44.1 kHz. It works at 132.3 kHz: a 37.8 kHz stream is
+// interpolated to 7/2 of its rate, an 18.9 kHz one to 7 times its rate, with the same filter. Each
+// 132.3 kHz step is clamped, goes through the de-emphasis filter when the coding info asks for it,
+// then through the ATV matrix, and is clamped again. A last filter keeps one output for three
+// steps. psx-spx's seven zigzag tables are the product of the two filters, which is right until a
+// step clamps.
+//
+// Every shift drops bits as the consoles do. SCPH-5501, SCPH-7001 and SCPH-9002 give the same
+// samples as this, bit for bit, for sectors sent through the sound map and read back from the
+// SPU's CD capture ring.
+class XAResampler {
+  public:
+    // The last 32 stream samples, of which the interpolator looks at 14.
+    static constexpr unsigned kInputs = 32;
+    // The last 64 steps, of which the output filter looks at 47.
+    static constexpr unsigned kSteps = 64;
+
+    struct Channel {
+        int16_t inputs[kInputs] = {};
+        int16_t steps[kSteps] = {};
+        // The de-emphasis filter's last input and output.
+        int16_t emphasisIn = 0;
+        int16_t emphasisOut = 0;
+    };
+
+    struct State {
+        Channel left, right;
+        // Where the next input and the next step go. Both only count up.
+        uint32_t inputPos = 0;
+        uint32_t stepPos = 0;
+        // The next step's position after the interpolator's center input, in sevenths of a sample.
+        uint32_t phase = 0;
+        // Steps taken since the last output, 0 to 2.
+        uint32_t stepsTaken = 0;
+    };
+
+    State state;
+
+    // Takes one stereo sample and calls output(left, right) for each 44.1 kHz sample it completes.
+    // atv is L to L, L to R, R to R, R to L, with 80h for unity.
+    template <typename Output>
+    void push(int16_t left, int16_t right, bool halfRate, bool emphasis, const uint8_t atv[4], Output&& output) {
+        state.left.inputs[state.inputPos % kInputs] = left;
+        state.right.inputs[state.inputPos % kInputs] = right;
+        state.inputPos++;
+        for (; state.phase < 7; state.phase += halfRate ? 1 : 2) {
+            const int32_t l = step(state.left, emphasis);
+            const int32_t r = step(state.right, emphasis);
+            state.left.steps[state.stepPos % kSteps] = clamp((l * atv[0] + r * atv[3]) >> 7);
+            state.right.steps[state.stepPos % kSteps] = clamp((r * atv[2] + l * atv[1]) >> 7);
+            state.stepPos++;
+            if (++state.stepsTaken < 3) continue;
+            state.stepsTaken = 0;
+            output(decimate(state.left), decimate(state.right));
+        }
+        state.phase -= 7;
+    }
+
+  private:
+    static int16_t clamp(int32_t v) { return std::clamp(v, int32_t(-0x8000), int32_t(0x7fff)); }
+    int16_t step(Channel& channel, bool emphasis) const;
+    int16_t decimate(const Channel& channel) const;
+};
+
+}  // namespace SPU
+
+}  // namespace PCSX

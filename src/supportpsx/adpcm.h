@@ -221,10 +221,10 @@ class Decoder {
 
     // The 28 samples of an XA unit, the way the CD decoder rounds them. expand(i) gives value i already
     // left-shifted to 16 bits. The history has kXAFraction more bits than a sample: they stay in the
-    // feedback loop, and only the output drops them. Only two bits of the filter are looked at, and
-    // shifts 13..15 leave just -64 or 0. Measured on SCPH-5501, SCPH-7001 and SCPH-9002 with sectors
+    // feedback loop, and only the output drops them. Each feedback term is cut on its own. Only two bits of the filter
+    // are looked at, and shifts 13..15 leave just -64 or 0. Measured on SCPH-5501, SCPH-7001 and SCPH-9002 with sectors
     // uploaded through the sound map.
-    static constexpr int kXAFraction = 4;
+    static constexpr int kXAFraction = 6;
     template <typename Expand, typename Sample>
     static void decodeXASamples(uint8_t header, Expand&& expand, std::array<int32_t, 2>& history, Sample* output,
                                 unsigned stride) {
@@ -234,7 +234,7 @@ class Decoder {
         for (unsigned i = 0; i < 28; i++) {
             const int32_t expanded = expand(i);
             const int32_t residual = shift < 13 ? (expanded * scale) >> shift : (expanded < 0 ? -64 * scale : 0);
-            const int32_t feedback = (history[0] * filter[0] + history[1] * filter[1]) >> 6;
+            const int32_t feedback = ((history[0] * filter[0]) >> 6) + ((history[1] * filter[1]) >> 6);
             const int32_t sample = std::clamp(residual + feedback, -32768 * scale, 32768 * scale - 1);
             history[1] = history[0];
             history[0] = sample;

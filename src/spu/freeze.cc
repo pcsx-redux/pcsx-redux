@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <memory>
 
 #include "core/psxemulator.h"
@@ -107,20 +108,23 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
                     spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>());
     spu.get<SaveStates::SPUReverbCurrAddr>().value = m_reverb.rvb.CurrAddr;
 
-    // The state holds the 32 entries of each ring.
-    static_assert(sizeof(xaRingL) / sizeof(xaRingL[0]) == 32 && sizeof(xaRingR) / sizeof(xaRingR[0]) == 32);
-    auto &ringL = spu.get<SaveStates::SPUXARingL>();
-    auto &ringR = spu.get<SaveStates::SPUXARingR>();
-    for (unsigned i = 0; i < 32; i++) {
-        ringL.value[i].value = xaRingL[i];
-        ringR.value[i].value = xaRingR[i];
-    }
-    ringL.count = ringR.count = 32;
-    spu.get<SaveStates::SPUXARingPos>().value = xaRingPos;
-    // xaSixStep counts down to the next output; the state counts up from the last, 0 to 5.
-    spu.get<SaveStates::SPUXAInputsTaken>().value = 6 - xaSixStep;
-    spu.get<SaveStates::SPUXALastL>().value = xaLastL;
-    spu.get<SaveStates::SPUXALastR>().value = xaLastR;
+    const auto& xaState = xaResampler.state;
+    static_assert(XAResampler::kInputs == 32 && XAResampler::kSteps == 64);
+    auto put = [](auto& field, const auto& from) {
+        field.count = std::size(from);
+        for (unsigned i = 0; i < std::size(from); i++) field.value[i].value = from[i];
+    };
+    put(spu.get<SaveStates::SPUXARingL>(), xaState.left.inputs);
+    put(spu.get<SaveStates::SPUXARingR>(), xaState.right.inputs);
+    put(spu.get<SaveStates::SPUXAStepsL>(), xaState.left.steps);
+    put(spu.get<SaveStates::SPUXAStepsR>(), xaState.right.steps);
+    const int16_t emphasis[4] = {xaState.left.emphasisIn, xaState.left.emphasisOut, xaState.right.emphasisIn,
+                                 xaState.right.emphasisOut};
+    put(spu.get<SaveStates::SPUXAEmphasis>(), emphasis);
+    spu.get<SaveStates::SPUXARingPos>().value = xaState.inputPos;
+    spu.get<SaveStates::SPUXAStepPos>().value = xaState.stepPos;
+    spu.get<SaveStates::SPUXAPhase>().value = xaState.phase;
+    spu.get<SaveStates::SPUXAStepsTaken>().value = xaState.stepsTaken;
     spu.get<SaveStates::SPUCDFeedCycle>().value = cdFeedCycle;
 
     if (running) SetupThread();
@@ -210,14 +214,25 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
 
     // Older states lack the XA resampler and the CD feed cycle, and load them as an SPU just opened
     // has them.
-    for (unsigned i = 0; i < 32; i++) {
-        xaRingL[i] = spu.get<SaveStates::SPUXARingL>().value[i].value;
-        xaRingR[i] = spu.get<SaveStates::SPUXARingR>().value[i].value;
-    }
-    xaRingPos = spu.get<SaveStates::SPUXARingPos>().value;
-    xaSixStep = 6 - int(std::min(spu.get<SaveStates::SPUXAInputsTaken>().value, 5u));
-    xaLastL = spu.get<SaveStates::SPUXALastL>().value;
-    xaLastR = spu.get<SaveStates::SPUXALastR>().value;
+    auto& xaState = xaResampler.state;
+    auto take = [](auto& to, const auto& field) {
+        for (unsigned i = 0; i < std::size(to); i++) to[i] = field.value[i].value;
+    };
+    take(xaState.left.inputs, spu.get<SaveStates::SPUXARingL>());
+    take(xaState.right.inputs, spu.get<SaveStates::SPUXARingR>());
+    take(xaState.left.steps, spu.get<SaveStates::SPUXAStepsL>());
+    take(xaState.right.steps, spu.get<SaveStates::SPUXAStepsR>());
+    int16_t emphasis[4];
+    take(emphasis, spu.get<SaveStates::SPUXAEmphasis>());
+    xaState.left.emphasisIn = emphasis[0];
+    xaState.left.emphasisOut = emphasis[1];
+    xaState.right.emphasisIn = emphasis[2];
+    xaState.right.emphasisOut = emphasis[3];
+    xaState.inputPos = spu.get<SaveStates::SPUXARingPos>().value;
+    xaState.stepPos = spu.get<SaveStates::SPUXAStepPos>().value;
+    // The interpolator's table has 7 rows and an output takes 3 steps.
+    xaState.phase = std::min(spu.get<SaveStates::SPUXAPhase>().value, 6u);
+    xaState.stepsTaken = std::min(spu.get<SaveStates::SPUXAStepsTaken>().value, 2u);
     cdFeedCycle = spu.get<SaveStates::SPUCDFeedCycle>().value;
 
     m_noise.loadFrom(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
