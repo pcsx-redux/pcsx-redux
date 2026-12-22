@@ -919,44 +919,6 @@ void PCSX::SoftGPU::impl::updateSkipParity() {
     }
 }
 
-PCSX::GPU::ScreenShot PCSX::SoftGPU::impl::takeScreenShot() {
-    m_queue.sync();
-    ScreenShot ss;
-    // Same rectangle as doBufferSwap: the display range, not the mode's nominal width.
-    int startX = static_cast<int>(m_display.start.x());
-    int startY = static_cast<int>(m_display.start.y());
-    int width = static_cast<int>(m_display.size.x());
-    int height = std::min(static_cast<int>(m_display.size.y()), 1024 - startY);
-    // Keep each row inside its VRAM line: 1024 halfwords, i.e. 2048 bytes in 24bpp.
-    width = std::min(width, m_softDisplay.RGB24 ? (2048 - startX * 2) / 3 : 1024 - startX);
-    ss.width = width;
-    ss.height = height;
-    unsigned factor = m_softDisplay.RGB24 ? 3 : 2;
-    ss.bpp = m_softDisplay.RGB24 ? ScreenShot::BPP_24 : ScreenShot::BPP_16;
-    unsigned size = width * height * factor;
-    char *pixels = reinterpret_cast<char *>(malloc(size));
-    ss.data.acquire(pixels, size);
-    if (m_softDisplay.RGB24) {
-        auto ptr = m_vram;
-        ptr += startX * 2 + startY * 1024 * 2;
-        for (int i = 0; i < height; i++) {
-            std::memcpy(pixels, ptr, width * 3);
-            ptr += 1024 * 2;
-            pixels += width * 3;
-        }
-    } else {
-        auto ptr = m_vram16;
-        ptr += startY * 1024 + startX;
-        for (int i = 0; i < height; i++) {
-            std::memcpy(pixels, ptr, width * sizeof(uint16_t));
-            ptr += 1024;
-            pixels += width * 2;
-        }
-    }
-
-    return ss;
-}
-
 void PCSX::SoftGPU::impl::write1(CtrlReset *) {
     m_queue.sync();
     // GP1(00h) clears GP0(E1h), DFE included, and GP1(08h).

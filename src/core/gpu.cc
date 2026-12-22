@@ -2224,3 +2224,27 @@ void PCSX::GPU::getRestoreSequence(std::vector<uint32_t> &gp0, std::vector<uint3
     gp0.clear();
     for (unsigned cmd = 1; cmd <= 6; cmd++) gp0.push_back(m_envRaw[cmd]);
 }
+
+PCSX::GPU::ScreenShot PCSX::GPU::takeScreenShot(bool rgb24) {
+    constexpr int c_rowBytes = 2048;
+    Slice vram = getVRAM();
+    const int rows = vram.size() / c_rowBytes;
+    const int bytesPerPixel = rgb24 ? 3 : 2;
+    // The display range, not the mode's nominal width. Each row is kept inside its VRAM line.
+    const int startX = m_display.start.x() * 2;
+    const int startY = m_display.start.y();
+    const int width = std::clamp<int>(m_display.size.x(), 0, std::max(0, (c_rowBytes - startX) / bytesPerPixel));
+    const int height = std::clamp<int>(m_display.size.y(), 0, std::max(0, rows - startY));
+
+    ScreenShot ss;
+    ss.width = width;
+    ss.height = height;
+    ss.bpp = rgb24 ? ScreenShot::BPP_24 : ScreenShot::BPP_16;
+    std::string pixels;
+    pixels.reserve(width * height * bytesPerPixel);
+    for (int y = 0; y < height; y++) {
+        pixels.append(vram.data<char>() + (startY + y) * c_rowBytes + startX, width * bytesPerPixel);
+    }
+    ss.data.acquire(std::move(pixels));
+    return ss;
+}

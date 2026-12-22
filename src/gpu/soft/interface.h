@@ -149,7 +149,8 @@ class impl final : public GPU, private SoftRenderer {
         }
     }
 
-    virtual ScreenShot takeScreenShot() override;
+    // Takes the depth the display is drawn with, which follows GP1(08h) at the next vblank.
+    ScreenShot takeScreenShot() override { return GPU::takeScreenShot(m_softDisplay.RGB24); }
 
     GLuint m_vramTexture16;
     GLuint m_vramTexture24;

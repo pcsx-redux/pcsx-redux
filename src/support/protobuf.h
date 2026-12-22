@@ -116,7 +116,7 @@ class InSlice {
     constexpr uint8_t getU8Safe() { return m_data[m_ptr++]; }
 
     constexpr void boundsCheck(uint64_t size) const {
-        if (m_ptr + size > m_size) throw OutOfBoundError();
+        if (size > m_size - m_ptr) throw OutOfBoundError();
     }
 };
 

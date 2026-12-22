@@ -71,6 +71,7 @@ void PCSX::Widgets::NamedSaveStates::draw(GUI* gui, const char* title) {
             ImVec2(ImGui::GetCurrentContext()->LastItemData.Rect.Min.x + style.FramePadding.y,
                    ImGui::GetCurrentContext()->LastItemData.Rect.Min.y + style.FramePadding.y),
             ImGui::GetColorU32(ImGuiCol_Text), saveStatePair.second.c_str());
+        m_thumbnail.tooltip(saveStatePair.first);
     }
     ImGui::EndChild();
 

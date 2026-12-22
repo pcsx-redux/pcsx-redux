@@ -77,3 +77,57 @@ TEST(SaveStateMagic, ShortFilesAreNotRecognised) {
     EXPECT_FALSE(PCSX::SaveStates::looksLikeSaveState(wrap("", false)));
     EXPECT_FALSE(PCSX::SaveStates::looksLikeSaveState(wrap(std::string("\x1f\x8b", 2), false)));
 }
+
+namespace {
+
+typedef PCSX::Protobuf::Message<TYPESTRING("SaveState"), PCSX::SaveStates::SaveStateInfoField,
+                                PCSX::SaveStates::ThumbnailField>
+    StateWithThumbnail;
+
+std::string encodeThumbnail(uint32_t width, uint32_t height, size_t planeSize) {
+    using namespace PCSX::SaveStates;
+    StateWithThumbnail state;
+    state.get<SaveStateInfoField>().get<VersionString>().value = "PCSX-Redux SaveState v5";
+    state.get<ThumbnailField>().get<Width>().value = width;
+    state.get<ThumbnailField>().get<Height>().value = height;
+    state.get<ThumbnailField>().get<Red>().value = std::string(planeSize, 'r');
+    state.get<ThumbnailField>().get<Green>().value = std::string(planeSize, 'g');
+    state.get<ThumbnailField>().get<Blue>().value = std::string(planeSize, 'b');
+    PCSX::Protobuf::OutSlice slice;
+    state.serialize(&slice);
+    return slice.finalize() + std::string(100000, '\x5a');
+}
+
+}  // namespace
+
+TEST(SaveStateThumbnail, ReadsCompressedAndRawStates) {
+    for (bool gzip : {true, false}) {
+        auto picture = PCSX::SaveStates::readThumbnail(wrap(encodeThumbnail(160, 120, 160 * 120), gzip));
+        ASSERT_TRUE(picture.has_value());
+        EXPECT_EQ(picture->width, 160);
+        EXPECT_EQ(picture->height, 120);
+        ASSERT_EQ(picture->rgb.size(), 160 * 120 * 3);
+        EXPECT_EQ(picture->rgb.substr(0, 3), "rgb");
+        EXPECT_EQ(picture->rgb.substr(picture->rgb.size() - 3), "rgb");
+    }
+}
+
+TEST(SaveStateThumbnail, RejectsWhatDoesNotHoldAPicture) {
+    EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap(encodeHead("PCSX-Redux SaveState v5"), true)));
+    EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap(encodeThumbnail(0, 0, 0), true)));
+    // Planes which don't match the dimensions.
+    EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap(encodeThumbnail(160, 120, 100), true)));
+    EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap(encodeThumbnail(65536, 65536, 0), true)));
+    EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap("", false)));
+    EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap(std::string("\x1f\x8b", 2), false)));
+}
+
+// A length close to 2^64 used to wrap around in the bounds check, and pass it.
+TEST(SaveStateThumbnail, RejectsHugeLengths) {
+    const std::string huge = std::string(9, '\xff') + "\x01";
+    EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap("\x0a" + huge + std::string(200, 'x'), false)));
+    auto data = encodeThumbnail(1, 1, 1);
+    auto red = data.find("\x1a\x01r");
+    ASSERT_NE(red, std::string::npos);
+    EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap(data.replace(red, 2, "\x1a" + huge), false)));
+}
