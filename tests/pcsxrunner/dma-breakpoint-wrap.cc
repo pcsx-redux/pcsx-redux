@@ -32,7 +32,8 @@ struct Probe {
     unsigned wrapWrite = 0;
     unsigned wrapRead = 0;
     unsigned noWrapEndsAtRamEnd = 0;
-    unsigned wrapWrite8MB = 0;
+    unsigned stopsAt8MB = 0;
+    unsigned mirrorStopsAt8MB = 0;
     unsigned wrapKseg0 = 0;
     unsigned wrapKseg1 = 0;
     unsigned wrapMirror = 0;
@@ -78,8 +79,12 @@ void observe(const PCSX::HWEvent&) {
     // Longer than RAM: the wrapped part is capped at the size of RAM and still covers address 0 once.
     s_probe.largerThanRam = hitsAtZero(BPT::Write, [](PCSX::Debug* d) { d->checkDMA(2, 0x100000, 0x300000, true); });
 
+    // The last mirror ends with the 8MB window, where a transfer stops, with 2MB or 8MB of RAM.
+    s_probe.mirrorStopsAt8MB =
+        hitsAtZero(BPT::Write, [](PCSX::Debug* d) { d->checkDMA(2, 0x7ffffc, 8, true); });
+
     eight.value = true;
-    s_probe.wrapWrite8MB = hitsAtZero(BPT::Write, [](PCSX::Debug* d) { d->checkDMA(2, 0x7ffffc, 8, true); });
+    s_probe.stopsAt8MB = hitsAtZero(BPT::Write, [](PCSX::Debug* d) { d->checkDMA(2, 0x7ffffc, 8, true); });
     eight.value = wasEight;
 }
 
@@ -93,7 +98,7 @@ struct ProbeScope {
 
 }  // namespace
 
-// A DMA that runs past the end of RAM continues at address 0, so a breakpoint on the first word of RAM has to see it.
+// A DMA that runs past the end of a 2MB RAM continues in its mirror, at address 0, so a breakpoint on the first word of RAM has to see it.
 TEST(DMABreakpoint, WrapPastEndOfRamReachesAddressZero) {
     ProbeScope scope;
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
@@ -104,7 +109,8 @@ TEST(DMABreakpoint, WrapPastEndOfRamReachesAddressZero) {
     EXPECT_EQ(s_probe.wrapWrite, 1u);
     EXPECT_EQ(s_probe.wrapRead, 1u);
     EXPECT_EQ(s_probe.noWrapEndsAtRamEnd, 0u);
-    EXPECT_EQ(s_probe.wrapWrite8MB, 1u);
+    EXPECT_EQ(s_probe.stopsAt8MB, 0u);
+    EXPECT_EQ(s_probe.mirrorStopsAt8MB, 0u);
     EXPECT_EQ(s_probe.wrapKseg0, 1u);
     EXPECT_EQ(s_probe.wrapKseg1, 1u);
     EXPECT_EQ(s_probe.wrapMirror, 1u);

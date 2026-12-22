@@ -1,0 +1,366 @@
+/***************************************************************************
+ *   Copyright (C) 2026 PCSX-Redux authors                                 *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
+ ***************************************************************************/
+
+// DMA past the end of RAM, as nugget's tests/dma/ram-edge measures it on SCPH-1000, 1001, 5501 and 7001:
+// past 2MB a transfer goes on into the mirror, so at address 0, and the end of the 8MB window stops the
+// channel with a bus error, with MADR and BCR left at the block that did not fit. No channel touches the
+// part of the host buffer a 2MB machine lacks, or memory past the buffer.
+
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
+
+#include "core/arguments.h"
+#include "core/commandline.h"
+#include "core/gpu.h"
+#include "core/psxemulator.h"
+#include "core/psxhw.h"
+#include "core/psxmem.h"
+#include "core/r3000a.h"
+#include "core/system.h"
+#include "gtest/gtest.h"
+#include "spu/interface.h"
+
+namespace {
+
+const char* const c_argv[] = {"pcsx-redux", "-testmode"};
+
+class TestSystem final : public PCSX::System {
+  public:
+    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
+    void softReset() override {}
+    void hardReset() override {}
+    void biosPutc(int) override {}
+    const PCSX::Arguments& getArgs() const override { return m_args; }
+    void printf(std::string&&) override {}
+    void log(PCSX::LogClass, std::string&&) override {}
+    void message(std::string&&) override {}
+    void luaMessage(const std::string&, bool) override {}
+    void update(bool) override {}
+    void close() override {}
+    void purgeAllEvents() override {}
+    void testQuit(int) override {}
+
+  private:
+    PCSX::CommandLine m_commandLine;
+    PCSX::Arguments m_args;
+};
+
+constexpr uint32_t c_words = 16;  // one block of 16 words: 16 bytes before the end, 48 after
+constexpr uint32_t c_tail = 0x10;
+
+class DMARamEnd : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        m_oldSystem = PCSX::g_system;
+        m_oldEmulator = PCSX::g_emulator;
+        PCSX::g_system = &m_system;
+        m_emulator = std::make_unique<PCSX::Emulator>();
+        PCSX::g_emulator = m_emulator.get();
+        m_emulator->settings.get<PCSX::Emulator::SettingDynarec>().value = false;
+        ASSERT_NE(m_emulator->m_mem->init(), -1);
+        ASSERT_TRUE(PCSX::R3000Acpu::psxInit());
+        memset(&m_emulator->m_cpu->m_regs, 0, sizeof(m_emulator->m_cpu->m_regs));
+        m_spu = static_cast<PCSX::SPU::impl*>(m_emulator->m_spu.get());
+        m_spu->init();
+        ASSERT_TRUE(m_spu->openSynchronous());
+        m_emulator->m_gpu = PCSX::GPU::getSoft();
+        ASSERT_EQ(m_emulator->m_gpu->init(nullptr), 0);
+        m_hw = m_emulator->m_hw.get();
+        m_hw->write32(0x1f8010f0, 0x08888888);  // DPCR: all channels enabled
+    }
+    void TearDown() override {
+        if (m_emulator) {
+            if (m_emulator->m_gpu) m_emulator->m_gpu->shutdown();
+            if (m_spu) m_spu->close();
+            if (m_emulator->m_cpu) m_emulator->m_cpu->psxShutdown();
+            m_emulator->m_mem->shutdown();
+            m_emulator.reset();
+        }
+        PCSX::g_emulator = m_oldEmulator;
+        PCSX::g_system = m_oldSystem;
+    }
+
+    // The retail RAM_SIZE value: an 8MB window, with 2MB or 8MB of RAM behind it.
+    void setRam(bool eightMB) {
+        m_emulator->settings.get<PCSX::Emulator::Setting8MB>().value = eightMB;
+        m_hw->write32(0x1f801060, 0xb88);
+        memset(m_emulator->m_mem->m_wram, 0, 8 * 1024 * 1024);
+    }
+    uint32_t wram32(uint32_t offset) {
+        uint32_t v;
+        memcpy(&v, m_emulator->m_mem->m_wram + offset, 4);
+        return v;
+    }
+
+    // Queues 2 * c_words pixels of a fast-filled colour in the GPU's read FIFO; returns one word of them.
+    uint32_t queueVramRead() {
+        auto gpu = m_emulator->m_gpu.get();
+        for (uint32_t w : {0x020000f8u, 0u, (1u << 16) | (c_words * 2)}) gpu->writeData(w);
+        gpu->drainRenderer();
+        const uint16_t pixel = gpu->getVRAM().data<uint16_t>()[0];
+        for (uint32_t w : {0xc0000000u, 0u, (1u << 16) | (c_words * 2)}) gpu->writeData(w);
+        gpu->writeStatus(0x04000003);  // GP1(04h)=3: VRAM to CPU
+        return (uint32_t(pixel) << 16) | pixel;
+    }
+    void gpuToRam(uint32_t madr) {
+        m_hw->write32(0x1f8010a0, madr);
+        m_hw->write32(0x1f8010a4, (1 << 16) | c_words);
+        m_hw->write32(0x1f8010a8, 0x01000200);
+    }
+    // Puts c_words words of a known pattern at the start of sound RAM, with SPUCNT asking to read it.
+    void queueSpuRead() {
+        uint16_t pattern[c_words * 2];
+        for (unsigned i = 0; i < c_words * 2; i++) pattern[i] = 0x1000 + i;
+        m_hw->write16(0x1f801da6, 0);
+        m_spu->writeDMAMem(pattern, c_words * 2);
+        m_hw->write16(0x1f801da6, 0);
+        m_hw->write16(0x1f801daa, 0x0030);  // SPUCNT: DMA read
+    }
+    static uint32_t spuWord(unsigned i) { return ((0x1000 + 2 * i + 1) << 16) | (0x1000 + 2 * i); }
+    void spuToRam(uint32_t madr) {
+        m_hw->write32(0x1f8010c0, madr);
+        m_hw->write32(0x1f8010c4, (1 << 16) | c_words);
+        m_hw->write32(0x1f8010c8, 0x01000200);
+    }
+
+    void setWram32(uint32_t offset, uint32_t v) { memcpy(m_emulator->m_mem->m_wram + offset, &v, 4); }
+    uint16_t vram(unsigned x, unsigned y) {
+        m_emulator->m_gpu->drainRenderer();
+        return m_emulator->m_gpu->getVRAM().data<uint16_t>()[y * 1024 + x];
+    }
+    void dma(unsigned n, uint32_t madr, uint32_t bcr, uint32_t chcr) {
+        m_hw->write32(0x1f801080 + n * 0x10, madr);
+        m_hw->write32(0x1f801084 + n * 0x10, bcr);
+        m_hw->write32(0x1f801088 + n * 0x10, chcr);
+    }
+    // c_words words of a known pattern ending c_tail bytes before the RAM end, the rest from 0.
+    static uint32_t srcWord(unsigned i) { return 0x00010001 * (0x0400 + i); }
+    void setSource(uint32_t ram) {
+        for (unsigned i = 0; i < c_words; i++) {
+            setWram32(i * 4 < c_tail ? ram - c_tail + i * 4 : i * 4 - c_tail, srcWord(i));
+        }
+    }
+    // CPU-to-VRAM upload of 2 * c_words pixels straddling the RAM end, read back out of VRAM.
+    void ramToGpu(uint32_t ram) {
+        setSource(ram);
+        auto gpu = m_emulator->m_gpu.get();
+        gpu->writeStatus(0x04000002);  // GP1(04h)=2: CPU to GP0
+        for (uint32_t w : {0xa0000000u, 0u, (1u << 16) | (c_words * 2)}) gpu->writeData(w);
+        dma(2, ram - c_tail, (1 << 16) | c_words, 0x01000201);
+        for (unsigned i = 0; i < c_words * 2; i++) EXPECT_EQ(vram(i, 0), 0x0400 + i / 2) << "pixel " << i;
+    }
+    // CPU-to-SPU upload straddling the RAM end, read back out of sound RAM.
+    void ramToSpu(uint32_t ram) {
+        setSource(ram);
+        m_hw->write16(0x1f801da6, 0);
+        m_hw->write16(0x1f801daa, 0x0020);  // SPUCNT: DMA write
+        dma(4, ram - c_tail, (1 << 16) | c_words, 0x01000201);
+        uint16_t back[c_words * 2];
+        m_hw->write16(0x1f801da6, 0);
+        m_spu->readDMAMem(back, c_words * 2);
+        for (unsigned i = 0; i < c_words * 2; i++) EXPECT_EQ(back[i], 0x0400 + i / 2) << "halfword " << i;
+    }
+
+    // The channel stopped at the end of the window, before its one block was through.
+    void expectStopped(unsigned n) {
+        EXPECT_EQ(m_hw->read32(0x1f801080 + n * 0x10), 0x800000 - c_tail);
+        EXPECT_EQ(m_hw->read32(0x1f801084 + n * 0x10), (1u << 16) | c_words);
+        EXPECT_NE(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+    }
+    // The first c_tail bytes made it, and address 0 is as it was.
+    template <typename Expected>
+    void expectCut(uint32_t ram, Expected expected) {
+        for (uint32_t i = 0; i < c_tail / 4; i++) {
+            EXPECT_EQ(wram32(ram - c_tail + i * 4), expected(i)) << "word " << i;
+        }
+        for (uint32_t i = 0; i < c_words; i++) EXPECT_EQ(wram32(i * 4), 0u) << "word " << i;
+    }
+
+    // The first c_tail bytes sit at the end of RAM, the rest at 0, and nothing follows them.
+    template <typename Expected>
+    void expectWrapped(uint32_t ram, Expected expected) {
+        for (uint32_t i = 0; i < c_tail / 4; i++) {
+            EXPECT_EQ(wram32(ram - c_tail + i * 4), expected(i)) << "word " << i;
+        }
+        for (uint32_t i = c_tail / 4; i < c_words; i++) {
+            EXPECT_EQ(wram32(i * 4 - c_tail), expected(i)) << "word " << i;
+        }
+        EXPECT_EQ(wram32(c_words * 4 - c_tail), 0u);
+    }
+
+    TestSystem m_system;
+    PCSX::System* m_oldSystem = nullptr;
+    PCSX::Emulator* m_oldEmulator = nullptr;
+    std::unique_ptr<PCSX::Emulator> m_emulator;
+    PCSX::SPU::impl* m_spu = nullptr;
+    PCSX::HW* m_hw = nullptr;
+};
+
+}  // namespace
+
+TEST_F(DMARamEnd, GpuToRamGoesOnIntoTheMirror) {
+    setRam(false);
+    const uint32_t word = queueVramRead();
+    ASSERT_NE(word, 0u);
+    gpuToRam(0x200000 - c_tail);
+    expectWrapped(0x200000, [&](uint32_t) { return word; });
+    for (uint32_t i = 0; i < c_words; i++) EXPECT_EQ(wram32(0x200000 + i * 4), 0u) << "word " << i;
+    EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x200000 - c_tail + c_words * 4);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+}
+
+TEST_F(DMARamEnd, SpuToRamGoesOnIntoTheMirror) {
+    setRam(false);
+    queueSpuRead();
+    spuToRam(0x200000 - c_tail);
+    expectWrapped(0x200000, spuWord);
+    for (uint32_t i = 0; i < c_words; i++) EXPECT_EQ(wram32(0x200000 + i * 4), 0u) << "word " << i;
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+}
+
+TEST_F(DMARamEnd, RamToGpuGoesOnIntoTheMirror) {
+    setRam(false);
+    ramToGpu(0x200000);
+}
+
+TEST_F(DMARamEnd, RamToSpuGoesOnIntoTheMirror) {
+    setRam(false);
+    ramToSpu(0x200000);
+}
+
+TEST_F(DMARamEnd, GpuToRamStopsAtTheWindowEnd) {
+    for (bool eightMB : {false, true}) {
+        setRam(eightMB);
+        const uint32_t word = queueVramRead();
+        ASSERT_NE(word, 0u);
+        gpuToRam(0x800000 - c_tail);
+        expectCut(eightMB ? 0x800000 : 0x200000, [&](uint32_t) { return word; });
+        expectStopped(2);
+        for (uint32_t i = 0; i < c_words; i++) m_emulator->m_gpu->readData();  // the rest of the picture
+    }
+}
+
+TEST_F(DMARamEnd, SpuToRamStopsAtTheWindowEnd) {
+    for (bool eightMB : {false, true}) {
+        setRam(eightMB);
+        queueSpuRead();
+        spuToRam(0x800000 - c_tail);
+        expectCut(eightMB ? 0x800000 : 0x200000, spuWord);
+        expectStopped(4);
+    }
+}
+
+TEST_F(DMARamEnd, WholeBlocksBeforeTheWindowEndGoThrough) {
+    setRam(true);
+    queueSpuRead();
+    dma(4, 0x800000 - 0x20, (4 << 16) | 4, 0x01000200);
+    for (unsigned i = 0; i < 8; i++) EXPECT_EQ(wram32(0x800000 - 0x20 + i * 4), spuWord(i)) << "word " << i;
+    EXPECT_EQ(m_hw->read32(0x1f8010c0), 0x800000u);
+    EXPECT_EQ(m_hw->read32(0x1f8010c4), (2u << 16) | 4u);
+}
+
+TEST_F(DMARamEnd, PacedTransferStopsAtTheWindowEnd) {
+    // Started before the SPU asks for it, so it goes block by block once SPUCNT does.
+    setRam(true);
+    queueSpuRead();
+    m_hw->write16(0x1f801daa, 0);
+    dma(4, 0x800000 - 0x10, (3 << 16) | 2, 0x01000200);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+    m_hw->write16(0x1f801daa, 0x0030);
+    for (unsigned i = 0; i < 4; i++) EXPECT_EQ(wram32(0x800000 - 0x10 + i * 4), spuWord(i)) << "word " << i;
+    EXPECT_EQ(wram32(0), 0u);
+    EXPECT_EQ(m_hw->read32(0x1f8010c0), 0x800000u);
+    EXPECT_EQ(m_hw->read32(0x1f8010c4), (1u << 16) | 2u);
+    EXPECT_NE(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+}
+
+TEST_F(DMARamEnd, BackwardTransferStopsBelowZero) {
+    setRam(false);
+    for (unsigned i = 0; i < 3; i++) setWram32(i * 4, srcWord(i));
+    setWram32(0x1ffffc, 0x7fff7fff);
+    auto gpu = m_emulator->m_gpu.get();
+    gpu->writeStatus(0x04000002);
+    for (uint32_t w : {0xa0000000u, 0u, (1u << 16) | 8u}) gpu->writeData(w);
+    dma(2, 8, (1 << 16) | 4, 0x01000203);
+    EXPECT_EQ(m_hw->read32(0x1f8010a0), 8u);
+    EXPECT_EQ(m_hw->read32(0x1f8010a4), (1u << 16) | 4u);
+    EXPECT_NE(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+    gpu->writeData(0);  // completes the picture
+    EXPECT_EQ(vram(0, 0), 0x0402);
+    EXPECT_EQ(vram(4, 0), 0x0400);
+    EXPECT_EQ(vram(6, 0), 0);
+}
+
+TEST_F(DMARamEnd, GpuListNodeGoesOnIntoTheMirror) {
+    // A list whose only node has its header in the last word of RAM and its fill command at 0.
+    setRam(false);
+    setWram32(0x1ffffc, 0x03ffffff);
+    setWram32(0, 0x02f8f8f8);
+    setWram32(4, 0);
+    setWram32(8, (16u << 16) | 16);
+    m_emulator->m_gpu->writeStatus(0x04000002);
+    dma(2, 0x1ffffc, 0, 0x01000401);
+    EXPECT_EQ(vram(0, 0), 0x7fff);
+}
+
+TEST_F(DMARamEnd, GpuListInUnmappedRamEnds) {
+    setRam(false);
+    m_hw->write32(0x1f801060, 0x088);  // RAM_SIZE: a 1MB window
+    setWram32(0x1000, 0x00180000);
+    dma(2, 0x1000, 0, 0x01000401);
+}
+
+TEST_F(DMARamEnd, OtcStopsBelowZero) {
+    setRam(false);
+    dma(6, 0x000008, 8, 0x11000002);
+    EXPECT_EQ(wram32(8), 0x000004u);
+    EXPECT_EQ(wram32(4), 0x000000u);
+    EXPECT_EQ(wram32(0), 0xfffffcu);
+    EXPECT_EQ(wram32(0x1ffffc), 0u);
+    EXPECT_NE(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+}
+
+TEST_F(DMARamEnd, OtcCountZeroIsTheMaximum) {
+    setRam(false);
+    dma(6, 0x100000, 0, 0x11000002);
+    EXPECT_EQ(wram32(0x100004), 0u);
+    EXPECT_EQ(wram32(0x100000), 0x0ffffcu);
+    EXPECT_EQ(wram32(0x0c0008), 0x0c0004u);
+    EXPECT_EQ(wram32(0x0c0004), 0xffffffu);
+    EXPECT_EQ(wram32(0x0c0000), 0u);
+}
+
+TEST_F(DMARamEnd, OtcInsideRam) {
+    setRam(false);
+    dma(6, 0x1000, 4, 0x11000002);
+    EXPECT_EQ(wram32(0x1004), 0u);
+    EXPECT_EQ(wram32(0x1000), 0x0ffcu);
+    EXPECT_EQ(wram32(0x0ff8), 0x0ff4u);
+    EXPECT_EQ(wram32(0x0ff4), 0xffffffu);
+    EXPECT_EQ(wram32(0x0ff0), 0u);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+}
+
+TEST_F(DMARamEnd, GpuBlockSizeZeroDoesNotDivide) {
+    setRam(false);
+    m_emulator->m_gpu->writeStatus(0x04000002);
+    dma(2, 0x1000, 1u << 16, 0x01000201);
+}

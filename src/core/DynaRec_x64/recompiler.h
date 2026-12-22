@@ -21,6 +21,7 @@
 #include "core/r3000a.h"
 
 #if defined(DYNAREC_X86_64)
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <fstream>
@@ -283,10 +284,13 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         // RAM and its mirrors fill the first 8MB of KUSEG, KSEG0 and KSEG1, as in psxmem.cc.
         const uint32_t region = addr & 0xff800000;
         if ((region != 0x00000000) && (region != 0x80000000) && (region != 0xa0000000)) {
-            // Not RAM: keep the historical behavior of going through the block LUT.
-            auto pointer = getBlockPointer(addr);
-            for (uint32_t i = 0; i < size; i++) {
-                *pointer++ = m_uncompiledBlock;
+            // Not RAM. The LUT is only contiguous within a page, and the pages it doesn't map share
+            // one table of invalid blocks, which has to stay that way.
+            while (size) {
+                const uint32_t run = std::min(size, (0x10000 - (addr & 0xffff)) / 4);
+                if (isPcValid(addr)) std::fill_n(getBlockPointer(addr), run, m_uncompiledBlock);
+                addr += run * 4;
+                size -= run;
             }
             return;
         }

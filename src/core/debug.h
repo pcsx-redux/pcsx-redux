@@ -54,7 +54,7 @@ class Debug {
     enum class BreakpointCondition { Always, Change, Greater, Less, Equal };
 
     // Checks breakpoints for, and logs, a DMA transfer of len bytes on channel c starting at address.
-    void checkDMA(unsigned c, uint32_t address, uint32_t len, bool isWrite);
+    void checkDMA(unsigned c, uint32_t address, uint64_t len, bool isWrite);
 
   private:
     void checkBP(uint32_t address, BreakpointType type, uint32_t width, const char* cause = "");

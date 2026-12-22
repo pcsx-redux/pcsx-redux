@@ -230,7 +230,7 @@ class GPU {
     void writeData(uint32_t gdata);
     void directDMAWrite(const uint32_t *feed, int transferSize, uint32_t hwAddr);
     void directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr);
-    void chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr);
+    void chainedDMAWrite(uint32_t hwAddr);
     void writeStatus(uint32_t gdata);
     virtual void setOpenGLContext() {}
 

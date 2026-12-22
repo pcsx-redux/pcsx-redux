@@ -566,7 +566,9 @@ uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr) {
             }
         } else {
             addr &= g_emulator->getRamMask<4>();
-            header = SWAP_LEu32(*g_emulator->m_mem->getPointer<uint32_t>(addr));
+            const uint32_t *headerPtr = g_emulator->m_mem->getPointer<uint32_t>(addr);
+            if (!headerPtr) return size;
+            header = SWAP_LEu32(*headerPtr);
         }
 
         if (DMACommandCounter++ > 2000000) break;
@@ -684,11 +686,13 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             }
             // BA blocks * BS words (word = 32-bits)
             size = (bcr >> 16) * (bcr & 0xffff);
-            directDMARead(ptr, size, madr);
-            g_emulator->m_cpu->Clear(madr, size);
-            g_emulator->m_mem->msanDmaWrite(madr, size * 4);
+            g_emulator->m_mem->forEachDMARun(madr, size, [this](uint32_t *p, uint32_t addr, uint32_t words) {
+                directDMARead(p, words, addr);
+                g_emulator->m_cpu->Clear(addr, words);
+            });
+            g_emulator->m_mem->msanDmaWrite(madr, uint64_t(size) * 4);
             if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-                g_emulator->m_debug->checkDMA(2, madr, size * 4, true);
+                g_emulator->m_debug->checkDMA(2, madr, uint64_t(size) * 4, true);
             }
 #if 1
             // already 32-bit word size ((size * 4) / 4)
@@ -707,7 +711,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                 break;
             }
             if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-                g_emulator->m_debug->checkDMA(2, madr, size * 4, false);
+                g_emulator->m_debug->checkDMA(2, madr, uint64_t(size) * 4, false);
             }
             pgxpMemory(PGXP_ConvertAddress(madr), PGXP_GetMem());
             // Each block waits for GPUSTAT.28. With GP1(04h)=2 it stays low while a polygon or line
@@ -720,7 +724,11 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                     mem->setBCR<2>((((size - done) / bs) << 16) | bs);
                     return true;
                 }
-                directDMAWrite(ptr + done, bs, madr + done * 4);
+                if (!g_emulator->m_mem->forEachDMARun(
+                        madr + done * 4, bs,
+                        [this](uint32_t *p, uint32_t addr, uint32_t words) { directDMAWrite(p, words, addr); })) {
+                    break;
+                }
             }
 
 #if 0
@@ -728,7 +736,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             scheduleGPUDMAIRQ(size);
 #else
             // X-Files video interlace. Experimental delay depending of BS.
-            scheduleGPUDMAIRQ((7 * size) / bs);
+            scheduleGPUDMAIRQ(bs ? (7 * size) / bs : 1);
 #endif
             return false;
 
@@ -736,7 +744,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
         case 0x01000401:  // dma chain
 
             size = gpuDmaChainSize(madr);
-            chainedDMAWrite((uint32_t *)PCSX::g_emulator->m_mem->m_wram, madr);
+            chainedDMAWrite(madr);
 
             // Tekken 3 = use 1.0 only (not 1.5x)
 
@@ -772,9 +780,9 @@ bool PCSX::GPU::dmaBlockRequestLow() const {
 // reach the GPU while MADR moves past the whole block (SCPH-1000, 1001, 5501, 7001).
 bool PCSX::GPU::dmaSync1(uint32_t chcr) {
     auto &mem = g_emulator->m_mem;
-    // As in HW::dmaExec: MSAN addresses stay as they are, anything else wraps into RAM.
+    // MSAN addresses stay as they are, anything else has 24 bits.
     auto physical = [&](uint32_t addr) -> uint32_t {
-        return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0x7ffffc);
+        return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0xfffffc);
     };
     uint32_t madr = physical(mem->getMADR<2>());
     const uint32_t bcr = mem->getBCR<2>();
@@ -785,28 +793,37 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
     uint32_t moved = 0;
     m_dma2Waiting = false;
 
-    auto word = [&](uint32_t addr) -> uint32_t * { return mem->getPointer<uint32_t>(physical(addr)); };
+    // Returns false if the block runs out of the window, which stops the channel at that block.
     auto block = [&](bool everyOther) {
         for (uint32_t i = 0; i < bs; i += everyOther ? 2 : 1) {
             const uint32_t addr = madr + i * step;
-            uint32_t *p = word(addr);
+            if (!mem->dmaReaches(addr)) return false;
+            uint32_t *p = mem->getPointer<uint32_t>(addr);
             if (!p) continue;
             if (toVram) {
                 directDMAWrite(p, 1, addr);
             } else {
                 directDMARead(p, 1, addr);
-                mem->msanDmaWrite(physical(addr), 4);
-                g_emulator->m_cpu->Clear(physical(addr), 1);
+                mem->msanDmaWrite(addr, 4);
+                g_emulator->m_cpu->Clear(addr, 1);
             }
         }
         madr += bs * step;
         blocks--;
         moved++;
+        return true;
+    };
+    auto stop = [&]() {
+        mem->setMADR<2>(madr);
+        mem->setBCR<2>((blocks << 16) | bs);
+        mem->dmaInterruptError();
+        scheduleGPUDMAIRQ(7 * (moved ? moved : 1));
+        return true;
     };
 
     if (chcr & 0x10000000) {
         mem->setCHCR<2>(chcr & ~0x10000000);
-        if ((m_dmaDirection == 0) && blocks && bs) block(true);
+        if ((m_dmaDirection == 0) && blocks && bs && !block(true)) return stop();
     }
     while (blocks && bs) {
         if (m_dmaDirection == 0) {
@@ -820,7 +837,7 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
             mem->setBCR<2>((blocks << 16) | bs);
             return true;
         }
-        block(false);
+        if (!block(false)) return stop();
     }
     mem->setMADR<2>(madr);
     mem->setBCR<2>(bs);
@@ -1077,7 +1094,7 @@ void PCSX::GPU::directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr)
     }
 }
 
-void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
+void PCSX::GPU::chainedDMAWrite(uint32_t hwAddr) {
     uint32_t addr = hwAddr;
     uint32_t DMACommandCounter = 0;
     bool usingMsan = g_emulator->m_mem->msanInitialized();
@@ -1086,7 +1103,6 @@ void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
 
     do {
         uint32_t header;
-        const uint32_t *feed;
         if (usingMsan && PCSX::Memory::inMsanRange(addr)) {
             addr &= 0xfffffffc;
             const uint32_t *headerPtr = (uint32_t *)(g_emulator->m_mem->m_msanRAM + (addr - PCSX::Memory::c_msanStart));
@@ -1104,11 +1120,11 @@ void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
                     break;
             }
             header = *headerPtr;
-            feed = headerPtr + 1;
         } else {
             addr &= g_emulator->getRamMask<4>();
-            header = memory[addr / 4];
-            feed = memory + addr / 4 + 1;
+            const uint32_t *headerPtr = g_emulator->m_mem->getPointer<uint32_t>(addr);
+            if (!headerPtr) return;
+            header = SWAP_LEu32(*headerPtr);
         }
 
         if (DMACommandCounter++ > 2000000) break;
@@ -1116,14 +1132,14 @@ void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
 
         // # 32-bit blocks to transfer
         uint32_t transferWords = header >> 24;
-        if (m_dumper && transferWords) {
-            dumpField();
-            m_dumper->gp0LE(feed, transferWords);
-        }
-        Buffer buf(feed, transferWords);
-        while (!buf.isEmpty()) {
-            m_processor->processWrite(buf, Logged::Origin::CHAIN_DMA, addr, transferWords);
-        }
+        if (m_dumper && transferWords) dumpField();
+        g_emulator->m_mem->forEachDMARun(addr + 4, transferWords, [&](uint32_t *feed, uint32_t, uint32_t words) {
+            if (m_dumper) m_dumper->gp0LE(feed, words);
+            Buffer buf(feed, words);
+            while (!buf.isEmpty()) {
+                m_processor->processWrite(buf, Logged::Origin::CHAIN_DMA, addr, transferWords);
+            }
+        });
 
         // next 32-bit pointer
         uint32_t nextAddr = header & 0xffffff;

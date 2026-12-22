@@ -121,7 +121,9 @@ class HW {
                     }
 
                     usedAddr[0] = madr;
-                    uint32_t nextMadr = SWAP_LEu32(*mem->getPointer<uint32_t>(madr)) & 0xffffff;
+                    const uint32_t *header = mem->getPointer<uint32_t>(madr);
+                    if (!header) break;
+                    uint32_t nextMadr = SWAP_LEu32(*header) & 0xffffff;
                     if (usingMsan && nextMadr == Memory::c_msanChainMarker) {
                         madr = g_emulator->m_mem->msanGetChainPtr(madr);
                         continue;
@@ -139,6 +141,20 @@ class HW {
                 if (blocSize == 0) blocSize = 0x10000;
                 uint32_t size = blocSize * (bcr & 0xffff);
                 madr = madr + size * 4;
+            }
+            if constexpr ((n == 2) || (n == 4)) {
+                // A block that leaves the window stops the channel: MADR and BCR stay at that block.
+                const uint32_t start = mem->template getMADR<n>() & 0x7ffffc;
+                const uint64_t blockBytes = uint64_t(bcr & 0xffff) * 4;
+                const uint32_t blocks = bcr >> 16;
+                const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
+                if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
+                    const uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;
+                    mem->template setMADR<n>(start + moved * blockBytes);
+                    mem->template setBCR<n>(((blocks - moved) << 16) | (bcr & 0xffff));
+                    mem->dmaInterruptError();
+                    return;
+                }
             }
             mem->template setMADR<n>(madr);
             if (mode == 0) {

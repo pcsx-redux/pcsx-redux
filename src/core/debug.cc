@@ -414,22 +414,23 @@ void PCSX::Debug::checkDMARange(unsigned c, uint32_t address, uint32_t len, bool
     logDMAAccess(address, len, isWrite);
 }
 
-// A DMA address that runs past the end of RAM continues at the start of it, so a range that crosses
-// the end is checked as two: the part up to the end, and the wrapped part from address 0.
-// The wrapped part keeps the segment bits and the RAM mirror of the original address, and is capped
-// at the size of RAM. MSAN addresses are linear and never wrap.
-void PCSX::Debug::checkDMA(unsigned c, uint32_t address, uint32_t len, bool isWrite) {
+// Past the end of RAM a DMA goes on into the mirror, that is from address 0, up to the end of the 8MB
+// window where it stops. So a range that crosses the end of RAM is checked as two: the part up to it,
+// and the rest from address 0, capped at the size of RAM. The second part keeps the segment bits of the
+// original address. MSAN addresses are linear.
+void PCSX::Debug::checkDMA(unsigned c, uint32_t address, uint64_t len, bool isWrite) {
     const uint32_t ramSize = g_emulator->getRamMask() + 1;
     const uint32_t physical = address & 0x1fffffff;
     const uint32_t offset = physical & (ramSize - 1);
     const bool msan = g_emulator->m_mem->msanInitialized() && Memory::inMsanRange(address);
-    if (msan || (physical >= 0x800000) || (len <= ramSize - offset)) {
-        checkDMARange(c, address, len, isWrite);
+    if (msan || (physical >= Memory::c_dmaWindow)) {
+        checkDMARange(c, address, std::min<uint64_t>(len, UINT32_MAX), isWrite);
         return;
     }
-    const uint32_t first = ramSize - offset;
+    len = std::min<uint64_t>(len, Memory::c_dmaWindow - physical);
+    const uint32_t first = std::min<uint64_t>(len, ramSize - offset);
     checkDMARange(c, address, first, isWrite);
-    checkDMARange(c, address & ~(ramSize - 1), std::min(len - first, ramSize), isWrite);
+    if (len > first) checkDMARange(c, address & ~(ramSize - 1), std::min<uint64_t>(len - first, ramSize), isWrite);
 }
 
 void PCSX::Debug::noteReplayHit(uint32_t normalizedAddress, BreakpointType type, uint32_t width) {
