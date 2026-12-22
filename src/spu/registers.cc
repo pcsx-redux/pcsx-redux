@@ -382,31 +382,23 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
     } else {
         switch (r) {
             case H_SPUaddr:
-                spuAddr = (uint32_t)val * 8;
+                setTransferAddress((uint32_t)val * 8, cycle);
                 g_emulator->m_spuLogger->log(SPULogger::Kind::TransferAddr, spuAddr, 0, val);
                 return;
 
-            case H_SPUdata: {
-                // The mixer reads sound RAM as it plays, so it has to be exactly here when the
-                // word changes under it.
-                catchUp(cycle);
-                settleWalks(cycle);
-                std::lock_guard<std::mutex> lock(cbMtx);
-                g_emulator->m_spuLogger->log(SPULogger::Kind::PIOWrite, spuAddr, 2, val);
-                spuMem[spuAddr >> 1] = val;
-                spuAddr += 2;
-                if (spuAddr > 0x7ffff) {
-                    spuAddr = 0;
-                }
+            case H_SPUdata:
+                pushFifo(val, cycle);
                 return;
-            }
 
             case H_SPUctrl:
                 setEnabled(val & ControlFlags::Enable, cycle);
+                setTransferMode(val, cycle);
+                if (cycleToSample(cycle) != cycleToSample(m_ctrlCycle)) m_ctrlBefore = m_ctrlShadow;
+                m_ctrlCycle = cycle;
                 m_ctrlShadow = val;
                 m_ctrlWritesPending++;
                 if (m_dmaWaiting) dma4Resume();
-                armCaptureIrq();
+                armEvents();
                 break;
 
             case H_SPUmvolL:
@@ -418,7 +410,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
 
             case H_SPUirqAddr:
                 spuIrq = val;
-                armCaptureIrq();
+                armEvents();
                 break;
 
             // SPUSTAT is read-only: a write changes nothing, the IRQ9 flag included.
@@ -809,38 +801,22 @@ uint16_t PCSX::SPU::impl::readRegister(uint32_t reg) {
                 (irqEnabled(readCtrl()) && !(spuStat & StatusFlags::IRQFlag))) {
                 catchUp(readerCycle());
             }
+            raiseTransferIrq(readerCycle());
             const uint64_t half = cycleToSample(readerCycle()) % kCaptureRegionSamples;
-            uint16_t stat = (spuStat & ~StatusFlags::SPUModeMask) | (readCtrl() & StatusFlags::SPUModeMask);
+            uint16_t stat = (spuStat & StatusFlags::IRQFlag) | transferStatus(readerCycle());
             if (half & kCaptureHalfMarker) {
                 stat |= StatusFlags::CBIndex;
             } else {
                 stat &= ~StatusFlags::CBIndex;
             }
-            // Bits 7 and 9 rise together once a write DMA's data has landed in sound RAM, and read
-            // set again when DMA write mode comes back on before the next transfer. They are shown
-            // only while SPUSTAT's own bit 5 reads set, so they agree with the mode bits returned here:
-            // modplayer's SPUWaitIdle, which the OpenBIOS shell runs after its upload with the mode at
-            // stop, waits for (SPUSTAT & 0x7ff) == 0.
-            if ((stat & 0x20) && m_writeDMALandedCycle && readerCycle() >= m_writeDMALandedCycle) {
-                stat |= StatusFlags::DMARWRequest | StatusFlags::DMAReadRequest;
-            }
             return stat;
         }
 
+        // The transfer address and the data port read back what the CPU wrote there last. No read goes to
+        // sound RAM, whatever the transfer mode (SCPH-1001, SCPH-5501, SCPH-7001).
         case H_SPUaddr:
-            return (uint16_t)(spuAddr >> 3);
-
-        case H_SPUdata: {
-            catchUp(readerCycle());
-            std::lock_guard<std::mutex> lock(cbMtx);
-            uint16_t s = spuMem[spuAddr >> 1];
-            spuAddr += 2;
-
-            if (spuAddr > 0x7ffff) {
-                spuAddr = 0;
-            }
-            return s;
-        }
+        case H_SPUdata:
+            break;
 
         case H_SPUirqAddr:
             return spuIrq;

@@ -150,7 +150,8 @@ TEST_F(SPUDMAStale, ClearedWriteDoesNotEndTheNextTransfer) {
     m_hw->write16(c_spucnt, 0x8020);
     EXPECT_FALSE(m_spu->getDMAWaiting());
     EXPECT_TRUE(chcr() & c_busy);
-    runTo(c_oldCompletion + 1000 + 150 + 3 * 1109);
+    // Up to 200 cycles more or less, by where in a sample it starts.
+    runTo(c_oldCompletion + 1000 + 150 + 3 * 1109 + 200);
     EXPECT_FALSE(chcr() & c_busy);
     EXPECT_TRUE(dicr() & c_dma4Flag);
 }

@@ -1238,6 +1238,9 @@ TEST_F(SPUMix, AnUploadOverAFinishedVoice) {
         } else {
             write(H_SPUaddr, 0x3000 >> 3);
             for (const uint16_t halfword : loops) write(H_SPUdata, halfword);
+            write(H_SPUctrl, 0xc010);
+            mix(3);
+            write(H_SPUctrl, 0xc000);
         }
         EXPECT_EQ(m_spu->readRegister(0x0c1c), 0);
         mix(100);

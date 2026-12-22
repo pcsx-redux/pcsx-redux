@@ -236,8 +236,7 @@ typedef Protobuf::RepeatedField<Protobuf::Int32, 20, TYPESTRING("reverbFirOutR")
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("reverbCurrAddr"), 28> SPUReverbCurrAddr;
 // The noise clock's position in its period, in samples. Older states carry noiseCount instead.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("noisePosition"), 29> SPUNoisePosition;
-// CPU cycle at which SPUSTAT bits 7 and 9 rise after a sound RAM write DMA; 0 while they are low
-typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("writeDMALandedCycle"), 30> SPUWriteDMALandedCycle;
+// Skip ID 30, a cycle that the transfer fields below give.
 // The XA resampler (SPU::XAResampler): its last 32 inputs and where the next one goes, its last 64
 // steps at 132.3 kHz, its position, and the de-emphasis filters. A state saved without them loads
 // zeroes, and one from before the steps were saved loads silence for them.
@@ -265,14 +264,31 @@ typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelR"), 46> SPUMainLe
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keysOn"), 47> SPUKeysOn;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keysOff"), 48> SPUKeysOff;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("keysCycle"), 49> SPUKeysCycle;
+// The last sound RAM transfer (SPU::Transfer), the halfwords in the FIFO, and SPUCNT as it was before
+// its last write, with the cycle of that. A state saved without them loads as no transfer at all.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferKind"), 50> SPUTransferKind;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferStart"), 51> SPUTransferStart;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferCount"), 52> SPUTransferCount;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferBlock"), 53> SPUTransferBlock;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferRefill"), 54> SPUTransferRefill;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferEnd"), 55> SPUTransferEnd;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("fifoCount"), 56> SPUFifoCount;
+typedef Protobuf::RepeatedField<Protobuf::Int16, 32, TYPESTRING("fifo"), 57> SPUFifo;
+typedef Protobuf::Field<Protobuf::UInt16, TYPESTRING("ctrlBefore"), 58> SPUCtrlBefore;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("ctrlCycle"), 59> SPUCtrlCycle;
+// When SPUSTAT shows an IRQ9 that the transfer address has raised already; 0 for none.
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferIrqCycle"), 60> SPUTransferIrqCycle;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferSince"), 61> SPUTransferSince;
 
 typedef Protobuf::Message<
     TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
     CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx,
     SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR,
-    SPUReverbCurrAddr, SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL, SPUXARingR, SPUXARingPos, SPUCDFeedCycle,
+    SPUReverbCurrAddr, SPUNoisePosition, SPUXARingL, SPUXARingR, SPUXARingPos, SPUCDFeedCycle,
     SPUDMAWaiting, SPUXAStepsL, SPUXAStepsR, SPUXAStepPos, SPUXAPhase, SPUXAStepsTaken, SPUXAEmphasis,
-    SPUMainLevelL, SPUMainLevelR, SPUKeysOn, SPUKeysOff, SPUKeysCycle>
+    SPUMainLevelL, SPUMainLevelR, SPUKeysOn, SPUKeysOff, SPUKeysCycle, SPUTransferKind,
+    SPUTransferStart, SPUTransferCount, SPUTransferBlock, SPUTransferRefill, SPUTransferEnd, SPUFifoCount, SPUFifo,
+    SPUCtrlBefore, SPUCtrlCycle, SPUTransferIrqCycle, SPUTransferSince>
     SPU;
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;
 

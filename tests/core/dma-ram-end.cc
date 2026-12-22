@@ -176,6 +176,7 @@ class DMARamEnd : public ::testing::Test {
         m_hw->write16(0x1f801daa, 0x8020);  // SPUCNT: DMA write
         dma(4, ram - c_tail, (1 << 16) | c_words, 0x01000201);
         uint16_t back[c_words * 2];
+        m_emulator->m_cpu->m_regs.cycle += 3 * 768;  // or what has not landed goes to the new address
         m_hw->write16(0x1f801da6, 0);
         m_spu->readDMAMem(back, c_words * 2);
         for (unsigned i = 0; i < c_words * 2; i++) EXPECT_EQ(back[i], 0x0400 + i / 2) << "halfword " << i;

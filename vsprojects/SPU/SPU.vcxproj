@@ -149,6 +149,7 @@
     <ClInclude Include="..\..\src\spu\rounding-probe.h" />
     <ClInclude Include="..\..\src\spu\sdlaudio.h" />
     <ClInclude Include="..\..\src\spu\settings.h" />
+    <ClInclude Include="..\..\src\spu\transfer.h" />
     <ClInclude Include="..\..\src\spu\types.h" />
     <ClInclude Include="..\..\src\spu\volume.h" />
   </ItemGroup>

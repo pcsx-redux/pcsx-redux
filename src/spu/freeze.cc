@@ -33,6 +33,7 @@ static constexpr uint32_t c_readoutPresent = 1 << 24;
 static constexpr uint32_t c_readoutEndsNext = 1 << 25;
 
 void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
+    settleTransfer(PCSX::g_emulator->m_cpu->m_regs.cycle);
     // Mix up to the CPU's cycle so every queued write is applied: the saved voice state is
     // then the state at that cycle, and the queue itself never needs saving.
     catchUp(PCSX::g_emulator->m_cpu->m_regs.cycle);
@@ -88,7 +89,21 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     spu.get<SaveStates::SPUCtrl>().value = spuCtrl;
     spu.get<SaveStates::SPUStat>().value = spuStat;
     spu.get<SaveStates::SPUEndx>().value = spuEndx;
-    spu.get<SaveStates::SPUWriteDMALandedCycle>().value = m_writeDMALandedCycle;
+    spu.get<SaveStates::SPUTransferKind>().value = static_cast<uint32_t>(m_transfer.kind);
+    spu.get<SaveStates::SPUTransferStart>().value = m_transfer.start;
+    spu.get<SaveStates::SPUTransferCount>().value = m_transfer.count;
+    spu.get<SaveStates::SPUTransferBlock>().value = m_transfer.block;
+    spu.get<SaveStates::SPUTransferRefill>().value = m_transfer.refill;
+    spu.get<SaveStates::SPUTransferEnd>().value = m_transfer.end;
+    spu.get<SaveStates::SPUTransferSince>().value = m_transfer.since;
+    spu.get<SaveStates::SPUFifoCount>().value = m_fifoCount;
+    auto &fifo = spu.get<SaveStates::SPUFifo>();
+    fifo.count = Transfer::kFifoSize;
+    for (unsigned i = 0; i < Transfer::kFifoSize; i++) fifo.value[i].value = m_fifo[i];
+    spu.get<SaveStates::SPUCtrlBefore>().value = m_ctrlBefore;
+    spu.get<SaveStates::SPUCtrlCycle>().value = m_ctrlCycle;
+    const bool owed = m_transferIrqCycle && PCSX::g_emulator->m_cpu->m_regs.cycle >= m_transferMatchCycle;
+    spu.get<SaveStates::SPUTransferIrqCycle>().value = owed ? m_transferIrqCycle : 0;
     spu.get<SaveStates::SPUDMAWaiting>().value = m_dmaWaiting;
     spu.get<SaveStates::SPUMainVolWritten>().value = mixVolumeWrittenMask();
     spu.get<SaveStates::SPUMainLevelL>().value = m_mainVolume.leftLevel();
@@ -136,6 +151,8 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     if (running) RemoveThread();
     // Writes still queued from before the load belong to the state being replaced.
     m_eventsApplied = m_eventsPushed.load();
+    // So does its transfer: the replay of SPUCNT below must not finish it over the sound RAM of the state.
+    forgetTransfer();
     // The CPU registers are already restored: restart the mixer clock at their cycle.
     resync(PCSX::g_emulator->m_cpu->m_regs.cycle);
 
@@ -199,17 +216,11 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
         s_chan[i].data.get<Chan::IrqDone>().value = 0;
     }
 
-    // openWith() used to start the transfer address at 0xffffffff, so a state saved before the guest
-    // set it holds that, outside sound RAM. It loads as 0, where an SPU opened now starts.
-    const uint32_t savedAddr = spu.get<SaveStates::SPUAddr>().value;
-    spuAddr = savedAddr < c_spuRamSize ? savedAddr : 0;
     spuCtrl = spu.get<SaveStates::SPUCtrl>().value;
     // Only the IRQ9 flag and the capture-half bit are the SPU's own; older states can carry
     // whatever a guest wrote over the rest.
     spuStat = spu.get<SaveStates::SPUStat>().value & (StatusFlags::IRQFlag | StatusFlags::CBIndex);
     spuEndx = spu.get<SaveStates::SPUEndx>().value & 0xffffff;
-    // Older states lack it and load as 0, bits 7 and 9 low.
-    m_writeDMALandedCycle = spu.get<SaveStates::SPUWriteDMALandedCycle>().value;
     m_dmaWaiting = spu.get<SaveStates::SPUDMAWaiting>().value;
 
     // Older states lack the XA resampler and the CD feed cycle, and load them as an SPU just opened
@@ -283,6 +294,40 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     m_keySlot.keys = m_keys;
     m_keySlot.pending = m_keysPending && !keysLookedAt(PCSX::g_emulator->m_cpu->m_regs.cycle);
     readRepeatAddresses();
+
+    // After the replay of SPUCNT above, which would start a transfer.
+    // openWith() used to start the transfer address at 0xffffffff, so a state saved before the guest
+    // set it holds that, outside sound RAM. It loads as 0, where an SPU opened now starts.
+    const uint32_t savedAddr = spu.get<SaveStates::SPUAddr>().value;
+    spuAddr = savedAddr < c_spuRamSize ? savedAddr : 0;
+    m_transfer = {};
+    const uint32_t kind = spu.get<SaveStates::SPUTransferKind>().value;
+    const uint32_t block = spu.get<SaveStates::SPUTransferBlock>().value;
+    if (kind <= static_cast<uint32_t>(Transfer::Kind::Read) && block <= Transfer::kFifoSize) {
+        m_transfer.kind = static_cast<Transfer::Kind>(kind);
+        m_transfer.start = spu.get<SaveStates::SPUTransferStart>().value;
+        // BCR counts no more blocks than this.
+        m_transfer.count = std::min(spu.get<SaveStates::SPUTransferCount>().value, 0xffff * Transfer::kFifoSize);
+        m_transfer.block = block;
+        m_transfer.refill = spu.get<SaveStates::SPUTransferRefill>().value;
+        m_transfer.end = spu.get<SaveStates::SPUTransferEnd>().value & Transfer::kAddressMask;
+        m_transfer.landed = m_transfer.landing(m_transfer.count);
+        m_transfer.since = spu.get<SaveStates::SPUTransferSince>().value;
+    }
+    m_fifoCount = std::min(spu.get<SaveStates::SPUFifoCount>().value, Transfer::kFifoSize);
+    for (unsigned i = 0; i < Transfer::kFifoSize; i++) m_fifo[i] = spu.get<SaveStates::SPUFifo>().value[i].value;
+    // save() has put into sound RAM what had moved by then.
+    m_fifoMoving = m_transfer.kind == Transfer::Kind::Manual
+                       ? std::min(m_transfer.left(PCSX::g_emulator->m_cpu->m_regs.cycle), m_fifoCount)
+                       : 0;
+    m_replacedCount = 0;
+    m_ctrlBefore = spu.get<SaveStates::SPUCtrlBefore>().value;
+    m_ctrlCycle = spu.get<SaveStates::SPUCtrlCycle>().value;
+    // An IRQ9 that is owed already shows at the end of this sample.
+    m_transferMatchCycle = 0;
+    m_transferIrqCycle = std::min(spu.get<SaveStates::SPUTransferIrqCycle>().value,
+                                  sampleToCycle(sampleAfter(PCSX::g_emulator->m_cpu->m_regs.cycle)));
+    armEvents();
 
     // Start sound processing again.
     if (running) SetupThread();

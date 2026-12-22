@@ -30,11 +30,9 @@ void spuInterrupt() {
     mem->dmaInterrupt<4>();
 }
 
-// How long a write DMA into sound RAM keeps CHCR busy. After each block the SPU raises its DMA
-// request again only some 1000 cycles later, so a long upload takes frames, not microseconds. With
-// 16-word blocks and the BIOS DEV4 timing, SCPH-1001 and SCPH-5501 keep CHCR busy about 150 cycles
-// for one block and about 1109 more for each further block (607 blocks: 672k cycles).
-static uint32_t spuWriteDMACycles(uint32_t blocks) { return blocks ? 150 + (blocks - 1) * 1109 : 1; }
+// The SPU's FIFO: of a larger block the rest does not reach sound RAM, or reads as the last halfword
+// over and over (SCPH-1001, 5501, 7001).
+static constexpr uint32_t c_spuFifoWords = 16;
 
 // The SPU asks for a sync-1 DMA4 block while SPUCNT's transfer mode is DMA write (2) for a
 // transfer into sound RAM, or DMA read (3) for one out of it. It asks for none while it is off.
@@ -62,7 +60,8 @@ static bool dma4Sync1(uint32_t chcr) {
     uint32_t blocks = bcr >> 16;
     const uint32_t step = (chcr & 2) ? uint32_t(-4) : 4u;
     const bool toSpu = chcr & 1;
-    uint32_t moved = 0;
+    uint32_t moved = 0;   // out of or into RAM
+    uint32_t landed = 0;  // and into or out of sound RAM
     spu->setDMAWaiting(false);
 
     // Returns false if the block runs out of the window, which stops the channel at that block.
@@ -72,15 +71,21 @@ static bool dma4Sync1(uint32_t chcr) {
                                                spu->getTransferAddr(), bs * 4, madr);
         }
         uint32_t i = 0;
+        uint16_t last = 0;
         for (; lands && i < bs; i++) {
             const uint32_t addr = madr + i * step;
             if (!mem->dmaReaches(addr)) break;
             uint16_t *p = mem->getPointer<uint16_t>(addr);
             if (!p) continue;
             if (toSpu) {
-                spu->writeDMAMem(p, 2);
+                if (i < c_spuFifoWords) spu->writeDMAMem(p, 2);
             } else {
-                spu->readDMAMem(p, 2);
+                if (i < c_spuFifoWords) {
+                    spu->readDMAMem(p, 2);
+                    last = p[1];
+                } else {
+                    p[0] = p[1] = last;
+                }
                 mem->msanDmaWrite(addr, 4);
                 PCSX::g_emulator->m_cpu->Clear(addr, 1);
             }
@@ -95,6 +100,7 @@ static bool dma4Sync1(uint32_t chcr) {
         madr += bs * step;
         blocks--;
         moved++;
+        if (lands) landed++;
         return true;
     };
     auto stop = [&]() {
@@ -120,9 +126,8 @@ static bool dma4Sync1(uint32_t chcr) {
     }
     mem->setMADR<4>(madr);
     mem->setBCR<4>(bs);
-    const uint32_t cycles = toSpu ? spuWriteDMACycles(moved) : moved * bs / 2;
-    scheduleSPUDMAIRQ(cycles ? cycles : 1);
-    if (toSpu) spu->writeDMAEndsAt(PCSX::g_emulator->m_cpu->m_regs.cycle + cycles);
+    const uint32_t cycles = landed ? spu->dmaStarted(landed, bs, toSpu) : 0;
+    scheduleSPUDMAIRQ(cycles + (moved - landed) * (150 + bs) + 1);
     return true;
 }
 
@@ -156,8 +161,10 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
     if (PCSX::g_emulator->m_spu->getDMAWaiting()) return true;
     // A new transfer: whatever completion an earlier one scheduled is not its own.
     PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::SPUDMA);
-    // Sync 1 that is forced (bit 28), steps backwards (bit 1), or that the SPU is not asking for yet.
-    if ((chcr & 0x00000600) == 0x00000200 && ((chcr & 0x10000002) || !spuRequests(chcr))) {
+    // Sync 1 that is forced (bit 28), steps backwards (bit 1), that the SPU is not asking for yet, or with
+    // blocks its FIFO has no room for.
+    if ((chcr & 0x00000600) == 0x00000200 &&
+        ((chcr & 0x10000002) || !spuRequests(chcr) || (bcr & 0xffff) > c_spuFifoWords)) {
         return dma4Sync1(chcr);
     }
     auto &mem = PCSX::g_emulator->m_mem;
@@ -178,11 +185,7 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
             });
             if (debug) PCSX::g_emulator->m_debug->checkDMA(4, madr, bytes, false);
 
-            {
-                const uint32_t cycles = spuWriteDMACycles(bcr >> 16);
-                scheduleSPUDMAIRQ(cycles);
-                spu->writeDMAEndsAt(PCSX::g_emulator->m_cpu->m_regs.cycle + cycles);
-            }
+            scheduleSPUDMAIRQ(spu->dmaStarted(bcr >> 16, bcr & 0xffff, true));
             return false;
 
         case 0x01000200:  // spu to cpu transfer
@@ -195,12 +198,7 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
             mem->msanDmaWrite(madr, bytes);
             if (debug) PCSX::g_emulator->m_debug->checkDMA(4, madr, bytes, true);
 
-#if 1
-            scheduleSPUDMAIRQ((bcr >> 16) * (bcr & 0xffff) / 2);
-#else
-            // Experimental burst dma transfer (0.333x max)
-            scheduleSPUDMAIRQ((bcr >> 16) * (bcr & 0xffff) / 3);
-#endif
+            scheduleSPUDMAIRQ(spu->dmaStarted(bcr >> 16, bcr & 0xffff, false));
             return false;
 
         default:

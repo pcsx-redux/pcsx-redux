@@ -36,6 +36,7 @@
 #include "spu/noise.h"
 #include "spu/reverb.h"
 #include "spu/sdlaudio.h"
+#include "spu/transfer.h"
 #include "spu/types.h"
 #include "spu/xa-resampler.h"
 #include "support/file.h"
@@ -100,10 +101,10 @@ class impl final : public SPUInterface {
     bool getDMAWaiting() final { return m_dmaWaiting; }
     void setDMAWaiting(bool waiting) final { m_dmaWaiting = waiting; }
     void resetCaptureBuffer() final;
-    void captureIrqDue() final;
+    void eventDue() final;
     void writeDMAMem(uint16_t *, int) final;
     void readDMAMem(uint16_t *, int) final;
-    void writeDMAEndsAt(uint64_t endCycle) final;
+    uint32_t dmaStarted(uint32_t blocks, uint32_t blockWords, bool toSpu) final;
     virtual void playADPCMchannel(xa_decode_t *) final;
     void setXAVolume(const uint8_t atv[4]) final {
         for (unsigned i = 0; i < 4; i++) xaAtv[i] = atv[i];
@@ -220,6 +221,9 @@ class impl final : public SPUInterface {
             CDReverbEnable = 1 << 2,        // 20=Off, 1=On (for CD-DA and XA-ADPCM)
             ExternalReverbEnable = 1 << 3,  // 3 0=Off, 1=On
             RAMTransferModeMask = 0x0030,   // 5-4 0=Stop, 1=ManualWrite, 2=DMAwrite, 3=DMAread
+            TransferManual = 0x0010,
+            TransferDMAWrite = 0x0020,
+            TransferDMARead = 0x0030,
             IRQEnable = 1 << 6,             // 6 0=Disabled/Acknowledge, 1=Enabled; only when Bit15=1
             ReverbMasterEnable = 1 << 7,    // 7 0=Disabled, 1=Enabled
             NoiseStepMask = 0x0300,         // 9-8 0..03h = Step "4,5,6,7"
@@ -239,9 +243,9 @@ class impl final : public SPUInterface {
             SPUModeMask = 0x3f,        // 5-0 Current SPU Mode(same as SPUCNT.Bit5 - 0, but, applied a bit delayed)
             IRQFlag = 1 << 6,          // 6 IRQ9 Flag (0=No, 1=Interrupt Request)
             DMARWRequest = 1 << 7,     // 7 Data Transfer DMA Read/Write Request seems to be same as SPUCNT.Bit5
-            DMAWriteRequest = 1 << 8,  // 8 Data Transfer DMA Write Request (0=No, 1=Yes)
-            DMAReadRequest = 1 << 9,   // 9 Data Transfer DMA Read Request (0=No, 1=Yes)
-            DMABusy = 1 << 10,         // 10 Data Transfer Busy Flag (0=Ready, 1=Busy)
+            DMAReadRequest = 1 << 8,   // 8 Data Transfer DMA Read Request (0=No, 1=Yes)
+            DMAWriteRequest = 1 << 9,  // 9 Data Transfer DMA Write Request (0=No, 1=Yes)
+            DMABusy = 1 << 10,         // 10 A transfer by hand is running (0=Ready, 1=Busy)
             CBIndex = 1 << 11,         // 11 Writing to First/Second half of Capture Buffers (0=First, 1=Second)
             // 15-12 Unknown/Unused (seems to be usually zero)
         };
@@ -330,9 +334,19 @@ class impl final : public SPUInterface {
     // CPU thread. Returns once every sample up to `cycle` is mixed and every queued write
     // applied. A no-op while the mixer thread is not running.
     void catchUp(uint64_t cycle);
-    // CPU thread. Schedules Schedule::SPUIRQ at the next sample the capture/decode-buffer
-    // walk reaches the IRQ address, or clears it when that address is outside 0..0xfff.
-    void armCaptureIrq();
+    // CPU thread. Schedules Schedule::SPUIRQ for whatever comes first: the sample at which the
+    // capture/decode-buffer walk reaches the IRQ address, the one at which a transfer does, or the end
+    // of a transfer by hand.
+    void armEvents();
+    void findTransferIrq(uint64_t now);
+    void raiseTransferIrq(uint64_t cycle);
+    void forgetTransfer();
+    bool takeBack(uint32_t n, uint16_t *to, uint64_t cycle);
+    void settleTransfer(uint64_t cycle);
+    void setTransferMode(uint16_t ctrl, uint64_t cycle);
+    void setTransferAddress(uint32_t address, uint64_t cycle);
+    void pushFifo(uint16_t val, uint64_t cycle);
+    uint16_t transferStatus(uint64_t cycle) const;
     // CPU thread. Stops the mixer, applies whatever is queued, and restarts it at `cycle`.
     void resync(uint64_t cycle);
     void pushEvent(uint64_t cycle, uint32_t reg, uint16_t value);
@@ -534,13 +548,28 @@ class impl final : public SPUInterface {
     // The mixer thread writes these; the CPU thread reads SPUSTAT, so they stay atomic.
     std::atomic<uint16_t> spuCtrl = 0;
     std::atomic<uint16_t> spuStat = 0;
-    // CPU cycle at which the last sound RAM write DMA's data lands and SPUSTAT bits 7 and 9 rise;
-    // 0 while they are low. CPU thread only: the bits are put in at read time.
-    uint64_t m_writeDMALandedCycle = 0;
+    // The last sound RAM transfer, and what the CPU wrote to the data port that is not in sound RAM
+    // yet. In the DMA read mode it is what the FIFO read before the transfer address was written again.
+    // CPU thread only.
+    Transfer m_transfer;
+    uint16_t m_fifo[Transfer::kFifoSize] = {};
+    uint32_t m_fifoCount = 0;
+    // How many of these belong to the transfer by hand that is running. The others wait for SPUCNT.
+    uint32_t m_fifoMoving = 0;
+    // What the last halfwords of a DMA write replaced, by address, for a stop before they have landed.
+    uint16_t m_replaced[Transfer::kFifoSize] = {};
+    uint32_t m_replacedCount = 0;
+    // The cycle SPUSTAT shows an IRQ9 from the transfer address at, 0 for none, and the one at which the
+    // address gets there.
+    uint64_t m_transferIrqCycle = 0;
+    uint64_t m_transferMatchCycle = 0;
+    // SPUSTAT is put together once per sample: SPUCNT before its last write, and when that was.
+    uint16_t m_ctrlBefore = 0;
+    uint64_t m_ctrlCycle = 0;
     // See SPUInterface::getDMAWaiting. CPU thread only.
     bool m_dmaWaiting = false;
     uint16_t spuIrq = 0;
-    // Sound RAM transfer address, in bytes.
+    // Sound RAM transfer address, in bytes: where the next halfword of the CPU's side goes or comes from.
     uint32_t spuAddr = 0;
     // Thread handling.
     std::atomic<int> endThread = 0;
