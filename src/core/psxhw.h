@@ -41,8 +41,7 @@ class HW {
   private:
     void clearDelaySizeBit30(uint32_t hwadd);
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    uint32_t dma1BlocksInWindow(uint32_t madr, uint32_t bcr);
+    bool dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
     bool dma2(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma3(uint32_t madr, uint32_t bcr, uint32_t chcr);
 
@@ -75,7 +74,7 @@ class HW {
             if constexpr (n == 0) {
                 dma0(madr, bcr, chcr);
             } else if constexpr (n == 1) {
-                dma1(madr, bcr, chcr);
+                if (dma1(madr, bcr, chcr)) return;
             } else if constexpr (n == 2) {
                 if (dma2(madr, bcr, chcr)) return;
             } else if constexpr (n == 3) {
@@ -151,7 +150,6 @@ class HW {
                 const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
                 if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
                     uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;
-                    if constexpr (n == 1) moved = dma1BlocksInWindow(start, bcr);
                     mem->template setMADR<n>(start + moved * blockBytes);
                     mem->template setBCR<n>(((blocks - moved) << 16) | (bcr & 0xffff));
                     mem->dmaInterruptError();

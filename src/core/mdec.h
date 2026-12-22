@@ -37,9 +37,8 @@ class MDEC {
     uint32_t read0();
     uint32_t read1();
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    // How many blocks of that DMA1 land in the window in full. The first one that does not stops it.
-    uint32_t dma1Blocks(uint32_t madr, uint32_t bcr) const;
+    // Sets MADR, BCR and the bus error itself, when it runs. False if it does not take that CHCR.
+    bool dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void scheduledCallback0();
     void scheduledCallback1();
 
@@ -106,7 +105,7 @@ class MDEC {
     void standardTables_init();
     void nextMacroblock();
     void readStream(void *dest, uint32_t address, uint32_t words) const;
-    uint32_t dma1Word(uint32_t word) const;
+    void dma1Words(uint32_t adr, uint32_t blocks, uint32_t dmaBlock, bool rgb15, bool debug);
 };
 
 }  // namespace PCSX

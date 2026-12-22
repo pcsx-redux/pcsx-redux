@@ -512,12 +512,109 @@ TEST_F(MDECRamEnd, SaveStateKeepsAHalfTakenMacroblock) {
     dmaIn(0x38000020, c_stream);
     dma(1, 0x40000, (5 << 16) | 32, 0x01000200);
     const std::string state = PCSX::SaveStates::save();
-    dma(1, 0x40000 + 160 * 4, (11 << 16) | 32, 0x01000200);
+    const uint32_t madr = m_hw->read32(0x1f801090);
+    EXPECT_EQ(madr, 0x40000u + 132 * 4);
+    dma(1, madr, (11 << 16) | 32, 0x01000200);
     for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
     ASSERT_TRUE(PCSX::SaveStates::load(state));
-    EXPECT_EQ(wram32(0x40000 + 160 * 4), 0u);
-    dma(1, 0x40000 + 160 * 4, (11 << 16) | 32, 0x01000200);
+    EXPECT_EQ(wram32(madr), 0u);
+    dma(1, madr, (11 << 16) | 32, 0x01000200);
     for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
+}
+
+// Where MADR goes, and how the rest of the picture is laid out from a new MADR, on SCPH-1000, 5501 and 7001.
+TEST_F(MDECRamEnd, PictureTakenInTwoTransfers) {
+    struct Case {
+        uint32_t bcr1, moved1, bcr2, moved2;
+        std::string lines;  // of the second one: which 8x8 block each 4-word line is from
+    };
+    const Case cases[] = {
+        {0x00010020, 4, 0x000f0020, 508, "1.1.1.1.1.1.1.1222222222222222245454545454545456"},
+        {0x00010004, 8, 0x00150018, 500, "010101010101012222222222222222454545454545454567"},
+        {0x00010004, 8, 0x007f0004, 504, "010101010101012222222222222222454545454545454567"},
+        {0x00040004, 32, 0x007c0004, 480, "010101012222222222222222454545454545454567676767"},
+        {0x00040004, 32, 0x000f0020, 452, "010101012222222222222222454545454545454567676767"},
+        {0x00010010, 32, 0x001f0010, 480, "010101012222222222222222454545454545454567676767"},
+        {0x00010020, 4, 0x00780004, 508, "1.1.1.1.1.1.1.1222222222222222245454545454545456"},
+    };
+    for (auto& c : cases) {
+        SCOPED_TRACE(testing::Message() << std::hex << c.bcr1 << " then " << c.bcr2);
+        setUpMdec();
+        memset(m_emulator->m_mem->m_wram + 0x40000, 0xa5, 0x2000);
+        dmaIn(0x38000020, c_stream);
+        dma(1, 0x40000, c.bcr1, 0x01000200);
+        EXPECT_EQ(m_hw->read32(0x1f801090), 0x40000u + c.moved1 * 4);
+        dma(1, 0x41000, c.bcr2, 0x01000200);
+        EXPECT_EQ(m_hw->read32(0x1f801090), 0x41000u + c.moved2 * 4);
+        std::string lines;
+        for (unsigned l = 0; l < c.lines.size(); l++) {
+            const uint32_t word = wram32(0x41000 + 16 * l);
+            // Blocks 2 and 3 are the same grey, so the first one that matches gets the line.
+            char from = '.';
+            for (unsigned b = 0; (from == '.') && (b < 10); b++) {
+                if (word == m_ref[(b / 4) * 128 + (b & 2) * 32 + (b & 1) * 4]) from = '0' + b;
+            }
+            lines += from;
+        }
+        EXPECT_EQ(lines, c.lines);
+        TearDown();
+        SetUp();
+    }
+}
+
+// The same in 24bpp, two words a letter, from 32 words before the second MADR. The corrections MADR gets can
+// take it below where it started. SCPH-1001, 5501 and 7001.
+TEST_F(MDECRamEnd, Picture24bppTakenInTwoTransfers) {
+    struct Case {
+        uint32_t bcr1, moved1, bcr2, moved2;
+        std::string words;
+    };
+    const Case cases[] = {
+        {0x00010020, 62, 0x00170020, 706,
+         "111...111...111.00111000111000111222333222333222333222333222333222333222333222333444555444555444"},
+        {0x00010004, 4, 0x001f0018, 726,
+         "................01110001110001110001110001110001110001110001112223332223332223332223332223332223"},
+        {0x00010004, 4, 0x00bf0004, 764,
+         "................01110001110001110001110001110001110001110001112223332223332223332223332223332223"},
+        {0x00030010, 6, 0x002d0010, 762,
+         "................111...111...111...111...111...111...111...11122233322233322233322233322233322233"},
+        {0x00010020, 62, 0x00b80004, 706,
+         "111...111...111.00111000111000111222333222333222333222333222333222333222333222333444555444555444"},
+        {0x00030020, 96, 0x00150020, 672,
+         "................22233322233322233322233322233322233322233322233344455544455544455544455544455544"},
+        {0x00020020, 34, 0x00160020, 734,
+         "................1...111...111...111...111...1112223332223332223332223332223332223332223332223334"},
+        {0x00010008, 14, 0x005f0008, 754,
+         "............111.00111000111000111000111000111000111000111222333222333222333222333222333222333222"},
+    };
+    setUpMdec();
+    dmaIn(0x30000020, c_stream);
+    dma(1, 0x40000, (24 << 16) | 32, 0x01000200);
+    EXPECT_EQ(m_hw->read32(0x1f801090), 0x40000u + 768 * 4);
+    uint32_t grey[8];
+    for (unsigned b = 0; b < 8; b++) grey[b] = wram32(0x40000 + 4 * ((b / 4) * 192 + (b & 2) * 48 + (b & 1) * 6));
+    for (auto& c : cases) {
+        SCOPED_TRACE(testing::Message() << std::hex << c.bcr1 << " then " << c.bcr2);
+        TearDown();
+        SetUp();
+        setUpMdec();
+        memset(m_emulator->m_mem->m_wram + 0x40000, 0xa5, 0x3000);
+        dmaIn(0x30000020, c_stream);
+        dma(1, 0x40000, c.bcr1, 0x01000200);
+        EXPECT_EQ(m_hw->read32(0x1f801090), 0x40000u + c.moved1 * 4);
+        dma(1, 0x41000, c.bcr2, 0x01000200);
+        EXPECT_EQ(m_hw->read32(0x1f801090), 0x41000u + c.moved2 * 4);
+        std::string words;
+        for (unsigned i = 0; i < c.words.size(); i++) {
+            const uint32_t word = wram32(0x41000 - 32 * 4 + 8 * i);
+            char from = '.';
+            for (unsigned b = 0; (from == '.') && (b < 8); b++) {
+                if (word == grey[b]) from = '0' + b;
+            }
+            words += from;
+        }
+        EXPECT_EQ(words, c.words);
+    }
 }
 
 TEST_F(MDECRamEnd, BlockCountZeroRunsOutOfTheWindow) {

@@ -237,31 +237,12 @@ void PCSX::MDEC::scheduledCallback0() {
 #define SIZE_OF_24B_BLOCK (16 * 16 * 3)
 #define SIZE_OF_16B_BLOCK (16 * 16 * 2)
 
-// Where the n-th word that DMA1 moves goes, counted from the start of the transfer. A 15bpp macroblock comes
-// out of the chip one 8x8 block after the other, and DMA1 puts each where it belongs in the 16x16 picture.
-// Only that depth has been measured; 24bpp is taken in memory order.
-uint32_t PCSX::MDEC::dma1Word(uint32_t n) const {
-    if (!(mdec.reg0 & MDEC0_RGB24) || mdec.block_buffer_pos) return n;
-    const uint32_t block = (n / 32) % 4;
-    const uint32_t line = (n / 4) % 8;
-    return (n & ~127) + (block & 2) * 32 + (block & 1) * 4 + line * 8 + n % 4;
-}
+bool PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
+    if (chcr != 0x01000200) return false;
 
-uint32_t PCSX::MDEC::dma1Blocks(uint32_t adr, uint32_t bcr) const {
     const uint32_t blocks = Memory::dmaCount(bcr >> 16);
-    const uint32_t blockSize = bcr & 0xffff;
-    if ((adr >= Memory::c_dmaWindow) || (adr + uint64_t(blocks) * blockSize * 4 <= Memory::c_dmaWindow)) return blocks;
-    const uint32_t room = (Memory::c_dmaWindow - adr) / 4;
-    for (uint32_t n = 0; n < blocks * blockSize; n++) {
-        if (dma1Word(n) >= room) return n / blockSize;
-    }
-    return blocks;
-}
-
-void PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
-    if (chcr != 0x01000200) return;
-
-    const uint32_t words = Memory::dmaCount(bcr >> 16) * (bcr & 0xffff);
+    const uint32_t dmaBlock = bcr & 0xffff;
+    const uint32_t words = blocks * dmaBlock;
     const uint64_t bytes = uint64_t(words) * 4;
     auto &mem = g_emulator->m_mem;
 
@@ -271,30 +252,22 @@ void PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
         mdec.pending_dma1.bcr = bcr;
         mdec.pending_dma1.chcr = chcr;
         /* do not free the dma */
-        return;
+        return true;
     }
 
     const bool debug = g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>();
 
-    // A macroblock is 16x16 pixels of 2 or 3 bytes. The transfer takes as many words as it asked for,
-    // whatever that is in macroblocks: the rest of the last one waits in block_buffer for the next.
-    const uint32_t blockSize = (mdec.reg0 & MDEC0_RGB24) ? SIZE_OF_16B_BLOCK : SIZE_OF_24B_BLOCK;
+    // A macroblock is 16x16 pixels of 2 or 3 bytes. The transfer takes as many words as it asked for, whatever
+    // that is in macroblocks: the MDEC keeps its place in the last one for the next transfer.
+    const bool rgb15 = mdec.reg0 & MDEC0_RGB24;
+    const uint32_t blockSize = rgb15 ? SIZE_OF_16B_BLOCK : SIZE_OF_24B_BLOCK;
     // Left over from a decode in the other depth.
     if (mdec.block_buffer_pos >= blockSize) mdec.block_buffer_pos = 0;
 
-    if ((adr < Memory::c_dmaWindow) && (adr + bytes > Memory::c_dmaWindow)) {
-        // The words are moved one at a time until the first that falls out of the window.
-        const uint32_t room = (Memory::c_dmaWindow - adr) / 4;
-        const uint32_t pos = mdec.block_buffer_pos / 4;
-        for (uint32_t n = 0; n < words; n++) {
-            const uint32_t to = dma1Word(n);
-            if (to >= room) break;
-            if ((pos + n) % (blockSize / 4) == 0) nextMacroblock();
-            auto *p = mem->getPointer<uint8_t>(adr + to * 4);
-            if (p) memcpy(p, mdec.block_buffer + (pos + to) * 4 % blockSize, 4);
-            if (debug) g_emulator->m_debug->checkDMA(1, adr + to * 4, 4, true);
-        }
-    } else {
+    const bool crosses = (adr < Memory::c_dmaWindow) && (adr + bytes > Memory::c_dmaWindow);
+    // Then every word ends up where it is in block_buffer.
+    const bool whole = (mdec.block_buffer_pos == 0) && (bytes % blockSize == 0) && dmaBlock;
+    if (whole && !crosses) {
         mem->msanDmaWrite(adr, bytes);
         if (debug) g_emulator->m_debug->checkDMA(1, adr, bytes, true);
         mem->forEachDMARun(adr, words, [&](uint32_t *image, uint32_t address, uint32_t run) {
@@ -308,11 +281,55 @@ void PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
                 if (mdec.block_buffer_pos == blockSize) mdec.block_buffer_pos = 0;
             }
         });
+        mem->setMADR<1>(adr + words * 4);
+        mem->setBCR<1>(dmaBlock);
+    } else {
+        dma1Words(adr, blocks, dmaBlock, rgb15, debug);
     }
 
     /* define the power of mdec */
     /* I guess the memory speed is limitating */
     scheduleMDECOUTDMAIRQ(uint32_t(std::min<double>(bytes * double(MDEC_BIAS), INT32_MAX)));
+    return true;
+}
+
+// A macroblock comes out of the chip one 8x8 block after the other, line by line, and MADR moves over the
+// neighbour's line after each. When an 8x8 block ends, MADR goes back up to the one on its right, or on to the
+// pair below. The place in the macroblock is the MDEC's, so a transfer that starts in the middle of one is laid
+// out from its own MADR (SCPH-1000, 1001, 5501 and 7001, nugget tests/dma/ram-edge). Not done here: off a
+// multiple of 8 words, a DMA block of 32 outruns the MDEC, and gets its last word again until the next multiple.
+void PCSX::MDEC::dma1Words(uint32_t adr, uint32_t blocks, uint32_t dmaBlock, bool rgb15, bool debug) {
+    auto &mem = g_emulator->m_mem;
+    const uint32_t line = rgb15 ? 4 : 6;  // words
+    uint32_t pos = mdec.block_buffer_pos / 4;
+
+    for (; blocks; blocks--) {
+        const uint32_t start = adr;
+        for (uint32_t n = 0; n < dmaBlock; n++) {
+            if (!mem->dmaReaches(adr)) {
+                mem->setMADR<1>(start);
+                mem->setBCR<1>((blocks << 16) | dmaBlock);
+                mdec.block_buffer_pos = pos * 4;
+                mem->dmaInterruptError();
+                return;
+            }
+            if (pos == 0) nextMacroblock();
+            const uint32_t block = pos / (line * 8);
+            const uint32_t row = (block / 2) * 8 + (pos / line) % 8;
+            const uint32_t from = (row * 2 + (block & 1)) * line + pos % line;
+            if (auto *p = mem->getPointer<uint8_t>(adr)) memcpy(p, mdec.block_buffer + from * 4, 4);
+            mem->msanDmaWrite(adr, 4);
+            if (debug) g_emulator->m_debug->checkDMA(1, adr, 4, true);
+            adr += 4;
+            pos++;
+            if (pos % line == 0) adr += line * 4;
+            if (pos % (line * 8) == 0) adr -= ((block & 1) ? 1 : 15) * line * 4;
+            if (pos == line * 32) pos = 0;
+        }
+    }
+    mdec.block_buffer_pos = pos * 4;
+    mem->setMADR<1>(adr);
+    mem->setBCR<1>(dmaBlock);
 }
 
 void PCSX::MDEC::scheduledCallback1() {
