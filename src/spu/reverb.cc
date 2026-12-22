@@ -29,12 +29,6 @@
 
 ////////////////////////////////////////////////////////////////////////
 
-void PCSX::SPU::ReverbUnit::start(SPUCHAN* voice, uint16_t spuCtrl) {
-    voice->data.get<Chan::RVBActive>().value = voice->data.get<Chan::Reverb>().value && (spuCtrl & kReverbMasterEnable);
-}
-
-////////////////////////////////////////////////////////////////////////
-
 // Helper for Neill's reverb: re-initializes the reverb mixing buffer.
 void PCSX::SPU::ReverbUnit::init(int nssize) { memset(mixStart, 0, nssize * 2 * 4); }
 

@@ -82,8 +82,7 @@ typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("irq_done"), 22> IrqDone;
 // Last decoding info.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("s_1"), 23> s_1;
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("s_2"), 24> s_2;
-// Reverb active flag.
-typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("rvb_active"), 25> RVBActive;
+// Skip ID 25, a reverb flag latched at key-on.
 // Reverb offset.
 // Reverb repeat.
 // Noise active flag.
@@ -96,7 +95,7 @@ typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("solo"), 31> Solo;
 // Skip ID 32.
 typedef Protobuf::Message<TYPESTRING("ChannelData"), New, SBPos, spos, sinc, SB, sval, StartPtr, CurrPtr, LoopPtr, On,
                           Stop, Reverb, ActFreq, UsedFreq, LeftVolume, LeftVolRaw, IgnoreLoop, Mute, RightVolume,
-                          RightVolRaw, RawPitch, IrqDone, s_1, s_2, RVBActive, Noise, FMod, Solo>
+                          RightVolRaw, RawPitch, IrqDone, s_1, s_2, Noise, FMod, Solo>
     Data;
 }  // namespace Chan
 

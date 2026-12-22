@@ -58,7 +58,6 @@ constexpr int kMixSampleClamp = 32767;
 // Called by the main thread to set up a new sound on a channel.
 inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
     voice->adsr.keyOn();
-    m_reverb.start(voice, spuCtrl);
 
     // Rewind the decode cursor to the sample start. On hardware the old sample plays until
     // two samples before the key-on is serviced, which can be one more than the mixer gave it.
@@ -315,7 +314,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
     auto &sval = voice->data.get<Chan::sval>().value;
     auto &mute = voice->data.get<Chan::Mute>().value;
     auto &solo = voice->data.get<Chan::Solo>().value;
-    auto &rvbActive = voice->data.get<Chan::RVBActive>().value;
+    auto &reverb = voice->data.get<Chan::Reverb>().value;
     auto &actFreq = voice->data.get<Chan::ActFreq>().value;
     auto &usedFreq = voice->data.get<Chan::UsedFreq>().value;
 
@@ -435,8 +434,9 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             SSumR[ns] += right;
         }
 
-        // Store for reverb.
-        if (rvbActive) m_reverb.store(voice, ns);
+        // The send follows EON sample by sample, whatever it was at key-on. SPUCNT bit 7 does not
+        // stop it, only the writes to the work area. Measured on SCPH-1001, 5501 and 7001.
+        if (reverb) m_reverb.store(voice, ns);
 
         voice->interp.advance();
     }

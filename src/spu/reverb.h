@@ -53,8 +53,6 @@ class ReverbUnit {
     // Zero the reverb work state (was memset(&rvb, 0, sizeof(REVERBInfo))).
     void reset();
 
-    // Per-voice reverb arm on key-on (was impl::StartREVERB).
-    void start(SPUCHAN *voice, uint16_t spuCtrl);
     // Re-init the mixing buffer each block (was impl::InitREVERB).
     void init(int nssize);
     // Mix one active reverb voice into the buffer (was impl::StoreREVERB).

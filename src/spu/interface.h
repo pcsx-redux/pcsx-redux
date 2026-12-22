@@ -65,7 +65,7 @@ enum class SampleSource { Adpcm, Noise };
 
 // Two further per-voice flags were considered as axes and deliberately left as
 // runtime branches. Chan::Mute/Chan::Solo are the debugger's mute, not
-// something a game drives, and Chan::RVBActive gates a single call; each guards
+// something a game drives, and Chan::Reverb gates a single call; each guards
 // one statement, so templating them would double the instantiation matrix twice
 // over to remove a pair of well-predicted compares. Adding either is a code-size
 // decision, not a correctness one - the same call polys.cc records for its ABR
