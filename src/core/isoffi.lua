@@ -494,7 +494,9 @@ local function createIsoBuilderWrapper(wrapper)
                 getNumber = function(self) return number end,
                 -- Both are known once the builder is closed.
                 getLBA = function(self) return C.isoBuilderAudioTrackLBA(self._builder._wrapper, number) end,
-                getSectors = function(self) return C.isoBuilderAudioTrackSectors(self._builder._wrapper, number) end,
+                getSectors = function(self)
+                    return C.isoBuilderAudioTrackSectors(self._builder._wrapper, number)
+                end,
             }
             table.insert(self._audioTracks, track)
             return track

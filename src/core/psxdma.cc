@@ -84,7 +84,7 @@ static bool dma4Sync1(uint32_t chcr) {
             }
         }
         if (i && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
-                         .get<PCSX::Emulator::DebugSettings::Debug>()) {
+                     .get<PCSX::Emulator::DebugSettings::Debug>()) {
             // A block that steps down covers its words ending at madr.
             const uint32_t low = (chcr & 2) ? madr - (i - 1) * 4 : madr;
             PCSX::g_emulator->m_debug->checkDMA(4, low, i * 4, !toSpu);
