@@ -123,6 +123,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\gpuread-sstate.lua = ..\tests\lua\gpuread-sstate.lua
 		..\tests\lua\gpu-culled-poly-tpage.lua = ..\tests\lua\gpu-culled-poly-tpage.lua
 		..\tests\lua\gpu-dfe-480i-deinterlace.lua = ..\tests\lua\gpu-dfe-480i-deinterlace.lua
+		..\tests\lua\gpu-half-culled-quad.lua = ..\tests\lua\gpu-half-culled-quad.lua
 		..\tests\lua\gpu-irq-savestate.lua = ..\tests\lua\gpu-irq-savestate.lua
 		..\tests\lua\gpu-reset-display-y.lua = ..\tests\lua\gpu-reset-display-y.lua
 		..\tests\lua\gpu-texel16-semi.lua = ..\tests\lua\gpu-texel16-semi.lua

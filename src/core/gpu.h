@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <magic_enum/magic_enum_all.hpp>
 #include <memory>
@@ -804,6 +805,33 @@ class GPU {
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         // Drawing time in CPU cycles, for GPUSTAT.26.
         uint32_t drawCycles() const;
+        // The GPU drops a triangle with an edge spanning 1024 or more columns or 512 or more rows, whether or
+        // not any vertex is off-screen (SCPH-5501, gpu-raster-phase14). A quad is the triangles (v0, v1, v2) and
+        // (v1, v2, v3), each tested on its own: one can be dropped while the other draws (SCPH-1000, SCPH-1001,
+        // SCPH-5501 and SCPH-7001, gpu-tpage-cull). v0-v3 is an edge of neither and is not tested (SCPH-1000,
+        // SCPH-5501 and SCPH-7001, gpu-raster-phase23 Q2/Q3). The drawing offset is added to the vertices
+        // without wrapping, so it cancels out of the spans.
+        //
+        // This is the range of vertices the surviving triangles use: 0-2, 1-3, 0-3, or nothing.
+        struct DrawnVertices {
+            unsigned first = 0, end = 0;
+            bool empty() const { return first == end; }
+            bool hasVertex(unsigned v) const { return (v >= first) && (v < end); }
+            bool hasTriangle(unsigned t) const { return hasVertex(t) && hasVertex(t + 2); }
+        };
+        DrawnVertices drawnVertices() const {
+            const auto overLimit = [this](unsigned a, unsigned b) {
+                return (std::abs(x[a] - x[b]) >= 1024) || (std::abs(y[a] - y[b]) >= 512);
+            };
+            if (overLimit(1, 2)) return {};
+            const bool drawFirst = !overLimit(0, 1) && !overLimit(2, 0);
+            if constexpr (shape == Shape::Quad) {
+                const bool drawSecond = !overLimit(1, 3) && !overLimit(3, 2);
+                if (drawSecond) return {drawFirst ? 0u : 1u, 4};
+            }
+            if (drawFirst) return {0, 3};
+            return {};
+        }
         void reset() override {
             m_state = READ_COLOR;
             m_count = 0;

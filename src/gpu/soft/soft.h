@@ -80,10 +80,6 @@ struct SoftRenderer {
     bool getCheckMask() const { return m_checkMask; }
     uint16_t getSetMask16() const { return m_setMask16; }
 
-    bool checkCoord4(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2, int16_t &y2, int16_t &x3,
-                     int16_t &y3);
-    bool checkCoord3(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2, int16_t &y2);
-
     // The vertex-plus-offset sum is not wrapped: setup and the edge cull see
     // it at full width, so a vertex at 670 with offset 360 sits at 1030. The
     // wrap happens on the pixel address instead, modulo 2048 on both axes,
@@ -118,27 +114,6 @@ struct SoftRenderer {
         y1 = offsetCoord(y1, m_softDisplay.DrawOffset.y);
     }
 
-    void applyOffset3(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2, int16_t &y2) {
-        x0 = offsetCoord(x0, m_softDisplay.DrawOffset.x);
-        y0 = offsetCoord(y0, m_softDisplay.DrawOffset.y);
-        x1 = offsetCoord(x1, m_softDisplay.DrawOffset.x);
-        y1 = offsetCoord(y1, m_softDisplay.DrawOffset.y);
-        x2 = offsetCoord(x2, m_softDisplay.DrawOffset.x);
-        y2 = offsetCoord(y2, m_softDisplay.DrawOffset.y);
-    }
-
-    void applyOffset4(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2, int16_t &y2, int16_t &x3,
-                      int16_t &y3) {
-        x0 = offsetCoord(x0, m_softDisplay.DrawOffset.x);
-        y0 = offsetCoord(y0, m_softDisplay.DrawOffset.y);
-        x1 = offsetCoord(x1, m_softDisplay.DrawOffset.x);
-        y1 = offsetCoord(y1, m_softDisplay.DrawOffset.y);
-        x2 = offsetCoord(x2, m_softDisplay.DrawOffset.x);
-        y2 = offsetCoord(y2, m_softDisplay.DrawOffset.y);
-        x3 = offsetCoord(x3, m_softDisplay.DrawOffset.x);
-        y3 = offsetCoord(y3, m_softDisplay.DrawOffset.y);
-    }
-
     void fillArea(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t col);
 
     void drawPoly3F(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int32_t rgb);
@@ -151,13 +126,6 @@ struct SoftRenderer {
     void drawPoly3TG(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int16_t tx1, int16_t ty1,
                      int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t clX, int16_t clY, int32_t col1,
                      int32_t col2, int32_t col3);
-
-    void drawPoly4G(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3,
-                    int32_t rgb1, int32_t rgb2, int32_t rgb3, int32_t rgb4);
-    template <TexMode Tex>
-    void drawPoly4TG(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int16_t x4, int16_t y4,
-                     int16_t tx1, int16_t ty1, int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t tx4,
-                     int16_t ty4, int16_t clX, int16_t clY, int32_t col1, int32_t col2, int32_t col3, int32_t col4);
 
     template <PCSX::GPU::Shading Shading>
     void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int32_t rgb0, int32_t rgb1 = 0);
