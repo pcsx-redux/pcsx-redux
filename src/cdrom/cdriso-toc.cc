@@ -130,6 +130,12 @@ bool PCSX::CDRIso::parsetoc(const char *isofileStr) {
         return false;
     };
 
+    // A FILE or DATAFILE line without a length goes on to the end of the file.
+    auto lengthFrom = [this, &sector_size](size_t offset) {
+        const size_t size = m_ti[1].handle ? m_ti[1].handle->size() : m_cdHandle->size();
+        return IEC60908b::MSF((size - std::min(offset, size)) / sector_size);
+    };
+
     // parse the .toc file
     while (fi->gets(linebuf, sizeof(linebuf))) {
         // search for tracks
@@ -176,12 +182,13 @@ bool PCSX::CDRIso::parsetoc(const char *isofileStr) {
             auto file = parseFileLine(linebuf);
             if (!file) return giveUp("DATAFILE line");
             if (m_ti[m_numtracks].type == TrackType::CDDA) {
-                if (file->times.size() != 1) return giveUp("DATAFILE line");
+                if (file->times.size() > 1) return giveUp("DATAFILE line");
                 t = file->offset;
                 m_ti[m_numtracks].start_offset = t;
                 t = t / sector_size + sector_offs;
                 m_ti[m_numtracks].start = IEC60908b::MSF(t);
-                m_ti[m_numtracks].length = IEC60908b::MSF(file->times[0]);
+                m_ti[m_numtracks].length =
+                    file->times.empty() ? lengthFrom(file->offset) : IEC60908b::MSF(file->times[0]);
             } else {
                 m_ti[m_numtracks].handle.setFile(new UvFile(filename / MAKEU8(file->name.c_str())));
                 if (!file->times.empty()) {
@@ -196,14 +203,15 @@ bool PCSX::CDRIso::parsetoc(const char *isofileStr) {
             }
         } else if (!strcmp(token, "FILE")) {
             auto file = parseFileLine(linebuf);
-            if (!file || (file->times.size() != 2)) return giveUp("FILE line");
+            if (!file || file->times.empty() || (file->times.size() > 2)) return giveUp("FILE line");
             m_ti[m_numtracks].start = IEC60908b::MSF(file->times[0]);
             t = file->offset;
             t += m_ti[m_numtracks].start.toLBA() * sector_size;
             m_ti[m_numtracks].start_offset = t;
             t = t / sector_size + sector_offs;
             m_ti[m_numtracks].start = IEC60908b::MSF(t);
-            m_ti[m_numtracks].length = IEC60908b::MSF(file->times[1]);
+            m_ti[m_numtracks].length =
+                file->times.size() == 1 ? lengthFrom(m_ti[m_numtracks].start_offset) : IEC60908b::MSF(file->times[1]);
         } else if (!strcmp(token, "ZERO") || !strcmp(token, "SILENCE")) {
             // skip unneeded optional fields
             while ((token = strtok(NULL, " ")) != NULL) {

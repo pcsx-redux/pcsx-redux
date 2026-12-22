@@ -247,9 +247,14 @@ TEST(BinaryLoader, ELFSectionPastFourGigabytesIsRefused) {
 // A library that names itself eight times over, at every level.
 TEST(BinaryLoader, PSFLibrariesThatLoopEnd) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-loop.psf";
+    auto exe = makePSEXE(0x80010000, 0x800, 0x800);
+    uLongf packedSize = compressBound(exe.size());
+    std::vector<uint8_t> packed(packedSize);
+    ASSERT_EQ(compress(packed.data(), &packedSize, exe.data(), exe.size()), Z_OK);
     {
         PCSX::IO<PCSX::File> f(new PCSX::PosixFile(path, PCSX::FileOps::TRUNCATE));
-        for (uint32_t v : {0x01465350u, 0u, 0u, 0u}) f->write<uint32_t>(v);
+        for (uint32_t v : {0x01465350u, 0u, uint32_t(packedSize), 0u}) f->write<uint32_t>(v);
+        f->write(packed.data(), packedSize);
         f->writeString("[TAG]");
         for (unsigned i = 1; i <= 8; i++) {
             f->writeString("_lib" + (i == 1 ? std::string() : std::to_string(i)) + "=pcsx-redux-loop.psf\n");
@@ -257,10 +262,15 @@ TEST(BinaryLoader, PSFLibrariesThatLoopEnd) {
     }
     PCSX::IO<PCSX::File> in(new PCSX::PosixFile(path));
     PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
-    PCSX::BinaryLoader::Info info;
+    Spans spans;
+    auto info = recordingInfo(spans);
     std::map<uint32_t, std::string> symbols;
-    PCSX::BinaryLoader::load(in, dest.asA<PCSX::File>(), info, symbols);
+    EXPECT_TRUE(PCSX::BinaryLoader::load(in, dest.asA<PCSX::File>(), info, symbols));
     std::filesystem::remove(path);
+    EXPECT_GT(spans.size(), 1u);
+    EXPECT_LE(spans.size(), 64u);
+    EXPECT_EQ(dest->lowestAddress(), 0x80010000);
+    EXPECT_EQ(dest->actualSize(), 0x800);
 }
 
 TEST(BinaryLoader, ELFSectionThatIsNotInTheFile) {

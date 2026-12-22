@@ -20,6 +20,9 @@
 #include "cdrom/cdriso.h"
 #include "core/cdrom.h"
 
+#include <algorithm>
+#include <vector>
+
 static constexpr unsigned ECM_HEADER_SIZE = 4;
 
 /* Adapted from ecm.c:unecmify() (C) Neill Corlett */
@@ -168,13 +171,17 @@ ssize_t PCSX::CDRIso::ecmDecode(IO<File> f, unsigned int base, void *dest, int s
                 case 1:  // Mode 1
                     b = 1;
                     writebytecount += ECM_SECTOR_SIZE[type];
+                    if (!processsectors) {
+                        f->rSeek(0x803, SEEK_CUR);
+                        if (f->eof()) goto error_in;
+                        break;
+                    }  // seek only
                     if (f->read(sector_buffer + 0x00C, 0x003) != 0x003) {
                         goto error_in;
                     }
                     if (f->read(sector_buffer + 0x010, 0x800) != 0x800) {
                         goto error_in;
                     }
-                    if (!processsectors) break;  // seek only
                     reconstructSector(sector_buffer, type);
                     // output_edc = edc_compute(output_edc, sector_buffer, ECM_SECTOR_SIZE[type]);
                     if (m_decoded_ecm_sectors &&
@@ -222,7 +229,8 @@ ssize_t PCSX::CDRIso::ecmDecode(IO<File> f, unsigned int base, void *dest, int s
             sectorcount = ((writebytecount / PCSX::IEC60908b::FRAMESIZE_RAW) - 0);
             num -= b;
         }
-        if (type && sectorcount > 0 && sectorcount < ECM_SAVETABLE_SIZE &&
+        // Only the end of a record is followed by a header, which is where decoding can start again.
+        if ((num == 0) && type && sectorcount > 0 && sectorcount < ECM_SAVETABLE_SIZE &&
             m_ecm_savetable[sectorcount].filepos <= ECM_HEADER_SIZE) {
             m_ecm_savetable[sectorcount].filepos = f->rTell() /*-base*/;
             m_ecm_savetable[sectorcount].sector = sectorcount;
@@ -256,6 +264,51 @@ error_out:
     return -1;
 }
 
+// The length of the decoded image in sectors, off the record headers alone.
+uint32_t PCSX::CDRIso::ecmLength(IO<File> f) {
+    // What a byte or a sector of each record type takes in the file
+    static constexpr uint32_t c_stored[4] = {1, 0x803, 0x804, 0x918};
+    const uint64_t size = f->size();
+    uint64_t pos = ECM_HEADER_SIZE, decoded = 0;
+    // There can be two headers per sector, too many to read one by one.
+    std::vector<uint8_t> buffer(256 * 1024);
+    uint64_t bufferPos = 0;
+    size_t buffered = 0;
+
+    auto next = [&]() -> int {
+        if (pos - bufferPos >= buffered) {
+            const ssize_t got = f->readAt(buffer.data(), buffer.size(), pos);
+            if (got <= 0) return EOF;
+            bufferPos = pos;
+            buffered = got;
+        }
+        return buffer[pos++ - bufferPos];
+    };
+    auto damaged = [&decoded]() -> uint32_t {
+        PCSX::g_system->printf("Damaged ECM image, it ends early\n");
+        return decoded / PCSX::IEC60908b::FRAMESIZE_RAW;
+    };
+
+    while (true) {
+        int c = next();
+        if (c == EOF) return damaged();
+        const unsigned type = c & 3;
+        uint32_t num = (c >> 2) & 0x1f;
+        for (unsigned bits = 5; c & 0x80; bits += 7) {
+            c = next();
+            if ((c == EOF) || (bits > 31) || (uint32_t(c & 0x7f) >= (0x80000000u >> (bits - 1)))) return damaged();
+            num |= uint32_t(c & 0x7f) << bits;
+        }
+        // End indicator
+        if (num == 0xffffffff) return decoded / PCSX::IEC60908b::FRAMESIZE_RAW;
+        const uint64_t count = uint64_t(num) + 1;
+        const uint64_t held = (size - pos) / c_stored[type];
+        decoded += std::min(count, held) * ECM_SECTOR_SIZE[type];
+        if (count > held) return damaged();
+        pos += count * c_stored[type];
+    }
+}
+
 bool PCSX::CDRIso::handleecm(const char *isoname, IO<File> cdh, int32_t *accurate_length) {
     // Rewind to start and check ECM header and filename suffix validity
     cdh->rSeek(0, SEEK_SET);
@@ -285,11 +338,9 @@ bool PCSX::CDRIso::handleecm(const char *isoname, IO<File> cdh, int32_t *accurat
         m_ecm_savetable = (ECMFILELUT *)calloc(m_len_ecm_savetable, sizeof(ECMFILELUT));  // calloc returns nulled data
         m_ecm_savetable[0].filepos = ECM_HEADER_SIZE;
 
-        if (accurate_length || m_decoded_ecm_sectors) {
-            uint8_t tbuf1[PCSX::IEC60908b::FRAMESIZE_RAW];
-            m_len_ecm_savetable = 0;             // indicates to cdread_ecm_decode that no lut has been built yet
-            ecmDecode(cdh, 0U, tbuf1, INT_MAX);  // builds LUT completely
-            if (accurate_length) *accurate_length = m_len_ecm_savetable;
+        if (accurate_length) {
+            m_len_ecm_savetable = ecmLength(cdh);
+            *accurate_length = m_len_ecm_savetable;
         }
 
         // Full image decoded? Needs fmemopen()

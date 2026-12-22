@@ -176,10 +176,28 @@ TEST_F(DiscImage, CbinIndexThatDoesNotFit) {
     for (uint64_t total : {0xffffffffull, 0xfffffffeull, 0xffffffffull * 2352, 5000ull * 2352}) {
         SCOPED_TRACE(total);
         for (uint32_t block : {1u, 2352u}) {
-            PCSX::CDRIso iso(write("disc.cbn", ciso(total, block) + std::string(4096, '\x41')));
-            uint8_t buffer[2352];
-            iso.readSectors(2, buffer, 1);
+            // Refused, so it opens as the plain file it is.
+            const auto image = ciso(total, block) + std::string(4096, '\x41');
+            PCSX::CDRIso iso(write("disc.cbn", image));
+            EXPECT_EQ(iso.getLength(1).toLBA(), 1u);
+            EXPECT_EQ(read(iso, 0), image.substr(0, 2352));
+            EXPECT_FALSE(iso.readTrack(MSF(152)));
         }
+    }
+}
+
+// The second block is stored, and half of it is missing.
+TEST_F(DiscImage, CbinBlockCutShort) {
+    const uint32_t data = 24 + 3 * 4;
+    const uint32_t stored = 0x80000000;
+    const auto index = le32(data | stored) + le32((data + 2352) | stored);
+    for (uint32_t end : {data + 2 * 2352, data + 2352 + 1176}) {
+        SCOPED_TRACE(end);
+        PCSX::CDRIso iso(
+            write("disc.cbn", ciso(2 * 2352, 2352) + index + le32(end) + sectors(2).substr(0, 2352 + 1176)));
+        EXPECT_EQ(read(iso, 0), sector(0));
+        EXPECT_EQ(read(iso, 1), "");
+        EXPECT_EQ(read(iso, 0), sector(0));
     }
 }
 
@@ -204,6 +222,19 @@ TEST_F(DiscImage, TocWithDataAndAudio) {
     EXPECT_EQ(iso.getLength(2).toLBA(), 75u);
 }
 
+TEST_F(DiscImage, TocAudioWithoutALength) {
+    write("disc.bin", sectors(300));
+    for (auto line : {"FILE \"disc.bin\" #352800 0", "FILE \"disc.bin\" 00:02:00", "DATAFILE \"disc.bin\" #352800"}) {
+        SCOPED_TRACE(line);
+        PCSX::CDRIso iso(write(
+            "disc.toc",
+            std::string("CD_ROM_XA\nTRACK MODE2_RAW\nDATAFILE \"disc.bin\" 00:02:00\nTRACK AUDIO\n") + line + "\n"));
+        EXPECT_EQ(iso.getTN(), 2u);
+        EXPECT_EQ(iso.getTrackType(2), TrackType::CDDA);
+        EXPECT_EQ(iso.getLength(2).toLBA(), 150u);
+    }
+}
+
 TEST_F(DiscImage, TocLinesThatLackSomething) {
     const char* const c_lines[] = {
         "SILENCE 1000",
@@ -213,7 +244,7 @@ TEST_F(DiscImage, TocLinesThatLackSomething) {
         "TRACK AUDIO\nFILE \"disc.bin",
         "TRACK AUDIO\nFILE \"disc.bin\"",
         "TRACK AUDIO\nFILE \"disc.bin\" #99999999999999 0 00:01:00",
-        "TRACK AUDIO\nDATAFILE \"disc.bin\"",
+        "TRACK AUDIO\nDATAFILE \"disc.bin",
         "TRACK AUDIO\nSILENCE 1000",
         "FILE \"disc.bin\" 0 00:01:00",
     };
@@ -280,7 +311,8 @@ TEST_F(DiscImage, EcmReadsEverySectorAndNoMore) {
         ecm += '\x02' + std::string(0x804, char(0x10 + i));
     }
     ecm += "\xfc\xff\xff\xff\x3f" + std::string(4, '\0');
-    PCSX::CDRIso iso(write("disc.ecm", ecm + std::string(40 * 2352, '\0')));
+    PCSX::CDRIso iso(write("disc.ecm", ecm));
+    EXPECT_EQ(iso.getLength(1).toLBA(), 4u);
     for (unsigned lba : {0u, 3u, 1u, 0u, 2u}) {
         SCOPED_TRACE(lba);
         const auto got = read(iso, lba);
@@ -288,18 +320,39 @@ TEST_F(DiscImage, EcmReadsEverySectorAndNoMore) {
         EXPECT_EQ(got.substr(24, 2048), std::string(2048, char(0x10 + lba)));
         EXPECT_EQ(got[12], char(lba));
     }
-    EXPECT_EQ(read(iso, 4), "");
+    EXPECT_FALSE(iso.readTrack(MSF(154)));
     EXPECT_EQ(read(iso, 0).substr(24, 2048), std::string(2048, '\x10'));
+}
+
+// One record holds all the sectors of a mode 1 image.
+TEST_F(DiscImage, EcmMode1ReadsEverySector) {
+    std::string ecm("ECM\0\x0d", 5);
+    for (unsigned i = 0; i < 4; i++) ecm += std::string(3, char(i)) + std::string(0x800, char(0x10 + i));
+    ecm += "\xfc\xff\xff\xff\x3f" + std::string(4, '\0');
+    PCSX::CDRIso iso(write("disc.ecm", ecm));
+    EXPECT_EQ(iso.getLength(1).toLBA(), 4u);
+    for (unsigned lba : {0u, 1u, 2u, 3u, 1u}) {
+        SCOPED_TRACE(lba);
+        const auto got = read(iso, lba);
+        ASSERT_EQ(got.size(), 2352u);
+        EXPECT_EQ(got.substr(16, 2048), std::string(2048, char(0x10 + lba)));
+    }
 }
 
 TEST_F(DiscImage, EcmThatClaimsMoreThanADisc) {
     // one record of 362500 mode 2 sectors
     PCSX::CDRIso iso(write("disc.ecm", std::string("ECM\0\x8e\xc0\x58", 7) + std::string(20 * 2352, '\0')));
+    // The file has room for 22 of them, at 2336 bytes each once decoded.
+    EXPECT_EQ(iso.getLength(1).toLBA(), 21u);
     for (unsigned lba : {0u, 1u, 15u}) {
-        uint8_t buffer[2352];
-        iso.readSectors(lba, buffer, 1);
-        iso.readTrack(MSF(0, 0, 0));
+        SCOPED_TRACE(lba);
+        const auto got = read(iso, lba);
+        ASSERT_EQ(got.size(), 2352u);
+        EXPECT_EQ(got.substr(0, 12), sector(0).substr(0, 12));
+        EXPECT_EQ(got.substr(24, 2048), std::string(2048, '\0'));
+        EXPECT_FALSE(iso.readTrack(MSF(0, 0, 0)));
     }
+    EXPECT_FALSE(iso.readTrack(MSF(150 + 30)));
 }
 
 TEST_F(DiscImage, PbpReadsItsSectors) {

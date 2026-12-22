@@ -218,6 +218,7 @@ class CDRIso {
     ssize_t cdread_compressed(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t cdread_2048(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t ecmDecode(IO<File> f, unsigned int base, void* dest, int sector);
+    uint32_t ecmLength(IO<File> f);
 
     void printTracks();
     void UnloadSBI();

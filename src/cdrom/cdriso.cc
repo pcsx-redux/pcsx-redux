@@ -180,14 +180,17 @@ ssize_t PCSX::CDRIso::cdread_compressed(IO<File> f, unsigned int base, void *des
         return -1;
     }
 
+    // What was in there is gone from here on, even if this block turns out to be bad.
+    m_compr_img->current_block = (unsigned int)-1;
     if (m_cdHandle->read(is_compressed ? m_compr_img->buff_compressed : m_compr_img->buff_raw[0], size) != size) {
         PCSX::g_system->printf("read error for block %d at %x: ", block, start_byte);
         perror(NULL);
         return -1;
     }
 
+    cdbuffer_size_expect = sizeof(m_compr_img->buff_raw[0]) << m_compr_img->block_shift;
+    cdbuffer_size = size;
     if (is_compressed) {
-        cdbuffer_size_expect = sizeof(m_compr_img->buff_raw[0]) << m_compr_img->block_shift;
         cdbuffer_size = cdbuffer_size_expect;
         ret =
             uncompress2_internal(m_compr_img->buff_raw[0], &cdbuffer_size, m_compr_img->buff_compressed, size, &m_zstr);
@@ -195,9 +198,12 @@ ssize_t PCSX::CDRIso::cdread_compressed(IO<File> f, unsigned int base, void *des
             PCSX::g_system->printf("uncompress failed with %d for block %d, sector %d\n", ret, block, sector);
             return -1;
         }
-        if (cdbuffer_size != cdbuffer_size_expect)
-            PCSX::g_system->printf("cdbuffer_size: %lu != %lu, sector %d\n", cdbuffer_size, cdbuffer_size_expect,
-                                   sector);
+    }
+    if (cdbuffer_size < cdbuffer_size_expect) {
+        PCSX::g_system->printf("cdbuffer_size: %lu != %lu, sector %d\n", cdbuffer_size, cdbuffer_size_expect, sector);
+        // The sectors that did come out are good, but the block does not count as cached.
+        if ((m_compr_img->sector_in_blk + 1) * sizeof(m_compr_img->buff_raw[0]) > cdbuffer_size) return -1;
+        goto finish;
     }
 
     // done at last!
@@ -265,6 +271,7 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
     m_pregapOffset = 0;
     m_cdrIsoMultidiskCount = 1;
     m_multifile = false;
+    int32_t ecmSectors = 0;
 
     m_useCompressed = false;
     m_cdimg_read_func = &CDRIso::cdread_normal;
@@ -291,7 +298,8 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
         PCSX::g_system->printf("[cbin]");
         m_useCompressed = true;
         m_cdimg_read_func = &CDRIso::cdread_compressed;
-    } else if ((handleecm(reinterpret_cast<const char *>(m_isoPath.string().c_str()), m_cdHandle, NULL))) {
+    } else if ((handleecm(reinterpret_cast<const char *>(m_isoPath.string().c_str()), m_cdHandle,
+                          m_numtracks == 0 ? &ecmSectors : nullptr))) {
         PCSX::g_system->printf("[+ecm]");
     }
 
@@ -321,7 +329,12 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
         m_ti[1].start = IEC60908b::MSF(0, 2, 0);
         m_ti[1].pregap = IEC60908b::MSF(0, 0, 0);
         m_ti[1].handle = m_cdHandle;
-        m_ti[1].length = IEC60908b::MSF(m_ti[1].handle->size() / (m_isMode1ISO ? 2048 : 2352));
+        if (m_ecm_file_detected) {
+            // The size of the file says nothing about the length of the disc.
+            m_ti[1].length = IEC60908b::MSF(ecmSectors);
+        } else {
+            m_ti[1].length = IEC60908b::MSF(m_ti[1].handle->size() / (m_isMode1ISO ? 2048 : 2352));
+        }
     }
 
     if (m_ppf.load(m_isoPath)) {
