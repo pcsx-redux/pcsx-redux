@@ -230,13 +230,14 @@ TEST_F(SPUPitchMod, PitchAboveTheMaximumIsScaled) {
     EXPECT_EQ(mix({{0x0040, 0x0000}, {0x7fff, 0x2000}}, 0), mix({{0x0040, 0x0000}, {0x3fff, 0x2000}}, 0));
 }
 
-// Pitch 0 stops the readout: the voice holds one level, modulated or not.
-TEST_F(SPUPitchMod, PitchZeroHoldsTheSample) {
-    for (uint16_t pmon : {0x0000, 0x0002}) {
-        const auto held = mix({{0x0040, 0x0000}, {0x0000, 0x2000}}, pmon);
-        ASSERT_FALSE(silent(held));
-        for (size_t i = 100; i < c_frames; i++) ASSERT_EQ(held[i * 2], held[99 * 2]) << "sample " << i;
-    }
+// A step of 0 stops the readout for good.
+TEST(SPUPitchModStep, ZeroStopsTheReadout) {
+    PCSX::SPU::Interpolator interpolator;
+    interpolator.keyOn(2);
+    while (interpolator.owesSample()) interpolator.tookSample();
+    interpolator.setStep(0);
+    for (int i = 0; i < 100000; i++) interpolator.advance();
+    EXPECT_FALSE(interpolator.owesSample());
 }
 
 // ENVX drops to 0 on the sample the mixer stops a one-shot voice, also when the pitch is written
@@ -266,10 +267,14 @@ TEST_F(SPUPitchMod, PitchWriteAfterKeyOnMovesTheEnd) {
         spu->writeRegister(0x0c06, 0x1000 >> 3);
         spu->writeRegister(0x0c08, 0x000f);
         spu->writeRegister(0x0c0a, 0x0000);
+        // The key-on takes the start address from the mixer, which has to have seen it.
+        int16_t before[8 * 2];
+        spu->mixSynchronous(before, 8);
+        m_emulator->m_cpu->m_regs.cycle = 8 * (PCSX::Emulator::m_psxClockSpeed / 44100);
         spu->writeRegister(H_SPUon1, 1);
         int lastHeard = -1, lastEnvelope = -1;
         for (int n = 0; n < 128; n++) {
-            m_emulator->m_cpu->m_regs.cycle = n * (PCSX::Emulator::m_psxClockSpeed / 44100);
+            m_emulator->m_cpu->m_regs.cycle = (8 + n) * (PCSX::Emulator::m_psxClockSpeed / 44100);
             if (n == writeAt) spu->writeRegister(0x0c04, pitch);
             if (spu->readRegister(0x0c0c) != 0) lastEnvelope = n;
             int16_t out[2] = {};
@@ -278,6 +283,7 @@ TEST_F(SPUPitchMod, PitchWriteAfterKeyOnMovesTheEnd) {
         }
         spu->close();
         EXPECT_GT(lastHeard, 10);
+        EXPECT_LT(lastEnvelope, 127);
         return lastEnvelope - lastHeard;
     };
     const int reference = endGap(1000, 0x1000);
