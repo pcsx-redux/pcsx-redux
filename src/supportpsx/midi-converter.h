@@ -168,7 +168,10 @@ void sf2RegionToSpuADSR(tsf_region* region, bool isDrum, uint16_t& adsrLo, uint1
 std::vector<tsf_region*> findRegions(tsf* sf2, int presetIndex, int note, int velocity);
 size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSample>& samples,
                         std::map<SampleKey, size_t>& sampleMap, uint32_t& nextSpuAddr,
-                        uint32_t maxSpuAddr = SPU_RAM_SIZE, bool warnPitchCeiling = false);
+                        uint32_t maxSpuAddr = SPU_RAM_SIZE, bool warnPitchCeiling = false,
+                        const std::map<SampleKey, int>* decimate = nullptr);
+std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart = 0, size_t loopEnd = 0);
+double highBandShare(tsf* sf2, const SampleKey& key, int factor);
 int32_t findLoopPointTick(const MidiFile& midi);
 void extractMidiMetadata(const MidiFile& midi, std::string& trackName, std::string& copyright);
 
@@ -371,10 +374,10 @@ inline bool encodeSample(const int16_t* pcm, size_t sampleCount, bool loop, size
     for (size_t b = 0; b < totalBlocks; b++) {
         PCSX::ADPCM::Encoder::BlockAttribute attr;
         if (loop) {
-            if (b == loopStartBlock) {
-                attr = PCSX::ADPCM::Encoder::BlockAttribute::LoopStart;
-            } else if (b == totalBlocks - 1) {
+            if (b == totalBlocks - 1) {
                 attr = PCSX::ADPCM::Encoder::BlockAttribute::LoopEnd;
+            } else if (b == loopStartBlock) {
+                attr = PCSX::ADPCM::Encoder::BlockAttribute::LoopStart;
             } else if (b > loopStartBlock) {
                 attr = PCSX::ADPCM::Encoder::BlockAttribute::LoopBody;
             } else {
@@ -385,6 +388,9 @@ inline bool encodeSample(const int16_t* pcm, size_t sampleCount, bool loop, size
                                           : PCSX::ADPCM::Encoder::BlockAttribute::OneShot;
         }
         encoder.processSPUBlock(&padded[b * 28], &out.adpcmData[b * 16], attr);
+        // A loop of a single block starts and ends on it. The encoder has no attribute for that,
+        // so add the loop start bit to the loop end flags: 0x03 | 0x04 = 0x07.
+        if (loop && b == loopStartBlock && b == totalBlocks - 1) out.adpcmData[b * 16 + 1] |= 0x04;
     }
 
     if (!loop) {
@@ -400,21 +406,134 @@ inline bool encodeSample(const int16_t* pcm, size_t sampleCount, bool loop, size
     return true;
 }
 
-// The SPU can only loop on 28-sample ADPCM block boundaries, and the loop always runs to the
-// end of the sample. Rebuild a looped sample so that it ends exactly at the loop end, the loop
-// starts on a block boundary, and the loop length is a whole number of blocks. The loop is
-// unrolled a few times when that brings its length closer to a block multiple, and the whole
-// sample is resampled to absorb the remainder. loopCents receives the pitch change caused by
-// the resampling, which the caller subtracts from the tone's tuning.
-inline std::vector<int16_t> alignLoop(const std::vector<int16_t>& pcm, size_t ls, size_t le, size_t& newLoopStart,
-                                      double& loopCents) {
-    size_t loopLen = le - ls;
-    size_t bestUnroll = 1, bestBlocks = 1;
+// Low-pass below the new Nyquist (windowed sinc, 63 taps) and keep every factor-th sample. Used
+// by the converters' fit mode to shrink a sample that does not fit in SPU RAM; the caller divides
+// the sample rate by the same factor, so the pitch math stays right. When [loopStart, loopEnd) is
+// a loop, it plays back to back with itself, so the taps reading past its edges wrap around inside
+// it, and the taps of the samples before it read on into it rather than into what follows it.
+inline std::vector<double> lowPassPcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart = 0,
+                                      size_t loopEnd = 0) {
+    constexpr int kHalf = 31;
+    constexpr double kPi = 3.14159265358979323846;
+    const double cutoff = 0.5 / factor;
+    double taps[2 * kHalf + 1];
+    double sum = 0.0;
+    for (int i = -kHalf; i <= kHalf; i++) {
+        double x = 2.0 * cutoff * i;
+        double sinc = (i == 0) ? 1.0 : sin(kPi * x) / (kPi * x);
+        double window = 0.54 + 0.46 * cos(kPi * i / (kHalf + 1));
+        taps[i + kHalf] = 2.0 * cutoff * sinc * window;
+        sum += taps[i + kHalf];
+    }
+    for (auto& t : taps) t /= sum;
+    const bool loop = loopEnd > loopStart && loopEnd <= pcm.size();
+    const ptrdiff_t ls = (ptrdiff_t)loopStart, le = (ptrdiff_t)loopEnd, len = le - ls;
+    std::vector<double> out(pcm.size());
+    for (size_t n = 0; n < pcm.size(); n++) {
+        const bool wrap = loop && (ptrdiff_t)n < le;
+        const bool inLoop = wrap && (ptrdiff_t)n >= ls;
+        double acc = 0.0;
+        for (int i = -kHalf; i <= kHalf; i++) {
+            ptrdiff_t k = (ptrdiff_t)n + i;
+            if ((wrap && k >= le) || (inLoop && k < ls)) k = ls + (((k - ls) % len) + len) % len;
+            if (k < 0 || k >= (ptrdiff_t)pcm.size()) continue;
+            acc += taps[i + kHalf] * pcm[k];
+        }
+        out[n] = acc;
+    }
+    return out;
+}
+
+inline std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart, size_t loopEnd) {
+    if (factor <= 1) return pcm;
+    auto filtered = lowPassPcm(pcm, factor, loopStart, loopEnd);
+    std::vector<int16_t> out;
+    out.reserve(pcm.size() / factor + 1);
+    for (size_t n = 0; n < filtered.size(); n += factor) {
+        double v = std::round(filtered[n]);
+        if (v > 32767.0) v = 32767.0;
+        if (v < -32768.0) v = -32768.0;
+        out.push_back((int16_t)v);
+    }
+    return out;
+}
+
+// Share of a sample's energy above the Nyquist of a rate divided by factor: what decimating it
+// by that factor throws away. The fit mode decimates the samples where this is smallest first.
+// A looped sample is scored like it is encoded: cut at its loop end and filtered with periodic
+// loop context, so PCM after the loop end, which is never played, does not count.
+inline double highBandShare(tsf* sf2, const SampleKey& key, int factor) {
+    // tsf's loop_end is inclusive.
+    size_t loopStart = key.hasLoop ? key.loopStart - key.offset : 0;
+    size_t loopEnd = key.hasLoop ? key.loopEnd - key.offset + 1 : 0;
+    std::vector<int16_t> pcm(key.hasLoop ? loopEnd : key.end - key.offset);
+    for (size_t i = 0; i < pcm.size(); i++) {
+        float v = sf2->fontSamples[key.offset + i] * 32767.0f;
+        pcm[i] = (int16_t)std::clamp(v, -32768.0f, 32767.0f);
+    }
+    auto low = lowPassPcm(pcm, factor, loopStart, loopEnd);
+    double total = 0.0, high = 0.0;
+    for (size_t i = 0; i < pcm.size(); i++) {
+        double d = pcm[i] - low[i];
+        total += (double)pcm[i] * pcm[i];
+        high += d * d;
+    }
+    return total > 0.0 ? high / total : 0.0;
+}
+
+// The SPU DMA moves whole 64-byte blocks, so the sample data payload is padded to a multiple of 64.
+inline uint32_t paddedSampleBytes(const std::vector<SpuSample>& samples) {
+    uint32_t total = 0;
+    for (auto& s : samples) total += s.adpcmSize;
+    return (total + 63) & ~63u;
+}
+
+// Whether midi2spd's samples overflow the RAM below maxSpuAddr. The zero fill after the last
+// sample is uploaded too, so the padded end has to fit as well as the raw one. The fit mode
+// decimates until this is false, and the final check refuses the song when it is still true.
+inline bool spdSamplesOverflow(const std::vector<SpuSample>& samples, uint32_t nextSpuAddr, uint32_t maxSpuAddr) {
+    return nextSpuAddr > maxSpuAddr || SPU_RAM_BASE + paddedSampleBytes(samples) > maxSpuAddr;
+}
+
+// A VAB tone stores its pitch as a center note (0-127) and a shift in cents (int8), for a player
+// that assumes 44100 Hz: it plays 2^((note - center) / 12) * 2^(shift / 1200). The sample rate
+// and the tuning fold into the center, and its fractional part into the shift with the sign
+// flipped. Returns false when the clamps lose part of the pitch, so the tone plays out of tune.
+inline bool vabCenterShift(uint32_t sampleRate, int rootKey, int transpose, int tune, int& centerNote,
+                           int& fineTuneCents) {
+    double semitonesAdj = 12.0 * log2(44100.0 / (double)sampleRate);
+    double adjustedCenter = (double)rootKey - transpose + semitonesAdj - tune / 100.0;
+    centerNote = (int)round(adjustedCenter);
+    fineTuneCents = (int)round((centerNote - adjustedCenter) * 100.0);
+
+    // Clamp center to valid MIDI range
+    // Moving the center up by one semitone needs 100 more cents of shift to keep the pitch.
+    if (centerNote < 0) {
+        fineTuneCents -= centerNote * 100;
+        centerNote = 0;
+    }
+    if (centerNote > 127) {
+        fineTuneCents -= (centerNote - 127) * 100;
+        centerNote = 127;
+    }
+
+    // Clamp fine tune to int8 range (-128 to +127 cents)
+    bool exact = fineTuneCents >= -128 && fineTuneCents <= 127;
+    if (fineTuneCents < -128) fineTuneCents = -128;
+    if (fineTuneCents > 127) fineTuneCents = 127;
+    return exact;
+}
+
+// How alignLoop will rebuild a loop of loopLen samples on blocks of blockSize samples: the unroll
+// count and the block count it picks, and the pitch change in cents that the resampling causes.
+inline double alignLoopPlan(size_t loopLen, size_t blockSize, size_t& bestUnroll, size_t& bestBlocks) {
+    bestUnroll = 1;
+    bestBlocks = 1;
     double bestError = 1e9;
     for (size_t unroll = 1; unroll <= 64 && (unroll == 1 || unroll * loopLen <= 4096); unroll++) {
         size_t len = unroll * loopLen;
-        size_t blocks = std::max<size_t>(1, (len + 14) / 28);
-        double error = fabs(log2((double)(blocks * 28) / (double)len));
+        size_t blocks = std::max<size_t>(1, (len + blockSize / 2) / blockSize);
+        double error = fabs(log2((double)(blocks * blockSize) / (double)len));
         if (error < bestError - 1e-9) {
             bestError = error;
             bestUnroll = unroll;
@@ -422,10 +541,60 @@ inline std::vector<int16_t> alignLoop(const std::vector<int16_t>& pcm, size_t ls
         }
         if (error < 0.0005) break;  // under a cent
     }
-    double srcLoop = (double)(bestUnroll * loopLen);
-    double dstLoop = (double)(bestBlocks * 28);
-    double ratio = dstLoop / srcLoop;
-    loopCents = 1200.0 * log2(ratio);
+    return 1200.0 * log2((double)(bestBlocks * blockSize) / (double)(bestUnroll * loopLen));
+}
+
+// Fit mode: pick the sample whose next halving (down to a quarter of its rate) loses the least
+// energy above the new Nyquist. Returns false when no sample can be halved again. With vabPitch,
+// a sample is only halved while its VAB center and shift can still hold its pitch, checked with
+// the tuning the halved sample will store.
+inline bool pickFitCandidate(tsf* sf2, const std::map<SampleKey, size_t>& sampleMap,
+                             const std::vector<SpuSample>& samples, const std::map<SampleKey, int>& decimate,
+                             bool vabPitch, SampleKey& bestKey, int& bestFactor, double& bestShare) {
+    bool found = false;
+    for (auto& [key, idx] : sampleMap) {
+        auto d = decimate.find(key);
+        int next = (d == decimate.end() ? 1 : d->second) * 2;
+        if (next > 4) continue;
+        if (vabPitch) {
+            // The decimated rate is the region rate divided by next, which is the current rate halved,
+            // and the tuning is the one the halved pass will store: the region tune plus the loop
+            // correction alignLoop makes on blocks of 28 * next samples.
+            const SpuSample& s = samples[idx];
+            int tune = key.tune;
+            if (key.hasLoop) {
+                size_t unroll, blocks;
+                // tsf's loop_end is inclusive.
+                tune += (int)lround(alignLoopPlan(key.loopEnd - key.loopStart + 1, 28 * (size_t)next, unroll, blocks));
+            }
+            int center, shift;
+            if (!vabCenterShift(s.sampleRate / 2, (int)s.rootKey, s.transpose, tune, center, shift)) continue;
+        }
+        double share = highBandShare(sf2, key, next);
+        if (!found || share < bestShare) {
+            found = true;
+            bestKey = key;
+            bestFactor = next;
+            bestShare = share;
+        }
+    }
+    return found;
+}
+
+// The SPU can only loop on 28-sample ADPCM block boundaries, and the loop always runs to the
+// end of the sample. Rebuild a looped sample so that it ends exactly at the loop end, the loop
+// starts on a block boundary, and the loop length is a whole number of blocks. The loop is
+// unrolled a few times when that brings its length closer to a block multiple, and the whole
+// sample is resampled to absorb the remainder. loopCents receives the pitch change caused by
+// the resampling, which the caller subtracts from the tone's tuning. The fit mode aligns to
+// blocks of 28 * factor samples before decimating by factor, so the loop keeps its exact
+// duration through the decimation.
+inline std::vector<int16_t> alignLoop(const std::vector<int16_t>& pcm, size_t ls, size_t le, size_t& newLoopStart,
+                                      double& loopCents, size_t blockSize = 28) {
+    size_t loopLen = le - ls;
+    size_t bestUnroll, bestBlocks;
+    loopCents = alignLoopPlan(loopLen, blockSize, bestUnroll, bestBlocks);
+    double ratio = (double)(bestBlocks * blockSize) / (double)(bestUnroll * loopLen);
 
     // Source reader that wraps inside the loop, so the loop is resampled as a periodic signal.
     auto src = [&](long i) -> double {
@@ -443,8 +612,8 @@ inline std::vector<int16_t> alignLoop(const std::vector<int16_t>& pcm, size_t ls
     // Loop start after resampling, moved forward to the next block boundary. The samples
     // skipped over are loop material, so the loop simply starts a little later in its cycle.
     size_t start = (size_t)ceil(ls * ratio);
-    newLoopStart = ((start + 27) / 28) * 28;
-    size_t total = newLoopStart + bestBlocks * 28;
+    newLoopStart = ((start + blockSize - 1) / blockSize) * blockSize;
+    size_t total = newLoopStart + bestBlocks * blockSize;
     std::vector<int16_t> out(total);
     for (size_t j = 0; j < total; j++) {
         double v = interp(j / ratio);
@@ -565,7 +734,7 @@ inline std::vector<tsf_region*> findRegions(tsf* sf2, int presetIndex, int note,
 
 inline size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSample>& samples,
                                std::map<SampleKey, size_t>& sampleMap, uint32_t& nextSpuAddr, uint32_t maxSpuAddr,
-                               bool warnPitchCeiling) {
+                               bool warnPitchCeiling, const std::map<SampleKey, int>* decimate) {
     bool keyHasLoop = (region->loop_mode == TSF_LOOPMODE_CONTINUOUS || region->loop_mode == TSF_LOOPMODE_SUSTAIN) &&
                       region->loop_start >= region->offset && region->loop_end > region->loop_start &&
                       region->loop_end < region->end;
@@ -592,7 +761,17 @@ inline size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSamp
         pcm[i] = (int16_t)v;
     }
 
-    // Handle loop points
+    // Fit mode: a sample chosen for decimation is low-passed and thinned, its rate divided by
+    // the same factor.
+    int factor = 1;
+    if (decimate) {
+        auto d = decimate->find(key);
+        if (d != decimate->end()) factor = d->second;
+    }
+
+    // Handle loop points. A decimated loop is aligned at the full rate on blocks of 28 * factor
+    // samples first, so it is a whole number of blocks after decimation without rounding its
+    // length, and its pitch correction is the one alignLoop computed.
     bool hasLoop = keyHasLoop;
     size_t loopStart = 0;
     double loopCents = 0.0;
@@ -600,11 +779,17 @@ inline size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSamp
         // tsf's loop_end is inclusive.
         size_t ls = region->loop_start - region->offset;
         size_t le = region->loop_end - region->offset + 1;
-        pcm = alignLoop(pcm, ls, le, loopStart, loopCents);
+        pcm = alignLoop(pcm, ls, le, loopStart, loopCents, 28 * (size_t)factor);
+        if (factor > 1) {
+            pcm = decimatePcm(pcm, factor, loopStart, pcm.size());
+            loopStart /= factor;
+        }
+    } else if (factor > 1) {
+        pcm = decimatePcm(pcm, factor);
     }
 
     SpuSample sample;
-    sample.sampleRate = region->sample_rate;
+    sample.sampleRate = region->sample_rate / factor;
     sample.rootKey = region->pitch_keycenter;
     sample.transpose = region->transpose;
     sample.tune = region->tune + (int)lround(loopCents);

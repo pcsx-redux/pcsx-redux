@@ -49,6 +49,10 @@ struct Info {
     // Set by the caller to bound where a binary may go. Called on each span before it is read
     // or written; returning a reason refuses the whole binary with an exception.
     std::function<std::optional<std::string>(uint32_t address, uint64_t size)> spanCheck;
+    // Set by the caller to load the file as a PS-X EXE even when its header does not start with
+    // the "PS-X EXE" magic. The BIOS never checks it, but a file without it has nothing else to
+    // identify it by, so this is never guessed.
+    bool forcePsExe = false;
 };
 
 bool load(IO<File> in, IO<File> dest, Info& info, std::map<uint32_t, std::string>& symbols);

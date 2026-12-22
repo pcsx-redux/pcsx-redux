@@ -72,6 +72,7 @@
 #include "gui/widgets/pocketstation.h"
 #include "gui/widgets/ram-viewer.h"
 #include "gui/widgets/registers.h"
+#include "gui/widgets/savestate_thumbnail.h"
 #include "gui/widgets/scope_profiler.h"
 #include "gui/widgets/shader-editor.h"
 #include "gui/widgets/sio1.h"
@@ -499,6 +500,7 @@ class GUI final : public UI {
     Widgets::FileDialog<> m_openBinaryDialog;
     Widgets::FileDialog<> m_openArchiveDialog;
     Widgets::NamedSaveStates m_namedSaveStates = {settings.get<ShowNamedSaveStates>().value};
+    Widgets::SaveStateThumbnail m_saveStateThumbnail;
     Widgets::Breakpoints m_breakpoints = {settings.get<ShowBreakpoints>().value};
     Widgets::IsoBrowser m_isoBrowser;
     Widgets::Network m_network = {settings.get<ShowNetwork>().value};

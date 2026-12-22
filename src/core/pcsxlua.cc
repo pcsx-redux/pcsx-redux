@@ -416,6 +416,16 @@ bool loadSaveStateFromFile(PCSX::LuaFFI::LuaFile* file) {
     return PCSX::SaveStates::loadSafe(std::string(data.asStringView()));
 }
 
+LuaScreenShot readSaveStateThumbnail(PCSX::LuaFFI::LuaFile* file) {
+    LuaScreenShot ret = {nullptr, 0, 0, PCSX::GPU::ScreenShot::BPP_24};
+    auto picture = PCSX::SaveStates::readThumbnail(file->file);
+    if (!picture) return ret;
+    ret.data = new PCSX::Slice(std::move(picture->rgb));
+    ret.width = picture->width;
+    ret.height = picture->height;
+    return ret;
+}
+
 void createRewindState() { PCSX::g_emulator->createRewindState(); }
 bool rewindState() { return PCSX::g_emulator->rewindState(); }
 uint32_t getRewindStateCount() { return static_cast<uint32_t>(PCSX::g_emulator->rewindStateCount()); }
@@ -559,6 +569,7 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, createSaveState);
     REGISTER(L, loadSaveStateFromSlice);
     REGISTER(L, loadSaveStateFromFile);
+    REGISTER(L, readSaveStateThumbnail);
     REGISTER(L, createRewindState);
     REGISTER(L, rewindState);
     REGISTER(L, getRewindStateCount);

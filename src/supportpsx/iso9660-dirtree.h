@@ -99,6 +99,11 @@ class DirTree {
     IEC60908b::SectorMode getSectorMode() const { return m_sectorMode; }
     void setSectorMode(IEC60908b::SectorMode mode) { m_sectorMode = mode; }
 
+    // M2_RAW content is written verbatim by default, check bytes included; with this set, the EDC and
+    // ECC of each sector are recomputed from its contents instead, the form coming from its subheader.
+    bool shouldRecomputeEDC() const { return m_recomputeEDC; }
+    void setRecomputeEDC(bool recompute) { m_recomputeEDC = recompute; }
+
     // Date (ShortDate used in directory records)
     ISO9660LowLevel::ShortDate& getDate() { return m_date; }
     const ISO9660LowLevel::ShortDate& getDate() const { return m_date; }
@@ -130,6 +135,7 @@ class DirTree {
 
     // Sector mode for writing this entry's content
     IEC60908b::SectorMode m_sectorMode = IEC60908b::SectorMode::M2_FORM1;
+    bool m_recomputeEDC = false;
 
     // File content (files only)
     IO<File> m_content;

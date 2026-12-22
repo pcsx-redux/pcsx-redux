@@ -83,6 +83,8 @@ struct State {
     bool skipbackward = false;
     uint8_t skipplayed = 0;
     bool firstsectorplayed = false;
+    uint16_t skipcommands = 0;
+    uint64_t skipcommandcycle = 0;
 };
 
 CDRom bind(State& s) {
@@ -163,6 +165,9 @@ CDRom bind(State& s) {
         CDSkipPlayed{s.skipplayed},
         CDFirstSectorPlayed{s.firstsectorplayed},
         CDHasFirstSectorPlayed{},
+        CDSkipCommands{s.skipcommands},
+        CDSkipCommandCycle{s.skipcommandcycle},
+        CDHasSkipCommands{},
     };
 }
 
@@ -252,6 +257,8 @@ void fill(State& s) {
     s.skipbackward = true;
     s.skipplayed = 201;
     s.firstsectorplayed = true;
+    s.skipcommands = 300;
+    s.skipcommandcycle = 0x0123456789abcdefull;
 }
 
 }  // namespace
@@ -358,6 +365,8 @@ TEST(SaveStateCDRom, EveryFieldRoundTrips) {
     EXPECT_EQ(out.skipbackward, in.skipbackward) << "skipbackward";
     EXPECT_EQ(out.skipplayed, in.skipplayed) << "skipplayed";
     EXPECT_EQ(out.firstsectorplayed, in.firstsectorplayed) << "firstsectorplayed";
+    EXPECT_EQ(out.skipcommands, in.skipcommands) << "skipcommands";
+    EXPECT_EQ(out.skipcommandcycle, in.skipcommandcycle) << "skipcommandcycle";
 }
 
 // A state saved before Forward and Backward skipped has no skip fields; it still loads, and they
@@ -374,6 +383,7 @@ TEST(SaveStateCDRom, StateWithoutSkipFieldsLoads) {
     State out;
     out.skipbackward = true;
     out.skipplayed = 3;
+    out.skipcommands = 9;
     CDRom loaded = bind(out);
     PCSX::Protobuf::InSlice inSlice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
     loaded.deserialize(&inSlice, 0);
@@ -384,4 +394,5 @@ TEST(SaveStateCDRom, StateWithoutSkipFieldsLoads) {
     EXPECT_TRUE(out.strictspindownpending);
     EXPECT_FALSE(out.skipbackward);
     EXPECT_EQ(out.skipplayed, 0);
+    EXPECT_EQ(out.skipcommands, 0);
 }

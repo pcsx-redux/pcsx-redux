@@ -46,8 +46,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "thorvg";
-      rev = "e4925951e038f8c514b880305c66fb95c7da4296";
-      hash = "sha256-1chDcHiGjuqoR6naTfAEuVcuoX8bngq/FrKcH44f5qU=";
+      rev = "1f40abd125c7b9965f2742cd29115fc832d521df";
+      hash = "sha256-y83zaLQzbMSmksgdwRC7DDIiiFc9VFTSBHmI0XvS7Q0=";
     })
     ({
       owner = "grumpycoders";
@@ -58,8 +58,8 @@ let
     ({
       owner = "herumi";
       repo = "xbyak";
-      rev = "2fb843c3287918038c8f76276a590c25cc7ec5ee";
-      hash = "sha256-XZce+kEZ7dipI19WY43ycOjzM2dZyANMEN5+GhoNYUk=";
+      rev = "6207534cb62880c54ce9f6d480ff6d22a9a7b31b";
+      hash = "sha256-GwsHEjqUBExb4pIZ6Z6YWGka0Fx3Qby4YYG0Otm6OAw=";
     })
     ({
       owner = "lunarmodules";
@@ -82,8 +82,8 @@ let
     ({
       owner = "epezent";
       repo = "implot";
-      rev = "d65a2bef53d32502407de3a4be80f191e2f412d7";
-      hash = "sha256-s7URArbirN8uiInhi95eQW7aoq5Clc67NzUCzcslAi8=";
+      rev = "d3a974d62bbe414135c8f29882c21f494684b1bf";
+      hash = "sha256-d0jyQDASB2HJ7eWEHkm1hMg8o/yUIeQQRxPiCFwtS3w=";
     })
     ({
       owner = "taocpp";
@@ -106,8 +106,8 @@ let
     ({
       owner = "rixnobis";
       repo = "cueparser";
-      rev = "f9637963701285969c088076a68bd7186ad68bee";
-      hash = "sha256-fgbX98NCsbldU5WcuIJigrTtW8EDDGEPS969Ev8StxA=";
+      rev = "9eacf51e56ff98dc5c9f53fbe55869abbddf156c";
+      hash = "sha256-Ek4gXKwuMFfDt5prrDLYD0pHMaiRMYyiyXurg2H0g6c=";
     })
     ({
       owner = "ArthurSonzogni";
@@ -121,8 +121,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "nugget";
-      rev = "64e5c63eb51fb43c9a2a11b924624155dcdd0682";
-      hash = "sha256-y8/Qp6Mh3StnzHbUaYVs8a4Y27RpS6UhZQ0w6D6owsI=";
+      rev = "1a764df276c027187d55991fb4c4c7e266b1082b";
+      hash = "sha256-TUWdAziP2yPAGbfLqlGn9DwajSFMD3aVD7yvJ137MwY=";
       dest = "src/mips";
     })
     ({
@@ -134,8 +134,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "pocketstation";
-      rev = "f3d029d0b8ac4952801634ab629f79288feb3755";
-      hash = "sha256-+SXqJy+O/wMJDa3/yw13X+4MxZ5AHSGDN9lmg/fkfKs=";
+      rev = "b9b813c5d89e18c8b91b71ded46678ed047a0326";
+      hash = "sha256-QuP3XTUrJjPzImZyFwvXOm5U2UQhBUTqcPRrs1hTo7w=";
       dest = "src/pocketstation";
     })
   ] ++ lib.optional stdenv.hostPlatform.isAarch {

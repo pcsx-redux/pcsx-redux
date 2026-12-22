@@ -143,6 +143,8 @@ class CDRomImpl final : public PCSX::CDRom {
         m_status = Status::Idle;
         m_skipBackward = false;
         m_skipPlayed = 0;
+        m_skipCommands = 1;
+        m_skipCommandCycle = 0;
         m_dataRequested = false;
         m_interruptCauseMask = 0x1f;
         m_subheaderFilter = false;
@@ -170,6 +172,7 @@ class CDRomImpl final : public PCSX::CDRom {
         m_responseFifo[0].clear();
         m_responseFifo[1].clear();
         m_readingState = ReadingState::None;
+        m_readingType = ReadingType::None;
     }
 
     void fifoScheduledCallback() override {
@@ -931,12 +934,15 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Opening the shell under a spinning disc stops the drive with an unsolicited error. On
     // hardware, after a completed SeekP: stat 16h (shell open, spindle, error), code 08h.
+    // Play, ReadN, ReadS and the seeks leave m_motorOn alone after a Stop, so an active read,
+    // play or seek counts as a spinning disc too.
+    bool discActive() const {
+        return (m_status != Status::Idle) || (m_readingType != ReadingType::None) ||
+               (m_readingState != ReadingState::None);
+    }
+
     void lidOpened() override {
-        // Play, ReadN, ReadS and the seeks leave m_motorOn alone after a Stop, so an active
-        // read or play counts as a spinning disc here too.
-        const bool active = (m_status != Status::Idle) || (m_readingType != ReadingType::None) ||
-                            (m_readingState != ReadingState::None);
-        if (!m_motorOn && !active) return;
+        if (!m_motorOn && !discActive()) return;
         abandonStall();
         // A seek or other timed command in flight does not complete.
         if (!m_commandExecuting.empty()) {
@@ -1303,6 +1309,9 @@ class CDRomImpl final : public PCSX::CDRom {
     static constexpr int32_t c_skipForwardJump = 185;
     static constexpr int32_t c_skipBackwardJump = 225;
     static constexpr uint8_t c_skipSectorsPerJump = 5;
+    // A Forward or Backward that comes this soon after the last one taken is acknowledged and
+    // lost: SCPH-9002 drops one sent ~1.5 ms after the first acknowledge, and takes one ~7 ms on.
+    static constexpr std::chrono::nanoseconds c_skipCommandBusy = 4ms;
 
     void skipSector() {
         if (m_skipPlayed > c_skipSectorsPerJump) {
@@ -1315,9 +1324,12 @@ class CDRomImpl final : public PCSX::CDRom {
         }
         if (m_skipPlayed >= c_skipSectorsPerJump) {
             m_skipPlayed = 0;
+            // One jump for every command taken before it, all at once (SCPH-9002).
+            const int32_t jumps = std::max<int32_t>(m_skipCommands, 1);
+            m_skipCommands = 1;
             int32_t lba = int32_t(m_currentPosition.toLBA());
             if (m_skipBackward) {
-                lba -= c_skipBackwardJump;
+                lba -= c_skipBackwardJump * jumps;
                 // Backward turns back into Play at the start of track 1 (psx-spx, not measured).
                 const int32_t first = int32_t(m_iso->getTD(1).toLBA());
                 if (lba <= first) {
@@ -1328,7 +1340,7 @@ class CDRomImpl final : public PCSX::CDRom {
                 }
             } else {
                 // Past the end, the next sector stops the drive with an end cause.
-                lba = std::min(lba + c_skipForwardJump, int32_t(m_iso->getTD(0).toLBA()));
+                lba = std::min(lba + c_skipForwardJump * jumps, int32_t(m_iso->getTD(0).toLBA()));
             }
             m_currentPosition = PCSX::IEC60908b::MSF(uint32_t(lba));
             scheduleRead(computeReadDelay());
@@ -1345,7 +1357,9 @@ class CDRomImpl final : public PCSX::CDRom {
     // Commands 4 and 5. Only taken while audio plays or skips; otherwise the drive errors out,
     // also right after Play's acknowledge, before audio has started. The acknowledge carries the
     // stat from before the command, and the first jump comes a sector period later, so sending
-    // the command again and again skips faster (SCPH-9002).
+    // the command again and again skips faster (SCPH-9002). One sent again before that jump adds
+    // a jump's worth to it and puts it off to a sector period after itself: ten of them ~7.5 ms
+    // apart hold the head where it is, then make one jump ten times as long.
     bool cdlForward(const QueueElement &command, bool start) { return fastSkip(command, false); }
     bool cdlBackward(const QueueElement &command, bool start) { return fastSkip(command, true); }
     bool fastSkip(const QueueElement &command, bool backward) {
@@ -1363,13 +1377,22 @@ class CDRomImpl final : public PCSX::CDRom {
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
             const bool wasSkipping = m_status == Status::Skipping;
-            m_status = Status::Skipping;
-            m_skipBackward = backward;
-            m_skipPlayed = c_skipSectorsPerJump + 1;
-            // A skip already under way keeps its pending sector, so commands sent faster than a
-            // sector period still make it jump.
-            if (!wasSkipping || !PCSX::g_emulator->m_cpu->isScheduled(PCSX::Schedule::CDREAD)) {
-                scheduleRead(computeReadDelay());
+            const uint64_t now = PCSX::g_emulator->m_cpu->m_regs.cycle;
+            const bool lost =
+                wasSkipping && ((now - m_skipCommandCycle) < PCSX::psxRegisters::durationToCycles(c_skipCommandBusy));
+            if (!lost) {
+                const bool jumpPending =
+                    wasSkipping && (m_skipPlayed > c_skipSectorsPerJump) && (m_skipBackward == backward);
+                // 65535 jumps either way runs past both ends of any disc, so the cap never shows.
+                m_skipCommands = jumpPending ? uint16_t(std::min(m_skipCommands + 1, 65535)) : 1;
+                m_skipCommandCycle = now;
+                m_status = Status::Skipping;
+                m_skipBackward = backward;
+                m_skipPlayed = c_skipSectorsPerJump + 1;
+                // Between two jumps, the next sector comes when it was due.
+                if (!wasSkipping || jumpPending || !PCSX::g_emulator->m_cpu->isScheduled(PCSX::Schedule::CDREAD)) {
+                    scheduleRead(computeReadDelay());
+                }
             }
         }
         maybeScheduleNextCommand();
@@ -1934,9 +1957,14 @@ class CDRomImpl final : public PCSX::CDRom {
             case 0x21: {
                 // Switches: bit 0 is the sled at its inner limit (POS0), bit 1 the lid open. A
                 // SCPH-9002 spinning a disc answers 00h, a SCPH-1001 with the lid open 02h, and
-                // idle drives 01h. The head position is not modelled, so bit 0 stays clear.
+                // idle drives 01h. The sled is parked at POS0 whenever the motor is stopped (set
+                // within about 200ms of Stop completing on a SCPH-9002, reported here at once),
+                // and away from it while the disc spins, plays, seeks or is paused. A SCPH-1001
+                // with the lid open answered 02h, so bit 0 stays clear then.
                 QueueElement response;
-                response.pushPayloadData(isLidOpen() ? 0x02 : 0x00);
+                const bool lidOpen = isLidOpen();
+                const bool parked = !lidOpen && !m_motorOn && !discActive();
+                response.pushPayloadData((lidOpen ? 0x02 : 0x00) | (parked ? 0x01 : 0x00));
                 maybeTriggerIRQ(Cause::Acknowledge, response);
                 break;
             }

@@ -107,18 +107,96 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
     script->writeString("    exit 1\n");
     script->writeString("}\n");
 
+    // Each file is swapped in by renaming the current one aside first, which Windows allows even for a
+    // running executable, then copying the new one in. If any step fails, every file already swapped is
+    // put back, so the install is either fully updated or left as it was, and the user is told.
+    script->writeString("$binDir = \"");
+    script->writeString(binDir.string());
+    script->writeString("\"\n");
+    script->writeString("$files = @()\n");
     count = 0;
-    zip.listAllFiles([&zip, &script, &tmp, &binDir, &count](const std::string_view& name) {
+    zip.listAllFiles([&script, &tmp, &binDir, &count](const std::string_view& name) {
         auto filename = tmp / ("pcsx-update-file-" + std::to_string(count++) + ".tmp");
-        script->writeString("Copy-Item -Force -Path \"");
+        script->writeString("$files += ,@(\"");
         script->writeString(filename.string());
-        script->writeString("\" -Destination \"");
+        script->writeString("\", \"");
         script->writeString((binDir / name).string());
-        script->writeString("\"\n");
-        script->writeString("Remove-Item -Path \"");
-        script->writeString(filename.string());
-        script->writeString("\"\n");
+        script->writeString("\")\n");
     });
+    script->writeString(
+        "$marker = Join-Path $binDir \"pcsx-redux-update.recovery\"\n"
+        "try {\n"
+        "    New-Item -Path $marker -ItemType File -ErrorAction Stop | Out-Null\n"
+        "} catch {\n"
+        "    Write-Host \"Cannot start the update: another update is running, or a previous one was interrupted\"\n"
+        "    Write-Host \"or could not restore all files. Any .pcsx-update-old files in the folder below are\"\n"
+        "    Write-Host \"the previous version: rename them back if needed, delete pcsx-redux-update.recovery,\"\n"
+        "    Write-Host \"then update again.\"\n"
+        "    Write-Host $binDir\n"
+        "    Read-Host -Prompt \"Press Enter to exit\"\n"
+        "    exit 1\n"
+        "}\n"
+        "$replaced = @()\n"
+        "foreach ($f in $files) {\n"
+        "    $src = $f[0]; $dst = $f[1]; $old = $dst + \".pcsx-update-old\"\n"
+        "    try {\n"
+        "        Remove-Item -Force -LiteralPath ($dst + \".pcsx-update-failed\") -ErrorAction SilentlyContinue\n"
+        "        if (Test-Path -LiteralPath $old) { Remove-Item -Force -LiteralPath $old -ErrorAction Stop }\n"
+        "        $existed = Test-Path -LiteralPath $dst\n"
+        "        if ($existed) { Move-Item -Force -LiteralPath $dst -Destination $old -ErrorAction Stop }\n"
+        "        $replaced += ,@($dst, $old, $existed)\n"
+        "        Copy-Item -Force -LiteralPath $src -Destination $dst -ErrorAction Stop\n"
+        "    } catch {\n"
+        "        Write-Host \"Error: could not replace $dst : $_\"\n"
+        "        $failed = $True\n"
+        "        break\n"
+        "    }\n"
+        "}\n"
+        "$restoreFailed = $False\n"
+        "if ($failed) {\n"
+        "    Write-Host \"Update failed, restoring the previous version.\"\n"
+        "    [array]::Reverse($replaced)\n"
+        "    foreach ($r in $replaced) {\n"
+        "        $dst = $r[0]; $old = $r[1]; $bad = $dst + \".pcsx-update-failed\"\n"
+        "        try {\n"
+        "            if (Test-Path -LiteralPath $dst) {\n"
+        "                if (Test-Path -LiteralPath $bad) { Remove-Item -Force -LiteralPath $bad -ErrorAction Stop }\n"
+        "                Move-Item -Force -LiteralPath $dst -Destination $bad -ErrorAction Stop\n"
+        "                Remove-Item -Force -LiteralPath $bad -ErrorAction SilentlyContinue\n"
+        "            }\n"
+        "            if ($r[2]) { Move-Item -Force -LiteralPath $old -Destination $dst -ErrorAction Stop }\n"
+        "        } catch {\n"
+        "            Write-Host \"Error: could not restore $dst from $old : $_\"\n"
+        "            $restoreFailed = $True\n"
+        "        }\n"
+        "    }\n"
+        "} else {\n"
+        "    foreach ($r in $replaced) {\n"
+        "        if ($r[2]) { Remove-Item -Force -LiteralPath $r[1] -ErrorAction SilentlyContinue }\n"
+        "    }\n"
+        "}\n"
+        "foreach ($f in $files) { Remove-Item -Force -LiteralPath $f[0] -ErrorAction SilentlyContinue }\n"
+        "if (-not $restoreFailed) {\n"
+        "    try {\n"
+        "        Remove-Item -Force -LiteralPath $marker -ErrorAction Stop\n"
+        "    } catch {\n"
+        "        Write-Host \"Warning: could not delete $marker : $_\"\n"
+        "        Write-Host \"The files are all in place; delete it by hand before the next update.\"\n"
+        "    }\n"
+        "}\n"
+        "if ($restoreFailed) {\n"
+        "    Write-Host \"The previous version could not be fully restored. Its files are kept with\"\n"
+        "    Write-Host \"a .pcsx-update-old extension in the folder below: rename them back,\"\n"
+        "    Write-Host \"or download from website.\"\n"
+        "    Write-Host $binDir\n"
+        "    Read-Host -Prompt \"Press Enter to exit\"\n"
+        "    exit 1\n"
+        "}\n"
+        "if ($failed) {\n"
+        "    Write-Host \"Retry the update after closing every PCSX-Redux window, or download from website.\"\n"
+        "    Read-Host -Prompt \"Press Enter to exit\"\n"
+        "    exit 1\n"
+        "}\n");
 
     script->writeString("Set-Location -Path \"");
     script->writeString(binDir.string());

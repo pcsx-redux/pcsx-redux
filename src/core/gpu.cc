@@ -194,6 +194,9 @@ void GPU::Poly<shading, shape, textured, blend, modulation>::processWrite(Buffer
                         tpage = TPage(value);
                         uint32_t lastTPage = m_gpu->m_lastTPage.raw & ~0b0000100111111111;
                         m_gpu->m_lastTPage = TPage(lastTPage | value);
+                        // Save states and snapshots replay GP0(E1h) from m_envRaw[1], and the polygon's
+                        // page is the one later sprites use, so the replayed word has to carry it.
+                        m_gpu->m_envRaw[1] = (m_gpu->m_envRaw[1] & ~0b0000100111111111) | value;
                     }
                 }
             }
@@ -224,42 +227,41 @@ uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() co
                                                     {{215, 3, 1.02f}, {215, 6, 1.04f}}};
     static constexpr DrawCost texturedGouraudCost[2][2] = {{{295, 2, 1.00f}, {295, 3, 1.04f}},
                                                            {{495, 4, 1.01f}, {495, 6, 1.04f}}};
+    // Only the triangles within the size limit cost rows and pixels, and a quad with one triangle over it
+    // costs the same as the other one drawn alone (SCPH-1000, SCPH-1001, SCPH-5501 and SCPH-7001).
+    const auto drawn = drawnVertices();
+    const bool asQuad = quad && ((drawn.end - drawn.first) != 3);
     DrawCost cost;
     if constexpr (textured == Textured::Yes) {
         unsigned umin = 255, umax = 0, vmin = 255, vmax = 0;
-        for (unsigned i = 0; i < count; i++) {
+        const unsigned first = drawn.first, end = drawn.empty() ? count : drawn.end;
+        for (unsigned i = first; i < end; i++) {
             umin = std::min(umin, u[i]);
             umax = std::max(umax, u[i]);
             vmin = std::min(vmin, v[i]);
             vmax = std::max(vmax, v[i]);
         }
         if (fitsTextureCache(tpage.texDepth, umax - umin + 1, vmax - vmin + 1)) {
-            cost = shading == Shading::Gouraud ? texturedGouraudCost[quad][semi] : texturedCost[quad][semi];
+            cost = shading == Shading::Gouraud ? texturedGouraudCost[asQuad][semi] : texturedCost[asQuad][semi];
         } else {
-            cost = uncachedCost(tpage.texDepth, semi, quad ? 1 : 0);
+            cost = uncachedCost(tpage.texDepth, semi, asQuad ? 1 : 0);
         }
     } else {
-        cost = shading == Shading::Gouraud ? gouraudCost[quad][semi] : flatCost[quad][semi];
+        cost = shading == Shading::Gouraud ? gouraudCost[asQuad][semi] : flatCost[asQuad][semi];
     }
-    int xmin = x[0], xmax = x[0], ymin = y[0], ymax = y[0];
-    for (unsigned i = 1; i < count; i++) {
+    if (drawn.empty()) return cost.setup;
+    int xmin = x[1], xmax = x[1], ymin = y[1], ymax = y[1];
+    for (unsigned i = drawn.first; i < drawn.end; i++) {
         xmin = std::min(xmin, x[i]);
         xmax = std::max(xmax, x[i]);
         ymin = std::min(ymin, y[i]);
         ymax = std::max(ymax, y[i]);
     }
-    // The GPU skips a polygon if an edge of either triangle it draws, (v0, v1, v2) and (v1, v2, v3),
-    // spans 1024 or more columns or 512 or more rows, as the renderers do. v0-v3 is not compared,
-    // so a quad can be wider than that across it and still draw.
-    const auto overLimit = [this](unsigned a, unsigned b) {
-        return (std::abs(x[a] - x[b]) >= 1024) || (std::abs(y[a] - y[b]) >= 512);
-    };
-    if (overLimit(0, 1) || overLimit(1, 2) || overLimit(2, 0)) return cost.setup;
+    int64_t twiceArea = 0;
+    if (drawn.hasTriangle(0)) twiceArea += std::abs(area2(x[0], y[0], x[1], y[1], x[2], y[2]));
     if constexpr (quad) {
-        if (overLimit(1, 3) || overLimit(3, 2)) return cost.setup;
+        if (drawn.hasTriangle(1)) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
     }
-    int64_t twiceArea = std::abs(area2(x[0], y[0], x[1], y[1], x[2], y[2]));
-    if constexpr (quad) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
     const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
     uint32_t rows;
     const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x + 1,
@@ -894,9 +896,13 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingStartRaw = 0;
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
+            m_lastTPage = TPage(0);
+            m_lastTWindow = TWindow(0);
+            m_lastOffset = DrawingOffset(0);
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
-            // GPUREAD keeps its value across GP1(00h).
+            // GPUREAD keeps its value across GP1(00h), but the next GP1(10h) answer keeps no high bits.
             m_readLatchPending = false;
+            m_queryKeep = 0;
             // GP1(00h) and GP1(01h) both end a running GP0(80h) copy: bit 26 sets on the next read.
             m_copyBusyUntil = 0;
         } break;
@@ -1000,26 +1006,41 @@ uint32_t PCSX::GPU::readData() {
 }
 
 void PCSX::GPU::write1(CtrlQuery *ctrl) {
+    // A v2 GPU writes only the answer's own field and keeps the bits above it from the last value
+    // GPUREAD was loaded with (a drained VRAM read or a previous answer); GP1(00h) clears those.
+    // Indices 7 and 8 write the whole word. A v0 GPU keeps bits 19-31 instead, not modelled.
+    uint32_t value, mask;
     switch (ctrl->type()) {
         case CtrlQuery::TextureWindow:
-            m_dataRet = m_textureWindowRaw;
-            return;
+            value = m_textureWindowRaw;
+            mask = 0xfffff;
+            break;
         case CtrlQuery::DrawAreaStart:
-            m_dataRet = m_drawingStartRaw;
-            return;
+            value = m_drawingStartRaw;
+            mask = 0xfffff;
+            break;
         case CtrlQuery::DrawAreaEnd:
-            m_dataRet = m_drawingEndRaw;
-            return;
+            value = m_drawingEndRaw;
+            mask = 0xfffff;
+            break;
         case CtrlQuery::DrawOffset:
-            m_dataRet = m_drawingOffsetRaw;
-            return;
+            value = m_drawingOffsetRaw;
+            mask = 0x3fffff;
+            break;
         // Index 7 answers 2 on a v2 GPU; a v0 GPU leaves GPUREAD unchanged.
         case CtrlQuery::GpuType:
-            m_dataRet = 2;
-            return;
+            value = 2;
+            mask = 0xffffffff;
+            break;
+        case CtrlQuery::Zero:
+            value = 0;
+            mask = 0xffffffff;
+            break;
         default:
             return;
     }
+    m_dataRet = (m_queryKeep & ~mask) | (value & mask);
+    m_queryKeep = m_dataRet;
 }
 
 void PCSX::GPU::dumpField() {
@@ -1511,6 +1532,8 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             const auto area = decoded();
             const unsigned x = area.x, y = area.y, w = area.w, h = area.h;
+            // The read's words are copied now: on silicon a VRAM write issued before the CPU has read
+            // them all waits for the read to drain, so the read never returns the new data.
             m_gpu->m_vramReadSlice = m_gpu->getVRAM();
             // Silicon: a read of two words or more leaves its first word in GPUREAD once drained.
             // A one-word read leaves an older word there instead, which is not modelled.
@@ -1539,11 +1562,11 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                 // Columns past 1023 wrap to the start of the same row.
                 const size_t row = size_t(m_gpu->resolveVramY(l)) * 1024;
                 const unsigned cols = std::min(w, 1024 - x);
-                slice.borrow(m_gpu->m_vramReadSlice, (row + x) * 2, cols * 2);
+                slice.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + (row + x) * 2, cols * 2);
                 push(std::move(slice));
                 if (cols < w) {
                     Slice rest;
-                    rest.borrow(m_gpu->m_vramReadSlice, row * 2, (w - cols) * 2);
+                    rest.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + row * 2, (w - cols) * 2);
                     push(std::move(rest));
                 }
             }
@@ -1558,7 +1581,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                     pad.copy(&openBus, sizeof(openBus));
                 } else {
                     const size_t at = size_t(m_gpu->resolveVramY(l)) * 1024 + ((x + w) & c_Coord10Mask);
-                    pad.borrow(m_gpu->m_vramReadSlice, at * 2, 2);
+                    pad.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + at * 2, 2);
                 }
                 push(std::move(pad));
             }
@@ -2392,4 +2415,28 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::encode(GPUDumper &out) 
     out.gp0(encodeXY(x, y));
     if constexpr (textured == Textured::Yes) out.gp0(u | (v << 8) | (uint32_t(clutraw) << 16));
     if constexpr (size == Size::Variable) out.gp0(halves(w, h));
+}
+
+PCSX::GPU::ScreenShot PCSX::GPU::takeScreenShot(bool rgb24) {
+    constexpr int c_rowBytes = 2048;
+    Slice vram = getVRAM();
+    const int rows = vram.size() / c_rowBytes;
+    const int bytesPerPixel = rgb24 ? 3 : 2;
+    // The display range, not the mode's nominal width. Each row is kept inside its VRAM line.
+    const int startX = m_display.start.x() * 2;
+    const int startY = m_display.start.y();
+    const int width = std::clamp<int>(m_display.size.x(), 0, std::max(0, (c_rowBytes - startX) / bytesPerPixel));
+    const int height = std::clamp<int>(m_display.size.y(), 0, std::max(0, rows - startY));
+
+    ScreenShot ss;
+    ss.width = width;
+    ss.height = height;
+    ss.bpp = rgb24 ? ScreenShot::BPP_24 : ScreenShot::BPP_16;
+    std::string pixels;
+    pixels.reserve(width * height * bytesPerPixel);
+    for (int y = 0; y < height; y++) {
+        pixels.append(vram.data<char>() + (startY + y) * c_rowBytes + startX, width * bytesPerPixel);
+    }
+    ss.data.acquire(std::move(pixels));
+    return ss;
 }

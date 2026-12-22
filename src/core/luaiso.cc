@@ -394,6 +394,8 @@ bool dirTreeIsHidden(PCSX::ISO9660::DirTree* node) { return node->isHidden(); }
 void dirTreeSetHidden(PCSX::ISO9660::DirTree* node, bool val) { node->setHidden(val); }
 bool dirTreeShouldSkip(PCSX::ISO9660::DirTree* node) { return node->shouldSkip(); }
 void dirTreeSetSkip(PCSX::ISO9660::DirTree* node, bool val) { node->setSkip(val); }
+bool dirTreeShouldRecomputeEDC(PCSX::ISO9660::DirTree* node) { return node->shouldRecomputeEDC(); }
+void dirTreeSetRecomputeEDC(PCSX::ISO9660::DirTree* node, bool val) { node->setRecomputeEDC(val); }
 bool dirTreeHasAnchorLBA(PCSX::ISO9660::DirTree* node) { return node->hasAnchorLBA(); }
 uint32_t dirTreeGetAnchorLBA(PCSX::ISO9660::DirTree* node) { return node->getAnchorLBA(); }
 void dirTreeSetAnchorLBA(PCSX::ISO9660::DirTree* node, uint32_t lba) { node->setAnchorLBA(lba); }
@@ -499,6 +501,8 @@ static void registerDirTreeSymbols(PCSX::Lua L) {
     REGISTER(L, dirTreeSetHidden);
     REGISTER(L, dirTreeShouldSkip);
     REGISTER(L, dirTreeSetSkip);
+    REGISTER(L, dirTreeShouldRecomputeEDC);
+    REGISTER(L, dirTreeSetRecomputeEDC);
     REGISTER(L, dirTreeHasAnchorLBA);
     REGISTER(L, dirTreeGetAnchorLBA);
     REGISTER(L, dirTreeSetAnchorLBA);
