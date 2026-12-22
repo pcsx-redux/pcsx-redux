@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include <optional>
+#include <string>
 #include <string_view>
 
 #include "spu/types.h"
@@ -644,6 +646,16 @@ bool loadSafe(std::string &&data);
 // True when the file is a save state as written by the GUI: gzip-compressed, and
 // carrying the "PCSX-Redux SaveState v" version string near the start.
 bool looksLikeSaveState(IO<File> file);
+
+// The picture of the screen a save state carries, as packed RGB bytes.
+struct Picture {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::string rgb;
+};
+// Only reads the start of the file, compressed or not. Empty for anything which isn't a
+// save state, and for the ones from before the thumbnail was filled in.
+std::optional<Picture> readThumbnail(IO<File> file);
 
 /* The in-memory pair. capture()/restore() are save()/load() with the protobuf encode and
    decode taken out: the message already owns a copy of every field, and commit() has always

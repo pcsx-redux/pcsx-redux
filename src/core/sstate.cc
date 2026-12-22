@@ -392,6 +392,52 @@ struct SaveStateWrapper {
 };
 }  // namespace PCSX
 
+namespace {
+
+// Averages the screen down to a 4:3 picture, whatever the video mode.
+void fillThumbnail(PCSX::SaveStates::Thumbnail& thumbnail) {
+    using namespace PCSX::SaveStates;
+    constexpr unsigned c_width = 160;
+    constexpr unsigned c_height = 120;
+
+    auto ss = PCSX::g_emulator->m_gpu->takeScreenShot();
+    if ((ss.width == 0) || (ss.height == 0)) return;
+    const uint8_t* pixels = ss.data.data<uint8_t>();
+    const bool rgb24 = ss.bpp == PCSX::GPU::ScreenShot::BPP_24;
+
+    thumbnail.get<Width>().value = c_width;
+    thumbnail.get<Height>().value = c_height;
+    std::string* planes[3] = {&thumbnail.get<Red>().value, &thumbnail.get<Green>().value, &thumbnail.get<Blue>().value};
+    for (auto plane : planes) plane->resize(c_width * c_height);
+    for (unsigned y = 0; y < c_height; y++) {
+        const unsigned y0 = y * ss.height / c_height;
+        const unsigned y1 = std::max(y0 + 1, (y + 1) * ss.height / c_height);
+        for (unsigned x = 0; x < c_width; x++) {
+            const unsigned x0 = x * ss.width / c_width;
+            const unsigned x1 = std::max(x0 + 1, (x + 1) * ss.width / c_width);
+            unsigned sums[3] = {0, 0, 0};
+            for (unsigned sy = y0; sy < y1; sy++) {
+                for (unsigned sx = x0; sx < x1; sx++) {
+                    const unsigned index = sy * ss.width + sx;
+                    if (rgb24) {
+                        for (unsigned c = 0; c < 3; c++) sums[c] += pixels[index * 3 + c];
+                    } else {
+                        const uint16_t p = pixels[index * 2] | (pixels[index * 2 + 1] << 8);
+                        for (unsigned c = 0; c < 3; c++) {
+                            const unsigned v = (p >> (c * 5)) & 0x1f;
+                            sums[c] += (v << 3) | (v >> 2);
+                        }
+                    }
+                }
+            }
+            const unsigned count = (y1 - y0) * (x1 - x0);
+            for (unsigned c = 0; c < 3; c++) (*planes[c])[y * c_width + x] = char(sums[c] / count);
+        }
+    }
+}
+
+}  // namespace
+
 std::string PCSX::SaveStates::save() {
     SaveState state = constructSaveState();
     SaveStateWrapper wrapper(state);
@@ -406,6 +452,7 @@ std::string PCSX::SaveStates::save() {
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
     state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value = true;
     state.get<CDRomField>().get<CDHasSkipCommands>().value = true;
+    fillThumbnail(state.get<ThumbnailField>());
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
 
@@ -807,6 +854,72 @@ bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
     ssize_t n = z->read(head, sizeof(head));
     if (n <= 0) return false;
     return std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
+}
+
+std::optional<PCSX::SaveStates::Picture> PCSX::SaveStates::readThumbnail(IO<File> file) {
+    constexpr size_t c_headSize = 64;
+    constexpr uint64_t c_maxSize = 1024 * 1024;
+    constexpr uint32_t c_maxDimension = 1024;
+
+    if (file->failed()) return std::nullopt;
+    uint8_t magic[2];
+    if (file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return std::nullopt;
+    file->rSeek(0, SEEK_SET);
+    IO<File> in = file;
+    if ((magic[0] == 0x1f) && (magic[1] == 0x8b)) in.setFile(new ZReader(file));
+
+    std::string data;
+    auto readUpTo = [&](size_t size) {
+        size_t got = data.size();
+        data.resize(size);
+        while (got < size) {
+            ssize_t n = in->read(data.data() + got, size - got);
+            if (n <= 0) break;
+            got += n;
+        }
+        data.resize(got);
+    };
+
+    try {
+        // The info message and the thumbnail are fields 1 and 2, and get written in that order.
+        readUpTo(c_headSize);
+        Protobuf::InSlice head(reinterpret_cast<const uint8_t*>(data.data()), data.size());
+        if (head.getVarInt() != ((1 << 3) | 2)) return std::nullopt;
+        if (head.getBytes(head.getVarInt()).find("PCSX-Redux SaveState v") == std::string::npos) return std::nullopt;
+        if (head.getVarInt() != ((2 << 3) | 2)) return std::nullopt;
+        const uint64_t size = head.getVarInt();
+        if (size > c_maxSize) return std::nullopt;
+        const size_t start = data.size() - head.bytesLeft();
+        if (data.size() < start + size) readUpTo(start + size);
+
+        Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
+        slice.skipBytes(start);
+        auto body = slice.getSubSlice(size);
+        Thumbnail thumbnail;
+        thumbnail.deserialize(&body, 0);
+
+        Picture ret;
+        ret.width = thumbnail.get<Width>().value;
+        ret.height = thumbnail.get<Height>().value;
+        if ((ret.width == 0) || (ret.width > c_maxDimension)) return std::nullopt;
+        if ((ret.height == 0) || (ret.height > c_maxDimension)) return std::nullopt;
+        const size_t count = ret.width * ret.height;
+        const auto& red = thumbnail.get<Red>().value;
+        const auto& green = thumbnail.get<Green>().value;
+        const auto& blue = thumbnail.get<Blue>().value;
+        if ((red.size() != count) || (green.size() != count) || (blue.size() != count)) return std::nullopt;
+        ret.rgb.reserve(count * 3);
+        for (size_t i = 0; i < count; i++) {
+            ret.rgb += red[i];
+            ret.rgb += green[i];
+            ret.rgb += blue[i];
+        }
+        return ret;
+    } catch (const Protobuf::OutOfBoundError&) {
+        return std::nullopt;
+    } catch (const Protobuf::CorruptedWireFormat&) {
+        return std::nullopt;
+    }
 }
 
 bool PCSX::SaveStates::loadSafe(std::string&& data) {

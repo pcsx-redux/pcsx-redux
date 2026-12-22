@@ -295,7 +295,8 @@ class GPU {
         uint16_t width, height;
         enum { BPP_16, BPP_24 } bpp;
     };
-    virtual ScreenShot takeScreenShot() { throw std::runtime_error("Not yet implemented"); }
+    // The displayed part of VRAM.
+    virtual ScreenShot takeScreenShot() { return takeScreenShot(m_display.info.depth == CtrlDisplayMode::CD_24BITS); }
 
     struct GPUStats {
         unsigned triangles = 0;
@@ -1243,6 +1244,8 @@ class GPU {
         void updateDispArea();
     };
     Display m_display;
+
+    ScreenShot takeScreenShot(bool rgb24);
 
   private:
     Command m_defaultProcessor = {this};

@@ -190,6 +190,7 @@ const char* getSPULoggerExportError();
 LuaSlice* createSaveState();
 bool loadSaveStateFromSlice(LuaSlice*);
 bool loadSaveStateFromFile(LuaFile*);
+LuaScreenShot readSaveStateThumbnail(LuaFile*);
 
 void createRewindState();
 bool rewindState();
@@ -563,6 +564,20 @@ PCSX = {
             error('loadSaveState: requires a Slice or File as input')
         end
     end),
+    readSaveStateThumbnail = function(file)
+        if type(file) == 'string' then file = Support.File.open(file) end
+        if type(file) ~= 'table' or file._type ~= 'File' then
+            error('readSaveStateThumbnail: requires a File or a filename')
+        end
+        local ss = C.readSaveStateThumbnail(file._wrapper)
+        if ss.data == nil then return nil end
+        return {
+            data = Support.File._createSliceWrapper(ss.data),
+            width = ss.width,
+            height = ss.height,
+            bpp = ss.bpp,
+        }
+    end,
     getMemoryAsFile = function() return Support.File._createFileWrapper(C.getMemoryAsFile()) end,
     createRewindState = function() C.createRewindState() end,
     rewindState = noJit(function() return C.rewindState() end),
