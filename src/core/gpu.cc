@@ -226,42 +226,41 @@ uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() co
                                                     {{215, 3, 1.02f}, {215, 6, 1.04f}}};
     static constexpr DrawCost texturedGouraudCost[2][2] = {{{295, 2, 1.00f}, {295, 3, 1.04f}},
                                                            {{495, 4, 1.01f}, {495, 6, 1.04f}}};
+    // Only the triangles within the size limit cost rows and pixels, and a quad with one triangle over it
+    // costs the same as the other one drawn alone (SCPH-1000, SCPH-1001, SCPH-5501 and SCPH-7001).
+    const auto drawn = drawnVertices();
+    const bool asQuad = quad && ((drawn.end - drawn.first) != 3);
     DrawCost cost;
     if constexpr (textured == Textured::Yes) {
         unsigned umin = 255, umax = 0, vmin = 255, vmax = 0;
-        for (unsigned i = 0; i < count; i++) {
+        const unsigned first = drawn.first, end = drawn.empty() ? count : drawn.end;
+        for (unsigned i = first; i < end; i++) {
             umin = std::min(umin, u[i]);
             umax = std::max(umax, u[i]);
             vmin = std::min(vmin, v[i]);
             vmax = std::max(vmax, v[i]);
         }
         if (fitsTextureCache(tpage.texDepth, umax - umin + 1, vmax - vmin + 1)) {
-            cost = shading == Shading::Gouraud ? texturedGouraudCost[quad][semi] : texturedCost[quad][semi];
+            cost = shading == Shading::Gouraud ? texturedGouraudCost[asQuad][semi] : texturedCost[asQuad][semi];
         } else {
-            cost = uncachedCost(tpage.texDepth, semi, quad ? 1 : 0);
+            cost = uncachedCost(tpage.texDepth, semi, asQuad ? 1 : 0);
         }
     } else {
-        cost = shading == Shading::Gouraud ? gouraudCost[quad][semi] : flatCost[quad][semi];
+        cost = shading == Shading::Gouraud ? gouraudCost[asQuad][semi] : flatCost[asQuad][semi];
     }
-    int xmin = x[0], xmax = x[0], ymin = y[0], ymax = y[0];
-    for (unsigned i = 1; i < count; i++) {
+    if (drawn.empty()) return cost.setup;
+    int xmin = x[1], xmax = x[1], ymin = y[1], ymax = y[1];
+    for (unsigned i = drawn.first; i < drawn.end; i++) {
         xmin = std::min(xmin, x[i]);
         xmax = std::max(xmax, x[i]);
         ymin = std::min(ymin, y[i]);
         ymax = std::max(ymax, y[i]);
     }
-    // The GPU skips a polygon if an edge of either triangle it draws, (v0, v1, v2) and (v1, v2, v3),
-    // spans 1024 or more columns or 512 or more rows, as the renderers do. v0-v3 is not compared,
-    // so a quad can be wider than that across it and still draw.
-    const auto overLimit = [this](unsigned a, unsigned b) {
-        return (std::abs(x[a] - x[b]) >= 1024) || (std::abs(y[a] - y[b]) >= 512);
-    };
-    if (overLimit(0, 1) || overLimit(1, 2) || overLimit(2, 0)) return cost.setup;
+    int64_t twiceArea = 0;
+    if (drawn.hasTriangle(0)) twiceArea += std::abs(area2(x[0], y[0], x[1], y[1], x[2], y[2]));
     if constexpr (quad) {
-        if (overLimit(1, 3) || overLimit(3, 2)) return cost.setup;
+        if (drawn.hasTriangle(1)) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
     }
-    int64_t twiceArea = std::abs(area2(x[0], y[0], x[1], y[1], x[2], y[2]));
-    if constexpr (quad) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
     const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
     uint32_t rows;
     const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x + 1,
@@ -2223,4 +2222,28 @@ void PCSX::GPU::getRestoreSequence(std::vector<uint32_t> &gp0, std::vector<uint3
     for (unsigned cmd : {3, 8, 6, 7, 5, 4}) gp1.push_back(m_statusControl[cmd]);
     gp0.clear();
     for (unsigned cmd = 1; cmd <= 6; cmd++) gp0.push_back(m_envRaw[cmd]);
+}
+
+PCSX::GPU::ScreenShot PCSX::GPU::takeScreenShot(bool rgb24) {
+    constexpr int c_rowBytes = 2048;
+    Slice vram = getVRAM();
+    const int rows = vram.size() / c_rowBytes;
+    const int bytesPerPixel = rgb24 ? 3 : 2;
+    // The display range, not the mode's nominal width. Each row is kept inside its VRAM line.
+    const int startX = m_display.start.x() * 2;
+    const int startY = m_display.start.y();
+    const int width = std::clamp<int>(m_display.size.x(), 0, std::max(0, (c_rowBytes - startX) / bytesPerPixel));
+    const int height = std::clamp<int>(m_display.size.y(), 0, std::max(0, rows - startY));
+
+    ScreenShot ss;
+    ss.width = width;
+    ss.height = height;
+    ss.bpp = rgb24 ? ScreenShot::BPP_24 : ScreenShot::BPP_16;
+    std::string pixels;
+    pixels.reserve(width * height * bytesPerPixel);
+    for (int y = 0; y < height; y++) {
+        pixels.append(vram.data<char>() + (startY + y) * c_rowBytes + startX, width * bytesPerPixel);
+    }
+    ss.data.acquire(std::move(pixels));
+    return ss;
 }

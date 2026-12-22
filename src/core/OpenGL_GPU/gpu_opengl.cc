@@ -1591,10 +1591,10 @@ void PCSX::OpenGL_GPU::write0(BlitVramVram *prim) {
     OpenGL::enableScissor();
 }
 
-// Hardware drops a polygon or line with an edge spanning more than 1023 pixels
-// horizontally or 511 vertically. Same test as the software renderer's
-// checkCoord3/checkCoord4/CheckCoordL. The draw offset is added unwrapped, so
-// it cancels out of the deltas and the raw vertices can be compared directly.
+// Hardware drops a line segment spanning more than 1023 pixels horizontally or
+// 511 vertically. Same test as the software renderer's CheckCoordL. The draw
+// offset is added unwrapped, so it cancels out of the deltas and the raw
+// vertices can be compared directly.
 static bool edgeOverLimit(int x0, int y0, int x1, int y1) {
     return std::abs(x1 - x0) >= 1024 || std::abs(y1 - y0) >= 512;
 }
@@ -1633,15 +1633,9 @@ void PCSX::OpenGL_GPU::polyExec(Poly<shading, shape, textured, blend, modulation
         // so even when the size limit below culls the polygon.
         m_rectTexpage = (m_rectTexpage & ~0b0000100111111111u) | (prim->tpage.raw & 0b0000100111111111u);
     }
-    // A quad renders as (v0, v1, v2) and (v1, v2, v3), so its five triangle
-    // edges are checked; v0-v3 belongs to neither triangle.
-    if (edgeOverLimit(x[0], y[0], x[1], y[1]) || edgeOverLimit(x[1], y[1], x[2], y[2]) ||
-        edgeOverLimit(x[2], y[2], x[0], y[0])) {
-        return;
-    }
-    if constexpr (shape == Shape::Quad) {
-        if (edgeOverLimit(x[1], y[1], x[3], y[3]) || edgeOverLimit(x[3], y[3], x[2], y[2])) return;
-    }
+    // A quad's two triangles are culled separately.
+    const auto drawn = prim->drawnVertices();
+    if (drawn.empty()) return;
 
     updateSkipParity();
     if constexpr (blend == Blend::Off) {
@@ -1667,25 +1661,30 @@ void PCSX::OpenGL_GPU::polyExec(Poly<shading, shape, textured, blend, modulation
     }
 
     constexpr int n = shape == Shape::Quad ? 4 : 3;
-    forEachPixelWrap(m_lastDrawOffsetSetting, x, y, n, [&](int dx, int dy) {
+    const int drawnCount = drawn.end - drawn.first;
+    forEachPixelWrap(m_lastDrawOffsetSetting, &x[drawn.first], &y[drawn.first], drawnCount, [&](int dx, int dy) {
         int sx[n], sy[n];
         for (int i = 0; i < n; i++) {
             sx[i] = x[i] + dx;
             sy[i] = y[i] + dy;
         }
-        addCheckMaskBounds(sx, sy, n);
+        addCheckMaskBounds(&sx[drawn.first], &sy[drawn.first], drawnCount);
         if constexpr (textured == Textured::No) {
-            drawTri(&sx[0], &sy[0], &prim->colors[0], ditherFlag);
+            if (drawn.hasTriangle(0)) drawTri(&sx[0], &sy[0], &prim->colors[0], ditherFlag);
             if constexpr (shape == Shape::Quad) {
-                drawTri(&sx[1], &sy[1], &prim->colors[1], ditherFlag);
+                if (drawn.hasTriangle(1)) drawTri(&sx[1], &sy[1], &prim->colors[1], ditherFlag);
             }
         } else if constexpr (textured == Textured::Yes) {
             const uint16_t texpage = prim->tpage.raw | ditherFlag;
-            drawTriTextured(&sx[0], &sy[0], &prim->colors[0], prim->clutraw, texpage, &prim->u[0], &prim->v[0]);
+            if (drawn.hasTriangle(0)) {
+                drawTriTextured(&sx[0], &sy[0], &prim->colors[0], prim->clutraw, texpage, &prim->u[0], &prim->v[0]);
+            }
             if constexpr (shape == Shape::Quad) {
                 // The GPU walks the second triangle of a quad as (v1, v3, v2).
-                drawTriTextured(&sx[1], &sy[1], &prim->colors[1], prim->clutraw, texpage, &prim->u[1], &prim->v[1],
-                                {0, 2, 1});
+                if (drawn.hasTriangle(1)) {
+                    drawTriTextured(&sx[1], &sy[1], &prim->colors[1], prim->clutraw, texpage, &prim->u[1], &prim->v[1],
+                                    {0, 2, 1});
+                }
             }
         }
     });

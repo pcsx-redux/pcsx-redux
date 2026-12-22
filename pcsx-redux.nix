@@ -121,8 +121,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "nugget";
-      rev = "5ab16b1bae4e078af210a90e33e5089fa2758f0f";
-      hash = "sha256-ppBP61dEQx0mG+3Rg5UFnxxUS0k9OZxOQuvdZDV3flI=";
+      rev = "1a764df276c027187d55991fb4c4c7e266b1082b";
+      hash = "sha256-TUWdAziP2yPAGbfLqlGn9DwajSFMD3aVD7yvJ137MwY=";
       dest = "src/mips";
     })
     ({

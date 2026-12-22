@@ -333,6 +333,9 @@
     <ClInclude Include="..\..\src\core\sio1.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\core\siobaudtimer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\core\sio1-server.h">
       <Filter>Header Files</Filter>
     </ClInclude>

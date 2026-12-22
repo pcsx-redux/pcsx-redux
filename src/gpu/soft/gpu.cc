@@ -447,8 +447,9 @@ void PCSX::SoftGPU::impl::exec(FastFill *prim) {
 // polygons use the first vertex colour, gouraud ones interpolate the vertex colours along each edge, and
 // textured polygons without modulation (no usable vertex colour) are drawn white. Quads are drawn as the
 // two triangles (0,1,2) and (1,3,2) the fill path splits them into, diagonal included, matching the OpenGL
-// renderer's wireframe. Mode 2 plots one pixel per vertex. Rectangles and sprites (GP0 60h-7Fh) and VRAM
-// fills (GP0 02h) are 2D UI and stay filled in every mode.
+// renderer's wireframe; edges and vertices used only by a size-culled triangle are left out. Mode 2 plots one
+// pixel per vertex. Rectangles and sprites (GP0 60h-7Fh) and VRAM fills (GP0 02h) are 2D UI and stay filled in
+// every mode.
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured,
           PCSX::GPU::Modulation modulation, typename Prim>
 void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs, const int16_t *ys) {
@@ -467,8 +468,11 @@ void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs,
             colors[i] = prim->colors[i];
         }
     }
+    const auto drawn = prim->drawnVertices();
     if (m_polygonMode == 2) {
-        for (int i = 0; i < n; i++) drawLine<Shading::Flat>(xs[i], ys[i], xs[i], ys[i], colors[i], colors[i]);
+        for (unsigned i = drawn.first; i < drawn.end; i++) {
+            drawLine<Shading::Flat>(xs[i], ys[i], xs[i], ys[i], colors[i], colors[i]);
+        }
         return;
     }
     // Triangle edges, then for a quad the two outer edges of its second triangle (1,3,2).
@@ -476,6 +480,7 @@ void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs,
     constexpr int edgeCount = shape == Shape::Quad ? 5 : 3;
     for (int e = 0; e < edgeCount; e++) {
         const int a = edges[e][0], b = edges[e][1];
+        if (!drawn.hasVertex(a) || !drawn.hasVertex(b)) continue;
         drawLine<shading>(xs[a], ys[a], xs[b], ys[b], colors[a], colors[b]);
     }
 }
@@ -489,172 +494,77 @@ void PCSX::SoftGPU::impl::exec(Poly<shading, shape, textured, blend, modulation>
         texturePage(&prim->tpage);
         if (!m_disableTexturesInPolygons) loadClutCache(prim->clutX(), prim->clutY(), prim->tpage.texDepth);
     }
-    int16_t x0 = prim->x[0];
-    int16_t y0 = prim->y[0];
-    int16_t x1 = prim->x[1];
-    int16_t y1 = prim->y[1];
-    int16_t x2 = prim->x[2];
-    int16_t y2 = prim->y[2];
-    int16_t x3 = 0;
-    int16_t y3 = 0;
-    if constexpr (shape == Shape::Quad) {
-        x3 = prim->x[3];
-        y3 = prim->y[3];
-        applyOffset4(x0, y0, x1, y1, x2, y2, x3, y3);
-        if (checkCoord4(x0, y0, x1, y1, x2, y2, x3, y3)) return;
-    } else {
-        applyOffset3(x0, y0, x1, y1, x2, y2);
-        if (checkCoord3(x0, y0, x1, y1, x2, y2)) return;
+    // A quad's two triangles are culled separately.
+    const auto drawn = prim->drawnVertices();
+    if (drawn.empty()) return;
+
+    constexpr int n = shape == Shape::Quad ? 4 : 3;
+    int16_t bx[n], by[n];
+    for (int i = 0; i < n; i++) {
+        bx[i] = offsetCoord(prim->x[i], m_softDisplay.DrawOffset.x);
+        by[i] = offsetCoord(prim->y[i], m_softDisplay.DrawOffset.y);
     }
 
-    const int16_t bx[4] = {x0, x1, x2, x3};
-    const int16_t by[4] = {y0, y1, y2, y3};
-    constexpr int n = shape == Shape::Quad ? 4 : 3;
-    forEachPixelWrap(bx, by, n, [&](int16_t dx, int16_t dy) {
-        x0 = bx[0] + dx;
-        y0 = by[0] + dy;
-        x1 = bx[1] + dx;
-        y1 = by[1] + dy;
-        x2 = bx[2] + dx;
-        y2 = by[2] + dy;
-        x3 = bx[3] + dx;
-        y3 = by[3] + dy;
+    m_drawSemiTrans = blend == Blend::Semi;
+    if constexpr (modulation == Modulation::On) {
+        m_m1 = (prim->colors[0] >> 0) & 0xff;
+        m_m2 = (prim->colors[0] >> 8) & 0xff;
+        m_m3 = (prim->colors[0] >> 16) & 0xff;
+    } else {
+        m_m1 = m_m2 = m_m3 = 128;
+    }
 
-        m_drawSemiTrans = blend == Blend::Semi;
-
-        if constexpr (modulation == Modulation::On) {
-            m_m1 = (prim->colors[0] >> 0) & 0xff;
-            m_m2 = (prim->colors[0] >> 8) & 0xff;
-            m_m3 = (prim->colors[0] >> 16) & 0xff;
-        } else {
-            m_m1 = m_m2 = m_m3 = 128;
+    forEachPixelWrap(&bx[drawn.first], &by[drawn.first], drawn.end - drawn.first, [&](int16_t dx, int16_t dy) {
+        int16_t x[n], y[n];
+        for (int i = 0; i < n; i++) {
+            x[i] = bx[i] + dx;
+            y[i] = by[i] + dy;
         }
 
         if (m_polygonMode != 0) {
-            const int16_t xs[4] = {x0, x1, x2, x3};
-            const int16_t ys[4] = {y0, y1, y2, y3};
-            drawPolygonWireOrPoints<shading, shape, textured, modulation>(prim, xs, ys);
+            drawPolygonWireOrPoints<shading, shape, textured, modulation>(prim, x, y);
             return;
         }
 
-        if constexpr (shading == Shading::Flat) {
-            if ((textured == Textured::Yes) && !m_disableTexturesInPolygons) {
-                if constexpr (textured == Textured::Yes) {
-                    texturePage(&prim->tpage);
-                    if constexpr (shape == Shape::Quad) {
-                        // Decompose into two triangles using the (1,3,2)+(0,1,2)
-                        // PSX vertex split that drawPolyFlat4 and drawPoly4TG
-                        // already use. drawPoly3T carries the same pixel-centre
-                        // bias as the retired 4-vertex flat-textured walker, so
-                        // this split is bit-equivalent to the old sweep for
-                        // QFD-class geometry.
-                        switch (m_globalTextTP) {
-                            case GPU::TexDepth::Tex4Bits:
-                                drawPoly3T<TexMode::Clut4>(x1, y1, x3, y3, x2, y2, prim->u[1], prim->v[1], prim->u[3],
-                                                           prim->v[3], prim->u[2], prim->v[2], prim->clutX(),
-                                                           prim->clutY());
-                                drawPoly3T<TexMode::Clut4>(x0, y0, x1, y1, x2, y2, prim->u[0], prim->v[0], prim->u[1],
-                                                           prim->v[1], prim->u[2], prim->v[2], prim->clutX(),
-                                                           prim->clutY());
-                                break;
-                            case GPU::TexDepth::Tex8Bits:
-                                drawPoly3T<TexMode::Clut8>(x1, y1, x3, y3, x2, y2, prim->u[1], prim->v[1], prim->u[3],
-                                                           prim->v[3], prim->u[2], prim->v[2], prim->clutX(),
-                                                           prim->clutY());
-                                drawPoly3T<TexMode::Clut8>(x0, y0, x1, y1, x2, y2, prim->u[0], prim->v[0], prim->u[1],
-                                                           prim->v[1], prim->u[2], prim->v[2], prim->clutX(),
-                                                           prim->clutY());
-                                break;
-                            case GPU::TexDepth::Tex16Bits:
-                                drawPoly3T<TexMode::Direct15>(x1, y1, x3, y3, x2, y2, prim->u[1], prim->v[1],
-                                                              prim->u[3], prim->v[3], prim->u[2], prim->v[2], 0, 0);
-                                drawPoly3T<TexMode::Direct15>(x0, y0, x1, y1, x2, y2, prim->u[0], prim->v[0],
-                                                              prim->u[1], prim->v[1], prim->u[2], prim->v[2], 0, 0);
-                                break;
+        const auto drawTriangle = [&](int a, int b, int c) {
+            if constexpr (textured == Textured::Yes) {
+                if (!m_disableTexturesInPolygons) {
+                    const auto drawTextured = [&]<TexMode Tex>(int16_t clutX, int16_t clutY) {
+                        if constexpr (shading == Shading::Flat) {
+                            drawPoly3T<Tex>(x[a], y[a], x[b], y[b], x[c], y[c], prim->u[a], prim->v[a], prim->u[b],
+                                            prim->v[b], prim->u[c], prim->v[c], clutX, clutY);
+                        } else {
+                            drawPoly3TG<Tex>(x[a], y[a], x[b], y[b], x[c], y[c], prim->u[a], prim->v[a], prim->u[b],
+                                             prim->v[b], prim->u[c], prim->v[c], clutX, clutY, prim->colors[a],
+                                             prim->colors[b], prim->colors[c]);
                         }
-                    } else {
-                        switch (m_globalTextTP) {
-                            case GPU::TexDepth::Tex4Bits:
-                                drawPoly3T<TexMode::Clut4>(x0, y0, x1, y1, x2, y2, prim->u[0], prim->v[0], prim->u[1],
-                                                           prim->v[1], prim->u[2], prim->v[2], prim->clutX(),
-                                                           prim->clutY());
-                                break;
-                            case GPU::TexDepth::Tex8Bits:
-                                drawPoly3T<TexMode::Clut8>(x0, y0, x1, y1, x2, y2, prim->u[0], prim->v[0], prim->u[1],
-                                                           prim->v[1], prim->u[2], prim->v[2], prim->clutX(),
-                                                           prim->clutY());
-                                break;
-                            case GPU::TexDepth::Tex16Bits:
-                                drawPoly3T<TexMode::Direct15>(x0, y0, x1, y1, x2, y2, prim->u[0], prim->v[0],
-                                                              prim->u[1], prim->v[1], prim->u[2], prim->v[2], 0, 0);
-                                break;
-                        }
+                    };
+                    switch (m_globalTextTP) {
+                        case GPU::TexDepth::Tex4Bits:
+                            drawTextured.template operator()<TexMode::Clut4>(prim->clutX(), prim->clutY());
+                            break;
+                        case GPU::TexDepth::Tex8Bits:
+                            drawTextured.template operator()<TexMode::Clut8>(prim->clutX(), prim->clutY());
+                            break;
+                        case GPU::TexDepth::Tex16Bits:
+                            drawTextured.template operator()<TexMode::Direct15>(0, 0);
+                            break;
                     }
-                }
-            } else {
-                if constexpr (shape == Shape::Quad) {
-                    drawPoly3F(x1, y1, x3, y3, x2, y2, prim->colors[0]);
-                    drawPoly3F(x0, y0, x1, y1, x2, y2, prim->colors[0]);
-                } else {
-                    drawPoly3F(x0, y0, x1, y1, x2, y2, prim->colors[0]);
+                    return;
                 }
             }
-        } else {
-            if ((textured == Textured::Yes) && !m_disableTexturesInPolygons) {
-                if constexpr (textured == Textured::Yes) {
-                    texturePage(&prim->tpage);
-                    if constexpr (shape == Shape::Quad) {
-                        switch (m_globalTextTP) {
-                            case GPU::TexDepth::Tex4Bits:
-                                drawPoly4TG<TexMode::Clut4>(x0, y0, x1, y1, x3, y3, x2, y2, prim->u[0], prim->v[0],
-                                                            prim->u[1], prim->v[1], prim->u[3], prim->v[3], prim->u[2],
-                                                            prim->v[2], prim->clutX(), prim->clutY(), prim->colors[0],
-                                                            prim->colors[1], prim->colors[2], prim->colors[3]);
-                                break;
-                            case GPU::TexDepth::Tex8Bits:
-                                drawPoly4TG<TexMode::Clut8>(x0, y0, x1, y1, x3, y3, x2, y2, prim->u[0], prim->v[0],
-                                                            prim->u[1], prim->v[1], prim->u[3], prim->v[3], prim->u[2],
-                                                            prim->v[2], prim->clutX(), prim->clutY(), prim->colors[0],
-                                                            prim->colors[1], prim->colors[2], prim->colors[3]);
-                                break;
-                            case GPU::TexDepth::Tex16Bits:
-                                drawPoly4TG<TexMode::Direct15>(x0, y0, x1, y1, x3, y3, x2, y2, prim->u[0], prim->v[0],
-                                                               prim->u[1], prim->v[1], prim->u[3], prim->v[3],
-                                                               prim->u[2], prim->v[2], 0, 0, prim->colors[0],
-                                                               prim->colors[1], prim->colors[2], prim->colors[3]);
-                                break;
-                        }
-                    } else {
-                        switch (m_globalTextTP) {
-                            case GPU::TexDepth::Tex4Bits:
-                                drawPoly3TG<TexMode::Clut4>(x0, y0, x1, y1, x2, y2, prim->u[0], prim->v[0], prim->u[1],
-                                                            prim->v[1], prim->u[2], prim->v[2], prim->clutX(),
-                                                            prim->clutY(), prim->colors[0], prim->colors[1],
-                                                            prim->colors[2]);
-                                break;
-                            case GPU::TexDepth::Tex8Bits:
-                                drawPoly3TG<TexMode::Clut8>(x0, y0, x1, y1, x2, y2, prim->u[0], prim->v[0], prim->u[1],
-                                                            prim->v[1], prim->u[2], prim->v[2], prim->clutX(),
-                                                            prim->clutY(), prim->colors[0], prim->colors[1],
-                                                            prim->colors[2]);
-                                break;
-                            case GPU::TexDepth::Tex16Bits:
-                                drawPoly3TG<TexMode::Direct15>(x0, y0, x1, y1, x2, y2, prim->u[0], prim->v[0],
-                                                               prim->u[1], prim->v[1], prim->u[2], prim->v[2], 0, 0,
-                                                               prim->colors[0], prim->colors[1], prim->colors[2]);
-                                break;
-                        }
-                    }
-                }
+            if constexpr (shading == Shading::Flat) {
+                drawPoly3F(x[a], y[a], x[b], y[b], x[c], y[c], prim->colors[0]);
             } else {
-                if constexpr (shape == Shape::Quad) {
-                    drawPoly4G(x0, y0, x1, y1, x2, y2, x3, y3, prim->colors[0], prim->colors[1], prim->colors[2],
-                               prim->colors[3]);
-                } else {
-                    drawPoly3G(x0, y0, x1, y1, x2, y2, prim->colors[0], prim->colors[1], prim->colors[2]);
-                }
+                drawPoly3G(x[a], y[a], x[b], y[b], x[c], y[c], prim->colors[a], prim->colors[b], prim->colors[c]);
             }
+        };
+
+        // The GPU walks the second triangle of a quad as (v1, v3, v2).
+        if constexpr (shape == Shape::Quad) {
+            if (drawn.hasTriangle(1)) drawTriangle(1, 3, 2);
         }
+        if (drawn.hasTriangle(0)) drawTriangle(0, 1, 2);
     });
     m_doVSyncUpdate = true;
 }
@@ -917,44 +827,6 @@ void PCSX::SoftGPU::impl::updateSkipParity() {
     } else {
         m_skipParity = parity;
     }
-}
-
-PCSX::GPU::ScreenShot PCSX::SoftGPU::impl::takeScreenShot() {
-    m_queue.sync();
-    ScreenShot ss;
-    // Same rectangle as doBufferSwap: the display range, not the mode's nominal width.
-    int startX = static_cast<int>(m_display.start.x());
-    int startY = static_cast<int>(m_display.start.y());
-    int width = static_cast<int>(m_display.size.x());
-    int height = std::min(static_cast<int>(m_display.size.y()), 1024 - startY);
-    // Keep each row inside its VRAM line: 1024 halfwords, i.e. 2048 bytes in 24bpp.
-    width = std::min(width, m_softDisplay.RGB24 ? (2048 - startX * 2) / 3 : 1024 - startX);
-    ss.width = width;
-    ss.height = height;
-    unsigned factor = m_softDisplay.RGB24 ? 3 : 2;
-    ss.bpp = m_softDisplay.RGB24 ? ScreenShot::BPP_24 : ScreenShot::BPP_16;
-    unsigned size = width * height * factor;
-    char *pixels = reinterpret_cast<char *>(malloc(size));
-    ss.data.acquire(pixels, size);
-    if (m_softDisplay.RGB24) {
-        auto ptr = m_vram;
-        ptr += startX * 2 + startY * 1024 * 2;
-        for (int i = 0; i < height; i++) {
-            std::memcpy(pixels, ptr, width * 3);
-            ptr += 1024 * 2;
-            pixels += width * 3;
-        }
-    } else {
-        auto ptr = m_vram16;
-        ptr += startY * 1024 + startX;
-        for (int i = 0; i < height; i++) {
-            std::memcpy(pixels, ptr, width * sizeof(uint16_t));
-            ptr += 1024;
-            pixels += width * 2;
-        }
-    }
-
-    return ss;
 }
 
 void PCSX::SoftGPU::impl::write1(CtrlReset *) {
