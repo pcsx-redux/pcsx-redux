@@ -462,8 +462,8 @@ bool PCSX::Emulator::applyPendingBackendSwap() {
     const bool dynarec = settings.get<SettingDynarec>();
     if (dynarec == m_cpu->isDynarec()) return true;
 
-    // The mixer thread raises its interrupt in the cpu's registers, under this lock.
-    m_spu->lockSPURAM();
+    // The SPU's thread raises its interrupt in the registers of the cpu being replaced.
+    m_spu->settleAt(m_cpu->m_regs.cycle);
     auto handoff = m_cpu->release();
     m_cpu->Shutdown();
     // Destroyed before the next one is built, so that it gets the same storage.
@@ -476,7 +476,6 @@ bool PCSX::Emulator::applyPendingBackendSwap() {
     }
     m_cpu->psxSetPGXPMode(m_config.PGXP_Mode);
     m_cpu->adopt(std::move(handoff));
-    m_spu->unlockSPURAM();
 
     if (m_cpu->isDynarec()) {
         // Only the interpreter feeds these two.
