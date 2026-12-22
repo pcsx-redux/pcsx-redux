@@ -291,7 +291,7 @@ class impl final : public SPUInterface {
     uint64_t cycleToSample(uint64_t cycle) const;
     // The CPU cycle a sample is produced at; cycleToSample's inverse.
     uint64_t sampleToCycle(uint64_t sample) const;
-    // Installs a new 16.16 pitch step, clamping zero, and notifies the interpolator.
+    // Installs a new 16.16 pitch step and notifies the interpolator.
     void setPitchStep(SPUCHAN *voice, int32_t step);
     void VoiceChangeFrequency(SPUCHAN *voice);
     void FModChangeFrequency(SPUCHAN *voice, int factor);

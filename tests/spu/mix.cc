@@ -137,16 +137,16 @@ class SPUMix : public ::testing::Test {
         upload(c_area, area);
     }
 
-    // One voice that holds a level of about 7000h.
-    void playLevel(int voice) {
+    // One voice that holds a level of about 7000h, from a block of its own at `address`.
+    void playLevel(int voice, uint32_t address = 0x1080) {
         std::vector<uint16_t> block(8, 0x7777);
         block[0] = 0x0700;
-        upload(0x1080, block);
+        upload(address, block);
         const uint32_t base = 0x0c00 + voice * 0x10;
         write(base + 0, 0x3fff);
         write(base + 2, 0x3fff);
         write(base + 4, 0x1000);
-        write(base + 6, 0x1080 >> 3);
+        write(base + 6, address >> 3);
         write(base + 8, 0x00ff);
         write(base + 10, 0x1fc0);
         write(voice < 16 ? H_SPUon1 : H_SPUon2, 1 << (voice & 15));
@@ -493,6 +493,34 @@ TEST_F(SPUMix, ASilentVoiceFollowsItsPitch) {
     EXPECT_TRUE(reads());
 }
 
+// So does pitch modulation: the voice below shortens the way round the sample.
+TEST_F(SPUMix, ASilentVoiceIsModulated) {
+    playNoise({0x3fff}, {0x3fff}, false);
+    mix(100);
+    write(0x0c1a, 0);
+    write(H_SPUoff1, 2);
+    playLevel(0, 0x1080 + 64 * 16);
+    write(0x0c14, 0x0800);
+    write(H_SPUirqAddr, (0x1080 + 32 * 16) >> 3);
+    mix(200);
+    const auto round = [&] {
+        int samples = 0;
+        for (int i = 0; i < 2; i++) {
+            write(H_SPUctrl, 0xc000);
+            mix(100);
+            write(H_SPUctrl, 0xc040);
+            for (samples = 100; samples < 8000 && !(m_spu->readRegister(H_SPUstat) & 0x40); samples += 25) mix(25);
+        }
+        return samples;
+    };
+    EXPECT_NEAR(round(), 64 * 28 * 2, 60);
+    write(H_FMod1, 2);
+    EXPECT_NEAR(round(), 64 * 28 * 2 * 0x8000 / 0xf000, 60);
+    write(H_FMod1, 0);
+    round();
+    EXPECT_NEAR(round(), 64 * 28 * 2, 60);
+}
+
 // SPUCNT bit 14 takes a voice out of the mix and out of the reverb input at once, and brings it back
 // the same way, whatever its pitch. The capture buffer never notices.
 TEST_F(SPUMix, MuteIsAfterTheCapture) {
@@ -506,13 +534,30 @@ TEST_F(SPUMix, MuteIsAfterTheCapture) {
     auto out = mix(400);
     EXPECT_EQ(out[2 * 2], 0);
     EXPECT_EQ(out[2 * 399], 0);
+    EXPECT_EQ(out[2 * 2 + 1], 0);
+    EXPECT_EQ(out[2 * 399 + 1], 0);
     mix(200);
     EXPECT_EQ(loud(download(0x800, 512)), 512);
     write(H_SPUctrl, 0xc080);
     out = mix(200);
     EXPECT_GT(out[2 * 2], 0x6000);
+    EXPECT_GT(out[2 * 2 + 1], 0x6000);
     write(H_SPUctrl, 0xc000);
     EXPECT_NEAR(loud(download(c_area, c_region)), 300, 3);
+}
+
+TEST_F(SPUMix, MuteTakesNoiseToo) {
+    playLevel(2);
+    write(H_Noise1, 4);
+    write(H_SPUctrl, 0xff00);
+    mix(300);
+    const auto silent = [](const std::vector<int16_t>& out) {
+        return std::all_of(out.begin(), out.end(), [](int16_t v) { return v == 0; });
+    };
+    EXPECT_FALSE(silent(mix(300)));
+    write(H_SPUctrl, 0xbf00);
+    mix(2);
+    EXPECT_TRUE(silent(mix(300)));
 }
 
 // What is in the reverb already goes on playing.

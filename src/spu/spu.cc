@@ -264,7 +264,7 @@ bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
 // The readout half of a voice that is not being synthesized. Advance the pitch counter
 // over the batch and decode blocks as it consumes them, throwing the samples away: what
 // is wanted is the block boundary, where the IRQ address check and the ENDX latch live.
-// Pitch 0 is the one way to stop the readout. A voice silenced by an end block resumes here
+// Only a step of 0 stops the readout. A voice silenced by an end block resumes here
 // from its repeat address, see decodeNextBlock.
 // The pitch is live, modulation included (nugget tests/spu/silent-pitch): `modulator` is the
 // voice below for a modulated one, and null for the others.
