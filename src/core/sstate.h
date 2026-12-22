@@ -240,7 +240,7 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("noisePosition"), 29> SPUNo
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("writeDMALandedCycle"), 30> SPUWriteDMALandedCycle;
 // The XA resampler (SPU::XAResampler): its last 32 inputs and where the next one goes, its last 64
 // steps at 132.3 kHz, its position, and the de-emphasis filters. A state saved without them loads
-// all zeroes, a resampler that has taken nothing, as an SPU just opened has it.
+// zeroes, and one from before the steps were saved loads silence for them.
 typedef Protobuf::RepeatedField<Protobuf::Int16, 32, TYPESTRING("xaRingL"), 31> SPUXARingL;
 typedef Protobuf::RepeatedField<Protobuf::Int16, 32, TYPESTRING("xaRingR"), 32> SPUXARingR;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("xaRingPos"), 33> SPUXARingPos;

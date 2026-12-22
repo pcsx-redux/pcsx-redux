@@ -532,6 +532,10 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_cpu->invalidateCache();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
+    // The state does not say what format an XA stream has: its next sector does.
+    g_emulator->m_cdrom->forgetXAFormat();
+    // The state does not say what format an XA stream has: its next sector does.
+    g_emulator->m_cdrom->forgetXAFormat();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.pc.raw() &= ~3;

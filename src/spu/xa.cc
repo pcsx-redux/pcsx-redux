@@ -38,15 +38,15 @@ void PCSX::SPU::impl::FeedXA(xa_decode_t *xap) {
     uint64_t stamp = m_cdQueue.start(sampleAfter(cycle));
 
     auto output = [&](int16_t l, int16_t r) {
-            if (mixIrqAddress) {
-                captureBuffer.CDCapLeft[captureBuffer.endIndex] = (uint16_t)l;
-                captureBuffer.CDCapRight[captureBuffer.endIndex] = (uint16_t)r;
-                captureBuffer.endIndex = (captureBuffer.endIndex + 1) % CaptureBuffer::CB_SIZE;
-                if (captureBuffer.endIndex == captureBuffer.startIndex) {
-                    g_system->log(LogClass::SPU, "Capture buffer is overflowing. Increase CB_SIZE.\n");
-                }
+        if (mixIrqAddress) {
+            captureBuffer.CDCapLeft[captureBuffer.endIndex] = (uint16_t)l;
+            captureBuffer.CDCapRight[captureBuffer.endIndex] = (uint16_t)r;
+            captureBuffer.endIndex = (captureBuffer.endIndex + 1) % CaptureBuffer::CB_SIZE;
+            if (captureBuffer.endIndex == captureBuffer.startIndex) {
+                g_system->log(LogClass::SPU, "Capture buffer is overflowing. Increase CB_SIZE.\n");
             }
-            m_cdQueue.push(l, r, stamp++);
+        }
+        m_cdQueue.push(l, r, stamp++);
     };
 
     if (xap->freq == 44100) {
@@ -56,9 +56,9 @@ void PCSX::SPU::impl::FeedXA(xa_decode_t *xap) {
     }
 
     for (int i = 0; i < xap->nsamples; i++) {
-            // Mono XA plays on both sides.
+        // Mono XA plays on both sides.
         const int16_t l = xap->stereo ? xap->pcm[i * 2] : xap->pcm[i];
         const int16_t r = xap->stereo ? xap->pcm[i * 2 + 1] : l;
         xaResampler.push(l, r, xap->freq == 18900, xap->emphasis, xaAtv, output);
-                    }
-                }
+    }
+}
