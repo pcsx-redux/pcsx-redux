@@ -50,8 +50,9 @@ class AdpcmDecoder {
     // on the first odd sample after it. The voice then stays silent for four samples: on
     // each of the first three it fetches the header of the first block and applies its
     // loop-start flag, ENDX is cleared on the first, and the envelope's first step comes on the
-    // fifth. The readout starts two samples before that and runs unheard. A CPU write to the repeat address only stops
-    // loop-start flags from replacing it once the third fetch has passed.
+    // fifth. The readout starts two samples before that and runs unheard. A CPU write to the
+    // repeat address only stops loop-start flags from replacing it once the third fetch has
+    // passed.
     static constexpr int kKeyOnHeaderFetches = 3;
     static constexpr int kKeyOnSilentSamples = 4;
     static constexpr int kKeyOnReadoutLead = 2;

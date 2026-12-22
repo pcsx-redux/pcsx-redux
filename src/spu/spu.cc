@@ -112,16 +112,13 @@ inline void PCSX::SPU::impl::VoiceChangeFrequency(SPUCHAN *voice) {
     auto &actFreq = voice->data.get<Chan::ActFreq>().value;
     // Take the new frequency and recompute the pitch step.
     voice->data.get<Chan::UsedFreq>().value = actFreq;
-    setPitchStep(voice, voice->data.get<Chan::RawPitch>().value << 4);
+    setPitchStep(voice, Interpolator::clampPitch(voice->data.get<Chan::RawPitch>().value) << 4);
 }
 
 ////////////////////////////////////////////////////////////////////////
 
 inline void PCSX::SPU::impl::FModChangeFrequency(SPUCHAN *voice, int factor) {
-    int NP = voice->data.get<Chan::RawPitch>().value;
-
-    NP = ((32768L + factor) * NP) / 32768L;
-    NP = std::clamp(NP, 0x1, 0x3fff);
+    const int NP = std::max(1, Interpolator::modulatedPitch(voice->data.get<Chan::RawPitch>().value, factor));
 
     // Frequency in Hz, kept for the debugger.
     const int freq = (44100L * NP) / 4096L;
@@ -352,6 +349,12 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
 
         voice->volume.step();
 
+        if constexpr (kIsFModTarget) {
+            // Modulated by the voice below us. A silent modulator is a factor of 1,
+            // which puts the voice back on its programmed pitch.
+            FModChangeFrequency(voice, modulator[ns]);
+        }
+
         // Key-on timeline: silence until the voice is serviced and has fetched its first header
         // three times. The readout already runs on the last samples of it.
         if (voice->adpcm.startupDelayActive()) {
@@ -370,12 +373,6 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             sval = 0;
             captureVoiceSample(ch, capVoice1Index, capVoice3Index, 0);
             continue;
-        }
-
-        if constexpr (kIsFModTarget) {
-            // Modulated by the voice below us. A silent modulator is a factor of 1,
-            // which puts the voice back on its programmed pitch.
-            FModChangeFrequency(voice, modulator[ns]);
         }
 
         // A noise voice still walks its ADPCM stream. The decoded samples are

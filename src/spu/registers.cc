@@ -920,7 +920,7 @@ void PCSX::SPU::impl::FModOnApply(int start, int end, uint16_t val) {
             // Back to the programmed pitch: the modulated one would otherwise stick
             // until the next pitch write.
             auto& voice = s_chan[ch];
-            int NP = (44100L * voice.data.get<Chan::RawPitch>().value) / 4096L;
+            int NP = (44100L * Interpolator::clampPitch(voice.data.get<Chan::RawPitch>().value)) / 4096L;
             if (NP < 1) NP = 1;
             voice.data.get<Chan::ActFreq>().value = NP;
             voice.data.get<Chan::UsedFreq>().value = 0;
@@ -951,23 +951,30 @@ void PCSX::SPU::impl::NoiseOn(int start, int end, uint16_t val) {
     }
 }
 
-// Hardware saturates the pitch register at 3FFFh.
-static int clampPitch(uint16_t val) { return val > 0x3fff ? 0x3fff : val; }
-
 // CPU side of a pitch write. The ENVX walk runs the old pitch up to this write and the new
 // one after it.
 void PCSX::SPU::impl::SetPitch(int ch, uint16_t val, uint64_t cycle) {
     auto& cp = m_envelopeCheckpoint[ch];
     if (cp.keyedOn) reconstructEnvelope(ch, cycle);
-    const int NP = clampPitch(val);
+    const int NP = Interpolator::clampPitch(val);
     m_pitchShadow[ch] = NP;
-    cp.pitchStep = std::max(1, NP << 4);
+    const int32_t step = std::max(1, NP << 4);
+    // resetAdpcmWalk counted the whole readout lead at the pitch of the KEY ON. The part of it
+    // the mixer has not run yet goes at the new one.
+    const uint64_t firstStep = cp.serviceSample + AdpcmDecoder::kKeyOnSilentSamples;
+    const uint64_t applied = sampleAfter(cycle);
+    if (cp.keyedOn && applied < firstStep) {
+        const int pending = std::min<uint64_t>(firstStep - applied, AdpcmDecoder::kKeyOnReadoutLead);
+        cp.pos += pending * (step - cp.pitchStep);
+    }
+    cp.pitchStep = step;
 }
 
 // Set the pitch for voice ch.
 void PCSX::SPU::impl::SetPitchApply(int ch, uint16_t val) {
-    int NP = clampPitch(val);
-    s_chan[ch].data.get<Chan::RawPitch>().value = NP;
+    // Kept as written: pitch modulation multiplies the whole register.
+    s_chan[ch].data.get<Chan::RawPitch>().value = val;
+    int NP = Interpolator::clampPitch(val);
 
     // Calculate the frequency.
     NP = (44100L * NP) / 4096L;
@@ -1001,7 +1008,7 @@ uint16_t PCSX::SPU::impl::readCtrl() { return m_ctrlShadow; }
 void PCSX::SPU::impl::rebuildShadows() {
     for (unsigned ch = 0; ch < MAXCHAN; ch++) {
         m_adsrShadow[ch] = s_chan[ch].adsr;
-        m_pitchShadow[ch] = s_chan[ch].data.get<Chan::RawPitch>().value;
+        m_pitchShadow[ch] = Interpolator::clampPitch(s_chan[ch].data.get<Chan::RawPitch>().value);
         m_fmodShadow[ch] = s_chan[ch].data.get<Chan::FMod>().value & static_cast<int>(FModRole::Target);
     }
     m_ctrlShadow = spuCtrl;

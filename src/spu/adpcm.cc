@@ -123,15 +123,17 @@ void PCSX::SPU::AdpcmDecoder::holdHistory(int pending) {
     if (m_taken == 0) return;
     constexpr int kGroup = 12;
     const int64_t played = int64_t(m_taken) + pending;
-    const int64_t groupEnd = (played + 8) / kGroup * kGroup;
-    if (groupEnd == 0) return;
+    // The first group is decoded before the voice is heard, however little of it was played.
+    const int64_t groupEnd = std::max<int64_t>((played + 8) / kGroup, 1) * kGroup;
     int32_t window[kTailSamples + 2 * kSamplesPerBlock];
     auto block = std::copy(std::begin(m_tail), std::end(m_tail), window);
     auto next = std::copy(std::begin(m_samples), std::end(m_samples), block);
     const auto newest = block + m_pos + (groupEnd - m_taken) - 1;
     if (newest >= next) {
-        if (!m_curr || stopped()) return;
-        decodeSamples(m_curr, {m_s1, m_s2}, next);
+        // After an end block the hardware reads on from the repeat address.
+        const uint8_t *following = stopped() ? m_loop : m_curr;
+        if (!following) return;
+        decodeSamples(following, {m_s1, m_s2}, next);
     }
     if (newest - 1 < window || newest >= next + kSamplesPerBlock) return;
     m_s1 = newest[0];
