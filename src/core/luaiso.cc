@@ -20,6 +20,7 @@
 #include "core/luaiso.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -29,9 +30,11 @@
 #include "cdrom/file.h"
 #include "cdrom/iso9660-reader.h"
 #include "core/cdrom.h"
+#include "core/system.h"
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
 #include "support/strings-helpers.h"
+#include "support/uvfile.h"
 #include "supportpsx/iec-60908b.h"
 #include "supportpsx/iso9660-builder.h"
 
@@ -386,12 +389,22 @@ PCSX::ISO9660::DirTree* hlCreateFile(PCSX::ISO9660Builder* b, PCSX::ISO9660::Dir
     return b->createFile(parent, name, content->file);
 }
 
-// Returns 0 and fills in the error for Lua when the track can't be added.
+// Takes either an output or a path to create one at. Returns 0 and fills in the error for Lua when the track
+// can't be added.
 uint32_t isoBuilderAddAudioTrack(PCSX::ISO9660Builder* b, PCSX::LuaFFI::LuaFile* content, PCSX::LuaFFI::LuaFile* out,
-                                 uint32_t pregap, const char** message) {
+                                 const char* path, uint32_t pregap, const char** message) {
     static thread_local std::string error;
     try {
-        return b->addAudioTrack(content->file, out->file, pregap);
+        if (!path) return b->addAudioTrack(content->file, out->file, pregap);
+        const std::filesystem::path filename = MAKEU8(path);
+        // Opening it empties it, so what can go wrong has to be checked first.
+        if (content->file->failed()) throw std::runtime_error("cannot read the audio track");
+        if (content->file->isEquivalent(filename).value_or(false) || b->usesFile(filename)) {
+            throw std::runtime_error("an audio track needs an output of its own");
+        }
+        PCSX::IO<PCSX::UvFile> file(new PCSX::UvFile(filename, PCSX::FileOps::TRUNCATE));
+        // Its writes are queued, and only closing it tells whether they went through.
+        return b->addAudioTrack(content->file, file, pregap, [file]() mutable { return file->closeAndWait() == 0; });
     } catch (const std::exception& e) {
         error = e.what();
         *message = error.c_str();

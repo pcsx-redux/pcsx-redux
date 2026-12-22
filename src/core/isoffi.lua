@@ -77,8 +77,8 @@ uint32_t isoBuilderWriteSector(ISO9660Builder* builder, const uint8_t* sectorDat
 uint32_t isoBuilderWriteSectorAt(ISO9660Builder* builder, const uint8_t* sectorData, uint32_t dataSize, uint32_t lba, enum SectorMode mode);
 uint32_t isoBuilderGetCurrentLBA(ISO9660Builder* builder);
 const char* isoBuilderClose(ISO9660Builder* builder, uint32_t threadCount);
-uint32_t isoBuilderAddAudioTrack(ISO9660Builder* builder, LuaFile* content, LuaFile* out, uint32_t pregap,
-                                 const char** message);
+uint32_t isoBuilderAddAudioTrack(ISO9660Builder* builder, LuaFile* content, LuaFile* out, const char* path,
+                                 uint32_t pregap, const char** message);
 uint32_t isoBuilderAudioTrackLBA(ISO9660Builder* builder, uint32_t track);
 uint32_t isoBuilderAudioTrackSectors(ISO9660Builder* builder, uint32_t track);
 
@@ -470,24 +470,22 @@ local function createIsoBuilderWrapper(wrapper)
         -- opts.name, the name the cue sheet should have for it.
         addAudioTrack = function(self, content, output, opts)
             opts = opts or {}
-            local name = opts.name
-            if type(output) == 'string' then
-                name = name or output
-                output = Support.File.open(output, 'TRUNCATE')
-            end
-            if type(output) ~= 'table' or output._type ~= 'File' then
-                error('addAudioTrack: the output must be a File or a filename')
-            end
             if type(content) ~= 'table' or content._type ~= 'File' then
                 error('addAudioTrack: the content must be a File')
             end
+            local path = type(output) == 'string' and output or nil
+            if not path and (type(output) ~= 'table' or output._type ~= 'File') then
+                error('addAudioTrack: the output must be a File or a filename')
+            end
+            local name = opts.name or path
             if name then name = cueFileName(name) end
             local pregap = opts.pregap or 150
             if type(pregap) ~= 'number' or pregap < 0 or pregap % 1 ~= 0 then
                 error('addAudioTrack: the pregap must be a number of sectors')
             end
             local message = ffi.new('const char*[1]')
-            local number = C.isoBuilderAddAudioTrack(self._wrapper, content._wrapper, output._wrapper, pregap, message)
+            local file = not path and output._wrapper or nil
+            local number = C.isoBuilderAddAudioTrack(self._wrapper, content._wrapper, file, path, pregap, message)
             if number == 0 then error(ffi.string(message[0])) end
             local track = {
                 _builder = self,

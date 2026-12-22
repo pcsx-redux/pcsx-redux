@@ -1051,45 +1051,76 @@ function TestIsoBuilder:test_audioTracks()
     cueFile:close()
     out:close()
 
-    -- Mount the disc: the table of contents and the directory entries have to agree on where each audio
-    -- track sits, which is the whole point of patching the .DA extents.
+    -- Now as a disc: the table of contents, the directory and the audio itself have to agree.
     local iso = PCSX.openIso(names[4])
     lu.assertFalse(iso:failed())
     lu.assertEquals(iso:getTN(), 3)
     local entries = {}
     for _, entry in ipairs(iso:createReader():listDir()) do entries[entry.name] = entry end
     for name, expected in pairs({
-        ['FIRST.DA;1'] = { track2, 2 },
-        ['SECOND.DA;1'] = { track3, 3 },
+        ['FIRST.DA;1'] = { track2, 2, 0xa2, 2352 * 10 + 100, 150 },
+        ['SECOND.DA;1'] = { track3, 3, 0xa3, 2352 * 100, 75 },
     }) do
-        local track, number = expected[1], expected[2]
+        local track, number, tag, bytes, pregap = expected[1], expected[2], expected[3], expected[4], expected[5]
         lu.assertNotNil(entries[name], name)
         lu.assertEquals(entries[name].lba, track:getLBA())
         lu.assertEquals(entries[name].size, track:getSectors() * 2048)
         local td = iso:getTD(number)
         lu.assertEquals((td.m * 60 + td.s) * 75 + td.f - 150, track:getLBA())
-    end
-
-    -- The track files themselves carry the pregap of silence and then the samples. Reading audio sectors
-    -- back through the mounted disc is the CD reader's job and not tested here; these are the bytes the
-    -- builder wrote.
-    for _, expected in ipairs({
-        { names[2], 150, 0xa2, 2352 * 10 + 100, 11 },
-        { names[3], 75, 0xa3, 2352 * 100, 100 },
-    }) do
-        local file, pregap, tag, bytes, sectors = expected[1], expected[2], expected[3], expected[4], expected[5]
-        local f = Support.File.open(file)
-        lu.assertEquals(tonumber(f:size()), (pregap + sectors) * 2352)
-        lu.assertEquals(tostring(f:readAt(2352, (pregap - 1) * 2352)), string.rep('\0', 2352))
-        local data = tostring(f:readAt(sectors * 2352, pregap * 2352))
+        local size = track:getSectors() * 2352
+        local bin = Support.File.open(names[number])
+        lu.assertEquals(tonumber(bin:size()), pregap * 2352 + size)
+        lu.assertEquals(tostring(bin:readAt(pregap * 2352, 0)), string.rep('\0', pregap * 2352))
+        local data = tostring(bin:readAt(size, pregap * 2352))
+        bin:close()
         lu.assertEquals(data:sub(1, 8), string.char(0, 0, 0, tag, 1, 0, 0, tag))
         lu.assertEquals(data:byte(bytes), tag)
-        -- The partial last sector is padded with silence.
-        lu.assertEquals(data:sub(bytes + 1), string.rep('\0', #data - bytes))
-        f:close()
+        lu.assertEquals(data:sub(bytes + 1), string.rep('\0', size - bytes))
+        -- As in cuepregap.lua, audio sectors are read by their absolute position, 150 past the LBA.
+        local audio = iso:open(track:getLBA() + 150, size, 'RAW')
+        lu.assertTrue(tostring(audio:read(size)) == data, 'audio read off the disc')
     end
     os.remove(base)
     for _, name in ipairs(names) do os.remove(name) end
+end
+
+-- The size of a decoded file is an estimate: the track has to hold all of what comes out of the decoder.
+function TestIsoBuilder:test_audioDecoded()
+    local function le(value, bytes)
+        local out = {}
+        for i = 1, bytes do
+            out[i] = string.char(value % 256)
+            value = math.floor(value / 256)
+        end
+        return table.concat(out)
+    end
+    local samples = {}
+    for i = 0, 22049 do samples[i + 1] = le(math.floor(10000 * math.sin(i / 10)) % 65536, 2) end
+    local pcm = table.concat(samples)
+    local wav = Support.File.buffer()
+    wav:write('RIFF' .. le(36 + #pcm, 4) .. 'WAVEfmt ' .. le(16, 4) .. le(1, 2) .. le(1, 2) .. le(22050, 4) ..
+                  le(44100, 4) .. le(2, 2) .. le(16, 2) .. 'data' .. le(#pcm, 4) .. pcm)
+    local function decoder()
+        return Support.File.ffmpegAudioFile(wav, {
+            channels = 'Stereo', endianness = 'Little', sampleFormat = 'S16', frequency = 44100,
+        })
+    end
+    local reference, chunks = decoder(), {}
+    while true do
+        local chunk = tostring(reference:read(4096))
+        if #chunk == 0 then break end
+        chunks[#chunks + 1] = chunk
+    end
+    local expected = table.concat(chunks)
+    lu.assertTrue(#expected > 170000)
+
+    local out = Support.File.buffer()
+    local builder = audioDisc(Support.File.buffer())
+    local track = builder:addAudioTrack(decoder(), out, { pregap = 0 })
+    builder:close()
+    lu.assertEquals(track:getSectors(), math.ceil(#expected / 2352))
+    local data = tostring(out:readAt(track:getSectors() * 2352, 0))
+    lu.assertTrue(data == expected .. string.rep('\0', #data - #expected))
 end
 
 function TestIsoBuilder:test_audioErrors()
@@ -1108,4 +1139,53 @@ function TestIsoBuilder:test_audioErrors()
     builder = audioDisc(Support.File.buffer())
     builder:addAudioTrack(Support.File.buffer(), Support.File.buffer())
     lu.assertErrorMsgContains('empty audio track', function() builder:close() end)
+
+    -- An output with something in it already would keep its tail.
+    builder = audioDisc(Support.File.buffer())
+    builder:addAudioTrack(audioContent(2352, 1), audioContent(2352 * 500, 2))
+    lu.assertErrorMsgContains("isn't empty", function() builder:close() end)
+end
+
+function TestIsoBuilder:test_audioOutputsAreTheirOwn()
+    local path = os.tmpname()
+    local function fill()
+        local file = Support.File.open(path, 'TRUNCATE')
+        file:write('precious')
+        file:close()
+    end
+    local function check()
+        local file = Support.File.open(path)
+        lu.assertEquals(tostring(file:read(100)), 'precious')
+        file:close()
+    end
+    fill()
+    -- Refusing a track must not have emptied its output.
+    local data = Support.File.buffer()
+    local builder = audioDisc(data)
+    for _, arguments in ipairs({ { nil, {} }, { audioContent(2352, 1), { pregap = -1 } },
+                                 { audioContent(2352, 1), { name = 'a"b' } }, { Support.File.open(path), {} } }) do
+        lu.assertError(function() builder:addAudioTrack(arguments[1], path, arguments[2]) end)
+        check()
+    end
+    os.remove(path)
+
+    local content, out = audioContent(2352, 1), Support.File.buffer()
+    for _, output in ipairs({ content, data }) do
+        lu.assertErrorMsgContains('of its own', function() builder:addAudioTrack(content, output) end)
+    end
+    builder:addAudioTrack(content, out)
+    lu.assertErrorMsgContains('of its own', function() builder:addAudioTrack(audioContent(2352, 1), out) end)
+    lu.assertErrorMsgContains('of its own', function() builder:addAudioTrack(out, Support.File.buffer()) end)
+end
+
+function TestIsoBuilder:test_audioIOErrors()
+    -- A file which stops delivering before its end.
+    local builder = audioDisc(Support.File.buffer())
+    builder:addAudioTrack(audioContent(2352, 1):subFile(0, 2352 * 2), Support.File.buffer())
+    lu.assertErrorMsgContains('failed reading', function() builder:close() end)
+    if ffi.os ~= 'Linux' then return end
+    -- Every write there fails, once it is actually done.
+    builder = audioDisc(Support.File.buffer())
+    builder:addAudioTrack(audioContent(2352, 1), '/dev/full')
+    lu.assertErrorMsgContains('failed writing', function() builder:close() end)
 end
