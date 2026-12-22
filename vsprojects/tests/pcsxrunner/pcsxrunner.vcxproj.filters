@@ -264,6 +264,9 @@
     <ClCompile Include="..\..\..\tests\core\sstate-bounds.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\guest-values.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\pad-config.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

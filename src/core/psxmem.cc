@@ -1172,9 +1172,10 @@ void PCSX::Memory::initMsan(bool reset) {
 uint32_t PCSX::Memory::msanAlloc(uint32_t size) {
     // Allocate 1kB more than requested, to redzone the allocation.
     // This is to detect out-of-bounds accesses.
-    uint32_t actualSize = size + 1 * 1024;
+    // The size comes from the guest, so this has to hold for all 32 bits of it.
+    uint64_t actualSize = uint64_t(size) + 1 * 1024;
     // Then round up to the next 16-byte boundary.
-    actualSize = actualSize + 15 & ~15;
+    actualSize = (actualSize + 15) & ~uint64_t(15);
 
     // Check if we still have enough memory.
     if (m_msanPtr + actualSize > c_msanSize) {
