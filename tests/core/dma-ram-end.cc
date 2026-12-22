@@ -520,6 +520,15 @@ TEST_F(MDECRamEnd, SaveStateKeepsAHalfTakenMacroblock) {
     for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
 }
 
+TEST_F(MDECRamEnd, BlockCountZeroRunsOutOfTheWindow) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, c_window - 0x1000, 32, 0x01000200);
+    EXPECT_TRUE(error());
+    EXPECT_EQ(m_hw->read32(0x1f801090), c_window);
+    EXPECT_EQ(m_hw->read32(0x1f801094), ((0x10000u - 0x20) << 16) | 32);
+}
+
 // A block count of zero is 10000h of them, which cannot fit.
 TEST_F(DMARamEnd, BlockCountZeroRunsOutOfTheWindow) {
     setRam(false);
