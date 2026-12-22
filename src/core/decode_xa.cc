@@ -23,10 +23,15 @@
 
 #include "core/decode_xa.h"
 
+#include <array>
+
+#include "supportpsx/adpcm.h"
+
 //===========================================
 static void ADPCM_InitDecode(ADPCM_Decode_t *decp) {
     decp->y0 = 0;
     decp->y1 = 0;
+    decp->fraction = 0;
 }
 
 //===========================================
@@ -35,34 +40,22 @@ static void ADPCM_InitDecode(ADPCM_Decode_t *decp) {
 // word), 8-bit audio has 4 (block b is byte b of each word). The parameters of
 // block b are header byte 4 + b. Stereo puts the left channel in the even
 // blocks and the right channel in the odd ones.
-static const int s_filterPos[4] = {0, 60, 115, 98};
-static const int s_filterNeg[4] = {0, 0, -52, -55};
-
 static void decodeBlock(ADPCM_Decode_t *state, const uint8_t *group, int block, bool eightBits, short *dest,
                         int stride) {
-    const uint8_t param = group[4 + block];
-    const int filter = (param >> 4) & 3;
-    int range = param & 0x0f;
-    if (range > 12) range = 9;
+    using Decoder = PCSX::ADPCM::Decoder;
+    constexpr int bits = Decoder::kXAFraction;
+    constexpr int mask = (1 << bits) - 1;
     const uint8_t *data = group + 16;
-    int32_t y0 = state->y0, y1 = state->y1;
-    for (int n = 0; n < 28; n++) {
-        int16_t t;
-        if (eightBits) {
-            t = int16_t(data[n * 4 + block] << 8);
-        } else {
-            t = int16_t(((data[n * 4 + block / 2] >> ((block & 1) * 4)) & 0x0f) << 12);
-        }
-        int32_t sample = (t >> range) + ((y0 * s_filterPos[filter] + y1 * s_filterNeg[filter] + 32) >> 6);
-        if (sample < -32768) sample = -32768;
-        if (sample > 32767) sample = 32767;
-        y1 = y0;
-        y0 = sample;
-        *dest = sample;
-        dest += stride;
-    }
-    state->y0 = y0;
-    state->y1 = y1;
+    auto expand = [&](unsigned n) -> int32_t {
+        if (eightBits) return int16_t(data[n * 4 + block] << 8);
+        return int16_t(((data[n * 4 + block / 2] >> ((block & 1) * 4)) & 0x0f) << 12);
+    };
+    std::array<int32_t, 2> history = {(state->y0 << bits) | (state->fraction & mask),
+                                      (state->y1 << bits) | ((state->fraction >> bits) & mask)};
+    Decoder::decodeXASamples(group[4 + block], expand, history, dest, stride);
+    state->y0 = history[0] >> bits;
+    state->y1 = history[1] >> bits;
+    state->fraction = (history[0] & mask) | ((history[1] & mask) << bits);
 }
 
 static void xa_decode_data(xa_decode_t *xdp, unsigned char *srcp) {

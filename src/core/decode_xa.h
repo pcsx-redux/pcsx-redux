@@ -22,7 +22,8 @@
 #include "core/psxemulator.h"
 
 struct ADPCM_Decode_t {
-    int32_t y0, y1;
+    int32_t y0, y1;    // the last two samples
+    int32_t fraction;  // four more bits of each, y0's lowest
 };
 
 struct xa_decode_t {

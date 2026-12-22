@@ -154,3 +154,28 @@ TEST(SPUAdpcmDecode, sharedWithTheBlockDecoder) {
     EXPECT_EQ(samples[0], 0);
     EXPECT_EQ(samples[1], -128);
 }
+
+// XA units keep four more bits in the feedback loop, look at two bits of the filter, and leave
+// -64 or 0 for shifts 13 to 15.
+TEST(XAAdpcmDecode, unitsRoundWithFourMoreBits) {
+    using Decoder = PCSX::ADPCM::Decoder;
+    auto decodeXA = [](uint8_t header) {
+        std::array<int32_t, 2> history = {};
+        std::vector<int32_t> samples(28);
+        auto expand = [](unsigned i) -> int32_t {
+            return static_cast<int16_t>(((kMixed[i / 2] >> ((i & 1) * 4)) & 15) << 12);
+        };
+        Decoder::decodeXASamples(header, expand, history, samples.data(), 1);
+        return samples;
+    };
+    const std::vector<int32_t> filter2 = {80,   47,   -28,  -24,  -117, -255, -491, -659, -705, -700,
+                                          -685, -613, -626, -707, -809, -864, -943, -896, -796, -687,
+                                          -651, -580, -545, -556, -461, -424, -340, -234};
+    EXPECT_EQ(decodeXA(0x28), filter2);
+    EXPECT_EQ(decodeXA(0x68), filter2);
+    EXPECT_EQ(decodeXA(0x18),
+              (std::vector<int32_t>{80,   -21,  -68,  0,    -96, -154, -273, -240, -145, -104, -97, -43, -121, -193,
+                                    -229, -199, -234, -124, -68, -48,  -109, -70,  -98,  -140, -35, -81, -28,  6}));
+    EXPECT_EQ(decodeXA(0x0e), (std::vector<int32_t>{0,   -64, -64, 0, -64, -64, -64, 0, 0,   0,   0, 0,   -64, -64,
+                                                    -64, 0,   -64, 0, 0,   0,   -64, 0, -64, -64, 0, -64, 0,   0}));
+}

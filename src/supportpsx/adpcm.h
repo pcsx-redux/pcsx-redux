@@ -219,6 +219,29 @@ class Decoder {
         }
     }
 
+    // The 28 samples of an XA unit, the way the CD decoder rounds them. expand(i) gives value i already
+    // left-shifted to 16 bits. The history has kXAFraction more bits than a sample: they stay in the
+    // feedback loop, and only the output drops them. Only two bits of the filter are looked at, and
+    // shifts 13..15 leave just -64 or 0. Measured on SCPH-5501, SCPH-7001 and SCPH-9002 with sectors
+    // uploaded through the sound map.
+    static constexpr int kXAFraction = 4;
+    template <typename Expand, typename Sample>
+    static void decodeXASamples(uint8_t header, Expand&& expand, std::array<int32_t, 2>& history, Sample* output,
+                                unsigned stride) {
+        constexpr int32_t scale = 1 << kXAFraction;
+        const unsigned shift = header & 0x0f;
+        const auto& filter = c_filters[(header >> 4) & 0x03];
+        for (unsigned i = 0; i < 28; i++) {
+            const int32_t expanded = expand(i);
+            const int32_t residual = shift < 13 ? (expanded * scale) >> shift : (expanded < 0 ? -64 * scale : 0);
+            const int32_t feedback = (history[0] * filter[0] + history[1] * filter[1]) >> 6;
+            const int32_t sample = std::clamp(residual + feedback, -32768 * scale, 32768 * scale - 1);
+            history[1] = history[0];
+            history[0] = sample;
+            output[i * stride] = static_cast<Sample>(sample >> kXAFraction);
+        }
+    }
+
     // Decode a single 128-byte XA-ADPCM sound group. The bitsPerSample parameter must be 4 or 8, and the
     // channels parameter must be 1 or 2. Stereo output is interleaved, left first. The output buffer needs
     // to be able to hold the following number of int16_t values, which is also the returned value:
@@ -239,10 +262,8 @@ class Decoder {
         {122, -60},
     }};
 
-    // Decodes one XA unit of 28 samples. The expanded values are the sign-extended nibbles or bytes, already
-    // left-shifted to 16 bits. Output samples are written every outputStride int16_t.
-    void decodeUnit(uint8_t header, const int32_t* expanded, int16_t* output, unsigned outputStride, unsigned channel);
-    // Per-channel history: [channel][0] is the previous sample, [channel][1] the one before that.
+    // Per-channel history: [channel][0] is the previous sample, [channel][1] the one before that. XA
+    // keeps kXAFraction more bits in it than SPU blocks do.
     std::array<std::array<int32_t, 2>, 2> m_history = {};
 };
 
