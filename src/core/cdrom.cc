@@ -915,7 +915,7 @@ class CDRomImpl final : public PCSX::CDRom {
         PCSX::g_emulator->m_mem->msanDmaWrite(madr, size);
         if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                 .get<PCSX::Emulator::DebugSettings::Debug>()) {
-            PCSX::g_emulator->m_debug->checkDMAwrite(3, madr, size);
+            PCSX::g_emulator->m_debug->checkDMA(3, madr, size, true);
         }
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                .get<PCSX::Emulator::DebugSettings::LoggingCDROM>();
@@ -983,7 +983,9 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     void maybeStartCommand() {
-        if (m_commandFifo.empty()) return;
+        // Parameters alone start nothing: the pickup scheduled by the previous command can land
+        // between a parameter write and the command write that follows it.
+        if (m_commandFifo.valueEmpty()) return;
         auto command = m_commandFifo.value;
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                .get<PCSX::Emulator::DebugSettings::LoggingCDROM>();

@@ -91,6 +91,16 @@ uint8_t PCSX::HW::read8(uint32_t add) {
             hard = g_emulator->m_sio1->readStat8();
             // Log command below is overly spammy
             break;
+        case 0x1f801045:
+        case 0x1f801046:
+        case 0x1f801047:
+            hard = g_emulator->m_sio->readStatus32() >> ((hwadd & 3) * 8);
+            break;
+        case 0x1f801055:
+        case 0x1f801056:
+        case 0x1f801057:
+            hard = g_emulator->m_sio1->readStat32() >> ((hwadd & 3) * 8);
+            break;
         case 0x1f801058:  // mode register
             hard = g_emulator->m_sio1->readMode8();
             break;
@@ -162,6 +172,9 @@ uint16_t PCSX::HW::read16(uint32_t add) {
         case 0x1f801044:
             hard = g_emulator->m_sio->readStatus16();
             break;
+        case 0x1f801046:
+            hard = g_emulator->m_sio->readStatus32() >> 16;
+            break;
         case 0x1f801048:
             hard = g_emulator->m_sio->readMode16();
             break;
@@ -177,6 +190,9 @@ uint16_t PCSX::HW::read16(uint32_t add) {
         case 0x1f801054:  // stat register
             hard = g_emulator->m_sio1->readStat16();
             // Log command below is overly spammy
+            break;
+        case 0x1f801056:
+            hard = g_emulator->m_sio1->readStat32() >> 16;
             break;
         case 0x1f801058:  // mode register
             hard = g_emulator->m_sio1->readMode16();
@@ -268,6 +284,9 @@ uint32_t PCSX::HW::read32(uint32_t add) {
             hard |= g_emulator->m_sio->read8() << 8;
             hard |= g_emulator->m_sio->read8() << 16;
             hard |= g_emulator->m_sio->read8() << 24;
+            break;
+        case 0x1f801044:
+            hard = g_emulator->m_sio->readStatus32();
             break;
         case 0x1f801050:  // rx/tx data register
             hard = g_emulator->m_sio1->readData32();
@@ -615,6 +634,10 @@ void PCSX::HW::write16(uint32_t add, uint32_t rawvalue) {
 inline void PCSX::HW::dma0(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emulator->m_mdec->dma0(madr, bcr, chcr); }
 
 inline void PCSX::HW::dma1(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emulator->m_mdec->dma1(madr, bcr, chcr); }
+
+inline uint32_t PCSX::HW::dma1BlocksInWindow(uint32_t madr, uint32_t bcr) {
+    return g_emulator->m_mdec->dma1Blocks(madr, bcr);
+}
 
 inline bool PCSX::HW::dma2(uint32_t madr, uint32_t bcr, uint32_t chcr) {
     return g_emulator->m_gpu->dma(madr, bcr, chcr);

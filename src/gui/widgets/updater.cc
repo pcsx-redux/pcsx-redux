@@ -98,8 +98,7 @@ the update and manually apply it.)")));
                         [this, gui](bool success) {
                             m_updateAvailable = false;
                             m_updateDownloading = false;
-                            if (success) {
-                                m_update.applyUpdate(g_system->getBinDir());
+                            if (success && m_update.applyUpdate(g_system->getBinDir())) {
                                 g_system->quit();
                             } else {
                                 gui->addNotice(_("An error has occured while downloading\nand/or applying the update."),

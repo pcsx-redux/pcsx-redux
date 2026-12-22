@@ -344,6 +344,9 @@
     <ClCompile Include="..\..\..\tests\spu\transferaddr.cc" />
     <ClCompile Include="..\..\..\tests\spu\envelopeload.cc" />
     <ClCompile Include="..\..\..\tests\spu\xastate.cc" />
+    <ClCompile Include="..\..\..\tests\core\dma-ram-end.cc" />
+    <ClCompile Include="..\..\..\tests\core\dynarec-clear.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\dma-breakpoint-wrap.cc" />
     <ClCompile Include="..\..\..\tests\core\pad-config.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-index.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-json.cc" />
@@ -360,6 +363,7 @@
     <ClCompile Include="..\..\..\tests\core\luawrapper-displaystack.cc" />
     <ClCompile Include="..\..\..\tests\core\pocketstation-flash-sync.cc" />
     <ClCompile Include="..\..\..\tests\core\pocketstation-sstate.cc" />
+    <ClCompile Include="..\..\..\tests\core\sio-baud-timer.cc" />
     <ClCompile Include="..\..\..\tests\core\spdwriter.cc" />
     <ClCompile Include="..\..\..\tests\core\commandline.cc" />
     <ClCompile Include="..\..\..\tests\core\gpulogger-hittest.cc" />
@@ -383,6 +387,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\get-random.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\tapcard.cc" />
     <ClCompile Include="..\..\..\tests\spu\adsr.cc" />
+    <ClCompile Include="..\..\..\tests\spu\adpcm-decode.cc" />
     <ClCompile Include="..\..\..\tests\spu\reverbstate.cc" />
     <ClCompile Include="..\..\..\tests\spu\hardreset.cc" />
   </ItemGroup>

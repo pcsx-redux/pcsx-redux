@@ -152,11 +152,14 @@ local function readback(pops)
     run(a)
     return r
 end
+-- STAT bits 11 and up are the baud timer, which moves between reads: sio-baud-timer.lua has it.
+local function statSlot(n) return bit.band(slot(n), 0x7ff) end
 local function collect(r)
     local v = {}
     for _, reg in ipairs(REGS) do v[reg] = slot(r[reg]) end
+    v[0x1054] = statSlot(r[0x1054])
     v.pops = {}
-    for i, p in ipairs(r.pops) do v.pops[i] = { data = slot(p.data), stat = slot(p.stat) } end
+    for i, p in ipairs(r.pops) do v.pops[i] = { data = slot(p.data), stat = statSlot(p.stat) } end
     return v
 end
 

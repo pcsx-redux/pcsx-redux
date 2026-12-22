@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -153,8 +154,9 @@ class Memory {
         return true;
     }
 
-    void msanDmaWrite(uint32_t addr, uint32_t size) {
+    void msanDmaWrite(uint32_t addr, uint64_t size) {
         if (!msanInitialized() || !inMsanRange(addr)) return;
+        size = std::min<uint64_t>(size, c_msanEnd - addr);
         addr -= c_msanStart;
         for (uint32_t i = 0; i < size; ++i) {
             m_msanInitializedBitmap[(addr + i) / 8] |= 1 << ((addr + i) % 8);
@@ -529,6 +531,29 @@ class Memory {
         if (!lut) return nullptr;
         uint8_t *ptr = reinterpret_cast<uint8_t *>(lut);
         return reinterpret_cast<T *>(ptr + (address & 0xffff));
+    }
+
+    // DMA channels only reach the first 8MB, where the RAM window is. The first address past it stops
+    // the channel with a bus error (nugget tests/dma/ram-edge, SCPH-1000, 1001, 5501 and 7001).
+    static constexpr uint32_t c_dmaWindow = 0x00800000;
+    bool dmaReaches(uint32_t address) const {
+        return (address < c_dmaWindow) || (msanInitialized() && inMsanRange(address));
+    }
+
+    // Calls f(pointer, address, words) for each stretch of host memory covered by a DMA of that many
+    // words going up from address. A stretch stays inside one LUT page, so a transfer goes from the end
+    // of RAM into its mirror, and never past the buffer. Unmapped pages are skipped. Returns false if
+    // the transfer ran out of the window; the words past it go nowhere.
+    template <typename F>
+    bool forEachDMARun(uint32_t address, uint64_t words, F &&f) {
+        while (words) {
+            if (!dmaReaches(address)) return false;
+            const uint32_t run = std::min<uint64_t>(words, (0x10000 - (address & 0xffff)) / 4);
+            if (auto *p = getPointer<uint32_t>(address)) f(p, address, run);
+            address += run * 4;
+            words -= run;
+        }
+        return true;
     }
 };
 

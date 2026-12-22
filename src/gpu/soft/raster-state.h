@@ -133,7 +133,7 @@ struct RasterState {
     bool drawSemiTrans;
     int16_t m1, m2, m3;
     const uint16_t *clut;  // the renderer's CLUT cache; valid for Clut4/Clut8 only
-    // NTSC 480i with GP0(E1h).10 clear: rows whose (y & 1) equals this value
+    // 480i with GP0(E1h).10 clear: rows whose (y & 1) equals this value
     // are not written. -1 never matches, so nothing is skipped.
     int8_t skipParity;
 
