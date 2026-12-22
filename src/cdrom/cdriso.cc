@@ -156,18 +156,18 @@ ssize_t PCSX::CDRIso::cdread_compressed(IO<File> f, unsigned int base, void *des
     block = sector >> m_compr_img->block_shift;
     m_compr_img->sector_in_blk = sector & ((1 << m_compr_img->block_shift) - 1);
 
+    if ((sector < 0) || (unsigned(block) >= m_compr_img->index_len)) {
+        PCSX::g_system->printf("sector %d is past img end\n", sector);
+        return -1;
+    }
+
     if (block == m_compr_img->current_block) {
         // printf("hit sect %d\n", sector);
         goto finish;
     }
 
-    if (sector >= m_compr_img->index_len * 16) {
-        PCSX::g_system->printf("sector %d is past img end\n", sector);
-        return -1;
-    }
-
     start_byte = m_compr_img->index_table[block] & 0x7fffffff;
-    if (m_cdHandle->rSeek(start_byte, SEEK_SET) != 0) {
+    if (m_cdHandle->rSeek(start_byte, SEEK_SET) != ssize_t(start_byte)) {
         PCSX::g_system->printf("seek error for block %d at %x: ", block, start_byte);
         perror(NULL);
         return -1;
@@ -175,7 +175,7 @@ ssize_t PCSX::CDRIso::cdread_compressed(IO<File> f, unsigned int base, void *des
 
     is_compressed = !(m_compr_img->index_table[block] & 0x80000000);
     size = (m_compr_img->index_table[block + 1] & 0x7fffffff) - start_byte;
-    if (size > sizeof(m_compr_img->buff_compressed)) {
+    if (size > (is_compressed ? sizeof(m_compr_img->buff_compressed) : sizeof(m_compr_img->buff_raw))) {
         PCSX::g_system->printf("block %d is too large: %u\n", block, size);
         return -1;
     }
@@ -336,6 +336,9 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
     } else if (m_isMode1ISO && (m_cdimg_read_func == &CDRIso::cdread_normal)) {
         m_cdimg_read_func = &CDRIso::cdread_2048;
     }
+
+    // readCDDA goes through this one
+    if (m_numtracks == 1 && !m_ti[1].handle) m_ti[1].handle = m_cdHandle;
 
     // make sure we have another handle open for cdda
     if (m_numtracks > 1 && !m_ti[1].handle) {

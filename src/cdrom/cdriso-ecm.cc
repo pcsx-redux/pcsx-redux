@@ -43,13 +43,13 @@ ssize_t PCSX::CDRIso::ecmDecode(IO<File> f, unsigned int base, void *dest, int s
         return (*this.*m_cdimg_read_func_o)(m_decoded_ecm, base, dest, sector);
     }
     // To prevent invalid seek
-    /* else if (sector > m_len_ecm_savetable) {
-            PCSX::g_system->printf("ECM: invalid sector requested\n");
-            return -1;
-    }*/
+    else if (sector < 0) {
+        PCSX::g_system->printf("ECM: invalid sector requested\n");
+        return -1;
+    }
     // printf("SeekSector %i %i %i %i\n", sector, pos->sector, m_prevsector, base);
 
-    if (sector <= m_len_ecm_savetable) {
+    if (sector < ECM_SAVETABLE_SIZE) {
         // get sector from LUT which points to wanted sector or close to
         // TODO: What would be optimal maximum to search near sector?
         //       Might cause slowdown if too small but too big also..
@@ -61,7 +61,10 @@ ssize_t PCSX::CDRIso::ecmDecode(IO<File> f, unsigned int base, void *dest, int s
             }
         }
         // if suitable sector was not found from LUT use last sector if less than wanted sector
-        if (pos->filepos <= ECM_HEADER_SIZE && sector > m_prevsector) pos = &(m_ecm_savetable[m_prevsector]);
+        if (pos->filepos <= ECM_HEADER_SIZE && sector > m_prevsector && m_prevsector < ECM_SAVETABLE_SIZE &&
+            m_ecm_savetable[m_prevsector].filepos >= ECM_HEADER_SIZE) {
+            pos = &(m_ecm_savetable[m_prevsector]);
+        }
     }
 
     auto reconstructSector = [](uint8_t *sector, int8_t type) {
@@ -131,7 +134,7 @@ ssize_t PCSX::CDRIso::ecmDecode(IO<File> f, unsigned int base, void *dest, int s
         }
         num++;
         while (num) {
-            if (!processsectors && sectorcount >= (sector - 1)) {  // ensure that we read the sector we are supposed to
+            if (!processsectors && sectorcount + 1 >= sector) {  // ensure that we read the sector we are supposed to
                 processsectors = true;
                 // printf("Saving at %i\n", sectorcount);
             } else if (processsectors && sectorcount > sector) {
@@ -150,6 +153,7 @@ ssize_t PCSX::CDRIso::ecmDecode(IO<File> f, unsigned int base, void *dest, int s
                     writebytecount += b;
                     if (!processsectors) {
                         f->rSeek(b, SEEK_CUR);
+                        if (f->eof()) goto error_in;
                         break;
                     }  // seek only
                     if (f->read(sector_buffer, b) != b) {
@@ -183,6 +187,7 @@ ssize_t PCSX::CDRIso::ecmDecode(IO<File> f, unsigned int base, void *dest, int s
                     writebytecount += ECM_SECTOR_SIZE[type];
                     if (!processsectors) {
                         f->rSeek(0x804, SEEK_CUR);
+                        if (f->eof()) goto error_in;
                         break;
                     }  // seek only
                     if (f->read(sector_buffer + 0x014, 0x804) != 0x804) {
@@ -200,6 +205,7 @@ ssize_t PCSX::CDRIso::ecmDecode(IO<File> f, unsigned int base, void *dest, int s
                     writebytecount += ECM_SECTOR_SIZE[type];
                     if (!processsectors) {
                         f->rSeek(0x918, SEEK_CUR);
+                        if (f->eof()) goto error_in;
                         break;
                     }  // seek only
                     if (f->read(sector_buffer + 0x014, 0x918) != 0x918) {
@@ -216,13 +222,17 @@ ssize_t PCSX::CDRIso::ecmDecode(IO<File> f, unsigned int base, void *dest, int s
             sectorcount = ((writebytecount / PCSX::IEC60908b::FRAMESIZE_RAW) - 0);
             num -= b;
         }
-        if (type && sectorcount > 0 && m_ecm_savetable[sectorcount].filepos <= ECM_HEADER_SIZE) {
+        if (type && sectorcount > 0 && sectorcount < ECM_SAVETABLE_SIZE &&
+            m_ecm_savetable[sectorcount].filepos <= ECM_HEADER_SIZE) {
             m_ecm_savetable[sectorcount].filepos = f->rTell() /*-base*/;
             m_ecm_savetable[sectorcount].sector = sectorcount;
             // printf("Marked %i at pos %i\n", m_ecm_savetable[sectorcount].sector,
             // m_ecm_savetable[sectorcount].filepos);
         }
     }
+
+    // The image ended before this sector, so the buffer holds nothing of it.
+    if (sectorcount <= sector) goto error;
 
     if (m_decoded_ecm_sectors) {
         m_decoded_ecm->rSeek(-1 * PCSX::IEC60908b::FRAMESIZE_RAW, SEEK_CUR);
@@ -249,8 +259,7 @@ error_out:
 bool PCSX::CDRIso::handleecm(const char *isoname, IO<File> cdh, int32_t *accurate_length) {
     // Rewind to start and check ECM header and filename suffix validity
     cdh->rSeek(0, SEEK_SET);
-    if ((cdh->getc() == 'E') && (cdh->getc() == 'C') && (cdh->getc() == 'M') && (cdh->getc() == 0x00) &&
-        (strncmp((isoname + strlen(isoname) - 5), ".ecm", 4))) {
+    if ((cdh->getc() == 'E') && (cdh->getc() == 'C') && (cdh->getc() == 'M') && (cdh->getc() == 0x00)) {
         // Function used to read CD normally
         // TODO: detect if 2048 and use it
         m_cdimg_read_func_o = &CDRIso::cdread_normal;
@@ -270,7 +279,7 @@ bool PCSX::CDRIso::handleecm(const char *isoname, IO<File> cdh, int32_t *accurat
         PCSX::g_system->printf(_("\nDetected ECM file with proper header and filename suffix.\n"));
 
         // Reserve maximum known sector ammount for LUT (80MIN CD)
-        m_len_ecm_savetable = 75 * 80 * 60;  // 2*(accurate_length/PCSX::CDRomCD_FRAMESIZE_RAW);
+        m_len_ecm_savetable = ECM_SAVETABLE_SIZE;  // 2*(accurate_length/PCSX::CDRomCD_FRAMESIZE_RAW);
 
         // Index 0 always points to beginning of ECM data
         m_ecm_savetable = (ECMFILELUT *)calloc(m_len_ecm_savetable, sizeof(ECMFILELUT));  // calloc returns nulled data

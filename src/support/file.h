@@ -106,7 +106,9 @@ class File {
     virtual bool failed() { return false; }
     virtual int getc() {
         if (eof()) return -1;
-        return byte();
+        // A file that can't be read, such as a directory, has a size but gives nothing.
+        uint8_t c;
+        return read(&c, 1) == 1 ? c : -1;
     }
     // Whether this file and the other one share their underlying storage. std::nullopt means
     // it can't be told, which callers must not read as false. Wrappers ask what they wrap.
