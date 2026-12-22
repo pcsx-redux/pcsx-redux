@@ -28,6 +28,7 @@
 #include "support/ansi-sgr.h"
 #include "support/hashtable.h"
 #include "support/list.h"
+#include "support/settings.h"
 #include "support/strings-helpers.h"
 #include "support/tree.h"
 
@@ -37,10 +38,14 @@ namespace Widgets {
 
 class Log {
   public:
+    typedef Setting<bool, TYPESTRING("Follow"), true> Follow;
+    typedef Setting<bool, TYPESTRING("Mono"), true> Mono;
+    typedef Settings<Follow, Mono> ViewSettings;
+
     using json = nlohmann::json;
     json serialize() const;
     void deserialize(const json& j);
-    Log(bool& show);
+    Log(bool& show, ViewSettings& view);
     ~Log() {
         clear();
         m_classes.destroyAll();
@@ -107,8 +112,9 @@ class Log {
     ClassMap m_classes;
 
     bool m_scrollToBottom = false;
-    bool m_follow = true;
-    bool m_mono = true;
+    ViewSettings& m_view;
+    bool& m_follow = m_view.get<Follow>().value;
+    bool& m_mono = m_view.get<Mono>().value;
 };
 
 }  // namespace Widgets

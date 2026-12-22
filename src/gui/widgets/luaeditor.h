@@ -24,6 +24,7 @@
 #include <filesystem>
 
 #include "gui/widgets/zep.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -33,7 +34,11 @@ namespace Widgets {
 
 class LuaEditor {
   public:
-    LuaEditor(bool& show);
+    typedef Setting<bool, TYPESTRING("AutoRun"), true> AutoRun;
+    typedef Setting<bool, TYPESTRING("AutoSave"), true> AutoSave;
+    typedef Settings<AutoRun, AutoSave> ViewSettings;
+
+    LuaEditor(bool& show, ViewSettings& view);
     bool& m_show;
 
     void draw(const char* title, GUI* gui);
@@ -42,8 +47,9 @@ class LuaEditor {
     ZepEditor m_text = {"pcsx.lua"};
     std::vector<std::string> m_lastErrors;
     bool m_displayError = false;
-    bool m_autorun = true;
-    bool m_autosave = true;
+    ViewSettings& m_view;
+    bool& m_autorun = m_view.get<AutoRun>().value;
+    bool& m_autosave = m_view.get<AutoSave>().value;
 };
 
 }  // namespace Widgets

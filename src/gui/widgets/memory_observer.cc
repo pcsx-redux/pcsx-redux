@@ -32,7 +32,8 @@
 #include "imgui.h"
 #include "imgui_stdlib.h"
 
-PCSX::Widgets::MemoryObserver::MemoryObserver(bool& show) : m_show(show), m_listener(g_system->m_eventBus) {
+PCSX::Widgets::MemoryObserver::MemoryObserver(bool& show, ViewSettings& view)
+    : m_show(show), m_view(view), m_listener(g_system->m_eventBus) {
     m_listener.listen<PCSX::Events::GPU::VSync>([this](const auto& event) {
         for (const auto& addressValuePair : m_addressValuePairs) {
             if (addressValuePair.frozen) {
@@ -84,6 +85,10 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
         ImGui::End();
         return;
     }
+
+    m_scanValueType = std::clamp(m_scanValueType, ScanValueType::Char, ScanValueType::Uint);
+    // This bounds the text input into m_sequence, and only SIMD searches can pick something else than 255.
+    if (!m_useSIMD || ((m_sequenceSize != 8) && (m_sequenceSize != 16))) m_sequenceSize = 255;
 
     if (ImGui::BeginTabBar("SearchTabBar")) {
         const uint8_t* const memData = g_emulator->m_mem->m_wram;

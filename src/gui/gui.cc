@@ -109,23 +109,24 @@ void PCSX::GUI::openUrl(std::string_view url) {
 
 PCSX::GUI::GUI(std::vector<std::string>& favorites)
     : m_listener(g_system->m_eventBus),
-      m_typedDebugger(settings.get<ShowTypedDebugger>().value, favorites),
-      m_memcardManager(settings.get<ShowMemcardManager>().value, favorites),
-      m_assembly(settings.get<ShowAssembly>().value, favorites),
+      m_typedDebugger(settings.get<ShowTypedDebugger>().value, view<TypedDebuggerView>(), favorites),
+      m_memcardManager(settings.get<ShowMemcardManager>().value, view<MemcardManagerView>(), favorites),
+      m_assembly(settings.get<ShowAssembly>().value, view<AssemblyView>(), favorites),
       m_cpuTrace(settings.get<ShowCpuTrace>().value, favorites),
       m_hwEvents(settings.get<ShowHWEvents>().value, favorites),
       m_openIsoFileDialog(l_("Open Disk Image"), favorites),
       m_openBinaryDialog(l_("Open Binary"), favorites),
       m_openArchiveDialog(l_("Open Archive"), favorites),
       m_isoBrowser(
-          settings.get<ShowIsoBrowser>().value, favorites, [this]() { useMonoFont(); },
+          settings.get<ShowIsoBrowser>().value, view<IsoBrowserView>(), favorites, [this]() { useMonoFont(); },
           [this](const std::string& name, IO<File> file) { m_dalos.addSource(name, file); }),
       m_emulationConfig(m_showCfg, m_idleSwapInterval, favorites),
       m_uiConfig(m_showUiCfg),
       m_systemConfig(m_showSysCfg),
       m_pioCart(settings.get<ShowPIOCartConfig>().value, favorites),
       m_gpuDump(settings.get<ShowGPUDump>().value, favorites),
-      m_spuLoggerWidget(settings.get<ShowSPULogger>().value, settings.get<SPULoggerEnabled>().value, favorites),
+      m_spuLoggerWidget(settings.get<ShowSPULogger>().value, view<SPULoggerView>(),
+                        settings.get<SPULoggerEnabled>().value, favorites),
       m_spuSamplesWidget(settings.get<ShowSPUSamples>().value, favorites) {
     assert(g_gui == nullptr);
     g_gui = this;

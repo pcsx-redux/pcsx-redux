@@ -138,8 +138,9 @@ void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportT
     }
 }
 
-PCSX::Widgets::TypedDebugger::TypedDebugger(bool& show, std::vector<std::string>& favorites)
+PCSX::Widgets::TypedDebugger::TypedDebugger(bool& show, ViewSettings& view, std::vector<std::string>& favorites)
     : m_show(show),
+      m_view(view),
       m_listener(g_system->m_eventBus),
       m_importDataTypesFileDialog(l_("Import data types"), favorites),
       m_importFunctionsFileDialog(l_("Import functions"), favorites) {

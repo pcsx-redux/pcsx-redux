@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "imgui.h"
+#include "support/settings.h"
 
 namespace PCSX {
 class GUI;
@@ -31,7 +32,11 @@ namespace Widgets {
 
 class Console {
   public:
-    Console(bool& show) : m_show(show) {}
+    typedef Setting<bool, TYPESTRING("AutoScroll"), true> AutoScroll;
+    typedef Setting<bool, TYPESTRING("Mono"), true> Mono;
+    typedef Settings<AutoScroll, Mono> ViewSettings;
+
+    Console(bool& show, ViewSettings& view) : m_show(show), m_view(view) {}
     void setCmdExec(std::function<void(const std::string&)> cmdExec) { m_cmdExec = cmdExec; }
 
     void addLog(const std::string& str) { m_items.push_back(std::make_pair(LineType::NORMAL, str)); }
@@ -60,9 +65,10 @@ class Console {
     std::vector<std::pair<LineType, std::string>> m_items;
     std::vector<std::string> m_history;
     int m_historyPos = -1;  // -1: new line, 0..History.Size-1 browsing history.
-    bool m_autoScroll = true;
+    ViewSettings& m_view;
+    bool& m_autoScroll = m_view.get<AutoScroll>().value;
     bool m_scrollToBottom = false;
-    bool m_mono = true;
+    bool& m_mono = m_view.get<Mono>().value;
     std::function<void(const std::string&)> m_cmdExec;
 };
 

@@ -34,6 +34,7 @@
 #include "support/coroutine.h"
 #include "support/file.h"
 #include "support/list.h"
+#include "support/settings.h"
 #include "supportpsx/iec-60908b.h"
 #include "supportpsx/iso9660-lowlevel.h"
 
@@ -46,9 +47,14 @@ namespace Widgets {
 
 class IsoBrowser {
   public:
-    IsoBrowser(bool& show, std::vector<std ::string>& favorites, std::function<void()> monoFont = nullptr,
+    typedef Setting<bool, TYPESTRING("Flat"), false> Flat;
+    typedef Settings<Flat> ViewSettings;
+
+    IsoBrowser(bool& show, ViewSettings& view, std::vector<std ::string>& favorites,
+               std::function<void()> monoFont = nullptr,
                std::function<void(const std::string&, IO<File>)> sendToDalos = nullptr)
         : m_show(show),
+          m_view(view),
           m_openIsoFileDialog(l_("Open Disk Image"), favorites),
           m_saveFileDialog(l_("Extract File"), favorites),
           m_openReplaceFileDialog(l_("Replace File"), favorites),
@@ -106,7 +112,8 @@ class IsoBrowser {
     Coroutine<> m_extractionCoroutine;
     float m_extractionProgress = 0.0f;
 
-    bool m_flatView = false;
+    ViewSettings& m_view;
+    bool& m_flatView = m_view.get<Flat>().value;
     struct FlatEntry {
         enum Type { File, Directory, Gap, HiddenM1, HiddenM2F1, HiddenM2F2, System };
         std::string path;

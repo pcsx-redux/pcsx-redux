@@ -57,7 +57,8 @@ std::string peekString(uint32_t address) {
 
 }  // namespace
 
-PCSX::Widgets::ScopeProfiler::ScopeProfiler(bool& show) : m_show(show), m_listener(g_system->m_eventBus) {
+PCSX::Widgets::ScopeProfiler::ScopeProfiler(bool& show, ViewSettings& view)
+    : m_show(show), m_listener(g_system->m_eventBus), m_view(view) {
     m_listener.listen<PCSX::Events::GPU::VSync>([this](const auto& event) {
         if (m_frozen) return;
         drain();
@@ -174,6 +175,7 @@ void PCSX::Widgets::ScopeProfiler::draw(const char* title, GUI* gui) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(200.0f);
     ImGui::SliderInt(_("VSyncs shown"), &m_window, 1, 60);
+    m_window = std::clamp(m_window, 1, 60);
     int available = int(m_vsyncs.size()) - 1;
     if (m_frozen && (available > m_window)) {
         ImGui::SameLine();

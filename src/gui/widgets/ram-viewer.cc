@@ -17,6 +17,7 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 
 #include "GL/gl3w.h"
@@ -515,12 +516,8 @@ void PCSX::Widgets::RAMViewer::draw(GUI *gui) {
                 ImGui::MenuItem(_("Select write color"), nullptr, &openWriteColorPicker);
                 ImGui::MenuItem(_("Select exec color"), nullptr, &openExecColorPicker);
                 ImGui::Separator();
-                auto *logger = g_emulator->m_ramLogger.get();
-                float halfLifeMs = logger->m_decayHalfLife / 33868.8f;
-                if (ImGui::SliderFloat(_("Decay half-life (ms)"), &halfLifeMs, 10.0f, 10000.0f, "%.0f",
-                                       ImGuiSliderFlags_Logarithmic)) {
-                    logger->m_decayHalfLife = halfLifeMs * 33868.8f;
-                }
+                ImGui::SliderFloat(_("Decay half-life (ms)"), &m_decayHalfLife, 10.0f, 10000.0f, "%.0f",
+                                   ImGuiSliderFlags_Logarithmic);
                 ImGui::EndMenu();
             }
             ImGui::Separator();
@@ -541,6 +538,8 @@ void PCSX::Widgets::RAMViewer::draw(GUI *gui) {
             }
             ImGui::EndMenuBar();
         }
+        m_decayHalfLife = std::clamp(m_decayHalfLife, 10.0f, 10000.0f);
+        g_emulator->m_ramLogger->m_decayHalfLife = m_decayHalfLife * 33868.8f;
         drawRAM(gui);
     }
 

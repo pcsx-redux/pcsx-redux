@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "core/r3000a.h"
+#include "support/settings.h"
 
 #if defined(DYNAREC_X86_32)
 #define CS_ARCH CS_ARCH_X86
@@ -44,7 +45,11 @@ namespace Widgets {
 
 class Disassembly {
   public:
-    Disassembly(bool& show) : m_show(show) {}
+    typedef Setting<bool, TYPESTRING("AutoScroll"), true> AutoScroll;
+    typedef Setting<bool, TYPESTRING("Mono"), true> Mono;
+    typedef Settings<AutoScroll, Mono> ViewSettings;
+
+    Disassembly(bool& show, ViewSettings& view) : m_show(show), m_view(view) {}
     void draw(GUI*, const char*);
     bool& m_show;
 
@@ -52,9 +57,10 @@ class Disassembly {
     std::vector<std::string> m_items;
     std::vector<std::string> m_history;
     int m_historyPos = -1;  // -1: new line, 0..History.Size-1 browsing history.
-    bool m_autoScroll = true;
+    ViewSettings& m_view;
+    bool& m_autoScroll = m_view.get<AutoScroll>().value;
     bool m_scrollToBottom = false;
-    bool m_mono = true;
+    bool& m_mono = m_view.get<Mono>().value;
     bool m_showError = false;
     bool m_outputFile = false;
     size_t m_codeSize = 0;

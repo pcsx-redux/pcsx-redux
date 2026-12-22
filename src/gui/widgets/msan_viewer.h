@@ -25,6 +25,7 @@
 
 #include "imgui.h"
 #include "imgui_memory_editor/imgui_memory_editor.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -35,7 +36,11 @@ namespace Widgets {
 
 class MsanViewer {
   public:
-    MsanViewer(bool& show) : m_show(show), m_hexEditor(m_showHexEditor, c_msanStart, m_hexEditorAddr) {}
+    typedef Setting<uint32_t, TYPESTRING("BytesPerPixel"), 64> BytesPerPixel;
+    typedef Settings<BytesPerPixel> ViewSettings;
+
+    MsanViewer(bool& show, ViewSettings& view)
+        : m_show(show), m_hexEditor(m_showHexEditor, c_msanStart, m_hexEditorAddr), m_view(view) {}
     void draw(GUI* gui, Memory* memory, const char* title);
 
     bool& m_show;
@@ -49,7 +54,8 @@ class MsanViewer {
     MemoryEditor m_hexEditor;
 
     // Bitmap visualization
-    uint32_t m_bitmapBytesPerPixel = 64;
+    ViewSettings& m_view;
+    uint32_t& m_bitmapBytesPerPixel = m_view.get<BytesPerPixel>().value;
 
     // Cached sorted allocation list for the table
     struct AllocEntry {

@@ -37,7 +37,7 @@
 #include "lua/luawrapper.h"
 #include "support/file.h"
 
-PCSX::Widgets::LuaEditor::LuaEditor(bool& show) : m_show(show) {
+PCSX::Widgets::LuaEditor::LuaEditor(bool& show, ViewSettings& view) : m_show(show), m_view(view) {
     std::ifstream in("pcsx.lua", std::ifstream::in);
     if (in) {
         std::ostringstream code;

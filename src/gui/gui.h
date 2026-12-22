@@ -228,7 +228,33 @@ class GUI final : public UI {
     // named after it holds them, as gui.Views.<widget>.<option>.
     typedef SettingNested<TYPESTRING("Registers"), Widgets::Registers::ViewSettings> RegistersView;
     typedef SettingNested<TYPESTRING("RAMViewer"), Widgets::RAMViewer::ViewSettings> RAMViewerView;
-    typedef SettingNested<TYPESTRING("Views"), Settings<RegistersView, RAMViewerView>> Views;
+    typedef SettingNested<TYPESTRING("Log"), Widgets::Log::ViewSettings> LogView;
+    typedef SettingNested<TYPESTRING("MainVRAMViewer"), Widgets::VRAMViewer::ViewSettings> MainVRAMViewerView;
+    typedef SettingNested<TYPESTRING("CLUTVRAMViewer"), Widgets::VRAMViewer::ViewSettings> CLUTVRAMViewerView;
+    typedef SettingNested<TYPESTRING("VRAMViewer1"), Widgets::VRAMViewer::ViewSettings> VRAMViewer1View;
+    typedef SettingNested<TYPESTRING("VRAMViewer2"), Widgets::VRAMViewer::ViewSettings> VRAMViewer2View;
+    typedef SettingNested<TYPESTRING("VRAMViewer3"), Widgets::VRAMViewer::ViewSettings> VRAMViewer3View;
+    typedef SettingNested<TYPESTRING("VRAMViewer4"), Widgets::VRAMViewer::ViewSettings> VRAMViewer4View;
+    typedef SettingNested<TYPESTRING("CDRomViewer"), Widgets::CDRomViewer::ViewSettings> CDRomViewerView;
+    typedef SettingNested<TYPESTRING("MemoryObserver"), Widgets::MemoryObserver::ViewSettings> MemoryObserverView;
+    typedef SettingNested<TYPESTRING("TypedDebugger"), Widgets::TypedDebugger::ViewSettings> TypedDebuggerView;
+    typedef SettingNested<TYPESTRING("MemcardManager"), Widgets::MemcardManager::ViewSettings> MemcardManagerView;
+    typedef SettingNested<TYPESTRING("Assembly"), Widgets::Assembly::ViewSettings> AssemblyView;
+    typedef SettingNested<TYPESTRING("Disassembly"), Widgets::Disassembly::ViewSettings> DisassemblyView;
+    typedef SettingNested<TYPESTRING("IsoBrowser"), Widgets::IsoBrowser::ViewSettings> IsoBrowserView;
+    typedef SettingNested<TYPESTRING("LuaConsole"), Widgets::Console::ViewSettings> LuaConsoleView;
+    typedef SettingNested<TYPESTRING("LuaInspector"), Widgets::LuaInspector::ViewSettings> LuaInspectorView;
+    typedef SettingNested<TYPESTRING("LuaEditor"), Widgets::LuaEditor::ViewSettings> LuaEditorView;
+    typedef SettingNested<TYPESTRING("SPULogger"), Widgets::SPULogger::ViewSettings> SPULoggerView;
+    typedef SettingNested<TYPESTRING("ScopeProfiler"), Widgets::ScopeProfiler::ViewSettings> ScopeProfilerView;
+    typedef SettingNested<TYPESTRING("MsanViewer"), Widgets::MsanViewer::ViewSettings> MsanViewerView;
+    typedef SettingNested<
+        TYPESTRING("Views"),
+        Settings<RegistersView, RAMViewerView, LogView, MainVRAMViewerView, CLUTVRAMViewerView, VRAMViewer1View,
+                 VRAMViewer2View, VRAMViewer3View, VRAMViewer4View, CDRomViewerView, MemoryObserverView,
+                 TypedDebuggerView, MemcardManagerView, AssemblyView, DisassemblyView, IsoBrowserView, LuaConsoleView,
+                 LuaInspectorView, LuaEditorView, SPULoggerView, ScopeProfilerView, MsanViewerView>>
+        Views;
     Settings<Fullscreen, FullWindowRender, ShowMenu, ShowLog, WindowPosX, WindowPosY, WindowSizeX, WindowSizeY,
              WindowMaximized, IdleSwapInterval, ShowLuaConsole, ShowLuaInspector, ShowLuaEditor, ShowMainVRAMViewer,
              ShowCLUTVRAMViewer, ShowVRAMViewer1, ShowVRAMViewer2, ShowVRAMViewer3, ShowVRAMViewer4, ShowMemoryObserver,
@@ -408,7 +434,7 @@ class GUI final : public UI {
     Widgets::FreeCamera m_freeCamera = {m_showFreeCamera};
     bool m_turboEnabled = false;
     bool m_outputWindowFocused = false;
-    Widgets::Log m_log = {settings.get<ShowLog>().value};
+    Widgets::Log m_log = {settings.get<ShowLog>().value, view<LogView>()};
     struct MemoryEditorWrapper {
         MemoryEditorWrapper(GUI *gui, bool &show, size_t &offsetAddr, size_t baseAddr = 0x0000)
             : m_show(show), m_offsetAddr(offsetAddr), m_baseAddr(baseAddr) {
@@ -469,13 +495,13 @@ class GUI final : public UI {
                                         settings.get<VRAMEditorAddr>().value};
     MemoryEditorWrapper m_spuRamEditor = {this, settings.get<ShowSPURAMEditor>().value,
                                           settings.get<SPURAMEditorAddr>().value};
-    Widgets::MemoryObserver m_memoryObserver = {settings.get<ShowMemoryObserver>().value};
+    Widgets::MemoryObserver m_memoryObserver = {settings.get<ShowMemoryObserver>().value, view<MemoryObserverView>()};
     Widgets::TypedDebugger m_typedDebugger;
     Widgets::Patches m_patches = {settings.get<ShowPatches>().value};
     Widgets::MemcardManager m_memcardManager;
     Widgets::Registers m_registers = {settings.get<ShowRegisters>().value, view<RegistersView>()};
     Widgets::Assembly m_assembly;
-    Widgets::Disassembly m_disassembly = {settings.get<ShowDisassembly>().value};
+    Widgets::Disassembly m_disassembly = {settings.get<ShowDisassembly>().value, view<DisassemblyView>()};
     Widgets::CpuTrace m_cpuTrace;
     Widgets::HWEvents m_hwEvents;
     Widgets::FileDialog<> m_openIsoFileDialog;
@@ -495,16 +521,16 @@ class GUI final : public UI {
     Widgets::UIConfig m_uiConfig;
     Widgets::SystemConfig m_systemConfig;
 
-    Widgets::VRAMViewer m_mainVRAMviewer = {settings.get<ShowMainVRAMViewer>().value};
-    Widgets::VRAMViewer m_clutVRAMviewer = {settings.get<ShowCLUTVRAMViewer>().value};
-    Widgets::VRAMViewer m_VRAMviewers[4] = {{settings.get<ShowVRAMViewer1>().value},
-                                            {settings.get<ShowVRAMViewer2>().value},
-                                            {settings.get<ShowVRAMViewer3>().value},
-                                            {settings.get<ShowVRAMViewer4>().value}};
+    Widgets::VRAMViewer m_mainVRAMviewer = {settings.get<ShowMainVRAMViewer>().value, view<MainVRAMViewerView>()};
+    Widgets::VRAMViewer m_clutVRAMviewer = {settings.get<ShowCLUTVRAMViewer>().value, view<CLUTVRAMViewerView>()};
+    Widgets::VRAMViewer m_VRAMviewers[4] = {{settings.get<ShowVRAMViewer1>().value, view<VRAMViewer1View>()},
+                                            {settings.get<ShowVRAMViewer2>().value, view<VRAMViewer2View>()},
+                                            {settings.get<ShowVRAMViewer3>().value, view<VRAMViewer3View>()},
+                                            {settings.get<ShowVRAMViewer4>().value, view<VRAMViewer4View>()}};
 
     Widgets::RAMViewer m_ramViewer = {settings.get<ShowRAMViewer>().value, view<RAMViewerView>()};
-    Widgets::CDRomViewer m_cdromViewer = {settings.get<ShowCDRomViewer>().value};
-    Widgets::LuaEditor m_luaEditor = {settings.get<ShowLuaEditor>().value};
+    Widgets::CDRomViewer m_cdromViewer = {settings.get<ShowCDRomViewer>().value, view<CDRomViewerView>()};
+    Widgets::LuaEditor m_luaEditor = {settings.get<ShowLuaEditor>().value, view<LuaEditorView>()};
 
     Widgets::Events m_events = {settings.get<ShowEvents>().value};
     Widgets::Handlers m_handlers = {settings.get<ShowHandlers>().value};
@@ -521,11 +547,11 @@ class GUI final : public UI {
     Widgets::SPULogger m_spuLoggerWidget;
     Widgets::SPUSamples m_spuSamplesWidget;
     Widgets::HeapViewer m_heapViewer{settings.get<ShowHeapViewer>().value};
-    Widgets::ScopeProfiler m_scopeProfiler{settings.get<ShowScopeProfiler>().value};
+    Widgets::ScopeProfiler m_scopeProfiler{settings.get<ShowScopeProfiler>().value, view<ScopeProfilerView>()};
     Widgets::PocketStationLCD m_pocketStationLCD{settings.get<ShowPocketStationLCD>().value};
     Widgets::AllocTrackerViewer m_allocTrackerViewer{settings.get<ShowAllocTracker>().value};
     Widgets::HWRegs m_hwRegs{settings.get<ShowHWRegs>().value};
-    Widgets::MsanViewer m_msanViewer{settings.get<ShowMsanViewer>().value};
+    Widgets::MsanViewer m_msanViewer{settings.get<ShowMsanViewer>().value, view<MsanViewerView>()};
     Widgets::About m_about{m_showAbout};
 
     EventBus::Listener m_listener;
@@ -559,8 +585,8 @@ class GUI final : public UI {
 
     Notifier m_notifier = {l_("Notification")};
     PassiveNotifier m_passiveNotifier;
-    Widgets::Console m_luaConsole = {settings.get<ShowLuaConsole>().value};
-    Widgets::LuaInspector m_luaInspector = {settings.get<ShowLuaInspector>().value};
+    Widgets::Console m_luaConsole = {settings.get<ShowLuaConsole>().value, view<LuaConsoleView>()};
+    Widgets::LuaInspector m_luaInspector = {settings.get<ShowLuaInspector>().value, view<LuaInspectorView>()};
 
     bool m_gotImguiUserError = false;
     bool m_reportGLErrors = false;

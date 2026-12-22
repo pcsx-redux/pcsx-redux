@@ -27,6 +27,7 @@
 #include "gui/widgets/zoomable-image.h"
 #include "imgui.h"
 #include "support/eventbus.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -36,7 +37,30 @@ namespace Widgets {
 
 class VRAMViewer : public ZoomableImage {
   public:
-    VRAMViewer(bool &show);
+    enum VRAMMode : int {
+        VRAM_4BITS,
+        VRAM_8BITS,
+        VRAM_16BITS,
+        VRAM_24BITS,
+    };
+
+    typedef Setting<VRAMMode, TYPESTRING("Mode"), VRAM_16BITS> Mode;
+    typedef Setting<int, TYPESTRING("Shift24"), 0> Shift24;
+    typedef Setting<bool, TYPESTRING("Alpha"), false> Alpha;
+    typedef Setting<bool, TYPESTRING("Greyscale"), false> Greyscale;
+    typedef Setting<int, TYPESTRING("Heatmap"), 0> Heatmap;
+    typedef Setting<bool, TYPESTRING("Grid"), true> Grid;
+    typedef SettingColor<TYPESTRING("PixelGridColor"), 0x808080cc> PixelGridColor;
+    typedef SettingColor<TYPESTRING("TPageGridColor"), 0xe6e6e6cc> TPageGridColor;
+    typedef SettingFloat<TYPESTRING("MagnifyAmount"), 5, 1> MagnifyAmount;
+    typedef SettingFloat<TYPESTRING("MagnifyRadius"), 150, 1> MagnifyRadius;
+    typedef SettingColor<TYPESTRING("ReadColor"), 0x00ff0060> ReadColor;
+    typedef SettingColor<TYPESTRING("WrittenColor"), 0xff000060> WrittenColor;
+    typedef Settings<Mode, Shift24, Alpha, Greyscale, Heatmap, Grid, PixelGridColor, TPageGridColor, MagnifyAmount,
+                     MagnifyRadius, ReadColor, WrittenColor>
+        ViewSettings;
+
+    VRAMViewer(bool &show, ViewSettings &view);
     void setMain() { m_isMain = true; }
     void setTitle(std::function<std::string()> title) { m_title = title; }
     void setClutDestination(VRAMViewer *destination) {
@@ -101,28 +125,26 @@ class VRAMViewer : public ZoomableImage {
 
     bool m_selectingClut = false;
 
-    int m_24shift = 0;
-    bool m_alpha = false;
+    ViewSettings &m_view;
+
+    int &m_24shift = m_view.get<Shift24>().value;
+    bool &m_alpha = m_view.get<Alpha>().value;
     ImVec2 m_clut;
-    bool m_drawGrid = true;
-    ImVec4 m_pixelGridColor = ImVec4{0.5f, 0.5f, 0.5f, 0.8f};
-    ImVec4 m_tpageGridColor = ImVec4{0.9f, 0.9f, 0.9f, 0.8f};
-    bool m_greyscale = false;
-    int m_heatmapMode = 0;
+    bool &m_drawGrid = m_view.get<Grid>().value;
+    PixelGridColor::type &m_pixelGridColor = m_view.get<PixelGridColor>().value;
+    TPageGridColor::type &m_tpageGridColor = m_view.get<TPageGridColor>().value;
+    bool &m_greyscale = m_view.get<Greyscale>().value;
+    int &m_heatmapMode = m_view.get<Heatmap>().value;
     bool m_magnify = false;
-    float m_magnifyAmount = 5.0f;
-    float m_magnifyRadius = 150.0f;
-    enum : int {
-        VRAM_4BITS,
-        VRAM_8BITS,
-        VRAM_16BITS,
-        VRAM_24BITS,
-    } m_vramMode = VRAM_16BITS;
+    float &m_magnifyAmount = m_view.get<MagnifyAmount>().value;
+    // Before DPI scaling.
+    float &m_magnifyRadius = m_view.get<MagnifyRadius>().value;
+    VRAMMode &m_vramMode = m_view.get<Mode>().value;
     float m_monitorDPI;
     ImVec2 m_monitorPosition;
     ImVec2 m_monitorResolution;
-    ImVec4 m_readColor = ImVec4{0.0f, 1.0f, 0.0f, 0.375f};
-    ImVec4 m_writtenColor = ImVec4{1.0f, 0.0f, 0.0f, 0.375f};
+    ReadColor::type &m_readColor = m_view.get<ReadColor>().value;
+    WrittenColor::type &m_writtenColor = m_view.get<WrittenColor>().value;
 
   private:
     std::function<std::string()> m_title;

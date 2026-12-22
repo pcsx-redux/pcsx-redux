@@ -46,7 +46,9 @@ class RAMViewer : public ZoomableImage {
     typedef SettingColor<TYPESTRING("WriteColor"), 0xff0000bf> WriteColor;
     typedef SettingColor<TYPESTRING("ExecColor"), 0x4d80ffbf> ExecColor;
     typedef SettingColor<TYPESTRING("GridColor"), 0x808080cc> GridColor;
-    typedef Settings<Hex, Greyscale, Grid, Reads, Writes, Execution, ReadColor, WriteColor, ExecColor, GridColor>
+    typedef SettingFloat<TYPESTRING("DecayHalfLife"), 1000, 1> DecayHalfLife;
+    typedef Settings<Hex, Greyscale, Grid, Reads, Writes, Execution, ReadColor, WriteColor, ExecColor, GridColor,
+                     DecayHalfLife>
         ViewSettings;
 
     RAMViewer(bool &show, ViewSettings &view);
@@ -126,6 +128,9 @@ class RAMViewer : public ZoomableImage {
     // Grid
     bool &m_drawGrid = m_view.get<Grid>().value;
     GridColor::type &m_gridColor = m_view.get<GridColor>().value;
+
+    // In milliseconds
+    float &m_decayHalfLife = m_view.get<DecayHalfLife>().value;
 
     ShaderEditor m_editor = {"ram-viewer"};
 

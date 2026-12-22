@@ -26,6 +26,7 @@
 #include <unordered_map>
 
 #include "support/eventbus.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -39,7 +40,10 @@ namespace Widgets {
 // scope on the emulated cycle axis.
 class ScopeProfiler {
   public:
-    ScopeProfiler(bool& show);
+    typedef Setting<int, TYPESTRING("Window"), 4> Window;
+    typedef Settings<Window> ViewSettings;
+
+    ScopeProfiler(bool& show, ViewSettings& view);
     void draw(const char* title, GUI* gui);
 
     bool& m_show;
@@ -74,7 +78,8 @@ class ScopeProfiler {
     unsigned m_maxDepth = 0;
     bool m_frozen = false;
     bool m_resync = false;
-    int m_window = 4;
+    ViewSettings& m_view;
+    int& m_window = m_view.get<Window>().value;
     int m_scrollBack = 0;
 };
 
