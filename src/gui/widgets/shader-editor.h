@@ -63,8 +63,14 @@ class ShaderEditor {
         setTextL(L);
     }
 
-    void setTextVS(std::string_view VS) { m_vertexShaderEditor.setText(std::string(VS)); }
-    void setTextPS(std::string_view PS) { m_pixelShaderEditor.setText(std::string(PS)); }
+    void setTextVS(std::string_view VS) {
+        m_vertexShaderEditor.setText(std::string(VS));
+        m_invokerLoaded = false;
+    }
+    void setTextPS(std::string_view PS) {
+        m_pixelShaderEditor.setText(std::string(PS));
+        m_invokerLoaded = false;
+    }
     void setTextL(std::string_view L) {
         m_luaEditor.setText(std::string(L));
         m_invokerLoaded = false;
