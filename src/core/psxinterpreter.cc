@@ -17,6 +17,7 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include "core/bus-timing.h"
 #include "core/callprofiler.h"
 #include "core/callstacks.h"
 #include "core/cputrace.h"
@@ -136,6 +137,15 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
        guest run started from there would execute instructions in the middle of this one, so
        RunUntil and RunSlice refuse it. Cleared on the way out even when a handler throws. */
     bool m_inInstruction = false;
+    // Follows SettingBusTiming, block by block.
+    bool m_busTimingOn = false;
+    PCSX::BusTiming m_busTiming;
+    void setBusTiming(bool on) {
+        m_busTimingOn = on;
+        m_busTiming.reset();
+        m_issueCycles = on ? 1 : PCSX::Emulator::BIAS;
+        m_accessCycles = on ? 0 : 1;
+    }
     struct InstructionScope {
         bool& flag;
         explicit InstructionScope(bool& f) : flag(f) { flag = true; }
@@ -154,6 +164,12 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     // and a flush routine's own isolated tag stores invalidate the lines.
     virtual void ClearStore(uint32_t addr) override {}
     virtual void biuCacheFlush() override {}
+    // A reset or a loaded save state: nothing the timing model remembers is still under way.
+    virtual void invalidateCache() override {
+        R3000Acpu::invalidateCache();
+        m_busTiming.reset();
+        m_fillWords = 0;
+    }
     virtual void Shutdown() override;
     virtual void SetPGXPMode(uint32_t pgxpMode) override;
     virtual bool isDynarec() override { return false; }
@@ -2084,6 +2100,9 @@ template <bool debug, bool trace, bool detached>
 inline void InterpretedCPU::execBlock() {
     bool ranDelaySlot = false;
     bool stackTripped = false;
+    const bool busTiming = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingBusTiming>().value;
+    if (busTiming != m_busTimingOn) [[unlikely]]
+        setBusTiming(busTiming);
     do {
         if (m_nextIsDelaySlot) {
             m_inDelaySlot = true;
@@ -2108,8 +2127,13 @@ inline void InterpretedCPU::execBlock() {
         }
 
         m_regs.pc.increment();
-        m_regs.cycle += PCSX::Emulator::BIAS;
-        if ((m_regs.pc & 0xffc00000) == 0xbfc00000) m_regs.cycle += PCSX::Emulator::BIAS * 10;
+        if (m_busTimingOn) [[unlikely]] {
+            m_regs.cycle = m_busTiming.step(m_regs.cycle, pc, code, m_regs.GPR.r, m_fillPC == pc ? m_fillWords : 0);
+            m_fillWords = 0;
+        } else {
+            m_regs.cycle += PCSX::Emulator::BIAS;
+            if ((m_regs.pc & 0xffc00000) == 0xbfc00000) m_regs.cycle += PCSX::Emulator::BIAS * 10;
+        }
 
         cIntFunc_t func = userFetchError ? &InterpretedCPU::psxUserFetchError : s_pPsxBSC[code >> 26];
         {

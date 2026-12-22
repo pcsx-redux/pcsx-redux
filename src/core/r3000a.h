@@ -421,7 +421,7 @@ class R3000Acpu {
     // for it. A new command waits for the previous one to finish.
     void gteStart(uint32_t latency) {
         gteStall();
-        m_regs.gteReady = m_regs.cycle + latency + PCSX::Emulator::BIAS;
+        m_regs.gteReady = m_regs.cycle + latency + m_issueCycles;
     }
     // Called by mfc2, cfc2 and swc2, which wait for a running command to
     // finish whichever register they access. mtc2, ctc2 and lwc2 don't wait.
@@ -442,7 +442,7 @@ class R3000Acpu {
     // The result can be read by an instruction issuing latency cycles later.
     // A mul/div issued while the unit is busy does not wait: it replaces the
     // running operation.
-    void muldivStart(uint32_t latency) { m_regs.muldivReady = m_regs.cycle + latency + PCSX::Emulator::BIAS; }
+    void muldivStart(uint32_t latency) { m_regs.muldivReady = m_regs.cycle + latency + m_issueCycles; }
     // Called when hi/lo is read: waits for the running operation to complete.
     void muldivStall() {
         if (m_regs.cycle < m_regs.muldivReady) m_regs.cycle = m_regs.muldivReady;
@@ -453,6 +453,12 @@ class R3000Acpu {
     void muldivCancel() { m_regs.muldivReady = 0; }
 
     psxRegisters m_regs;
+    // Cycles charged for an instruction, and on top of it for a memory access from Memory.
+    uint32_t m_issueCycles = PCSX::Emulator::BIAS;
+    uint32_t m_accessCycles = 1;
+    // Words the last i-cache miss fetched, and the address it missed on.
+    uint32_t m_fillWords = 0;
+    uint32_t m_fillPC = 0;
     float m_scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
                                                                            1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     bool m_shellStarted = false;
@@ -717,6 +723,8 @@ Formula One 2001
             }
             const uint32_t last = (g_emulator->m_mem->getBIU() & 0x100) ? 3 : (word | 1);
             const uint32_t base = pc & ~0xf;
+            m_fillWords = last - word + 1;
+            m_fillPC = pc;
             for (uint32_t w = word; w <= last; w++) {
                 line[w] = SWAP_LE32(g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr));
                 tag |= 1 << w;

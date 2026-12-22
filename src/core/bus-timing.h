@@ -1,0 +1,345 @@
+/***************************************************************************
+ *   Copyright (C) 2022 PCSX-Redux authors                                 *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
+ ***************************************************************************/
+
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+
+namespace PCSX {
+
+/* What each instruction costs with SettingBusTiming on, in place of a flat cost. Every instruction
+   issues in one cycle, and the rest is waiting: for an instruction fetch, for the value of an earlier
+   load, for room in the store queue, or for main RAM. The numbers are fitted to
+   nugget tests/cpu/bus-timing, which times each case on hardware. They hold for the delay registers a
+   boot without a disc leaves. */
+class BusTiming {
+  public:
+    void reset() { *this = BusTiming(); }
+
+    /* Runs before the instruction at pc executes, with the registers it will read. fillWords is how
+       many words the i-cache fetched for it, 0 on a hit. Returns the cycle the instruction ends at. */
+    uint64_t step(uint64_t cycle, uint32_t pc, uint32_t code, const uint32_t* gpr, uint32_t fillWords) {
+        // The clock goes back when a save state is loaded.
+        if (cycle < m_now) reset();
+        m_now = cycle;
+        settleLoad();
+        fetch(pc, fillWords);
+        settleLoad();
+        const uint32_t op = code >> 26;
+        const uint32_t rs = (code >> 21) & 31;
+        const uint32_t rt = (code >> 16) & 31;
+        const uint32_t address = gpr[rs] + int16_t(code);
+        if (op < 0x20) {
+            if (loadIsLate() && names(code, m_load.reg)) waitForLoad(true);
+        } else if (op != 0x2f) {
+            const bool cop2 = op >= 0x30;
+            if (loadIsLate() && ((m_load.reg == rs) || (!cop2 && (m_load.reg == rt)))) waitForLoad(true);
+            if ((op & 8) == 0) {
+                // A load to $zero discards its value, so no later instruction waits on it.
+                load(address, c_widths[op & 7], (cop2 || rt == 0) ? 32 : rt, cop2);
+            } else {
+                store(address, c_widths[op & 7]);
+            }
+        }
+        m_now++;
+        m_count++;
+        return m_now;
+    }
+
+  private:
+    enum class Region { Scratchpad, RAM, ROM, IO, CDROM, SPU };
+    static constexpr uint8_t c_widths[8] = {1, 2, 4, 4, 1, 2, 4, 4};
+    static constexpr unsigned c_queueDepth = 5;  // four entries, and the store on the bus
+
+    static Region region(uint32_t address) {
+        const uint32_t physical = address & 0x1fffffff;
+        if (physical < 0x00800000) return Region::RAM;
+        if (physical >= 0x1fc00000 && physical < 0x1fc80000) return Region::ROM;
+        if ((physical & 0x1ffffc00) == 0x1f800000) return Region::Scratchpad;
+        if ((physical & 0x1ffffffc) == 0x1f801800) return Region::CDROM;
+        if ((physical & 0x1ffffc00) == 0x1f801c00) return Region::SPU;
+        return Region::IO;
+    }
+
+    // Devices behind the slow bus, which the delay registers time.
+    static bool isExternal(Region where) {
+        return (where == Region::ROM) || (where == Region::CDROM) || (where == Region::SPU);
+    }
+
+    /* Cycles from a load's issue until an instruction reading its register can issue. */
+    static uint32_t loadLatency(Region where, uint32_t width) {
+        switch (where) {
+            case Region::RAM:
+                return 9;
+            case Region::ROM:
+                return width == 4 ? 29 : width == 2 ? 17 : 11;
+            case Region::CDROM:
+                return 6 + 6 * width;
+            case Region::SPU:
+                return width == 4 ? 43 : 23;
+            default:
+                return 7;
+        }
+    }
+
+    /* Cycles a store holds its bus, when the bus is idle and right behind another store. */
+    static uint32_t storeTime(Region where, uint32_t width, bool behind) {
+        switch (where) {
+            case Region::RAM:
+                return behind ? 2 : 6;
+            case Region::CDROM:
+                return 6 * width;
+            case Region::SPU:
+                return width == 4 ? 15 : 8;
+            default:
+                return behind ? 2 : 3;
+        }
+    }
+
+    // Whether an instruction that isn't a load or a store reads or writes a register.
+    static bool names(uint32_t code, uint32_t reg) {
+        const uint32_t op = code >> 26;
+        const bool rs = ((code >> 21) & 31) == reg;
+        const bool rt = ((code >> 16) & 31) == reg;
+        if (op == 0) return rs || rt || (((code >> 11) & 31) == reg);
+        if (op == 1) return rs;
+        if (op < 4) return false;
+        if (op >= 0x10) return ((code & 0x02000000) == 0) && rt;
+        return rs || rt;
+    }
+
+    void waitUntil(uint64_t cycle) { m_now = std::max(m_now, cycle); }
+
+    // The instruction in the load's delay slot reads the old value and doesn't wait.
+    bool loadIsLate() const { return m_load.pending && (m_count - m_load.count > 1); }
+
+    // A load that lands while other instructions run takes two cycles from them.
+    void settleLoad() {
+        if (!m_load.pending || (m_now < m_load.issued + m_load.latency - 2)) return;
+        m_now += 2;
+        m_load.pending = false;
+    }
+
+    /* Waits for the load in flight, for its value or only for the load unit. Waiting from one or two
+       instructions after the load is shorter: the pipeline is already stopped when the data lands. */
+    void waitForLoad(bool value) {
+        if (!m_load.pending) return;
+        const uint64_t distance = m_count - m_load.count;
+        uint64_t ready = m_load.issued + m_load.latency - (value ? 0 : 1);
+        if (distance == 1) {
+            ready -= 2;
+        } else if ((distance == 2) && value) {
+            ready -= 1;
+        }
+        waitUntil(ready);
+        m_load.pending = false;
+    }
+
+    void fetch(uint32_t pc, uint32_t fillWords) {
+        const uint32_t segment = pc >> 29;
+        const bool rom = region(pc) == Region::ROM;
+        if (segment == 5 || rom) {
+            if (m_load.pending) {
+                waitUntil(m_load.issued + m_load.latency - (m_load.usesRAM ? 2 : 3));
+                m_load.pending = false;
+            }
+            waitUntil(m_storesDone);
+            waitUntil(rom ? m_ramFree : ramReady(m_now));
+            m_now += rom ? 25 : 5;
+            if (!rom) m_ramFree = m_now;
+            m_row = c_noRow;
+            return;
+        }
+        if (fillWords == 0) {
+            // The word may still be on its way, in the line being filled.
+            if ((pc & ~15) == (m_fillPC & ~15) && pc > m_fillPC) {
+                const uint64_t arrives = m_fillFirst + (pc - m_fillPC) / 4;
+                if (arrives <= m_fillLast) waitUntil(arrives);
+            }
+            return;
+        }
+        if (m_load.pending) {
+            if (m_count - m_load.count <= 2) {
+                waitForLoad(false);
+                m_now++;
+            } else if (!m_load.usesRAM) {
+                waitUntil(m_load.issued + 4);
+            }
+        }
+        // Code that left the last line early waits for the rest of it to come in.
+        if (m_now <= m_fillLast) m_now = m_fillLast + 2;
+        waitUntil(m_storesDone);
+        waitUntil(ramReady(m_now));
+        m_now += 5;
+        // A load that lands while the CPU waits for the fetch takes nothing more from it.
+        if (m_load.pending && (m_now >= m_load.issued + m_load.latency - 2)) m_load.pending = false;
+        m_fillPC = pc;
+        m_fillFirst = m_now;
+        m_fillLast = m_ramFree = m_now + fillWords - 1;
+        m_row = c_noRow;
+    }
+
+    void load(uint32_t address, uint32_t width, uint32_t reg, bool blocking) {
+        const Region where = region(address);
+        waitForLoad(m_load.reg == reg);
+        if (where == Region::Scratchpad) return;
+        const bool usesRAM = (where == Region::RAM) || (where == Region::ROM);
+        const unsigned passed = queueLoad(address, where);
+        waitUntil(m_loadStart);
+        uint64_t start = m_now;
+        if (usesRAM) start = where == Region::RAM ? ramReady(start) : std::max(start, m_ramFree);
+        // Behind stores the load holds the CPU until it starts. Behind a line fill it doesn't.
+        if (!usesRAM || (m_now > m_fillLast)) m_now = start;
+        m_load = {start, m_count, loadLatency(where, width), reg, usesRAM, true};
+        if (usesRAM) {
+            m_ramFree = start + m_load.latency - 4;
+            m_row = c_noRow;
+            delayStores(passed, m_ramFree);
+        }
+        if (blocking) {
+            waitUntil(start + m_load.latency - 3);
+            m_load.pending = false;
+        }
+    }
+
+    /* Works out when the stores in the queue let a load start. A load through KSEG1 waits for all of
+       them. A cached one, of RAM or of a register on the CPU's own bus, waits for the store on the bus
+       and for stores to the same 64 bytes, and goes ahead of the rest. Returns how many it passes. */
+    unsigned queueLoad(uint32_t address, Region where) {
+        m_loadStart = m_now;
+        const bool external = isExternal(where);
+        const bool waitsForAll = external || ((address >> 29) == 5);
+        unsigned passed = 0;
+        for (unsigned i = 0; i < c_queueDepth; i++) {
+            const Store& store = m_queue[(m_next + i) % c_queueDepth];
+            if (store.done <= m_now && store.busTo <= m_now) continue;
+            const bool blocks = waitsForAll || store.behind || (store.busFrom < m_now + (store.external ? 0 : 3)) ||
+                                ((store.address ^ address) & 0x1fffffc0) == 0;
+            passed++;
+            if (!blocks) continue;
+            passed = 0;
+            uint64_t until = store.busTo;
+            if (external && store.external) {
+                until = where == Region::SPU ? store.done : store.done - std::min<uint64_t>(store.done, 4);
+            } else if (store.ram && where != Region::RAM && where != Region::ROM) {
+                until -= std::min<uint64_t>(until, 3);
+            }
+            m_loadStart = std::max(m_loadStart, until);
+        }
+        return passed;
+    }
+
+    // The last count stores can only start once the RAM or ROM load that passed them is off the bus.
+    void delayStores(unsigned count, uint64_t until) {
+        for (unsigned i = c_queueDepth - count; i < c_queueDepth; i++) {
+            Store& store = m_queue[(m_next + i) % c_queueDepth];
+            if (store.busFrom >= until) break;
+            const uint64_t delay = until - store.busFrom;
+            store.busFrom += delay;
+            store.busTo += delay;
+            store.done += delay;
+            if (store.ram) m_storesDone = std::max(m_storesDone, store.done);
+            const bool nextIsExternal = m_queue[(m_next + i + 1) % c_queueDepth].external;
+            until = nextIsExternal ? store.done - std::min<uint64_t>(store.done, 6) : store.done;
+        }
+    }
+
+    void store(uint32_t address, uint32_t width) {
+        const Region where = region(address);
+        waitForLoad(false);
+        if (where == Region::Scratchpad) return;
+        // The oldest store makes room.
+        waitUntil(m_queue[m_next].done);
+        const uint32_t row = (address & 0x1fffffff) >> 10;
+        const uint64_t previous = m_queue[newest()].done;
+        const bool external = isExternal(where);
+        uint64_t start = std::max(m_now, previous);
+        if (where == Region::RAM) start = ramReady(start);
+        const bool behind = (previous > m_now) && ((where != Region::RAM) || (m_queue[newest()].ram && (row == m_row)));
+        const uint64_t done = start + storeTime(where, width, behind);
+        Store& entry = m_queue[m_next];
+        entry = {address, start, done, done, external, where == Region::RAM, behind && where == Region::RAM};
+        if (external) {
+            // It leaves the CPU's bus before the device is done with it, and the next one can follow.
+            entry.busTo = std::max(m_now + 2, start - std::min<uint64_t>(start, 2));
+            entry.busFrom = previous > m_now ? entry.busTo - std::min<uint64_t>(entry.busTo, 4) : m_now;
+        }
+        m_next = (m_next + 1) % c_queueDepth;
+        if (where == Region::RAM) {
+            m_storesDone = done;
+            m_row = row;
+        }
+    }
+
+    /* The first cycle from which main RAM can start an access. A refresh is due every 256 cycles, waits
+       for the access under way, and holds RAM for 5. Idle RAM refreshes without anybody waiting. */
+    uint64_t ramReady(uint64_t from) {
+        from = std::max(from, m_ramFree);
+        const uint64_t refresh = from & ~(c_refreshPeriod - 1);
+        if (refresh <= m_lastRefresh) return from;
+        m_lastRefresh = refresh;
+        m_row = c_noRow;
+        uint64_t busy = std::max(m_ramFree, refresh);
+        if (m_storesDone <= from) busy = std::max(busy, m_storesDone);
+        const uint64_t ready = busy + c_refreshTime;
+        // A store asks about a time to come, and a load may still use RAM before that.
+        if (refresh <= m_now) m_ramFree = ready;
+        return std::max(from, ready);
+    }
+
+    unsigned newest() const { return (m_next + c_queueDepth - 1) % c_queueDepth; }
+
+    struct Store {
+        uint32_t address = 0;
+        uint64_t busFrom = 0;  // when it holds the CPU's bus
+        uint64_t busTo = 0;
+        uint64_t done = 0;  // when its place in the queue is free
+        bool external = false;
+        bool ram = false;
+        bool behind = false;  // in one burst with the store before it
+    };
+    struct Load {
+        uint64_t issued = 0;
+        uint64_t count = 0;  // the instruction that issued it
+        uint32_t latency = 0;
+        uint32_t reg = 0;
+        bool usesRAM = false;
+        bool pending = false;
+    };
+    static constexpr uint32_t c_noRow = 0xffffffff;
+    static constexpr uint64_t c_refreshPeriod = 256;  // RAM_SIZE bits 4-5 clear, as the BIOS leaves them
+    static constexpr uint64_t c_refreshTime = 5;
+
+    uint64_t m_now = 0;
+    uint64_t m_count = 0;  // instructions so far
+    Load m_load;
+    Store m_queue[c_queueDepth];
+    uint64_t m_loadStart = 0;
+    uint64_t m_storesDone = 0;
+    unsigned m_next = 0;
+    uint64_t m_ramFree = 0;
+    uint64_t m_lastRefresh = 0;
+    uint32_t m_row = c_noRow;  // the RAM row of the last store, while nothing else used RAM
+    uint32_t m_fillPC = 1;     // the first word of the last line fill, and when it and the last one came in
+    uint64_t m_fillFirst = 0;
+    uint64_t m_fillLast = 0;
+};
+
+}  // namespace PCSX

@@ -211,6 +211,7 @@
     <ClInclude Include="..\..\src\core\debug.h" />
     <ClInclude Include="..\..\src\core\decode_xa.h" />
     <ClInclude Include="..\..\src\core\display.h" />
+    <ClInclude Include="..\..\src\core\bus-timing.h" />
     <ClInclude Include="..\..\src\core\disr3000a.h" />
     <ClInclude Include="..\..\src\core\DynaRec_aa64\emitter.h" />
     <ClInclude Include="..\..\src\core\DynaRec_aa64\recompiler.h" />
