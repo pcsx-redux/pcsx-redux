@@ -309,9 +309,9 @@
         };
 
         var names = Array.from(new Set(params.keys()));
-        var ignored = names.filter((k) => !sources.includes(k) && k !== 'boot' && !flags.has(k));
+        var ignored = names.filter((k) => !sources.includes(k) && !flags.has(k) && !(k === 'boot' && params.get('bundle')));
         if (ignored.length)
-          addNote('ignoredParams', 'Ignored, as this page has no such parameter: ' +
+          addNote('ignoredParams', 'Ignored, as this page has no use for them here: ' +
                                    ignored.map((k) => JSON.stringify(k)).join(', ') + '.', true);
         var refused = [], applied = [];
         names.filter((k) => flags.has(k)).forEach((k) => {
@@ -345,7 +345,12 @@
         var argv = Module.arguments = applied;
 
         var fetchBytes = (url) => {
-          var where = new URL(url, location.href).href;
+          var where;
+          try {
+            where = new URL(url, location.href).href;
+          } catch (e) {
+            return Promise.reject(new Error('Not a valid address: ' + url));
+          }
           var fail = (why) => { throw new Error('Could not load ' + where + ': ' + why); };
           return fetch(where).then(
             (r) => r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : fail('HTTP ' + r.status + ' ' + r.statusText),
@@ -394,6 +399,8 @@
           if (!/\.cue$/i.test(name)) return '/web/disc/' + name;
           var tracks = Array.from(new TextDecoder().decode(data).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim),
                                   (m) => m[1]);
+          var outside = tracks.find((t) => t.split(/[\\/]/).some((part) => part === '..' || part === ''));
+          if (outside) throw new Error('The cue sheet names a file outside its own directory: ' + outside);
           return Promise.all(tracks.map((t) => fetchBytes(new URL(t, base).href).then((b) => write('/web/disc/' + t, b))))
             .then(() => '/web/disc/' + name);
         });
@@ -443,7 +450,7 @@
 
         Module.preRun.push(() => {
           addRunDependency('web-boot');
-          boot().then((args) => {
+          Promise.resolve().then(boot).then((args) => {
             argv.push(...args);
             console.log('Booting with ' + argv.join(' '));
             var from = given.map((k) => new URL(params.get(k), location.href).href).join(' and ');
