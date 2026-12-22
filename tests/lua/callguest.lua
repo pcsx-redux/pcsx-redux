@@ -135,6 +135,36 @@ function TestCallGuest:test_runaway_callee_runs_out_of_cycles()
     lu.assertEquals(regs.pc, pcBefore)
 end
 
+-- Reading a device brings the machine up to date, and that must not wait for real time to pass: the
+-- emulation, and the audio clock with it, is stopped here. Each of these spans several frames.
+function TestCallGuest:test_device_reads_across_frames_return()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    enableStores()
+    for _, reg in ipairs { 0x1814, 0x1110, 0x1dae } do
+        assemble(CODE, string.format([[
+            lui   $t0, 0x1f80
+            or    $t3, $a0, $zero
+            lhu   $t1, 0x%04x($t0)
+            addiu $t3, $t3, -1
+            bne   $t3, $zero, -3
+            nop
+            jr    $ra
+            nop
+        ]], reg))
+        for _ = 1, 3 do
+            local r = PCSX.callGuest { pc = CODE, args = { 0x40000 }, cycles = 20000000 }
+            lu.assertEquals(r.status, 'returned')
+            lu.assertTrue(r.cycles > 2000000)
+        end
+        local regs = PCSX.getRegisters()
+        local pc, ra = regs.pc, regs.GPR.n.ra
+        regs.pc = CODE
+        regs.GPR.n.a0 = 0x40000
+        lu.assertEquals(PCSX.runSlice({ cycles = 2000000 }).status, 'cycles')
+        regs.pc, regs.GPR.n.ra = pc, ra
+    end
+end
+
 function TestCallGuest:test_faulting_callee_reports_the_exception()
     if not interpreter() then lu.skip('needs the interpreter') end
     local regs = PCSX.getRegisters()

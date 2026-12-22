@@ -2067,6 +2067,8 @@ PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, b
     }
     clean = sliceIsClean();
     spent = m_regs.cycle - start;
+    // The slice was not paced, so its cycles are not a debt to sleep off once the machine runs.
+    m_regs.previousCycles += spent;
     violations = mem.m_sandboxViolations - violationsBefore;
     return result;
 }

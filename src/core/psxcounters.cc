@@ -203,7 +203,10 @@ void PCSX::Counters::update() {
     // possibly blocking on the audio device below.
     g_emulator->m_spu->advanceTo(cycle);
 
-    {
+    // Pacing is for the machine running in real time. Guest code that Lua runs on demand gets here
+    // when it reads GPUSTAT or a counter, often with the emulation stopped, and so the audio clock
+    // this waits on stopped too.
+    if (!g_emulator->m_cpu->isRunningOnDemand()) {
         uint64_t prev = g_emulator->m_cpu->m_regs.previousCycles;
         uint64_t diff = cycle - prev;
         // Map elapsed CPU cycles to the realtime (1:1 emulated:hardware) audio-frame target. Emulation
