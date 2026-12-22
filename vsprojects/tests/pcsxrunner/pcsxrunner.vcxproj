@@ -387,6 +387,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\get-random.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\tapcard.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\uncached-code.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\ram-remap.cc" />
     <ClCompile Include="..\..\..\tests\spu\adsr.cc" />
     <ClCompile Include="..\..\..\tests\spu\adpcm-decode.cc" />
     <ClCompile Include="..\..\..\tests\spu\reverbstate.cc" />

@@ -502,6 +502,14 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
         return true;
     };
 
+    // Where to go when an instruction can't be fetched. That code is in the buffer being written.
+    const auto invalidBlock = [this]() {
+#if defined(__APPLE__)
+        gen.setRX();
+#endif
+        return m_invalidBlock;
+    };
+
     // Commit the load that the previous instruction started, if any. The ping-pong index is toggled first, so the
     // slot committed after instruction N is the one instruction N-1 wrote. That is the one instruction of delay.
     const auto processDelayedLoad = [this]() {
@@ -535,7 +543,7 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
     };
 
     if (!compileInstruction()) {
-        return m_invalidBlock;
+        return invalidBlock();
     }
     resolveInitialLoadDelay();
     processDelayedLoad();
@@ -608,7 +616,7 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
             m_nextIsDelaySlot = true;
             m_nestedSlotBranchPC = slotPC;
             if (!compileInstruction()) {
-                return m_invalidBlock;
+                return invalidBlock();
             }
             processDelayedLoad();
             tickGTEWrites();
@@ -632,7 +640,7 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
             m_linkedPC = std::nullopt;
         }
         if (!compileInstruction()) {
-            return m_invalidBlock;
+            return invalidBlock();
         }
         processDelayedLoad();
         tickGTEWrites();
