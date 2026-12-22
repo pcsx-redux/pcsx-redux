@@ -19,6 +19,8 @@
 
 #include "recompiler.h"
 
+#include <algorithm>
+
 #if defined(DYNAREC_AA64)
 
 bool DynaRecCPU::Init() {
@@ -39,6 +41,7 @@ bool DynaRecCPU::Init() {
     m_ramBlocks = new DynarecCallback[m_ramSize / 4];
     m_biosBlocks = new DynarecCallback[biosSize / 4];
     m_dummyBlocks = new DynarecCallback[0x10000 / 4];  // Allocate one page worth of dummy blocks
+    m_uncachedEntries = new DynarecCallback[0x10000 / 4];
 
     gen.Reset();  // Reset code generator
 
@@ -52,7 +55,7 @@ bool DynaRecCPU::Init() {
         const auto pointer = &m_ramBlocks[page * 0x4000];  // Get a pointer to the page of RAM blocks
         m_recompilerLUT[page + 0x0000] = pointer;          // Map KUSEG, KSEG0 and KSEG1 RAM respectively
         m_recompilerLUT[page + 0x8000] = pointer;
-        m_recompilerLUT[page + 0xA000] = pointer;
+        m_recompilerLUT[page + 0xA000] = m_uncachedEntries;
     }
 
     for (int page = 0; page < 8; page++) {  // Map BIOS to recompiler LUT
@@ -75,6 +78,7 @@ bool DynaRecCPU::Init() {
 
     for (int i = 0; i < 0x10000 / 4; i++) {  // Mark all dummy blocks as invalid
         m_dummyBlocks[i] = m_invalidBlock;
+        m_uncachedEntries[i] = m_enterUncachedBlock;
     }
 
     m_gprs[0].markConst(0);  // $zero is always zero
@@ -103,6 +107,8 @@ void DynaRecCPU::Shutdown() {
     delete[] m_ramBlocks;
     delete[] m_biosBlocks;
     delete[] m_dummyBlocks;
+    delete[] m_uncachedEntries;
+    m_uncachedBlocks.clear();
 }
 
 /// Params: A program counter value
@@ -135,6 +141,16 @@ void DynaRecCPU::uncompileAll() {
     for (auto i = 0; i < biosSize / 4; i++) {  // Mark all BIOS blocks as uncompiled
         m_biosBlocks[i] = m_uncompiledBlock;
     }
+    m_uncachedBlocks.clear();
+}
+
+DynarecCallback DynaRecCPU::enterUncachedBlock() {
+    const auto block = m_uncachedBlocks.find(m_regs.pc & ~3);
+    if (block != m_uncachedBlocks.end() &&
+        std::ranges::all_of(block->second.words, [](const auto& word) { return *word.first == word.second; })) {
+        return block->second.code;
+    }
+    return recompile(getBlockPointer(m_regs.pc), m_regs.pc, true, false);
 }
 
 void DynaRecCPU::flushCache() {
@@ -220,6 +236,14 @@ void DynaRecCPU::emitDispatcher() {
     call(recRecompileWrapper);
     gen.Br(x0);  // Jump to compiled block
 
+    // Code for entering RAM code through KSEG1
+    gen.align();
+    m_enterUncachedBlock = gen.getCurr<DynarecCallback>();
+
+    loadThisPointer(arg1.X());
+    call(enterUncachedBlockWrapper);
+    gen.Br(x0);  // Jump to the block's code
+
     // Code for recompiling the current block with full load delay support.
     gen.align();
     m_needFullLoadDelays = gen.getCurr<DynarecCallback>();
@@ -268,6 +292,9 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
     }
 
     const uint32_t instruction = PCSX::g_emulator->m_mem->read32(m_pc, PCSX::Memory::ReadType::Instr);
+    if (const auto* ptr = PCSX::g_emulator->m_mem->getPointer<uint32_t>(m_pc); ptr && m_uncachedBlock) {
+        m_uncachedBlock->words.emplace_back(ptr, instruction);  // The block may end before it
+    }
     const auto rt = (instruction >> 16) & 0x1f;
     const auto rs = (instruction >> 21) & 0x1f;
     const auto opcode = instruction >> 26;
@@ -388,6 +415,12 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
         flushCache();
     }
 
+    m_uncachedBlock = isUncachedRam(m_pc) ? &m_uncachedBlocks[m_pc] : nullptr;
+    if (m_uncachedBlock) {
+        m_uncachedBlock->words.clear();
+        callback = &m_uncachedBlock->code;
+    }
+
     const auto blockStart = gen.getCurr<DynarecCallback>();
     *callback = blockStart;
 
@@ -446,8 +479,9 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
         }
 
         uint32_t code = m_regs.code = *p;  // Actually read the instruction
-        m_pc += 4;                         // Increment recompiler PC
-        count++;                           // Increment instruction count
+        if (m_uncachedBlock) m_uncachedBlock->words.emplace_back(p, code);
+        m_pc += 4;  // Increment recompiler PC
+        count++;    // Increment instruction count
         if ((m_pc & 0xffc00000) == 0xbfc00000) extra++;
         m_instructionCount = count;
         m_romInstructionCount = extra;
@@ -553,6 +587,7 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
             const uint32_t code = m_regs.code = *slotPtr;
             m_pc = firstTarget;
             count++;
+            if (m_uncachedBlock) m_uncachedBlock->words.emplace_back(slotPtr, code);
             if (((slotPC + 4) & 0xffc00000) == 0xbfc00000) extra++;
             m_instructionCount = count;
             m_romInstructionCount = extra;
@@ -608,6 +643,10 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
 
     // If this was the block at 0x8003'0000 (Start of shell), don't link the PC in case we fastboot
     if (startingPC == 0x80030000) {
+        m_linkedPC = std::nullopt;
+    }
+    // Nor to or from uncached blocks, which have to be entered through the dispatcher.
+    if (m_uncachedBlock || (m_linkedPC && isUncachedRam(*m_linkedPC))) {
         m_linkedPC = std::nullopt;
     }
 

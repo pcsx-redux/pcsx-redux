@@ -26,6 +26,9 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "emitter.h"
 #include "fmt/format.h"
@@ -122,6 +125,18 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     DynarecCallback* m_ramBlocks;   // Pointers to compiled RAM blocks (If nullptr then this block needs to be compiled)
     DynarecCallback* m_biosBlocks;  // Pointers to compiled BIOS blocks
     DynarecCallback* m_dummyBlocks;  // This is where invalid pages will point
+
+    // RAM code reached through KSEG1 runs uncached: the CPU fetches every word of it from memory. So its blocks
+    // are kept apart from those of KUSEG and KSEG0, with the words they were compiled from. Every entry goes
+    // through enterUncachedBlock, which compiles the block again if one of these words has changed.
+    struct UncachedBlock {
+        DynarecCallback code;
+        std::vector<std::pair<const uint32_t*, uint32_t>> words;
+    };
+    std::unordered_map<uint32_t, UncachedBlock> m_uncachedBlocks;
+    UncachedBlock* m_uncachedBlock = nullptr;  // The one being compiled, if any
+    DynarecCallback* m_uncachedEntries;        // The LUT page of all KSEG1 RAM, filled with m_enterUncachedBlock
+    DynarecCallback m_enterUncachedBlock;
 
     // Functions written in raw assembly
     DynarecCallback m_dispatcher;       // Pointer to our assembly dispatcher
@@ -250,6 +265,9 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void syncArgumentRegisters();
     unsigned int m_allocatedRegisters = 0;  // how many registers have been allocated in this block?
 
+    // Is this RAM through KSEG1?
+    inline bool isUncachedRam(uint32_t addr) { return m_recompilerLUT[addr >> 16] == m_uncachedEntries; }
+
     // Check if we're executing from valid memory
     inline bool isPcValid(uint32_t addr) { return m_recompilerLUT[addr >> 16] != m_dummyBlocks; }
 
@@ -283,7 +301,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         const uint32_t op = code >> 26;
         if (!((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return false;
         const unsigned rs = (code >> 21) & 0x1f;
-        if (!m_gprs[rs].isConst()) return false;
+        // Uncached code runs what it has just stored, from the third instruction after the store at the latest, so
+        // a block of it stops at a store that may hit the rest. Not with a GTE write in flight, which would land
+        // early.
+        if (!m_gprs[rs].isConst()) return m_uncachedBlock && m_gteQueue.count == 0;
         const uint32_t window = (MAX_BLOCK_SIZE + 8) * 4;
         const uint32_t address = m_gprs[rs].val + (int16_t)code;
         // The guest address catches code running across a mirror boundary, the host pointer a
@@ -309,6 +330,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
 
     DynarecCallback* getBlockPointer(uint32_t pc);
+    DynarecCallback enterUncachedBlock();
     DynarecCallback recompile(DynarecCallback* callback, uint32_t pc, bool align = true,
                               bool fullLoadDelayEmulation = false);
     LoadDelayDependencyType getLoadDelayDependencyType(int index);
@@ -328,6 +350,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     static void recErrorWrapper(DynaRecCPU* that) { that->error(); }
 
     static void signalShellReached(DynaRecCPU* that);
+    static DynarecCallback enterUncachedBlockWrapper(DynaRecCPU* that) { return that->enterUncachedBlock(); }
     static DynarecCallback recRecompileWrapper(DynaRecCPU* that, bool fullLoadDelayEmulation) {
         const uint32_t pc = that->m_regs.pc;
         return that->recompile(that->getBlockPointer(pc), pc, true, fullLoadDelayEmulation);
@@ -357,7 +380,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         (*m_dispatcher)();  // Jump to assembly dispatcher
     }
     virtual void Clear(uint32_t Addr, uint32_t Size) final {
-        auto pointer = getBlockPointer(Addr);
+        // Blocks entered through KSEG1 check their own code
+        auto pointer = getBlockPointer(isUncachedRam(Addr) ? Addr - 0x20000000 : Addr);
         for (auto i = 0; i < Size; i++) {
             *pointer++ = m_uncompiledBlock;
         }
