@@ -89,6 +89,10 @@ class DirTree {
         m_hasDeclaredSize = false;
     }
 
+    // The audio track this entry stands for, counting from 2, or 0 for anything else. Such an entry has no
+    // content in the data track.
+    unsigned getAudioTrack() const { return m_audioTrack; }
+
     // XA extensions
     bool hasXA() const { return m_hasXA; }
     void setHasXA(bool xa) { m_hasXA = xa; }
@@ -153,6 +157,8 @@ class DirTree {
     bool m_hasAnchor = false;
     uint32_t m_declaredSize = 0;
     bool m_hasDeclaredSize = false;
+
+    unsigned m_audioTrack = 0;
 };
 
 }  // namespace ISO9660

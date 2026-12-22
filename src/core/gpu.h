@@ -121,7 +121,10 @@ class GPU {
     }
     static constexpr uint32_t kDefaultHorizontalRange = 0x06000000 | (0xc00 << 12) | 0x200;
     static constexpr uint32_t kDefaultVerticalRange = 0x07000000 | (0x100 << 10) | 0x10;
-    // When 0 or 1, readStatusFromBus() reports this as GPUSTAT.31 in NTSC 480i instead of following the
+    // GP1(08h) bits 2 and 5. PAL skips rows the same way as NTSC (nugget tests/gpu/dfe-modes: SCPH-1000,
+    // SCPH-5501 and SCPH-7001).
+    bool is480i() const { return (m_statusControl[8] & 0x24) == 0x24; }
+    // When 0 or 1, readStatusFromBus() reports this as GPUSTAT.31 in 480i instead of following the
     // emulated beam, and leaves GPUSTAT.13 clear. Set by the GPU dump player.
     int8_t m_fieldOverride = -1;
     // The interlace field flag a v2 GPU reports as GPUSTAT.13. While GP1(08h).5 is set the counters
@@ -236,7 +239,7 @@ class GPU {
     void writeData(uint32_t gdata);
     void directDMAWrite(const uint32_t *feed, int transferSize, uint32_t hwAddr);
     void directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr);
-    void chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr);
+    void chainedDMAWrite(uint32_t hwAddr);
     void writeStatus(uint32_t gdata);
     virtual void setOpenGLContext() {}
 
@@ -301,7 +304,8 @@ class GPU {
         uint16_t width, height;
         enum { BPP_16, BPP_24 } bpp;
     };
-    virtual ScreenShot takeScreenShot() { throw std::runtime_error("Not yet implemented"); }
+    // The displayed part of VRAM.
+    virtual ScreenShot takeScreenShot() { return takeScreenShot(m_display.info.depth == CtrlDisplayMode::CD_24BITS); }
 
     struct GPUStats {
         unsigned triangles = 0;
@@ -1250,6 +1254,8 @@ class GPU {
     };
     Display m_display;
 
+    ScreenShot takeScreenShot(bool rgb24);
+
   private:
     Command m_defaultProcessor = {this};
 
@@ -1304,7 +1310,7 @@ class GPU {
     void addCopyDrawCycles(uint32_t cycles);
     void cancelCopyDrawCycles();
     bool drawing();
-    // NTSC 480i with GP0(E1h).10 clear: drawing primitives and GP0(02h) skip the rows whose
+    // 480i with GP0(E1h).10 clear: drawing primitives and GP0(02h) skip the rows whose
     // (y & 1) is this value, the field not being displayed. -1 otherwise.
     int fieldSkipParity();
     // Clips the half-open box [x0, x1) x [y0, y1) to the drawing area; returns its area. Rows whose
@@ -1321,7 +1327,7 @@ class GPU {
     // Sync-1 DMA2 from the MADR/BCR and CHCR the registers hold now. True while the channel waits.
     bool dmaSync1(uint32_t chcr);
 
-    // Writes GPUSTAT.31 to the dump ahead of GP0 traffic, in NTSC 480i.
+    // Writes GPUSTAT.31 to the dump ahead of GP0 traffic, in 480i.
     void dumpField();
 
     // GPUSTAT.28 with GP1(04h)=2: low while a polygon or line command is partially received.
