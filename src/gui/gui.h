@@ -224,6 +224,11 @@ class GUI final : public UI {
     typedef Setting<size_t, TYPESTRING("BiosEditorAddr"), 0> BiosEditorAddr;
     typedef Setting<size_t, TYPESTRING("VRAMEditorAddr"), 0> VRAMEditorAddr;
     typedef Setting<size_t, TYPESTRING("SPURAMEditorAddr"), 0> SPURAMEditorAddr;
+    // What the widgets' own menus and checkboxes choose. Each widget declares its options, and the group
+    // named after it holds them, as gui.Views.<widget>.<option>.
+    typedef SettingNested<TYPESTRING("Registers"), Widgets::Registers::ViewSettings> RegistersView;
+    typedef SettingNested<TYPESTRING("RAMViewer"), Widgets::RAMViewer::ViewSettings> RAMViewerView;
+    typedef SettingNested<TYPESTRING("Views"), Settings<RegistersView, RAMViewerView>> Views;
     Settings<Fullscreen, FullWindowRender, ShowMenu, ShowLog, WindowPosX, WindowPosY, WindowSizeX, WindowSizeY,
              WindowMaximized, IdleSwapInterval, ShowLuaConsole, ShowLuaInspector, ShowLuaEditor, ShowMainVRAMViewer,
              ShowCLUTVRAMViewer, ShowVRAMViewer1, ShowVRAMViewer2, ShowVRAMViewer3, ShowVRAMViewer4, ShowMemoryObserver,
@@ -241,8 +246,12 @@ class GUI final : public UI {
              ShowSPUSamples, ShowDalos, ShowMsanViewer, WindowTitle, WindowIcon, ShowCallProfiler, ShowEmulationConfig,
              ShowUIConfig, ShowSystemConfig, ShowInterruptsScaler, ShowFreeCamera, ShowUvFiles, ShowAbout,
              ShowImGuiDemo, ShowImPlotDemo, ShowOutputShaderEditor, ShowOffscreenShaderEditor, ShowPadsConfig,
-             ShowGPUConfig, ShowGPUDebug, ShowSPUConfig, ShowSPUDebug, ShowSPUScopes>
+             ShowGPUConfig, ShowGPUDebug, ShowSPUConfig, ShowSPUDebug, ShowSPUScopes, Views>
         settings;
+    template <typename View>
+    View &view() {
+        return settings.get<Views>().get<View>();
+    }
 
     // imgui can't handle more than one "instance", so...
     void (*m_onChangedViewportOldCallback)(ImGuiViewport *viewport) = nullptr;
@@ -464,7 +473,7 @@ class GUI final : public UI {
     Widgets::TypedDebugger m_typedDebugger;
     Widgets::Patches m_patches = {settings.get<ShowPatches>().value};
     Widgets::MemcardManager m_memcardManager;
-    Widgets::Registers m_registers = {settings.get<ShowRegisters>().value};
+    Widgets::Registers m_registers = {settings.get<ShowRegisters>().value, view<RegistersView>()};
     Widgets::Assembly m_assembly;
     Widgets::Disassembly m_disassembly = {settings.get<ShowDisassembly>().value};
     Widgets::CpuTrace m_cpuTrace;
@@ -493,7 +502,7 @@ class GUI final : public UI {
                                             {settings.get<ShowVRAMViewer3>().value},
                                             {settings.get<ShowVRAMViewer4>().value}};
 
-    Widgets::RAMViewer m_ramViewer = {settings.get<ShowRAMViewer>().value};
+    Widgets::RAMViewer m_ramViewer = {settings.get<ShowRAMViewer>().value, view<RAMViewerView>()};
     Widgets::CDRomViewer m_cdromViewer = {settings.get<ShowCDRomViewer>().value};
     Widgets::LuaEditor m_luaEditor = {settings.get<ShowLuaEditor>().value};
 
