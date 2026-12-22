@@ -29,9 +29,11 @@ SOFTWARE.
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <filesystem>
 #include <queue>
 #include <semaphore>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 
 #include "iec-60908b/edcecc.h"
@@ -349,6 +351,17 @@ unsigned PCSX::ISO9660Builder::addAudioTrack(AudioTrack track) {
 }
 
 void PCSX::ISO9660Builder::checkAudioOutput(const AudioTrack& track) const {
+    // Neither file has to exist yet.
+    auto samePath = [](const std::filesystem::path& a, const std::filesystem::path& b) {
+        if (a.empty() || b.empty()) return false;
+        if (a == b) return true;
+        std::error_code ec;
+        if (std::filesystem::equivalent(a, b, ec) && !ec) return true;
+        auto resolvedA = std::filesystem::weakly_canonical(std::filesystem::absolute(a, ec), ec);
+        if (ec) return false;
+        auto resolvedB = std::filesystem::weakly_canonical(std::filesystem::absolute(b, ec), ec);
+        return !ec && (resolvedA == resolvedB);
+    };
     // Not being able to tell gets the benefit of the doubt.
     auto isOutput = [](IO<File> file, const AudioTrack& of) {
         if (!file) return false;
@@ -360,7 +373,7 @@ void PCSX::ISO9660Builder::checkAudioOutput(const AudioTrack& track) const {
         if (&other == &track) continue;
         shared = shared || isOutput(other.content, track) || isOutput(other.out, track);
         shared = shared || isOutput(track.content, other);
-        shared = shared || (!track.output.path.empty() && (track.output.path == other.output.path));
+        shared = shared || samePath(track.output.path, other.output.path);
     }
     if (shared) throw std::runtime_error("ISO9660Builder: an audio track needs an output of its own");
 }
@@ -1158,16 +1171,24 @@ void PCSX::ISO9660Builder::writePostgap() {
 // Nothing in there depends on where the tracks end up, but the layout depends on how long they are. The size of
 // a decoded file is only an estimate, so the length is what actually comes out of it.
 void PCSX::ISO9660Builder::writeAudioTracks() {
-    for (auto& track : m_audioTracks) {
-        // Again, since the disc may have got more files after the track was added.
+    auto checkOutput = [this](AudioTrack& track) {
         checkAudioOutput(track);
+        if (track.out && (track.out->size() != 0)) {
+            throw std::runtime_error("ISO9660Builder: the output of an audio track isn't empty");
+        }
+    };
+    // Again, since the disc may have got more files after the tracks were added, and for all of them before
+    // opening any output.
+    for (auto& track : m_audioTracks) checkOutput(track);
+    for (auto& track : m_audioTracks) {
+        // The outputs created since the loop above may turn out to be this one too.
+        checkOutput(track);
         if (!track.out) {
             track.out = track.output.open();
             if (track.out->failed()) throw std::runtime_error("ISO9660Builder: cannot write the audio track");
+            checkOutput(track);
         }
-        if (track.out->size() != 0) {
-            throw std::runtime_error("ISO9660Builder: the output of an audio track isn't empty");
-        }
+        track.out->wSeek(0, SEEK_SET);
         std::vector<uint8_t> buffer(64 * IEC60908b::FRAMESIZE_RAW);
         auto write = [&](size_t sectors) {
             const size_t size = sectors * IEC60908b::FRAMESIZE_RAW;
@@ -1216,6 +1237,9 @@ void PCSX::ISO9660Builder::close(unsigned threadCount) {
         throw std::runtime_error("ISO9660Builder: audio tracks need a filesystem before them");
     }
 
+    // The lengths of the audio tracks aren't known yet, but everything which can be wrong with the layout shows
+    // without them, and before anything gets written.
+    if (!m_audioTracks.empty()) computeLayout();
     writeAudioTracks();
     computeLayout();
     writePVDSector();

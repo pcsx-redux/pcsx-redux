@@ -1188,8 +1188,13 @@ function TestIsoBuilder:test_audioOutputsAreTheirOwn()
     local twice = audioDisc(Support.File.buffer())
     twice:addAudioTrack(audioContent(2352, 1), path)
     lu.assertErrorMsgContains('of its own', function() twice:addAudioTrack(audioContent(2352, 1), path) end)
-    twice:addAudioTrack(audioContent(2352, 1), (path:gsub('([/\\])([^/\\]*)$', '%1.%1%2')))
-    lu.assertErrorMsgContains('of its own', function() twice:close() end)
+    local function otherName(name) return (name:gsub('([/\\])([^/\\]*)$', '%1.%1%2')) end
+    lu.assertErrorMsgContains('of its own', function() twice:addAudioTrack(audioContent(2352, 1), otherName(path)) end)
+    check()
+    local missing = path .. '.new'
+    twice:addAudioTrack(audioContent(2352, 1), missing)
+    lu.assertErrorMsgContains('of its own',
+                              function() twice:addAudioTrack(audioContent(2352, 1), otherName(missing)) end)
     os.remove(path)
 
     local content, out = audioContent(2352, 1), Support.File.buffer()
@@ -1199,6 +1204,45 @@ function TestIsoBuilder:test_audioOutputsAreTheirOwn()
     builder:addAudioTrack(content, out)
     lu.assertErrorMsgContains('of its own', function() builder:addAudioTrack(audioContent(2352, 1), out) end)
     lu.assertErrorMsgContains('of its own', function() builder:addAudioTrack(out, Support.File.buffer()) end)
+end
+
+-- What is wrong with a later track, or with the layout, is found out before writing the first one.
+function TestIsoBuilder:test_audioChecksComeFirst()
+    local first, second = os.tmpname(), os.tmpname()
+    local function refused(message, prepare)
+        local file = Support.File.open(first, 'TRUNCATE')
+        file:write('precious')
+        file:close()
+        local builder, root = audioDisc(Support.File.buffer())
+        builder:addAudioTrack(audioContent(2352, 1), first)
+        prepare(builder, root)
+        lu.assertErrorMsgContains(message, function() builder:close() end)
+        file = Support.File.open(first)
+        lu.assertEquals(tostring(file:read(100)), 'precious')
+        file:close()
+    end
+    refused('of its own', function(builder, root)
+        builder:addAudioTrack(audioContent(2352, 1), second)
+        builder:createFile(root, 'FILE.BIN', Support.File.open(second))
+    end)
+    refused("isn't empty", function(builder)
+        builder:addAudioTrack(audioContent(2352, 1), audioContent(2352, 2))
+    end)
+    refused('anchor', function(builder, root)
+        builder:createFile(root, 'FILE.BIN', audioContent(2048, 1)):setAnchorLBA(1)
+    end)
+    os.remove(first)
+    os.remove(second)
+end
+
+-- An output can be empty and still be about to write somewhere else than at its start.
+function TestIsoBuilder:test_audioOutputStartsAtZero()
+    local builder, out = audioDisc(Support.File.buffer()), Support.File.buffer()
+    out:wSeek(5)
+    builder:addAudioTrack(audioContent(2352, 1), out, { pregap = 1 })
+    builder:close()
+    lu.assertEquals(tonumber(out:size()), 2 * 2352)
+    lu.assertTrue(tostring(out:readAt(2352, 2352)) == tostring(audioContent(2352, 1):read(2352)))
 end
 
 function TestIsoBuilder:test_audioIOErrors()
