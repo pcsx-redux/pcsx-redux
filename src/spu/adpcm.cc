@@ -19,6 +19,8 @@
 
 #include "spu/adpcm.h"
 
+#include <algorithm>
+
 void PCSX::SPU::AdpcmDecoder::saveTo(Protobuf::Int32 &history1, Protobuf::Int32 &history2, Protobuf::Int32 &startOffset,
                                      Protobuf::Int32 &currOffset, Protobuf::Int32 &loopOffset, uint8_t *ramBase,
                                      Protobuf::Int32 *sb, Protobuf::Int32 &sbPos) const {
@@ -66,11 +68,9 @@ PCSX::SPU::AdpcmDecoder::DecodeResult PCSX::SPU::AdpcmDecoder::decodeBlock(uint8
     m_block = block;
     // Header byte 0: high nibble selects the IIR predictor, low nibble is the
     // per-sample right shift. Byte 1 holds the loop/repeat/end flags.
-    // The high nibble is a full 0..15 but only five filters exist. What the hardware does with
-    // 5..15 is not documented and has not been measured here, so this only keeps the table read
-    // in range; it does not claim to model whatever silicon actually returns.
+    // Only five filters exist: 5..15 decode without any feedback, like filter 0.
     const int rawPredictor = *block >> 4;
-    const int predictor = rawPredictor < kFilterCount ? rawPredictor : kFilterCount - 1;
+    const int predictor = rawPredictor < kFilterCount ? rawPredictor : 0;
     const int shift = *block++ & 0xf;
     const int flags = *block++;
 
@@ -79,10 +79,15 @@ PCSX::SPU::AdpcmDecoder::DecodeResult PCSX::SPU::AdpcmDecoder::decodeBlock(uint8
     int history2 = m_s2;
 
     // Decode one 4-bit sample already positioned at bits 12..15 and sign-extended
-    // to 16 bits: shift it down, then add the predictor's feedback.
+    // to 16 bits: shift it down, then add the predictor's feedback. Each feedback
+    // term keeps one guard bit and only their sum is rounded to a whole sample. The
+    // history holds the clamped output. Shifts 13..15 leave just -128 or 0.
+    // Measured on SCPH-1000, 1001, 5501 and 9002 (nugget tests/spu/adpcm-decode).
     auto decodeSample = [&](int sample) {
-        const int out = (sample >> shift) + ((history1 * kFilterCoeff[predictor][0]) >> kCoeffShift) +
-                        ((history2 * kFilterCoeff[predictor][1]) >> kCoeffShift);
+        const int residual = shift < 13 ? sample >> shift : (sample < 0 ? -128 : 0);
+        const int feedback = ((history1 * kFilterCoeff[predictor][0]) >> kGuardedCoeffShift) +
+                             ((history2 * kFilterCoeff[predictor][1]) >> kGuardedCoeffShift);
+        const int out = std::clamp(residual + (feedback >> 1), -32768, 32767);
         history2 = history1;
         history1 = out;
         return out;
