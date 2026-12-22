@@ -165,13 +165,6 @@ class AdpcmDecoder {
     static History decodeSamples(const uint8_t *block, History history, int32_t *out);
     void holdHistory(int pending);
 
-    // ADPCM IIR filter coefficient pairs, indexed by the block's predictor. The
-    // coefficients are Q6 fixed point; a feedback term is shifted by one bit less and
-    // keeps a guard bit until the two are summed.
-    static constexpr int kFilterCount = 5;
-    static constexpr int kFilterCoeff[kFilterCount][2] = {{0, 0}, {60, 0}, {115, -52}, {98, -55}, {122, -60}};
-    static constexpr int kGuardedCoeffShift = 5;
-
     uint8_t *m_start = nullptr;                // start pointer into sound RAM
     uint8_t *m_curr = nullptr;                 // current position in sound RAM
     uint8_t *m_loop = nullptr;                 // loop pointer into sound RAM

@@ -29,6 +29,7 @@
 
 #include "gtest/gtest.h"
 #include "spu/adpcm.h"
+#include "supportpsx/adpcm.h"
 
 namespace {
 
@@ -133,4 +134,20 @@ TEST(SPUAdpcmDecode, keyOnKeepsTheHistoryOfTheLastDecodedGroup) {
         EXPECT_EQ(decoder.takeSample(), ((old[group] * 122 >> 5) + (old[group - 1] * -60 >> 5)) >> 1)
             << "newest " << newest;
     }
+}
+
+// The decoder behind the sample player and Lua rounds like the voices do.
+TEST(SPUAdpcmDecode, sharedWithTheBlockDecoder) {
+    PCSX::ADPCM::Decoder decoder;
+    uint8_t block[16] = {0x48, 0};
+    std::copy(kMixed.begin(), kMixed.end(), block + 2);
+    int16_t samples[28];
+    decoder.decodeSPUBlock(block, samples);
+    EXPECT_EQ((std::vector<int32_t>(samples, samples + 8)),
+              (std::vector<int32_t>{80, 56, -17, -21, -121, -276, -542, -759}));
+    // Filter 9 has no feedback, whatever came before.
+    block[0] = 0x9e;
+    decoder.decodeSPUBlock(block, samples);
+    EXPECT_EQ(samples[0], 0);
+    EXPECT_EQ(samples[1], -128);
 }

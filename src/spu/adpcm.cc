@@ -20,7 +20,10 @@
 #include "spu/adpcm.h"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
+
+#include "supportpsx/adpcm.h"
 
 void PCSX::SPU::AdpcmDecoder::saveTo(Protobuf::Int32 &history1, Protobuf::Int32 &history2, Protobuf::Int32 &startOffset,
                                      Protobuf::Int32 &currOffset, Protobuf::Int32 &loopOffset, uint8_t *ramBase,
@@ -84,33 +87,9 @@ PCSX::SPU::AdpcmDecoder::DecodeResult PCSX::SPU::AdpcmDecoder::decodeBlock(uint8
 
 PCSX::SPU::AdpcmDecoder::History PCSX::SPU::AdpcmDecoder::decodeSamples(const uint8_t *block, History history,
                                                                         int32_t *out) {
-    // Header byte 0: high nibble selects the IIR predictor, low nibble is the
-    // per-sample right shift. Byte 1 holds the loop/repeat/end flags.
-    // Only five filters exist: 5..15 decode without any feedback, like filter 0.
-    const int rawPredictor = block[0] >> 4;
-    const int predictor = rawPredictor < kFilterCount ? rawPredictor : 0;
-    const int shift = block[0] & 0xf;
-
-    // Decode one 4-bit sample already positioned at bits 12..15 and sign-extended
-    // to 16 bits: shift it down, then add the predictor's feedback. Each feedback
-    // term keeps one guard bit and only their sum is rounded to a whole sample. The
-    // history holds the clamped output. Shifts 13..15 leave just -128 or 0.
-    // Measured on SCPH-1000, 1001, 5501 and 9002 (nugget tests/spu/adpcm-decode).
-    auto decodeSample = [&](int sample) {
-        const int residual = shift < 13 ? sample >> shift : (sample < 0 ? -128 : 0);
-        const int feedback = ((history.s1 * kFilterCoeff[predictor][0]) >> kGuardedCoeffShift) +
-                             ((history.s2 * kFilterCoeff[predictor][1]) >> kGuardedCoeffShift);
-        const int sum = std::clamp(residual + (feedback >> 1), -32768, 32767);
-        history = {sum, history.s1};
-        return sum;
-    };
-
-    for (int n = 0; n < kSamplesPerBlock; n += 2) {
-        const int nibbles = block[2 + n / 2];
-        out[n] = decodeSample(static_cast<int16_t>((nibbles & 0x0f) << 12));
-        out[n + 1] = decodeSample(static_cast<int16_t>((nibbles & 0xf0) << 8));
-    }
-    return history;
+    std::array<int32_t, 2> state = {history.s1, history.s2};
+    ADPCM::Decoder::decodeSPUSamples(block, state, out);
+    return {state[0], state[1]};
 }
 
 // The hardware decodes 12 samples at a time, counted from key-on, and a key-on leaves the
