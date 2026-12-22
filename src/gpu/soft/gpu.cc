@@ -817,7 +817,9 @@ void PCSX::SoftGPU::impl::dispatchPoly(Poly<shading, shape, textured, blend, mod
 
 void PCSX::SoftGPU::impl::updateSkipParity() {
     int8_t parity = -1;
-    if (!m_drawToDisplay && is480i() && !deinterlace()) {
+    // A dump recorded before field packets existed does not say which rows were skipped: draw them all.
+    const bool unknownField = isDetached() && (m_fieldOverride < 0);
+    if (!m_drawToDisplay && is480i() && !deinterlace() && !unknownField) {
         parity = readStatusFromBus() >> 31;
     }
     if (parity == m_pushedSkipParity) return;
