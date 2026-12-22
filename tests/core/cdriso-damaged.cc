@@ -29,6 +29,8 @@
 #include <string>
 
 #include "cdrom/cdriso.h"
+#include "cdrom/file.h"
+#include "cdrom/iso9660-reader.h"
 #include "cdrom/ppf.h"
 #include "core/arguments.h"
 #include "core/commandline.h"
@@ -334,5 +336,57 @@ TEST_F(DiscImage, PbpReadsItsSectors) {
         EXPECT_EQ(read(iso, 0), sector(0));
         EXPECT_EQ(read(iso, 15), sector(15));
         EXPECT_EQ(read(iso, 16), "");
+    }
+}
+
+// A plain image has no end of file marks in its sectors, so a file of unknown size has none to find.
+TEST_F(DiscImage, FileWithoutAnEndMark) {
+    auto iso = std::make_shared<PCSX::CDRIso>(write("disc.iso", std::string(32 * 2048, '\x41')));
+    EXPECT_TRUE(PCSX::CDRIsoFile(iso, 0).failed());
+    PCSX::CDRIsoFile sized(iso, 1, 2048);
+    std::string got(2048, '\0');
+    ASSERT_EQ(sized.read(got.data(), 2048), 2048);
+    EXPECT_EQ(got, std::string(2048, '\x41'));
+}
+
+// The sidecar promises more than the image has.
+TEST_F(DiscImage, SectorThatCanNotBeRead) {
+    std::string mds(0x200, '\0');
+    mds.replace(0, 4, "MEDI");
+    mds.replace(0x50, 4, le32(0x58));
+    mds.replace(0x66, 2, le16(1));
+    mds.replace(0x6c, 4, le32(0x100));
+    mds.replace(0x100, 1, "\xaa");
+    mds.replace(0x10a, 1, "\2");
+    mds.replace(0x10c, 4, le32(0x180));
+    mds.replace(0x184, 4, le32(300));
+    write("disc.mds", mds);
+    auto iso = std::make_shared<PCSX::CDRIso>(write("disc.mdf", sectors(10)));
+    ASSERT_EQ(iso->getLength(1).toLBA(), 300u);
+    PCSX::CDRIsoFile file(iso, 100, 2048);
+    uint8_t buffer[16];
+    EXPECT_EQ(file.read(buffer, 16), -1);
+    EXPECT_EQ(file.read(buffer, 16), -1);
+}
+
+// A volume descriptor whose root directory has the given size, and whatever is at sector 20 as its contents.
+TEST_F(DiscImage, DirectoryWithAnImpossibleSize) {
+    for (uint32_t size : {0xffffffffu, 0x7fffffffu}) {
+        for (char fill : {'\0', '\1'}) {
+            SCOPED_TRACE(size);
+            std::string iso(40 * 2048, '\0');
+            iso.replace(16 * 2048, 7, "\1CD001\1", 7);
+            iso.replace(16 * 2048 + 156, 1, "\x22");
+            iso.replace(16 * 2048 + 156 + 2, 4, le32(20));
+            iso.replace(16 * 2048 + 156 + 10, 4, le32(size));
+            iso.replace(16 * 2048 + 156 + 25, 1, "\2");
+            iso.replace(16 * 2048 + 156 + 32, 1, "\1");
+            iso.replace(17 * 2048, 7, "\xff" "CD001\1", 7);
+            iso.replace(20 * 2048, 2048, std::string(2048, fill));
+            PCSX::ISO9660Reader reader(std::make_shared<PCSX::CDRIso>(write("disc.iso", iso)));
+            ASSERT_FALSE(reader.failed());
+            PCSX::IO<PCSX::File> file(reader.open("SYSTEM.CNF;1"));
+            EXPECT_TRUE(file->failed());
+        }
     }
 }

@@ -131,8 +131,8 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
     };
 
     CueFile cue;
-    CueParser parser;
-    CueDisc disc;
+    CueParser parser = {};
+    CueDisc disc = {};
     bool success = createFile(&cue, &scheduler, cuename.string().c_str());
     if (!success) {
         throw std::runtime_error("Couldn't open cue file twice...");

@@ -178,8 +178,9 @@ bool loadPSEXE(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<
 // `seenExe` tracks whether any PS-EXE has been loaded yet across the whole recursive
 // load, so that a _lib's entry point survives the minipsf that sits on top of it.
 bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<uint32_t, std::string>& symbols,
-             bool& seenExe, bool seenRefresh = false, unsigned depth = 0) {
-    if (depth >= 10) return false;
+             bool& seenExe, unsigned& loads, bool seenRefresh = false, unsigned depth = 0) {
+    // A library can name itself, or others that lead back to it, any number of times.
+    if ((depth >= 10) || (++loads > 64)) return false;
     uint32_t magic = file->read<uint32_t>();
     if (magic != 0x1465350) return false;
     uint32_t R = file->read<uint32_t>();
@@ -188,7 +189,7 @@ bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
     file->rSeek(R, SEEK_CUR);
     IO<File> zpsexe(new SubFile(file, file->rTell(), N));
     file->rSeek(N, SEEK_CUR);
-    char tagtag[6];
+    char tagtag[6] = {};
     file->read(tagtag, 5);
     tagtag[5] = 0;
     std::string tagsStorage;
@@ -222,7 +223,7 @@ bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
     if (pairs.find("_lib") != pairs.end()) {
         std::filesystem::path subFilePath(file->filename());
         IO<File> subFile(new PosixFile(subFilePath.parent_path() / pairs["_lib"]));
-        if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, seenRefresh, depth + 1);
+        if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, loads, seenRefresh, depth + 1);
     }
 
     IO<File> psexe(new ZReader(zpsexe));
@@ -236,7 +237,7 @@ bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
         if (pairs.find(libName) == pairs.end()) break;
         std::filesystem::path subFilePath(file->filename());
         IO<File> subFile(new PosixFile(subFilePath.parent_path() / pairs[libName]));
-        if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, seenRefresh, depth + 1);
+        if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, loads, seenRefresh, depth + 1);
     }
 
     return true;
@@ -290,7 +291,9 @@ bool loadELF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
                 fmt::format("Section {} at 0x{:x} runs past the end of the address space", name, loadAddr));
         }
         checkSpan(info, loadAddr, size);
-        chunks.push_back({psec->get_data(), size, vaddr, loadAddr});
+        const char* data = psec->get_data();
+        if (size && !data) throw std::runtime_error(fmt::format("Section {} is not in the file", name));
+        chunks.push_back({data, size, vaddr, loadAddr});
     }
     // All of the sections are checked before the first one gets written.
     for (auto& chunk : chunks) {
@@ -363,7 +366,8 @@ bool PCSX::BinaryLoader::load(IO<File> in, IO<File> dest, Info& info, std::map<u
     if (loadPSEXE(in, dest, info, symbols)) return true;
     in->rSeek(0, SEEK_SET);
     bool seenExe = false;
-    if (loadPSF(in, dest, info, symbols, seenExe)) return true;
+    unsigned loads = 0;
+    if (loadPSF(in, dest, info, symbols, seenExe, loads)) return true;
     in->rSeek(0, SEEK_SET);
     if (loadELF(in, dest, info, symbols)) return true;
     return false;
