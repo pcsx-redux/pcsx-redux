@@ -838,18 +838,18 @@ Formula One 2001
         bool inISR = false;
         StackBounds stackBounds;
         std::optional<PendingLoad> pendingLoad;
-        GTEPendingWrite gtePending[3] = {};
-        uint32_t gtePendingCount = 0;
         PCdrvFiles pcdrvFiles;
         std::list<uint16_t> availableFDs;
     };
     std::unique_ptr<Handoff> release();
     void adopt(std::unique_ptr<Handoff>&& handoff);
-    // The branch before the next instruction has not jumped yet. The recompilers run a branch and
-    // its delay slot as one, so they can't take over there. Only the interpreter ever stops there.
-    bool isMidBranch() const {
-        return m_nextIsDelaySlot || m_nextIsBranchSlot || m_delayedLoadInfo[0].pcActive ||
-               m_delayedLoadInfo[1].pcActive;
+    // Whether another cpu can take over at this point. Not while RunUntil() or RunSlice() is on the
+    // stack. Not while the branch before the next instruction has yet to jump: the recompilers run a
+    // branch and its delay slot as one. Not with GTE writes in flight either: the recompilers land
+    // inherited ones right away, where the next instruction could still have read the old value.
+    bool canRelease() const {
+        return !m_inRunUntil && !m_nextIsDelaySlot && !m_nextIsBranchSlot && !m_delayedLoadInfo[0].pcActive &&
+               !m_delayedLoadInfo[1].pcActive && (m_gtePendingCount == 0);
     }
 
     // Every cpu is built in the same storage, one at a time, so that m_regs keeps its address when

@@ -658,8 +658,6 @@ std::unique_ptr<PCSX::R3000Acpu::Handoff> PCSX::R3000Acpu::release() {
     handoff->inISR = m_inISR;
     handoff->stackBounds = m_stackBounds;
     handoff->pendingLoad = takePendingLoad();
-    std::copy(std::begin(m_gtePending), std::end(m_gtePending), std::begin(handoff->gtePending));
-    handoff->gtePendingCount = m_gtePendingCount;
     while (!m_pcdrvFiles.empty()) {
         auto file = m_pcdrvFiles.begin();
         handoff->pcdrvFiles.insert(file->getKey(), &*file);
@@ -677,8 +675,6 @@ void PCSX::R3000Acpu::adopt(std::unique_ptr<Handoff>&& handoff) {
     m_inISR = handoff->inISR;
     m_stackBounds = handoff->stackBounds;
     if (handoff->pendingLoad) setPendingLoad(*handoff->pendingLoad);
-    std::copy(std::begin(handoff->gtePending), std::end(handoff->gtePending), std::begin(m_gtePending));
-    m_gtePendingCount = handoff->gtePendingCount;
     while (!handoff->pcdrvFiles.empty()) {
         auto file = handoff->pcdrvFiles.begin();
         m_pcdrvFiles.insert(file->getKey(), &*file);

@@ -455,7 +455,7 @@ bool PCSX::Emulator::applyBackendSettings() {
     return applyPendingBackendSwap();
 }
 
-bool PCSX::Emulator::backendSwapReady() const { return m_backendSwapPending && !m_cpu->isMidBranch(); }
+bool PCSX::Emulator::backendSwapReady() const { return m_backendSwapPending && m_cpu->canRelease(); }
 
 bool PCSX::Emulator::applyPendingBackendSwap() {
     m_backendSwapPending = false;
@@ -470,6 +470,8 @@ bool PCSX::Emulator::applyPendingBackendSwap() {
     m_cpu.reset();
     m_cpu = dynarec ? Cpus::DynaRec() : Cpus::Interpreted();
     if (!m_cpu || !m_cpu->Init()) {
+        // A recompiler that gets no executable memory has allocated its block tables by then.
+        if (m_cpu) m_cpu->Shutdown();
         m_cpu.reset();
         m_cpu = Cpus::Interpreted();
         m_cpu->Init();
@@ -481,6 +483,9 @@ bool PCSX::Emulator::applyPendingBackendSwap() {
         // Only the interpreter feeds these two.
         if (m_profiler->running()) m_profiler->stop();
         m_allocTracker->reset();
+        if (m_cpu->m_stackBounds.active) {
+            g_system->printf("%s", _("The dynarec does not check the stack bounds the guest has set.\n"));
+        }
     } else {
         // The recompilers do not follow calls, so what was recorded before them is out of date.
         m_callStacks->clear();

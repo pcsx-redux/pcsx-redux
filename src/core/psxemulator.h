@@ -333,7 +333,7 @@ class Emulator {
     void setPGXPMode(uint32_t pgxpMode);
 
     // Brings the CPU core in line with SettingDynarec without a restart. From inside Execute(), or
-    // with the CPU paused between a branch and its delay slot, the switch is only marked, and the
+    // with the CPU at a point R3000Acpu::canRelease() rules out, the switch is only marked, and the
     // main loop does it with applyPendingBackendSwap() once backendSwapReady(); the return value
     // then only says it was queued. Otherwise it returns false if the core could not be replaced,
     // and the machine keeps running on the one it had.

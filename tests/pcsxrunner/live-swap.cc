@@ -31,3 +31,9 @@ TEST(LiveSwap, CPUFromDynarec) {
                         "-guestarg", "x", "-dofile", "tests/lua/live-cpu-swap.lua");
     EXPECT_EQ(invoker.invoke(), 0);
 }
+
+TEST(LiveSwap, CPUBusy) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/live-cpu-swap-busy.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
