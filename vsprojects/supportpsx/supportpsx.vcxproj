@@ -163,6 +163,7 @@
     <ClCompile Include="..\..\src\supportpsx\ucl-glue.c" />
     <ClCompile Include="..\..\src\supportpsx\ucl-utils.cc" />
     <ClCompile Include="..\..\src\supportpsx\xa.cc" />
+    <ClCompile Include="..\..\src\supportpsx\xm-convert.cc" />
     <ClCompile Include="..\..\third_party\iec-60908b\correct.c" />
     <ClCompile Include="..\..\third_party\iec-60908b\edcecc.c" />
     <ClCompile Include="..\..\third_party\iec-60908b\tables.c" />
@@ -208,6 +209,7 @@
     <ClInclude Include="..\..\src\supportpsx\str.h" />
     <ClInclude Include="..\..\src\supportpsx\ucl-utils.h" />
     <ClInclude Include="..\..\src\supportpsx\xa.h" />
+    <ClInclude Include="..\..\src\supportpsx\xm-convert.h" />
     <ClInclude Include="..\..\third_party\iec-60908b\correct.h" />
     <ClInclude Include="..\..\third_party\iec-60908b\edcecc.h" />
     <ClInclude Include="..\..\third_party\iec-60908b\tables.h" />
