@@ -31,30 +31,79 @@ SOFTWARE.
 #include "support/windowswrapper.h"
 #include "support/zip.h"
 
+// Turns text into a PowerShell single-quoted literal, in which nothing gets expanded. Only quotes need
+// doubling, and PowerShell also takes the typographic ones, U+2018 to U+201B, as single quotes.
+static std::string psQuote(std::string_view text) {
+    std::string ret = "'";
+    while (!text.empty()) {
+        size_t len = 1;
+        bool quote = text[0] == '\'';
+        if (text.size() >= 3 && text.starts_with("\xe2\x80") && text[2] >= '\x98' && text[2] <= '\x9b') {
+            len = 3;
+            quote = true;
+        }
+        ret += text.substr(0, len);
+        if (quote) ret += text.substr(0, len);
+        text.remove_prefix(len);
+    }
+    return ret + "'";
+}
+
+static std::string psQuote(const std::filesystem::path& path) {
+    auto text = path.u8string();
+    return psQuote(std::string_view(reinterpret_cast<const char*>(text.data()), text.size()));
+}
+
+namespace {
+
+// Removes the staging directory on every way out taken before the script is known to be running. From
+// then on, the script removes it.
+struct StagingCleanup {
+    ~StagingCleanup() {
+        if (!armed) return;
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+    const std::filesystem::path dir;
+    bool armed = true;
+};
+
+}  // namespace
+
 bool PCSX::Update::canFullyApply() { return true; }
 
 bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
     if (!m_hasUpdate) return false;
-    auto tmp = std::filesystem::temp_directory_path();
-
-    std::error_code ec;
-    std::filesystem::remove(tmp / "pcsx-redux-update.started", ec);
-
     ZipArchive zip(m_download);
     if (zip.failed()) return false;
+
+    // Everything this run stages goes in a directory of its own, so that two instances updating at the
+    // same time cannot overwrite each other's files after they have been checked.
+    std::error_code ec;
+    auto tmp = std::filesystem::temp_directory_path(ec);
+    if (ec) return false;
+    tmp /= fmt::format("pcsx-redux-update-{}-{}", GetCurrentProcessId(), GetTickCount64());
+    if (!std::filesystem::create_directory(tmp, ec)) return false;
+    StagingCleanup cleanup{tmp};
+
     IO<File> script(new PosixFile(tmp / "pcsx-redux-update.ps1", FileOps::TRUNCATE));
     if (script->failed()) return false;
 
-    script->writeString("New-Item -Path \"");
-    script->writeString(tmp.string());
-    script->writeString("pcsx-redux-update.started\" -ItemType File | Out-Null\n");
+    // The byte order mark makes PowerShell read the script as UTF-8 instead of the system code page.
+    script->writeString("\xef\xbb\xbf");
+    script->writeString("$staging = ");
+    script->writeString(psQuote(tmp));
+    script->writeString("\n");
+    // The finally block runs on every way out, exit included, and removes the staging directory.
+    script->writeString("try {\n");
+    // Without the marker the emulator keeps waiting, and so would this script, on the emulator. Failing to
+    // create it has to end the script.
+    script->writeString("New-Item -Path \"$staging\\pcsx-redux-update.started\" -ItemType File -ErrorAction Stop ");
+    script->writeString("| Out-Null\n");
     script->writeString("Write-Host \"Waiting for PCSX-Redux to close in order to self-update...\"\n");
     script->writeString("Wait-Process -Id ");
     script->writeString(std::to_string(GetCurrentProcessId()));
     script->writeString(" -ErrorAction SilentlyContinue\n");
-    script->writeString("Remove-Item -Path \"");
-    script->writeString(tmp.string());
-    script->writeString("pcsx-redux-update.started\"\n");
     script->writeString("$Confirmation = Read-Host -Prompt \"Proceed with the upgrade (y/n)?\"\n");
     script->writeString("if ($Confirmation -ne \"y\") {\n");
     script->writeString("    Write-Host \"Cancelling update.\"\n");
@@ -63,11 +112,11 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
     script->writeString("Write-Host \"Self-updating...\"\n");
 
     zip.listAllDirectories([&script, &binDir](const std::string_view& name) {
-        script->writeString("New-Item -Force -Path \"");
-        script->writeString(binDir.string());
-        script->writeString("\" -Name \"");
-        script->writeString(name);
-        script->writeString("\" -ItemType \"directory\"");
+        script->writeString("New-Item -Force -Path ");
+        script->writeString(psQuote(binDir));
+        script->writeString(" -Name ");
+        script->writeString(psQuote(name));
+        script->writeString(" -ItemType \"directory\"");
         script->writeString("\n");
     });
 
@@ -89,13 +138,13 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
             script->writeString(fmt::format("{:02X}", digest[i]));
         }
         script->writeString("\"\n");
-        script->writeString("$filehash = Get-FileHash -Algorithm MD5 -Path \"");
-        script->writeString(filename.string());
-        script->writeString("\"\n");
+        script->writeString("$filehash = Get-FileHash -Algorithm MD5 -LiteralPath ");
+        script->writeString(psQuote(filename));
+        script->writeString("\n");
         script->writeString("if (-not ($filehash.Hash -eq $expectedhash)) {\n");
-        script->writeString("    Write-Host \"Error: file hash mismatch for ");
-        script->writeString(name);
-        script->writeString("\"\n");
+        script->writeString("    Write-Host \"Error: file hash mismatch for\" ");
+        script->writeString(psQuote(name));
+        script->writeString("\n");
         script->writeString("    $failed = $True\n");
         script->writeString("}\n");
     });
@@ -110,18 +159,18 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
     // Each file is swapped in by renaming the current one aside first, which Windows allows even for a
     // running executable, then copying the new one in. If any step fails, every file already swapped is
     // put back, so the install is either fully updated or left as it was, and the user is told.
-    script->writeString("$binDir = \"");
-    script->writeString(binDir.string());
-    script->writeString("\"\n");
+    script->writeString("$binDir = ");
+    script->writeString(psQuote(binDir));
+    script->writeString("\n");
     script->writeString("$files = @()\n");
     count = 0;
     zip.listAllFiles([&script, &tmp, &binDir, &count](const std::string_view& name) {
         auto filename = tmp / ("pcsx-update-file-" + std::to_string(count++) + ".tmp");
-        script->writeString("$files += ,@(\"");
-        script->writeString(filename.string());
-        script->writeString("\", \"");
-        script->writeString((binDir / name).string());
-        script->writeString("\")\n");
+        script->writeString("$files += ,@(");
+        script->writeString(psQuote(filename));
+        script->writeString(", ");
+        script->writeString(psQuote(binDir / name));
+        script->writeString(")\n");
     });
     script->writeString(
         "$marker = Join-Path $binDir \"pcsx-redux-update.recovery\"\n"
@@ -175,7 +224,6 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
         "        if ($r[2]) { Remove-Item -Force -LiteralPath $r[1] -ErrorAction SilentlyContinue }\n"
         "    }\n"
         "}\n"
-        "foreach ($f in $files) { Remove-Item -Force -LiteralPath $f[0] -ErrorAction SilentlyContinue }\n"
         "if (-not $restoreFailed) {\n"
         "    try {\n"
         "        Remove-Item -Force -LiteralPath $marker -ErrorAction Stop\n"
@@ -198,37 +246,37 @@ bool PCSX::Update::applyUpdate(const std::filesystem::path& binDir) {
         "    exit 1\n"
         "}\n");
 
-    script->writeString("Set-Location -Path \"");
-    script->writeString(binDir.string());
-    script->writeString("\"\n");
+    script->writeString("Set-Location -LiteralPath $binDir\n");
 
     script->writeString("Start-Process -FilePath \"pcsx-redux.exe\"\n");
+    script->writeString("} finally {\n");
+    script->writeString("    Remove-Item -Recurse -Force -LiteralPath $staging -ErrorAction SilentlyContinue\n");
+    script->writeString("}\n");
 
     script->close();
 
-    std::string cmd;
-    cmd = "cmd.exe /c powershell.exe -ExecutionPolicy Bypass -file ";
-    cmd += (tmp / "pcsx-redux-update.ps1").string();
-#ifdef UNICODE
-    int needed;
-    wchar_t* str;
-
-    needed = MultiByteToWideChar(CP_UTF8, 0, cmd.c_str(), -1, nullptr, 0);
-    if (needed <= 0) return false;
-    str = (wchar_t*)_malloca(needed * sizeof(wchar_t));
-    MultiByteToWideChar(CP_UTF8, 0, cmd.c_str(), -1, str, needed);
-#else
-    char* str = cmd.c_str();
-#endif
+    std::wstring cmd = L"cmd.exe /c powershell.exe -ExecutionPolicy Bypass -file \"";
+    cmd += (tmp / "pcsx-redux-update.ps1").wstring();
+    cmd += L"\"";
     PROCESS_INFORMATION processInformation = {0};
-    STARTUPINFO startupInfo = {0};
-    CreateProcess(NULL, str, NULL, NULL, FALSE, DETACHED_PROCESS, NULL, NULL, &startupInfo, &processInformation);
+    STARTUPINFOW startupInfo = {0};
+    startupInfo.cb = sizeof(startupInfo);
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &startupInfo,
+                        &processInformation)) {
+        return false;
+    }
+    CloseHandle(processInformation.hThread);
 
-#ifdef UNICODE
-    _freea(str);
-#endif
-
-    while (!std::filesystem::exists(tmp / "pcsx-redux-update.started"));
+    // The script waits for this process to exit, so it can only end first if it did not start or got
+    // interrupted. Either way, there is no update going on, and no marker to wait for.
+    const auto started = tmp / "pcsx-redux-update.started";
+    bool running = true;
+    while (running && !std::filesystem::exists(started, ec)) {
+        running = WaitForSingleObject(processInformation.hProcess, 10) == WAIT_TIMEOUT;
+    }
+    CloseHandle(processInformation.hProcess);
+    if (!running) return false;
+    cleanup.armed = false;
 
     return true;
 }
