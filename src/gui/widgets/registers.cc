@@ -22,7 +22,9 @@
 #include <cmath>
 #include <numbers>
 
+#include "core/debug.h"
 #include "core/disr3000a.h"
+#include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "fmt/format.h"
@@ -30,7 +32,32 @@
 #include "imgui.h"
 #include "imgui_stdlib.h"
 
-void PCSX::Widgets::Registers::contextMenu(const char* name, uint32_t reg, uint32_t radix) {
+void PCSX::Widgets::Registers::breakpointItem(const char* label, unsigned index, bool write, bool available) {
+    auto& debugger = g_emulator->m_debug;
+    const auto type = write ? Debug::BreakpointType::GprWrite : Debug::BreakpointType::GprRead;
+    const std::string source = _("GUI");
+    const Debug::Breakpoint* existing = nullptr;
+    auto& tree = debugger->getTree();
+    for (auto bp = tree.begin(); bp != tree.end(); bp++) {
+        if ((bp->type() == type) && (bp->address() == index) && (bp->width() == 1) && (bp->source() == source)) {
+            existing = &*bp;
+            break;
+        }
+    }
+    if (ImGui::MenuItem(label, nullptr, existing != nullptr)) {
+        if (existing) {
+            debugger->removeBreakpoint(existing);
+        } else {
+            debugger->addBreakpoint(index, type, 1, source)->skipKernel(true);
+        }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s", available ? _("Outside the kernel. The Breakpoints window has more options.")
+                                          : _("Needs the interpreter, with the debugger enabled."));
+    }
+}
+
+void PCSX::Widgets::Registers::contextMenu(const char* name, uint32_t reg, uint32_t radix, int index) {
     std::string contextLabel = fmt::format(f_("Context##{}"), name);
     if (ImGui::BeginPopupContextItem(contextLabel.c_str())) {
         if (ImGui::MenuItem(_("Go to in Assembly"))) {
@@ -47,6 +74,16 @@ void PCSX::Widgets::Registers::contextMenu(const char* name, uint32_t reg, uint3
                 std::snprintf(strVal, sizeof(strVal), "%d", (int32_t)reg);
             }
             ImGui::SetClipboardText(strVal);
+        }
+        if (index > 0) {
+            const bool available =
+                !g_emulator->m_cpu->isDynarec() &&
+                g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>();
+            ImGui::Separator();
+            ImGui::BeginDisabled(!available);
+            breakpointItem(_("Break on read"), index, false, available);
+            breakpointItem(_("Break on write"), index, true, available);
+            ImGui::EndDisabled();
         }
         ImGui::EndPopup();
     }
@@ -149,7 +186,7 @@ void PCSX::Widgets::Registers::draw(PCSX::GUI* gui, PCSX::psxRegisters* register
                 }
 
                 if (counter > 0) {
-                    contextMenu(label, reg, 16);
+                    contextMenu(label, reg, 16, counter);
                     ImGui::SameLine();
                     ImGui::PushItemWidth(120);
 
@@ -163,7 +200,7 @@ void PCSX::Widgets::Registers::draw(PCSX::GUI* gui, PCSX::psxRegisters* register
                         updateRegisterValue(registers, val2, counter, 10);
                     }
                     std::snprintf(label2, sizeof(label2), "##ic%2d", counter);
-                    contextMenu(label2, reg, 10);
+                    contextMenu(label2, reg, 10, counter);
                     ImGui::PopItemWidth();
                 }
 
@@ -259,9 +296,9 @@ void PCSX::Widgets::Registers::draw(PCSX::GUI* gui, PCSX::psxRegisters* register
             ImGui::Text("sz3 : %i", sz3.z);
             auto rgb0 = registers->CP2D.n.rgb0;
             ImGui::Text("rgb0: {%i, %i, %i, %i}", rgb0.r, rgb0.g, rgb0.b, rgb0.c);
-            auto rgb1 = registers->CP2D.n.rgb0;
+            auto rgb1 = registers->CP2D.n.rgb1;
             ImGui::Text("rgb1: {%i, %i, %i, %i}", rgb1.r, rgb1.g, rgb1.b, rgb1.c);
-            auto rgb2 = registers->CP2D.n.rgb0;
+            auto rgb2 = registers->CP2D.n.rgb2;
             ImGui::Text("rgb2: {%i, %i, %i, %i}", rgb2.r, rgb2.g, rgb2.b, rgb2.c);
             if (m_showFixed) {
                 ImGui::Text("mac0: % 3.5f", fixedToFloat(registers->CP2D.n.mac0));

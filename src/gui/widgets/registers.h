@@ -36,7 +36,9 @@ class Registers {
     bool& m_show;
 
   private:
-    void contextMenu(const char* name, uint32_t reg, uint32_t radix);
+    // index is the register's place in psxRegisters::GPR, or -1 for the pc.
+    void contextMenu(const char* name, uint32_t reg, uint32_t radix, int index = -1);
+    void breakpointItem(const char* label, unsigned index, bool write, bool available);
     void updateRegisterValue(PCSX::psxRegisters* registers, const std::string& val, int reg, int radix);
     void drawPending(PCSX::psxRegisters* registers);
     template <size_t Fract = 12>

@@ -27,11 +27,32 @@
 #include "support/imgui-helpers.h"
 
 static uint32_t getValueAboutToWrite(PCSX::R3000Acpu& cpu) {
-    Mips::Decoder::Instruction instr(cpu.m_regs.code);
+    // The breakpoint triggers before the store runs, when m_regs.code is still the instruction before it.
+    Mips::Decoder::Instruction instr(cpu.readICache(cpu.m_regs.pc));
     if (instr.isStore()) {
         return instr.getValueToStore(cpu.m_regs.GPR, cpu.m_regs.CP2D.r);
     }
     return 0;
+}
+
+// Tells whether the value being read or written should stop the emulation. Change compares against the last
+// value seen.
+static bool breaksOn(PCSX::Debug::Breakpoint* bp, uint32_t value) {
+    switch (bp->condition()) {
+        case PCSX::Debug::BreakpointCondition::Greater:
+            return value > bp->conditionData();
+        case PCSX::Debug::BreakpointCondition::Less:
+            return value < bp->conditionData();
+        case PCSX::Debug::BreakpointCondition::Change: {
+            const bool changed = value != bp->conditionData();
+            bp->setConditionData(value);
+            return changed;
+        }
+        case PCSX::Debug::BreakpointCondition::Equal:
+            return value == bp->conditionData();
+        default:
+            return true;
+    }
 }
 
 static const char* getBreakpointConditionName(PCSX::Debug::BreakpointCondition condition) {
@@ -116,14 +137,17 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
                 ImGui::TextColored(((bp->address() | bp->base()) == pc) ? s_hitColor : s_normalColor, "%d", row);
 
                 ImGui::TableNextColumn();
-                const bool isCop0 = Debug::isCop0(bp->type());
-                std::string buttonStr =
-                    isCop0 ? (bp->width() == 1 ? fmt::format("{} (r{})##{:d}", Debug::cop0RegisterName(bp->address()),
-                                                             bp->address(), row)
-                                               : fmt::format("r{}-r{}##{:d}", bp->address(),
-                                                             bp->address() + bp->width() - 1, row))
-                           : fmt::format("{:08x}##{:d}", bp->address() | bp->base(), row);
-                if (ImGui::Button(buttonStr.c_str(), ImVec2(-FLT_MIN, 0.0f)) && !isCop0) {
+                const bool isRegister = Debug::isRegister(bp->type());
+                std::string buttonStr;
+                if (isRegister) {
+                    auto name = Debug::isCop0(bp->type()) ? Debug::cop0RegisterName : Debug::gprName;
+                    const unsigned last = bp->address() + bp->width() - 1;
+                    buttonStr = bp->width() == 1 ? fmt::format("{} (r{})##{:d}", name(last), last, row)
+                                                 : fmt::format("{}-{}##{:d}", name(bp->address()), name(last), row);
+                } else {
+                    buttonStr = fmt::format("{:08x}##{:d}", bp->address() | bp->base(), row);
+                }
+                if (ImGui::Button(buttonStr.c_str(), ImVec2(-FLT_MIN, 0.0f)) && !isRegister) {
                     if (bp->type() == Debug::BreakpointType::Exec) {
                         g_system->m_eventBus->signal(PCSX::Events::GUI::JumpToPC{bp->address() | bp->base()});
                     } else {
@@ -157,9 +181,13 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
                 if (bp->type() == Debug::BreakpointType::Exec) {
                     textStr =
                         fmt::format("{} {}", Debug::s_breakpoint_type_names[(unsigned)bp->type()](), bp->source());
-                } else if (isCop0) {
+                } else if (isRegister) {
                     textStr = fmt::format("{} {}{}", Debug::s_breakpoint_type_names[(unsigned)bp->type()](),
                                           bp->source(), bp->skipKernel() ? _(", outside the kernel") : "");
+                    if (bp->condition() != Debug::BreakpointCondition::Always) {
+                        textStr +=
+                            fmt::format(" {} {:08x}", getBreakpointConditionName(bp->condition()), bp->conditionData());
+                    }
                 } else {
                     textStr = fmt::format("{}:{} {} {} {}", Debug::s_breakpoint_type_names[(unsigned)bp->type()](),
                                           bp->width(), bp->source(), getBreakpointConditionName(bp->condition()),
@@ -188,7 +216,9 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
 
     if (ImGui::BeginPopupContextItem("BreakpointPopup")) {
         const bool cop0Type = Debug::isCop0(Debug::BreakpointType(m_breakpointType));
-        if (!cop0Type) {
+        const bool gprType = Debug::isGpr(Debug::BreakpointType(m_breakpointType));
+        const bool registerType = cop0Type || gprType;
+        if (!registerType) {
             ImGui::InputText(_("Address"), m_bpAddressString, sizeof(m_bpAddressString),
                              ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_AutoSelectAll);
         }
@@ -220,11 +250,21 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
                 }
                 ImGui::EndTable();
             }
-            ImGui::Checkbox(_("Outside the kernel only"), &m_cop0SkipKernel);
+        } else if (gprType) {
+            ImGui::TextUnformatted(_("Registers"));
             ImGui::SameLine();
             ImGuiHelpers::ShowHelpMarker(
-                _("Ignore the moves run from the BIOS ROM or from the first 64kB of RAM, where the kernel and its "
-                  "exception handler live."));
+                _("Register Read breaks before an instruction using one of the checked registers runs, and Register "
+                  "Write after one setting it did, even if the value stays the same. Needs the interpreter, with the "
+                  "debugger enabled."));
+            if (ImGui::BeginTable("GprRegisters", 6, ImGuiTableFlags_SizingFixedFit)) {
+                for (unsigned reg = 1; reg < 34; reg++) {
+                    ImGui::TableNextColumn();
+                    bool checked = m_gprs & (uint64_t(1) << reg);
+                    if (ImGui::Checkbox(Debug::gprName(reg), &checked)) m_gprs ^= uint64_t(1) << reg;
+                }
+                ImGui::EndTable();
+            }
         } else if (m_breakpointType != (int)Debug::BreakpointType::Exec) {
             ImGui::RadioButton(C_("Memory access width", "Byte"), &width, 1);
             ImGui::RadioButton(C_("Memory access width", "Half"), &width, 2);
@@ -234,6 +274,13 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
             if (width == 0) {
                 ImGui::InputInt(_("Byte Width"), &range);
             }
+        }
+        if (registerType) {
+            ImGui::Checkbox(_("Outside the kernel only"), &m_registersSkipKernel);
+            ImGui::SameLine();
+            ImGuiHelpers::ShowHelpMarker(
+                _("Ignore the instructions run from the BIOS ROM or from the first 64kB of RAM, where the kernel and "
+                  "its exception handler live."));
         }
 
         int actualWidth = (width == 0) ? range : width;
@@ -260,6 +307,7 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
                 case Debug::BreakpointCondition::Less:
                 case Debug::BreakpointCondition::Greater:
                     ImGui::InputInt(_("Value"), &conditionVal);
+                    if (gprType) break;
                     uint32_t curVal = getMemoryValue(breakpointAddress, actualWidth, false);
                     std::string buttonStr = fmt::format("{:08x} ({})", curVal, curVal);
                     if (ImGui::Button(buttonStr.c_str())) {
@@ -274,116 +322,66 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
         ImGui::InputText(_("Label"), m_bpLabelString, sizeof(m_bpLabelString));
 
         if (ImGui::Button(_("Add"))) {
-            if (cop0Type) {
-                for (unsigned reg = 0; reg < 32; reg++) {
-                    if (!(m_cop0Registers & (1u << reg))) continue;
-                    auto bp = debugger->addBreakpoint(reg, type, 1, _("GUI"), m_bpLabelString);
-                    bp->skipKernel(m_cop0SkipKernel);
+            Debug::BreakpointInvoker invoker = [](Debug::Breakpoint* self, uint32_t address, unsigned width,
+                                                  const char* cause) {
+                auto& cpu = PCSX::g_emulator->m_cpu;
+                const bool write =
+                    (self->type() == Debug::BreakpointType::Write) || (self->type() == Debug::BreakpointType::GprWrite);
+                uint32_t value = 0;
+                switch (self->type()) {
+                    case Debug::BreakpointType::Exec:
+                    case Debug::BreakpointType::Cop0Read:
+                    case Debug::BreakpointType::Cop0Write:
+                        g_system->pause();
+                        return true;
+                    case Debug::BreakpointType::Write:
+                        // We can't rely on data in memory since the bp triggers before the instruction executes
+                        // So we grab the value to be written directly from the instruction itself
+                        value = getValueAboutToWrite(*cpu);
+                        break;
+                    case Debug::BreakpointType::Read:
+                        value = getMemoryValue(self->address(), self->width(), false);
+                        break;
+                    case Debug::BreakpointType::GprWrite:
+                        value = Debug::gprWritten(address);
+                        break;
+                    case Debug::BreakpointType::GprRead:
+                        value = Debug::gprAboutToBeRead(address);
+                        break;
+                }
+                const uint32_t conditionData = self->conditionData();
+                if (!breaksOn(self, value)) return true;
+                if (write) {
+                    g_system->printf(_("Breakpoint condition met! Type:%s writing:%d condVal:%d\n"),
+                                     getBreakpointConditionName(self->condition()), value, conditionData);
+                } else {
+                    g_system->printf(_("Breakpoint condition met! Type:%s reading:%d condVal:%d\n"),
+                                     getBreakpointConditionName(self->condition()), value, conditionData);
+                }
+                g_system->pause();
+                return true;
+            };
+
+            // Change has no value to enter: it starts from the current one.
+            const bool onChange = breakCondition == Debug::BreakpointCondition::Change;
+            if (registerType) {
+                const uint64_t selected = cop0Type ? m_cop0Registers : m_gprs;
+                for (unsigned reg = 0; reg < 34; reg++) {
+                    if (!(selected & (uint64_t(1) << reg))) continue;
+                    auto bp = debugger->addBreakpoint(reg, type, 1, _("GUI"), m_bpLabelString, invoker);
+                    bp->skipKernel(m_registersSkipKernel);
+                    bp->setCondition(breakCondition);
+                    bp->setConditionData(onChange ? Debug::gprWritten(reg) : conditionVal);
                 }
                 m_bpLabelString[0] = 0;
                 ImGui::CloseCurrentPopup();
             } else if (*m_bpAddressString && !*endPtr) {
-                Debug::BreakpointType bpType = Debug::BreakpointType(m_breakpointType);
-
-                Debug::BreakpointInvoker invoker = [](Debug::Breakpoint* self, uint32_t address, unsigned width,
-                                                      const char* cause) {
-                    auto& cpu = PCSX::g_emulator->m_cpu;
-                    switch (self->type()) {
-                        case Debug::BreakpointType::Exec:
-                        case Debug::BreakpointType::Cop0Read:
-                        case Debug::BreakpointType::Cop0Write:
-                            g_system->pause();
-                            break;
-
-                        case Debug::BreakpointType::Write: {
-                            // We can't rely on data in memory since the bp triggers before the instruction executes
-                            // So we grab the value to be written directly from the instruction itself
-                            uint32_t curVal = getValueAboutToWrite(*cpu);
-                            bool doBreak = true;
-                            switch (self->condition()) {
-                                default:
-                                case Debug::BreakpointCondition::Always:
-                                    break;
-                                case Debug::BreakpointCondition::Greater:
-                                    doBreak = curVal > self->conditionData();
-                                    break;
-                                case Debug::BreakpointCondition::Less:
-                                    doBreak = curVal < self->conditionData();
-                                    break;
-                                case Debug::BreakpointCondition::Change:
-                                    doBreak = curVal != self->conditionData();
-                                    if (doBreak) {
-                                        self->setConditionData(curVal);
-                                    }
-                                    break;
-                                case Debug::BreakpointCondition::Equal:
-                                    doBreak = curVal == self->conditionData();
-                                    break;
-                            }
-                            if (doBreak) {
-                                g_system->printf(_("Breakpoint condition met! Type:%s writing:%d condVal:%d\n"),
-                                                 getBreakpointConditionName(self->condition()), curVal,
-                                                 self->conditionData());
-                                g_system->pause();
-                            }
-                        } break;
-
-                        case Debug::BreakpointType::Read: {
-                            uint32_t curVal = getMemoryValue(self->address(), self->width(), false);
-                            bool doBreak = true;
-                            switch (self->condition()) {
-                                default:
-                                case Debug::BreakpointCondition::Always:
-                                    break;
-                                case Debug::BreakpointCondition::Greater:
-                                    doBreak = curVal > self->conditionData();
-                                    break;
-                                case Debug::BreakpointCondition::Less:
-                                    doBreak = curVal < self->conditionData();
-                                    break;
-                                case Debug::BreakpointCondition::Change:
-                                    doBreak = curVal != self->conditionData();
-                                    if (doBreak) {
-                                        self->setConditionData(curVal);
-                                    }
-                                    break;
-                                case Debug::BreakpointCondition::Equal:
-                                    doBreak = curVal == self->conditionData();
-                                    break;
-                            }
-                            if (doBreak) {
-                                g_system->printf(_("Breakpoint condition met! Type:%s reading:%d condVal:%d\n"),
-                                                 getBreakpointConditionName(self->condition()), curVal,
-                                                 self->conditionData());
-                                g_system->pause();
-                            }
-
-                        } break;
-                    }
-                    return true;
-                };
-
-                uint32_t conditionData = 0;
-                switch (breakCondition) {
-                    default:
-                    case Debug::BreakpointCondition::Always:
-                        break;
-                    case Debug::BreakpointCondition::Equal:
-                        conditionData = conditionVal;
-                        break;
-                    case Debug::BreakpointCondition::Less:
-                    case Debug::BreakpointCondition::Greater:
-                    case Debug::BreakpointCondition::Change:
-                        conditionData = conditionVal;
-                        break;
-                }
-
-                Debug::Breakpoint* bp = debugger->addBreakpoint(
-                    breakpointAddress, bpType, (bpType == Debug::BreakpointType::Exec) ? 4 : actualWidth, _("GUI"),
-                    m_bpLabelString, invoker);
+                Debug::Breakpoint* bp = debugger->addBreakpoint(breakpointAddress, type,
+                                                                (type == Debug::BreakpointType::Exec) ? 4 : actualWidth,
+                                                                _("GUI"), m_bpLabelString, invoker);
 
                 bp->setCondition(breakCondition);
-                bp->setConditionData(conditionData);
+                bp->setConditionData(onChange ? getMemoryValue(breakpointAddress, actualWidth, false) : conditionVal);
 
                 // we clear the label string because it seems more likely that the user would forget to clear the
                 // field than that they want to use the same label twice

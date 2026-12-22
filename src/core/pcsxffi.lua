@@ -58,7 +58,7 @@ typedef struct {
     uint8_t iCacheCode[0x1000];
 } psxRegisters;
 
-enum BreakpointType { Exec, Read, Write, Cop0Read, Cop0Write };
+enum BreakpointType { Exec, Read, Write, Cop0Read, Cop0Write, GprRead, GprWrite };
 typedef struct { uint8_t opaque[?]; } Breakpoint;
 
 uint64_t getCPUCycles();
@@ -239,13 +239,17 @@ local defaultInvoker = noJit(function(address, width, cause)
     return true
 end)
 
-local validBpTypes = { Exec = true, Read = true, Write = true, Cop0Read = true, Cop0Write = true }
+local validBpTypes = {
+    Exec = true, Read = true, Write = true, Cop0Read = true, Cop0Write = true, GprRead = true, GprWrite = true,
+}
+-- These watch registers, one by default.
+local registerBpTypes = { Cop0Read = true, Cop0Write = true, GprRead = true, GprWrite = true }
 
 local function addBreakpoint(address, bptype, width, cause, invoker, label)
     if type(address) ~= 'number' then error 'PCSX.addBreakpoint needs an address' end
     if bptype == nil then bptype = 'Exec' end
     if not validBpTypes[bptype] then error 'PCSX.addBreakpoint needs a valid breakpoint type' end
-    if width == nil then width = (bptype == 'Cop0Read' or bptype == 'Cop0Write') and 1 or 4 end
+    if width == nil then width = registerBpTypes[bptype] and 1 or 4 end
     if type(width) ~= 'number' then error 'PCSX.addBreakpoint needs a width that is a number' end
     if cause == nil then cause = '' end
     if type(cause) == 'function' and invoker == nil then

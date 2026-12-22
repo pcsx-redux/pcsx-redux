@@ -49,15 +49,29 @@ class Debug {
     static uint32_t normalizeAddress(uint32_t address);
     static bool isInKernel(uint32_t address, bool biosIsKernel = true);
     static inline std::function<const char*()> s_breakpoint_type_names[] = {
-        lC_("Breakpoint type", "Exec"), lC_("Breakpoint type", "Read"), lC_("Breakpoint type", "Write"),
-        lC_("Breakpoint type", "COP0 Read"), lC_("Breakpoint type", "COP0 Write")};
-    // Cop0Read and Cop0Write break on mfc0 and mtc0. Their address is the COP0 register number,
-    // and their width the count of consecutive registers they watch.
-    enum class BreakpointType { Exec, Read, Write, Cop0Read, Cop0Write };
+        lC_("Breakpoint type", "Exec"),          lC_("Breakpoint type", "Read"),
+        lC_("Breakpoint type", "Write"),         lC_("Breakpoint type", "COP0 Read"),
+        lC_("Breakpoint type", "COP0 Write"),    lC_("Breakpoint type", "Register Read"),
+        lC_("Breakpoint type", "Register Write")};
+    // Cop0Read and Cop0Write break on mfc0 and mtc0, GprRead and GprWrite on the instructions using
+    // or setting a CPU register, lo (32) and hi (33) included. The address of all four is the
+    // register number, and their width the count of consecutive registers they watch.
+    enum class BreakpointType { Exec, Read, Write, Cop0Read, Cop0Write, GprRead, GprWrite };
     static constexpr bool isCop0(BreakpointType type) {
         return (type == BreakpointType::Cop0Read) || (type == BreakpointType::Cop0Write);
     }
+    static constexpr bool isGpr(BreakpointType type) {
+        return (type == BreakpointType::GprRead) || (type == BreakpointType::GprWrite);
+    }
+    static constexpr bool isRegister(BreakpointType type) { return isCop0(type) || isGpr(type); }
     static const char* cop0RegisterName(unsigned reg);
+    static const char* gprName(unsigned reg);
+    // The CPU registers an instruction reads and writes, one bit per register, r0 left out.
+    static uint64_t gprsReadBy(uint32_t code);
+    static uint64_t gprsWrittenBy(uint32_t code);
+    // The values a register breakpoint sees. A load still in its delay slot counts as written.
+    static uint32_t gprWritten(unsigned reg);
+    static uint32_t gprAboutToBeRead(unsigned reg);
     enum class BreakpointCondition { Always, Change, Greater, Less, Equal };
 
     // Checks breakpoints for, and logs, a DMA transfer of len bytes on channel c starting at address.
@@ -102,9 +116,11 @@ class Debug {
                    std::string label = "")
             : m_type(type), m_source(source), m_invoker(invoker), m_base(base), m_label(label) {
             if (isCop0(type)) s_cop0Breakpoints++;
+            if (isGpr(type)) s_gprBreakpoints++;
         }
         ~Breakpoint() {
             if (isCop0(m_type)) s_cop0Breakpoints--;
+            if (isGpr(m_type)) s_gprBreakpoints--;
         }
         std::string name() const;
         BreakpointType type() const { return m_type; }
@@ -121,8 +137,8 @@ class Debug {
         const std::string& label() const { return m_label; }
         void label(const std::string& label) const { m_label = label; }
         uint32_t base() const { return m_base; }
-        // COP0 breakpoints only: ignore the moves run from the kernel, ie the BIOS ROM and the
-        // first 64kB of RAM, where the exception handler lives.
+        // Register breakpoints only: ignore the instructions run from the kernel, ie the BIOS ROM and
+        // the first 64kB of RAM, where the exception handler lives.
         bool skipKernel() const { return m_skipKernel; }
         void skipKernel(bool skip) const { m_skipKernel = skip; }
 
@@ -218,15 +234,20 @@ class Debug {
         delete const_cast<Breakpoint*>(bp);
     }
     void removeAllBreakpoints() {
-        m_breakpoints.clear();
+        m_breakpoints.destroyAll();
+        m_stepperHasBreakpoint = false;
         m_lastBP = nullptr;
     }
 
   private:
     void cop0BreakpointAdded();
     static inline unsigned s_cop0Breakpoints = 0;
+    static inline unsigned s_gprBreakpoints = 0;
+    void checkGprWrites(uint32_t oldPC, uint32_t newPC, uint32_t oldCode);
+    void checkGprMask(uint64_t mask, BreakpointType type, uint32_t pc);
+    void runRegisterBPs(unsigned reg, BreakpointType type, uint32_t pc, const std::function<std::string()>& cause);
     bool triggerBP(Breakpoint* bp, uint32_t address, unsigned width, const char* reason = "");
-    void replayBoundary(uint32_t pc, uint32_t code);
+    void replayBoundary(uint32_t oldPC, uint32_t pc, uint32_t oldCode, uint32_t code);
     void replayCheckAccess(uint32_t code);
     void noteReplayHit(uint32_t normalizedAddress, BreakpointType type, uint32_t width);
     std::optional<Replay> m_replay;

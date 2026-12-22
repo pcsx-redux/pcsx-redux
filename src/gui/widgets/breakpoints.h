@@ -46,7 +46,8 @@ class Breakpoints {
     int m_breakpointWidth = 1;
     char m_bpLabelString[100] = "";
     uint32_t m_cop0Registers = 1 << 3;  // BPC
-    bool m_cop0SkipKernel = true;
+    uint64_t m_gprs = 1 << 2;           // v0
+    bool m_registersSkipKernel = true;
     char m_bpEditPopupLabel[100] = "";
 };
 
