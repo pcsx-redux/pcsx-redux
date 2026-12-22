@@ -569,7 +569,10 @@ void PCSX::R3000Acpu::branchTestEvents() {
     if (cycle >= g_emulator->m_counters->m_psxNextCounter) g_emulator->m_counters->update();
     g_emulator->dispatchVSync();
 
-    if (m_regs.spuInterrupt.exchange(false)) g_emulator->m_spu->interrupt();
+    // This runs on every branch, so only pay for the locked exchange when the flag is up.
+    if (m_regs.spuInterrupt.load(std::memory_order_relaxed) && m_regs.spuInterrupt.exchange(false)) {
+        g_emulator->m_spu->interrupt();
+    }
 
     const uint32_t scheduleMask = m_regs.scheduleMask;
 
