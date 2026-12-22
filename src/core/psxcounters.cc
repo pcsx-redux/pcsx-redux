@@ -37,7 +37,7 @@ void verboseLog(int32_t level, const char *str, const Args &...args) {}
 
 inline uint64_t PCSX::Counters::gatedCycle(uint32_t index) const {
     const uint64_t cycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
-    const uint64_t hold = m_rcnts[index].holdFrom;
+    const uint64_t hold = heldFrom(index);
     return hold ? std::min(cycle, hold) : cycle;
 }
 
@@ -265,24 +265,36 @@ void PCSX::Counters::update() {
 
         // Counter 1 on the hblank clock ticks every whole-cycle rate, while lines alternate
         // between two lengths. Re-anchor it on this hblank so it counts one tick per line.
-        if ((m_rcnts[1].mode & Rc1HSyncClock) && !m_rcnts[1].holdFrom) {
-            const uint64_t hblank = m_rcnts[3].cycleStart;
-            if (hblank >= m_rcnts[1].cycleStart) {
+        const uint64_t hblank = m_rcnts[3].cycleStart;
+        const uint64_t blankEnd = hblankEnd(hblank);
+        const bool hasEdges = (blankEnd != hblank) && (blankEnd != kEndlessBlank);
+        if (m_noHblankFrom) {
+            // The line that just ended had no hblank edge: the count goes on from this one as it was.
+            const uint32_t count = readCounterInternal(1);
+            m_noHblankFrom = hasEdges ? 0 : hblank;
+            if (m_rcnts[1].mode & Rc1HSyncClock) {
+                if (m_rcnts[1].holdFrom) m_rcnts[1].holdFrom = hblank;
+                writeCounterInternal(1, count, int64_t(hblank) - int64_t(gatedCycle(1)));
+            }
+        } else {
+            if ((m_rcnts[1].mode & Rc1HSyncClock) && !m_rcnts[1].holdFrom && (hblank >= m_rcnts[1].cycleStart)) {
                 const uint32_t count = cyclesToTicks(1, hblank - m_rcnts[1].cycleStart) & 0xffff;
                 writeCounterInternal(1, count, int64_t(hblank) - int64_t(cycle));
             }
+            if (!hasEdges) m_noHblankFrom = hblank;
         }
         set();
 
         if (isGateEnabled(0, m_rcnts[0].mode)) {
-            const uint64_t hblank = m_rcnts[3].cycleStart;
-            const uint64_t length = hblankLength();
-            if (length) {
-                blankingStarts(0, hblank);
-                m_rcnts[0].blankEnd = hblank + length;
-                set();
-                endHblank();
+            const bool endless = m_rcnts[0].blankEnd == kEndlessBlank;
+            if (blankEnd != hblank) {
+                if (!endless) blankingStarts(0, hblank);
+                m_rcnts[0].blankEnd = blankEnd;
+            } else if (endless) {
+                m_rcnts[0].blankEnd = hblank;
             }
+            set();
+            endHblank();
         }
 
         // SIO1 callback on hsync to process data
@@ -467,7 +479,7 @@ void PCSX::Counters::writeMode(uint32_t index, uint32_t value) {
         const uint64_t now = PCSX::g_emulator->m_cpu->m_regs.cycle;
         bool blanking = m_inVBlank;
         if (index == 0) {
-            const uint64_t end = m_rcnts[3].cycleStart + hblankLength();
+            const uint64_t end = hblankEnd(m_rcnts[3].cycleStart);
             blanking = now < end;
             if (blanking) m_rcnts[0].blankEnd = end;
         }
@@ -574,15 +586,19 @@ uint32_t PCSX::Counters::nextLineLength() {
     return length;
 }
 
-// The CPU cycles of a line outside the GP1(06h) range, which starts and ends blanking. With the default
-// range they are 538: 537 to 539 on SCPH-1001 and 5501.
-uint64_t PCSX::Counters::hblankLength() const {
+// Hblank is the part of a line outside the GP1(06h) range: 538 CPU cycles with the default range, 537 to 539
+// on SCPH-1001 and 5501. X1 ends it and X2 starts it, so without one of them in the line it does not happen:
+// none at all with X1 = X2 or X2 past the end of the line, and no end to it with X1 past the end. X1 above X2
+// is a normal range that goes around the end of the line. Measured on SCPH-1000, 5501, 7001 and 9002.
+uint64_t PCSX::Counters::hblankEnd(uint64_t start) const {
     static constexpr uint64_t kVideoCyclesPerLineX2[] = {6825, 6810};
     const auto &gpu = PCSX::g_emulator->m_gpu;
     const uint64_t line = kVideoCyclesPerLineX2[gpu->m_display.info.mode == GPU::CtrlDisplayMode::VM_PAL ? 1 : 0];
     const auto [x1, x2] = gpu->horizontalRange();
-    const uint64_t displayed = x2 > x1 ? std::min<uint64_t>((x2 - x1) * 2, line) : 0;
-    return m_lineNum * (line - displayed) / (m_lineDen * line);
+    if (x1 * 2 >= line) return kEndlessBlank;
+    if ((x1 == x2) || (x2 * 2 >= line)) return start;
+    const uint64_t length = x2 > x1 ? line - (x2 - x1) * 2 : (x1 - x2) * 2;
+    return start + m_lineNum * length / (m_lineDen * line);
 }
 
 void PCSX::Counters::calculateHsync() {
@@ -622,6 +638,7 @@ void PCSX::Counters::init() {
         rcnt.blankEnd = 0;
         rcnt.holdFrom = 0;
     }
+    m_noHblankFrom = 0;
 
     // rcnt 0.
     setRate(0, 1);

@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
 #include "core/r3000a.h"
@@ -150,7 +152,18 @@ class Counters {
     // A scanline lasts m_lineNum / m_lineDen CPU cycles, which is not a whole number. Each line
     // gets the floor or the ceiling, and m_lineRemainder carries the fraction to the next one.
     uint64_t m_lineNum = 1, m_lineDen = 1, m_lineRemainder = 0;
-    uint64_t hblankLength() const;
+    // When the hblank that starts at a cycle ends: at once without any, never with kEndlessBlank.
+    static constexpr uint64_t kEndlessBlank = ~uint64_t(0);
+    uint64_t hblankEnd(uint64_t start) const;
+    // The start of the current line when GP1(06h) leaves it without an hblank edge, else 0. Counter 1
+    // stands still on the hblank clock then.
+    uint64_t m_noHblankFrom = 0;
+    // The cycle a counter stands still from, or 0.
+    uint64_t heldFrom(uint32_t index) const {
+        const uint64_t hold = m_rcnts[index].holdFrom;
+        if ((index != 1) || !m_noHblankFrom || !(m_rcnts[1].mode & Rc1HSyncClock)) return hold;
+        return hold ? std::min(hold, m_noHblankFrom) : m_noHblankFrom;
+    }
     // The CPU cycle a counter counts up to: its gate can have stopped it earlier.
     uint64_t gatedCycle(uint32_t index) const;
     void blankingStarts(uint32_t index, uint64_t when);
@@ -160,7 +173,8 @@ class Counters {
     // A counter held by its gate cannot reach an event past the hold.
     bool eventHeld(uint32_t index) const {
         const auto& r = m_rcnts[index];
-        return r.holdFrom && (r.cycleStart + r.cycle > r.holdFrom);
+        const uint64_t hold = heldFrom(index);
+        return hold && (r.cycleStart + r.cycle > hold);
     }
 
   public:

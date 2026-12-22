@@ -1207,6 +1207,8 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     // so a restored state replays the same hblank times. A state saved before the remainder was
     // stored loads it as 0.
     m_lineRemainder = counters.get<LineRemainder>().value % m_lineDen;
+    // The next hblank sets it again.
+    m_noHblankFrom = 0;
     // Older states stopped a counter waiting for its gate with an infinite rate instead of a hold.
     for (unsigned i = 0; i < 2; i++) {
         if ((m_rcnts[i].rate != 0xffffffff) || m_rcnts[i].holdFrom) continue;
