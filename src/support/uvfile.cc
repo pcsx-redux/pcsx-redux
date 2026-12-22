@@ -479,13 +479,19 @@ size_t PCSX::UvFile::curlWriteFunction(char *ptr, size_t size) {
     }
     size_t endPtr = m_cachePtr + size;
     if (endPtr > m_size) {
-        m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, endPtr));
-        m_size = endPtr;
+        // While the download runs, m_size is how much m_cache can hold. Returning less than size ends the
+        // transfer with an error.
+        const size_t newSize = std::max(endPtr, std::max<size_t>(m_size * 2, 64 * 1024));
+        auto cache = reinterpret_cast<uint8_t *>(realloc(m_cache, newSize));
+        if (!cache) {
+            m_failed = true;
+            return 0;
+        }
+        m_cache = cache;
+        m_size = newSize;
     }
     memcpy(m_cache + m_cachePtr, ptr, size);
     m_cachePtr = endPtr;
-    float progress = float(m_cachePtr) / float(m_size);
-    m_cacheProgress.store(std::min(progress, 0.99f));
     return size;
 }
 
@@ -495,10 +501,7 @@ int PCSX::UvFile::curlXferInfoFunction(curl_off_t dltotal, curl_off_t dlnow, cur
         return -1;
     }
     if (dltotal == 0) return 0;
-    if (dltotal > m_size) {
-        m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, dltotal));
-        m_size = dltotal;
-    }
+    // Only what the server announced, so it is good for a progress bar and nothing else.
     float progress = float(dlnow) / float(dltotal);
     m_cacheProgress.store(std::min(progress, 0.99f));
     return 0;
@@ -526,7 +529,7 @@ void PCSX::UvFile::downloadDone(CURLMsg *message) {
 }
 
 void PCSX::UvFile::finishDownload() {
-    // dltotal can name a redirect's body or a length the server never sent; the file is what arrived.
+    // The file is what arrived, whatever length the server announced.
     m_size = m_cachePtr;
     curl_multi_remove_handle(s_curlMulti, m_curlHandle);
     curl_easy_cleanup(m_curlHandle);
@@ -1056,7 +1059,7 @@ void PCSX::UvFifo::closeInternal() {
         control->m_lingerSelf = control;
         uv_timer_start(
             &control->m_linger, [](uv_timer_t *timer) { reinterpret_cast<Control *>(timer->data)->closeNow(); },
-            Control::c_lingerTimeoutMs, 0);
+            s_lingerTimeoutMs.load(std::memory_order_relaxed), 0);
         if (control->m_pending.load(std::memory_order_acquire) == 0) control->shutdown();
     });
 }

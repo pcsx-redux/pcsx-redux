@@ -23,8 +23,12 @@
 #include <emscripten/em_js.h>
 #include <emscripten/fetch.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <limits>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -227,8 +231,24 @@ uint64_t readFileBuffer(LuaFile* wrapper, void* buffer) {
 PCSX::Slice* readFileToSlice(LuaFile* wrapper, uint64_t size) {
     return new PCSX::Slice(std::move(wrapper->file->read(size)));
 }
+// A slice too small for the read grows to what was read. Throwing gives Lua an error.
+template <typename Reader>
+uint64_t readIntoSlice(PCSX::Slice* slice, uint64_t size, Reader&& reader) {
+    const uint32_t had = slice->size();
+    if (size <= had) return reader(slice->mutableData());
+    if (size > std::numeric_limits<uint32_t>::max()) throw std::length_error("Slice would be larger than 4GB");
+    slice->resize(size);
+    void* const data = slice->mutableData();
+    if (!data) {
+        slice->reset();
+        throw std::bad_alloc();
+    }
+    const ssize_t got = reader(data);
+    slice->resize(std::max<uint32_t>(had, got < 0 ? 0 : got));
+    return got;
+}
 uint64_t readFileToExistingSlice(LuaFile* wrapper, PCSX::Slice* slice, uint64_t size) {
-    return wrapper->file->read(slice->mutableData(), size);
+    return readIntoSlice(slice, size, [&](void* data) { return wrapper->file->read(data, size); });
 }
 
 uint64_t writeFileRawPtr(LuaFile* wrapper, const uint8_t* data, uint64_t size) {
@@ -266,7 +286,7 @@ PCSX::Slice* readFileAtToSlice(LuaFile* wrapper, uint64_t size, uint64_t pos) {
     return new PCSX::Slice(std::move(wrapper->file->readAt(size, pos)));
 }
 uint64_t readFileAtToExistingSlice(LuaFile* wrapper, PCSX::Slice* slice, uint64_t size, uint64_t pos) {
-    return wrapper->file->readAt(slice->mutableData(), size, pos);
+    return readIntoSlice(slice, size, [&](void* data) { return wrapper->file->readAt(data, size, pos); });
 }
 
 uint64_t writeFileAtRawPtr(LuaFile* wrapper, const uint8_t* data, uint64_t size, uint64_t pos) {

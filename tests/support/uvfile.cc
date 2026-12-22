@@ -312,6 +312,18 @@ TEST(UvFile, TruncatedDownloadSizedToData) {
     EXPECT_EQ(file->size(), 10u);
 }
 
+// The announced length is not a size to allocate.
+TEST(UvFile, HugeContentLengthFailsTheDownload) {
+    // Long enough to come in several pieces, with progress reports in between.
+    const std::string body(1000000, 'x');
+    CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 4611686018427387904\r\n\r\n" + body});
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
+    ASSERT_TRUE(waitDownloaded(file.operator->()));
+    EXPECT_TRUE(file->failed());
+    EXPECT_EQ(file->size(), body.size());
+}
+
 // A redirect's own body does not size the file it leads to.
 TEST(UvFile, RedirectDownloadSizedToTarget) {
     std::string body302(300, 'r');

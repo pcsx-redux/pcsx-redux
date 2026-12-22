@@ -812,6 +812,11 @@ runner.init({
             while (!system->quitting()) oneIteration();
 #endif
             system->pause();
+#ifndef __EMSCRIPTEN__
+            // The servers close their connections on Quitting. A peer that stays on the line gets a moment to
+            // read what is left, instead of holding the exit up.
+            PCSX::UvFifo::setLingerTimeout(1000);
+#endif
             system->m_eventBus->signal(PCSX::Events::Quitting{});
 #ifndef __EMSCRIPTEN__
             PCSX::UvHttpRequest::cancelAll();

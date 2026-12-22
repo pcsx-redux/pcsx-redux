@@ -297,6 +297,8 @@ class UvFifo : public File, public UvThreadOp {
     // A network socket: no path names it.
     virtual std::optional<bool> isEquivalent(std::filesystem::path) final override { return false; }
     bool isConnecting() { return m_control->m_connecting.test(); }
+    // How long later closes wait for the peer to read what was sent and hang up.
+    static void setLingerTimeout(uint64_t ms) { s_lingerTimeoutMs.store(ms, std::memory_order_relaxed); }
     // uv error code of a failed connect, or 0. Meaningful once failed() is set.
     // Without this a failed outgoing connection is a bare bool, which is enough
     // to colour a status bullet red and not enough to say why.
@@ -384,7 +386,6 @@ class UvFifo : public File, public UvThreadOp {
         // Armed by closeInternal(), so a peer that stops reading, or never
         // hangs up, cannot hold the socket open forever. The block keeps itself
         // alive through m_lingerSelf until the timer is closed.
-        static constexpr uint64_t c_lingerTimeoutMs = 30000;
         uv_timer_t m_linger;                    // worker thread only
         std::shared_ptr<Control> m_lingerSelf;  // worker thread only
         uv_shutdown_t m_shutdown;               // worker thread only
@@ -397,6 +398,7 @@ class UvFifo : public File, public UvThreadOp {
         void writeFailed();
     };
     std::shared_ptr<Control> m_control = std::make_shared<Control>();
+    static inline std::atomic<uint64_t> s_lingerTimeoutMs = 30000;
     std::function<void()> m_notifyCb;
     friend class UvFifoListener;
 };
