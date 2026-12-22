@@ -252,6 +252,9 @@
     <ClCompile Include="..\..\..\tests\spu\envelopeload.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\spu\xa-resampler.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\spu\xastate.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
