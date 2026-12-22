@@ -154,6 +154,8 @@ jobs:
           path: dist
       - name: Boot the bundle in Chrome
         run: node tests/wasm/boot.mjs dist
+      - name: Compare the interpreter with compiled code
+        run: node tests/wasm/cpus.mjs dist
 
   # Publishes the bundle to https://tools.psx.dev/redux/, which is GitHub Pages
   # on ps1dev/redux. Pages cannot send COOP/COEP, so the page gets its cross
