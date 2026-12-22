@@ -258,6 +258,7 @@
     <ClInclude Include="..\..\src\core\sio.h" />
     <ClInclude Include="..\..\src\core\sio1.h" />
     <ClInclude Include="..\..\src\core\sio1-server.h" />
+    <ClInclude Include="..\..\src\core\siobaudtimer.h" />
     <ClInclude Include="..\..\src\core\spu.h" />
     <ClInclude Include="..\..\src\core\sstate.h" />
     <ClInclude Include="..\..\src\core\system.h" />

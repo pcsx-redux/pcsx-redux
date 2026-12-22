@@ -358,6 +358,9 @@ typedef Protobuf::Message<TYPESTRING("PadTransfer"), PadPresent, PadCmd, PadConf
     PadTransfer;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad1"), 81> SIOPad1;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad2"), 82> SIOPad2;
+typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("baud_timer_start"), 83> SIOBaudTimerStart;
+typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("baud_timer_remaining"), 84> SIOBaudTimerRemaining;
+typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("baud_timer_extra"), 85> SIOBaudTimerExtra;
 
 typedef Protobuf::Message<
     TYPESTRING("SIO"), SIOBuffer, SIOStatusReg, SIOModeReg, SIOCtrlReg, SIOBaudReg, SIOBufferMaxIndex, SIOBufferIndex,
@@ -374,7 +377,7 @@ typedef Protobuf::Message<
     SIOMCD2CDirectoryFlag, SIOMCD2CChecksumIn, SIOMCD2CChecksumOut, SIOMCD2CCommandTicks, SIOMCD2CCurrentCommand,
     SIOMCD2CSector, SIOMCD2CDataOffset, SIOMCD2DTempBuffer, SIOMCD2DDirectoryFlag, SIOMCD2DChecksumIn,
     SIOMCD2DChecksumOut, SIOMCD2DCommandTicks, SIOMCD2DCurrentCommand, SIOMCD2DSector, SIOMCD2DDataOffset, SIOPad1,
-    SIOPad2>
+    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerExtra>
     SIO;
 typedef Protobuf::MessageField<SIO, TYPESTRING("sio"), 7> SIOField;
 // skip id 8
@@ -597,8 +600,12 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("misc"), 7> SIO1StateMisc;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("cycle_count"), 8> SIO1StateCycleCount;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("baud_rate"), 9> SIO1StateBaudRate;
 // skip id 10
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("baud_timer_start"), 11> SIO1StateBaudTimerStart;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("baud_timer_remaining"), 12> SIO1StateBaudTimerRemaining;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("baud_timer_extra"), 13> SIO1StateBaudTimerExtra;
 typedef Protobuf::Message<TYPESTRING("SIO1State"), SIO1StateVersion, SIO1StateData, SIO1StateStatus, SIO1StateMode,
-                          SIO1StateControl, SIO1StateBaud, SIO1StateMisc, SIO1StateCycleCount, SIO1StateBaudRate>
+                          SIO1StateControl, SIO1StateBaud, SIO1StateMisc, SIO1StateCycleCount, SIO1StateBaudRate,
+                          SIO1StateBaudTimerStart, SIO1StateBaudTimerRemaining, SIO1StateBaudTimerExtra>
     SIO1State;
 typedef Protobuf::MessageField<SIO1State, TYPESTRING("sio1"), 18> SIO1StateField;
 
