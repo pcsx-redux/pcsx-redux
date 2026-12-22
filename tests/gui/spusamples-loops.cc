@@ -33,6 +33,7 @@
 #include "core/r3000a.h"
 #include "core/spulogger.h"
 #include "core/system.h"
+#include "fmt/format.h"
 #include "gtest/gtest.h"
 #include "gui/widgets/spusamples.h"
 #include "spu/interface.h"
@@ -237,4 +238,29 @@ TEST_F(SPUSamplesLoops, ClearOnlyForgetsThePast) {
     keyOn(c_b);
     EXPECT_EQ(rebuild().keyOns, 1u);
     EXPECT_EQ(m_widget.samples().size(), 1u);
+}
+
+// A MIDI export's programs are the presets a SoundFont of the same samples gets, copies included.
+TEST_F(SPUSamplesLoops, InstrumentsAreNumberedLikeTheSoundFont) {
+    constexpr uint32_t c_copy = 0x2800, c_parked = 0x1800, c_last = 0x3000;
+    uint8_t* ram = m_spu->getSpuRam();
+    put(ram, c_copy, 0x04, 0x10);  // the same data as A
+    memset(ram + c_parked, 0x07, 16);
+    put(ram, c_last, 0x04, 0x50);
+    ram[c_last + (c_blocks - 1) * 16 + 1] = 0x01;  // a one-shot
+    for (uint32_t start : {c_a, c_parked, c_b, c_copy, c_last}) keyOn(start);
+    rebuild();
+    auto& samples = m_widget.samples();
+    const auto instruments = PCSX::Widgets::SPUSamples::instruments(ram, samples);
+    const auto bank = PCSX::Widgets::SPUSamples::exportSF2(ram, samples);
+    const auto presets = PCSX::SF2::read(bank.data(), bank.size());
+    ASSERT_EQ(presets.size(), 3u);
+    ASSERT_EQ(instruments.size(), 4u);
+    for (auto& [start, instrument] : instruments) {
+        ASSERT_LT(instrument.program, presets.size());
+        EXPECT_EQ(presets[instrument.program].name, fmt::format("{:016x}", samples.at(start).signature));
+    }
+    EXPECT_EQ(instruments.at(c_a).program, instruments.at(c_copy).program);
+    EXPECT_EQ(instruments.at(c_a).length, 0u);
+    EXPECT_EQ(instruments.at(c_last).length, uint32_t(c_blocks * 28));
 }

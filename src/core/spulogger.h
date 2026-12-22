@@ -102,6 +102,11 @@ class SPULogger {
     // or why the log cannot be exported.
     std::string exportSPD(std::vector<uint8_t> &out, SPD::Options options);
 
+    // The register file before the oldest entry still retained, or zeros if no write was logged.
+    const std::array<uint16_t, 0x100>& registersAtStart() const { return m_registersAtStart; }
+    // Whether register writes were missed since the last clear, because the logger was paused.
+    bool hasGap() const { return m_gap; }
+
     size_t size() const { return m_count; }
     // Oldest-first: index 0 is the oldest entry still retained.
     const Event &operator[](size_t index) const { return m_events[(m_head + index) % c_capacity]; }
@@ -130,6 +135,7 @@ class SPULogger {
     bool m_baselineValid = false;
     bool m_gap = false;
     std::array<uint16_t, 0x100> m_baseline{};
+    std::array<uint16_t, 0x100> m_registersAtStart{};
 };
 
 }  // namespace PCSX

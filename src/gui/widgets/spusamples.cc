@@ -43,7 +43,10 @@ using PCSX::SPUSample::c_samplesPerBlock;
 PCSX::Widgets::SPUSamples::SPUSamples(bool& show, std::vector<std::string>& favorites)
     : m_show(show),
       m_exportDialog(l_("Export SoundFont"), favorites),
-      m_overlayDialog(l_("Load replacement SoundFont"), favorites) {}
+      m_midiDialog(l_("Export MIDI"), favorites),
+      m_overlayDialog(l_("Load replacement SoundFont"), favorites) {
+    m_playheads.fill(-1.0);
+}
 
 void PCSX::Widgets::SPUSamples::decode(const uint8_t* spuRam, const Sample& sample, std::vector<float>& out) {
     out.clear();
@@ -65,7 +68,7 @@ void PCSX::Widgets::SPUSamples::clear(const PCSX::SPULogger* logger) {
     m_samples.clear();
     m_waveform.clear();
     m_selected = false;
-    m_lastSeen = logger->seen();
+    m_lastSeen = m_clearedAt = logger->seen();
     m_lastClears = logger->clears();
 }
 
@@ -279,13 +282,67 @@ std::vector<uint8_t> PCSX::Widgets::SPUSamples::exportSF2(const uint8_t* spuRam,
     return SF2::write(out, "PCSX-Redux SPU samples", comment);
 }
 
+std::map<uint32_t, PCSX::SPUMidi::Instrument> PCSX::Widgets::SPUSamples::instruments(
+    const uint8_t* spuRam, const std::map<uint32_t, Sample>& samples) {
+    std::map<uint32_t, SPUMidi::Instrument> ret;
+    std::unordered_map<uint64_t, SPUMidi::Instrument> bySignature;
+    for (auto& [start, cached] : samples) {
+        Sample s = cached;
+        static_cast<SPUSample::Extent&>(s) = SPUSample::walk(spuRam, start);
+        if (s.truncated || SPU::isSilentSample(spuRam, s)) continue;
+        auto [it, added] = bySignature.try_emplace(SPUSample::signature(spuRam, s));
+        if (added) {
+            applyGameLoop(s);
+            it->second.program = uint16_t(bySignature.size() - 1);
+            it->second.note = RootKey::fromFundamental(SPU::sampleFundamental(spuRam, s)).note;
+            it->second.length = s.repeats ? 0 : s.blocks() * c_samplesPerBlock;
+        }
+        ret[start] = it->second;
+    }
+    return ret;
+}
+
+void PCSX::Widgets::SPUSamples::exportMidi(const PCSX::SPULogger* logger, const uint8_t* spuRam,
+                                           const PCSX::u8string& path) {
+    if (logger->hasGap()) {
+        m_exportStatus = _("The logger was paused during the capture; clear it and capture again.");
+        return;
+    }
+    SPUMidi::Options options;
+    options.instruments = instruments(spuRam, m_samples);
+    options.registers = logger->registersAtStart();
+    std::vector<PCSX::SPULogger::Event> events;
+    events.reserve(logger->size());
+    for (size_t i = 0; i < logger->size(); i++) {
+        const auto& event = (*logger)[i];
+        // The writes from before the list was cleared still set the voices up, but their notes are gone.
+        const bool cleared = logger->seen() - logger->size() + i < m_clearedAt;
+        if (!cleared || event.kind == PCSX::SPULogger::Kind::RegWrite) events.push_back(event);
+    }
+    const auto midi = SPUMidi::write(events, options);
+    if (midi.data.empty()) {
+        m_exportStatus = _("The SPU logger holds no note of these samples.");
+        return;
+    }
+    IO<File> file = new PosixFile(path, FileOps::TRUNCATE);
+    if (file->failed()) {
+        m_exportStatus = _("Unable to open the file for writing.");
+    } else if (file->write(midi.data.data(), midi.data.size()) != ssize_t(midi.data.size())) {
+        m_exportStatus = _("Writing the file failed.");
+    } else {
+        m_exportStatus =
+            fmt::format(f_("Exported {} notes. Left out: {} in noise mode, {} of samples not in the list."), midi.notes,
+                        midi.noise, midi.unknown);
+    }
+}
+
 void PCSX::Widgets::SPUSamples::rebuild(PCSX::SPULogger* logger, const uint8_t* spuRam) {
     const uint64_t seen = logger->seen();
     const size_t count = logger->size();
     // A clear restarts the count; anything else is new entries at the tail of the ring.
     if (m_lastSeen == ~uint64_t(0) || logger->clears() != m_lastClears) {
         m_samples.clear();
-        m_lastSeen = 0;
+        m_lastSeen = m_clearedAt = 0;
         m_lastClears = logger->clears();
     }
     const size_t fresh = size_t(std::min<uint64_t>(seen - m_lastSeen, count));
@@ -361,6 +418,7 @@ void PCSX::Widgets::SPUSamples::rebuild(PCSX::SPULogger* logger, const uint8_t* 
 void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spuRam, const char* title) {
     ImGui::SetNextWindowSize(ImVec2(640, 640), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(title, &m_show)) {
+        stopPreview();
         ImGui::End();
         return;
     }
@@ -397,6 +455,11 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
     ImGui::TextUnformatted(count.c_str());
     ImGui::SameLine();
     if (ImGui::Button(_("Export SoundFont..."))) m_exportDialog.openDialog();
+    ImGui::SameLine();
+    if (ImGui::Button(_("Export MIDI..."))) m_midiDialog.openDialog();
+    ImGuiHelpers::ShowHelpMarker(
+        _("Writes the notes in the SPU logger as a MIDI file, one track per voice, at the time they were played. "
+          "Programs are numbered like the presets of a SoundFont exported from the same list."));
     ImGui::TextWrapped("%s",
                        _("Root keys come from each sample's fundamental at pitch 1000h (44100 Hz), with note 69 = "
                          "440 Hz = A4. The check column compares it with the pitches the game keyed the sample "
@@ -452,7 +515,8 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
             ImGui::TableSetColumnIndex(0);
             if (!s.truncated) previewButton(s, PreviewKind::Original);
             ImGui::TableSetColumnIndex(1);
-            if (overlay && !s.truncated && overlay->find(s.signature, s.end - s.start)) {
+            const bool replaced = overlay && !s.truncated && overlay->find(s.signature, s.end - s.start);
+            if (replaced || (m_preview && m_previewStart == start && m_previewKind == PreviewKind::Replacement)) {
                 previewButton(s, PreviewKind::Replacement);
             }
             ImGui::TableSetColumnIndex(2);
@@ -461,6 +525,7 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
                                   ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
                 m_selected = true;
                 m_selectedStart = start;
+                m_playheads.fill(-1.0);
                 decode(spuRam, s, m_waveform);
             }
             ImGui::TableSetColumnIndex(3);
@@ -557,6 +622,11 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
                 g_emulator->m_spu->setOverlay(std::move(loaded));
             }
         }
+    }
+
+    if (m_midiDialog.draw()) {
+        auto& selected = m_midiDialog.selected();
+        if (!selected.empty()) exportMidi(logger, spuRam, selected[0]);
     }
 
     if (m_exportDialog.draw()) {

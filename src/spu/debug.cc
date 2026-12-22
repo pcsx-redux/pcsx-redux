@@ -116,8 +116,15 @@ bool& GetChannelSolo(SPU_CHANNELS_INFO channels, const size_t channel) {
 
 void HandleChannelMute(SPU_CHANNELS_INFO channels, bool& muteThis, bool& soloThis) {
     muteThis = !muteThis;
-    if (muteThis) {
+    if (muteThis && soloThis) {
         soloThis = false;
+        // The other voices are muted because this one was the solo one, unless another still is.
+        if (std::none_of(channels, channels + SPU_CHANNELS_SIZE,
+                         [](const SPUCHAN& c) { return c.data.get<Chan::Solo>().value; })) {
+            std::for_each(channels, channels + SPU_CHANNELS_SIZE,
+                          [](SPUCHAN& c) { c.data.get<Chan::Mute>().value = false; });
+            muteThis = true;
+        }
     }
     if (ImGui::GetIO().KeyShift) {
         std::for_each(channels, channels + SPU_CHANNELS_SIZE, [muteThis](SPUCHAN& c) {
@@ -761,6 +768,7 @@ std::optional<double> impl::scopeRoot(unsigned ch) {
     if (extent.truncated || isSilentSample(spuRamBase, extent)) return std::nullopt;
     const std::pair<uint64_t, uint32_t> key{SPUSample::signature(spuRamBase, extent),
                                             extent.hasLoop ? extent.loop - extent.start : ~0u};
+    if (m_scopeFundamentals.size() > 4096) m_scopeFundamentals.clear();  // streamed samples never come back
     auto it = m_scopeFundamentals.find(key);
     if (it == m_scopeFundamentals.end()) {
         it = m_scopeFundamentals.emplace(key, sampleFundamental(spuRamBase, extent)).first;

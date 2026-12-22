@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "core/spulogger.h"
+#include "core/spumidi.h"
 #include "gui/widgets/filedialog.h"
 #include "supportpsx/fundamental.h"
 #include "supportpsx/rootkey.h"
@@ -85,6 +86,9 @@ class SPUSamples {
     // record.
     static std::vector<uint8_t> exportSF2(const uint8_t* spuRam, const std::map<uint32_t, Sample>& samples,
                                           std::string* error = nullptr);
+    // What each start address plays, with the program number of the preset exportSF2 gives it.
+    static std::map<uint32_t, SPUMidi::Instrument> instruments(const uint8_t* spuRam,
+                                                               const std::map<uint32_t, Sample>& samples);
 
     // Brings the map up to date with the logger and sound RAM. draw() calls it.
     void rebuild(PCSX::SPULogger* logger, const uint8_t* spuRam);
@@ -100,6 +104,7 @@ class SPUSamples {
     std::map<std::pair<uint64_t, uint32_t>, std::optional<double>> m_fundamentals;
     uint64_t m_lastSeen = ~uint64_t(0);
     uint64_t m_lastClears = 0;
+    uint64_t m_clearedAt = 0;  // the logger's count then
     bool m_autoRefresh = true;
     bool m_showSilent = false;
     enum class PreviewKind { Original, Replacement };
@@ -111,11 +116,13 @@ class SPUSamples {
     PreviewKind m_previewKind = PreviewKind::Original;
     std::string m_previewError;
     // By voice: where it is in the selected sample, in samples, or -1.
-    std::array<double, 24> m_playheads{};
+    std::array<double, 24> m_playheads;
     bool m_selected = false;
     uint32_t m_selectedStart = 0;
     std::vector<float> m_waveform;
     FileDialog<FileDialogMode::Save> m_exportDialog;
+    FileDialog<FileDialogMode::Save> m_midiDialog;
+    void exportMidi(const PCSX::SPULogger* logger, const uint8_t* spuRam, const PCSX::u8string& path);
     FileDialog<FileDialogMode::Open> m_overlayDialog;
     std::string m_exportStatus;
     std::string m_overlayStatus;

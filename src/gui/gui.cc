@@ -490,14 +490,14 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     // A hard reset clears VRAM, but while paused nothing presents it, so the last frame would linger.
     m_listener.listen<Events::ExecutionFlow::Reset>([this](const auto& event) {
         if (event.hard) m_presentAfterHardReset = true;
-        // A disc swapped while the game runs is still the same game, so a new disc only counts once
-        // the machine restarts on it. The samples of the previous game would otherwise stay listed.
-        if (event.hard || m_newDisc || !m_exeToLoad.empty()) {
+        // The samples of the previous game would otherwise stay listed. A disc swapped while a game runs
+        // is still that game, so another disc only counts once the machine restarts on it.
+        const auto disc = g_emulator->m_cdrom->getIso()->getIsoPath();
+        if (event.hard || !m_exeToLoad.empty() || (m_startedDisc && *m_startedDisc != disc)) {
             m_spuSamplesWidget.clear(g_emulator->m_spuLogger.get());
         }
-        m_newDisc = false;
+        m_startedDisc = disc;
     });
-    m_listener.listen<Events::IsoMounted>([this](const auto& event) { m_newDisc = true; });
     m_listener.listen<Events::ExecutionFlow::SaveStateBiosMismatch>([this](const auto& event) {
         addNotice(
             fmt::format(f_("This state uses a different BIOS: {} replaces {}"), event.stateBios, event.currentBios),
@@ -505,6 +505,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     });
     m_listener.listen<Events::ExecutionFlow::Run>([this](const auto& event) {
         m_enableSplashScreen = false;
+        if (!m_startedDisc) m_startedDisc = g_emulator->m_cdrom->getIso()->getIsoPath();
 
 #ifdef __EMSCRIPTEN__
         // In a browser the swap interval picks the main loop's scheduler: 0 is setTimeout(0),

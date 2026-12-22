@@ -41,6 +41,10 @@ void PCSX::SPULogger::logInternal(Kind kind, uint32_t address, uint32_t length, 
     ev.loop = loop;
 
     if (m_count == c_capacity) {
+        const Event& dropped = m_events[m_head];
+        if (dropped.kind == Kind::RegWrite && dropped.address / 2 < m_registersAtStart.size()) {
+            m_registersAtStart[dropped.address / 2] = uint16_t(dropped.value);
+        }
         m_events[m_head] = ev;
         m_head = (m_head + 1) % c_capacity;
     } else {
@@ -56,6 +60,7 @@ void PCSX::SPULogger::clear() {
     m_seen = 0;
     m_clears++;
     m_baselineValid = false;
+    m_registersAtStart.fill(0);
     m_gap = false;
 }
 
@@ -63,6 +68,7 @@ void PCSX::SPULogger::setEnabled(bool enabled) { m_enabled = enabled; }
 
 void PCSX::SPULogger::captureBaseline(const uint16_t *registers) {
     std::copy(registers, registers + m_baseline.size(), m_baseline.begin());
+    m_registersAtStart = m_baseline;
     m_baselineValid = true;
 }
 

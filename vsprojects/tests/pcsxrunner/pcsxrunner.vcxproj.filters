@@ -315,6 +315,9 @@
     <ClCompile Include="..\..\..\tests\core\spdwriter.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\spumidi.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\commandline.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
