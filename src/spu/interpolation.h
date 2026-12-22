@@ -91,7 +91,7 @@ class Interpolator {
     int owedSamples() const { return m_spos / kUnity; }
     void tookSample() { m_spos -= kUnity; }
     void advance() { m_spos += m_sinc; }
-    void setStep(int32_t step) { m_sinc = step ? step : 1; }
+    void setStep(int32_t step) { m_sinc = step; }
     int32_t step() const { return m_sinc; }
 
     // The noise generator substitutes its own level for the decoded sample. The

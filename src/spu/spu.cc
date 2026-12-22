@@ -101,8 +101,8 @@ void PCSX::SPU::impl::startOverlay(SPUCHAN *voice) {
 ////////////////////////////////////////////////////////////////////////
 
 // Both frequency paths end the same way: install the new 16.16 pitch step, and tell the
-// interpolator the frequency moved so simple mode recomputes. The zero clamp matters - a
-// zero step never advances the pitch counter, so the voice would sit on one sample forever.
+// interpolator the frequency moved so simple mode recomputes. A step of 0
+// stops the readout, and the voice holds the sample it is on.
 inline void PCSX::SPU::impl::setPitchStep(SPUCHAN *voice, int32_t step) {
     voice->interp.setStep(step);
     voice->interp.onFrequencyChanged(settings.get<Interpolation>());
@@ -118,7 +118,7 @@ inline void PCSX::SPU::impl::VoiceChangeFrequency(SPUCHAN *voice) {
 ////////////////////////////////////////////////////////////////////////
 
 inline void PCSX::SPU::impl::FModChangeFrequency(SPUCHAN *voice, int factor) {
-    const int NP = std::max(1, Interpolator::modulatedPitch(voice->data.get<Chan::RawPitch>().value, factor));
+    const int NP = Interpolator::modulatedPitch(voice->data.get<Chan::RawPitch>().value, factor);
 
     // Frequency in Hz, kept for the debugger.
     const int freq = (44100L * NP) / 4096L;

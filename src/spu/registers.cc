@@ -160,7 +160,7 @@ void PCSX::SPU::impl::resetAdpcmWalk(int ch) {
     cp.ignoreLoop = false;
     cp.left = 0;
     cp.pos = settings.get<Interpolation>() >= 2 ? Interpolator::kGaussKeyOnPosition : 0x10000;
-    cp.pitchStep = std::max(1, m_pitchShadow[ch] << 4);
+    cp.pitchStep = m_pitchShadow[ch] << 4;
     // The readout has a lead on the envelope's first step.
     cp.pos += AdpcmDecoder::kKeyOnReadoutLead * cp.pitchStep;
     cp.ended = false;
@@ -958,7 +958,7 @@ void PCSX::SPU::impl::SetPitch(int ch, uint16_t val, uint64_t cycle) {
     if (cp.keyedOn) reconstructEnvelope(ch, cycle);
     const int NP = Interpolator::clampPitch(val);
     m_pitchShadow[ch] = NP;
-    const int32_t step = std::max(1, NP << 4);
+    const int32_t step = NP << 4;
     // resetAdpcmWalk counted the whole readout lead at the pitch of the KEY ON. The part of it
     // the mixer has not run yet goes at the new one.
     const uint64_t firstStep = cp.serviceSample + AdpcmDecoder::kKeyOnSilentSamples;

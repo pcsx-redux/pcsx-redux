@@ -75,7 +75,7 @@ typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("mute"), 18> Mute;
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("right_volume"), 19> RightVolume;
 // Right PSX volume value (savestate mirror of VoiceVolume).
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("right_vol_raw"), 20> RightVolRaw;
-// Raw pitch (0...3fff).
+// Pitch register, as written.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("raw_pitch"), 21> RawPitch;
 // Debug IRQ-done flag.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("irq_done"), 22> IrqDone;

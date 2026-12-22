@@ -230,6 +230,15 @@ TEST_F(SPUPitchMod, PitchAboveTheMaximumIsScaled) {
     EXPECT_EQ(mix({{0x0040, 0x0000}, {0x7fff, 0x2000}}, 0), mix({{0x0040, 0x0000}, {0x3fff, 0x2000}}, 0));
 }
 
+// Pitch 0 stops the readout: the voice holds one level, modulated or not.
+TEST_F(SPUPitchMod, PitchZeroHoldsTheSample) {
+    for (uint16_t pmon : {0x0000, 0x0002}) {
+        const auto held = mix({{0x0040, 0x0000}, {0x0000, 0x2000}}, pmon);
+        ASSERT_FALSE(silent(held));
+        for (size_t i = 100; i < c_frames; i++) ASSERT_EQ(held[i * 2], held[99 * 2]) << "sample " << i;
+    }
+}
+
 // ENVX drops to 0 on the sample the mixer stops a one-shot voice, also when the pitch is written
 // between the KEY ON and the voice's first audible sample.
 TEST_F(SPUPitchMod, PitchWriteAfterKeyOnMovesTheEnd) {

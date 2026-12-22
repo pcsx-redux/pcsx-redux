@@ -19,6 +19,8 @@
 
 #include "spu/interpolation.h"
 
+#include <algorithm>
+
 #include "spu/gauss.h"
 
 namespace PCSX::SPU {
@@ -104,7 +106,7 @@ void PCSX::SPU::Interpolator::interpolateUp() {
 
         m_state[0] = (m_state[0] * m_sinc) / 0x20000L;
         if (m_sinc <= 0x8000)
-            m_state[1] = m_state[2] - (m_state[0] * ((0x10000 / m_sinc) - 1));
+            m_state[1] = m_state[2] - (m_state[0] * ((0x10000 / std::max(1, m_sinc)) - 1));
         else
             m_state[1] += m_state[0];
     } else
