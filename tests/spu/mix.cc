@@ -1,0 +1,466 @@
+/***************************************************************************
+ *   Copyright (C) 2026 PCSX-Redux authors                                 *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
+ ***************************************************************************/
+
+// The mixer and the reverb unit against what consoles gave, bit for bit. The numbers below are
+// readings: the reverb work area of an SCPH-1001 and an SCPH-5501, which agree, and the digital
+// audio output of an SCPH-1001.
+
+#include <stdint.h>
+
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+#include "core/psxemulator.h"
+#include "core/r3000a.h"
+#include "core/system.h"
+#include "gtest/gtest.h"
+#include "spu/interface.h"
+#include "spu/registers.h"
+
+namespace {
+
+class TestSystem final : public PCSX::System {
+  public:
+    void softReset() override {}
+    void hardReset() override {}
+    void biosPutc(int) override {}
+    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
+    void printf(std::string&&) override {}
+    void log(PCSX::LogClass, std::string&&) override {}
+    void message(std::string&&) override {}
+    void luaMessage(const std::string&, bool) override {}
+    void update(bool) override {}
+    void close() override {}
+    void purgeAllEvents() override {}
+    void testQuit(int) override {}
+};
+
+struct Random {
+    uint32_t state;
+    uint32_t operator()() {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return state;
+    }
+};
+
+using Readings = std::array<int16_t, 16>;
+
+bool contains(const std::vector<int16_t>& data, const Readings& readings) {
+    return std::search(data.begin(), data.end(), readings.begin(), readings.end()) != data.end();
+}
+
+class SPUMix : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        m_oldSystem = PCSX::g_system;
+        m_oldEmulator = PCSX::g_emulator;
+        PCSX::g_system = &m_system;
+        m_emulator = std::make_unique<PCSX::Emulator>();
+        PCSX::g_emulator = m_emulator.get();
+        m_emulator->m_cpu = PCSX::Cpus::Interpreted();
+        ASSERT_NE(m_emulator->m_cpu, nullptr);
+        m_emulator->m_cpu->m_regs.cycle = 0;
+        m_spu = std::make_unique<PCSX::SPU::impl>();
+        m_spu->init();
+        ASSERT_TRUE(m_spu->openSynchronous());
+        write(H_SPUctrl, 0xc000);
+        write(H_SPUmvolL, 0x3fff);
+        write(H_SPUmvolR, 0x3fff);
+        for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, 0);
+        write(H_SPUrvolL, 0);
+        write(H_SPUrvolR, 0);
+    }
+    void TearDown() override {
+        m_spu->close();
+        m_spu.reset();
+        m_emulator.reset();
+        PCSX::g_emulator = m_oldEmulator;
+        PCSX::g_system = m_oldSystem;
+    }
+
+    // The work area of the probes: 32 regions of 2048 halfwords, to the end of RAM. The write
+    // heads are in regions of their own, so what the other taps read stays as it was.
+    static constexpr uint32_t c_area = 0x60000;
+    static constexpr int c_region = 2048;
+    static constexpr int c_areaSize = 32 * c_region;
+    static constexpr uint16_t at(int region, int offset) { return region * (c_region / 4) + offset; }
+
+    void write(uint32_t reg, uint16_t value) { m_spu->writeRegister(reg, value); }
+    void upload(uint32_t address, std::vector<uint16_t> data) {
+        write(H_SPUaddr, address >> 3);
+        m_spu->writeDMAMem(data.data(), static_cast<int>(data.size()));
+    }
+    std::vector<int16_t> download(uint32_t address, int size) {
+        std::vector<uint16_t> data(size);
+        write(H_SPUaddr, address >> 3);
+        m_spu->readDMAMem(data.data(), size);
+        return {data.begin(), data.end()};
+    }
+    std::vector<int16_t> mix(size_t frames) {
+        std::vector<int16_t> out(frames * 2);
+        m_spu->mixSynchronous(out.data(), frames);
+        m_sample += frames;
+        m_emulator->m_cpu->m_regs.cycle = m_sample * (PCSX::Emulator::m_psxClockSpeed / 44100);
+        return out;
+    }
+    static std::vector<int16_t> side(const std::vector<int16_t>& stereo, int which) {
+        std::vector<int16_t> out(stereo.size() / 2);
+        for (size_t i = 0; i < out.size(); i++) out[i] = stereo[i * 2 + which];
+        return out;
+    }
+
+    void fillArea(uint32_t seed, int shift) {
+        Random random{seed};
+        std::vector<uint16_t> area(c_areaSize);
+        for (auto& v : area) v = static_cast<uint16_t>(static_cast<int16_t>(random() >> 16) >> shift);
+        upload(c_area, area);
+    }
+
+    // One voice that holds a level of about 7000h.
+    void playLevel(int voice) {
+        std::vector<uint16_t> block(8, 0x7777);
+        block[0] = 0x0700;
+        upload(0x1080, block);
+        const uint32_t base = 0x0c00 + voice * 0x10;
+        write(base + 0, 0x3fff);
+        write(base + 2, 0x3fff);
+        write(base + 4, 0x1000);
+        write(base + 6, 0x1080 >> 3);
+        write(base + 8, 0x00ff);
+        write(base + 10, 0x1fc0);
+        write(voice < 16 ? H_SPUon1 : H_SPUon2, 1 << (voice & 15));
+    }
+
+    // Makes [mLSAME] a recording of the left input, a halfword for every second sample, from
+    // `head` on. The other writes go out of the way.
+    void startTape(uint16_t head) {
+        for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, 0);
+        for (uint32_t r : {11, 18, 19, 26, 27, 28, 29}) write(H_Reverb + r * 2, at(20, 0));
+        write(H_Reverb + 2 * 2, 0x7fff);
+        write(H_Reverb + 10 * 2, head);
+        write(H_Reverb + 30 * 2, 0x7fff);
+        upload(c_area, std::vector<uint16_t>(c_areaSize));
+        write(H_SPUReverbAddr, c_area >> 3);
+        write(H_SPUctrl, 0xc080);
+    }
+    static int loud(const std::vector<int16_t>& tape) {
+        return std::count_if(tape.begin(), tape.end(), [](int16_t v) { return v > 0x1000; });
+    }
+
+    // Voices 1 and up on 64 blocks of full scale noise, all started together.
+    void playNoise(const std::vector<uint16_t>& left, const std::vector<uint16_t>& right, bool toReverb) {
+        Random random{0x2468ace1};
+        std::vector<uint16_t> blocks(64 * 8);
+        for (int b = 0; b < 64; b++) {
+            blocks[b * 8] = b == 0 ? 0x0600 : b == 63 ? 0x0300 : 0;
+            for (int i = 2; i < 16; i++) {
+                blocks[b * 8 + i / 2] |= ((random() >> 11) & 0xff) << ((i & 1) * 8);
+            }
+        }
+        upload(0x1080, blocks);
+        const uint16_t voices = ((1 << left.size()) - 1) << 1;
+        for (uint32_t v = 0; v < left.size(); v++) {
+            const uint32_t base = 0x0c00 + (v + 1) * 0x10;
+            write(base + 0, left[v]);
+            write(base + 2, right[v]);
+            write(base + 4, 0x1000);
+            write(base + 6, 0x1080 >> 3);
+            write(base + 8, 0x00ff);
+            write(base + 10, 0x1fc0);
+        }
+        write(H_RVBon1, toReverb ? voices : 0);
+        write(H_SPUon1, voices);
+    }
+
+    TestSystem m_system;
+    std::unique_ptr<PCSX::Emulator> m_emulator;
+    std::unique_ptr<PCSX::SPU::impl> m_spu;
+    uint64_t m_sample = 0;
+    PCSX::System* m_oldSystem = nullptr;
+    PCSX::Emulator* m_oldEmulator = nullptr;
+};
+
+}  // namespace
+
+// Every write of the reverb unit, 1000 steps of it, from known noise.
+TEST_F(SPUMix, ReverbStagesMatchConsoles) {
+    struct Arm {
+        // vIIR, vCOMB1 to 4, vWALL, vAPF1, vAPF2.
+        uint16_t coefficients[8];
+        int noiseShift;
+        uint64_t hash;
+        int firstHead = 0;
+    };
+    static constexpr Arm c_arms[] = {
+        // Room, Hall, Studio Small, and that last one with louder noise.
+        {{0x6d80, 0x54b8, 0xbed0, 0x0000, 0x0000, 0xba80, 0x5800, 0x5300}, 3, 0xe0f0e8da280eefa9},
+        {{0x6000, 0x5000, 0x4c00, 0xb800, 0xbc00, 0xc000, 0x6000, 0x5c00}, 3, 0x7ff8af443c7e5e42},
+        {{0x70f0, 0x4fa8, 0xbce0, 0x4510, 0xbef0, 0xb4c0, 0x5280, 0x4ec0}, 3, 0x3a9b305e1ea85fbb},
+        {{0x70f0, 0x4fa8, 0xbce0, 0x4510, 0xbef0, 0xb4c0, 0x5280, 0x4ec0}, 0, 0x40e090f5e87570de},
+        {{0x1235, 0x2467, 0xe9ab, 0x1cdf, 0xf123, 0x3457, 0x1679, 0xd7bd}, 2, 0x93e884946a607dff},
+        {{0x7fff, 0x7fff, 0x0000, 0x0000, 0x0000, 0x7fff, 0x0000, 0x0000}, 0, 0xf2da8a2f7ea6bfef},
+        {{0x7fff, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001}, 0, 0x6f8e1e2f0437ceab},
+        {{0x4001, 0x7ffb, 0x7ff3, 0x8005, 0x8011, 0x4003, 0x7ff1, 0x8007}, 0, 0x144fe068ab28ec52},
+        // -8000h, which has rules of its own. In the last one the reflections stick to a value
+        // that depends on when the unit started.
+        {{0x8000, 0x8000, 0x0000, 0x0000, 0x0000, 0x8000, 0x8000, 0x0000}, 2, 0x414304bc7211a5ac},
+        {{0x8001, 0x0000, 0x8000, 0x0000, 0x0000, 0x5555, 0x0000, 0x8000}, 2, 0x74b5a1f3c21c24d7, 4},
+    };
+    // The heads: same side and different side reflections, first and second all-pass, left
+    // before right.
+    static constexpr int c_heads[8] = {
+        0 * c_region + 32,  1 * c_region + 32,  2 * c_region + 32,  3 * c_region + 32,
+        28 * c_region + 32, 29 * c_region + 32, 30 * c_region + 32, 31 * c_region,
+    };
+    int index = 0;
+    for (const auto& arm : c_arms) {
+        write(H_SPUctrl, 0xc000);
+        fillArea(0x12345678 + index * 0x01010101, arm.noiseShift);
+        const uint16_t* c = arm.coefficients;
+        const uint16_t registers[32] = {
+            at(8, 3),   at(12, 5),  c[0],      c[1],      c[2],       c[3],       c[4],       c[5],
+            c[6],       c[7],       at(0, 8),  at(1, 8),  at(8, 9),   at(9, 9),   at(10, 10), at(11, 10),
+            at(12, 11), at(13, 11), at(2, 8),  at(3, 8),  at(14, 12), at(15, 12), at(16, 13), at(17, 13),
+            at(18, 14), at(19, 14), at(28, 8), at(29, 8), at(30, 8),  at(31, 0),  0,          0,
+        };
+        for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, registers[i]);
+        write(H_SPUReverbAddr, c_area >> 3);
+        write(H_SPUctrl, 0xc080);
+        mix(2 * 1250);
+        write(H_SPUctrl, 0xc000);
+        const auto area = download(c_area, c_areaSize);
+        uint64_t hash = 0xcbf29ce484222325;
+        for (int h = arm.firstHead; h < 8; h++) {
+            for (int i = 200; i < 1200; i++) {
+                for (int shift : {0, 8}) hash = (hash ^ ((area[c_heads[h] + i] >> shift) & 0xff)) * 0x100000001b3;
+            }
+        }
+        EXPECT_EQ(hash, arm.hash) << "arm " << index;
+        index++;
+    }
+}
+
+// The sum of the sends has one clamp, after all the voices, and the filter down to 22.05 kHz has
+// its own. With vIIR at 7FFFh the first reflection stores the input as it comes.
+TEST_F(SPUMix, ReverbInputMatchesAConsole) {
+    static constexpr Readings c_four = {-16996, -17247, -22921, -13906, -9115,  -32767, 25160, -17880,
+                                        8505,   22423,  -32767, -8072,  -13310, -28258, 2049,  -12744};
+    // Two voices up, the third down: a clamp at each step would show.
+    static constexpr Readings c_three = {-3628, -7464, -10441, -7823, -11689, -32603, 9328, -13345,
+                                         -3021, 8428,  -32190, -4465, -6886,  -21688, 1037, -14240};
+    const auto tape = [&](const std::vector<uint16_t>& left, size_t offset) {
+        write(H_SPUctrl, 0xc000);
+        write(H_SPUoff1, 0xffff);
+        mix(500 + offset);
+        playNoise(left, left, true);
+        mix(200);
+        startTape(at(0, 8));
+        mix(2 * 1900);
+        return download(c_area, c_region);
+    };
+    // The unit takes the left side on every second sample, which can be either half of the noise.
+    const std::vector<uint16_t> four(4, 0x3fff);
+    EXPECT_NE(contains(tape(four, 0), c_four), contains(tape(four, 1), c_four));
+    const std::vector<uint16_t> three = {0x3fff, 0x3fff, 0x4000};
+    EXPECT_NE(contains(tape(three, 0), c_three), contains(tape(three, 1), c_three));
+}
+
+// The voices are clamped before main volume scales them, not after.
+TEST_F(SPUMix, VoicesMatchAConsole) {
+    struct Arm {
+        std::vector<uint16_t> left, right;
+        uint16_t mainLeft, mainRight;
+        Readings readingsLeft, readingsRight;
+    };
+    const std::vector<uint16_t> loud(4, 0x3fff), half(4, 0x1fff);
+    const Arm c_arms[] = {
+        {loud,
+         half,
+         0x3fff,
+         0x3fff,
+         {31416, 32765, 32765, -32766, 32765, 32765, -32766, -32766, -32766, -12024, 14601, 32765, -32766, 32765, 30752,
+          32652},
+         {32765, 15707, 32765, 31894, -31401, 32122, 31896, -32766, -32766, -32299, -6012, 7299, 27120, -19923, 28434,
+          15375}},
+        {loud,
+         half,
+         0x0fff,
+         0x1fff,
+         {7852, 8189, 8189, -8190, 8189, 8189, -8190, -8190, -8190, -3006, 3649, 8189, -8190, 8189, 7686, 8161},
+         {16381, 7853, 16381, 15946, -15700, 16060, 15947, -16382, -16382, -16149, -3006, 3649, 13559, -9961, 14216,
+          7687}},
+        {{0x3fff, 0x3fff, 0x4000},
+         {0x4000, 0x3fff, 0x3fff},
+         0x1fff,
+         0x1fff,
+         {10432, 7973, -7850, 8030, 7973, -10588, -8228, -8075, -1503, 1824, 6779, -4981, 7108, 3843, 4081, 3989},
+         {3926, 10432, 7973, -7850, 8030, 7973, -10588, -8228, -8075, -1503, 1824, 6779, -4981, 7108, 3843, 4081}},
+        {{0x0801, 0x0402, 0x0204, 0x0108},
+         {0x7ff3, 0x7ee5, 0x7dd7, 0x7cc9},
+         0x3fff,
+         0x2467,
+         {3751, -3696, 3777, 3751, -4985, -3874, -3801, -708, 857, 3189, -2345, 3343, 1807, 1919, 1876, -887},
+         {-1213, -927, 910, -933, -927, 1228, 954, 936, 173, -213, -788, 577, -826, -448, -475, -464}},
+    };
+    int index = 0;
+    for (const auto& arm : c_arms) {
+        write(H_SPUoff1, 0xffff);
+        mix(500);
+        write(H_SPUmvolL, arm.mainLeft);
+        write(H_SPUmvolR, arm.mainRight);
+        playNoise(arm.left, arm.right, false);
+        const auto out = mix(2100);
+        EXPECT_TRUE(contains(side(out, 0), arm.readingsLeft)) << "arm " << index;
+        EXPECT_TRUE(contains(side(out, 1), arm.readingsRight)) << "arm " << index;
+        index++;
+    }
+}
+
+// The output side of the unit, from noise in a work area that nothing writes: combs, all-pass
+// filters with coefficients of the Room preset, the filter up to 44.1 kHz, the output volumes.
+TEST_F(SPUMix, ReverbOutputMatchesAConsole) {
+    static constexpr Readings c_left = {9689,   3072,   -7020, -11487, -5197, 3394,  3249,  -5777,
+                                        -14568, -15329, -9673, -6433,  -7675, -3462, 10708, 22077};
+    static constexpr Readings c_right = {8201,   8130,   13221,  18306, 17379, 15188, 14523,  6596,
+                                         -11208, -22602, -12162, 12663, 27658, 15881, -13940, -32766};
+    fillArea(0x12345678, 0);
+    const uint16_t registers[32] = {
+        at(8, 3), at(12, 5), 0,         0x54b8,    0xbed0,     0x2000,     0xe000,     0,
+        0x5800,   0x5300,    0,         0,         at(8, 9),   at(9, 9),   at(10, 10), at(11, 10),
+        0,        0,         0,         0,         at(14, 12), at(15, 12), at(16, 13), at(17, 13),
+        0,        0,         at(28, 8), at(29, 8), at(30, 8),  at(31, 0),  0,          0,
+    };
+    for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, registers[i]);
+    write(H_SPUReverbAddr, c_area >> 3);
+    write(H_SPUrvolL, 0x8000);
+    write(H_SPUrvolR, 0x7fff);
+    const auto out = mix(3000);
+    EXPECT_TRUE(contains(side(out, 0), c_left));
+    EXPECT_TRUE(contains(side(out, 1), c_right));
+}
+
+// Two voices that are too loud together, and a reverb that brings them back into range on the
+// right side: there would be more missing if the voices had a clamp of their own.
+TEST_F(SPUMix, VoicesAndReverbShareOneClamp) {
+    upload(c_area, std::vector<uint16_t>(c_areaSize, 0x6000));
+    write(H_SPUReverbAddr, c_area >> 3);
+    write(H_SPUrvolL, 0x7fff);
+    write(H_SPUrvolR, 0x8000);
+    write(H_SPUmvolL, 0x1fff);
+    write(H_SPUmvolR, 0x1fff);
+    playLevel(1);
+    playLevel(2);
+    const auto out = mix(200);
+    // 7FFFh through main volume 3FFEh / 8000h.
+    EXPECT_EQ(out[2 * 199], (0x7fff * 0x3ffe) >> 15);
+    EXPECT_NEAR(out[2 * 199 + 1], (2 * 0x7000 - 0x6000) / 2, 0x200);
+}
+
+// The lowest sample through the lowest main volume does not fit.
+TEST_F(SPUMix, LowestMainVolumeSaturates) {
+    write(H_SPUmvolL, 0x4000);
+    write(H_SPUmvolR, 0x6000);
+    const std::vector<uint16_t> loud(4, 0x3fff);
+    playNoise(loud, loud, false);
+    const auto out = mix(2000);
+    const auto left = side(out, 0), right = side(out, 1);
+    EXPECT_EQ(*std::max_element(left.begin(), left.end()), 32767);
+    EXPECT_EQ(*std::min_element(left.begin(), left.end()), -32767);
+    EXPECT_EQ(*std::max_element(right.begin(), right.end()), 16384);
+    EXPECT_EQ(*std::min_element(right.begin(), right.end()), -16384);
+}
+
+// mBASE 0 turns the unit off, on both sides.
+TEST_F(SPUMix, NothingComesFromAReverbThatIsOff) {
+    upload(c_area, std::vector<uint16_t>(c_areaSize, 0x6000));
+    write(H_SPUReverbAddr, c_area >> 3);
+    write(H_SPUrvolL, 0x7fff);
+    write(H_SPUrvolR, 0x7fff);
+    EXPECT_GT(mix(100)[2 * 99 + 1], 0x5000);
+    write(H_SPUReverbAddr, 0);
+    const auto out = mix(100);
+    EXPECT_EQ(out[2 * 99], 0);
+    EXPECT_EQ(out[2 * 99 + 1], 0);
+}
+
+// EON counts at every sample, and SPUCNT bit 7 only stops the writes to the work area. The
+// voice plays all along.
+TEST_F(SPUMix, TheSendFollowsEon) {
+    for (int voice : {1, 17}) {
+        const uint32_t eon = voice < 16 ? H_RVBon1 : H_RVBon2;
+        write(H_SPUctrl, 0xc000);
+        playLevel(voice);
+        mix(100);
+        startTape(at(0, 8));
+        mix(400);
+        write(eon, 1 << (voice & 15));
+        mix(600);
+        write(eon, 0);
+        mix(400);
+        EXPECT_NEAR(loud(download(c_area, c_region)), 300, 4) << "voice " << voice;
+        write(H_SPUoff1, 0xffff);
+        write(H_SPUoff2, 0xffff);
+        mix(100);
+    }
+}
+
+TEST_F(SPUMix, SpucntBit7DoesNotStopTheSend) {
+    write(H_RVBon1, 2);
+    playLevel(1);
+    mix(100);
+    startTape(at(0, 8));
+    mix(400);
+    write(H_SPUctrl, 0xc000);
+    mix(200);
+    write(H_SPUctrl, 0xc080);
+    // Had the input stopped, it would take the filter 20 samples to get back.
+    mix(20);
+    const auto tape = download(c_area, c_region);
+    EXPECT_NEAR(loud(tape), 210, 2);
+    EXPECT_GT(tape[32 + 300 + 1], 0x6000);
+}
+
+// An offset that runs past the end of RAM goes on from the start of the work area, once, and is
+// not kept inside it. Writing mBASE goes back to the start, also when the value does not change.
+TEST_F(SPUMix, ReverbAddresses) {
+    write(H_RVBon1, 2);
+    playLevel(1);
+    mix(100);
+    // Eight halfwords below the end of RAM.
+    startTape((c_areaSize - 8) / 4);
+    mix(2 * 20);
+    EXPECT_EQ(loud(download(c_area + c_areaSize * 2 - 16, 8)), 8);
+    EXPECT_NEAR(loud(download(c_area, c_region)), 12, 1);
+    // Minus four halfwords is past the end too, and then the start counts twice.
+    startTape(0xffff);
+    mix(2 * 20);
+    EXPECT_NEAR(loud(download(2 * c_area - 0x80000 - 8, 64)), 20, 1);
+    EXPECT_EQ(loud(download(c_area, c_region)), 0);
+
+    startTape(at(0, 8));
+    mix(2 * 50);
+    write(H_SPUReverbAddr, c_area >> 3);
+    mix(2 * 50);
+    EXPECT_NEAR(loud(download(c_area, c_region)), 50, 1);
+}

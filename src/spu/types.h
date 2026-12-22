@@ -56,8 +56,7 @@ typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("loop"), 9> LoopPtr;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("on"), 10> On;
 // Is the channel stopped? A sample can still be playing, in the ADSR release phase.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("stop"), 11> Stop;
-// Can reverb be applied to this channel? The control register bit must be set for it to become
-// active.
+// Does this channel feed the reverb? Its EON bit, as last written.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("reverb"), 12> Reverb;
 // Current PSX pitch.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("act_freq"), 13> ActFreq;
@@ -114,10 +113,6 @@ struct REVERBInfo {
 
     int VolLeft;
     int VolRight;
-    int lastWetLeft;
-    int lastWetRight;
-    int wetLeft;
-    int wetRight;
 
     int FB_SRC_A;     // (offset)
     int FB_SRC_B;     // (offset)

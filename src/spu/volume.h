@@ -58,10 +58,14 @@ class VoiceVolume {
         stepTrack(m_right.mix, m_right.mixRaw);
     }
 
-    // Effective -0x4000..0x3fff volume the mixer and reverb stages apply.
+    // The same level as the register takes it, -0x4000..0x3fff.
     // Negative means the voice is phase inverted on that side.
     int left() const { return m_left.mix.level >> 1; }
     int right() const { return m_right.mix.level >> 1; }
+
+    // What the mixer multiplies by, -0x8000..0x7fff.
+    int leftLevel() const { return m_left.mix.level; }
+    int rightLevel() const { return m_right.mix.level; }
 
     // CPU thread: VOLXL/VOLXR at SPU sample `nowSample`.
     uint16_t currentLeft(uint64_t nowSample) { return readAt(m_left, nowSample); }

@@ -21,6 +21,8 @@
 
 #include <stdint.h>
 
+#include <algorithm>
+
 #include "spu/types.h"
 #include "support/protobuf.h"
 
@@ -55,9 +57,12 @@ class ReverbUnit {
 
     // Re-init the mixing buffer each block (was impl::InitREVERB).
     void init(int nssize);
-    // Mix one active reverb voice into the buffer (was impl::StoreREVERB).
-    void store(SPUCHAN *voice, int ns);
-    // Produce the left/right wet-out sample (was impl::MixREVERBLeft / MixREVERBRight).
+    // Add to the input of sample `ns` of the batch, in half units like the mixer's sum.
+    void send(int ns, int left, int right) {
+        mixStart[ns << 1] += left;
+        mixStart[(ns << 1) + 1] += right;
+    }
+    // Produce the left/right wet-out sample, in half units.
     int mixLeft(int ns, uint16_t *spuMem, uint16_t spuCtrl);
     int mixRight();
 
@@ -104,12 +109,13 @@ class ReverbUnit {
     }
     template <int N, typename Field>
     static void loadHistory(int (&history)[N], const Field &field) {
-        for (int i = 0; i < N; i++) history[i] = field.value[i].value;
+        // Older states kept the input before its clamp.
+        for (int i = 0; i < N; i++) history[i] = std::clamp<int>(field.value[i].value, -0x8000, 0x7fff);
     }
 
     // The input/output resampling FIR (psx-spx "Reverb Buffer Resampling").
-    // m_h44[k] = the 44.1kHz reverb input k samples ago; m_h22[k] = the 22.05kHz wet output
-    // k ticks ago.
+    // m_h44[k] = the 44.1kHz reverb input k samples ago; m_h22[k] = the 22.05kHz output k ticks
+    // ago, before the output volume.
     int m_h44L[kFirTaps] = {};
     int m_h44R[kFirTaps] = {};
     int m_h22L[kFirOutTaps] = {};

@@ -166,28 +166,6 @@ class SPUReverbState : public ::testing::Test {
 // Guards the premise of the test below: the stream does go through the reverb.
 TEST_F(SPUReverbState, ReverbIsAudible) { EXPECT_FALSE(same(render(true), render(false))); }
 
-// The voice starts with one setting, and another is written before it is first heard: only the
-// second one counts.
-TEST_F(SPUReverbState, TheSendFollowsItsRegistersAfterKeyOn) {
-    const auto wet = render(true);
-    const auto dry = render(false);
-    constexpr size_t kWriteFrame = c_keyOnSample + 4;
-    const auto renderWithWrite = [&](bool reverb, uint16_t ctrl, uint32_t reg, uint16_t value) {
-        auto spu = open(reverb);
-        if (ctrl != 0xc080) spu->writeRegister(H_SPUctrl, ctrl);
-        std::vector<int16_t> out(c_frames * 2);
-        spu->mixSynchronous(out.data(), kWriteFrame);
-        m_emulator->m_cpu->m_regs.cycle = (kWriteFrame - 1) * c_cyclesPerSample;
-        spu->writeRegister(reg, value);
-        spu->mixSynchronous(out.data() + kWriteFrame * 2, c_frames - kWriteFrame);
-        spu->close();
-        return out;
-    };
-    EXPECT_TRUE(same(renderWithWrite(false, 0xc080, H_RVBon1, 1), wet));
-    EXPECT_TRUE(same(renderWithWrite(true, 0xc080, H_RVBon1, 0), dry));
-    EXPECT_TRUE(same(renderWithWrite(true, 0xc000, H_SPUctrl, 0xc080), wet));
-}
-
 TEST_F(SPUReverbState, TwoInstancesInterleavedMatchOne) {
     const auto expected = render();
 

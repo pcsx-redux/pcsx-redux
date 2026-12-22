@@ -37,8 +37,11 @@ namespace {
 // enveloped sample is `sample * envelope >> 15`, exactly as the hardware applies
 // it (a signed arithmetic shift, SAR 15).
 constexpr int kAdsrEnvelopeShift = 15;
-// Per-voice volume is a 0..0x3fff level with 0x4000 as unity.
-constexpr int kVoiceVolumeUnity = 0x4000;
+// Volumes multiply as 16 bit levels. A product keeps one bit below the sample until everything
+// is added up, so the mix accumulators are in half units.
+constexpr int kVolumeShift = 14;
+// The level that leaves a sample as it is, for a volume that was never written.
+constexpr int kVolumeUnity = 0x8000;
 // The capture area mirrors are 0x200 samples each; voice 1 lands at +0x400 and
 // voice 3 at +0x600 (half-word sample indices into spuMem). The write pointer
 // wraps every 0x200 samples and bit 11 of SPUSTAT tracks which half it is in.
@@ -51,8 +54,6 @@ constexpr int kCaptureVoice3Offset = 0x600;
 // the capture mirror; anything wider would wrap on the uint16_t store.
 constexpr int kCaptureSampleMin = -32768;
 constexpr int kCaptureSampleMax = 32767;
-// The final stereo mix is clamped to this symmetric signed-16-bit range.
-constexpr int kMixSampleClamp = 32767;
 }  // namespace
 
 // Called by the main thread to set up a new sound on a channel.
@@ -420,23 +421,21 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
                 sval = (envelope * voice->overlay.next(voice->interp.step())) >> kAdsrEnvelopeShift;
             }
         }
-        // Left/right sound volume (PSX volume goes from 0 to 0x3fff).
-        const int32_t left = (sval * voice->volume.left()) / kVoiceVolumeUnity;
-        const int32_t right = (sval * voice->volume.right()) / kVoiceVolumeUnity;
+        const int32_t left = (sval * voice->volume.leftLevel()) >> kVolumeShift;
+        const int32_t right = (sval * voice->volume.rightLevel()) >> kVolumeShift;
         // The scope shows what the voice sends, whatever the debug mute says.
-        recordScope(ScopeLeft, ch, ns, left);
-        recordScope(ScopeRight, ch, ns, right);
+        recordScope(ScopeLeft, ch, ns, left >> 1);
+        recordScope(ScopeRight, ch, ns, right >> 1);
         if (mute && !solo) {
             // Debug mute.
             sval = 0;
         } else {
             SSumL[ns] += left;
             SSumR[ns] += right;
+            // The send follows EON sample by sample, whatever it was at key-on. SPUCNT bit 7 does
+            // not stop it, only the writes to the work area. Measured on SCPH-1001, 5501 and 7001.
+            if (reverb) m_reverb.send(ns, left, right);
         }
-
-        // The send follows EON sample by sample, whatever it was at key-on. SPUCNT bit 7 does not
-        // stop it, only the writes to the work area. Measured on SCPH-1001, 5501 and 7001.
-        if (reverb) m_reverb.store(voice, ns);
 
         voice->interp.advance();
     }
@@ -762,13 +761,17 @@ void PCSX::SPU::impl::mixChunk(int n) {
     ///////////////////////////////////////////////////////
     // Mix all channels, including reverb, into one buffer.
 
-    // Main volume scales linearly in value/0x4000 (SCPH-1001: 0x3800 -> -1.16 dB,
-    // 0x2000 -> -6.02 dB against 0x3fff). Measured with reverb off, so where the reverb
-    // output joins relative to it is not settled; it is applied to the sum here. A chunk
-    // ends where the next queued write comes due, so one value holds for the whole chunk.
-    // CD audio has joined the voices already (mixCdInput), ahead of main volume.
-    const int64_t mainLeft = m_mainLeftWritten ? m_mainVolume.left() : kVoiceVolumeUnity;
-    const int64_t mainRight = m_mainRightWritten ? m_mainVolume.right() : kVoiceVolumeUnity;
+    // Voices, CD audio and reverb are one sum with one clamp, and main volume scales what the
+    // clamp leaves: a loud mix stays distorted under a low main volume. Voices and reverb match
+    // the digital output of an SCPH-1001 bit for bit; for CD audio it was the reverb input that
+    // was measured. A chunk ends where the next queued write comes due, so one volume holds for
+    // the whole chunk.
+    const int mainLeft = m_mainLeftWritten ? m_mainVolume.leftLevel() : kVolumeUnity;
+    const int mainRight = m_mainRightWritten ? m_mainVolume.rightLevel() : kVolumeUnity;
+    const auto output = [volumeDivisor](int sum, int level) {
+        const int out = (std::clamp(sum >> 1, -0x8000, 0x7fff) * level) >> 15;
+        return static_cast<int16_t>(std::min(out, 0x7fff) / volumeDivisor);
+    };
     const bool reverbIrq = (spuCtrl & ControlFlags::IRQEnable) && irqAddress;
     m_reverb.irqIndex = reverbIrq ? static_cast<int>((irqAddress - spuRamBase) >> 1) : -1;
     for (ns = 0; ns < n; ns++) {
@@ -777,13 +780,11 @@ void PCSX::SPU::impl::mixChunk(int n) {
             m_reverb.irqHit = false;
             triggerIrq();
         }
-        SSumL[ns] = static_cast<int>(SSumL[ns] * mainLeft / kVoiceVolumeUnity);
-        *pS++ = std::clamp(SSumL[ns] / volumeDivisor, -kMixSampleClamp, kMixSampleClamp);
+        *pS++ = output(SSumL[ns], mainLeft);
         SSumL[ns] = 0;
 
         SSumR[ns] += m_reverb.mixRight();
-        SSumR[ns] = static_cast<int>(SSumR[ns] * mainRight / kVoiceVolumeUnity);
-        *pS++ = std::clamp(SSumR[ns] / volumeDivisor, -kMixSampleClamp, kMixSampleClamp);
+        *pS++ = output(SSumR[ns], mainRight);
         SSumR[ns] = 0;
     }
 
@@ -880,13 +881,12 @@ void PCSX::SPU::impl::mixCdInput(int n) {
     if (!(spuCtrl & ControlFlags::CDAudioEnable)) return;
     const bool toReverb = (spuCtrl & ControlFlags::CDReverbEnable) != 0;
     for (int ns = 0; ns < n; ns++) {
-        const int left = cdLeft[ns] * m_cdVolumeLeft / kCdVolumeUnity;
-        const int right = cdRight[ns] * m_cdVolumeRight / kCdVolumeUnity;
+        const int left = (cdLeft[ns] * m_cdVolumeLeft) >> kVolumeShift;
+        const int right = (cdRight[ns] * m_cdVolumeRight) >> kVolumeShift;
         SSumL[ns] += left;
         SSumR[ns] += right;
         if (toReverb) {
-            m_reverb.mixStart[ns << 1] += left;
-            m_reverb.mixStart[(ns << 1) + 1] += right;
+            m_reverb.send(ns, left, right);
         }
     }
 }
