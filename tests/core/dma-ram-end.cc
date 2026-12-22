@@ -42,25 +42,25 @@
 
 namespace {
 
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
+const char *const c_argv[] = {"pcsx-redux", "-testmode"};
 
 class TestSystem final : public PCSX::System {
-  public:
+   public:
     TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
     void softReset() override {}
     void hardReset() override {}
     void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
+    const PCSX::Arguments &getArgs() const override { return m_args; }
+    void printf(std::string &&) override {}
+    void log(PCSX::LogClass, std::string &&) override {}
+    void message(std::string &&) override {}
+    void luaMessage(const std::string &, bool) override {}
     void update(bool) override {}
     void close() override {}
     void purgeAllEvents() override {}
     void testQuit(int) override {}
 
-  private:
+   private:
     PCSX::CommandLine m_commandLine;
     PCSX::Arguments m_args;
 };
@@ -69,7 +69,7 @@ constexpr uint32_t c_words = 16;  // one block of 16 words: 16 bytes before the 
 constexpr uint32_t c_tail = 0x10;
 
 class DMARamEnd : public ::testing::Test {
-  protected:
+   protected:
     void SetUp() override {
         m_oldSystem = PCSX::g_system;
         m_oldEmulator = PCSX::g_emulator;
@@ -80,7 +80,7 @@ class DMARamEnd : public ::testing::Test {
         ASSERT_NE(m_emulator->m_mem->init(), -1);
         ASSERT_TRUE(PCSX::R3000Acpu::psxInit());
         memset(&m_emulator->m_cpu->m_regs, 0, sizeof(m_emulator->m_cpu->m_regs));
-        m_spu = static_cast<PCSX::SPU::impl*>(m_emulator->m_spu.get());
+        m_spu = static_cast<PCSX::SPU::impl *>(m_emulator->m_spu.get());
         m_spu->init();
         ASSERT_TRUE(m_spu->openSynchronous());
         m_emulator->m_gpu = PCSX::GPU::getSoft();
@@ -209,11 +209,11 @@ class DMARamEnd : public ::testing::Test {
     }
 
     TestSystem m_system;
-    PCSX::System* m_oldSystem = nullptr;
-    PCSX::Emulator* m_oldEmulator = nullptr;
+    PCSX::System *m_oldSystem = nullptr;
+    PCSX::Emulator *m_oldEmulator = nullptr;
     std::unique_ptr<PCSX::Emulator> m_emulator;
-    PCSX::SPU::impl* m_spu = nullptr;
-    PCSX::HW* m_hw = nullptr;
+    PCSX::SPU::impl *m_spu = nullptr;
+    PCSX::HW *m_hw = nullptr;
 };
 
 }  // namespace
@@ -370,7 +370,7 @@ TEST_F(DMARamEnd, GpuBlockSizeZeroDoesNotDivide) {
 // Four macroblocks of flat blocks, each luma block its own grey, in 32 words with padding: 512 words of
 // 15bpp picture. The same stream as nugget's tests/dma/ram-edge.
 class MDECRamEnd : public DMARamEnd {
-  protected:
+   protected:
     static constexpr uint32_t c_stream = 0x10200;
     static constexpr uint32_t c_picture = 0x20000;
     static constexpr uint32_t c_pictureWords = 512;
@@ -402,6 +402,7 @@ class MDECRamEnd : public DMARamEnd {
     }
     void reset() {
         m_hw->write32(0x1f801824, 0x80000000);
+        m_hw->write32(0x1f801824, 0x60000000);
         m_hw->write32(0x1f8010f4, 0x7f000000);
     }
     void dmaIn(uint32_t command, uint32_t madr) {
@@ -466,17 +467,20 @@ TEST_F(MDECRamEnd, PictureStopsAtTheWindow) {
     }
 }
 
-// Pictures can be taken in pieces that are no whole number of macroblocks, with a save state in between.
+// Pictures can be taken in pieces that are no whole number of macroblocks, with a save state in between. The
+// next piece goes on from where MADR was left: 32 words into a macroblock that is the start of Y2.
 TEST_F(MDECRamEnd, SaveStateKeepsAHalfTakenMacroblock) {
     setUpMdec();
     dmaIn(0x38000020, c_stream);
     dma(1, 0x40000, (5 << 16) | 32, 0x01000200);
+    const uint32_t next = m_hw->read32(0x1f801090);
+    EXPECT_EQ(next, 0x40000u + 132 * 4);
     const std::string state = PCSX::SaveStates::save();
-    dma(1, 0x40000 + 160 * 4, (11 << 16) | 32, 0x01000200);
+    dma(1, next, (11 << 16) | 32, 0x01000200);
     for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
     ASSERT_TRUE(PCSX::SaveStates::load(state));
-    EXPECT_EQ(wram32(0x40000 + 160 * 4), 0u);
-    dma(1, 0x40000 + 160 * 4, (11 << 16) | 32, 0x01000200);
+    EXPECT_EQ(wram32(next), 0u);
+    dma(1, next, (11 << 16) | 32, 0x01000200);
     for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
 }
 

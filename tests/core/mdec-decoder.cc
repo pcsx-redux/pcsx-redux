@@ -19,13 +19,10 @@
 
 // The shared MDEC decoder against the emulator it was lifted out of.
 //
-// Every golden below was taken from the emulator BEFORE its decoder moved into
-// src/core/mdec-decoder.cc: the block hash from src/core/mdec.cc's own rl2blk, and the pixel
-// hashes from a booted guest (src/mips/tests/mdec/roundtrip) pushing each case
-// through the emulated MDEC at 24 bits, and at 15 bits with STP set. So these
-// pin the shared code to what the emulator's MDEC did, and the emulator's MDEC
-// is what the hardware arms were graded against. A mismatch here is a change in
-// emulated output, not a test to regenerate.
+// The hashes are of what the emulator's decoder gives for each case: the six blocks, the pixels at 24 bits,
+// and at 15 bits with STP set. The rounding at the end of the IDCT and in the colour stage is what
+// nugget's tests/mdec/status measured on consoles; the IDCT itself is still off by one on some pixels.
+// A mismatch here is a change in emulated output, not a test to regenerate.
 
 #include "core/mdec-decoder.h"
 
@@ -52,27 +49,27 @@ struct Golden {
 };
 
 const Golden c_goldens[] = {
-    {"DCONLY", 12, 0x5443de8511a3eca5ull, 0xe688b8230f2f1a25ull, 0xdf36505a170284a5ull},
-    {"DCEDGE", 12, 0x47f99715275415a5ull, 0xa505191cc4fb83a5ull, 0xe2f3ec385c0e4025ull},
-    {"FULLAC8", 390, 0x76aa2bb0b179263eull, 0x35a5abc94823bc19ull, 0x5becf717ff44a849ull},
-    {"FULLAC1", 390, 0x6c526936941ad6eaull, 0x9e65ba8d77448844ull, 0x6b491f3696f32a83ull},
-    {"FULLAC63", 390, 0xae933668e4bfc804ull, 0x379e3c562d5fd780ull, 0xd04a453840ffce0eull},
-    {"Q0", 18, 0xf66e2321bb061ad4ull, 0xfddf8816962c29e9ull, 0x578f51fea2fb902bull},
-    {"Q0FULL", 390, 0x9c98be9121ab3e70ull, 0x958342e34331bc63ull, 0x43952edcd166add1ull},
-    {"SATDC", 12, 0xb22e903895b615a5ull, 0x2e1142b0bc0be725ull, 0xe2f3ec385c0e4025ull},
-    {"SATAC", 23, 0x01a8dbb601c0c224ull, 0x0ec40f9bbf32ba83ull, 0x745d7acfb4c33a03ull},
-    {"NEGSC", 390, 0x4f583010d2b295f1ull, 0xe048c431e9c50ebaull, 0xd3ee2fcde715b275ull},
-    {"HALFSC", 390, 0xbe4e4157f710eb2bull, 0xd773298cc1f3f2baull, 0xe169fe9bf0f47a98ull},
-    {"RANDSC", 83, 0xeaacd46c1bfcb79aull, 0x98d9cadacdfcfe53ull, 0x167b258d3a2d5dcfull},
+    {"DCONLY", 12, 0x42d7c99820c370a5ull, 0x6375125760d49f25ull, 0x1cecf7f289a96aa5ull},
+    {"DCEDGE", 12, 0xa739b03d762045a5ull, 0x2e1142b0bc0be725ull, 0x6875bb1804116525ull},
+    {"FULLAC8", 390, 0x331afe0c41655b45ull, 0xd90f35826bcce140ull, 0x9d527c6ceb215e36ull},
+    {"FULLAC1", 390, 0x3dfd08dad6995585ull, 0x09c19e1b8e40ca6full, 0x4e775f91637cc1c6ull},
+    {"FULLAC63", 390, 0x3a919873b7f74038ull, 0x318125af5e85cac2ull, 0x57bcff4decdf03f7ull},
+    {"Q0", 18, 0xc656917960f99236ull, 0xfddf8816962c29e9ull, 0xea3ad848453cb03dull},
+    {"Q0FULL", 390, 0x5a55ae0ca44d4d8dull, 0x688f767225906d71ull, 0x46424bacb9508a50ull},
+    {"SATDC", 12, 0xa739b03d762045a5ull, 0x2e1142b0bc0be725ull, 0x6875bb1804116525ull},
+    {"SATAC", 23, 0x1546f190784e0750ull, 0xa6c26c54169df39aull, 0x9ad410a0d427db75ull},
+    {"NEGSC", 390, 0xa00faa1bd6ea5acbull, 0x10128047431f20e9ull, 0xfbed9d4ac9d22bceull},
+    {"HALFSC", 390, 0xbe4e4157f710eb2bull, 0xd773298cc1f3f2baull, 0x3eb7477424d04f6aull},
+    {"RANDSC", 83, 0xeaacd46c1bfcb79aull, 0xe3b294bf32edfb91ull, 0xe0fb7ea85d84d802ull},
     {"NOSCALE", 86, 0x6ab05ef9aa8b9b25ull, 0xdb3681d9568edf25ull, 0x9477a10802415325ull},
     {"YUVRP64", 12, 0x014a971f3f2162a5ull, 0x1cb3f37a2c983d65ull, 0xb9e1f7d29dc558a5ull},
     {"YUVRN64", 12, 0x707520e69e90c625ull, 0x719fd6f92f747f25ull, 0x4b29ec7e802406a5ull},
-    {"YUVRP37", 12, 0x878069aa2252c0a5ull, 0xc60789c0e03aeb25ull, 0x98b60ca69a126ba5ull},
+    {"YUVRP37", 12, 0x878069aa2252c0a5ull, 0xc60789c0e03aeb25ull, 0xbe4103ba041dc325ull},
     {"YUVRN37", 12, 0xe97f0bdc84150e25ull, 0xa71e6e412ff7e525ull, 0xba3913e408573725ull},
     {"YUVRP101", 12, 0xb45ec0fe11160aa5ull, 0x5f6d6eb058b68265ull, 0x02d65a0af0e44025ull},
     {"YUVRN101", 12, 0x35feb5ebbc9c2625ull, 0x3c4b4a74d8cfb665ull, 0x6c5b358f75df6a25ull},
     {"YUVRP50", 12, 0xcff8078293f074a5ull, 0xae17dc95be2bf565ull, 0x40836429f1b67ea5ull},
-    {"YUVRN50", 12, 0xcacdbbf412c2f425ull, 0x65b610be55b48825ull, 0x0ac14600839003a5ull},
+    {"YUVRN50", 12, 0xcacdbbf412c2f425ull, 0x65b610be55b48825ull, 0x4a42ccefaba015a5ull},
     {"YUVRP63", 12, 0x6c5894323e9528a5ull, 0xddbcd4e8f364cce5ull, 0xb9e1f7d29dc558a5ull},
     {"YUVBP64", 12, 0x2520d9b5922962a5ull, 0x9eaf12c5146cb3a5ull, 0xc0472d3d9f876625ull},
     {"YUVBN64", 12, 0xa5e3deeaade2c625ull, 0xf5f2fd685f72a525ull, 0xbdec7dccdef29925ull},
@@ -83,17 +80,17 @@ const Golden c_goldens[] = {
     {"YUVBP50", 12, 0x808ede78c8b074a5ull, 0xcb6ceb4da2583ba5ull, 0x7890df2a5260b825ull},
     {"YUVBN50", 12, 0x4897c260fb5cf425ull, 0xd03a9cbf61dcf1e5ull, 0x0a868cb120ac9d25ull},
     {"YUVBP63", 12, 0x4535afbf0c8528a5ull, 0x55a09cdb63ea0da5ull, 0xc0472d3d9f876625ull},
-    {"YUVBOTH", 12, 0x8ea7b40e582a4025ull, 0xdb095cd812c72f65ull, 0x8b46bd20cce8ce25ull},
-    {"TIES", 12, 0xb04fd35156c9ef25ull, 0xe421c01141218665ull, 0x038148d77bdbe925ull},
-    {"WRAP", 17, 0xb0d442272e35ec84ull, 0x02014cd6cadd67c4ull, 0x9385a719df628bdfull},
-    {"RAND10", 85, 0xa30ecb4af32f7863ull, 0x10ae5e2fc176bb80ull, 0xddb21f2892ac57b6ull},
-    {"RAND11", 78, 0x4175b1ffef7a984bull, 0x23e2bc7285c6eb4cull, 0xc9be6e4231281465ull},
-    {"RAND12", 78, 0x5c135fe2cef9ec0aull, 0x5ef0beb076fb5164ull, 0x0eb402db35ed6837ull},
-    {"RAND13", 87, 0x7116ec4df22a3129ull, 0x707977baf7bc6014ull, 0x205487a79cc63012ull},
-    {"RANDG20", 76, 0xd5eed3710e004106ull, 0x96b63c71f77525b3ull, 0xfb501df6ba717827ull},
-    {"RANDG21", 77, 0xee041e0491218e2dull, 0x151a5e20d18f29bcull, 0x87e536d6d7f93b93ull},
-    {"RANDG22", 73, 0x641a5a2f4b25dd6dull, 0x3b24815749afc9c7ull, 0xa3f0abd0205d8915ull},
-    {"RANDG23", 94, 0xd1d83b101fda25daull, 0xc3da0e877170c019ull, 0xe40219960fba6685ull},
+    {"YUVBOTH", 12, 0x8ea7b40e582a4025ull, 0xdb095cd812c72f65ull, 0x57692c0a557dc225ull},
+    {"TIES", 12, 0x2238615b37e6a325ull, 0xe421c01141218665ull, 0x038148d77bdbe925ull},
+    {"WRAP", 17, 0xb369c7b1f022e170ull, 0x02014cd6cadd67c4ull, 0xf61ea609c1d3a754ull},
+    {"RAND10", 85, 0xe39fafe39cffcf16ull, 0x96f7b97db9646499ull, 0x958c61a81a4ee278ull},
+    {"RAND11", 78, 0xc145ac9903f092ffull, 0x521f6a9b74632c47ull, 0x876a1220470dec0eull},
+    {"RAND12", 78, 0x800e688da6169293ull, 0x18c91210e45561e9ull, 0xc3b29a1ed91f86f9ull},
+    {"RAND13", 87, 0x75e987633f708039ull, 0x3f624dbc868b0915ull, 0x8ec9740bdf040b57ull},
+    {"RANDG20", 76, 0xd5eed3710e004106ull, 0x96b63c71f77525b3ull, 0xe5524ebef693bd9aull},
+    {"RANDG21", 77, 0xee041e0491218e2dull, 0xa188f1c9079a0a3cull, 0xa6a095f7d4ad025dull},
+    {"RANDG22", 73, 0x641a5a2f4b25dd6dull, 0x3b24815749afc9c7ull, 0x058472e3858bac25ull},
+    {"RANDG23", 94, 0xd1d83b101fda25daull, 0xc3da0e877170c019ull, 0x1aa5310def148493ull},
 };
 
 uint64_t fnv1a(const uint8_t *p, size_t n) {

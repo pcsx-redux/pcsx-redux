@@ -657,16 +657,11 @@ void PCSX::MDEC::serialize(SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& mdecSave = w->state.get<MDECField>();
 
-    mdecSave.get<MDECReg0>().value = mdec.reg0;
-    mdecSave.get<MDECReg1>().value = mdec.reg1;
-    // Both relative to 1MB, modulo 2^32.
-    mdecSave.get<MDECRl>().value = mdec.rl - 0x100000;
-    mdecSave.get<MDECRlEnd>().value = mdec.rl_end - 0x100000;
-    mdecSave.get<MDECBlockBufferPos>().value = mdec.block_buffer_pos;
-    mdecSave.get<MDECBlockBuffer>().copyFrom(mdec.block_buffer);
-    mdecSave.get<MDECDMAADR>().value = mdec.pending_dma1.adr;
-    mdecSave.get<MDECDMABCR>().value = mdec.pending_dma1.bcr;
-    mdecSave.get<MDECDMACHCR>().value = mdec.pending_dma1.chcr;
+    static_assert(sizeof(m_state) == 2048);
+    uint8_t chip[sizeof(m_state)];
+    memcpy(chip, &m_state, sizeof(chip));
+    mdecSave.get<MDECChipVersion>().value = 1;
+    mdecSave.get<MDECChip>().copyFrom(chip);
     for (unsigned i = 0; i < 64; i++) {
         mdecSave.get<MDECIQY>().value[i].value = m_tables.iqY[i];
         mdecSave.get<MDECIQUV>().value[i].value = m_tables.iqUV[i];
@@ -1095,17 +1090,20 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& mdecSave = w->state.get<MDECField>();
 
-    mdec.reg0 = mdecSave.get<MDECReg0>().value;
-    mdec.reg1 = mdecSave.get<MDECReg1>().value;
-    mdec.rl = (mdecSave.get<MDECRl>().value + 0x100000) & ~1;
-    mdec.rl_end = (mdecSave.get<MDECRlEnd>().value + 0x100000) & ~1;
-    // Older states hold part of a host pointer here, which says nothing about the position.
-    const uint32_t pos = mdecSave.get<MDECBlockBufferPos>().value;
-    mdec.block_buffer_pos = pos < sizeof(mdec.block_buffer) ? pos & ~3 : 0;
-    mdecSave.get<MDECBlockBuffer>().copyTo(mdec.block_buffer);
-    mdec.pending_dma1.adr = mdecSave.get<MDECDMAADR>().value;
-    mdec.pending_dma1.bcr = mdecSave.get<MDECDMABCR>().value;
-    mdec.pending_dma1.chcr = mdecSave.get<MDECDMACHCR>().value;
+    if (mdecSave.get<MDECChipVersion>().value == 1) {
+        uint8_t chip[sizeof(m_state)];
+        mdecSave.get<MDECChip>().copyTo(chip);
+        memcpy(&m_state, chip, sizeof(chip));
+        sanitizeState();
+    } else {
+        alignas(4) uint8_t macroblock[768];
+        mdecSave.get<MDECBlockBuffer>().copyTo(macroblock);
+        const uint32_t taken = mdecSave.get<MDECBlockBufferPos>().value;
+        restoreOldState(mdecSave.get<MDECReg0>().value, mdecSave.get<MDECReg1>().value,
+                        (mdecSave.get<MDECRl>().value + 0x100000) & ~1,
+                        (mdecSave.get<MDECRlEnd>().value + 0x100000) & ~1, taken < sizeof(macroblock) ? taken : 0,
+                        macroblock, mdecSave.get<MDECDMAADR>().value, mdecSave.get<MDECDMABCR>().value);
+    }
     // Fields 12-15 were added without a version bump. A state from before them
     // deserialises zero elements into the repeated fields, which would otherwise
     // leave all-zero quant tables and a zero scale matrix. Those emulators always

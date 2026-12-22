@@ -115,6 +115,24 @@ struct Status {
 const uint16_t *decodeMacroblock(int *blk, const uint16_t *rl, const Tables &tables, const uint16_t *end = nullptr,
                                  Status *status = nullptr);
 
+// One block of it, DSIZE2 ints. luma selects the quant table. block in status is left alone.
+const uint16_t *decodeBlock(int *blk, const uint16_t *rl, const Tables &tables, bool luma,
+                            const uint16_t *end = nullptr, Status *status = nullptr);
+
+// The words the chip sends for rows of one decoded 8x8 luma block, in the order and the depth of its data
+// port. The values are those of bits 27-28 of MDEC(1).
+enum class Depth : unsigned { Mono4, Mono8, RGB24, RGB15 };
+struct Output {
+    Depth depth = Depth::Mono4;
+    bool isSigned = false;  // Bit 26: the top bit of each component is inverted.
+    bool bit15 = false;     // Bit 25: set in every 15-bit pixel.
+    bool grey = false;      // The emulator's black-and-white setting.
+};
+unsigned wordsPerRow(Depth depth);
+// chroma is Cr then Cb, and quadrant the part of them under this block, 0 to 3 for Y1 to Y4. Mono uses neither.
+void toWords(uint32_t *out, const int *luma, const int *chroma, unsigned quadrant, unsigned firstRow, unsigned rows,
+             const Output &format);
+
 // One decoded macroblock to 16x16 pixels, rows packed (48 bytes per row at 24
 // bits, 16 halfwords per row at 15). mono is the emulator's black-and-white
 // setting. stp sets bit 15 of every 15-bit pixel, as MDEC(1)'s bit 25 does. The

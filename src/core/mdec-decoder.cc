@@ -273,7 +273,9 @@ void PCSX::MDECDecoder::Tables::setQuant(const uint8_t *y, const uint8_t *uv) {
 
 void PCSX::MDECDecoder::Tables::setScale(const int16_t *table) {
     memcpy(scale, table, sizeof(scale));
-    customScale = memcmp(scale, c_standardScaleTable, sizeof(scale)) != 0;
+    // Bits 0-2 of an entry are not used.
+    customScale = !std::equal(scale, scale + DSIZE2, c_standardScaleTable,
+                              [](int16_t a, int16_t b) { return (a >> 3) == (b >> 3); });
 }
 
 void PCSX::MDECDecoder::Tables::clearScale() {
@@ -341,146 +343,153 @@ void PCSX::MDECDecoder::quantTableFromPrescaled(uint8_t *qt, const int *iqtab) {
 
 #define MDEC_END_OF_DATA 0xfe00
 
-const uint16_t *PCSX::MDECDecoder::decodeMacroblock(int *blk, const uint16_t *mdec_rl, const Tables &tables,
-                                                    const uint16_t *end, Status *status) {
+const uint16_t *PCSX::MDECDecoder::decodeBlock(int *blk, const uint16_t *mdec_rl, const Tables &tables, bool luma,
+                                               const uint16_t *end, Status *status) {
     int k, q_scale, rl, used_col;
-    const int *iqtab;
+    const int *iqtab = luma ? tables.iqY : tables.iqUV;
+    const uint8_t *qtab = luma ? tables.qtY : tables.qtUV;
 
     // The bound and the anomaly report are for callers decoding a file. With no
     // bound and no anomaly this is the emulator's walk, read for read.
-    auto report = [status](Anomaly anomaly, int block, bool atHeader) {
-        if (status && status->anomaly == Anomaly::None) *status = {anomaly, static_cast<unsigned>(block), atHeader};
+    auto report = [status](Anomaly anomaly, bool atHeader) {
+        if (status && status->anomaly == Anomaly::None) *status = {anomaly, status->block, atHeader};
     };
     auto exhausted = [&mdec_rl, end]() { return end && mdec_rl >= end; };
 
-    memset(blk, 0, BLOCKS * DSIZE2 * sizeof(int));
-    iqtab = tables.iqUV;
-    const uint8_t *qtab = tables.qtUV;
-    for (int i = 0; i < 6; i++) {
-        // decode blocks (Cr,Cb,Y1,Y2,Y3,Y4)
-        if (i == 2) {
-            iqtab = tables.iqY;
-            qtab = tables.qtY;
-        }
+    memset(blk, 0, DSIZE2 * sizeof(int));
 
-        if (tables.customScale) {
-            // General path: no AAN prescale in the dequantized values, saturation
-            // to signed 11 bits per psx-spx's rl_decode_block, and the full matrix
-            // multiply afterwards. Slower by construction; only taken when
-            // something has actually uploaded a non-standard matrix.
-            if (exhausted()) {
-                report(Anomaly::Exhausted, i, true);
-                return mdec_rl;
-            }
-            rl = SWAP_LE16(*mdec_rl);
-            mdec_rl++;
-            q_scale = RLE_RUN(rl);
-            // The q_scale == 0 clauses bind here too, and their absence is why
-            // running this mode through the general path scored no better than
-            // through the fast one - both were wrong about the same two things.
-            blk[0] = std::clamp(q_scale == 0 ? RLE_VAL(rl) * 2 : RLE_VAL(rl) * qtab[0], -0x400, 0x3ff);
-            for (k = 0;;) {
-                if (exhausted()) {
-                    report(Anomaly::Exhausted, i, false);
-                    return mdec_rl;
-                }
-                rl = SWAP_LE16(*mdec_rl);
-                mdec_rl++;
-                if (rl == MDEC_END_OF_DATA) break;
-                k += RLE_RUN(rl) + 1;
-                if (k > 63) {
-                    report(Anomaly::RunPast63, i, false);
-                    break;
-                }
-                const int spec = q_scale == 0 ? RLE_VAL(rl) * 2 : (RLE_VAL(rl) * qtab[k] * q_scale + 4) / 8;
-                blk[q_scale == 0 ? k : zscan[k]] = std::clamp(spec, -0x400, 0x3ff);
-            }
-            real_idct(blk, tables.scale);
-            blk += DSIZE2;
-            continue;
-        }
-
+    if (tables.customScale) {
+        // General path: no AAN prescale in the dequantized values, saturation
+        // to signed 11 bits per psx-spx's rl_decode_block, and the full matrix
+        // multiply afterwards. Slower by construction; only taken when
+        // something has actually uploaded a non-standard matrix.
         if (exhausted()) {
-            report(Anomaly::Exhausted, i, true);
+            report(Anomaly::Exhausted, true);
             return mdec_rl;
         }
         rl = SWAP_LE16(*mdec_rl);
         mdec_rl++;
         q_scale = RLE_RUN(rl);
-        {
-            // psx-spx's DC term. Every clause here is MEASURED ON SILICON rather
-            // than taken from the document on trust, one hardware arm per clause:
-            //   val = signed10bit * qt[0], with NO q_scale and NO /8. Arms D8 and
-            //     D63 hold everything else and decode byte-identical at q_scale 8
-            //     and 63, which settles the "(?)" psx-spx prints on that line.
-            //   q_scale == 0 gives val = signed10bit * 2 with no quant table at
-            //     all. Arm ZDC against ZDCC, which reaches the same value by the
-            //     ordinary route, differ 0/768.
-            //   val = minmax(val, -400h, +3FFh). Arm DSAT2 puts two DCs at 1024
-            //     and 2044 on a HALVED basis, where the clamp bites before the
-            //     8-bit output rail does, and they decode byte-identical. At the
-            //     standard basis this is unobservable: a flat block decodes to
-            //     128 + val/8, so the clamp at 1023 and the output rail at 1024
-            //     are one LSB apart and no DC-only arm can separate them.
-            // The clamp lives in the spec's divided domain while this path works
-            // in an un-divided one, so the ORIGINAL expression is what is returned
-            // when nothing saturates - that keeps the ordinary case bit-identical.
-            const int dc = RLE_VAL(rl);
-            const int spec = (q_scale == 0) ? dc * 2 : dc * qtab[0];
-            const int sat = std::clamp(spec, -0x400, 0x3ff);
-            blk[0] = (q_scale != 0 && sat == spec)
-                         ? SCALER(iqtab[0] * dc, AAN_EXTRA - 3)
-                         : SCALER(sat * SCALER(aanscales[0], AAN_PRESCALE_SCALE), AAN_EXTRA - 3);
-        }
-        for (k = 0, used_col = 0;;) {
+        // The q_scale == 0 clauses bind here too, and their absence is why
+        // running this mode through the general path scored no better than
+        // through the fast one - both were wrong about the same two things.
+        blk[0] = std::clamp(q_scale == 0 ? RLE_VAL(rl) * 2 : RLE_VAL(rl) * qtab[0], -0x400, 0x3ff);
+        for (k = 0;;) {
             if (exhausted()) {
-                report(Anomaly::Exhausted, i, false);
+                report(Anomaly::Exhausted, false);
                 return mdec_rl;
             }
             rl = SWAP_LE16(*mdec_rl);
             mdec_rl++;
             if (rl == MDEC_END_OF_DATA) break;
-            k += RLE_RUN(rl) + 1;  // skip zero-coefficients
-
+            k += RLE_RUN(rl) + 1;
             if (k > 63) {
-                report(Anomaly::RunPast63, i, false);
+                report(Anomaly::RunPast63, false);
                 break;
             }
+            const int spec = q_scale == 0 ? RLE_VAL(rl) * 2 : (RLE_VAL(rl) * qtab[k] * q_scale + 4) / 8;
+            blk[q_scale == 0 ? k : zscan[k]] = std::clamp(spec, -0x400, 0x3ff);
+        }
+        real_idct(blk, tables.scale);
+        return mdec_rl;
+    }
 
-            // zigzag transformation. q_scale == 0 selects psx-spx's mode with no
-            // quant table, a doubled value and NO zigzag; the *8 puts it in this
-            // path's un-divided domain. When nothing saturates, the normal branch
-            // is bit-identical to what was here before.
-            const int dest = q_scale == 0 ? k : zscan[k];
-            if (q_scale == 0) {
-                // MEASURED: arm ZAC puts one coefficient at k = 2 with q_scale 0
-                // and silicon decodes a horizontal frequency-2 basis, i.e. block
-                // position 2; the matched-magnitude control ZACC at q_scale 1
-                // decodes a vertical frequency-1 basis, position zscan[2] = 8. So
-                // psx-spx's "no zigzag" is right - and the AAN prescale has to
-                // follow the value to its DESTINATION. iqtab[k] carries
-                // aanscales[zscan[k]], which is the factor for the slot this mode
-                // specifically does not use, so it cannot be reused here. The *8
-                // puts the value in this path's un-divided domain, and psx-spx's
-                // clamp is a no-op in this mode because signed10bit*2 spans
-                // [-1024, +1022], inside [-400h, +3FFh] at both ends.
-                blk[dest] = SCALER(RLE_VAL(rl) * 2 * 8 * SCALER(aanscales[k], AAN_PRESCALE_SCALE), AAN_EXTRA);
-            } else {
-                blk[dest] = SCALER(
-                    saturateAanAc(RLE_VAL(rl) * qtab[k] * q_scale) * (iqtab[k] / (qtab[k] ? qtab[k] : 1)), AAN_EXTRA);
-            }
-            // keep track of used columns to speed up the idtc
-            used_col |= (dest > 7) ? 1 << (dest & 7) : 0;
+    if (exhausted()) {
+        report(Anomaly::Exhausted, true);
+        return mdec_rl;
+    }
+    rl = SWAP_LE16(*mdec_rl);
+    mdec_rl++;
+    q_scale = RLE_RUN(rl);
+    {
+        // psx-spx's DC term. Every clause here is MEASURED ON SILICON rather
+        // than taken from the document on trust, one hardware arm per clause:
+        //   val = signed10bit * qt[0], with NO q_scale and NO /8. Arms D8 and
+        //     D63 hold everything else and decode byte-identical at q_scale 8
+        //     and 63, which settles the "(?)" psx-spx prints on that line.
+        //   q_scale == 0 gives val = signed10bit * 2 with no quant table at
+        //     all. Arm ZDC against ZDCC, which reaches the same value by the
+        //     ordinary route, differ 0/768.
+        //   val = minmax(val, -400h, +3FFh). Arm DSAT2 puts two DCs at 1024
+        //     and 2044 on a HALVED basis, where the clamp bites before the
+        //     8-bit output rail does, and they decode byte-identical. At the
+        //     standard basis this is unobservable: a flat block decodes to
+        //     128 + val/8, so the clamp at 1023 and the output rail at 1024
+        //     are one LSB apart and no DC-only arm can separate them.
+        // The clamp lives in the spec's divided domain while this path works
+        // in an un-divided one, so the ORIGINAL expression is what is returned
+        // when nothing saturates - that keeps the ordinary case bit-identical.
+        const int dc = RLE_VAL(rl);
+        const int spec = (q_scale == 0) ? dc * 2 : dc * qtab[0];
+        const int sat = std::clamp(spec, -0x400, 0x3ff);
+        blk[0] = (q_scale != 0 && sat == spec) ? SCALER(iqtab[0] * dc, AAN_EXTRA - 3)
+                                               : SCALER(sat * SCALER(aanscales[0], AAN_PRESCALE_SCALE), AAN_EXTRA - 3);
+    }
+    for (k = 0, used_col = 0;;) {
+        if (exhausted()) {
+            report(Anomaly::Exhausted, false);
+            return mdec_rl;
+        }
+        rl = SWAP_LE16(*mdec_rl);
+        mdec_rl++;
+        if (rl == MDEC_END_OF_DATA) break;
+        k += RLE_RUN(rl) + 1;  // skip zero-coefficients
+
+        if (k > 63) {
+            report(Anomaly::RunPast63, false);
+            break;
         }
 
-        if (k == 0) used_col = -1;
-        // used_col is -1 for blocks with only the DC coefficient
-        // any other value is a bitmask of the columns that have
-        // at least one non zero cofficient in the rows 1-7
-        // single coefficients in row 0 are treted specially
-        // in the idtc function
-        idct(blk, used_col);
-        blk += DSIZE2;
+        // zigzag transformation. q_scale == 0 selects psx-spx's mode with no
+        // quant table, a doubled value and NO zigzag; the *8 puts it in this
+        // path's un-divided domain. When nothing saturates, the normal branch
+        // is bit-identical to what was here before.
+        const int dest = q_scale == 0 ? k : zscan[k];
+        if (q_scale == 0) {
+            // MEASURED: arm ZAC puts one coefficient at k = 2 with q_scale 0
+            // and silicon decodes a horizontal frequency-2 basis, i.e. block
+            // position 2; the matched-magnitude control ZACC at q_scale 1
+            // decodes a vertical frequency-1 basis, position zscan[2] = 8. So
+            // psx-spx's "no zigzag" is right - and the AAN prescale has to
+            // follow the value to its DESTINATION. iqtab[k] carries
+            // aanscales[zscan[k]], which is the factor for the slot this mode
+            // specifically does not use, so it cannot be reused here. The *8
+            // puts the value in this path's un-divided domain, and psx-spx's
+            // clamp is a no-op in this mode because signed10bit*2 spans
+            // [-1024, +1022], inside [-400h, +3FFh] at both ends.
+            blk[dest] = SCALER(RLE_VAL(rl) * 2 * 8 * SCALER(aanscales[k], AAN_PRESCALE_SCALE), AAN_EXTRA);
+        } else {
+            blk[dest] = SCALER(saturateAanAc(RLE_VAL(rl) * qtab[k] * q_scale) * (iqtab[k] / (qtab[k] ? qtab[k] : 1)),
+                               AAN_EXTRA);
+        }
+        // keep track of used columns to speed up the idtc
+        used_col |= (dest > 7) ? 1 << (dest & 7) : 0;
+    }
+
+    if (k == 0) used_col = -1;
+    // used_col is -1 for blocks with only the DC coefficient
+    // any other value is a bitmask of the columns that have
+    // at least one non zero cofficient in the rows 1-7
+    // single coefficients in row 0 are treted specially
+    // in the idtc function
+    idct(blk, used_col);
+    // The colour stage gets whole numbers, rounded to nearest with a tie going towards zero: a Cr of 12.5 colours
+    // like 12 (nugget tests/mdec/status quant_table_split). 2^10 is the prescale it expects.
+    for (unsigned i = 0; i < DSIZE2; i++) blk[i] = ((blk[i] + 512 - (blk[i] >= 0)) >> 10) * 1024;
+    return mdec_rl;
+}
+
+const uint16_t *PCSX::MDECDecoder::decodeMacroblock(int *blk, const uint16_t *mdec_rl, const Tables &tables,
+                                                    const uint16_t *end, Status *status) {
+    memset(blk, 0, BLOCKS * DSIZE2 * sizeof(int));
+    // Cr, Cb, Y1, Y2, Y3, Y4.
+    for (unsigned i = 0; i < BLOCKS; i++, blk += DSIZE2) {
+        Status one;
+        one.block = i;
+        mdec_rl = decodeBlock(blk, mdec_rl, tables, i >= 2, end, &one);
+        if (one.anomaly == Anomaly::None) continue;
+        if (status && status->anomaly == Anomaly::None) *status = one;
+        if (one.anomaly == Anomaly::Exhausted) break;
     }
     return mdec_rl;
 }
@@ -499,30 +508,10 @@ const uint16_t *PCSX::MDECDecoder::decodeMacroblock(int *blk, const uint16_t *md
 #define MULY(a) ((a) << 10)
 
 #define MAKERGB15(r, g, b, a) (SWAP_LE16(a | ((b) << 10) | ((g) << 5) | (r)))
-// MEASURED: the MDEC rounds to nearest with TIES GOING DOWN. Arm D8F puts four
-// flat quadrants at exactly 153.00, 153.25, 153.75 and 165.50; silicon returns
-// 153, 153, 154, 165 - so .75 rounds up and .50 rounds down, which is
-// round-half-down and NOT floor (floor would have given 153 for the .75 quadrant).
-// SCALER adds half and shifts, i.e. rounds ties up. Subtracting 1 from the bias
-// moves the tie and leaves every other fraction alone.
-//
-// SCOPE, and it is narrower than it first looked. This takes the flat-field DC
-// arms D8, D63 and D8F from 384/768 each to 0/768, and is a byte-for-byte no-op on
-// arms A, B, C, D, S and Z - ordinary content with AC energy essentially never
-// lands on an exact tie. ⛔ It does NOT account for the residual on DSAT2 (192,
-// max 1) or ASAT (96, max 1), which are unchanged by it: DSAT2 runs the general
-// matrix path, whose own `(sum + 0xfff) >> 13` is a separate rounding stage, and
-// ASAT's ties arise inside the AAN butterfly rather than here. Those are a
-// different measurement and have not been made. An earlier revision of this
-// comment claimed this one bit was the whole residual on every single-term arm;
-// that was written before the confirming sweep finished and it was wrong.
-#define SCALE8(c) ((((c) + (1 << 19)) - 1) >> 20)
-// ⚠ DELIBERATELY still SCALER, i.e. still rounds ties UP, and the asymmetry with
-// SCALE8 above is unfinished rather than verified. Every arm of the roundtrip rig
-// requests 24bpp, so nothing has driven this path on silicon and I would rather it
-// look unmeasured than look checked. The 15-bit arm is a rig change (depth 3 in the
-// command word, half the output bytes) plus one farm run.
-#define SCALE5(c) SCALER(c, 23)
+// The MDEC rounds to nearest, and a tie goes towards zero: around the 128 of a mid-grey, 0.5 gives 128 and
+// so does -0.5 (nugget tests/mdec/status output_depth_rounding, all 1024 DC levels on SCPH-1000, 1001, 5501,
+// 7001 and 9002).
+#define SCALE8(c) (((c) + (1 << 19) - ((c) >= 0)) >> 20)
 
 #define CLAMP5(c) (((c) < -16) ? 0 : (((c) > (31 - 16)) ? 31 : ((c) + 16)))
 // MEASURED: the output stage masks to signed 9 bits BEFORE it saturates, so a
@@ -543,8 +532,7 @@ const uint16_t *PCSX::MDECDecoder::decodeMacroblock(int *blk, const uint16_t *md
 // inside a bright region, so this is a wrap and not a rounding difference. It is
 // also the whole of the remaining max-255 residual on the out-of-range arms.
 //
-// CLAMP5, the 15-bit sibling, is deliberately left alone: every arm of the rig
-// requests 24bpp, so the equivalent limit on that path is unmeasured here.
+// The 15-bit output is made from this one.
 static inline uint8_t clamp8(int c) {
     const int v = ((c & 0x1ff) ^ 0x100) - 0x100;  // sign-extend the low 9 bits
     if (v < -128) return 0;
@@ -554,7 +542,9 @@ static inline uint8_t clamp8(int c) {
 #define CLAMP8(c) (clamp8(c))
 
 #define CLAMP_SCALE8(a) (CLAMP8(SCALE8(a)))
-#define CLAMP_SCALE5(a) (CLAMP5(SCALE5(a)))
+// A 15-bit component is the 8-bit one rounded to nearest, and stops at the maximum (same test).
+static inline int round5(int c8) { return std::min((c8 + 4) >> 3, 31); }
+#define CLAMP_SCALE5(a) (round5(CLAMP_SCALE8(a)))
 
 static inline void putlinebw15(uint16_t *image, const int *Yblk, int A) {
     for (int i = 0; i < 8; i++, Yblk++) {
@@ -656,6 +646,56 @@ void PCSX::MDECDecoder::toRGB24(const int *blk, uint8_t *image, bool mono) {
             if (y == 8) Yblk += DSIZE2;
             putlinebw24(image, Yblk);
             putlinebw24(image + 8 * 3, Yblk + DSIZE2);
+        }
+    }
+}
+
+unsigned PCSX::MDECDecoder::wordsPerRow(Depth depth) {
+    static constexpr unsigned c_words[4] = {1, 2, 6, 4};
+    return c_words[static_cast<unsigned>(depth)];
+}
+
+void PCSX::MDECDecoder::toWords(uint32_t *out, const int *luma, const int *chroma, unsigned quadrant, unsigned firstRow,
+                                unsigned rows, const Output &format) {
+    const bool colour = format.depth >= Depth::RGB24;
+    const uint8_t flip = format.isSigned ? 0x80 : 0;
+    for (unsigned y = firstRow; y < firstRow + rows; y++) {
+        uint8_t bytes[24];
+        unsigned n = 0;
+        for (unsigned x = 0; x < DSIZE; x++) {
+            const int Y = MULY(luma[y * DSIZE + x]);
+            if (!colour) {
+                const uint8_t level = CLAMP_SCALE8(Y);
+                if (format.depth == Depth::Mono8) {
+                    bytes[n++] = level ^ flip;
+                } else {
+                    const uint8_t nibble = std::min((level + 8) >> 4, 15) ^ (flip >> 4);
+                    if (x & 1) {
+                        bytes[n++] |= nibble << 4;
+                    } else {
+                        bytes[n] = nibble;
+                    }
+                }
+                continue;
+            }
+            const unsigned at = ((y / 2) + (quadrant & 2) * 2) * DSIZE + x / 2 + (quadrant & 1) * 4;
+            const int Cr = format.grey ? 0 : chroma[at];
+            const int Cb = format.grey ? 0 : chroma[DSIZE2 + at];
+            const int R = Y + MULR(Cr), G = Y + MULG2(Cb, Cr), B = Y + MULB(Cb);
+            if (format.depth == Depth::RGB24) {
+                bytes[n++] = CLAMP_SCALE8(R) ^ flip;
+                bytes[n++] = CLAMP_SCALE8(G) ^ flip;
+                bytes[n++] = CLAMP_SCALE8(B) ^ flip;
+            } else {
+                unsigned pixel = CLAMP_SCALE5(R) | (CLAMP_SCALE5(G) << 5) | (CLAMP_SCALE5(B) << 10);
+                if (format.isSigned) pixel ^= 0x4210;
+                if (format.bit15) pixel |= 0x8000;
+                bytes[n++] = pixel & 0xff;
+                bytes[n++] = pixel >> 8;
+            }
+        }
+        for (unsigned i = 0; i < n; i += 4) {
+            *out++ = bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (uint32_t(bytes[i + 3]) << 24);
         }
     }
 }

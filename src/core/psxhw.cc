@@ -428,6 +428,12 @@ void PCSX::HW::write8(uint32_t add, uint32_t rawvalue) {
     uint8_t value = (uint8_t)rawvalue;
     uint32_t hwadd = add & 0x1fffffff;
 
+    // MDEC0 takes the whole register whatever the width, moved up by the byte offset (nugget tests/mdec/status).
+    if ((hwadd & ~3) == 0x1f801820) {
+        g_emulator->m_mdec->write0(rawvalue << ((hwadd & 3) * 8));
+        return;
+    }
+
     switch (hwadd) {
         case 0x1f801040:
             g_emulator->m_sio->write8(value);
@@ -529,6 +535,12 @@ void PCSX::HW::write8(uint32_t add, uint32_t rawvalue) {
 void PCSX::HW::write16(uint32_t add, uint32_t rawvalue) {
     uint16_t value = (uint16_t)rawvalue;
     uint32_t hwadd = add & 0x1fffffff;
+
+    // MDEC0 takes the whole register whatever the width, moved up by the byte offset (nugget tests/mdec/status).
+    if ((hwadd & ~3) == 0x1f801820) {
+        g_emulator->m_mdec->write0(rawvalue << ((hwadd & 3) * 8));
+        return;
+    }
 
     switch (hwadd) {
         case 0x1f801040:
@@ -634,6 +646,8 @@ void PCSX::HW::write16(uint32_t add, uint32_t rawvalue) {
 inline void PCSX::HW::dma0(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emulator->m_mdec->dma0(madr, bcr, chcr); }
 
 inline void PCSX::HW::dma1(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emulator->m_mdec->dma1(madr, bcr, chcr); }
+
+inline uint32_t PCSX::HW::dma1End(uint32_t madr) { return g_emulator->m_mdec->dma1End(madr); }
 
 inline uint32_t PCSX::HW::dma1BlocksInWindow(uint32_t madr, uint32_t bcr) {
     return g_emulator->m_mdec->dma1Blocks(madr, bcr);
