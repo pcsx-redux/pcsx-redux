@@ -33,9 +33,9 @@ namespace SoftGPU {
 // are useful when wrap-mode addressing is needed (uploads, blits) or
 // when the address arithmetic carries through a wider type.
 //
-// CHKMAX_X / CHKMAX_Y in soft.cc are edge-length-limit constants for
-// triangle setup; they happen to share these numeric values but are
-// semantically distinct - keep them separate.
+// CHKMAX_X / CHKMAX_Y in gpu.cc are edge-length-limit constants for lines;
+// they happen to share these numeric values but are semantically distinct -
+// keep them separate.
 static constexpr int VRAM_WIDTH = 1024;
 static constexpr int VRAM_HEIGHT = 512;
 static constexpr int VRAM_WIDTH_SHIFT = 10;
