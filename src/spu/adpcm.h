@@ -150,6 +150,19 @@ class AdpcmDecoder {
         m_taken++;
         return m_samples[m_pos++];
     }
+    // Whether the SPU is reading `address`, a multiple of 8, as the interrupt compares it. It reads
+    // the header again at every sample, so the start of the block matches as long as the block
+    // plays. The halfword at +8 holds samples 12 to 15 and only matches during those. Measured on
+    // SCPH-1001, 5501 and 7001 (nugget tests/spu/irq-position).
+    static constexpr int kSecondUnitSample = 12;
+    static constexpr int kSamplesPerHalfword = 4;
+    bool reads(const uint8_t *address) const {
+        if (!m_block) return false;
+        if (address == m_block) return true;
+        return address == m_block + 8 && m_pos > kSecondUnitSample && m_pos <= kSecondUnitSample + kSamplesPerHalfword;
+    }
+    // Whether the last sample taken was the first of the halfword at +8.
+    bool enteredSecondUnit() const { return m_pos == kSecondUnitSample + 1; }
     // Key-on leaves the buffer empty so the first sample forces a decode.
     void emptyBuffer() {
         m_pos = kSamplesPerBlock;

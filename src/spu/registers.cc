@@ -508,16 +508,10 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
             if (!irqEnabled(val)) spuStat &= ~StatusFlags::IRQFlag;
             const bool rearmed = irqEnabled(val) && !irqEnabled(spuCtrl);
             spuCtrl = val;
-            // The IRQ address compare holds while a voice reads the matching block, so re-arming
-            // during that block raises IRQ9 again rather than waiting for the next pass.
+            // The compare holds while a voice reads the address, so re-arming during that raises
+            // IRQ9 again rather than waiting for the next pass.
             if (rearmed) {
-                for (unsigned ch = 0; ch < MAXCHAN; ch++) {
-                    const uint8_t* block = s_chan[ch].adpcm.block();
-                    if (block && irqAddress >= block && irqAddress < block + 16) {
-                        s_chan[ch].data.get<Chan::IrqDone>().value = 1;
-                        triggerIrq();
-                    }
-                }
+                for (unsigned ch = 0; ch < MAXCHAN; ch++) checkVoiceIrq(&s_chan[ch]);
             }
             m_ctrlWritesPending--;
             m_noise.setClock((spuCtrl & (ControlFlags::NoiseShiftMask | ControlFlags::NoiseStepMask)) >> 8);

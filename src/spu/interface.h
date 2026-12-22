@@ -266,6 +266,7 @@ class impl final : public SPUInterface {
     // loop/stop flag handling that hang off the block boundary. Returns false when the
     // voice has run past the end of its sample and must stop being synthesized.
     bool decodeNextBlock(int ch, SPUCHAN *voice);
+    void checkVoiceIrq(SPUCHAN *voice);
     // Moves the samples a voice owes into its interpolation window. Same return value.
     bool fillWindow(int ch, SPUCHAN *voice);
     void triggerIrq();

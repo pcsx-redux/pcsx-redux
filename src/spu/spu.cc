@@ -196,6 +196,14 @@ void PCSX::SPU::impl::triggerIrq() {
     scheduleInterrupt();
 }
 
+// IRQ9 when the voice reads the interrupt address.
+void PCSX::SPU::impl::checkVoiceIrq(SPUCHAN *voice) {
+    if (!irqEnabled(spuCtrl) || !voice->adpcm.reads(irqAddress)) return;
+    // Debug flag.
+    voice->data.get<Chan::IrqDone>().value = 1;
+    triggerIrq();
+}
+
 // Everything that happens at an ADPCM block boundary: decode the next 16-byte block into
 // the voice's 28-sample buffer, then the two things that hang off that boundary - the IRQ
 // address check, and the loop/stop flag that decides where the cursor goes next. Split out
@@ -216,7 +224,6 @@ bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
         cursor = voice->adpcm.loop();
     }
 
-    auto &irqDone = voice->data.get<Chan::IrqDone>().value;
     auto &ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
 
     // The decoder owns the predictor/shift parse and the s_1/s_2 IIR history; it hands back
@@ -225,14 +232,7 @@ bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
     cursor = decoded.blockEnd;
     const int blockFlags = decoded.flags;
 
-    // The IRQ address matches the block being read, the one that starts 16 bytes before the cursor.
-    if (irqEnabled(spuCtrl)) {
-        if (irqAddress >= cursor - 16 && irqAddress < cursor) {
-            // Debug flag.
-            irqDone = 1;
-            triggerIrq();
-        }
-    }
+    checkVoiceIrq(voice);
 
     // Latch the loop address.
     if ((blockFlags & 4) && !ignoreLoop) voice->adpcm.setLoop(cursor - 16);
@@ -276,6 +276,7 @@ void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *
             if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) return;
             // Read and discard: only the cursor motion matters here.
             voice->adpcm.takeSample();
+            if (voice->adpcm.enteredSecondUnit()) checkVoiceIrq(voice);
             voice->interp.tookSample();
         }
         voice->interp.advance();
@@ -288,6 +289,7 @@ bool PCSX::SPU::impl::fillWindow(int ch, SPUCHAN *voice) {
     while (voice->interp.owesSample()) {
         if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) return false;
         voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>());
+        if (voice->adpcm.enteredSecondUnit()) checkVoiceIrq(voice);
         voice->interp.tookSample();
     }
     return true;

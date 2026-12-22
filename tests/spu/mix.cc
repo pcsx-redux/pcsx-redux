@@ -493,6 +493,36 @@ TEST_F(SPUMix, ASilentVoiceFollowsItsPitch) {
     EXPECT_TRUE(reads());
 }
 
+// The start of a block raises the interrupt as long as the block plays, its second half only while
+// samples 12 to 15 are read. 100h is 16 output samples for each one read.
+TEST_F(SPUMix, TheInterruptComparesTheHalfwordBeingRead) {
+    write(H_SPUReverbAddr, 0xffff);
+    const auto window = [&](uint32_t address) {
+        playNoise({0x3fff}, {0x3fff}, false);
+        write(0x0c14, 0x0100);
+        write(H_SPUirqAddr, address >> 3);
+        int first = -1, last = -1;
+        for (int i = 0; i < 1400; i += 2) {
+            write(H_SPUctrl, 0xc000);
+            mix(1);
+            write(H_SPUctrl, 0xc040);
+            mix(1);
+            if (!(m_spu->readRegister(H_SPUstat) & 0x40)) continue;
+            if (first < 0) first = i;
+            last = i;
+        }
+        write(H_SPUctrl, 0xc000);
+        return std::pair{first, last};
+    };
+    const auto start = window(0x1080 + 16);
+    const auto middle = window(0x1080 + 16 + 8);
+    ASSERT_GE(start.first, 0);
+    ASSERT_GE(middle.first, 0);
+    EXPECT_NEAR(start.second - start.first, 28 * 16, 4);
+    EXPECT_NEAR(middle.first - start.first, 12 * 16, 4);
+    EXPECT_NEAR(middle.second - middle.first, 4 * 16, 4);
+}
+
 // So does pitch modulation: the voice below shortens the way round the sample.
 TEST_F(SPUMix, ASilentVoiceIsModulated) {
     playNoise({0x3fff}, {0x3fff}, false);
