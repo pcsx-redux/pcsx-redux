@@ -203,6 +203,7 @@ const char* getSPULoggerExportError();
 LuaSlice* createSaveState();
 bool loadSaveStateFromSlice(LuaSlice*);
 bool loadSaveStateFromFile(LuaFile*);
+LuaScreenShot readSaveStateThumbnail(LuaFile*);
 
 void createRewindState();
 bool rewindState();
@@ -602,7 +603,10 @@ PCSX = {
             -- Writes the logged frame as a dump of its own, drawing what replay() does: edits applied, disabled
             -- nodes left out. False when no frame is logged, when the frame had the second 1MB of VRAM open,
             -- or when the file cannot be written. A refused frame leaves an existing file alone.
-            saveFrame = function(path) return C.saveGPUDumpPlayerFrame(path) end,
+            saveFrame = function(path)
+                if type(path) ~= 'string' then error('saveFrame requires a filename') end
+                return C.saveGPUDumpPlayerFrame(path)
+            end,
             getVRAM = function() return Support.File._createSliceWrapper(C.getGPUDumpPlayerVRAM()) end,
         },
     },
@@ -620,6 +624,20 @@ PCSX = {
             error('loadSaveState: requires a Slice or File as input')
         end
     end),
+    readSaveStateThumbnail = function(file)
+        if type(file) == 'string' then file = Support.File.open(file) end
+        if type(file) ~= 'table' or file._type ~= 'File' then
+            error('readSaveStateThumbnail: requires a File or a filename')
+        end
+        local ss = C.readSaveStateThumbnail(file._wrapper)
+        if ss.data == nil then return nil end
+        return {
+            data = Support.File._createSliceWrapper(ss.data),
+            width = ss.width,
+            height = ss.height,
+            bpp = ss.bpp,
+        }
+    end,
     getMemoryAsFile = function() return Support.File._createFileWrapper(C.getMemoryAsFile()) end,
     createRewindState = function() C.createRewindState() end,
     rewindState = noJit(function() return C.rewindState() end),

@@ -313,16 +313,28 @@ local function httpRequest(opts, callback)
     if type(callback) ~= 'function' then error('httpRequest needs a callback function') end
     local method = opts.method or 'GET'
     if type(method) ~= 'string' then error('httpRequest method must be a string') end
+    -- These reach C as NUL-terminated strings, which would cut them short at an embedded NUL.
+    if method:find('\0', 1, true) or opts.url:find('\0', 1, true) then
+        error('httpRequest method and url cannot hold NUL')
+    end
     local headers = {}
-    for name, value in pairs(opts.headers or {}) do table.insert(headers, tostring(name) .. ': ' .. tostring(value)) end
-    local cHeaders = ffi.new('const char*[?]', #headers + 1)
-    for i, line in ipairs(headers) do cHeaders[i - 1] = line end
+    for name, value in pairs(opts.headers or {}) do
+        local line = tostring(name) .. ': ' .. tostring(value)
+        if line:find('\0', 1, true) then error('httpRequest headers cannot hold NUL') end
+        -- Lines reach C joined by newlines, so a CR or LF inside one would start another header.
+        if line:find('[\r\n]') then error('httpRequest headers cannot hold CR or LF') end
+        table.insert(headers, line)
+    end
+    local cHeaders = table.concat(headers, '\n')
     local body = opts.body
     if body ~= nil and type(body) ~= 'string' then error('httpRequest body must be a string') end
     local timeoutMs = math.floor((opts.timeout or 0) * 1000)
     local cb
     cb = ffi.cast('void (*)(int64_t, const void*, uint64_t, const char*)', function(status, data, size, err)
-        local responseBody = size > 0 and ffi.string(data, size) or ''
+        -- A plain number for the length: the wasm build's FFI raised on the 64-bit cdata, and an error here is
+        -- outside any pcall.
+        local n = tonumber(size)
+        local responseBody = n > 0 and ffi.string(data, n) or ''
         local errString = err ~= nil and ffi.string(err) or nil
         -- The C callback can't be freed from inside itself, and the script's callback shouldn't run in it.
         PCSX.nextTick(function()
@@ -333,7 +345,7 @@ local function httpRequest(opts, callback)
         end)
     end)
     -- Native code never sees the request when argument conversion fails, and nothing else would free the callback.
-    local ok, e = pcall(C.httpRequest, method, opts.url, cHeaders, #headers, body, body and #body or 0, timeoutMs, cb)
+    local ok, e = pcall(C.httpRequest, method, opts.url, cHeaders, body, body and #body or 0, timeoutMs, cb)
     if not ok then
         cb:free()
         error(e, 0)

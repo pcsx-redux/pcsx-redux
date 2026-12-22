@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 
 #include "core/alloc-tracker.h"
 #include "core/callstacks.h"
@@ -35,6 +36,7 @@
 #include "core/sio.h"
 #include "core/sio1.h"
 #include "spu/interface.h"
+#include "support/zfile.h"
 
 namespace {
 
@@ -89,6 +91,30 @@ void deserializePads(const PCSX::SaveStates::SaveState& state) {
 }  // namespace
 
 PCSX::SaveStates::SaveState PCSX::SaveStates::constructSaveState() { return Access::constructSaveState(); }
+
+namespace {
+
+// Runs before commit() overwrites the BIOS: only the names are taken here. The state's ROM still wins;
+// the user only hears of it, from announceBiosMismatch() once the load is complete, so a listener that
+// loads another state isn't undone by the rest of this one.
+std::optional<PCSX::Events::ExecutionFlow::SaveStateBiosMismatch> checkBiosMismatch(
+    const PCSX::SaveStates::SaveState& state) {
+    using namespace PCSX;
+    const uint8_t* incoming = state.get<SaveStates::MemoryField>().get<SaveStates::ROM>().pending().value;
+    const uint8_t* current = g_emulator->m_mem->m_bios;
+    if (!incoming || (memcmp(incoming, current, 0x00080000) == 0)) return std::nullopt;
+    return Events::ExecutionFlow::SaveStateBiosMismatch{Memory::describeBios(incoming), Memory::describeBios(current)};
+}
+
+void announceBiosMismatch(const std::optional<PCSX::Events::ExecutionFlow::SaveStateBiosMismatch>& mismatch) {
+    using namespace PCSX;
+    if (!mismatch) return;
+    g_system->printf(_("The save state carries a different BIOS: %s replaces %s.\n"), mismatch->stateBios,
+                     mismatch->currentBios);
+    g_system->m_eventBus->signal(*mismatch);
+}
+
+}  // namespace
 
 PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
     auto* cd = g_emulator->m_cdrom.get();
@@ -246,6 +272,9 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             SIOMCD2DDataOffset{g_emulator->m_sio->m_tapMemoryCard[5].m_dataOffset},
             SIOPad1{},
             SIOPad2{},
+            SIOBaudTimerStart{g_emulator->m_sio->m_baudTimer.m_start},
+            SIOBaudTimerRemaining{g_emulator->m_sio->m_baudTimer.m_remaining},
+            SIOBaudTimerExtra{g_emulator->m_sio->m_baudTimer.m_extra},
         },
         Hardware{},
         Counters{},
@@ -346,6 +375,9 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDSkipPlayed{cd->m_skipPlayed},
             CDFirstSectorPlayed{cd->m_firstSectorPlayed},
             CDHasFirstSectorPlayed{},
+            CDSkipCommands{cd->m_skipCommands},
+            CDSkipCommandCycle{cd->m_skipCommandCycle},
+            CDHasSkipCommands{},
         },
         PocketStationSlot{},
         PocketStationSlot{},
@@ -360,6 +392,52 @@ struct SaveStateWrapper {
 };
 }  // namespace PCSX
 
+namespace {
+
+// Averages the screen down to a 4:3 picture, whatever the video mode.
+void fillThumbnail(PCSX::SaveStates::Thumbnail& thumbnail) {
+    using namespace PCSX::SaveStates;
+    constexpr unsigned c_width = 160;
+    constexpr unsigned c_height = 120;
+
+    auto ss = PCSX::g_emulator->m_gpu->takeScreenShot();
+    if ((ss.width == 0) || (ss.height == 0)) return;
+    const uint8_t* pixels = ss.data.data<uint8_t>();
+    const bool rgb24 = ss.bpp == PCSX::GPU::ScreenShot::BPP_24;
+
+    thumbnail.get<Width>().value = c_width;
+    thumbnail.get<Height>().value = c_height;
+    std::string* planes[3] = {&thumbnail.get<Red>().value, &thumbnail.get<Green>().value, &thumbnail.get<Blue>().value};
+    for (auto plane : planes) plane->resize(c_width * c_height);
+    for (unsigned y = 0; y < c_height; y++) {
+        const unsigned y0 = y * ss.height / c_height;
+        const unsigned y1 = std::max(y0 + 1, (y + 1) * ss.height / c_height);
+        for (unsigned x = 0; x < c_width; x++) {
+            const unsigned x0 = x * ss.width / c_width;
+            const unsigned x1 = std::max(x0 + 1, (x + 1) * ss.width / c_width);
+            unsigned sums[3] = {0, 0, 0};
+            for (unsigned sy = y0; sy < y1; sy++) {
+                for (unsigned sx = x0; sx < x1; sx++) {
+                    const unsigned index = sy * ss.width + sx;
+                    if (rgb24) {
+                        for (unsigned c = 0; c < 3; c++) sums[c] += pixels[index * 3 + c];
+                    } else {
+                        const uint16_t p = pixels[index * 2] | (pixels[index * 2 + 1] << 8);
+                        for (unsigned c = 0; c < 3; c++) {
+                            const unsigned v = (p >> (c * 5)) & 0x1f;
+                            sums[c] += (v << 3) | (v >> 2);
+                        }
+                    }
+                }
+            }
+            const unsigned count = (y1 - y0) * (x1 - x0);
+            for (unsigned c = 0; c < 3; c++) (*planes[c])[y * c_width + x] = char(sums[c] / count);
+        }
+    }
+}
+
+}  // namespace
+
 std::string PCSX::SaveStates::save() {
     SaveState state = constructSaveState();
     SaveStateWrapper wrapper(state);
@@ -373,6 +451,8 @@ std::string PCSX::SaveStates::save() {
     state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
     state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value = true;
+    state.get<CDRomField>().get<CDHasSkipCommands>().value = true;
+    fillThumbnail(state.get<ThumbnailField>());
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
 
@@ -448,6 +528,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
        instruction cache, which is part of the snapshot, so it has to run before commit()
        writes the saved one back. */
     g_emulator->m_cpu->invalidateCache();
+    auto biosMismatch = checkBiosMismatch(state);
     state.commit();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
@@ -507,6 +588,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_sio1->deserialize(&wrapper);
 
     g_system->m_eventBus->signal(Events::ExecutionFlow::SaveStateLoaded{});
+    announceBiosMismatch(biosMismatch);
 }
 
 void PCSX::CallStacks::serialize(SaveStateWrapper* w) {
@@ -567,6 +649,8 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     const bool held = m_resetHoldUntil && (int64_t(m_resetHoldUntil - cycle) > 0);
     gpu.get<GPUResetHoldCycles>() = held ? uint32_t(m_resetHoldUntil - cycle) : 0;
     gpu.get<GPUResetHoldStatus>() = held ? m_resetHoldStatus : 0;
+    gpu.get<GPUReadValue>() = m_dataRet;
+    gpu.get<GPUQueryKeep>() = m_queryKeep;
 }
 
 void PCSX::MDEC::serialize(SaveStateWrapper* w) {
@@ -637,6 +721,9 @@ void PCSX::SIO1::serialize(SaveStateWrapper* w) {
     sio1.get<SIO1StateMisc>().value = m_regs.guizmo;
     sio1.get<SIO1StateCycleCount>().value = m_cycleCount;
     sio1.get<SIO1StateBaudRate>().value = m_baudRate;
+    sio1.get<SIO1StateBaudTimerStart>().value = m_baudTimer.m_start;
+    sio1.get<SIO1StateBaudTimerRemaining>().value = m_baudTimer.m_remaining;
+    sio1.get<SIO1StateBaudTimerExtra>().value = m_baudTimer.m_extra;
 }
 
 void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
@@ -654,6 +741,9 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
     m_regs.guizmo = sio1.get<SIO1StateMisc>().value;
     m_cycleCount = sio1.get<SIO1StateCycleCount>().value;
     m_baudRate = sio1.get<SIO1StateBaudRate>().value;
+    m_baudTimer.m_start = sio1.get<SIO1StateBaudTimerStart>().value;
+    m_baudTimer.m_remaining = sio1.get<SIO1StateBaudTimerRemaining>().value;
+    m_baudTimer.m_extra = sio1.get<SIO1StateBaudTimerExtra>().value;
 }
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {
@@ -680,9 +770,11 @@ bool PCSX::SaveStates::load(std::string_view data) {
     SaveStateWrapper wrapper(state);
     PCSX::g_emulator->m_cpu->Reset();
     g_emulator->m_allocTracker->reset();
+    auto biosMismatch = checkBiosMismatch(state);
     state.commit();
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
+    if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     // x86-64 recompiler might make save states with an unaligned PC, since it ignores the bottom 2 bits
@@ -744,8 +836,90 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_sio1->deserialize(&wrapper);
 
     g_system->m_eventBus->signal(Events::ExecutionFlow::SaveStateLoaded{});
+    announceBiosMismatch(biosMismatch);
 
     return true;
+}
+
+bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
+    uint8_t magic[2];
+    if (file->failed() || file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return false;
+    if (magic[0] != 0x1f || magic[1] != 0x8b) return false;
+    file->rSeek(0, SEEK_SET);
+    // Through IO so that releasing it ends the inflate stream; the input file stays open.
+    IO<File> z(new ZReader(file));
+    if (z->failed()) return false;
+    // The SaveStateInfo message is field 1, so its version string sits in the first few bytes.
+    char head[64];
+    ssize_t n = z->read(head, sizeof(head));
+    if (n <= 0) return false;
+    return std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
+}
+
+std::optional<PCSX::SaveStates::Picture> PCSX::SaveStates::readThumbnail(IO<File> file) {
+    constexpr size_t c_headSize = 64;
+    constexpr uint64_t c_maxSize = 1024 * 1024;
+    constexpr uint32_t c_maxDimension = 1024;
+
+    if (file->failed()) return std::nullopt;
+    uint8_t magic[2];
+    if (file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return std::nullopt;
+    file->rSeek(0, SEEK_SET);
+    IO<File> in = file;
+    if ((magic[0] == 0x1f) && (magic[1] == 0x8b)) in.setFile(new ZReader(file));
+
+    std::string data;
+    auto readUpTo = [&](size_t size) {
+        size_t got = data.size();
+        data.resize(size);
+        while (got < size) {
+            ssize_t n = in->read(data.data() + got, size - got);
+            if (n <= 0) break;
+            got += n;
+        }
+        data.resize(got);
+    };
+
+    try {
+        // The info message and the thumbnail are fields 1 and 2, and get written in that order.
+        readUpTo(c_headSize);
+        Protobuf::InSlice head(reinterpret_cast<const uint8_t*>(data.data()), data.size());
+        if (head.getVarInt() != ((1 << 3) | 2)) return std::nullopt;
+        if (head.getBytes(head.getVarInt()).find("PCSX-Redux SaveState v") == std::string::npos) return std::nullopt;
+        if (head.getVarInt() != ((2 << 3) | 2)) return std::nullopt;
+        const uint64_t size = head.getVarInt();
+        if (size > c_maxSize) return std::nullopt;
+        const size_t start = data.size() - head.bytesLeft();
+        if (data.size() < start + size) readUpTo(start + size);
+
+        Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
+        slice.skipBytes(start);
+        auto body = slice.getSubSlice(size);
+        Thumbnail thumbnail;
+        thumbnail.deserialize(&body, 0);
+
+        Picture ret;
+        ret.width = thumbnail.get<Width>().value;
+        ret.height = thumbnail.get<Height>().value;
+        if ((ret.width == 0) || (ret.width > c_maxDimension)) return std::nullopt;
+        if ((ret.height == 0) || (ret.height > c_maxDimension)) return std::nullopt;
+        const size_t count = ret.width * ret.height;
+        const auto& red = thumbnail.get<Red>().value;
+        const auto& green = thumbnail.get<Green>().value;
+        const auto& blue = thumbnail.get<Blue>().value;
+        if ((red.size() != count) || (green.size() != count) || (blue.size() != count)) return std::nullopt;
+        ret.rgb.reserve(count * 3);
+        for (size_t i = 0; i < count; i++) {
+            ret.rgb += red[i];
+            ret.rgb += green[i];
+            ret.rgb += blue[i];
+        }
+        return ret;
+    } catch (const Protobuf::OutOfBoundError&) {
+        return std::nullopt;
+    } catch (const Protobuf::CorruptedWireFormat&) {
+        return std::nullopt;
+    }
 }
 
 bool PCSX::SaveStates::loadSafe(std::string&& data) {
@@ -850,6 +1024,9 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     const uint32_t hold = gpu.get<GPUResetHoldCycles>().value;
     m_resetHoldUntil = hold ? cycle + hold : 0;
     m_resetHoldStatus = gpu.get<GPUResetHoldStatus>().value;
+    // After the GP1 replay too: its GP1(00h) clears the kept bits.
+    m_dataRet = gpu.get<GPUReadValue>().value;
+    m_queryKeep = gpu.get<GPUQueryKeep>().value;
 }
 
 void PCSX::GPU::snapshot(Snapshot& s) {
@@ -859,6 +1036,8 @@ void PCSX::GPU::snapshot(Snapshot& s) {
     Slice vram = getVRAM();
     const uint16_t* src = vram.data<uint16_t>();
     s.vram.assign(src, src + 1024 * 1024);
+    s.dataRet = m_dataRet;
+    s.queryKeep = m_queryKeep;
 }
 
 void PCSX::GPU::restore(const Snapshot& s) {
@@ -866,6 +1045,8 @@ void PCSX::GPU::restore(const Snapshot& s) {
     restoreStatus(s.status);
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = s.control[i];
     restoreState(s.status, s.vram.data(), 1024, s.env);
+    m_dataRet = s.dataRet;
+    m_queryKeep = s.queryKeep;
 }
 
 void PCSX::GPU::restoreState(uint32_t status, const uint16_t* vram, unsigned vramRows, const uint8_t* env) {
@@ -989,7 +1170,7 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
         // A pre-CountersBeam state stored the hblank count of the old fixed-length model and no beam
         // flags. Derive the flags from that count against the current range; they re-converge within
         // a frame once the counters start running. The field flag is worked out below.
-        auto &gpu = PCSX::g_emulator->m_gpu;
+        auto& gpu = PCSX::g_emulator->m_gpu;
         const auto [y1, y2] = gpu->verticalRange();
         const uint32_t mode = gpu->getStatusControl(8);
         const bool pal = mode & 0x08;
@@ -1007,7 +1188,7 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
         // In 480i a pre-CountersBeam state reported the parity of the vblanks it counted, flipped by
         // field_flags bit 1 and turned over on the frame's last line before Y2, with its hblank count
         // taken from a fixed vblank line. Keep the field it reported at the saved position.
-        auto &gpu = PCSX::g_emulator->m_gpu;
+        auto& gpu = PCSX::g_emulator->m_gpu;
         const uint32_t mode = gpu->getStatusControl(8);
         if (mode & 0x20) {
             const auto video = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>();

@@ -638,6 +638,45 @@ local function checkSaveFrame(path, setup)
     return bad == 0 and edited > 0 and display
 end
 
+-- In 480i a command skips the rows of the field it was sent in, and the field can change inside a frame.
+local function checkFields(path)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    packet(0x00, { 0xe1000000, 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023 })
+    packet(0x01, { 0x08000024 })
+    packet(0x05, {})
+    packet(0x07, { 0 })
+    packet(0x02, {})
+    packet(0x00, { 0x600000ff, xy(10, 10), xy(20, 20) })
+    packet(0x07, { 1 })
+    packet(0x00, { 0x6000ff00, xy(40, 10), xy(20, 20) })
+    packet(0x02, {})
+    save()
+    local player = PCSX.GPU.DumpPlayer
+    if not player.load(path) then return false end
+    player.setLogging(true)
+    player.seek(2)
+    local played = player.getVRAM()
+    player.replay()
+    local replayed = countDiffs(played, player.getVRAM())
+    local file = path .. '-saved'
+    local saved = -1
+    if player.saveFrame(file) and player.load(file) then
+        player.step()
+        saved = countDiffs(played, player.getVRAM())
+    end
+    player.setLogging(false)
+    os.remove(file)
+    os.remove(path)
+    local function drawn(x, y) return ffi.cast('const uint16_t*', played.data)[y * 1024 + x] ~= 0 end
+    -- Each rectangle has only one of these two rows, and not the same one.
+    local first, second = drawn(10, 10), drawn(40, 10)
+    local fields = first ~= second and first ~= drawn(10, 11) and second ~= drawn(40, 11)
+    print(string.format('%s: fields %s, %d pixels differ in the replay, %d in the saved frame', path,
+                        fields and 'seen' or 'not seen', replayed, saved))
+    return fields and replayed == 0 and saved == 0
+end
+
 -- A frame that cannot be saved is refused without touching the file: one that had the second 1MB of VRAM
 -- open, even if it closed it again, and an empty log. So is a file that takes no bytes.
 local function checkSaveRefused(path)
@@ -681,13 +720,54 @@ local function checkSaveRefused(path)
     player.setLogging(false)
     player.setLogging(true)
     local empty, emptyKept = attempt()
+    local noName = pcall(player.saveFrame, nil)
     player.setLogging(false)
     os.remove(file)
     os.remove(path)
-    print(string.format('%s: saved %s, second bank %s (kept %s), empty log %s (kept %s), full disk refused %s', path,
-                        tostring(plain), tostring(bank), tostring(bankKept), tostring(empty), tostring(emptyKept),
-                        tostring(full)))
-    return plain and full and not bank and bankKept and not empty and emptyKept
+    print(string.format('%s: saved %s, second bank %s (kept %s), empty log %s (kept %s), full disk refused %s, no name %s',
+                        path, tostring(plain), tostring(bank), tostring(bankKept), tostring(empty), tostring(emptyKept),
+                        tostring(full), noName and 'accepted' or 'refused'))
+    return plain and full and not noName and not bank and bankKept and not empty and emptyKept
+end
+
+-- GP1(00h) clears the texture page the command decoder keeps, so the replay of a frame that follows one starts
+-- from page 0, as its sprites were drawn, and not from the page set before the reset.
+local function checkReset(path)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    local area = { 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023 }
+    packet(0x00, area)
+    for _, page in ipairs({ { 0, 0x7c1f }, { 512, 0x03e0 } }) do
+        local texels = { 0xa0000000, xy(page[1], 0), xy(16, 16) }
+        for i = 0, 127 do texels[#texels + 1] = page[2] * 0x10001 end
+        packet(0x00, texels)
+    end
+    packet(0x05, {})
+    -- A 15-bit page at x 512, then the reset at the end of the frame.
+    packet(0x00, { 0xe1000108 })
+    packet(0x00, { 0x65000000, xy(20, 100), 0x00000000, xy(8, 8) })
+    packet(0x01, { 0x00000000 })
+    packet(0x00, area)
+    packet(0x02, {})
+    -- 4-bit texels through the palette at the top left of page 0: 0x7c1f holds 15, 1, 12 and 7, so the first
+    -- pixel of the sprite is palette entry 15.
+    packet(0x00, { 0x65000000, xy(200, 200), 0x00000000, xy(8, 8) })
+    packet(0x02, {})
+    save()
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.seek(2)
+    local played = player.getVRAM()
+    player.replay()
+    local replayed = countDiffs(played, player.getVRAM())
+    player.setLogging(false)
+    os.remove(path)
+    local function pixel(x, y) return ffi.cast('const uint16_t*', played.data)[y * 1024 + x] % 0x8000 end
+    local before, after = pixel(20, 100), pixel(200, 200)
+    print(string.format('%s: sprite before the reset %04x, after it %04x, %d pixels differ in the replay', path, before,
+                        after, replayed))
+    return before == 0x03e0 and after == 0x7c1f and replayed == 0
 end
 
 local tmp = os.tmpname()
@@ -723,6 +803,8 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkRetype(synthetic, true) and ok
         ok = checkTextureOff(synthetic) and ok
         ok = checkDisabledFirstCommand(tmp .. '-4.gpd') and ok
+        ok = checkReset(tmp .. '-6.gpd') and ok
+        ok = checkFields(tmp .. '-7.gpd') and ok
         ok = checkSaveRefused(tmp .. '-5.gpd') and ok
         ok = checkSaveFrame(first) and ok
         ok = checkSaveFrame(synthetic, {}) and ok

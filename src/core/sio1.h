@@ -27,6 +27,7 @@
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
 #include "core/r3000a.h"
+#include "core/siobaudtimer.h"
 #include "support/file.h"
 #include "support/protobuf.h"
 
@@ -62,7 +63,6 @@ typedef Protobuf::Message<TYPESTRING("SIO1Version"), SIO1VersionField> SIO1Info;
 class SIO1 {
     /*
      * TODO:
-     * STAT Baudrate timer
      * Implement DSR interrupts
      * Add/verify cases for all R/W functions exist in psxhw.cpp
      */
@@ -91,6 +91,7 @@ class SIO1 {
         m_regs.mode = 0;
         m_regs.control = 0;
         m_regs.baud = 0;
+        m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
         m_decodeState = READ_SIZE;
         messageSize = 0;
         initialMessage = true;
@@ -181,6 +182,9 @@ class SIO1 {
     SIO1Registers m_regs;
 
   private:
+    SIOBaudTimer m_baudTimer;
+    uint32_t baudTimerField();
+
     static constexpr uint64_t c_defaultCycleCount = 2352;  // Cycles for 115200 baud
     static constexpr uint64_t c_defaultBaudRate = 115200;
 

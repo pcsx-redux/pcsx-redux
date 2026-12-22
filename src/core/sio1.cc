@@ -192,14 +192,18 @@ uint8_t PCSX::SIO1::readStat8() {
     return m_regs.status;
 }
 
+uint32_t PCSX::SIO1::baudTimerField() {
+    return m_baudTimer.value(g_emulator->m_cpu->m_regs.cycle, m_regs.baud, true) << 11;
+}
+
 uint16_t PCSX::SIO1::readStat16() {
     updateStat();
-    return m_regs.status;
+    return (m_regs.status & 0x7ff) | baudTimerField();
 }
 
 uint32_t PCSX::SIO1::readStat32() {
     updateStat();
-    return m_regs.status;
+    return (m_regs.status & 0x7ff) | baudTimerField();
 }
 
 void PCSX::SIO1::receiveCallback() {
@@ -285,6 +289,7 @@ void PCSX::SIO1::loadResetValues() {
     m_regs.control = 0;
     m_regs.baud = 0;
     m_regs.guizmo = 0;
+    m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
     m_cycleCount = c_defaultCycleCount;
     m_baudRate = c_defaultBaudRate;
     if (m_sio1fifo.isA<Fifo>()) m_sio1fifo.asA<Fifo>()->reset();
@@ -294,6 +299,7 @@ void PCSX::SIO1::loadResetValues() {
 
 void PCSX::SIO1::writeBaud16(uint16_t v) {
     m_regs.baud = v;
+    m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
     g_emulator->m_mem->writeHardwareRegister<0x105e, uint16_t>(m_regs.baud);
     calcCycleCount();
 }
@@ -310,6 +316,8 @@ void PCSX::SIO1::writeCtrl16(uint16_t v) {
         m_regs.status = (m_regs.status & (SR_DSR | SR_CTS)) | SR_TXRDY | SR_TXRDY2;
         m_regs.mode = 0;
         m_regs.control = 0;
+        // The count goes on through a reset.
+        m_baudTimer.carryOn(g_emulator->m_cpu->m_regs.cycle, m_regs.baud, true);
         m_regs.baud = 0;
         m_regs.data = 0;
         if (m_sio1fifo.isA<Fifo>()) {

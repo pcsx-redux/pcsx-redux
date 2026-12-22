@@ -39,7 +39,7 @@ void deleteFile(LuaFile* wrapper);
 
 LuaFile* openFile(const char* filename, enum FileOps t);
 LuaFile* openFileWithCallback(const char* url, void (*callback)());
-void httpRequest(const char* method, const char* url, const char* const* headers, uint64_t headerCount,
+void httpRequest(const char* method, const char* url, const char* headers,
                  const void* body, uint64_t bodySize, int64_t timeoutMs,
                  void (*callback)(int64_t status, const void* body, uint64_t size, const char* error));
 

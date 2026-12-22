@@ -85,6 +85,12 @@ struct Reset {
     bool hard = false;
 };
 struct SaveStateLoaded {};
+// A save state being loaded carries a BIOS ROM other than the one in memory. The state's still
+// replaces it; this only says so. Both are Memory::describeBios() names.
+struct SaveStateBiosMismatch {
+    std::string stateBios;
+    std::string currentBios;
+};
 }  // namespace ExecutionFlow
 namespace GUI {
 struct JumpToPC {

@@ -21,8 +21,8 @@
 
 #include <atomic>
 #include <cassert>
-#include <cstddef>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <list>
 #include <map>
@@ -329,8 +329,8 @@ class R3000Acpu {
     /* clean is set when the slice ended at a clean boundary. It is false only after a FetchViolation
        on a branch's delay slot, where that branch is still pending in the cpu object: the program
        can only resume on this same cpu, a caller swapping register files has to restart it. */
-    virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent, uint64_t& violations,
-                                    bool& clean) {
+    virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t &spent, uint64_t &violations,
+                                    bool &clean) {
         clean = true;
         return RunSliceResult::Unsupported;
     }

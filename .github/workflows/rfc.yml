@@ -48,11 +48,11 @@ jobs:
     steps:
       # This checks out the base branch. The job holds a write token, so it
       # must never check out or run anything from the pull request.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: .github
 
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v9
         with:
           script: |
             await require('./.github/scripts/rfc.js').run({ github, context, core });

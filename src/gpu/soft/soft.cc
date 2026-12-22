@@ -24,53 +24,6 @@
 #include "gpu/soft/pixel-writer.h"
 #include "gpu/soft/raster-state.h"
 
-static constexpr int CHKMAX_X = 1024;
-static constexpr int CHKMAX_Y = 512;
-
-// Hardware silently drops any polygon or line that has an edge longer than
-// 1023 pixels horizontally or 511 pixels vertically (verified on SCPH-5501
-// via gpu-raster-phase14). The drop is unconditional - it does NOT depend on
-// any vertex being off-screen. The deltas are taken on the screen coordinates,
-// after the draw offset is added and wrapped to 11 bits; gpu-raster-phase23 W1
-// covers a vertex the offset pushes past 1023.
-//
-// For a quad the compared set is the five edges of the two rendered triangles:
-// the four perimeter edges plus the shared diagonal v1-v2. The remaining pair
-// v0-v3 belongs to neither triangle and is not compared, so a quad may span
-// more than 1023 across it and still draw. Verified on SCPH-1000, SCPH-5501
-// and SCPH-7001 via gpu-raster-phase23 Q2/Q3.
-static inline bool edgeOverLimit(int x0, int y0, int x1, int y1) {
-    int dx = x1 - x0;
-    int dy = y1 - y0;
-    if (dx < 0) dx = -dx;
-    if (dy < 0) dy = -dy;
-    return dx >= CHKMAX_X || dy >= CHKMAX_Y;
-}
-
-bool PCSX::SoftGPU::SoftRenderer::checkCoord4(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2,
-                                              int16_t &y2, int16_t &x3, int16_t &y3) {
-    // Quad perimeter (PSX vertex order) is v0->v1, v1->v3, v3->v2, v2->v0.
-    if (edgeOverLimit(x0, y0, x1, y1)) return true;
-    if (edgeOverLimit(x1, y1, x3, y3)) return true;
-    if (edgeOverLimit(x3, y3, x2, y2)) return true;
-    if (edgeOverLimit(x2, y2, x0, y0)) return true;
-    // Plus the diagonal the two rendered triangles share. v0-v3 is an edge of
-    // neither triangle and hardware does not compare it.
-    if (edgeOverLimit(x1, y1, x2, y2)) return true;
-
-    return false;
-}
-
-bool PCSX::SoftGPU::SoftRenderer::checkCoord3(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2,
-                                              int16_t &y2) {
-    // Per-edge over-limit cull.
-    if (edgeOverLimit(x0, y0, x1, y1)) return true;
-    if (edgeOverLimit(x1, y1, x2, y2)) return true;
-    if (edgeOverLimit(x2, y2, x0, y0)) return true;
-
-    return false;
-}
-
 void PCSX::SoftGPU::SoftRenderer::texturePage(GPU::TPage *prim) {
     m_globalTextAddrX = prim->tx << 6;
     m_globalTextAddrY = prim->ty << 8;
