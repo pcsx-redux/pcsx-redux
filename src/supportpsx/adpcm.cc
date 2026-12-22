@@ -324,11 +324,32 @@ void PCSX::ADPCM::Encoder::processXABlock(const int16_t* input, uint8_t* output,
     }
 }
 
-void PCSX::ADPCM::Decoder::reset() { m_history = {}; }
+void PCSX::ADPCM::Decoder::reset() {
+    m_history = {};
+    m_xaHeader = 0;
+}
 
 void PCSX::ADPCM::Decoder::decodeSPUBlock(const uint8_t* block, int16_t* output, uint8_t* flagsOut) {
     if (flagsOut) *flagsOut = block[1];
     decodeSPUSamples(block, m_history[0], output);
+}
+
+uint8_t PCSX::ADPCM::Decoder::xaHeader(const uint8_t* group, unsigned unit, bool eightBits, uint8_t last) {
+    if (!eightBits) {
+        const uint8_t* copies = group + (unit & 3) + (unit & 4) * 2;
+        return copies[0] == copies[4] ? copies[0] : last;
+    }
+    const uint8_t copies[4] = {group[unit], group[unit + 4], group[unit + 8], group[unit + 12]};
+    int found = 0;
+    uint8_t value = last;
+    for (int i = 0; i < 4; i++) {
+        const int count = std::count(copies, copies + 4, copies[i]);
+        if (count < 2 || (found && copies[i] == value)) continue;
+        if (found) return last;
+        found = count;
+        value = copies[i];
+    }
+    return value;
 }
 
 unsigned PCSX::ADPCM::Decoder::decodeXASoundGroup(const uint8_t* group, int16_t* output, unsigned bitsPerSample,
@@ -340,8 +361,7 @@ unsigned PCSX::ADPCM::Decoder::decodeXASoundGroup(const uint8_t* group, int16_t*
         throw std::invalid_argument("Channels must be 1 or 2");
     }
     // A sound group is a 16-byte header, followed by 28 little endian 32-bit data words. Each data word
-    // holds one sample of each of the 8 units (4-bit) or 4 units (8-bit) of the sound group. The header
-    // of unit N is at offset 4 + N, and is repeated elsewhere in the 16-byte header. In stereo, even
+    // holds one sample of each of the 8 units (4-bit) or 4 units (8-bit) of the sound group. In stereo, even
     // units are the left channel, and odd units are the right channel.
     const bool eightBits = bitsPerSample == 8;
     const unsigned units = eightBits ? 4 : 8;
@@ -351,7 +371,7 @@ unsigned PCSX::ADPCM::Decoder::decodeXASoundGroup(const uint8_t* group, int16_t*
             if (eightBits) return static_cast<int16_t>(word[unit] << 8);
             return static_cast<int16_t>(((word[unit / 2] >> ((unit & 1) * 4)) & 0x0f) << 12);
         };
-        const uint8_t header = group[4 + unit];
+        const uint8_t header = m_xaHeader = xaHeader(group, unit, eightBits, m_xaHeader);
         if (channels == 1) {
             decodeXASamples(header, expand, m_history[0], output + unit * 28, 1);
         } else {

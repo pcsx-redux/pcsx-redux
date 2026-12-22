@@ -219,6 +219,12 @@ class Decoder {
         }
     }
 
+    // The header of an XA unit, its shift and filter. A sound group has two copies of it for a 4-bit
+    // unit, 4 bytes apart, and four for an 8-bit one. A SCPH-7001 takes a value that two or more
+    // copies hold, unless the four are two pairs. When there is none it decodes the unit with `last`,
+    // the header of the unit before it, of the other channel in stereo.
+    static uint8_t xaHeader(const uint8_t* group, unsigned unit, bool eightBits, uint8_t last);
+
     // The 28 samples of an XA unit, the way the CD decoder rounds them. expand(i) gives value i already
     // left-shifted to 16 bits. The history has kXAFraction more bits than a sample: they stay in the
     // feedback loop, and only the output drops them. Each feedback term is cut on its own. Only two bits of the filter
@@ -265,6 +271,8 @@ class Decoder {
     // Per-channel history: [channel][0] is the previous sample, [channel][1] the one before that. XA
     // keeps kXAFraction more bits in it than SPU blocks do.
     std::array<std::array<int32_t, 2>, 2> m_history = {};
+    // The header of the last XA unit, for one whose copies disagree.
+    uint8_t m_xaHeader = 0;
 };
 
 }  // namespace ADPCM

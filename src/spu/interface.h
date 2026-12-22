@@ -466,7 +466,7 @@ class impl final : public SPUInterface {
         uint64_t popped = 0;
         // The sample right after the last queued frame: where the stream continues.
         uint64_t next = 0;
-        // Whether the last start() began a stream after an earlier one had run out. False for the
+        // Whether the last start() came after an earlier stream had run out. False for the
         // first stream since clear(): a loaded save state may be in the middle of it.
         bool startedAfterGap = false;
         void clear() {
@@ -480,7 +480,7 @@ class impl final : public SPUInterface {
             const bool sameStream =
                 next != 0 && arrival <= next + kResumeWindow && next <= arrival + kCushion + kResumeWindow;
             if (sameStream) return next;
-            startedAfterGap = next != 0;
+            startedAfterGap = next != 0 && arrival > next + kResumeWindow;
             popped = pushed;
             return arrival + kCushion;
         }

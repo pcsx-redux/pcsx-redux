@@ -36,8 +36,9 @@ void PCSX::SPU::impl::FeedXA(xa_decode_t *xap) {
     cdFeedCycle = cycle;
     // One frame per sample, from where the stream stands when the CD delivers the sector.
     uint64_t stamp = m_cdQueue.start(sampleAfter(cycle));
-    // By then silence has gone through the filters.
-    if (m_cdQueue.startedAfterGap) xaResampler.silence();
+    // After a gap, or after CD-DA, the filters hold nothing of the last XA stream.
+    const bool cdda = xap->freq == 44100;
+    if (cdda || m_cdQueue.startedAfterGap) xaResampler.silence();
 
     auto output = [&](int16_t l, int16_t r) {
         if (mixIrqAddress) {
@@ -51,7 +52,7 @@ void PCSX::SPU::impl::FeedXA(xa_decode_t *xap) {
         m_cdQueue.push(l, r, stamp++);
     };
 
-    if (xap->freq == 44100) {
+    if (cdda) {
         // CD-DA is already at the output rate and skips the resampler.
         for (int i = 0; i < xap->nsamples; i++) output(xap->pcm[i * 2], xap->pcm[i * 2 + 1]);
         return;

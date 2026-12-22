@@ -343,22 +343,40 @@ TEST_F(SPUXAState, AHardResetClearsTheResampler) {
     }
 }
 
-// A loud stream cut short leaves nothing for one that starts after a gap.
-TEST_F(SPUXAState, AStreamAfterAGapStartsFromSilence) {
-    auto spu = open();
-    ASSERT_NE(spu, nullptr);
-    auto xa = std::make_unique<xa_decode_t>();
-    spu->writeRegister(H_SPUctrl, 0xc001);
-    uint64_t frame = 0;
-    mix(*spu, 64, frame, nullptr);
-    feed(*spu, *xa, 37800, 0, frame);
-    mix(*spu, sectorOutput(37800) + 3 * c_tailFrames, frame, nullptr);
-    m_emulator->m_cpu->m_regs.cycle = frame * c_cyclesPerSample;
-    std::fill(std::begin(xa->pcm), std::end(xa->pcm), int16_t(0));
-    // Too short to push the loud samples out of the filters by itself.
-    xa->nsamples = 4;
-    spu->playADPCMchannel(xa.get());
-    auto state = parse(serialise(*spu));
-    for (const auto& step : state->get<PCSX::SaveStates::SPUXAStepsL>().value) EXPECT_EQ(step.value, 0);
-    spu->close();
+// A loud stream cut short leaves nothing for one that starts after a gap, or after CD-DA. Two sectors
+// of one stream do run into each other.
+TEST_F(SPUXAState, OnlyAnotherStreamStartsFromSilence) {
+    enum class Between { Nothing, Gap, CDDA };
+    for (const auto between : {Between::Nothing, Between::Gap, Between::CDDA}) {
+        SCOPED_TRACE(static_cast<int>(between));
+        m_emulator->m_cpu->m_regs.cycle = 0;
+        auto spu = open();
+        ASSERT_NE(spu, nullptr);
+        auto xa = std::make_unique<xa_decode_t>();
+        spu->writeRegister(H_SPUctrl, 0xc001);
+        uint64_t frame = 0;
+        mix(*spu, 64, frame, nullptr);
+        feed(*spu, *xa, 37800, 0, frame);
+        mix(*spu, sectorOutput(37800) + (between == Between::Gap ? 3 * c_tailFrames : 0), frame, nullptr);
+        if (between == Between::CDDA) {
+            feed(*spu, *xa, 44100, 0, frame);
+            mix(*spu, c_sectorFrames, frame, nullptr);
+        }
+        m_emulator->m_cpu->m_regs.cycle = frame * c_cyclesPerSample;
+        std::fill(std::begin(xa->pcm), std::end(xa->pcm), int16_t(0));
+        xa->freq = 37800;
+        // Too short to push the loud samples out of the filters by itself.
+        xa->nsamples = 4;
+        spu->playADPCMchannel(xa.get());
+        auto state = parse(serialise(*spu));
+        const auto silent = [](const auto& field) {
+            return std::all_of(field.value.begin(), field.value.end(), [](const auto& v) { return v.value == 0; });
+        };
+        const bool expected = between != Between::Nothing;
+        EXPECT_EQ(silent(state->get<PCSX::SaveStates::SPUXARingL>()), expected);
+        EXPECT_EQ(silent(state->get<PCSX::SaveStates::SPUXARingR>()), expected);
+        EXPECT_EQ(silent(state->get<PCSX::SaveStates::SPUXAStepsL>()), expected);
+        EXPECT_EQ(silent(state->get<PCSX::SaveStates::SPUXAStepsR>()), expected);
+        spu->close();
+    }
 }

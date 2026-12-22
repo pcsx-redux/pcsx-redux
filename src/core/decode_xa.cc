@@ -58,27 +58,6 @@ static void decodeBlock(ADPCM_Decode_t *state, const uint8_t *group, uint8_t hea
     state->fraction = (history[0] & mask) | ((history[1] & mask) << bits);
 }
 
-// The parameters of a block. 4-bit audio has two copies of them, 4 bytes apart, and 8-bit audio has
-// four. A SCPH-7001 takes a value that two or more copies hold, unless the four are two pairs. When
-// there is none it decodes the block with the parameters of the block before it.
-static uint8_t blockHeader(const uint8_t *group, int block, bool eightBits, uint8_t last) {
-    if (!eightBits) {
-        const uint8_t *copies = group + (block & 3) + (block & 4) * 2;
-        return copies[0] == copies[4] ? copies[0] : last;
-    }
-    const uint8_t copies[4] = {group[block], group[block + 4], group[block + 8], group[block + 12]};
-    int found = 0;
-    uint8_t value = last;
-    for (int i = 0; i < 4; i++) {
-        const int count = std::count(copies, copies + 4, copies[i]);
-        if (count < 2 || (found && copies[i] == value)) continue;
-        if (found) return last;
-        found = count;
-        value = copies[i];
-    }
-    return value;
-}
-
 static void xa_decode_data(xa_decode_t *xdp, unsigned char *srcp) {
     const bool eightBits = xdp->nbits == 8;
     const int blocks = eightBits ? 4 : 8;
@@ -86,7 +65,7 @@ static void xa_decode_data(xa_decode_t *xdp, unsigned char *srcp) {
     for (int g = 0; g < 18; g++) {
         const uint8_t *group = srcp + g * 128;
         for (int b = 0; b < blocks; b++) {
-            xdp->header = blockHeader(group, b, eightBits, xdp->header);
+            xdp->header = PCSX::ADPCM::Decoder::xaHeader(group, b, eightBits, xdp->header);
             if (xdp->stereo) {
                 const bool right = b & 1;
                 decodeBlock(right ? &xdp->right : &xdp->left, group, xdp->header, b, eightBits, dest + right, 2);
@@ -216,6 +195,7 @@ int32_t xa_decode_sector(xa_decode_t *xdp, unsigned char *sectorp, int is_first_
 void xa_decode_reset(xa_decode_t *xdp) {
     ADPCM_InitDecode(&xdp->left);
     ADPCM_InitDecode(&xdp->right);
+    xdp->header = 0;
 }
 
 /* EXAMPLE:

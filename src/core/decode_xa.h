@@ -33,7 +33,7 @@ struct xa_decode_t {
     int emphasis = 0;
     int nsamples = 0;
     ADPCM_Decode_t left, right;
-    uint8_t header = 0;  // the last block's parameters, for one whose copies disagree
+    uint8_t header = 0;  // the last unit's, for one whose copies disagree
     short pcm[16384];
 };
 
