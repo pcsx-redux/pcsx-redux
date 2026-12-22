@@ -24,9 +24,11 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 
 #include "core/decode_xa.h"
 #include "core/spu.h"
@@ -648,6 +650,16 @@ class impl final : public SPUInterface {
     bool m_scopeAutoColumns = true;
     int m_scopeColumns = 4;
     float m_scopeGain = 1.0f;
+    std::optional<double> scopeRoot(unsigned ch);
+    // Each voice's sample as last looked up, looked up again after a while or on another address.
+    struct ScopeRoot {
+        const uint8_t* start = nullptr;
+        std::chrono::steady_clock::time_point expires;
+        std::optional<double> note;
+    };
+    ScopeRoot m_scopeRoots[MAXCHAN];
+    // Fundamentals, by signature and loop offset, or ~0u when there is no loop.
+    std::map<std::pair<uint64_t, uint32_t>, std::optional<double>> m_scopeFundamentals;
 };
 
 }  // namespace SPU
