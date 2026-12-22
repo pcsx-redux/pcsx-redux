@@ -89,6 +89,8 @@ class DynarecClear : public ::testing::Test {
         m_emulator->settings.get<PCSX::Emulator::SettingDynarec>().value = false;
         m_emulator->settings.get<PCSX::Emulator::Setting8MB>().value = eightMegabytes;
         ASSERT_NE(m_emulator->m_mem->init(), -1);
+        // The retail RAM_SIZE value: an 8MB window.
+        m_emulator->m_mem->writeHardwareRegister<0x1060>(uint32_t(0xb88));
         m_dynarec = std::make_unique<DynaRecCPU>();
         ASSERT_TRUE(m_dynarec->Init());
         m_ramSize = eightMegabytes ? 0x800000 : 0x200000;
@@ -154,6 +156,26 @@ TEST_F(DynarecClear, TwoMegabytesMirrorsLandOnTheirRam) {
 TEST_F(DynarecClear, EightMegabytesWrapsAtTheTopOfRam) {
     start(true);
     for (uint32_t segment : {0x00000000u, 0x80000000u, 0xa0000000u}) expectWrapped(segment + 0x7ffff0);
+}
+
+// Until the BIOS sets RAM_SIZE, an 8MB machine has its first 2MB mapped four times.
+TEST_F(DynarecClear, EightMegabytesBeforeRamSizeClearsEveryCopy) {
+    start(true);
+    m_emulator->m_mem->writeHardwareRegister<0x1060>(uint32_t(0x888));
+    m_dynarec->Clear(0x1ffffc, 2);
+    for (uint32_t copy = 0; copy < 4; copy++) {
+        EXPECT_TRUE(cleared(copy * 0x80000)) << copy;
+        EXPECT_TRUE(cleared(copy * 0x80000 + 0x7ffff)) << copy;
+    }
+    EXPECT_EQ(countCleared(), 8u);
+}
+
+TEST_F(DynarecClear, UnalignedAddressEnds) {
+    start(false);
+    m_dynarec->Clear(0xbe00ffff, 1);
+    m_dynarec->Clear(0x1fffff, 1);
+    EXPECT_TRUE(cleared(0x7ffff));
+    EXPECT_EQ(countCleared(), 1u);
 }
 
 TEST_F(DynarecClear, LongerThanRamClearsEachBlockOnce) {

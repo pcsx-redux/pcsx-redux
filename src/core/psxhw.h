@@ -147,7 +147,7 @@ class HW {
                 // A block that leaves the window stops the channel: MADR and BCR stay at that block.
                 const uint32_t start = mem->template getMADR<n>() & 0x7ffffc;
                 const uint64_t blockBytes = uint64_t(bcr & 0xffff) * 4;
-                const uint32_t blocks = bcr >> 16;
+                const uint32_t blocks = (bcr >> 16) ? bcr >> 16 : 0x10000;
                 const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
                 if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
                     uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;

@@ -69,9 +69,10 @@ static bool dma4Sync1(uint32_t chcr) {
             PCSX::g_emulator->m_spuLogger->log(toSpu ? PCSX::SPULogger::Kind::DMAWrite : PCSX::SPULogger::Kind::DMARead,
                                                spu->getTransferAddr(), bs * 4, madr);
         }
-        for (uint32_t i = 0; lands && i < bs; i++) {
+        uint32_t i = 0;
+        for (; lands && i < bs; i++) {
             const uint32_t addr = madr + i * step;
-            if (!mem->dmaReaches(addr)) return false;
+            if (!mem->dmaReaches(addr)) break;
             uint16_t *p = mem->getPointer<uint16_t>(addr);
             if (!p) continue;
             if (toSpu) {
@@ -82,16 +83,13 @@ static bool dma4Sync1(uint32_t chcr) {
                 PCSX::g_emulator->m_cpu->Clear(addr, 1);
             }
         }
-        if (lands && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
+        if (i && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                          .get<PCSX::Emulator::DebugSettings::Debug>()) {
-            // A block that steps down covers bs words ending at madr.
-            const uint32_t low = (chcr & 2) ? madr - (bs - 1) * 4 : madr;
-            if (toSpu) {
-                PCSX::g_emulator->m_debug->checkDMA(4, low, bs * 4, false);
-            } else {
-                PCSX::g_emulator->m_debug->checkDMA(4, low, bs * 4, true);
-            }
+            // A block that steps down covers its words ending at madr.
+            const uint32_t low = (chcr & 2) ? madr - (i - 1) * 4 : madr;
+            PCSX::g_emulator->m_debug->checkDMA(4, low, i * 4, !toSpu);
         }
+        if (lands && (i < bs)) return false;
         madr += bs * step;
         blocks--;
         moved++;

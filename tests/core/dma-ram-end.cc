@@ -479,3 +479,13 @@ TEST_F(MDECRamEnd, SaveStateKeepsAHalfTakenMacroblock) {
     dma(1, 0x40000 + 160 * 4, (11 << 16) | 32, 0x01000200);
     for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
 }
+
+// A block count of zero is 10000h of them, which cannot fit.
+TEST_F(DMARamEnd, BlockCountZeroRunsOutOfTheWindow) {
+    setRam(false);
+    m_emulator->m_gpu->writeStatus(0x04000002);
+    dma(2, 0x700000, 16, 0x01000201);
+    EXPECT_NE(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+    EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x800000u);
+    EXPECT_EQ(m_hw->read32(0x1f8010a4), (0xc000u << 16) | 16);
+}

@@ -98,7 +98,8 @@ struct ProbeScope {
 
 }  // namespace
 
-// A DMA that runs past the end of a 2MB RAM continues in its mirror, at address 0, so a breakpoint on the first word of RAM has to see it.
+// A DMA that runs past the end of a 2MB RAM continues in its mirror, at address 0, so a breakpoint on the
+// first word of RAM has to see it.
 TEST(DMABreakpoint, WrapPastEndOfRamReachesAddressZero) {
     ProbeScope scope;
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",

@@ -282,6 +282,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         // DMAs can hand us any MADR (masked to 24 bits, so RAM mirrors included) and any length. RAM wraps in
         // hardware, so wrap the invalidation too, instead of running past the end of m_ramBlocks.
         // RAM and its mirrors fill the first 8MB of KUSEG, KSEG0 and KSEG1, as in psxmem.cc.
+        addr &= ~3;
         const uint32_t region = addr & 0xff800000;
         if ((region != 0x00000000) && (region != 0x80000000) && (region != 0xa0000000)) {
             // Not RAM. The LUT is only contiguous within a page, and the pages it doesn't map share
@@ -295,11 +296,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
             return;
         }
         const uint32_t blockCount = m_ramSize / 4;
-        const uint32_t mask = blockCount - 1;
+        // An 8MB machine starts with 2MB of it mapped, over and over, until RAM_SIZE says otherwise. The table
+        // has blocks for each copy.
+        const uint32_t mapped = std::min(blockCount, PCSX::g_emulator->m_mem->ramSize() / 4);
+        const uint32_t mask = mapped - 1;
         uint32_t index = ((addr & 0x7fffff) >> 2) & mask;
-        if (size > blockCount) size = blockCount;
+        if (size > mapped) size = mapped;
         for (uint32_t i = 0; i < size; i++) {
-            m_ramBlocks[index] = m_uncompiledBlock;
+            for (uint32_t copy = index; copy < blockCount; copy += mapped) m_ramBlocks[copy] = m_uncompiledBlock;
             index = (index + 1) & mask;
         }
     }
