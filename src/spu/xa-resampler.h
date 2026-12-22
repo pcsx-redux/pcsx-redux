@@ -35,8 +35,8 @@ namespace SPU {
 // step clamps.
 //
 // Every shift drops bits as the consoles do. SCPH-5501, SCPH-7001 and SCPH-9002 give the same
-// samples as this, bit for bit, for sectors sent through the sound map and read back from the
-// SPU's CD capture ring.
+// samples as this, bit for bit, while a sector sent through the sound map plays, read back from
+// the SPU's CD capture ring. When the stream ends, theirs stops about 8 outputs sooner.
 class XAResampler {
   public:
     // The last 32 stream samples, of which the interpolator looks at 14.
@@ -64,6 +64,10 @@ class XAResampler {
     };
 
     State state;
+
+    // Forgets the samples, not where the next one falls between outputs. A SCPH-7001 starts a
+    // stream this way after a gap.
+    void silence() { state.left = state.right = {}; }
 
     // Takes one stereo sample and calls output(left, right) for each 44.1 kHz sample it completes.
     // atv is L to L, L to R, R to R, R to L, with 80h for unity.

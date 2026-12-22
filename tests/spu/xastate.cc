@@ -342,3 +342,23 @@ TEST_F(SPUXAState, AHardResetClearsTheResampler) {
         spu->close();
     }
 }
+
+// A loud stream cut short leaves nothing for one that starts after a gap.
+TEST_F(SPUXAState, AStreamAfterAGapStartsFromSilence) {
+    auto spu = open();
+    ASSERT_NE(spu, nullptr);
+    auto xa = std::make_unique<xa_decode_t>();
+    spu->writeRegister(H_SPUctrl, 0xc001);
+    uint64_t frame = 0;
+    mix(*spu, 64, frame, nullptr);
+    feed(*spu, *xa, 37800, 0, frame);
+    mix(*spu, sectorOutput(37800) + 3 * c_tailFrames, frame, nullptr);
+    m_emulator->m_cpu->m_regs.cycle = frame * c_cyclesPerSample;
+    std::fill(std::begin(xa->pcm), std::end(xa->pcm), int16_t(0));
+    // Too short to push the loud samples out of the filters by itself.
+    xa->nsamples = 4;
+    spu->playADPCMchannel(xa.get());
+    auto state = parse(serialise(*spu));
+    for (const auto& step : state->get<PCSX::SaveStates::SPUXAStepsL>().value) EXPECT_EQ(step.value, 0);
+    spu->close();
+}

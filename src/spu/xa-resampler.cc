@@ -40,7 +40,7 @@ int16_t PCSX::SPU::XAResampler::step(Channel& channel, bool emphasis) const {
         sum += (channel.inputs[(state.inputPos - 14 + i) % kInputs] * coefficients[i]) >> 3;
     }
     const int16_t sample = clamp(sum >> 5);
-    // The 50/15 us de-emphasis curve. It follows the stream even while it is not used.
+    // The 50/15 us de-emphasis curve.
     const int32_t filtered =
         ((sample * 90) >> 3) + ((channel.emphasisIn * -54) >> 3) + ((channel.emphasisOut * 220) >> 3);
     channel.emphasisIn = sample;

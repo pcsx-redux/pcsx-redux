@@ -466,6 +466,9 @@ class impl final : public SPUInterface {
         uint64_t popped = 0;
         // The sample right after the last queued frame: where the stream continues.
         uint64_t next = 0;
+        // Whether the last start() began a stream after an earlier one had run out. False for the
+        // first stream since clear(): a loaded save state may be in the middle of it.
+        bool startedAfterGap = false;
         void clear() {
             popped = pushed;
             next = 0;
@@ -473,9 +476,11 @@ class impl final : public SPUInterface {
         // The stamp for the first frame of audio the CD delivers at sample `arrival`. A sector
         // close to where the stream left off continues it; anything else starts a fresh stream.
         uint64_t start(uint64_t arrival) {
+            startedAfterGap = false;
             const bool sameStream =
                 next != 0 && arrival <= next + kResumeWindow && next <= arrival + kCushion + kResumeWindow;
             if (sameStream) return next;
+            startedAfterGap = next != 0;
             popped = pushed;
             return arrival + kCushion;
         }

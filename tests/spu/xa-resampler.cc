@@ -19,7 +19,7 @@
 
 // XA sectors from the decoder to 44.1 kHz, against what consoles gave for the same sectors: sent
 // through the sound map, and read back from the SPU's CD capture ring. Every
-// sample of each sector matched while it played, and these are 64 of each. The console is a
+// sample captured while a sector played matched, and these are 64 of each. The console is a
 // SCPH-5501, or a SCPH-7001 for the two at another volume.
 
 #include "spu/xa-resampler.h"

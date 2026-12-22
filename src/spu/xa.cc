@@ -36,6 +36,8 @@ void PCSX::SPU::impl::FeedXA(xa_decode_t *xap) {
     cdFeedCycle = cycle;
     // One frame per sample, from where the stream stands when the CD delivers the sector.
     uint64_t stamp = m_cdQueue.start(sampleAfter(cycle));
+    // By then silence has gone through the filters.
+    if (m_cdQueue.startedAfterGap) xaResampler.silence();
 
     auto output = [&](int16_t l, int16_t r) {
         if (mixIrqAddress) {
