@@ -326,6 +326,8 @@ class Emulator {
     // snapshot.
     // Called from R3000Acpu::branchTest(), where m_regs.pc is the real next pc.
     void dispatchVSync();
+    // Whether the next branchTest() has a vsync to dispatch or a rewind snapshot to take.
+    bool hasWorkForBranchTest() const { return m_vsyncPending || m_rewindCapturePending; }
     // Frame step: while paused, runs until the next vsync, and pauses there. Any other pause
     // before that vsync, such as a breakpoint, cancels it.
     void frameStep();
