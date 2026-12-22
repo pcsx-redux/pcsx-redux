@@ -144,7 +144,8 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
 
     spuIrq = spu.get<SaveStates::SPUIrq>().value;
     const auto &pSpuIrqIn = spu.get<SaveStates::SPUIrqPtr>().value;
-    irqAddress = pSpuIrqIn ? pSpuIrqIn + spuRamBase : nullptr;
+    // 0 is an address like any other.
+    irqAddress = spuRamBase + pSpuIrqIn;
 
     for (unsigned i = 0; i < MAXCHAN; i++) {
         const auto &channel = spu.get<SaveStates::Channels>().value[i];
