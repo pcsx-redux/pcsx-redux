@@ -27,6 +27,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -852,9 +853,10 @@ Formula One 2001
                !m_delayedLoadInfo[1].pcActive && (m_gtePendingCount == 0);
     }
 
-    // Every cpu is built in the same storage, one at a time, so that m_regs keeps its address when
+    // A cpu is built in the storage of the last one deleted, so that m_regs keeps its address when
     // one replaces another: Lua scripts hold on to PCSX.getRegisters().
     static constexpr size_t c_storageSize = 64 * 1024;
+    static constexpr std::align_val_t c_storageAlignment{64};
     static void* operator new(size_t size);
     static void operator delete(void* ptr);
 

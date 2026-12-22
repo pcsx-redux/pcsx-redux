@@ -25,13 +25,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <cstring>
 #include <iterator>
 #include <magic_enum/magic_enum_all.hpp>
 #include <memory>
+#include <new>
 #include <optional>
 #include <thread>
+#include <utility>
 
 #include "core/cdrom.h"
 #include "core/debug.h"
@@ -685,22 +688,20 @@ void PCSX::R3000Acpu::adopt(std::unique_ptr<Handoff>&& handoff) {
     m_regs.pc.raw() &= ~3;
 }
 
-alignas(64) static uint8_t s_cpuStorage[PCSX::R3000Acpu::c_storageSize];
-static bool s_cpuStorageUsed = false;
+// What the last cpu deleted was built in, which the next one gets.
+static void* s_freeStorage = nullptr;
 
 void* PCSX::R3000Acpu::operator new(size_t size) {
-    // The tests can have a second one alive for a moment.
-    if (s_cpuStorageUsed || size > sizeof(s_cpuStorage)) return ::operator new(size);
-    s_cpuStorageUsed = true;
-    return s_cpuStorage;
+    assert(size <= c_storageSize);
+    if (s_freeStorage) return std::exchange(s_freeStorage, nullptr);
+    return ::operator new(c_storageSize, c_storageAlignment);
 }
 
 void PCSX::R3000Acpu::operator delete(void* ptr) {
-    if (ptr == s_cpuStorage) {
-        s_cpuStorageUsed = false;
-    } else {
-        ::operator delete(ptr);
-    }
+    if (!ptr) return;
+    // With several emulators alive, as in the tests, there can be one already.
+    void* const old = std::exchange(s_freeStorage, ptr);
+    if (old) ::operator delete(old, c_storageAlignment);
 }
 
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::Interpreted() {

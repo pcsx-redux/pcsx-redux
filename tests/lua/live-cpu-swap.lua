@@ -180,6 +180,11 @@ local function swap()
             return fail(6, 'the state changed across switch ' .. swaps .. ':\n' .. table.concat(diff, '\n'))
         end
         if regs ~= PCSX.getRegisters() then return fail(9, 'the registers moved') end
+        local symbol
+        for address, name in PCSX.iterateSymbols() do
+            if address == 0x8010002c then symbol = name end
+        end
+        if symbol ~= 'live_swap_loop' then return fail(10, 'the symbol was lost') end
         swaps = swaps + 1
         if swaps == 16 then return PCSX.quit(0) end
         PCSX.resumeEmulator()
@@ -194,6 +199,7 @@ LiveCPUSwapListener = PCSX.Events.createEventListener('GPU::Vsync', function()
             ffi.copy(PCSX.getMemPtr() + 0x100240, 'args://')
             PCSX.invalidateCache()
             regs.pc = 0x80100000
+            PCSX.insertSymbol(0x8010002c, 'live_swap_loop')
             PCSX.resumeEmulator()
         end)
     elseif frames > 30 and frames % 4 == 0 then
