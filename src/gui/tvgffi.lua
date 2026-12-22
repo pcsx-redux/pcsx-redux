@@ -137,6 +137,15 @@ makeMethods('tvg_lottie_animation_', {
     'apply_slot', 'del_slot', 'expressions_supported', 'gen_slot', 'get_marker', 'get_marker_info', 'get_markers_cnt',
     'get_volume', 'set_audio_resolver', 'set_marker', 'set_quality', 'set_volume', 'tween', 'tween_go', 'tween_to',
 }, animationMethods, true)
+
+-- The picture belongs to its animation, which therefore has to live as long as the picture is in use. Not ownPaint:
+-- dropping a reference also takes the picture out of its scene, and each call would drop one when collected.
+local pictureAnimations = setmetatable({}, { __mode = 'k' })
+function animationMethods:getPicture()
+    local picture = C.tvg_animation_get_picture(self)
+    if picture ~= nil then pictureAnimations[picture] = self end
+    return picture
+end
 ffi.metatype('struct _Tvg_Animation', { __index = animationMethods })
 
 -- Lua holds one reference on the paints it creates, and releases it when collected.

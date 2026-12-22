@@ -1298,3 +1298,28 @@ function TestIsoBuilder:test_audioIOErrors()
     builder:addAudioTrack(audioContent(2352, 1), '/dev/full')
     lu.assertErrorMsgContains('failed writing', function() builder:close() end)
 end
+
+function TestIsoBuilder:test_treeKeepsBuilderAlive()
+    local weak = setmetatable({}, { __mode = 'v' })
+    local function build()
+        local builder = PCSX.isoBuilder(Support.File.buffer())
+        weak.builder = builder
+        local root = builder:createRoot(1)
+        builder:createFile(root, 'A.BIN', Support.File.buffer())
+        return root:firstChild()
+    end
+    local file = build()
+    local name = file:getName()
+    collectgarbage()
+    collectgarbage()
+    lu.assertNotNil(weak.builder)
+    file:setHidden(true)
+    lu.assertTrue(file:isHidden())
+    lu.assertEquals(file:getName(), name)
+end
+
+function TestIsoBuilder:test_toBCD()
+    lu.assertEquals(PCSX.isoTools.toBCD(0), 0)
+    lu.assertEquals(PCSX.isoTools.toBCD(59), 0x59)
+    for _, value in ipairs({ -1, math.huge, 0 / 0 }) do lu.assertFalse((pcall(PCSX.isoTools.toBCD, value))) end
+end

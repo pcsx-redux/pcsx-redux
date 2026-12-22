@@ -211,3 +211,41 @@ function TestFile:test_close_lands_the_writes()
     if not ok then error(err, 0) end
     lu.assertEquals(short, 0)
 end
+
+-- A pb.Slice points into the memory of what it was made from: it keeps it alive, but no longer than itself.
+local function checkPBSliceSource(make)
+    local sources = setmetatable({}, { __mode = 'v' })
+    local function create(i)
+        local source, slice = make()
+        sources[i] = source
+        return slice
+    end
+    local slice = create(1)
+    collectgarbage()
+    collectgarbage()
+    lu.assertNotNil(sources[1])
+    local f = Support.File.buffer()
+    f:write(slice)
+    lu.assertEquals(tostring(f:readAt(11, 0)), 'hello world')
+
+    for i = 2, 21 do create(i) end
+    for i = 1, 4 do collectgarbage() end
+    local alive = 0
+    for i = 2, 21 do if sources[i] ~= nil then alive = alive + 1 end end
+    -- The last one can still be on the stack.
+    lu.assertTrue(alive <= 1, alive .. ' sources were not released')
+end
+
+function TestFile:test_pbSliceKeepsLuaBuffer()
+    checkPBSliceSource(function()
+        local buf = helloFile():read(11)
+        return buf, buf.pbSlice
+    end)
+end
+
+function TestFile:test_pbSliceKeepsSlice()
+    checkPBSliceSource(function()
+        local slice = helloFile():readAtToSlice(11, 0)
+        return slice, Support.sliceToPBSlice(slice)
+    end)
+end

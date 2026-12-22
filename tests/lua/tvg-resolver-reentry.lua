@@ -29,8 +29,21 @@ local n = 2000
 -- The animation is picked without a branch, so the compiled loop has no guard telling them apart.
 for i = 1, n do anims[1 + math.floor(i / (n / 2 + 1))]:setFrame(i % 60) end
 print(string.format('resolver calls %d over %d frames', calls, n / 2))
+-- A picture belongs to its animation, and has to keep it alive.
+local weak = setmetatable({}, { __mode = 'v' })
+local function orphanPicture()
+    local animation = tvg.LottieAnimation()
+    weak.animation = animation
+    return animation:getPicture()
+end
+local picture = orphanPicture()
+collectgarbage()
+collectgarbage()
+local kept = weak.animation ~= nil and picture:setOpacity(128) == 0
+print('animation kept alive by its picture', kept)
+picture = nil
 -- Released before quitting: a Lottie text animation finalized by lua_close crashes in ~TextImpl.
 anims = nil
 collectgarbage()
 collectgarbage()
-PCSX.quit(calls == n / 2 and 0 or 1)
+PCSX.quit(calls == n / 2 and kept and 0 or 1)
