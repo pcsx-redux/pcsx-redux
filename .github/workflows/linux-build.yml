@@ -32,7 +32,7 @@ jobs:
       env:
         TEST_RESULTS: /tmp/test-results
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           set-safe-directory: true
       - name: Check tests are in the vcxproj
@@ -41,6 +41,9 @@ jobs:
       - name: Check Lua tests are in the solution
         if: matrix.arch == 'x86_64'
         run: ./.github/scripts/check-sln-lua.sh
+      - name: Check pcsx-redux.nix matches the submodules
+        if: matrix.arch == 'x86_64'
+        run: ./.github/scripts/check-nix-pins.sh
       - name: Fetch submodules
         run: ./.github/scripts/update-submodules.sh
       - run: |
@@ -50,7 +53,7 @@ jobs:
           make -C src/mips/tests -j 2 PCSX_TESTS=true
           make -C src/mips/openbios -j 2 all
       - name: Install node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22.6.0'
       - name: Install jq
@@ -98,7 +101,7 @@ jobs:
           mv PCSX-Redux-${{ matrix.arch }}.AppImage PCSX-Redux-HEAD-${{ matrix.arch }}.AppImage
       - name: Upload PR build
         if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AppImage-linux-${{ matrix.arch }}
           path: PCSX-Redux-HEAD-${{ matrix.arch }}.AppImage
@@ -122,7 +125,7 @@ jobs:
         run: python3 ./.github/scripts/test-summary.py "$TEST_RESULTS" "Tests, Linux ${{ matrix.arch }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-linux-${{ matrix.arch }}
           path: /tmp/test-results

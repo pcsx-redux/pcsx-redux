@@ -16,7 +16,7 @@ jobs:
     container:
       image: ghcr.io/pcsx-redux/pcsx-redux-build:latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         set-safe-directory: true
     - name: Fetch submodules
@@ -24,7 +24,7 @@ jobs:
     - name: Build OpenBIOS
       run: make -C src/mips/openbios -j2
     - name: Upload results for MacOS build job
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: OpenBIOS
         path: |
@@ -36,7 +36,7 @@ jobs:
         apt install -y gcc-arm-none-eabi
         make -C src/pocketstation/openpsk
     - name: Upload OpenPSK for MacOS build job
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: OpenPSK
         path: src/pocketstation/openpsk/openpsk.bin
@@ -46,7 +46,7 @@ jobs:
         make -C src/mips/tests -j 2 PCSX_TESTS=true
         make -C src/mips/monitor/hosts/retail -j 2
     - name: Upload results for MacOS build job
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: tests
         path: |
@@ -57,7 +57,7 @@ jobs:
     runs-on: macos-15
     needs: build-openbios
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Install dependencies
       run: ./.github/scripts/install-brew-dependencies.sh
     - name: Fetch submodules
@@ -65,15 +65,15 @@ jobs:
     - name: Build PCSX-Redux
       run: make -j 2 all pcsx-redux-tests tools
     - name: Download OpenBIOS build
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         name: OpenBIOS
     - name: Download mips tests
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         name: tests
     - name: Download OpenPSK build
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         name: OpenPSK
     - name: Test
@@ -91,7 +91,7 @@ jobs:
     - name: Injecting OpenPSK
       run: cp openpsk.bin PCSX-Redux.app/Contents/Resources/share/pcsx-redux/resources
     - name: Install node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: '22.6.0'
     - name: Install jq
@@ -152,12 +152,12 @@ jobs:
     - name: Removing temporary dmg folder
       run: rm -rf dmgdir
     - name: Upload DMG
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: Dmg-arm
         path: '**/*.dmg'
     - name: Upload version
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: Version-arm
         path: version.json
@@ -167,19 +167,19 @@ jobs:
     needs: macos-arm-build-and-test
     if: github.event_name == 'push'
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Install node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: '22.6.0'
     - name: Create BUILD environment
       run: echo "BUILD=`echo ${GITHUB_SHA} | cut -c1-8`" >> $GITHUB_ENV
     - name: Download DMG
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         name: Dmg-arm
     - name: Download version
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         name: Version-arm
     - name: Distribute app

@@ -324,6 +324,14 @@ target("pcsx-redux", function()
                     "-sEXPORTED_RUNTIME_METHODS=FS,ccall,requestFullscreen",
                     -- IndexedDB backing for the persistent directory, mounted by the page.
                     "-lidbfs.js",
+                    -- Support.File.httpRequest goes through emscripten_fetch.
+                    "-sFETCH=1",
+                    -- Without this, FETCH opens an IndexedDB of its own before main()
+                    -- and startup waits on it; httpRequest never uses that cache.
+                    "-sFETCH_SUPPORT_INDEXEDDB=0",
+                    -- Without it, PCSX.addBreakpoint and a -exec script calling
+                    -- Support.File.httpRequest abort with "Unable to grow wasm table".
+                    "-sALLOW_TABLE_GROWTH=1",
                     "-Wl,--error-limit=0", {force = true})
     -- The virtual filesystem. findResource() walks seven candidate paths off
     -- m_binDir, and on wasm getExecutablePath() returns an empty string, so

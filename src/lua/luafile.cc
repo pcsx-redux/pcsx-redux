@@ -19,6 +19,17 @@
 
 #include "lua/luafile.h"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_js.h>
+#include <emscripten/fetch.h>
+
+#include <cctype>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+#endif
+
 #include "core/system.h"
 #include "lua-protobuf/pb.h"
 #include "lua/luawrapper.h"
@@ -28,6 +39,18 @@
 #include "support/zfile.h"
 
 namespace {
+
+#ifdef __EMSCRIPTEN__
+// xhr.open throws on a URL the browser cannot parse, before emscripten_fetch can report it.
+EM_JS(int, pcsxWasmUrlParses, (const char* url), {
+    try {
+        new URL(UTF8ToString(url), globalThis.location ? location.href : undefined);
+        return 1;
+    } catch (e) {
+        return 0;
+    }
+});
+#endif
 
 using LuaFile = PCSX::LuaFFI::LuaFile;
 
@@ -63,18 +86,102 @@ LuaFile* openFileWithCallback(const char* url, void (*callback)()) {
         new PCSX::UvFile(url, [callback]() { callback(); }, PCSX::g_system->getLoop(), PCSX::UvFile::DOWNLOAD_URL));
 }
 
-// Headers are full "Name: value" lines. The callback runs on the main loop with a null error on success; the body
-// pointer is only valid for the duration of the call.
-void httpRequest(const char* method, const char* url, const char* const* headers, uint64_t headerCount,
-                 const void* body, uint64_t bodySize, int64_t timeoutMs,
+// Headers are full "Name: value" lines joined by newlines, one string rather than an array of them: the wasm build's
+// FFI handed this function unreadable pointers from a Lua-filled pointer array. The callback runs on the main loop with
+// a null error on success; the body pointer is only valid for the duration of the call.
+void httpRequest(const char* method, const char* url, const char* headers, const void* body, uint64_t bodySize,
+                 int64_t timeoutMs,
                  void (*callback)(int64_t status, const void* body, uint64_t size, const char* error)) {
+    std::vector<std::string_view> lines;
+    for (std::string_view rest = headers ? headers : ""; !rest.empty();) {
+        auto nl = rest.find('\n');
+        auto line = rest.substr(0, nl);
+        if (!line.empty()) lines.push_back(line);
+        if (nl == std::string_view::npos) break;
+        rest.remove_prefix(nl + 1);
+    }
 #ifdef __EMSCRIPTEN__
-    callback(0, nullptr, 0, "HTTP requests are not supported on this platform");
+    // The browser's XHR does the transfer; its callbacks run on this (the main) thread once the event loop turns.
+    // Headers go to emscripten as a flat, null-terminated key/value array, and emscripten copies the strings.
+    struct Context {
+        void (*callback)(int64_t status, const void* body, uint64_t size, const char* error);
+        std::string body;
+    };
+    // XHR throws on a malformed method or header before emscripten_fetch can report anything, and the throw never
+    // reaches the callback, so everything it would refuse is refused here first.
+    auto isToken = [](std::string_view s) {
+        if (s.empty()) return false;
+        for (char c : s) {
+            if (std::isalnum(static_cast<unsigned char>(c))) continue;
+            if (std::string_view("!#$%&'*+-.^_`|~").find(c) == std::string_view::npos) return false;
+        }
+        return true;
+    };
+    auto fail = [callback](const char* why) { callback(0, nullptr, 0, why); };
+    emscripten_fetch_attr_t attr;
+    emscripten_fetch_attr_init(&attr);
+    std::string_view methodView = method;
+    if (methodView.size() >= sizeof(attr.requestMethod)) return fail("HTTP method name too long");
+    if (!isToken(methodView)) return fail("invalid HTTP method");
+    std::string upper(methodView);
+    for (auto& c : upper) c = std::toupper(static_cast<unsigned char>(c));
+    // Browsers refuse these three, and emscripten reads the EM_IDB_ names as IndexedDB commands, not requests.
+    if (upper == "CONNECT" || upper == "TRACE" || upper == "TRACK" || upper.starts_with("EM_IDB_")) {
+        return fail("HTTP method not supported in the browser");
+    }
+    std::vector<std::string> split;
+    for (auto line : lines) {
+        auto colon = line.find(':');
+        if (colon == std::string_view::npos) continue;
+        auto name = line.substr(0, colon);
+        auto value = line.substr(colon + 1);
+        while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.remove_prefix(1);
+        // XHR takes a header value as a ByteString; UTF-8 above ASCII decodes to code points it can refuse.
+        bool badValue = false;
+        for (char c : value) badValue |= c == '\r' || c == '\n' || c == '\0' || static_cast<unsigned char>(c) >= 0x80;
+        if (!isToken(name) || badValue) return fail("invalid HTTP header");
+        split.emplace_back(name);
+        split.emplace_back(value);
+    }
+    if (!pcsxWasmUrlParses(url)) return fail("invalid URL");
+    auto context = new Context{callback, std::string(reinterpret_cast<const char*>(body), bodySize)};
+    std::vector<const char*> pairs;
+    for (auto& str : split) pairs.push_back(str.c_str());
+    pairs.push_back(nullptr);
+
+    strcpy(attr.requestMethod, method);
+    attr.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY;
+    attr.requestHeaders = pairs.data();
+    if (bodySize) {
+        attr.requestData = context->body.data();
+        attr.requestDataSize = context->body.size();
+    }
+    attr.timeoutMSecs = timeoutMs > 0 ? timeoutMs : 0;
+    attr.userData = context;
+    // A non-2xx answer also lands in onerror, with its status and body; that is still a response, as on desktop.
+    // Status 0 is a transfer that never got one: a network error, a CORS refusal or a timeout.
+    auto done = [](emscripten_fetch_t* fetch) {
+        auto context = reinterpret_cast<Context*>(fetch->userData);
+        if (fetch->status == 0) {
+            context->callback(0, nullptr, 0, "request failed (network error, CORS refusal or timeout)");
+        } else {
+            context->callback(fetch->status, fetch->data, fetch->numBytes, nullptr);
+        }
+        emscripten_fetch_close(fetch);
+        delete context;
+    };
+    attr.onsuccess = done;
+    attr.onerror = done;
+    // A null return means emscripten could not even start the request, and then neither handler runs.
+    if (!emscripten_fetch(&attr, url)) {
+        callback(0, nullptr, 0, "unable to start the request");
+        delete context;
+    }
 #else
     PCSX::UvHttpRequest::Request request;
     request.method = method;
     request.url = url;
-    for (uint64_t i = 0; i < headerCount; i++) request.headers.emplace_back(headers[i]);
+    for (auto line : lines) request.headers.emplace_back(line);
     if (bodySize) request.body.assign(reinterpret_cast<const char*>(body), bodySize);
     request.timeoutMs = timeoutMs;
     PCSX::UvHttpRequest::start(std::move(request), PCSX::g_system->getLoop(),

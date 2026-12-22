@@ -47,6 +47,7 @@ class UI {
         bool empty() const { return filename.empty(); }
         void set(const PCSX::u8string &newfilename) {
             filename = newfilename;
+            forcePsExe = false;
             pauseAfterLoad = !g_system->running();
             if (!empty()) {
                 g_system->resume();
@@ -54,6 +55,7 @@ class UI {
         }
         PCSX::u8string &&get() { return std::move(filename); }
         bool hasToPause() { return pauseAfterLoad; }
+        bool forcePsExe = false;
 
       private:
         PCSX::u8string filename;
