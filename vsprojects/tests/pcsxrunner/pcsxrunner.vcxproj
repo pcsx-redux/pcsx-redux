@@ -292,6 +292,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\pcdrv.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\pcdrv-args.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\psyqo.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\report-scratchpad.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\rumble.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sio1-misc.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\srwrite.cc" />
@@ -309,6 +310,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-dma-dreq.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-dma-forced.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-fbrect.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-half-culled-quad.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-irq.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-dfe-480i.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-480i-wait.cc" />
@@ -348,6 +350,7 @@
     <ClCompile Include="..\..\..\tests\core\ffmpeg-audio-seek.cc" />
     <ClCompile Include="..\..\..\tests\core\ppf-diz.cc" />
     <ClCompile Include="..\..\..\tests\core\zfile-seek.cc" />
+    <ClCompile Include="..\..\..\tests\core\sstate-magic.cc" />
     <ClCompile Include="..\..\..\tests\core\file-seek.cc" />
     <ClCompile Include="..\..\..\tests\core\posixfile-getc.cc" />
     <ClCompile Include="..\..\..\tests\core\i18n.cc" />
@@ -356,12 +359,14 @@
     <ClCompile Include="..\..\..\tests\core\luawrapper-displaystack.cc" />
     <ClCompile Include="..\..\..\tests\core\pocketstation-flash-sync.cc" />
     <ClCompile Include="..\..\..\tests\core\pocketstation-sstate.cc" />
+    <ClCompile Include="..\..\..\tests\core\sio-baud-timer.cc" />
     <ClCompile Include="..\..\..\tests\core\spdwriter.cc" />
     <ClCompile Include="..\..\..\tests\core\commandline.cc" />
     <ClCompile Include="..\..\..\tests\core\gpulogger-hittest.cc" />
     <ClCompile Include="..\..\..\tests\core\gpu-field-skip.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-sio1.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-sio1-edges.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-bios.cc" />
     <ClCompile Include="..\..\..\tests\core\mdec-decoder.cc" />
     <ClCompile Include="..\..\..\tests\core\memorycard.cc" />
     <ClCompile Include="..\..\..\tests\core\memeditor-route.cc" />

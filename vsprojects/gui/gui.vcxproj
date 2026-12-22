@@ -177,6 +177,7 @@
     <ClCompile Include="..\..\src\gui\widgets\memory_observer.cc" />
     <ClCompile Include="..\..\src\gui\widgets\msan_viewer.cc" />
     <ClCompile Include="..\..\src\gui\widgets\named_savestates.cc" />
+    <ClCompile Include="..\..\src\gui\widgets\savestate_thumbnail.cc" />
     <ClCompile Include="..\..\src\gui\widgets\patches.cc" />
     <ClCompile Include="..\..\src\gui\widgets\pio-cart.cc" />
     <ClCompile Include="..\..\src\gui\widgets\pocketstation.cc" />
@@ -238,6 +239,7 @@
     <ClInclude Include="..\..\src\gui\widgets\memory_observer.h" />
     <ClInclude Include="..\..\src\gui\widgets\msan_viewer.h" />
     <ClInclude Include="..\..\src\gui\widgets\named_savestates.h" />
+    <ClInclude Include="..\..\src\gui\widgets\savestate_thumbnail.h" />
     <ClInclude Include="..\..\src\gui\widgets\patches.h" />
     <ClInclude Include="..\..\src\gui\widgets\pio-cart.h" />
     <ClInclude Include="..\..\src\gui\widgets\pocketstation.h" />

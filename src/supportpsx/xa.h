@@ -30,6 +30,7 @@ SOFTWARE.
 
 #include <span>
 #include <string>
+#include <vector>
 
 #include "supportpsx/adpcm.h"
 #include "supportpsx/iec-60908b.h"
@@ -86,6 +87,23 @@ class Writer {
     unsigned m_framesPerSector;
     ADPCM::Encoder m_encoder;
 };
+
+// An audio-only stream: tracks of the same settings, interleaved so the drive
+// plays any one of them by its channel number while it reads the stream at `speed`.
+struct StreamSettings {
+    Settings audio;      // the first track's channel number; the next tracks take the next ones
+    unsigned speed = 2;  // 1 or 2
+};
+
+// Appends the stream's raw sectors to `sectors`, numbered from LBA 0, and gives
+// why it cannot when it cannot, leaving `sectors` as it was. In each group of
+// 75 * speed * framesPerSector() / rate sectors, the i-th carries a sector of
+// track i on channel audio.channelNumber + i, and a sector no track has audio
+// for is a Form 2 one of zeroes. Each track's pcm is interleaved, left first in
+// stereo, and its last sector is marked as the end of the file. The stream is
+// whole groups, as many as the longest track needs.
+std::string encodeStream(const StreamSettings &settings, std::span<const std::vector<int16_t>> tracks,
+                         std::vector<uint8_t> &sectors);
 
 }  // namespace XA
 

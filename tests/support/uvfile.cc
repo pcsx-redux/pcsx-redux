@@ -328,8 +328,7 @@ TEST(UvFile, RedirectDownloadSizedToTarget) {
 
 // Asking for the size or eof of a download in progress leaves waitCache() usable afterwards.
 TEST(UvFile, WaitCacheAfterSizeAndEofDuringDownload) {
-    CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n0123456789"},
-                        std::chrono::milliseconds(300));
+    CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n0123456789"}, std::chrono::milliseconds(300));
     UvThreadOp::UvThread uvThread;
     IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
     EXPECT_NE(file->cacheProgress(), 1.0f);

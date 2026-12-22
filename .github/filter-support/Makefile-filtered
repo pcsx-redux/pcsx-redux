@@ -85,7 +85,7 @@ SRCS += $(wildcard third_party/cueparser/*.c)
 SRCS += $(wildcard third_party/iec-60908b/*.c)
 SRCS += third_party/ucl/src/n2e_99.c third_party/ucl/src/alloc.c
 
-TOOLS = authoring exe2elf exe2exe exe2iso midi2psm midi2spd modconv ps1-packer psyq-obj-parser
+TOOLS = authoring exe2elf exe2exe exe2iso midi2psm midi2spd modconv ps1-packer psyq-obj-parser vag
 
 ##############################################################################
 

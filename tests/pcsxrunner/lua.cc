@@ -124,6 +124,7 @@ TEST(LuaFile, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.file"), 0); }
 TEST(LuaFile, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.file"), 0); }
 TEST(LuaAdpcm, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.adpcm"), 0); }
 TEST(LuaAdpcm, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.adpcm"), 0); }
+TEST(LuaVag, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.vag"), 0); }
 TEST(LuaMdec, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.mdec"), 0); }
 TEST(LuaMdec, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.mdec"), 0); }
 TEST(LuaAudioPlayback, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.audioplayback"), 0); }
@@ -137,6 +138,7 @@ TEST(LuaGPUCopyBusy, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-copy-
 TEST(LuaGPUVRangeZero, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-vrange-zero"), 0); }
 TEST(LuaGPUResetDisplayY, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-reset-display-y"), 0); }
 TEST(LuaSStateLegacyField, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-legacy-field"), 0); }
+TEST(LuaGPUReadSaveState, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpuread-sstate"), 0); }
 TEST(LuaCompression, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.compression"), 0); }
 TEST(LuaCompression, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.compression"), 0); }
 TEST(LuaSQLite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sqlite"), 0); }
@@ -252,6 +254,7 @@ TEST(LuaPCWrite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcwrite"), 0)
 TEST(LuaSaveStateBranchSlot, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-branchslot"), 0); }
 TEST(LuaSaveStateSPUCnt, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-spucnt"), 0); }
 TEST(LuaSIO1TxIrq, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sio1-txirq"), 0); }
+TEST(LuaSIOBaudTimer, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sio-baud-timer"), 0); }
 TEST(LuaSaveStateResult, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-result"), 0); }
 TEST(LuaSPULogger, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.spulogger"), 0); }
 TEST(LuaWebServer, Interpreter) {

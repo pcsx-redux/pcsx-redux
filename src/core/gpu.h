@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <magic_enum/magic_enum_all.hpp>
 #include <memory>
@@ -207,6 +208,8 @@ class GPU {
         uint32_t control[256];
         uint8_t env[24];
         std::vector<uint16_t> vram;
+        uint32_t dataRet = 0;
+        uint32_t queryKeep = 0;
     };
     void snapshot(Snapshot &);
     void restore(const Snapshot &);
@@ -260,6 +263,7 @@ class GPU {
         m_copyBusyUntil = 0;
         vramConfigChanged();
         m_dataRet = 0;
+        m_queryKeep = 0;
         m_readLatchPending = false;
         m_readFifo->reset();
         m_processor->reset();
@@ -291,7 +295,8 @@ class GPU {
         uint16_t width, height;
         enum { BPP_16, BPP_24 } bpp;
     };
-    virtual ScreenShot takeScreenShot() { throw std::runtime_error("Not yet implemented"); }
+    // The displayed part of VRAM.
+    virtual ScreenShot takeScreenShot() { return takeScreenShot(m_display.info.depth == CtrlDisplayMode::CD_24BITS); }
 
     struct GPUStats {
         unsigned triangles = 0;
@@ -873,6 +878,33 @@ class GPU {
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         // Drawing time in CPU cycles, for GPUSTAT.26.
         uint32_t drawCycles() const;
+        // The GPU drops a triangle with an edge spanning 1024 or more columns or 512 or more rows, whether or
+        // not any vertex is off-screen (SCPH-5501, gpu-raster-phase14). A quad is the triangles (v0, v1, v2) and
+        // (v1, v2, v3), each tested on its own: one can be dropped while the other draws (SCPH-1000, SCPH-1001,
+        // SCPH-5501 and SCPH-7001, gpu-tpage-cull). v0-v3 is an edge of neither and is not tested (SCPH-1000,
+        // SCPH-5501 and SCPH-7001, gpu-raster-phase23 Q2/Q3). The drawing offset is added to the vertices
+        // without wrapping, so it cancels out of the spans.
+        //
+        // This is the range of vertices the surviving triangles use: 0-2, 1-3, 0-3, or nothing.
+        struct DrawnVertices {
+            unsigned first = 0, end = 0;
+            bool empty() const { return first == end; }
+            bool hasVertex(unsigned v) const { return (v >= first) && (v < end); }
+            bool hasTriangle(unsigned t) const { return hasVertex(t) && hasVertex(t + 2); }
+        };
+        DrawnVertices drawnVertices() const {
+            const auto overLimit = [this](unsigned a, unsigned b) {
+                return (std::abs(x[a] - x[b]) >= 1024) || (std::abs(y[a] - y[b]) >= 512);
+            };
+            if (overLimit(1, 2)) return {};
+            const bool drawFirst = !overLimit(0, 1) && !overLimit(2, 0);
+            if constexpr (shape == Shape::Quad) {
+                const bool drawSecond = !overLimit(1, 3) && !overLimit(3, 2);
+                if (drawSecond) return {drawFirst ? 0u : 1u, 4};
+            }
+            if (drawFirst) return {0, 3};
+            return {};
+        }
         void reset() override {
             m_state = READ_COLOR;
             m_count = 0;
@@ -1295,13 +1327,15 @@ class GPU {
         void generateStatsInfo() override {}
         void cumulateStats(GPUStats *) override {}
         void getVertices(AddTri &&, PixelOp) override {}
-        CtrlQuery(uint32_t value) : query(value & 0x07) {}
+        CtrlQuery(uint32_t value) : query(value & 0x0f) {}
         CtrlQuery(const CtrlQuery &other) = default;
         CtrlQuery(CtrlQuery &&other) = default;
         CtrlQuery &operator=(const CtrlQuery &other) = default;
-        enum QueryType { TextureWindow, DrawAreaStart, DrawAreaEnd, DrawOffset, GpuType, Unknown };
+        enum QueryType { TextureWindow, DrawAreaStart, DrawAreaEnd, DrawOffset, GpuType, Zero, Unknown };
+        // v2 GPU: 2-5 answer the E2h-E5h fields, 7 the version, 8 zero; 0, 1, 6 and 9-15 answer nothing.
         QueryType type() {
             if (query == 7) return GpuType;
+            if (query == 8) return Zero;
             if ((query <= 1) || (query >= 6)) {
                 return Unknown;
             }
@@ -1333,6 +1367,8 @@ class GPU {
     };
     Display m_display;
 
+    ScreenShot takeScreenShot(bool rgb24);
+
   private:
     Command m_defaultProcessor = {this};
 
@@ -1354,12 +1390,15 @@ class GPU {
     DrawingOffset m_lastOffset;
 
     uint32_t m_dataRet = 0;
+    // The bits a GP1(10h) answer keeps above its own field.
+    uint32_t m_queryKeep = 0;
     // Once a VRAM read of two words or more is drained, GPUREAD holds its first word.
     uint32_t m_readLatchNext = 0;
     bool m_readLatchPending = false;
     void drainReadLatch() {
         if (m_readLatchPending && (m_readFifo->size() == 0)) {
             m_dataRet = m_readLatchNext;
+            m_queryKeep = m_readLatchNext;
             m_readLatchPending = false;
         }
     }
