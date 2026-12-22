@@ -298,6 +298,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\srwrite.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\icache.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\irq-branch-slot.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\isc-const.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\bios-loadexe.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\spu-players.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\libc-routines.cc" />

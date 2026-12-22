@@ -105,9 +105,6 @@ inline void swlWriteWrapper(uint32_t address, uint32_t value) {
 inline void swrWriteWrapper(uint32_t address, uint32_t value) {
     PCSX::g_emulator->m_mem->write32Masked(address & ~3, value, PCSX::Memory::rightByteMask(address));
 }
-inline void SPU_writeRegisterWrapper(uint32_t addr, uint16_t value) {
-    PCSX::g_emulator->m_spu->writeRegister(addr, value);
-}
 
 using DynarecCallback = void (*)();  // A function pointer to JIT-emitted code
 using namespace Xbyak;
@@ -257,6 +254,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void handleKernelCall();
     void emitDispatcher();
     void uncompileAll();
+    void dropBlocks();  // The same as uncompileAll, with the emitted code for the RAM blocks
 
   public:
     DynaRecCPU() : R3000Acpu("Dynarec (x86-64)") {}
@@ -287,8 +285,12 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     virtual void invalidateCache() override final {
         memset(m_regs.iCacheAddr, 0xff, sizeof(m_regs.iCacheAddr));
         memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
-        m_invalidateBlocks();
+        dropBlocks();
     }
+
+    // The guest is about to invalidate i-cache lines with isolated stores. Drop the code compiled from
+    // memory, but leave the tags and words those stores and loads work on.
+    virtual void biuCacheFlush() override final { dropBlocks(); }
 
     virtual void SetPGXPMode(uint32_t pgxpMode) final {
         if (pgxpMode != 0) {
@@ -413,6 +415,13 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         emitMemberFunctionCall(func, object);
     }
 
+    // A default argument doesn't reach a call through a member function pointer, so pass it.
+    void callRead32() {
+        static_assert(static_cast<int>(PCSX::Memory::ReadType::Data) == 0);
+        gen.xor_(arg3, arg3);
+        callMemoryFunc(&PCSX::Memory::read32);
+    }
+
     template <typename T>
     void callGTEFunc(T func) {
         void* object = PCSX::g_emulator->m_gte.get();
@@ -420,6 +429,22 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         emitMemberFunctionCall(func, object);
     }
 
+    /* A load or store at a constant address compiles to a host memory access. With SR.IsC set it may
+       have to go to the i-cache instead, which Memory decides, so nothing compiled then does that, and
+       setting IsC drops the blocks compiled before if one of them did. */
+    bool m_directAccessCompiled = false;
+    const void* directAccess(const void* pointer) {
+        if (m_regs.CP0.n.Status & 0x10000) return nullptr;
+        if (pointer) m_directAccessCompiled = true;
+        return pointer;
+    }
+    const void* directRead(uint32_t addr) { return directAccess(PCSX::g_emulator->m_mem->pointerRead(addr)); }
+    const void* directWrite(uint32_t addr, int size) {
+        return directAccess(PCSX::g_emulator->m_mem->pointerWrite(addr, size));
+    }
+    static void dropDirectAccessWrapper(DynaRecCPU* that) {
+        if (that->m_directAccessCompiled) that->dropBlocks();
+    }
     static void exceptionWrapper(DynaRecCPU* that, int32_t e, int32_t bd) { that->exception(e, bd); }
     static void recErrorWrapper(DynaRecCPU* that) { that->error(); }
 
@@ -647,6 +672,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
 
     template <bool readSR>
     void testSoftwareInterrupt();
+    void handleIsolation();
 
     // Prepare for a call to a C++ function and then actually emit it
     template <typename T>

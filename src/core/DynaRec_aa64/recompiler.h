@@ -86,10 +86,6 @@ static uint16_t read16Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem
 // a fault would need the block to stop at the access, which the dynarec can't do, so it keeps the old behaviour.
 static uint32_t read32Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read32(address); }
 
-static void SPU_writeRegisterWrapper(uint32_t addr, uint16_t value) {
-    PCSX::g_emulator->m_spu->writeRegister(addr, value);
-}
-
 static void write8Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write8(address, value); }
 static void write16Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write16(address, value); }
 static void write32Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write32(address, value); }
@@ -322,6 +318,22 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void uncompileAll();
 
     // Class Wrapper Functions
+    /* A load or store at a constant address compiles to a host memory access. With SR.IsC set it may
+       have to go to the i-cache instead, which Memory decides, so nothing compiled then does that, and
+       setting IsC drops the blocks compiled before if one of them did. */
+    bool m_directAccessCompiled = false;
+    const void* directAccess(const void* pointer) {
+        if (m_regs.CP0.n.Status & 0x10000) return nullptr;
+        if (pointer) m_directAccessCompiled = true;
+        return pointer;
+    }
+    const void* directRead(uint32_t addr) { return directAccess(PCSX::g_emulator->m_mem->pointerRead(addr)); }
+    const void* directWrite(uint32_t addr, int size) {
+        return directAccess(PCSX::g_emulator->m_mem->pointerWrite(addr, size));
+    }
+    static void dropDirectAccessWrapper(DynaRecCPU* that) {
+        if (that->m_directAccessCompiled) that->uncompileAll();
+    }
     static void exceptionWrapper(DynaRecCPU* that, int32_t e, int32_t bd) { that->exception(e, bd); }
     static void recClearWrapper(DynaRecCPU* that, uint32_t address) { that->Clear(address, 1); }
     static void recBranchTestWrapper(DynaRecCPU* that) { that->branchTest(); }
@@ -370,6 +382,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
         uncompileAll();  // Mark all blocks as uncompiled
     }
+
+    // The guest is about to invalidate i-cache lines with isolated stores. Drop the code compiled from
+    // memory, but leave the tags and words those stores and loads work on.
+    virtual void biuCacheFlush() override final { uncompileAll(); }
 
     virtual void SetPGXPMode(uint32_t pgxpMode) final {
         if (pgxpMode != 0) {
@@ -618,6 +634,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
 
     template <bool loadSR>
     void testSoftwareInterrupt();
+    void handleIsolation();
 
     void loadGTEDataRegister(Register dest, int index);
     void emitGTEWrite(bool ctrl, unsigned reg);

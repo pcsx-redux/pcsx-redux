@@ -78,6 +78,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\irq-branch-slot.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\isc-const.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\bios-loadexe.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

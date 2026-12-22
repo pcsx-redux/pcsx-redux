@@ -128,6 +128,7 @@ void DynaRecCPU::error() {
 }
 
 void DynaRecCPU::uncompileAll() {
+    m_directAccessCompiled = false;
     constexpr int biosSize = 0x80000;
     for (auto i = 0; i < m_ramSize / 4; i++) {  // Mark all RAM blocks as uncompiled
         m_ramBlocks[i] = m_uncompiledBlock;

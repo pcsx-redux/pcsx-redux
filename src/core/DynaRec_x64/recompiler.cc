@@ -20,6 +20,7 @@
 #include "recompiler.h"
 
 #if defined(DYNAREC_X86_64)
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 
@@ -138,6 +139,7 @@ void DynaRecCPU::error() {
 }
 
 void DynaRecCPU::uncompileAll() {
+    m_directAccessCompiled = false;
     constexpr int biosSize = 0x80000;
     for (auto i = 0; i < m_ramSize / 4; i++) {  // Mark all RAM blocks as uncompiled
         m_ramBlocks[i] = m_uncompiledBlock;
@@ -145,6 +147,12 @@ void DynaRecCPU::uncompileAll() {
     for (auto i = 0; i < biosSize / 4; i++) {  // Mark all BIOS blocks as uncompiled
         m_biosBlocks[i] = m_uncompiledBlock;
     }
+}
+
+void DynaRecCPU::dropBlocks() {
+    m_invalidateBlocks();
+    std::fill_n(m_biosBlocks, 0x80000 / 4, m_uncompiledBlock);
+    m_directAccessCompiled = false;
 }
 
 void DynaRecCPU::flushCache() {
