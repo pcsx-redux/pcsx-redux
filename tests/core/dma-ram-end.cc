@@ -30,10 +30,12 @@
 #include "core/arguments.h"
 #include "core/commandline.h"
 #include "core/gpu.h"
+#include "core/mdec-decoder.h"
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
 #include "core/psxmem.h"
 #include "core/r3000a.h"
+#include "core/sstate.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
 #include "spu/interface.h"
@@ -363,4 +365,117 @@ TEST_F(DMARamEnd, GpuBlockSizeZeroDoesNotDivide) {
     setRam(false);
     m_emulator->m_gpu->writeStatus(0x04000002);
     dma(2, 0x1000, 1u << 16, 0x01000201);
+}
+
+// Four macroblocks of flat blocks, each luma block its own grey, in 32 words with padding: 512 words of
+// 15bpp picture. The same stream as nugget's tests/dma/ram-edge.
+class MDECRamEnd : public DMARamEnd {
+  protected:
+    static constexpr uint32_t c_stream = 0x10200;
+    static constexpr uint32_t c_picture = 0x20000;
+    static constexpr uint32_t c_pictureWords = 512;
+    static constexpr uint32_t c_inBcr = (1 << 16) | 32;
+    static constexpr uint32_t c_outBcr = (16 << 16) | 32;
+    static constexpr uint32_t c_window = 0x800000;
+
+    static uint32_t streamWord(unsigned i) {
+        if (i >= 24) return 0xfe00fe00;
+        const int dc = (i % 6 < 2) ? 0 : int(i) * 7 - 80;
+        return 0xfe000000 | (1 << 10) | (dc & 0x3ff);
+    }
+    void setUpMdec() {
+        setRam(false);
+        for (unsigned i = 0; i < 32; i++) setWram32(0x10000 + 4 * i, 0x08080808);
+        PCSX::MDECDecoder::Tables standard;
+        standard.setStandard();
+        memcpy(m_emulator->m_mem->m_wram + 0x10100, standard.scale, 128);
+        for (unsigned i = 0; i < 32; i++) setWram32(c_stream + 4 * i, streamWord(i));
+        reset();
+        dmaIn(0x40000001, 0x10000);
+        dmaIn(0x60000000, 0x10100);
+        dmaIn(0x38000020, c_stream);
+        dma(1, c_picture, c_outBcr, 0x01000200);
+        for (unsigned i = 0; i < c_pictureWords; i++) m_ref[i] = wram32(c_picture + 4 * i);
+        ASSERT_NE(m_ref[0], m_ref[4]);
+        ASSERT_NE(m_ref[0], m_ref[c_pictureWords - 1]);
+        reset();
+    }
+    void reset() {
+        m_hw->write32(0x1f801824, 0x80000000);
+        m_hw->write32(0x1f8010f4, 0x7f000000);
+    }
+    void dmaIn(uint32_t command, uint32_t madr) {
+        m_hw->write32(0x1f801820, command);
+        dma(0, madr, c_inBcr, 0x01000201);
+    }
+    bool error() { return m_hw->read32(0x1f8010f4) & 0x8000; }
+    uint32_t m_ref[c_pictureWords];
+};
+
+TEST_F(MDECRamEnd, StreamGoesOnIntoTheMirror) {
+    setUpMdec();
+    for (unsigned i = 0; i < 32; i++) setWram32((0x1fffe0 + 4 * i) & 0x1fffff, streamWord(i));
+    memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+    dmaIn(0x38000020, 0x1fffe0);
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), m_ref[i]) << i;
+    EXPECT_EQ(m_hw->read32(0x1f801080), 0x200060u);
+    EXPECT_FALSE(error());
+}
+
+TEST_F(MDECRamEnd, PictureGoesOnIntoTheMirror) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, 0x1fffe0, c_outBcr, 0x01000200);
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32((0x1fffe0 + 4 * i) & 0x1fffff), m_ref[i]) << i;
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x200000 + 4 * i), 0u) << i;
+    EXPECT_EQ(m_hw->read32(0x1f801090), 0x2007e0u);
+    EXPECT_FALSE(error());
+}
+
+TEST_F(MDECRamEnd, StreamStopsAtTheWindow) {
+    setUpMdec();
+    memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+    dmaIn(0x38000020, c_window - 0x20);
+    EXPECT_TRUE(error());
+    EXPECT_EQ(m_hw->read32(0x1f801080), c_window - 0x20);
+    EXPECT_EQ(m_hw->read32(0x1f801084), c_inBcr);
+    // The MDEC waits for the rest, so there is no picture.
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), 0u) << i;
+    EXPECT_NE(m_hw->read32(0x1f801098) & 0x01000000, 0u);
+}
+
+// DMA1 writes 15bpp pictures one 8x8 block at a time, 4 words a line.
+TEST_F(MDECRamEnd, PictureStopsAtTheWindow) {
+    for (uint32_t room : {8u, 32u}) {
+        SCOPED_TRACE(room);
+        setUpMdec();
+        const uint32_t madr = c_window - room * 4;
+        dmaIn(0x38000020, c_stream);
+        dma(1, madr, c_outBcr, 0x01000200);
+        EXPECT_TRUE(error());
+        EXPECT_EQ(m_hw->read32(0x1f801090), madr);
+        EXPECT_EQ(m_hw->read32(0x1f801094), c_outBcr);
+        for (unsigned i = 0; i < room; i++) {
+            EXPECT_EQ(wram32((madr + 4 * i) & 0x1fffff), (i % 8 < 4) ? m_ref[i] : 0u) << i;
+        }
+        for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(4 * i), 0u) << i;
+        TearDown();
+        SetUp();
+    }
+}
+
+// Pictures can be taken in pieces that are no whole number of macroblocks, with a save state in between.
+TEST_F(MDECRamEnd, SaveStateKeepsAHalfTakenMacroblock) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, 0x40000, (5 << 16) | 32, 0x01000200);
+    const std::string state = PCSX::SaveStates::save();
+    dma(1, 0x40000 + 160 * 4, (11 << 16) | 32, 0x01000200);
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
+    ASSERT_TRUE(PCSX::SaveStates::load(state));
+    EXPECT_EQ(wram32(0x40000 + 160 * 4), 0u);
+    dma(1, 0x40000 + 160 * 4, (11 << 16) | 32, 0x01000200);
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
 }

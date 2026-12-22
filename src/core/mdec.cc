@@ -20,7 +20,11 @@
 
 #include "core/mdec.h"
 
+#include <stdint.h>
 #include <string.h>
+
+#include <algorithm>
+#include <iterator>
 
 #include "core/debug.h"
 #include "core/logger.h"
@@ -70,10 +74,39 @@ void PCSX::MDEC::qtab_fromIqtab(unsigned char *qt, const int *iqtab) {
     MDECDecoder::quantTableFromPrescaled(qt, iqtab);
 }
 
-unsigned short *PCSX::MDEC::rl2blk(int *blk, unsigned short *mdec_rl) {
-    // Unbounded, as the chip reads: it keeps pulling halfwords for as long as
-    // DMA1 asks for pixels.
-    return const_cast<unsigned short *>(MDECDecoder::decodeMacroblock(blk, mdec_rl, m_tables));
+// Copies words of the run-length stream out of guest memory. Decoding can run on past what DMA0 gave, so
+// the address wraps at the RAM window like the MADR it came from. Unmapped pages read as all ones.
+void PCSX::MDEC::readStream(void *dest, uint32_t address, uint32_t words) const {
+    memset(dest, 0xff, words * 4);
+    auto &mem = g_emulator->m_mem;
+    auto *out = static_cast<uint8_t *>(dest);
+    while (words) {
+        const bool msan = mem->msanInitialized() && Memory::inMsanRange(address);
+        const uint32_t from = msan ? address & ~3 : address & (Memory::c_dmaWindow - 4);
+        const uint32_t run = std::min(words, (0x10000 - (from & 0xffff)) / 4);
+        if (auto *p = mem->getPointer<uint8_t>(from)) memcpy(out, p, run * 4);
+        out += run * 4;
+        address += run * 4;
+        words -= run;
+    }
+}
+
+// Decodes the next macroblock into block_buffer.
+void PCSX::MDEC::nextMacroblock() {
+    // Unbounded, as the chip reads: it keeps pulling halfwords for as long as DMA1 asks for pixels. One
+    // macroblock takes at most this many though: six blocks of a header and up to 64 codes, each of which
+    // moves on by one coefficient or more.
+    constexpr uint32_t c_maxHalfwords = 6 * (1 + DSIZE2);
+    uint32_t copy[(c_maxHalfwords + 1) / 2 + 1];
+    readStream(copy, mdec.rl, std::size(copy));
+    const uint16_t *stream = reinterpret_cast<uint16_t *>(copy) + ((mdec.rl & 2) ? 1 : 0);
+    int blk[DSIZE2 * 6];
+    mdec.rl += (MDECDecoder::decodeMacroblock(blk, stream, m_tables) - stream) * sizeof(uint16_t);
+    if (mdec.reg0 & MDEC0_RGB24) {
+        yuv2rgb15(blk, reinterpret_cast<uint16_t *>(mdec.block_buffer));
+    } else {
+        yuv2rgb24(blk, mdec.block_buffer);
+    }
 }
 
 void PCSX::MDEC::yuv2rgb15(int *blk, unsigned short *image) {
@@ -89,7 +122,7 @@ void PCSX::MDEC::init(void) {
     memset(&mdec, 0, sizeof(mdec));
     m_tables = {};
     scaletable_init();
-    mdec.rl = (uint16_t *)&PCSX::g_emulator->m_mem->m_wram[0x100000];
+    mdec.rl = mdec.rl_end = 0x100000;
 }
 
 // command register
@@ -114,7 +147,6 @@ uint32_t PCSX::MDEC::read1(void) {
 
 void PCSX::MDEC::dma0(uint32_t adr, uint32_t bcr, uint32_t chcr) {
     int cmd = mdec.reg0;
-    int size;
 
     if (chcr != 0x01000201) {
         return;
@@ -123,9 +155,16 @@ void PCSX::MDEC::dma0(uint32_t adr, uint32_t bcr, uint32_t chcr) {
     /* mdec is STP till dma0 is released */
     mdec.reg1 |= MDEC1_STP;
 
-    size = (bcr >> 16) * (bcr & 0xffff);
+    const uint32_t size = (bcr >> 16) * (bcr & 0xffff);
     if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-        g_emulator->m_debug->checkDMA(0, adr, size * 4, false);
+        g_emulator->m_debug->checkDMA(0, adr, uint64_t(size) * 4, false);
+    }
+
+    // Past the end of the window the channel stops, and the MDEC waits for words that never come: DMA1
+    // gets nothing until a reset. HW::dmaExec sets MADR, BCR and the error.
+    if ((adr < Memory::c_dmaWindow) && (adr + uint64_t(size) * 4 > Memory::c_dmaWindow)) {
+        scheduleMDECINDMAIRQ(size / 4);
+        return;
     }
 
     switch (cmd >> 28) {
@@ -136,11 +175,11 @@ void PCSX::MDEC::dma0(uint32_t adr, uint32_t bcr, uint32_t chcr) {
                               _("MDEC decode issued with no scale table uploaded. Real hardware has no default "
                                 "here and will decode this to flat grey; send MDEC(3) before MDEC(1).\n"));
             }
-            mdec.rl = g_emulator->m_mem->getPointer<uint16_t>(adr);
+            mdec.rl = adr;
             /* now the mdec is busy till all data are decoded */
             mdec.reg1 |= MDEC1_BUSY;
             /* detect the end of decoding */
-            mdec.rl_end = mdec.rl + (size * 2);
+            mdec.rl_end = mdec.rl + size * 4;
 
             /* sanity check */
             if (mdec.rl_end <= mdec.rl) {
@@ -157,11 +196,9 @@ void PCSX::MDEC::dma0(uint32_t adr, uint32_t bcr, uint32_t chcr) {
 
         case 0x4:  // quantization table upload
         {
-            uint8_t *p = g_emulator->m_mem->getPointer<uint8_t>(adr);
-            // printf("uploading new quantization table\n");
-            // printmatrixu8(p);
-            // printmatrixu8(p + 64);
-            m_tables.setQuant(p, p + 64);
+            uint8_t tables[2 * DSIZE2];
+            readStream(tables, adr, sizeof(tables) / 4);
+            m_tables.setQuant(tables, tables + DSIZE2);
         }
 
             scheduleMDECINDMAIRQ(size / 4);
@@ -172,9 +209,9 @@ void PCSX::MDEC::dma0(uint32_t adr, uint32_t bcr, uint32_t chcr) {
             // dropped on the floor, which meant a custom table silently decoded
             // with the standard one: correct-looking output here, different output
             // on hardware, and no diagnostic either way.
-            const int16_t *p = g_emulator->m_mem->getPointer<int16_t>(adr);
             int16_t table[DSIZE2];
-            for (unsigned i = 0; i < DSIZE2; i++) table[i] = SWAP_LE16(p[i]);
+            readStream(table, adr, sizeof(table) / 4);
+            for (unsigned i = 0; i < DSIZE2; i++) table[i] = SWAP_LE16(table[i]);
             m_tables.setScale(table);
             scaleTableUploaded = true;
             warnedNoScaleTable = false;
@@ -200,22 +237,36 @@ void PCSX::MDEC::scheduledCallback0() {
 #define SIZE_OF_24B_BLOCK (16 * 16 * 3)
 #define SIZE_OF_16B_BLOCK (16 * 16 * 2)
 
-void PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
-    int blk[DSIZE2 * 6];
-    uint8_t *image;
-    int size;
-    int dmacnt;
+// Where the n-th word that DMA1 moves goes, counted from the start of the transfer. A 15bpp macroblock comes
+// out of the chip one 8x8 block after the other, and DMA1 puts each where it belongs in the 16x16 picture.
+// Only that depth has been measured; 24bpp is taken in memory order.
+uint32_t PCSX::MDEC::dma1Word(uint32_t n) const {
+    if (!(mdec.reg0 & MDEC0_RGB24) || mdec.block_buffer_pos) return n;
+    const uint32_t block = (n / 32) % 4;
+    const uint32_t line = (n / 4) % 8;
+    return (n & ~127) + (block & 2) * 32 + (block & 1) * 4 + line * 8 + n % 4;
+}
 
+uint32_t PCSX::MDEC::dma1Blocks(uint32_t adr, uint32_t bcr) const {
+    const uint32_t blocks = bcr >> 16;
+    const uint32_t blockSize = bcr & 0xffff;
+    if ((adr >= Memory::c_dmaWindow) || (adr + uint64_t(blocks) * blockSize * 4 <= Memory::c_dmaWindow)) return blocks;
+    const uint32_t room = (Memory::c_dmaWindow - adr) / 4;
+    for (uint32_t n = 0; n < blocks * blockSize; n++) {
+        if (dma1Word(n) >= room) return n / blockSize;
+    }
+    return blocks;
+}
+
+void PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
     if (chcr != 0x01000200) return;
 
-    size = (bcr >> 16) * (bcr & 0xffff);
-    /* size in byte */
-    size *= 4;
-    /* I guess the memory speed is limitating */
-    dmacnt = size;
-    g_emulator->m_mem->msanDmaWrite(adr, size);
+    const uint32_t words = (bcr >> 16) * (bcr & 0xffff);
+    const uint64_t bytes = uint64_t(words) * 4;
+    auto &mem = g_emulator->m_mem;
+    mem->msanDmaWrite(adr, bytes);
     if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-        g_emulator->m_debug->checkDMA(1, adr, size, true);
+        g_emulator->m_debug->checkDMA(1, adr, bytes, true);
     }
 
     if (!(mdec.reg1 & MDEC1_BUSY)) {
@@ -224,71 +275,43 @@ void PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
         mdec.pending_dma1.bcr = bcr;
         mdec.pending_dma1.chcr = chcr;
         /* do not free the dma */
-    } else {
-        image = g_emulator->m_mem->getPointer<uint8_t>(adr);
-
-        if (mdec.reg0 & MDEC0_RGB24) {
-            /* 16 bits decoding
-             * block are 16 px * 16 px, each px are 2 byte
-             */
-
-            /* there is some partial block pending ? */
-            if (mdec.block_buffer_pos != 0) {
-                int n = mdec.block_buffer - mdec.block_buffer_pos + SIZE_OF_16B_BLOCK;
-                /* TODO: check if partial block do not  larger than size */
-                memcpy(image, mdec.block_buffer_pos, n);
-                image += n;
-                size -= n;
-                mdec.block_buffer_pos = 0;
-            }
-
-            while (size >= SIZE_OF_16B_BLOCK) {
-                mdec.rl = rl2blk(blk, mdec.rl);
-                yuv2rgb15(blk, (uint16_t *)image);
-                image += SIZE_OF_16B_BLOCK;
-                size -= SIZE_OF_16B_BLOCK;
-            }
-
-            if (size != 0) {
-                mdec.rl = rl2blk(blk, mdec.rl);
-                yuv2rgb15(blk, (uint16_t *)mdec.block_buffer);
-                memcpy(image, mdec.block_buffer, size);
-                mdec.block_buffer_pos = mdec.block_buffer + size;
-            }
-
-        } else {
-            /* 24 bits decoding
-             * block are 16 px * 16 px, each px are 3 byte
-             */
-
-            /* there is some partial block pending ? */
-            if (mdec.block_buffer_pos != 0) {
-                int n = mdec.block_buffer - mdec.block_buffer_pos + SIZE_OF_24B_BLOCK;
-                /* TODO: check if partial block do not  larger than size */
-                memcpy(image, mdec.block_buffer_pos, n);
-                image += n;
-                size -= n;
-                mdec.block_buffer_pos = 0;
-            }
-
-            while (size >= SIZE_OF_24B_BLOCK) {
-                mdec.rl = rl2blk(blk, mdec.rl);
-                yuv2rgb24(blk, image);
-                image += SIZE_OF_24B_BLOCK;
-                size -= SIZE_OF_24B_BLOCK;
-            }
-
-            if (size != 0) {
-                mdec.rl = rl2blk(blk, mdec.rl);
-                yuv2rgb24(blk, mdec.block_buffer);
-                memcpy(image, mdec.block_buffer, size);
-                mdec.block_buffer_pos = mdec.block_buffer + size;
-            }
-        }
-
-        /* define the power of mdec */
-        scheduleMDECOUTDMAIRQ((int)((dmacnt * MDEC_BIAS)));
+        return;
     }
+
+    // A macroblock is 16x16 pixels of 2 or 3 bytes. The transfer takes as many words as it asked for,
+    // whatever that is in macroblocks: the rest of the last one waits in block_buffer for the next.
+    const uint32_t blockSize = (mdec.reg0 & MDEC0_RGB24) ? SIZE_OF_16B_BLOCK : SIZE_OF_24B_BLOCK;
+    // Left over from a decode in the other depth.
+    if (mdec.block_buffer_pos >= blockSize) mdec.block_buffer_pos = 0;
+
+    if ((adr < Memory::c_dmaWindow) && (adr + bytes > Memory::c_dmaWindow)) {
+        // The words are moved one at a time until the first that falls out of the window.
+        const uint32_t room = (Memory::c_dmaWindow - adr) / 4;
+        const uint32_t pos = mdec.block_buffer_pos / 4;
+        for (uint32_t n = 0; n < words; n++) {
+            const uint32_t to = dma1Word(n);
+            if (to >= room) break;
+            if ((pos + n) % (blockSize / 4) == 0) nextMacroblock();
+            auto *p = mem->getPointer<uint8_t>(adr + to * 4);
+            if (p) memcpy(p, mdec.block_buffer + (pos + to) * 4 % blockSize, 4);
+        }
+    } else {
+        mem->forEachDMARun(adr, words, [&](uint32_t *image, uint32_t address, uint32_t run) {
+            while (run) {
+                if (mdec.block_buffer_pos == 0) nextMacroblock();
+                const uint32_t count = std::min(run, (blockSize - mdec.block_buffer_pos) / 4);
+                memcpy(image, mdec.block_buffer + mdec.block_buffer_pos, count * 4);
+                image += count;
+                run -= count;
+                mdec.block_buffer_pos += count * 4;
+                if (mdec.block_buffer_pos == blockSize) mdec.block_buffer_pos = 0;
+            }
+        });
+    }
+
+    /* define the power of mdec */
+    /* I guess the memory speed is limitating */
+    scheduleMDECOUTDMAIRQ(uint32_t(std::min<double>(bytes * double(MDEC_BIAS), INT32_MAX)));
 }
 
 void PCSX::MDEC::scheduledCallback1() {
@@ -316,12 +339,13 @@ void PCSX::MDEC::scheduledCallback1() {
      *
      */
 
-    /* this else if avoid to read outside memory */
-    if (mdec.rl >= mdec.rl_end) {
-        mdec.reg1 &= ~MDEC1_STP;
-        scheduledCallback0();
-        mdec.reg1 &= ~MDEC1_BUSY;
-    } else if (SWAP_LE16(*(mdec.rl)) == MDEC_END_OF_DATA) {
+    bool done = mdec.rl >= mdec.rl_end;
+    if (!done) {
+        uint16_t next[2];
+        readStream(next, mdec.rl, 1);
+        done = SWAP_LE16(next[(mdec.rl & 2) ? 1 : 0]) == MDEC_END_OF_DATA;
+    }
+    if (done) {
         mdec.reg1 &= ~MDEC1_STP;
         scheduledCallback0();
         mdec.reg1 &= ~MDEC1_BUSY;

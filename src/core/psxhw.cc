@@ -616,6 +616,10 @@ inline void PCSX::HW::dma0(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emula
 
 inline void PCSX::HW::dma1(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emulator->m_mdec->dma1(madr, bcr, chcr); }
 
+inline uint32_t PCSX::HW::dma1BlocksInWindow(uint32_t madr, uint32_t bcr) {
+    return g_emulator->m_mdec->dma1Blocks(madr, bcr);
+}
+
 inline bool PCSX::HW::dma2(uint32_t madr, uint32_t bcr, uint32_t chcr) {
     return g_emulator->m_gpu->dma(madr, bcr, chcr);
 }
