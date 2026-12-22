@@ -131,3 +131,9 @@ TEST(SaveStateThumbnail, RejectsHugeLengths) {
     ASSERT_NE(red, std::string::npos);
     EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap(data.replace(red, 2, "\x1a" + huge), false)));
 }
+
+TEST(SaveStateThumbnail, RejectsUnknownWireTypes) {
+    // Field 1 with wire type 7, which doesn't exist.
+    auto data = encodeHead("PCSX-Redux SaveState v5").substr(0, 29) + std::string("\x12\x02\x0f\x01", 4);
+    EXPECT_FALSE(PCSX::SaveStates::readThumbnail(wrap(data + std::string(200, 'x'), false)));
+}

@@ -908,6 +908,8 @@ std::optional<PCSX::SaveStates::Picture> PCSX::SaveStates::readThumbnail(IO<File
         return ret;
     } catch (const Protobuf::OutOfBoundError&) {
         return std::nullopt;
+    } catch (const Protobuf::CorruptedWireFormat&) {
+        return std::nullopt;
     }
 }
 
