@@ -193,8 +193,7 @@ class Debug {
         while (!list.empty()) removeBreakpoint(&*list.begin());
     }
     void removeAllBreakpoints() {
-        m_breakpoints.clear();
-        m_lastBP = nullptr;
+        while (!m_breakpoints.empty()) removeBreakpoint(&*m_breakpoints.begin());
     }
 
   private:
