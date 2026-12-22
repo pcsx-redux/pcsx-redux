@@ -38,6 +38,8 @@ class MDEC {
     uint32_t read1();
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
+    // How many blocks of that DMA1 land in the window in full. The first one that does not stops it.
+    uint32_t dma1Blocks(uint32_t madr, uint32_t bcr) const;
     void scheduledCallback0();
     void scheduledCallback1();
 
@@ -77,10 +79,13 @@ class MDEC {
     struct {
         uint32_t reg0;
         uint32_t reg1;
-        uint16_t *rl;
-        uint16_t *rl_end;
-        uint8_t *block_buffer_pos;
-        uint8_t block_buffer[16 * 16 * 3];
+        // Guest addresses in the run-length stream: what is decoded next, and the end of what DMA0 gave.
+        // Decoding can go on past the end, so rl can be ahead of rl_end.
+        uint32_t rl;
+        uint32_t rl_end;
+        // How much of block_buffer DMA1 already took, 0 when no macroblock is half sent.
+        uint32_t block_buffer_pos;
+        alignas(4) uint8_t block_buffer[16 * 16 * 3];
         struct _pending_dma1 pending_dma1;
     } mdec;
 
@@ -99,7 +104,9 @@ class MDEC {
     void yuv2rgb24(int *blk, uint8_t *image);
     void scaletable_init();
     void standardTables_init();
-    unsigned short *rl2blk(int *blk, unsigned short *mdec_rl);
+    void nextMacroblock();
+    void readStream(void *dest, uint32_t address, uint32_t words) const;
+    uint32_t dma1Word(uint32_t word) const;
 };
 
 }  // namespace PCSX

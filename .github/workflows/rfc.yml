@@ -1,11 +1,13 @@
 name: RFC
 
 # Keeps the rfc-moratorium status and the pinned Open RFCs issue current. See
-# RFC.md. The hourly run is what turns the status green once a window closes.
+# RFC.md. The hourly run is what gives a new head its status, and turns it green
+# once a window closes. Opening and pushing don't start a run: that queued a
+# runner per event to write a status which rarely changes.
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, labeled, unlabeled, closed]
+    types: [labeled, unlabeled]
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
