@@ -23,6 +23,7 @@
 
 #include "core/decode_xa.h"
 
+#include <algorithm>
 #include <array>
 
 #include "supportpsx/adpcm.h"
@@ -37,11 +38,10 @@ static void ADPCM_InitDecode(ADPCM_Decode_t *decp) {
 //===========================================
 // A sector holds 18 sound groups of 128 bytes: 16 header bytes, then 28 words
 // of 4 bytes. 4-bit audio has 8 blocks per group (block b is nibble b of each
-// word), 8-bit audio has 4 (block b is byte b of each word). The parameters of
-// block b are header byte 4 + b. Stereo puts the left channel in the even
+// word), 8-bit audio has 4 (block b is byte b of each word). Stereo puts the left channel in the even
 // blocks and the right channel in the odd ones.
-static void decodeBlock(ADPCM_Decode_t *state, const uint8_t *group, int block, bool eightBits, short *dest,
-                        int stride) {
+static void decodeBlock(ADPCM_Decode_t *state, const uint8_t *group, uint8_t header, int block, bool eightBits,
+                        short *dest, int stride) {
     using Decoder = PCSX::ADPCM::Decoder;
     constexpr int bits = Decoder::kXAFraction;
     constexpr int mask = (1 << bits) - 1;
@@ -52,10 +52,31 @@ static void decodeBlock(ADPCM_Decode_t *state, const uint8_t *group, int block, 
     };
     std::array<int32_t, 2> history = {(state->y0 << bits) | (state->fraction & mask),
                                       (state->y1 << bits) | ((state->fraction >> bits) & mask)};
-    Decoder::decodeXASamples(group[4 + block], expand, history, dest, stride);
+    Decoder::decodeXASamples(header, expand, history, dest, stride);
     state->y0 = history[0] >> bits;
     state->y1 = history[1] >> bits;
     state->fraction = (history[0] & mask) | ((history[1] & mask) << bits);
+}
+
+// The parameters of a block. 4-bit audio has two copies of them, 4 bytes apart, and 8-bit audio has
+// four. A SCPH-7001 takes a value that two or more copies hold, unless the four are two pairs. When
+// there is none it decodes the block with the parameters of the block before it.
+static uint8_t blockHeader(const uint8_t *group, int block, bool eightBits, uint8_t last) {
+    if (!eightBits) {
+        const uint8_t *copies = group + (block & 3) + (block & 4) * 2;
+        return copies[0] == copies[4] ? copies[0] : last;
+    }
+    const uint8_t copies[4] = {group[block], group[block + 4], group[block + 8], group[block + 12]};
+    int found = 0;
+    uint8_t value = last;
+    for (int i = 0; i < 4; i++) {
+        const int count = std::count(copies, copies + 4, copies[i]);
+        if (count < 2 || (found && copies[i] == value)) continue;
+        if (found) return last;
+        found = count;
+        value = copies[i];
+    }
+    return value;
 }
 
 static void xa_decode_data(xa_decode_t *xdp, unsigned char *srcp) {
@@ -64,15 +85,14 @@ static void xa_decode_data(xa_decode_t *xdp, unsigned char *srcp) {
     short *dest = xdp->pcm;
     for (int g = 0; g < 18; g++) {
         const uint8_t *group = srcp + g * 128;
-        if (xdp->stereo) {
-            for (int b = 0; b < blocks; b += 2) {
-                decodeBlock(&xdp->left, group, b, eightBits, dest, 2);
-                decodeBlock(&xdp->right, group, b + 1, eightBits, dest + 1, 2);
-                dest += 28 * 2;
-            }
-        } else {
-            for (int b = 0; b < blocks; b++) {
-                decodeBlock(&xdp->left, group, b, eightBits, dest, 1);
+        for (int b = 0; b < blocks; b++) {
+            xdp->header = blockHeader(group, b, eightBits, xdp->header);
+            if (xdp->stereo) {
+                const bool right = b & 1;
+                decodeBlock(right ? &xdp->right : &xdp->left, group, xdp->header, b, eightBits, dest + right, 2);
+                if (right) dest += 28 * 2;
+            } else {
+                decodeBlock(&xdp->left, group, xdp->header, b, eightBits, dest, 1);
                 dest += 28;
             }
         }

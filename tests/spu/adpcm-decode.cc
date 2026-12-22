@@ -25,8 +25,10 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <vector>
 
+#include "core/decode_xa.h"
 #include "gtest/gtest.h"
 #include "spu/adpcm.h"
 #include "supportpsx/adpcm.h"
@@ -178,4 +180,58 @@ TEST(XAAdpcmDecode, unitsRoundWithSixMoreBits) {
                                     -229, -199, -234, -124, -68, -48,  -109, -70,  -98,  -140, -35, -81, -28,  6}));
     EXPECT_EQ(decodeXA(0x0e), (std::vector<int32_t>{0,   -64, -64, 0, -64, -64, -64, 0, 0,   0,   0, 0,   -64, -64,
                                                     -64, 0,   -64, 0, 0,   0,   -64, 0, -64, -64, 0, -64, 0,   0}));
+}
+
+namespace {
+
+using Header = std::array<uint8_t, 16>;
+
+// A sector of noise. Its first sound group has 24h to 27h in every copy of its header, and the
+// second one `header`.
+std::vector<int16_t> decodeXASector(bool eightBits, const Header &header) {
+    std::vector<uint8_t> sector(8 + 2324);
+    sector[3] = sector[7] = eightBits ? 0x10 : 0x00;
+    uint32_t rng = 0x13579bdf;
+    for (size_t i = 8; i < sector.size(); i++) {
+        rng = rng * 1664525 + 1013904223;
+        sector[i] = rng >> 24;
+    }
+    for (unsigned i = 0; i < 16; i++) sector[8 + i] = 0x24 + (i & 3);
+    std::copy(header.begin(), header.end(), sector.begin() + 8 + 128);
+    auto xa = std::make_unique<xa_decode_t>();
+    EXPECT_EQ(xa_decode_sector(xa.get(), sector.data(), 1), 0);
+    return {xa->pcm, xa->pcm + 28 * (eightBits ? 4 : 8) * 2};
+}
+
+Header rows(std::array<uint8_t, 4> a, std::array<uint8_t, 4> b, std::array<uint8_t, 4> c, std::array<uint8_t, 4> d) {
+    Header header;
+    std::copy(a.begin(), a.end(), header.begin());
+    std::copy(b.begin(), b.end(), header.begin() + 4);
+    std::copy(c.begin(), c.end(), header.begin() + 8);
+    std::copy(d.begin(), d.end(), header.begin() + 12);
+    return header;
+}
+
+}  // namespace
+
+// Each damaged header and the one a SCPH-7001 decoded it as.
+TEST(XAAdpcmDecode, headerCopiesThatDisagree) {
+    const std::array<uint8_t, 4> a = {0x23, 0x24, 0x25, 0x26}, b = {0x11, 0x12, 0x13, 0x14};
+    const std::array<uint8_t, 4> c = {0x01, 0x02, 0x03, 0x04}, d = {0x31, 0x32, 0x33, 0x34};
+    const auto all = [](uint8_t v) { return std::array<uint8_t, 4>{v, v, v, v}; };
+    // 4-bit audio: two copies each, for the first four blocks and for the last four.
+    EXPECT_EQ(decodeXASector(false, rows(c, b, a, d)),
+              decodeXASector(false, rows(all(0x27), all(0x27), all(0x27), all(0x27))));
+    EXPECT_EQ(decodeXASector(false, rows(a, a, b, d)), decodeXASector(false, rows(a, a, all(0x26), all(0x26))));
+    EXPECT_EQ(decodeXASector(false, rows(b, c, a, a)), decodeXASector(false, rows(all(0x27), all(0x27), a, a)));
+    EXPECT_EQ(decodeXASector(false, rows(a, a, a, {0x23, 0x32, 0x25, 0x26})),
+              decodeXASector(false, rows(a, a, {0x23, 0x23, 0x25, 0x26}, {0x23, 0x23, 0x25, 0x26})));
+    // 8-bit audio: four copies.
+    EXPECT_EQ(decodeXASector(true, rows(c, b, a, d)),
+              decodeXASector(true, rows(all(0x27), all(0x27), all(0x27), all(0x27))));
+    EXPECT_EQ(decodeXASector(true, rows(a, a, b, d)), decodeXASector(true, rows(a, a, a, a)));
+    EXPECT_EQ(decodeXASector(true, rows(c, b, a, a)), decodeXASector(true, rows(a, a, a, a)));
+    EXPECT_EQ(decodeXASector(true, rows(b, b, a, a)),
+              decodeXASector(true, rows(all(0x27), all(0x27), all(0x27), all(0x27))));
+    EXPECT_EQ(decodeXASector(true, rows({0x01, 0x24, 0x25, 0x26}, a, a, a)), decodeXASector(true, rows(a, a, a, a)));
 }
