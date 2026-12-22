@@ -85,6 +85,10 @@ class AdsrEnvelope {
     // the sample being produced, which decides whether a step lands on it.
     int step(bool stopRequested, bool &channelOn, uint64_t sample);
 
+    // Level 0 at once and for good, until the next key-on: what SPUCNT bit 15 = 0 does.
+    void kill();
+    bool killed() const { return m_adsrx.get<exState>().value == ADSRState::Stopped; }
+
     // Current 0..0x400 volume factor (envelope_vol >> 5) mirror, as last produced
     // by step(). Reported by the voice register / debugger, not used by the mixer.
     int currentLevel() const { return m_adsrx.get<exVolume>().value; }

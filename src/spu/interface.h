@@ -226,6 +226,11 @@ class impl final : public SPUInterface {
             Enable = 1 << 15                // 15 0=Off, 1=On
         };
     };
+    // IRQ9 needs both bits: clearing either one drops the flag, and no match raises it.
+    static constexpr bool irqEnabled(uint16_t ctrl) {
+        return (ctrl & (ControlFlags::Enable | ControlFlags::IRQEnable)) ==
+               (ControlFlags::Enable | ControlFlags::IRQEnable);
+    }
 
     struct StatusFlags {
         enum : uint16_t {
@@ -368,6 +373,9 @@ class impl final : public SPUInterface {
     // SPUCNT as last written by the CPU, which is what a CPU read returns. The mixer's spuCtrl
     // may not have applied the write yet.
     uint16_t m_ctrlShadow = 0;
+    // The first sample that SPUCNT bit 15 = 0 reaches, while m_ctrlShadow has it at 0.
+    uint64_t m_offSample = 0;
+    void setEnabled(bool enabled, uint64_t cycle);
     // CTRL writes queued and not yet applied by the mixer. While any is, the mixer's SPUSTAT
     // bit 6 may predate an acknowledge the CPU has already written.
     std::atomic<uint32_t> m_ctrlWritesPending = 0;

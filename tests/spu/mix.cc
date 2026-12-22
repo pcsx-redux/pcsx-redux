@@ -501,6 +501,8 @@ TEST_F(SPUMix, ASilentVoiceIsModulated) {
     write(H_SPUoff1, 2);
     playLevel(0, 0x1080 + 64 * 16);
     write(0x0c14, 0x0800);
+    // The reverb unit reads its way through RAM too, and raises the same interrupt.
+    write(H_SPUReverbAddr, 0xffff);
     write(H_SPUirqAddr, (0x1080 + 32 * 16) >> 3);
     mix(200);
     const auto round = [&] {
@@ -558,6 +560,75 @@ TEST_F(SPUMix, MuteTakesNoiseToo) {
     write(H_SPUctrl, 0xbf00);
     mix(2);
     EXPECT_TRUE(silent(mix(300)));
+}
+
+// SPUCNT bit 15 at 0 ends every voice, and it takes a new key-on to hear one again.
+TEST_F(SPUMix, SwitchingTheSpuOffEndsTheVoices) {
+    const auto envx = [&] { return m_spu->readRegister(0x0c1c); };
+    playLevel(1);
+    mix(100);
+    EXPECT_GT(envx(), 0x7000);
+    write(H_SPUctrl, 0x4000);
+    mix(1);
+    auto out = mix(100);
+    EXPECT_EQ(out[0], 0);
+    EXPECT_EQ(out[2 * 99 + 1], 0);
+    EXPECT_EQ(envx(), 0);
+    write(H_SPUctrl, 0xc000);
+    out = mix(100);
+    EXPECT_EQ(out[2 * 99], 0);
+    EXPECT_EQ(envx(), 0);
+    write(H_SPUon1, 2);
+    out = mix(100);
+    EXPECT_GT(out[2 * 99], 0x6000);
+    EXPECT_GT(envx(), 0x7000);
+    // Off and on again between two samples.
+    write(H_SPUctrl, 0x4000);
+    write(H_SPUctrl, 0xc000);
+    out = mix(100);
+    EXPECT_GT(out[2 * 99], 0x6000);
+    EXPECT_GT(envx(), 0x7000);
+}
+
+// A key-on takes hold on an odd sample, one to three after the write. The SPU has to be on by then.
+// What ENVX says is what is heard.
+TEST_F(SPUMix, AKeyOnNeedsTheSpuOn) {
+    playLevel(1);
+    for (int phase = 0; phase < 2; phase++) {
+        for (int late = 0; late < 5; late++) {
+            SCOPED_TRACE(testing::Message() << phase << " " << late);
+            write(H_SPUctrl, 0x4000);
+            mix(20 + ((m_sample & 1) != static_cast<unsigned>(phase)));
+            write(H_SPUon1, 2);
+            if (late) mix(late);
+            write(H_SPUctrl, 0xc000);
+            const bool heard = mix(100)[2 * 99] != 0;
+            EXPECT_EQ(m_spu->readRegister(0x0c1c) != 0, heard);
+            if (late < 2) EXPECT_TRUE(heard);
+            if (late > 2) EXPECT_FALSE(heard);
+        }
+    }
+}
+
+// The readout goes on, and a key-on while the SPU is off sends it back to the start of the sample.
+TEST_F(SPUMix, TheReadoutGoesOnWhileTheSpuIsOff) {
+    write(H_SPUReverbAddr, 0xffff);
+    for (const bool rekeyed : {false, true}) {
+        playNoise({0x3fff}, {0x3fff}, false);
+        write(H_SPUirqAddr, (0x1080 + 32 * 16) >> 3);
+        mix(700);
+        write(H_SPUctrl, 0x4040);
+        mix(100);
+        if (rekeyed) write(H_SPUon1, 2);
+        mix(300);
+        EXPECT_EQ(m_spu->readRegister(H_SPUstat) & 0x40, 0);
+        write(H_SPUctrl, 0xc040);
+        int samples = 0;
+        for (; samples < 4000 && !(m_spu->readRegister(H_SPUstat) & 0x40); samples += 10) mix(10);
+        // Block 32 comes 896 samples after the key-on, 1100 of them were counted here already.
+        EXPECT_NEAR(samples, rekeyed ? 896 - 300 : 1792 + 896 - 1100, 40);
+        write(H_SPUctrl, 0xc000);
+    }
 }
 
 // What is in the reverb already goes on playing.

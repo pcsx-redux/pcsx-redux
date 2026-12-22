@@ -219,6 +219,11 @@ void PCSX::SPU::AdsrEnvelope::keyOn() {
     m_adsrx.get<exEnvelopeVol>().value = 0;
 }
 
+void PCSX::SPU::AdsrEnvelope::kill() {
+    m_adsrx.get<exState>().value = ADSRState::Stopped;
+    commit(0);
+}
+
 int PCSX::SPU::AdsrEnvelope::step(bool stopRequested, bool &channelOn, uint64_t sample) {
     if (stopRequested) {
         m_adsrx.get<exState>().value = ADSRState::Release;

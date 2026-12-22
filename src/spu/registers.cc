@@ -62,6 +62,7 @@ uint16_t PCSX::SPU::impl::reconstructEnvelope(int ch, uint64_t cycle) {
     // the frozen prefix stays out of the cache and out of the key-off comparison.
     const uint64_t firstStep = cp.serviceSample + AdpcmDecoder::kKeyOnSilentSamples;
     const uint64_t now = cycleToSample(cycle);
+    if (!(m_ctrlShadow & ControlFlags::Enable) && now >= std::max(m_offSample, cp.serviceSample)) return 0;
     const uint64_t steps = now >= firstStep ? now - firstStep + 1 : 0;
 
     // Copy the CPU-side shadow of the envelope for its CONFIGURATION only - attack/
@@ -123,6 +124,21 @@ uint16_t PCSX::SPU::impl::reconstructEnvelope(int ch, uint64_t cycle) {
     cp.cachedVol = walk.ex().get<exEnvelopeVol>().value;
     cp.cachedOn = on;
     return (uint16_t)cp.cachedVol;
+}
+
+// CPU side of SPUCNT bit 15. It ends every voice, and every key-on that is serviced while it is 0.
+// Off and on again between two samples goes unnoticed.
+void PCSX::SPU::impl::setEnabled(bool enabled, uint64_t cycle) {
+    const bool was = m_ctrlShadow & ControlFlags::Enable;
+    if (was == enabled) return;
+    const uint64_t sample = sampleAfter(cycle);
+    if (!enabled) {
+        m_offSample = sample;
+        return;
+    }
+    for (auto& cp : m_envelopeCheckpoint) {
+        if (cp.keyedOn && std::max(m_offSample, cp.serviceSample) < sample) cp.ended = true;
+    }
 }
 
 // Advance the walk's ADPCM cursor the way synthesizeVoice does before an envelope
@@ -350,6 +366,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
             }
 
             case H_SPUctrl:
+                setEnabled(val & ControlFlags::Enable, cycle);
                 m_ctrlShadow = val;
                 m_ctrlWritesPending++;
                 if (m_dmaWaiting) dma4Resume();
@@ -485,13 +502,15 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
     if (applyMixVolume(r, val)) return;
 
     switch (r) {
-        case H_SPUctrl:
-            // Writing IRQ9 Enable = 0 is the acknowledge: it is the only thing that clears
-            // the SPUSTAT flag, and writing it back to 1 is what re-arms the interrupt.
-            if (!(val & ControlFlags::IRQEnable)) spuStat &= ~StatusFlags::IRQFlag;
+        case H_SPUctrl: {
+            // Writing IRQ9 Enable = 0 is the acknowledge: only that, or SPU Enable = 0, clears
+            // the SPUSTAT flag, and having both at 1 again re-arms the interrupt.
+            if (!irqEnabled(val)) spuStat &= ~StatusFlags::IRQFlag;
+            const bool rearmed = irqEnabled(val) && !irqEnabled(spuCtrl);
+            spuCtrl = val;
             // The IRQ address compare holds while a voice reads the matching block, so re-arming
             // during that block raises IRQ9 again rather than waiting for the next pass.
-            if ((val & ControlFlags::IRQEnable) && !(spuCtrl & ControlFlags::IRQEnable)) {
+            if (rearmed) {
                 for (unsigned ch = 0; ch < MAXCHAN; ch++) {
                     const uint8_t* block = s_chan[ch].adpcm.block();
                     if (block && irqAddress >= block && irqAddress < block + 16) {
@@ -500,10 +519,10 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
                     }
                 }
             }
-            spuCtrl = val;
             m_ctrlWritesPending--;
             m_noise.setClock((spuCtrl & (ControlFlags::NoiseShiftMask | ControlFlags::NoiseStepMask)) >> 8);
             break;
+        }
 
         case H_SPUReverbAddr:
             // Any write restarts the sweep, one of the same value too. No value turns the unit off:
@@ -759,7 +778,7 @@ uint16_t PCSX::SPU::impl::readRegister(uint32_t reg) {
             // reaches the IRQ address, not whenever the mixer thread gets there in host time.
             // Otherwise SPUSTAT is polled freely.
             if (m_ctrlWritesPending.load() ||
-                ((readCtrl() & ControlFlags::IRQEnable) && !(spuStat & StatusFlags::IRQFlag))) {
+                (irqEnabled(readCtrl()) && !(spuStat & StatusFlags::IRQFlag))) {
                 catchUp(readerCycle());
             }
             const uint64_t half = cycleToSample(readerCycle()) % kCaptureRegionSamples;
@@ -1007,5 +1026,6 @@ void PCSX::SPU::impl::rebuildShadows() {
         m_fmodShadow[ch] = s_chan[ch].data.get<Chan::FMod>().value & static_cast<int>(FModRole::Target);
     }
     m_ctrlShadow = spuCtrl;
+    m_offSample = 0;
     m_ctrlWritesPending = 0;
 }

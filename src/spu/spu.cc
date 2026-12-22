@@ -189,6 +189,7 @@ void PCSX::SPU::impl::captureVoiceSample(int ch, int32_t &capVoice1Index, int32_
 // passes the address. Writing SPUCNT bit 6 = 0 is the acknowledge that clears the flag,
 // and the next match after the enable is written back to 1 fires again.
 void PCSX::SPU::impl::triggerIrq() {
+    if (!irqEnabled(spuCtrl)) return;
     if (spuStat & StatusFlags::IRQFlag) return;
     spuStat |= StatusFlags::IRQFlag;
     // Notify the main emulator.
@@ -225,7 +226,7 @@ bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
     const int blockFlags = decoded.flags;
 
     // The IRQ address matches the block being read, the one that starts 16 bytes before the cursor.
-    if (spuCtrl & ControlFlags::IRQEnable) {
+    if (irqEnabled(spuCtrl)) {
         if (irqAddress >= cursor - 16 && irqAddress < cursor) {
             // Debug flag.
             irqDone = 1;
@@ -330,6 +331,11 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
     // next. The capture buffers go on, and so does what is in the reverb (SCPH-1001, 5501, 7001).
     const bool unmuted = (spuCtrl & ControlFlags::Mute) != 0;
 
+    // SPUCNT bit 15 at 0 keeps every envelope at 0, and a voice does not come back when the bit does.
+    // Everything else runs on: the readout, key-on included, the capture buffers, noise, volume
+    // sweeps, the reverb (SCPH-1001, 5501 and 7001, nugget tests/spu/spu-off).
+    const bool enabled = (spuCtrl & ControlFlags::Enable) != 0;
+
     // A new PSX frequency was programmed.
     if (actFreq != usedFreq) VoiceChangeFrequency(voice);
 
@@ -363,6 +369,8 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         // three times. The readout already runs on the last samples of it.
         if (voice->adpcm.startupDelayActive()) {
             const int fetch = voice->adpcm.keyOnAge() - voice->adpcm.keyOnService();
+            // A key-on that is serviced while the SPU is off starts the readout, not the envelope.
+            if (fetch >= 0 && !enabled) voice->adsr.kill();
             if (fetch >= 0 && fetch < AdpcmDecoder::kKeyOnHeaderFetches) {
                 // Key-on clears this voice's ENDX bit when it is serviced.
                 if (fetch == 0) spuEndx &= ~(1u << ch);
@@ -382,13 +390,12 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         // A noise voice still walks its ADPCM stream. The decoded samples are
         // thrown away below, but the cursor advance, the IRQ address check and
         // the ENDX latch all hang off the block boundary.
-        if (!fillWindow(ch, voice)) {
-            // The voice ran off the end of its sample on a previous pass. It is silent
-            // now, but its capture mirror still fills: ns samples are already done this
+        if (!enabled || voice->adsr.killed() || !fillWindow(ch, voice)) {
+            // The voice was killed, or ran off the end of its sample on a previous pass. It is
+            // silent now, but its capture mirror still fills: ns samples are already done this
             // chunk, so write silence for the remaining n-ns.
             on = false;
-            voice->adsr.ex().get<exVolume>().value = 0;
-            voice->adsr.ex().get<exEnvelopeVol>().value = 0;
+            voice->adsr.kill();
             captureVoiceSilence(ch, capVoice1Index, capVoice3Index, ns, n);
             // The sweep keeps running for the rest of the chunk, and so does the readout.
             for (int rest = ns + 1; rest < n; rest++) voice->volume.step();
@@ -776,7 +783,7 @@ void PCSX::SPU::impl::mixChunk(int n) {
         const int out = (std::clamp(sum >> 1, -0x8000, 0x7fff) * level) >> 15;
         return static_cast<int16_t>(std::min(out, 0x7fff) / volumeDivisor);
     };
-    const bool reverbIrq = (spuCtrl & ControlFlags::IRQEnable) && irqAddress;
+    const bool reverbIrq = irqEnabled(spuCtrl) && irqAddress;
     m_reverb.irqIndex = reverbIrq ? static_cast<int>((irqAddress - spuRamBase) >> 1) : -1;
     for (ns = 0; ns < n; ns++) {
         SSumL[ns] += m_reverb.mixLeft(ns, m_mixPos + ns, spuMem, spuCtrl);
@@ -817,7 +824,7 @@ void PCSX::SPU::impl::mixChunk(int n) {
         if (mixIrqAddress) {
             mixIrqAddress = spuRamBase + ringPos * 2;
             for (ns = 0; ns < n; ns++) {
-                if ((spuCtrl & ControlFlags::IRQEnable) && irqAddress && irqAddress < spuRamBase + 0x1000) {
+                if (irqEnabled(spuCtrl) && irqAddress && irqAddress < spuRamBase + 0x1000) {
                     for (ch = 0; ch < 4; ch++) {
                         if (irqAddress >= mixIrqAddress + (ch * 0x400) &&
                             irqAddress < mixIrqAddress + (ch * 0x400) + 2) {
@@ -1064,6 +1071,7 @@ bool PCSX::SPU::impl::openWith(bool startThread) {
     m_mixPos = 0;
     m_lastHorizon = 0;
     m_ctrlShadow = 0;
+    m_offSample = 0;
     m_ctrlWritesPending = 0;
 
     // Prepare streaming.
