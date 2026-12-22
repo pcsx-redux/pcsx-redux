@@ -385,6 +385,7 @@ class GPU {
               length(other.length),
               pc(other.pc),
               origin(other.origin),
+              field(other.field),
               enabled(other.enabled),
               highlight(other.highlight) {}
         Logged &operator=(const Logged &other) {
@@ -394,6 +395,7 @@ class GPU {
             length = other.length;
             pc = other.pc;
             origin = other.origin;
+            field = other.field;
             enabled = other.enabled;
             highlight = other.highlight;
             overlay.reset();
@@ -431,6 +433,9 @@ class GPU {
         uint32_t pc;
 
         Origin origin;
+        // GPUSTAT.31 when the command was logged in NTSC 480i, where the renderers skip the rows of that field.
+        // -1 in the other modes.
+        int8_t field = -1;
 
         bool enabled = true;
         bool highlight = false;

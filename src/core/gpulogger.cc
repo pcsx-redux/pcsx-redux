@@ -324,6 +324,7 @@ void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin ori
     node->length = length;
     node->pc = m_followEmulator ? g_emulator->m_cpu->m_regs.pc : 0;
     node->frame = frame;
+    if ((gpu()->getStatusControl(8) & 0x2c) == 0x24) node->field = gpu()->readStatusFromBus() >> 31;
     node->generateStatsInfo();
     m_list.push_back(node);
     // GP1(09h) is logged before it applies, so a frame that closes the gate still counts as having it open.
@@ -479,14 +480,18 @@ void PCSX::GPULogger::replay(GPU* gpu) {
         // disabled node, and a sprite drawn before the frame sets its own would use it.
         gpu->restoreDrawEnvironment(m_environment);
     }
+    // Each command draws in the field it was logged in, not in the one the GPU is in now.
+    const int8_t oldField = gpu->m_fieldOverride;
     for (auto& node : m_list) {
         if (!node.enabled) continue;
+        if (node.field >= 0) gpu->m_fieldOverride = node.field;
         if (node.overlay && !node.overlay->empty()) {
             node.executeEdited(gpu, *node.overlay);
         } else {
             node.execute(gpu);
         }
     }
+    gpu->m_fieldOverride = oldField;
     gpu->vblank(true);
 }
 
@@ -502,10 +507,9 @@ bool PCSX::GPULogger::saveFrame(const std::filesystem::path& path) {
     GPUDumper out;
     out.beginFrame(file, m_vram.data<uint16_t>(), m_environment,
                    m_followEmulator ? g_emulator->m_cdrom->getCDRomID() : g_emulator->m_gpuDumpPlayer->gameID());
-    // In 480i the renderers skip the rows of the displayed field.
-    if ((m_environment.displayMode() & 0x2c) == 0x24) out.field(gpu()->readStatusFromBus() >> 31);
     for (auto& node : m_list) {
         if (!node.enabled) continue;
+        if (node.field >= 0) out.field(node.field);
         if (node.overlay && !node.overlay->empty()) {
             node.encodeEdited(out, *node.overlay);
         } else {

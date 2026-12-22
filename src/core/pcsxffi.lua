@@ -570,7 +570,10 @@ PCSX = {
             -- Writes the logged frame as a dump of its own, drawing what replay() does: edits applied, disabled
             -- nodes left out. False when no frame is logged, when the frame had the second 1MB of VRAM open,
             -- or when the file cannot be written. A refused frame leaves an existing file alone.
-            saveFrame = function(path) return C.saveGPUDumpPlayerFrame(path) end,
+            saveFrame = function(path)
+                if type(path) ~= 'string' then error('saveFrame requires a filename') end
+                return C.saveGPUDumpPlayerFrame(path)
+            end,
             getVRAM = function() return Support.File._createSliceWrapper(C.getGPUDumpPlayerVRAM()) end,
         },
     },
