@@ -111,7 +111,7 @@ class Interpolator {
 
     // Store one freshly decoded sample `fa` into the interpolation window so a
     // later getVal() can weight it. `unmuted` is the SPU-wide unmute control bit.
-    void storeVal(int fa, int interpolationType, bool unmuted);
+    void storeVal(int fa, int interpolationType);
 
     // Produce one resampled output sample at the current fractional pitch
     // position (gauss/cubic) / pitch increment (linear).

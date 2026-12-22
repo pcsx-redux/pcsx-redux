@@ -156,6 +156,8 @@ class SPUMix : public ::testing::Test {
     // `head` on. The other writes go out of the way.
     void startTape(uint16_t head) {
         write(H_SPUctrl, 0xc000);
+        // Writes count from the next sample on: the last tape stops before this one is erased.
+        mix(2);
         for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, 0);
         for (uint32_t r : {11, 18, 19, 26, 27, 28, 29}) write(H_Reverb + r * 2, at(20, 0));
         write(H_Reverb + 2 * 2, 0x7fff);
@@ -489,4 +491,38 @@ TEST_F(SPUMix, ASilentVoiceFollowsItsPitch) {
     EXPECT_FALSE(reads());
     write(0x0c14, 0x1000);
     EXPECT_TRUE(reads());
+}
+
+// SPUCNT bit 14 takes a voice out of the mix and out of the reverb input at once, and brings it back
+// the same way, whatever its pitch. The capture buffer never notices.
+TEST_F(SPUMix, MuteIsAfterTheCapture) {
+    playLevel(1);
+    write(0x0c14, 0x0200);
+    write(H_RVBon1, 2);
+    mix(600);
+    startTape(at(0, 8));
+    mix(400);
+    write(H_SPUctrl, 0x8080);
+    auto out = mix(400);
+    EXPECT_EQ(out[2 * 2], 0);
+    EXPECT_EQ(out[2 * 399], 0);
+    mix(200);
+    EXPECT_EQ(loud(download(0x800, 512)), 512);
+    write(H_SPUctrl, 0xc080);
+    out = mix(200);
+    EXPECT_GT(out[2 * 2], 0x6000);
+    write(H_SPUctrl, 0xc000);
+    EXPECT_NEAR(loud(download(c_area, c_region)), 300, 3);
+}
+
+// What is in the reverb already goes on playing.
+TEST_F(SPUMix, MuteLeavesTheReverb) {
+    upload(c_area, std::vector<uint16_t>(c_areaSize, 0x6000));
+    write(H_SPUReverbAddr, c_area >> 3);
+    write(H_SPUrvolL, 0x7fff);
+    write(H_SPUrvolR, 0x7fff);
+    write(H_SPUctrl, 0x8000);
+    const auto out = mix(100);
+    EXPECT_GT(out[2 * 99], 0x5000);
+    EXPECT_GT(out[2 * 99 + 1], 0x5000);
 }

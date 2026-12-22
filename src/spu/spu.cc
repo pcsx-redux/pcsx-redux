@@ -286,8 +286,7 @@ void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *
 bool PCSX::SPU::impl::fillWindow(int ch, SPUCHAN *voice) {
     while (voice->interp.owesSample()) {
         if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) return false;
-        voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>(),
-                               (spuCtrl & ControlFlags::Mute) != 0);
+        voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>());
         voice->interp.tookSample();
     }
     return true;
@@ -326,6 +325,10 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         // Clear the new-channel bit.
         newChannelMask &= ~(1 << ch);
     }
+
+    // SPUCNT bit 14 takes the voices out of the mix and the reverb input, from one sample to the
+    // next. The capture buffers go on, and so does what is in the reverb (SCPH-1001, 5501, 7001).
+    const bool unmuted = (spuCtrl & ControlFlags::Mute) != 0;
 
     // A new PSX frequency was programmed.
     if (actFreq != usedFreq) VoiceChangeFrequency(voice);
@@ -422,8 +425,8 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
                 sval = (envelope * voice->overlay.next(voice->interp.step())) >> kAdsrEnvelopeShift;
             }
         }
-        const int32_t left = (sval * voice->volume.leftLevel()) >> kVolumeShift;
-        const int32_t right = (sval * voice->volume.rightLevel()) >> kVolumeShift;
+        const int32_t left = unmuted ? (sval * voice->volume.leftLevel()) >> kVolumeShift : 0;
+        const int32_t right = unmuted ? (sval * voice->volume.rightLevel()) >> kVolumeShift : 0;
         // The scope shows what the voice sends, whatever the debug mute says.
         recordScope(ScopeLeft, ch, ns, left >> 1);
         recordScope(ScopeRight, ch, ns, right >> 1);

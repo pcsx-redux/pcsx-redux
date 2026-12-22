@@ -130,18 +130,11 @@ void PCSX::SPU::Interpolator::interpolateDown() {
 
 ////////////////////////////////////////////////////////////////////////
 
-void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType, bool unmuted) {
-    // A muted voice stores silence; otherwise the sample is clamped.
-    if (!unmuted)
-        fa = 0;
-    else {
-        // The floor is -32768, not -32767: an ADPCM block can decode to the
-        // bottom of the int16 range, and clamping one short of it shaves an
-        // LSB that then rides into every interpolation window the sample
-        // appears in.
-        if (fa > 32767L) fa = 32767L;
-        if (fa < -32768L) fa = -32768L;
-    }
+void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType) {
+    // The floor is -32768, not -32767: an ADPCM block can decode to the bottom of the int16
+    // range, and clamping one short of it shaves an LSB that then rides into every
+    // interpolation window the sample appears in.
+    fa = std::clamp(fa, -32768, 32767);
 
     if (interpolationType >= 2) {
         // Gauss/cubic interpolation.
