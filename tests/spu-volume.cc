@@ -53,3 +53,20 @@ TEST(SPUVoiceVolume, readerMatchesPerSampleSteppingAcrossLongGaps) {
         EXPECT_EQ(once.currentLeft(c_end), every.currentLeft(c_end)) << "sweep " << std::hex << c.sweep;
     }
 }
+
+// Above 6000h an exponential increase steps a quarter as often, but at most every 32768 samples. At
+// shifts 30 and 31 the slower rate overflows, and it steps every 32 and 64 (SCPH-1001, 5501, 7001).
+TEST(SPUVoiceVolume, slowestExponentialSweepsOverflowPastTheKnee) {
+    static constexpr struct {
+        int rate;
+        int samples;
+        int rise;
+    } c_sweeps[] = {{0x74, 65536, 2 * 7}, {0x78, 320, 10 * 7}, {0x7b, 320, 10 * 4}, {0x7c, 640, 10 * 7}};
+    for (const auto& c : c_sweeps) {
+        PCSX::SPU::VoiceVolume volume;
+        volume.applyLeft(0x3800);
+        volume.applyLeft(static_cast<int16_t>(0xc000 | c.rate));
+        for (int n = 0; n < c.samples; n++) volume.step(n);
+        EXPECT_EQ(volume.leftLevel(), 0x7000 + c.rise) << c.rate;
+    }
+}

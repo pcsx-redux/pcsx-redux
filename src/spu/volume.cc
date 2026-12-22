@@ -46,10 +46,13 @@ bool PCSX::SPU::VoiceVolume::moves(uint16_t raw) {
 // The sweep steps at the ADSR envelope's rate for the same shift, on the same counter: on silicon,
 // shift 12 adds +7 every other sample, shift 16 every 32nd sample, and shift 13 step 3 adds +4
 // every 4th sample. The exponential increase slows by 4 above 6000h like an ADSR exponential
-// attack. As there, no rate steps less often than every 32768 samples.
+// attack. As there, no rate steps less often than every 32768 samples, and above the knee shifts
+// 30 and 31 overflow and step like 16 and 17.
 uint64_t PCSX::SPU::VoiceVolume::period(const Track &track, uint16_t raw) {
     int shift = (raw >> 2) & 31;
-    if ((raw & kSweepExponential) && !(raw & kSweepDecrease) && track.level >= kExponentialKnee) shift += 2;
+    if ((raw & kSweepExponential) && !(raw & kSweepDecrease) && track.level >= kExponentialKnee) {
+        shift += shift < 30 ? 2 : -14;
+    }
     return shift > 11 ? uint64_t(1) << (std::min(shift, kMaxShift) - 11) : 1;
 }
 

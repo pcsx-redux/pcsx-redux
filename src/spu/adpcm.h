@@ -52,11 +52,22 @@ class AdpcmDecoder {
     // loop-start flag, ENDX is cleared on the first, and the envelope's first step comes on the
     // fifth. The readout starts two samples before that and runs unheard. A CPU write to the
     // repeat address only stops loop-start flags from replacing it once the third fetch has
-    // passed.
+    // passed. A start address written on the first two of them still counts (SCPH-5501, 7001).
     static constexpr int kKeyOnHeaderFetches = 3;
+    static constexpr int kKeyOnStartReads = 2;
     static constexpr int kKeyOnSilentSamples = 4;
     static constexpr int kKeyOnReadoutLead = 2;
     static constexpr uint64_t keyOnServiceSample(uint64_t applied) { return (applied + 1) | 1; }
+
+    // Key-offs are taken in the same two sample slots, and act on the sample before the one a
+    // key-on written together with them would be serviced on.
+    static constexpr uint64_t keyOffSample(uint64_t applied) { return keyOnServiceSample(applied) - 1; }
+    // A voice does not see key-ons and key-offs written in the slot of its last key-on or in the one
+    // after. In one slot the key-on wins, whichever was written first. SCPH-1000, 5501 and 7001.
+    static constexpr bool keyIgnored(uint64_t applied, uint64_t lastService) {
+        const uint64_t service = keyOnServiceSample(applied);
+        return service == lastService || service == lastService + 2;
+    }
 
     // Seed the timeline for a key-on that reached the mixer at sample `applied`.
     void startKeyOn(uint64_t applied) {
@@ -75,6 +86,8 @@ class AdpcmDecoder {
     bool readoutLeads() const {
         return startupDelayActive() && m_keyOnAge >= m_keyOnService + kKeyOnSilentSamples - kKeyOnReadoutLead;
     }
+    // Whether a key-on or key-off landing now is lost on this voice.
+    bool ignoresKeys() const { return startupDelayActive() && m_keyOnAge <= m_keyOnService + 1; }
     // Whether a repeat address write landing now holds against loop-start flags.
     bool repeatWriteLatches() const {
         return !startupDelayActive() || m_keyOnAge >= m_keyOnService + kKeyOnHeaderFetches;
@@ -106,8 +119,7 @@ class AdpcmDecoder {
     uint8_t *curr() const { return m_curr; }
     uint8_t *loop() const { return m_loop; }
     // The 16-byte block whose samples are being played, or nullptr before the first decode. Unlike
-    // curr(), it stays on that block after a loop-end redirect. Not saved: a loaded state has none
-    // until the next decode.
+    // curr(), it stays on that block after a loop-end redirect.
     uint8_t *block() const { return m_block; }
     void clearBlock() { m_block = nullptr; }
     void setStart(uint8_t *p) { m_start = p; }
@@ -144,7 +156,10 @@ class AdpcmDecoder {
     // Slots of the savestate's per-voice sample buffer. The interpolator uses 28 to 32.
     static constexpr int kTailSlot = 33;
     static constexpr int kTakenSlot = 38;
-    static constexpr int kSavedSlots = 39;
+    static constexpr int kBlockSlot = 39;  // 0 for none, or one more than the offset
+    static constexpr int kKeyOnAgeSlot = 40;  // 0 once the voice plays, or one more than the age
+    static constexpr int kKeyOnServiceSlot = 41;
+    static constexpr int kSavedSlots = 42;
     bool bufferExhausted() const { return m_pos >= kSamplesPerBlock; }
     int32_t takeSample() {
         m_taken++;
@@ -184,7 +199,8 @@ class AdpcmDecoder {
     uint8_t *m_block = nullptr;                // block being played
     int32_t m_s1 = 0;                          // last decoded sample (IIR history)
     int32_t m_s2 = 0;                          // next-to-last decoded sample (IIR history)
-    int m_keyOnAge = 1 << 30;                  // samples since key-on reached the mixer
+    static constexpr int kPlaying = 1 << 30;   // an age past any key-on
+    int m_keyOnAge = kPlaying;                 // samples since key-on reached the mixer
     int m_keyOnService = 0;                    // samples from that to the key-on service
     int32_t m_samples[kSamplesPerBlock] = {};  // the decoded block
     int m_pos = kSamplesPerBlock;              // read cursor into it

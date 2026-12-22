@@ -124,6 +124,16 @@ class SPUMix : public ::testing::Test {
         m_emulator->m_cpu->m_regs.cycle = m_sample * (PCSX::Emulator::m_psxClockSpeed / 44100);
         return out;
     }
+    // Mixes up to the CPU, which is a sample ahead of what mix() leaves, as the mixer thread does
+    // before a state is saved. Then follow() moves the CPU ahead again.
+    void catchUp() {
+        int16_t out[2];
+        m_spu->mixSynchronous(out, 1);
+    }
+    void follow() {
+        m_sample++;
+        m_emulator->m_cpu->m_regs.cycle = m_sample * (PCSX::Emulator::m_psxClockSpeed / 44100);
+    }
     static std::vector<int16_t> side(const std::vector<int16_t>& stereo, int which) {
         std::vector<int16_t> out(stereo.size() / 2);
         for (size_t i = 0; i < out.size(); i++) out[i] = stereo[i * 2 + which];
@@ -373,6 +383,7 @@ TEST_F(SPUMix, VoicesAndReverbShareOneClamp) {
     write(H_SPUmvolL, 0x1fff);
     write(H_SPUmvolR, 0x1fff);
     playLevel(1);
+    mix(4);
     playLevel(2);
     const auto out = mix(200);
     // 7FFFh through main volume 3FFEh / 8000h.
@@ -550,9 +561,374 @@ TEST_F(SPUMix, WritingEnvx) {
     oneShot[0] = 0x0100;
     upload(0x2000, oneShot);
     write(0x0c16, 0x2000 >> 3);
+    // The key-on takes the start address from the mixer, which has to have seen it.
+    mix(2);
     write(H_SPUon1, 2);
     mix(200);
     staysSilent();
+}
+
+// What ENVX says and what is heard agree in the corners too.
+TEST_F(SPUMix, EnvxWritesThatDoNothing) {
+    const auto envx = [&](int voice) { return m_spu->readRegister(0x0c0c + voice * 0x10); };
+    const auto silent = [&](int voice) {
+        EXPECT_EQ(envx(voice), 0);
+        const auto out = mix(2000);
+        EXPECT_TRUE(std::all_of(out.begin(), out.end(), [](int16_t v) { return v == 0; }));
+    };
+    int holds[2] = {};
+    // A voice that was never keyed on, over RAM that would be heard.
+    upload(0x0000, std::vector<uint16_t>(0x2000, 0x0044));
+    write(0x0c20, 0x3fff);
+    write(0x0c22, 0x3fff);
+    write(0x0c24, 0x1000);
+    write(0x0c2a, 0x1fdf);
+    mix(4);
+    write(0x0c2c, 0x6000);
+    mix(4);
+    silent(2);
+    // One released down to 0, if the SPU was off since.
+    playLevel(1);
+    write(0x0c1a, 0);
+    mix(100);
+    write(H_SPUoff1, 2);
+    mix(100);
+    write(H_SPUctrl, 0x4000);
+    mix(50);
+    write(H_SPUctrl, 0xc000);
+    mix(50);
+    write(0x0c1a, 0x1fdf);
+    write(0x0c1c, 0x6000);
+    mix(4);
+    silent(1);
+    // One whose key-on is still to come.
+    write(0x0c18, 0x7eff);  // attack, a step every 32768 samples
+    write(H_SPUon1, 2);
+    write(0x0c1c, 0x4000);
+    mix(40);
+    EXPECT_LE(envx(1), 7);
+    EXPECT_LE(std::abs(mix(1)[0]), 7);
+    // The level is held at 0 for the 4 samples after that too (SCPH-1001, 5501, 7001). The first
+    // write that holds is the 5th or 6th sample's, depending on where in its slot the key-on came.
+    write(0x0c18, 0x7fff);  // an attack that never steps
+    write(0x0c1a, 0x1fdf);
+    for (int parity = 0; parity < 2; parity++) {
+        int first = -1;
+        for (int after = 0; after < 9; after++) {
+            SCOPED_TRACE(::testing::Message() << "parity " << parity << " after " << after);
+            if ((m_sample ^ parity) & 1) mix(1);
+            write(H_SPUon1, 2);
+            if (after) mix(after);
+            write(0x0c1c, 0x4000);
+            mix(40);
+            const int level = envx(1);
+            EXPECT_TRUE(level == 0 || level == 0x4000);
+            EXPECT_EQ(std::abs(mix(1)[0]) > 0x1000, level != 0);
+            if (level && first < 0) first = after;
+            EXPECT_EQ(level != 0, first >= 0);
+        }
+        holds[parity] = first;
+    }
+    EXPECT_EQ(std::min(holds[0], holds[1]), 5);
+    EXPECT_EQ(std::max(holds[0], holds[1]), 6);
+}
+
+// The ENVX walk of a voice that nobody has looked at so far takes a new rate from its write on.
+TEST_F(SPUMix, EnvxFollowsARateChange) {
+    playLevel(1);
+    write(0x0c18, (11 << 10) | 0xff);  // attack, +7 every sample
+    mix(1000);
+    write(0x0c18, 0x7fff);
+    mix(1000);
+    const int level = m_spu->readRegister(0x0c1c);
+    EXPECT_NEAR(level, 7 * 1000, 7 * 8);
+    EXPECT_NEAR(mix(1)[0], level * 0x7000 / 0x8000, 0x100);
+}
+
+// The compare is there as long as the voice reads the address: when the address is written after
+// the enable, and after a state is loaded in the middle of a block.
+TEST_F(SPUMix, TheInterruptComparesWhateverCameFirst) {
+    write(H_SPUReverbAddr, 0xffff);
+    const auto raised = [&] { return (m_spu->readRegister(H_SPUstat) & 0x40) != 0; };
+    playNoise({0x3fff}, {0x3fff}, false);
+    write(0x0c14, 0x0100);
+    mix(500);
+    // Block 1 plays from about 450 to 900.
+    write(0x0c14, 0);
+    write(H_SPUirqAddr, 0x4000 >> 3);
+    write(H_SPUctrl, 0xc040);
+    mix(100);
+    EXPECT_FALSE(raised());
+    write(H_SPUirqAddr, (0x1080 + 16) >> 3);
+    mix(4);
+    EXPECT_TRUE(raised());
+
+    write(H_SPUctrl, 0xc000);
+    write(H_SPUirqAddr, (0x1080 + 16 + 8) >> 3);
+    mix(4);
+    write(H_SPUctrl, 0xc040);
+    mix(4);
+    EXPECT_FALSE(raised());
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    m_spu->save(*state);
+    m_spu->load(*state);
+    write(0x0c14, 0x0100);
+    mix(300);
+    EXPECT_TRUE(raised());
+}
+
+// Key-ons and key-offs are taken in slots of two samples. A voice does not see the ones in the slot
+// of its key-on or in the next one, so a note that is keyed off right after its key-on plays on.
+// The counts are attack steps before the release, for a key-off 0 to 10 samples after the key-on,
+// written on the first and on the second sample of a slot (SCPH-1001, 5501, 7001).
+TEST_F(SPUMix, KeysRightAfterAKeyOnAreLost) {
+    static constexpr int c_playsOn = -1;
+    static constexpr int c_first[] = {c_playsOn, c_playsOn, c_playsOn, c_playsOn, 0, 0, 1, 1, 3, 3, 5};
+    static constexpr int c_second[] = {c_playsOn, c_playsOn, c_playsOn, 0, 0, 1, 1, 3, 3, 5, 5};
+    const auto envx = [&] { return m_spu->readRegister(0x0c1c); };
+    playLevel(1);
+    mix(100);
+    const int full = mix(1)[0];
+    write(0x0c18, (11 << 10) | 0xff);  // attack, +7 every sample
+    const auto quiet = [&] {
+        write(0x0c1a, 0);
+        write(H_SPUoff1, 2);
+        mix(8);
+        ASSERT_EQ(envx(), 0);
+        write(0x0c1a, 0x1fdf);  // a release that never steps
+    };
+    const auto keyOff = [&](int after) {
+        quiet();
+        write(H_SPUon1, 2);
+        if (after) mix(after);
+        write(H_SPUoff1, 2);
+        mix(1000);
+        const int level = envx();
+        EXPECT_NEAR(mix(1)[0], full * level / 0x7ff7, 16) << after;
+        mix(20);
+        return envx() == level ? level / 7 : c_playsOn;
+    };
+    // Which sample of a slot this one is depends on nothing the program can see.
+    if (m_sample & 1) mix(1);
+    const bool second = keyOff(3) != c_playsOn;
+    for (int parity = 0; parity < 2; parity++) {
+        for (int after = 0; after <= 10; after++) {
+            SCOPED_TRACE(::testing::Message() << "parity " << parity << " after " << after);
+            // keyOff() takes 1029 samples and `after`.
+            if ((m_sample ^ parity) & 1) mix(1);
+            EXPECT_EQ(keyOff(after), (second != !!parity ? c_second : c_first)[after]);
+        }
+    }
+
+    // A second key-on is lost the same way, and does not start the note over.
+    const auto keyOnTwice = [&](int after) {
+        quiet();
+        write(H_SPUon1, 2);
+        if (after) mix(after);
+        write(H_SPUon1, 2);
+        mix(200 - after);
+        return envx() / 7;
+    };
+    if (m_sample & 1) mix(1);
+    const int once = keyOnTwice(0);
+    for (int after = 1; after <= 8; after++) {
+        if (m_sample & 1) mix(1);
+        const int count = keyOnTwice(after);
+        if (after < 3) EXPECT_EQ(count, once) << after;
+        if (after >= 4) EXPECT_LE(count, once - 4) << after;
+    }
+
+    // In one slot the key-on wins over a key-off that was there first.
+    quiet();
+    write(H_SPUoff1, 2);
+    write(H_SPUon1, 2);
+    mix(200);
+    EXPECT_GE(envx(), 7 * 190);
+}
+
+// A start address written after the key-on counts until the voice has fetched its first header twice,
+// 2 or 3 samples after the write, depending on where in its slot the key-on came (SCPH-5501, 7001).
+TEST_F(SPUMix, AStartAddressRightAfterAKeyOnCounts) {
+    const auto envx = [&] { return m_spu->readRegister(0x0c1c); };
+    playLevel(1);  // a loop at 1080h
+    std::vector<uint16_t> ends(8, 0x7777);
+    ends[0] = 0x0100;
+    upload(0x3000, ends);
+    for (const bool toLoop : {false, true}) {
+        int last[2] = {};
+        for (int parity = 0; parity < 2; parity++) {
+            for (int after = 0; after < 7; after++) {
+                SCOPED_TRACE(::testing::Message() << toLoop << " parity " << parity << " after " << after);
+                write(0x0c16, (toLoop ? 0x3000 : 0x1080) >> 3);
+                mix(20);
+                if ((m_sample ^ parity) & 1) mix(1);
+                write(H_SPUon1, 2);
+                if (after) mix(after);
+                write(0x0c16, (toLoop ? 0x1080 : 0x3000) >> 3);
+                mix(200);
+                const bool plays = envx() != 0;
+                EXPECT_EQ(mix(1)[0] != 0, plays);
+                if (plays == toLoop) {
+                    EXPECT_EQ(last[parity], after ? after - 1 : 0);
+                    last[parity] = after;
+                }
+            }
+        }
+        EXPECT_EQ(std::min(last[0], last[1]), 2);
+        EXPECT_EQ(std::max(last[0], last[1]), 3);
+    }
+}
+
+// Other writes to a voice between two key writes of one slot are not lost, and until the SPU looks
+// at the keys, ENVX is the old note's.
+TEST_F(SPUMix, WritesBetweenTwoKeyWrites) {
+    const auto agree = [&](int voice) {
+        const int level = static_cast<int16_t>(m_spu->readRegister(0x0c0c + voice * 0x10));
+        EXPECT_NEAR(mix(1)[0], level * 0x7000 / 0x8000 * 0x3fff / 0x4000, 0x200) << voice;
+        return level;
+    };
+    write(H_SPUmvolL, 0x3fff);
+    write(H_SPUmvolR, 0x3fff);
+    playLevel(1);
+    write(0x0c1a, 0x1fdf);
+    mix(2000);
+    // A release that never steps goes over to one that does, but only from now on.
+    write(H_SPUoff1, 2);
+    write(0x0c1a, 0x481f);
+    write(H_SPUon1, 4);
+    mix(100);
+    write(H_SPUoff1, 4);
+    mix(3000);
+    EXPECT_GT(agree(1), 0x7000);
+    // The level.
+    write(H_SPUoff1, 4);
+    write(0x0c1c, 0x2000);
+    write(H_SPUoff1, 2);
+    mix(20);
+    EXPECT_EQ(agree(1), 0x2000);
+    // A new note over a playing one.
+    for (int parity = 0; parity < 2; parity++) {
+        if ((m_sample ^ parity) & 1) mix(1);
+        write(0x0c1c, 0x2000);
+        write(H_SPUon1, 2);
+        for (int i = 0; i < 12; i++) agree(1);
+        mix(100);
+        EXPECT_GT(agree(1), 0x7000);
+    }
+}
+
+// Keys the SPU has yet to look at, and a voice that is just starting, go through a state.
+TEST_F(SPUMix, KeysAndStatesInTheSameSlot) {
+    const auto envx = [&] { return m_spu->readRegister(0x0c1c); };
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    playLevel(1);
+    for (int parity = 0; parity < 2; parity++) {
+        for (int before = 0; before < 9; before++) {
+            SCOPED_TRACE(::testing::Message() << "parity " << parity << " before " << before);
+            // What it does without a state, and then with one.
+            int level[2], heard[2];
+            for (const bool saved : {false, true}) {
+                write(0x0c18, (11 << 10) | 0xff);
+                write(0x0c1a, 0);
+                write(H_SPUoff1, 2);
+                mix(50);
+                write(0x0c1a, 0x1fdf);
+                if ((m_sample ^ parity) & 1) mix(1);
+                write(H_SPUon1, 2);
+                if (before) mix(before);
+                catchUp();
+                if (saved) {
+                    m_spu->save(*state);
+                    m_spu->load(*state);
+                }
+                follow();
+                mix(4);
+                write(H_SPUoff1, 2);
+                mix(500);
+                level[saved] = envx();
+                heard[saved] = mix(1)[0];
+            }
+            EXPECT_EQ(level[0], level[1]);
+            EXPECT_EQ(heard[0], heard[1]);
+        }
+    }
+    // A key-off.
+    write(0x0c18, 0x00ff);
+    write(H_SPUon1, 2);
+    mix(100);
+    write(0x0c1a, 0);
+    write(H_SPUoff1, 2);
+    catchUp();
+    m_spu->save(*state);
+    m_spu->load(*state);
+    follow();
+    mix(100);
+    EXPECT_EQ(envx(), 0);
+    EXPECT_EQ(mix(1)[0], 0);
+}
+
+// KON and KOFF are looked at every two samples: of two writes to the same half before that only the
+// second counts, and a voice that was only in the first plays on as it was. The halves are apart
+// (SCPH-1001, 5501, 7001).
+TEST_F(SPUMix, ASecondKeyWriteReplacesTheFirst) {
+    static constexpr int c_voices[] = {1, 2, 17};
+    const auto base = [](int voice) { return 0x0c00 + voice * 0x10; };
+    const auto playing = [&] {
+        // What ENVX says is what is heard: with the other voices at volume 0, one at a time.
+        unsigned voices = 0;
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) write(base(c_voices[j]), i == j ? 0x3fff : 0);
+            const bool level = m_spu->readRegister(base(c_voices[i]) + 12) != 0;
+            EXPECT_EQ(mix(8)[2 * 7] != 0, level) << c_voices[i];
+            voices |= level << i;
+        }
+        return voices;
+    };
+    const auto start = [&](bool on) {
+        for (int v : c_voices) {
+            playLevel(v);
+            write(base(v) + 10, 0);
+            mix(4);
+        }
+        mix(100);
+        if (!on) {
+            write(H_SPUoff1, 6);
+            write(H_SPUoff2, 2);
+            mix(20);
+        }
+        ASSERT_EQ(playing(), on ? 7 : 0);
+    };
+    struct Case {
+        uint32_t first, firstValue, second, secondValue;
+        unsigned played;  // bit 0 for voice 1, bit 1 for voice 2, bit 2 for voice 17
+    };
+    static constexpr Case c_on[] = {{H_SPUon1, 2, H_SPUon1, 4, 2},
+                                    {H_SPUon1, 2, H_SPUon1, 0, 0},
+                                    {H_SPUon1, 2, H_SPUon2, 2, 5},
+                                    {H_SPUon1, 2, H_SPUoff1, 0, 1}};
+    static constexpr Case c_off[] = {{H_SPUoff1, 2, H_SPUoff1, 4, 5},
+                                     {H_SPUoff1, 2, H_SPUoff1, 0, 7},
+                                     {H_SPUoff1, 2, H_SPUoff2, 2, 2},
+                                     {H_SPUoff1, 6, H_SPUon1, 4, 6}};
+    for (const bool on : {false, true}) {
+        for (const auto& c : on ? c_off : c_on) {
+            SCOPED_TRACE(::testing::Message()
+                         << std::hex << c.first << "=" << c.firstValue << " " << c.second << "=" << c.secondValue);
+            start(on);
+            write(c.first, c.firstValue);
+            write(c.second, c.secondValue);
+            mix(40);
+            EXPECT_EQ(playing(), c.played);
+            // Four samples apart both writes count.
+            start(on);
+            write(c.first, c.firstValue);
+            mix(4);
+            write(c.second, c.secondValue);
+            mix(40);
+            const unsigned both = (c.firstValue & 2 ? 1 : 0) | (c.firstValue & 4 ? 2 : 0);
+            EXPECT_EQ(playing() & both, on ? (c.second == H_SPUon1 ? 2 : 0) : both);
+        }
+    }
 }
 
 // Two voices, an envelope and main volume, started at different times, step on the same samples.
@@ -596,11 +972,12 @@ TEST_F(SPUMix, TheInterruptComparesTheHalfwordBeingRead) {
         write(0x0c14, 0x0100);
         write(H_SPUirqAddr, address >> 3);
         int first = -1, last = -1;
-        for (int i = 0; i < 1400; i += 2) {
+        // A write counts from the sample after next.
+        for (int i = 0; i < 1400; i += 3) {
             write(H_SPUctrl, 0xc000);
             mix(1);
             write(H_SPUctrl, 0xc040);
-            mix(1);
+            mix(2);
             if (!(m_spu->readRegister(H_SPUstat) & 0x40)) continue;
             if (first < 0) first = i;
             last = i;

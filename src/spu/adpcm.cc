@@ -45,6 +45,9 @@ void PCSX::SPU::AdpcmDecoder::saveTo(Protobuf::Int32 &history1, Protobuf::Int32 
     for (int i = 0; i < kSamplesPerBlock; i++) sb[i].value = m_samples[i];
     for (int i = 0; i < kTailSamples; i++) sb[kTailSlot + i].value = m_tail[i];
     sb[kTakenSlot].value = m_taken;
+    sb[kBlockSlot].value = m_block ? m_block - ramBase + 1 : 0;
+    sb[kKeyOnAgeSlot].value = startupDelayActive() ? m_keyOnAge + 1 : 0;
+    sb[kKeyOnServiceSlot].value = startupDelayActive() ? m_keyOnService : 0;
     sbPos.value = m_pos;
 }
 
@@ -67,9 +70,15 @@ void PCSX::SPU::AdpcmDecoder::loadFrom(const Protobuf::Int32 &history1, const Pr
     m_loop = restore(loopOffset);
     for (int i = 0; i < kSamplesPerBlock; i++) m_samples[i] = sb[i].value;
     m_pos = sbPos.value;
-    m_block = nullptr;
+    // Older states have none, and get one with the next block.
+    const int32_t block = sb[kBlockSlot].value - 1;
+    m_block = block >= 0 && block < kRamSize ? ramBase + block : nullptr;
     for (int i = 0; i < kTailSamples; i++) m_tail[i] = sb[kTailSlot + i].value;
     m_taken = sb[kTakenSlot].value;
+    // Older states do not tell a voice that is starting, and start it there and then.
+    const int age = sb[kKeyOnAgeSlot].value;
+    m_keyOnAge = age > 0 ? age - 1 : kPlaying;
+    m_keyOnService = age > 0 ? std::clamp<int>(sb[kKeyOnServiceSlot].value, 1, 2) : 0;
     // An older state has no count. Take the block being played for the first one.
     if (m_taken == 0 && m_pos < kSamplesPerBlock) m_taken = m_pos;
 }

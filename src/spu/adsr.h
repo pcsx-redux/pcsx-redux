@@ -102,6 +102,11 @@ class AdsrEnvelope {
     // the sample being produced, which decides whether a step lands on it.
     int step(bool stopRequested, bool &channelOn, uint64_t sample);
 
+    // Key-off: the envelope goes over to its release, unless it was killed.
+    void keyOff() {
+        if (!killed()) m_adsrx.get<exState>().value = ADSRState::Release;
+    }
+
     // Level 0 at once and for good, until the next key-on, whatever is written to ENVX: what
     // SPUCNT bit 15 = 0 does, and an end block without repeat.
     void kill();

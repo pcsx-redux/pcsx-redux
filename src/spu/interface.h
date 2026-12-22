@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
@@ -389,9 +390,15 @@ class impl final : public SPUInterface {
 
     // Registers. Each has a CPU-side half (bookkeeping for reads, the ENVX walk) and a
     // mixer-side half (Apply), run when the queued write comes due.
+    void writeKeys(uint32_t reg, uint16_t val, uint64_t cycle);
+    void settleKeys(uint64_t cycle);
+    void logKeys(uint32_t reg, uint16_t val, uint64_t cycle);
     void SoundOn(int start, int end, uint16_t val, uint64_t cycle);
     void SoundOnApply(int start, int end, uint16_t val);
     void SoundOff(int start, int end, uint16_t val, uint64_t cycle);
+    void latchKeys();
+    uint64_t lookAtKeys(uint64_t n);
+    bool keysIgnored(int ch, uint64_t cycle) const;
     void SoundOffApply(int start, int end, uint16_t val);
     void FModOn(int start, int end, uint16_t val, uint64_t cycle);
     void FModOnApply(int start, int end, uint16_t val);
@@ -574,6 +581,32 @@ class impl final : public SPUInterface {
         uint32_t keyOnLoop = kNoLoop;
     };
     EnvelopeCheckpoint m_envelopeCheckpoint[MAXCHAN];
+
+    // KON and KOFF are plain registers that the SPU looks at once every two samples, and then
+    // forgets. A second write to the same half before that replaces the first, so a voice that was
+    // only in the first one is not keyed (SCPH-1001, 5501, 7001).
+    struct Keys {
+        std::array<uint16_t, 2> on = {}, off = {};  // voices 0 to 15, 16 to 23
+        uint16_t& half(uint32_t reg);
+    };
+    // Mixer side: what the next look finds.
+    Keys m_keys;
+    bool m_keysPending = false;
+    // CPU side: the same, kept from the ENVX walks until one of them, or a write, gets past the look
+    // (settleKeys). The repeat addresses are the ones the look will find.
+    struct KeySlot {
+        bool pending = false;
+        uint64_t cycle = 0;  // CPU cycle of the last write
+        Keys keys;
+        uint32_t loggedOn = 0, loggedOff = 0;
+        std::array<uint32_t, MAXCHAN> loop = {};
+    };
+    KeySlot m_keySlot;
+    bool keysLookedAt(uint64_t cycle) const;
+    void readRepeatAddresses();
+    void moveKeyOn(int ch, uint64_t sample);
+    // The start address register, in bytes.
+    uint32_t startAddress(int ch) const { return (uint32_t(regArea[(ch * 0x10 + 6) >> 1]) << 3) & ~0xf; }
     void resetAdpcmWalk(int ch);
     bool adpcmWalkReachedStop(EnvelopeCheckpoint &cp);
 

@@ -33,6 +33,8 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     catchUp(PCSX::g_emulator->m_cpu->m_regs.cycle);
     const bool running = m_mixerRunning;
     if (running) RemoveThread();
+    // Without a mixer thread the writes that are due are still queued.
+    applyDueEvents();
 
     // Capture buffer.
     spu.get<SaveStates::CBCDLeft>().copyFrom(reinterpret_cast<uint8_t *>(captureBuffer.CDCapLeft));
@@ -90,7 +92,12 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     m_noise.saveTo(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
                    spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
 
+    settleKeys(PCSX::g_emulator->m_cpu->m_regs.cycle);
     saveEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
+    const Keys keys = m_keysPending ? m_keys : m_keySlot.pending ? m_keySlot.keys : Keys{};
+    spu.get<SaveStates::SPUKeysOn>().value = keys.on[0] | uint32_t(keys.on[1] & 0xff) << 16;
+    spu.get<SaveStates::SPUKeysOff>().value = keys.off[0] | uint32_t(keys.off[1] & 0xff) << 16;
+    spu.get<SaveStates::SPUKeysCycle>().value = m_keySlot.cycle;
 
     m_reverb.saveTo(spu.get<SaveStates::SPUReverbFirInL>(), spu.get<SaveStates::SPUReverbFirInR>(),
                     spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>());
@@ -170,6 +177,8 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
         s_chan[i].adpcm.loadFrom(data.get<Chan::s_1>(), data.get<Chan::s_2>(), data.get<Chan::StartPtr>(),
                                  data.get<Chan::CurrPtr>(), data.get<Chan::LoopPtr>(), spuRamBase,
                                  data.get<Chan::SB>().value.data(), data.get<Chan::SBPos>());
+        // Older states have no start address for a voice that was never given one.
+        if (!s_chan[i].adpcm.start()) s_chan[i].adpcm.setStart(spuRamBase + startAddress(i));
         s_chan[i].volume.loadFrom(data.get<Chan::LeftVolume>(), data.get<Chan::RightVolume>(),
                                   data.get<Chan::LeftVolRaw>(), data.get<Chan::RightVolRaw>());
         s_chan[i].interp.loadFrom(data.get<Chan::SB>().value.data(), data.get<Chan::spos>(), data.get<Chan::sinc>());
@@ -239,6 +248,14 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     }
     rebuildShadows();
     loadEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
+    const uint32_t on = spu.get<SaveStates::SPUKeysOn>().value, off = spu.get<SaveStates::SPUKeysOff>().value;
+    m_keys = {{uint16_t(on), uint16_t(on >> 16)}, {uint16_t(off), uint16_t(off >> 16)}};
+    m_keysPending = on || off;
+    m_keySlot = {};
+    m_keySlot.cycle = spu.get<SaveStates::SPUKeysCycle>().value;
+    m_keySlot.keys = m_keys;
+    m_keySlot.pending = m_keysPending && !keysLookedAt(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    readRepeatAddresses();
 
     // Start sound processing again.
     if (running) SetupThread();

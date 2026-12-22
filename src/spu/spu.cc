@@ -275,8 +275,8 @@ void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *
         if (modulator) FModChangeFrequency(voice, modulator[ns]);
         while (voice->interp.owesSample()) {
             if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) return;
-            // Read and discard: only the cursor motion matters here.
-            voice->adpcm.takeSample();
+            // A write to ENVX can make the voice heard again, with these samples in the window.
+            voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>());
             if (voice->adpcm.enteredSecondUnit()) checkVoiceIrq(voice);
             voice->interp.tookSample();
         }
@@ -343,6 +343,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
     if (actFreq != usedFreq) VoiceChangeFrequency(voice);
 
     if (!on) {
+        if (!enabled) voice->adsr.kill();
         // The volume sweep runs whether or not the voice is playing.
         for (int ns = 0; ns < n; ns++) voice->volume.step(m_mixPos + ns);
         // Silent is not stopped. "All voices are permanently reading data from SPU RAM -
@@ -361,6 +362,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         int rawSample;
 
         voice->volume.step(m_mixPos + ns);
+        if (stop && AdpcmDecoder::keyOffSample(m_mixPos + ns) == m_mixPos + ns) voice->adsr.keyOff();
 
         if constexpr (kIsFModTarget) {
             // Modulated by the voice below us. A silent modulator is a factor of 1,
@@ -377,8 +379,14 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             if (fetch >= 0 && fetch < AdpcmDecoder::kKeyOnHeaderFetches) {
                 // Key-on clears this voice's ENDX bit when it is serviced.
                 if (fetch == 0) spuEndx &= ~(1u << ch);
-                uint8_t *first = voice->adpcm.start();
-                if ((first[1] & 4) && !voice->data.get<Chan::IgnoreLoop>().value) voice->adpcm.setLoop(first);
+                if (fetch < AdpcmDecoder::kKeyOnStartReads && voice->adpcm.curr() != voice->adpcm.start()) {
+                    voice->adpcm.setCurr(voice->adpcm.start());
+                    startOverlay(voice);
+                }
+                const uint8_t *first = voice->adpcm.curr();
+                if ((first[1] & 4) && !voice->data.get<Chan::IgnoreLoop>().value) {
+                    voice->adpcm.setLoop(voice->adpcm.curr());
+                }
             }
             if (voice->adpcm.readoutLeads() && fillWindow(ch, voice)) {
                 if (voice->overlay.active()) voice->overlay.next(voice->interp.step());
@@ -416,7 +424,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         }
 
         // Apply the ADSR envelope (hardware: sample*env>>15).
-        const int32_t envelope = voice->adsr.step(stop, on, m_mixPos + ns);
+        const int32_t envelope = voice->adsr.step(false, on, m_mixPos + ns);
         int32_t mixedSample = (envelope * rawSample) >> kAdsrEnvelopeShift;
         sval = mixedSample;
         recordScope(ScopeRaw, ch, ns, rawSample);
@@ -572,8 +580,13 @@ void PCSX::SPU::impl::pushEvent(uint64_t cycle, uint32_t reg, uint16_t value) {
 void PCSX::SPU::impl::drainEventsNow() {
     uint64_t applied = m_eventsApplied.load();
     const uint64_t pushed = m_eventsPushed.load();
+    uint64_t keyService = AdpcmDecoder::keyOnServiceSample(m_mixPos);
     for (; applied != pushed; applied++) {
         const auto &event = m_events[applied & (kEventQueueSize - 1)];
+        // The mixer is not there to look at KON and KOFF between two of these.
+        const uint64_t service = AdpcmDecoder::keyOnServiceSample(event.sample);
+        if (service != keyService) latchKeys();
+        keyService = service;
         applyRegister(event.reg, event.value);
     }
     m_eventsApplied.store(applied);
@@ -614,6 +627,15 @@ void PCSX::SPU::impl::publishProgress() {
     }
 }
 
+// The SPU looks at KON and KOFF at every even sample. Returns how much of a chunk of n samples there
+// is until then, if they were written.
+uint64_t PCSX::SPU::impl::lookAtKeys(uint64_t n) {
+    if (!m_keysPending) return n;
+    if (AdpcmDecoder::keyOffSample(m_mixPos) != m_mixPos) return 1;
+    latchKeys();
+    return n;
+}
+
 ////////////////////////////////////////////////////////////////////////
 // Main SPU job handler. This is where the sound processing happens.
 ////////////////////////////////////////////////////////////////////////
@@ -642,6 +664,7 @@ void PCSX::SPU::impl::MainThread() {
         }
         if (n == 0) continue;
 
+        n = lookAtKeys(n);
         mixChunk(static_cast<int>(n));
         m_mixPos += n;
         publishProgress();
@@ -668,6 +691,7 @@ void PCSX::SPU::impl::mixSynchronous(int16_t *out, size_t frames) {
         }
         if (n == 0) continue;
 
+        n = lookAtKeys(n);
         mixChunk(static_cast<int>(n));
         m_mixPos += n;
 
@@ -1016,6 +1040,8 @@ void PCSX::SPU::impl::setVoiceDefaults() {
         // Initialize the sustain level.
         s_chan[i].adsr.ex().get<exSustainLevel>().value = ADSRFlags::SustainLevelMask;
         m_adsrShadow[i].ex().get<exSustainLevel>().value = ADSRFlags::SustainLevelMask;
+        // Nothing but a key-on starts a voice, a write to ENVX doesn't.
+        s_chan[i].adsr.kill();
         s_chan[i].data.get<PCSX::SPU::Chan::Mute>().value = false;
         s_chan[i].data.get<PCSX::SPU::Chan::Solo>().value = false;
         s_chan[i].data.get<PCSX::SPU::Chan::IrqDone>().value = 0;
@@ -1073,6 +1099,9 @@ bool PCSX::SPU::impl::openWith(bool startThread) {
     m_lastHorizon = 0;
     m_ctrlShadow = 0;
     m_offSample = 0;
+    m_keys = {};
+    m_keysPending = false;
+    m_keySlot = {};
     m_ctrlWritesPending = 0;
 
     // Prepare streaming.
