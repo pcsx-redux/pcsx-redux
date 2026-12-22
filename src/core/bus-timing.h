@@ -1,5 +1,5 @@
 /***************************************************************************
- *   Copyright (C) 2022 PCSX-Redux authors                                 *
+ *   Copyright (C) 2026 PCSX-Redux authors                                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -34,8 +34,10 @@ class BusTiming {
     void reset() { *this = BusTiming(); }
 
     /* Runs before the instruction at pc executes, with the registers it will read. fillWords is how
-       many words the i-cache fetched for it, 0 on a hit. Returns the cycle the instruction ends at. */
-    uint64_t step(uint64_t cycle, uint32_t pc, uint32_t code, const uint32_t* gpr, uint32_t fillWords) {
+       many words the i-cache fetched for it, 0 on a hit, and gteReady when the GTE is done with its
+       last command. Returns the cycle the instruction ends at. */
+    uint64_t step(uint64_t cycle, uint32_t pc, uint32_t code, const uint32_t* gpr, uint32_t fillWords,
+                  uint64_t gteReady = 0) {
         // The clock goes back when a save state is loaded.
         if (cycle < m_now) reset();
         m_now = cycle;
@@ -48,13 +50,16 @@ class BusTiming {
         const uint32_t address = gpr[rs] + int16_t(code);
         if (op < 0x20) {
             if (loadIsLate() && names(code, m_load.reg)) waitForLoad(true);
-        } else if (op != 0x2f) {
+        } else if ((c_memoryOps >> (op - 0x20)) & 1) {
             const bool cop2 = op >= 0x30;
             if (loadIsLate() && ((m_load.reg == rs) || (!cop2 && (m_load.reg == rt)))) waitForLoad(true);
             if ((op & 8) == 0) {
                 // A load to $zero discards its value, so no later instruction waits on it.
                 load(address, c_widths[op & 7], (cop2 || rt == 0) ? 32 : rt, cop2);
             } else {
+                // SWC2 waits for the GTE before it stores. The last cycle is left to its handler, which
+                // has GTE writes to land if it sees a wait.
+                if (op == 0x3a && gteReady > 2) waitUntil(gteReady - 2);
                 store(address, c_widths[op & 7]);
             }
         }
@@ -66,6 +71,8 @@ class BusTiming {
   private:
     enum class Region { Scratchpad, RAM, ROM, IO, CDROM, SPU };
     static constexpr uint8_t c_widths[8] = {1, 2, 4, 4, 1, 2, 4, 4};
+    // Opcodes 20h to 3Fh that reach memory: LB to LWR, SB to SWL, SWR, LWC2 and SWC2.
+    static constexpr uint32_t c_memoryOps = 0x04044f7f;
     static constexpr unsigned c_queueDepth = 5;  // four entries, and the store on the bus
 
     static Region region(uint32_t address) {

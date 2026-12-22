@@ -142,7 +142,7 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     PCSX::BusTiming m_busTiming;
     void setBusTiming(bool on) {
         m_busTimingOn = on;
-        m_busTiming.reset();
+        dropTimingState();
         m_issueCycles = on ? 1 : PCSX::Emulator::BIAS;
         m_accessCycles = on ? 0 : 1;
     }
@@ -167,6 +167,9 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     // A reset or a loaded save state: nothing the timing model remembers is still under way.
     virtual void invalidateCache() override {
         R3000Acpu::invalidateCache();
+        dropTimingState();
+    }
+    virtual void dropTimingState() override {
         m_busTiming.reset();
         m_fillWords = 0;
     }
@@ -2128,7 +2131,8 @@ inline void InterpretedCPU::execBlock() {
 
         m_regs.pc.increment();
         if (m_busTimingOn) [[unlikely]] {
-            m_regs.cycle = m_busTiming.step(m_regs.cycle, pc, code, m_regs.GPR.r, m_fillPC == pc ? m_fillWords : 0);
+            m_regs.cycle = m_busTiming.step(m_regs.cycle, pc, code, m_regs.GPR.r, m_fillPC == pc ? m_fillWords : 0,
+                                            m_regs.gteReady);
             m_fillWords = 0;
         } else {
             m_regs.cycle += PCSX::Emulator::BIAS;

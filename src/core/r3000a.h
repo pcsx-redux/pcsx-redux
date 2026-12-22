@@ -684,6 +684,10 @@ Formula One 2001
         memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
     }
 
+    // Forgets the accesses the bus timing model has under way. A snapshot doesn't hold them, so taking one
+    // does this too: the run that goes on then takes the same cycles as a run restored from it.
+    virtual void dropTimingState() {}
+
     /* The i-cache is 256 lines of four words. Each line has one tag holding the physical page
        (bits 31-12) of the code it caches and a valid bit per word (bits 3-0); the tag sits in the
        first word of the line's slot in iCacheAddr, the other three are unused. A fetch hits when

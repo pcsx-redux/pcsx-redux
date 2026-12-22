@@ -428,6 +428,7 @@ std::string PCSX::SaveStates::save() {
 }
 
 void PCSX::SaveStates::capture(SaveState& state) {
+    g_emulator->m_cpu->dropTimingState();
     SaveStateWrapper wrapper(state);
 
     state.get<SaveStateInfoField>().get<VersionString>().value = "PCSX-Redux SaveState v4";
