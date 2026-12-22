@@ -82,20 +82,20 @@ LuaBreakpoint* addBreakpoint(uint32_t address, PCSX::Debug::BreakpointType type,
     return ret;
 }
 void enableBreakpoint(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return;
+    if (!wrapper || wrapper->wrapper.empty()) return;
     wrapper->wrapper.begin()->enable();
 }
 void disableBreakpoint(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return;
+    if (!wrapper || wrapper->wrapper.empty()) return;
     wrapper->wrapper.begin()->disable();
 }
 bool breakpointEnabled(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return false;
+    if (!wrapper || wrapper->wrapper.empty()) return false;
     return wrapper->wrapper.begin()->enabled();
 }
 void removeBreakpoint(LuaBreakpoint* wrapper) {
     if (!wrapper) return;
-    wrapper->wrapper.destroyAll();
+    PCSX::g_emulator->m_debug->removeBreakpoints(wrapper->wrapper);
     delete wrapper;
 }
 void pauseEmulator() { PCSX::g_system->pause(); }
