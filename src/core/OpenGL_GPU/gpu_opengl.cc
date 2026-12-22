@@ -35,7 +35,6 @@
 std::unique_ptr<PCSX::GPU> PCSX::GPU::getOpenGL() { return std::unique_ptr<PCSX::GPU>(new PCSX::OpenGL_GPU()); }
 
 void PCSX::OpenGL_GPU::resetBackend() {
-    m_gpustat = 0x14802000;
     m_setMask = false;
     m_checkMask = false;
     m_maskDirty = true;
@@ -605,11 +604,6 @@ void PCSX::OpenGL_GPU::setLinearFiltering() {
 }
 
 int PCSX::OpenGL_GPU::shutdown() { return 0; }
-
-uint32_t PCSX::OpenGL_GPU::readStatusInternal() {
-    return 0b01011110100000000000000000000000;
-    // return m_gpustat;
-}
 
 bool PCSX::OpenGL_GPU::configure() {
     bool changed = false;

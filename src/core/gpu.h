@@ -230,15 +230,12 @@ class GPU {
     virtual int initBackend(UI *) = 0;
     virtual int shutdown() = 0;
     uint32_t readData();
-    virtual uint32_t readStatusInternal() = 0;
     void writeData(uint32_t gdata);
     void directDMAWrite(const uint32_t *feed, int transferSize, uint32_t hwAddr);
     void directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr);
     void chainedDMAWrite(uint32_t hwAddr);
     void writeStatus(uint32_t gdata);
     virtual void setOpenGLContext() {}
-
-    virtual void restoreStatus(uint32_t status) = 0;
 
     virtual void vblank(bool fromGui = false) = 0;
     // Draws the current display into the GUI's offscreen target without stepping any
@@ -275,6 +272,10 @@ class GPU {
         m_resetHoldUntil = 0;
         m_statusControl[7] = kDefaultVerticalRange;
         m_statusControl[5] = 0x05000000;
+        m_statusControl[3] = 0x03000001;
+        m_statusControl[4] = 0x04000000;
+        m_statusControl[8] = 0x08000000;
+        for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
     }
     virtual void clearVRAM() = 0;
     virtual GLuint getVRAMTexture() = 0;

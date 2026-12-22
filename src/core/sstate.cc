@@ -993,7 +993,6 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     using namespace SaveStates;
     reset();
     auto& gpu = w->state.get<GPUField>();
-    restoreStatus(gpu.get<GPUStatus>().value);
     const auto control = gpu.get<GPUControl>().value;
 
     for (unsigned i = 0; i < 256; i++) {
@@ -1042,7 +1041,6 @@ void PCSX::GPU::snapshot(Snapshot& s) {
 
 void PCSX::GPU::restore(const Snapshot& s) {
     reset();
-    restoreStatus(s.status);
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = s.control[i];
     restoreState(s.status, s.vram.data(), 1024, s.env);
     m_dataRet = s.dataRet;
@@ -1080,13 +1078,6 @@ void PCSX::GPU::restoreState(uint32_t status, const uint16_t* vram, unsigned vra
     m_replayingGP1 = false;
 
     restoreEnvironment(env, status);
-    // The GP1 and environment replays above rebuild the status word from commands, which loses
-    // whatever was set since by other paths (the texpage of the last textured primitive, the
-    // interlace field). The saved word is what the cpu read; that is what it has to read again,
-    // except for the bits readStatus() sets live (IRQ1, DMA request, ready for a command,
-    // ready-for-VRAM): those stay as the replay derived them.
-    constexpr uint32_t derived = 0x1f000000;
-    restoreStatus((status & ~derived) | (readStatusInternal() & derived));
     // The replayed GP1(00h)/GP1(02h) above clear the IRQ1 flag; put back the saved one.
     m_irq1Flag = status & 0x01000000;
 }

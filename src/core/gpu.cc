@@ -494,6 +494,7 @@ PCSX::GPU::~GPU() {
 
 PCSX::GPU::GPU() {
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = i << 24;
+    m_statusControl[3] = 0x03000001;
     m_statusControl[7] = kDefaultVerticalRange;
     for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
     [&]<size_t... Is>(std::index_sequence<Is...>) {
@@ -588,7 +589,18 @@ uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr) {
 }
 
 uint32_t PCSX::GPU::readStatus() {
-    uint32_t ret = readStatusInternal();  // Get status from GPU core
+    // Bits 0-12: GP0(E1h) and GP0(E6h). A textured polygon loads bits 0-8, even when the size limit culls it;
+    // bits 9 and 10 (dither, drawing to the display area) keep their GP0(E1h) values (measured on v0 and v2).
+    // Bit 13 stays set here; readStatusFromBus() replaces it.
+    uint32_t ret = GPUSTATUS_READYFORCOMMANDS | GPUSTATUS_IDLE | 0x2000;
+    ret |= m_envRaw[1] & 0x7ff;
+    ret |= (m_envRaw[6] & 3) << 11;
+    // Bits 16-22: the display mode. Bit 23: display disabled. Bits 29-30: the DMA direction.
+    const uint32_t mode = m_statusControl[8];
+    ret |= (mode & 0x40) << 10;
+    ret |= (mode & 0x3f) << 17;
+    ret |= (m_statusControl[3] & 1) << 23;
+    ret |= m_dmaDirection << 29;
 
 // Gameshark Lite - wants to see VRAM busy
 // - Must enable GPU 'Fake Busy States' hack
@@ -900,6 +912,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             // field flag, and puts the vertical range back to Y1=10h, Y2=100h: after a range of 10h-80h
             // or 10h-108h, the next vblank IRQs come at line 100h (measured on v2).
             m_statusControl[8] = 0x08000000;
+            // The display is off after it, and the DMA direction is 0.
+            m_statusControl[3] = 0x03000001;
+            m_statusControl[4] = 0x04000000;
             m_statusControl[7] = kDefaultVerticalRange;
             // And display Y, which GPUSTAT.31 follows: after GP1(05h) Y=1, bit 31 reads 0 in the
             // vblank lines that follow GP1(00h) (measured on v2), as the backends' display origin.

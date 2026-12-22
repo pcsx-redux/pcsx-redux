@@ -189,7 +189,6 @@ struct SoftRenderer {
     // the open-bus prefill on a 1MB fitment). Synced with m_vramHeight.
     int m_vramYMask = VRAM_Y_MASK;
     SoftDisplay m_softDisplay;
-    int32_t m_statusRet;
     bool m_disableTexturesInPolygons = false;
     bool m_disableTexturesInRectangles = false;
 
