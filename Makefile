@@ -83,7 +83,7 @@ IMPLOT_CPPFLAGS += -include src/forced-includes/implot.h
 
 CPPFLAGS_Release += -O3
 CPPFLAGS_Debug += -O0
-CPPFLAGS_Coverage += -O0
+CPPFLAGS_Coverage += -Og
 ifeq ($(CC_IS_CLANG),true)
     CPPFLAGS_Coverage += -fprofile-instr-generate -fcoverage-mapping
 else
