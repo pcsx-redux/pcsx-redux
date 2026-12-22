@@ -78,9 +78,9 @@ std::vector<int16_t> decodeSector(Headers headers) {
 
 // `lead` silent samples first put the 7:6 pattern where it was when the console took the sector.
 void check(Headers headers, bool halfRate, bool emphasis, uint8_t volume, unsigned lead, size_t first,
-           const std::vector<int16_t>& expected) {
+           const std::vector<int16_t>& expected, uint8_t cross = 0) {
     PCSX::SPU::XAResampler resampler;
-    const uint8_t atv[4] = {volume, 0, volume, 0};
+    const uint8_t atv[4] = {volume, cross, volume, cross};
     std::vector<int16_t> left, right;
     auto keep = [&](int16_t l, int16_t r) {
         left.push_back(l);
@@ -138,4 +138,14 @@ TEST(XAResampler, AStepClampsBeforeTheMatrix) {
            1284,   8005,  -15777, -11587, -5706,  -1841,  -14468, -5813,  12778,  8151,  13083,  11775, -7263,
            -9381,  1085,  3789,   -1949,  -14036, -12919, 4447,   -11785, -4511,  11233, -11234, -5563, -12862,
            -274,   -1386, -6935,  -8957,  -12942, -21,    -11731, 8068,   6461,   7786,  9761,   -9676});
+}
+
+TEST(XAResampler, AboveDoubleVolumeTheMatrixWraps) {
+    check(Headers::AllZero, false, false, 0xff, 1, 700,
+          {-699,   16810,  11089,  25417,  -32768, 5496,   4797,   -13650, 20327,  -22945, -3606, 8331,  23970,
+           4665,   -27408, 12925,  10861,  -15780, 10445,  32767,  -5832,  11334,  7106,   9635,  10861, 13635,
+           11328,  637,    -9235,  -15661, 14894,  -2106,  -14821, 32767,  8372,   14211,  -3181, -6936, 9071,
+           -938,   -17325, -14798, 15367,  17598,  32767,  24791,  11860,  -32768, 10997,  32767, 7778,  -29371,
+           -32164, -1104,  6448,   719,    -2012,  -21274, 8380,   -3102,  -32768, -4843,  18553, -8646},
+          0xff);
 }

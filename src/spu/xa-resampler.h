@@ -79,8 +79,8 @@ class XAResampler {
         for (; state.phase < 7; state.phase += halfRate ? 1 : 2) {
             const int32_t l = step(state.left, emphasis);
             const int32_t r = step(state.right, emphasis);
-            state.left.steps[state.stepPos % kSteps] = clamp((l * atv[0] + r * atv[3]) >> 7);
-            state.right.steps[state.stepPos % kSteps] = clamp((r * atv[2] + l * atv[1]) >> 7);
+            state.left.steps[state.stepPos % kSteps] = matrix(l * atv[0] + r * atv[3]);
+            state.right.steps[state.stepPos % kSteps] = matrix(r * atv[2] + l * atv[1]);
             state.stepPos++;
             if (++state.stepsTaken < 3) continue;
             state.stepsTaken = 0;
@@ -91,6 +91,8 @@ class XAResampler {
 
   private:
     static int16_t clamp(int32_t v) { return std::clamp(v, int32_t(-0x8000), int32_t(0x7fff)); }
+    // The matrix keeps 17 bits: a sum above double volume wraps before the clamp.
+    static int16_t matrix(int32_t sum) { return clamp(int32_t(uint32_t(sum) << 8) >> 15); }
     int16_t step(Channel& channel, bool emphasis) const;
     int16_t decimate(const Channel& channel) const;
 };
