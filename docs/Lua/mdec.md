@@ -1,3 +1,7 @@
+---
+description: "How to decode a PlayStation MDEC video frame (BS format) to RGB and encode it back from Lua in PCSX-Redux, with a worked example."
+---
+
 # MDEC frames
 
 ## Introduction & Rationale

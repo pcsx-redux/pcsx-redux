@@ -1,3 +1,7 @@
+---
+description: "The emulator events a PCSX-Redux Lua script can listen for while a PlayStation program runs, and how to register and remove a listener."
+---
+
 # Events
 
 The Lua code can listen for events broadcasted from within the emulator. The following function is available to register a callback to be called when certain events happen:

@@ -1,3 +1,7 @@
+---
+description: "How to load and convert PlayStation executables (PS-EXE, CPE, PSF, ELF) from Lua with the PCSX.Binary module of PCSX-Redux."
+---
+
 # Handling of PSX binaries
 
 There is some support for handling PSX binaries in the Lua API. The `PCSX.Binary` module has the following functions:

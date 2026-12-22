@@ -1,3 +1,7 @@
+---
+description: "How to connect the PlayStation's serial port (SIO1) over TCP in PCSX-Redux, to link two emulators or to reach a tool on the host."
+---
+
 # SIO1 networking
 
 SIO1 is the PlayStation's second serial interface, connected to the serial port. PCSX-Redux can relay that port over TCP, either by listening for a connection (the SIO1 server) or by connecting to another machine (the SIO1 client). This can be used to link two instances of PCSX-Redux, or to let a program running in the emulator talk to a tool on the host.

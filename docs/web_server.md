@@ -1,3 +1,7 @@
+---
+description: "How to turn on the web server built into PCSX-Redux and control the PlayStation emulator over its REST API."
+---
+
 # Web server
 
 A web server can be activated. This allows the use of a REST api to access various features. The server only handles up to HTTP/1.1, without SSL support.

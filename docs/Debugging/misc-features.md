@@ -1,3 +1,7 @@
+---
+description: "Smaller PCSX-Redux debugging tools for PlayStation programs: mapping breakpoints, the ISO browser's file viewer and CPU trace dumps."
+---
+
 # Misc Features
 
 ## Mapping breakpoints

@@ -1,3 +1,7 @@
+---
+description: "The Lua File API of PCSX-Redux: one set of functions for files on disk, buffers, network streams, compressed data and PlayStation disc images."
+---
+
 # File API
 
 ## Introduction & Rationale

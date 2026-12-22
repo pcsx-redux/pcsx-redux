@@ -1,3 +1,7 @@
+---
+description: "The inline MIPS assembler in the PCSX-Redux Lua API: assemble PS1 code, GTE opcodes included, into memory or a file."
+---
+
 # Inline assembler
 
 There is a Lua API for an inline MIPS assembler.

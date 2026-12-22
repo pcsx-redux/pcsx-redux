@@ -1,3 +1,7 @@
+---
+description: "What each menu of the PCSX-Redux PlayStation emulator does: File, Emulation, Configuration, Debug and Help, and what the menu bar counters show."
+---
+
 # PCSX-Redux menus
 
 The menu bar holds some informations :

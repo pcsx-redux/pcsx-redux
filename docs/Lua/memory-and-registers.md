@@ -1,3 +1,7 @@
+---
+description: "How to read and write the PlayStation's RAM, ROM, scratchpad and CPU registers from Lua in PCSX-Redux."
+---
+
 # Memory and registers
 
 ## FFI access

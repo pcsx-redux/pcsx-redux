@@ -19,3 +19,35 @@
 .md-typeset table:not([class]) {
   background-color: var(--md-default-fg-color--lightest);
 }
+
+/* Links to the related sites, above the footer. */
+.ps1-sites {
+  border-top: 0.05rem solid var(--md-default-fg-color--lightest);
+  color: var(--md-default-fg-color--light);
+  font-size: 0.64rem;
+  line-height: 1.5;
+  padding: 0.8rem 0.6rem 1rem;
+}
+.ps1-sites p {
+  font-weight: 700;
+  margin: 0 0 0.3rem;
+}
+.ps1-sites ul {
+  columns: 18rem;
+  column-gap: 1.6rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ps1-sites li {
+  break-inside: avoid;
+  padding: 0.15rem 0;
+}
+.ps1-sites a {
+  color: var(--md-typeset-a-color);
+}
+@media print {
+  .ps1-sites {
+    display: none;
+  }
+}

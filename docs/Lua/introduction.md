@@ -1,3 +1,7 @@
+---
+description: "The Lua engine, console and editor of the PCSX-Redux PlayStation emulator, and how to start writing scripts for it."
+---
+
 # Introduction
 
 PCSX-Redux features a Lua API that is available through either a direct Lua console, or a Lua editor, both available through the Debug menu. The Lua VM runs on the main thread, the same one as the UI and the emulated MIPS CPU. As a result, care must be taken to not stall for too long, or the UI will become unresponsive. Using coroutines to handle long-running tasks is recommended, yielding periodically to let the UI perform some work too. The UI is probably going to run at 60FPS or so, which gives a ballpark of 15ms per frame.

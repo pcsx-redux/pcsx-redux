@@ -1,3 +1,7 @@
+---
+description: "How PCSX-Redux draws the PlayStation's picture, and how to change it or draw over it from Lua with shaders, ImGui and ThorVG."
+---
+
 # Rendering
 
 PCSX-Redux is entirely running as an OpenGL3 application. All of its

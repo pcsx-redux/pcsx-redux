@@ -1,3 +1,7 @@
+---
+description: "How to answer HTTP requests to the PCSX-Redux web server with Lua handlers running inside the PlayStation emulator."
+---
+
 # Webserver Lua API
 
 When the [webserver](../web_server.md) is enabled, it will expose the `/api/v1/lua/` prefix, which can be used to execute Lua code on the emulator. When an endpoint with this prefix is called, the Lua table `PCSX.WebServer.Handlers` will be inspected to find a handler for the rest of the path in the endpoint. If a handler is found, it will be called with a request object representing the query, and it has to return a string, which will be sent back to the client as the response. If no handler is found, a 404 error will be returned. If an error occurs while executing the handler, a 500 error will be returned.

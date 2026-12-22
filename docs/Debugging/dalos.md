@@ -1,3 +1,7 @@
+---
+description: "Dalos is a canvas of nodes in PCSX-Redux for cutting data out of a PlayStation disc image, decoding it and viewing the result."
+---
+
 # Dalos
 
 Dalos is a canvas of nodes wired together. Each link carries a file: a node reads the files on its inputs and hands a file to whatever is connected to its outputs. Chaining nodes lets you cut a slice out of a disc image or a file, decode it, and look at the result with the same viewers the ISO browser uses.

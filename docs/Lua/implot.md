@@ -1,3 +1,7 @@
+---
+description: "How to draw plots from Lua in the PCSX-Redux PlayStation emulator with the ImPlot library: conventions and what is available."
+---
+
 # Plots
 
 The global `implot` table binds [ImPlot](https://github.com/epezent/implot), the plotting library that sits on top of ImGui. Like `imgui`, it can only be used inside the ImGui context, for instance from `DrawImguiFrame`. The ImPlot API is documented in its [header](https://github.com/epezent/implot/blob/master/implot.h); this page describes how the Lua binding differs from it.

@@ -1,3 +1,7 @@
+---
+description: "How to describe an LZSS-style compression format used by a PlayStation game in Lua, then unpack and pack its data in PCSX-Redux."
+---
+
 # Compression formats
 
 `PCSX.Compression` encodes and decodes LZSS-family formats that are described from Lua. There are no built-in formats: every codec comes from a description. The description is a grammar, because the variation between these formats is in the productions: how a stream terminates, how its window works, which byte fills a reference below the start of the output, and which token encodings are carved out as escapes.

@@ -1,3 +1,7 @@
+---
+description: "How to script a PlayStation game session in PCSX-Redux: count vsyncs, press buttons on a schedule, use savestates and the web server."
+---
+
 # Playbook: scripting a game session
 
 Most reverse engineering work ends up needing the same thing over and over: get the game to a given screen, poke at it, look at the result, and do it all again after changing something. Doing this by hand is slow, and it's never quite the same run twice. This page shows how to turn it into a script, using nothing but the Lua API, so the emulator boots the game, presses the buttons, takes the screenshots and dumps the memory by itself, on the same frames every time.

@@ -1,3 +1,7 @@
+---
+description: "How to call a function of the running PlayStation program from Lua in PCSX-Redux, with arguments, a return value and a cycle count."
+---
+
 # Calling guest code
 
 `PCSX.callGuest(call)` runs a function of the emulated program from Lua, with arguments, and returns its result. It is meant for harnesses: feeding a decompressor deliberately broken streams, measuring how many cycles a routine takes, or checking which memory a routine writes.

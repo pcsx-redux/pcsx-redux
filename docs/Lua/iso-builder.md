@@ -1,3 +1,7 @@
+---
+description: "How to build a PlayStation disc image from a Lua script in PCSX-Redux: license sectors, volume descriptor, directory tree and raw sectors."
+---
+
 # Building ISO images
 
 ## Introduction & Rationale
