@@ -76,6 +76,7 @@ inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
 
     voice->interp.keyOn(settings.get<Interpolation>());
 
+    publishVoiceStart(voice - s_chan);
     startOverlay(voice);
 }
 
@@ -1105,6 +1106,11 @@ void PCSX::SPU::impl::publishVoicePosition(int ch) {
     m_voicePositions[ch].store(position, std::memory_order_relaxed);
 }
 
+void PCSX::SPU::impl::publishVoiceStart(int ch) {
+    const uint8_t* start = s_chan[ch].adpcm.start();
+    m_voiceStarts[ch].store(start ? uint32_t(start - spuRamBase) : UINT32_MAX, std::memory_order_relaxed);
+}
+
 std::optional<PCSX::SPUInterface::VoicePosition> PCSX::SPU::impl::getVoicePosition(unsigned voice) {
     if (voice >= MAXCHAN) return std::nullopt;
     const uint32_t position = m_voicePositions[voice].load(std::memory_order_relaxed);
@@ -1129,7 +1135,7 @@ class SoundPreview final : public PCSX::SPU::Preview {
 std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewSample(const SPUSample::Extent& extent,
                                                                    std::string& error) {
     if (!spuRamBase || extent.truncated || extent.end > c_spuRamSize || extent.start >= extent.end) {
-        error = "the sample has no end";
+        error = _("the sample has no end");
         return nullptr;
     }
     std::vector<uint8_t> data(spuRamBase + extent.start, spuRamBase + extent.end);
@@ -1154,7 +1160,7 @@ std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewReplacement(uint64_t
     const auto overlay = getOverlay();
     const auto* entry = overlay ? overlay->find(signature, bytes) : nullptr;
     if (!entry || entry->pcm.empty()) {
-        error = "the sample has no replacement";
+        error = _("the sample has no replacement");
         return nullptr;
     }
     std::vector<int16_t> pcm;

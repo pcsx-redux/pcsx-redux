@@ -368,6 +368,10 @@ class impl final : public SPUInterface {
     static constexpr uint32_t kVoicePlaying = 1u << 31;
     std::atomic<uint32_t> m_voicePositions[MAXCHAN] = {};
     void publishVoicePosition(int ch);
+    // Where each voice's sound started, as an offset into sound RAM, or UINT32_MAX. The start register
+    // may already hold the next one's.
+    std::atomic<uint32_t> m_voiceStarts[MAXCHAN] = {};
+    void publishVoiceStart(int ch);
     // Set from the UI thread, read by the mixer at key-on.
     std::mutex m_overlayMutex;
     std::shared_ptr<const Overlay> m_overlay;
@@ -653,7 +657,7 @@ class impl final : public SPUInterface {
     std::optional<double> scopeRoot(unsigned ch);
     // Each voice's sample as last looked up, looked up again after a while or on another address.
     struct ScopeRoot {
-        const uint8_t* start = nullptr;
+        uint32_t start = UINT32_MAX;
         std::chrono::steady_clock::time_point expires;
         std::optional<double> note;
     };

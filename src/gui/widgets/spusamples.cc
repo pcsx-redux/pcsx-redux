@@ -68,6 +68,7 @@ void PCSX::Widgets::SPUSamples::clear(const PCSX::SPULogger* logger) {
     m_samples.clear();
     m_waveform.clear();
     m_selected = false;
+    m_exportStatus.clear();
     m_lastSeen = m_clearedAt = logger->seen();
     m_lastClears = logger->clears();
 }
@@ -140,22 +141,27 @@ void applyGameLoop(PCSX::Widgets::SPUSamples::Sample& s) {
 
 }  // namespace
 
-std::vector<uint8_t> PCSX::Widgets::SPUSamples::exportSF2(const uint8_t* spuRam,
-                                                          const std::map<uint32_t, Sample>& samples,
-                                                          std::string* error) {
-    if (error) error->clear();
-    auto fail = [error](std::string why) {
-        if (error) *error = std::move(why);
-        return std::vector<uint8_t>{};
-    };
+namespace {
+
+// The samples a bank holds, in the order of its presets.
+struct Unique {
+    std::vector<PCSX::Widgets::SPUSamples::Sample> samples;
+    std::map<uint32_t, size_t> where;  // in `samples`, by start address
+    std::string conflict;              // two copies that a bank can't hold as one, if there are any
+};
+
+Unique findUnique(const uint8_t* spuRam, const std::map<uint32_t, PCSX::Widgets::SPUSamples::Sample>& samples) {
+    using namespace PCSX;
+    using Sample = Widgets::SPUSamples::Sample;
+    Unique ret;
+    auto& [unique, where, error] = ret;
+    std::unordered_map<uint64_t, size_t> bySignature;
     // A pack holds one replacement per signature, so copies of the same data at several
     // addresses are exported once. Their flags are the same, so only a loop taken from the loop
     // register can differ between them.
-    std::vector<Sample> unique;
     std::vector<bool> loopKnown;
     // The copy each kept loop was observed at, which is the kept copy unless it had none.
     std::vector<uint32_t> loopFrom;
-    std::unordered_map<uint64_t, size_t> bySignature;
     auto loopOffset = [](const Sample& s) { return s.repeats && s.hasLoop ? int64_t(s.loop - s.start) : -1; };
     // The loop as the copy at `address` has it.
     auto describe = [&](const Sample& s, uint32_t address) {
@@ -178,6 +184,7 @@ std::vector<uint8_t> PCSX::Widgets::SPUSamples::exportSF2(const uint8_t* spuRam,
         const bool known = !s.repeats || s.hasLoop || !s.keyOnLoops.empty();
         applyGameLoop(s);
         auto [it, added] = bySignature.try_emplace(s.signature, unique.size());
+        where[start] = it->second;
         if (added) {
             loopFrom.push_back(s.start);
             unique.push_back(std::move(s));
@@ -193,20 +200,36 @@ std::vector<uint8_t> PCSX::Widgets::SPUSamples::exportSF2(const uint8_t* spuRam,
             loopFrom[it->second] = s.start;
         } else if (known && loopOffset(kept) != loopOffset(s)) {
             const uint32_t from = loopFrom[it->second];
-            return fail(fmt::format(f_("The samples at {:05x} ({}) and {:05x} ({}) have the same signature, "
-                                       "{:016x}, but different loops; a SoundFont can only replace both with one."),
-                                    from, describe(kept, from), s.start, describe(s, s.start), s.signature));
+            if (!error.empty()) continue;
+            error = fmt::format(f_("The samples at {:05x} ({}) and {:05x} ({}) have the same signature, "
+                                   "{:016x}, but different loops; a SoundFont can only replace both with one."),
+                                from, describe(kept, from), s.start, describe(s, s.start), s.signature);
         }
         for (auto [pitch, n] : s.pitches) {
             auto& count = kept.pitches[pitch];
             count = n > UINT32_MAX - count ? UINT32_MAX : count + n;
         }
     }
+    return ret;
+}
+
+}  // namespace
+
+std::vector<uint8_t> PCSX::Widgets::SPUSamples::exportSF2(const uint8_t* spuRam,
+                                                          const std::map<uint32_t, Sample>& samples,
+                                                          std::string* error) {
+    if (error) error->clear();
+    auto fail = [error](std::string why) {
+        if (error) *error = std::move(why);
+        return std::vector<uint8_t>{};
+    };
+    const auto found = findUnique(spuRam, samples);
+    if (!found.conflict.empty()) return fail(found.conflict);
 
     std::vector<SF2::Sample> out;
     std::vector<std::string> unpitched, unconfirmed, disagrees, records;
     auto note = [](std::vector<std::string>& list, const std::string& name) { list.push_back(name); };
-    for (auto& s : unique) {
+    for (auto& s : found.samples) {
         SF2::Sample& o = out.emplace_back();
         o.name = fmt::format("{:016x}", s.signature);
         o.pcm = SPU::decodeSample(spuRam, s);
@@ -285,39 +308,37 @@ std::vector<uint8_t> PCSX::Widgets::SPUSamples::exportSF2(const uint8_t* spuRam,
 std::map<uint32_t, PCSX::SPUMidi::Instrument> PCSX::Widgets::SPUSamples::instruments(
     const uint8_t* spuRam, const std::map<uint32_t, Sample>& samples) {
     std::map<uint32_t, SPUMidi::Instrument> ret;
-    std::unordered_map<uint64_t, SPUMidi::Instrument> bySignature;
-    for (auto& [start, cached] : samples) {
-        Sample s = cached;
-        static_cast<SPUSample::Extent&>(s) = SPUSample::walk(spuRam, start);
-        if (s.truncated || SPU::isSilentSample(spuRam, s)) continue;
-        auto [it, added] = bySignature.try_emplace(SPUSample::signature(spuRam, s));
-        if (added) {
-            applyGameLoop(s);
-            it->second.program = uint16_t(bySignature.size() - 1);
-            it->second.note = RootKey::fromFundamental(SPU::sampleFundamental(spuRam, s)).note;
-            it->second.length = s.repeats ? 0 : s.blocks() * c_samplesPerBlock;
-        }
-        ret[start] = it->second;
+    const auto found = findUnique(spuRam, samples);
+    std::vector<SPUMidi::Instrument> presets;
+    for (auto& s : found.samples) {
+        auto& preset = presets.emplace_back();
+        preset.program = uint16_t(presets.size() - 1);
+        preset.note = RootKey::fromFundamental(SPU::sampleFundamental(spuRam, s)).note;
+        preset.length = s.repeats ? 0 : s.blocks() * c_samplesPerBlock;
     }
+    for (auto [start, index] : found.where) ret[start] = presets[index];
     return ret;
 }
 
-void PCSX::Widgets::SPUSamples::exportMidi(const PCSX::SPULogger* logger, const uint8_t* spuRam,
-                                           const PCSX::u8string& path) {
-    if (logger->hasGap()) {
-        m_exportStatus = _("The logger was paused during the capture; clear it and capture again.");
-        return;
-    }
+void PCSX::Widgets::SPUSamples::exportMidi(PCSX::SPULogger* logger, const uint8_t* spuRam, const PCSX::u8string& path) {
+    rebuild(logger, spuRam);
+    const auto span = logger->lastSpan();
     SPUMidi::Options options;
     options.instruments = instruments(spuRam, m_samples);
-    options.registers = logger->registersAtStart();
+    options.registers = span.registers;
     std::vector<PCSX::SPULogger::Event> events;
-    events.reserve(logger->size());
-    for (size_t i = 0; i < logger->size(); i++) {
-        const auto& event = (*logger)[i];
+    events.reserve(logger->size() - span.first);
+    const uint64_t oldest = logger->seen() - logger->size();
+    for (size_t i = span.first; i < logger->size(); i++) {
+        auto event = (*logger)[i];
         // The writes from before the list was cleared still set the voices up, but their notes are gone.
-        const bool cleared = logger->seen() - logger->size() + i < m_clearedAt;
-        if (!cleared || event.kind == PCSX::SPULogger::Kind::RegWrite) events.push_back(event);
+        if (oldest + i < m_clearedAt && event.kind != PCSX::SPULogger::Kind::RegWrite) continue;
+        if (event.kind == PCSX::SPULogger::Kind::KeyOn) {
+            // Another sample may have been there then, and that one is gone.
+            const auto sample = m_samples.find(event.address);
+            if (sample == m_samples.end() || oldest + i < sample->second.since) event.address = UINT32_MAX;
+        }
+        events.push_back(event);
     }
     const auto midi = SPUMidi::write(events, options);
     if (midi.data.empty()) {
@@ -331,8 +352,9 @@ void PCSX::Widgets::SPUSamples::exportMidi(const PCSX::SPULogger* logger, const 
         m_exportStatus = _("Writing the file failed.");
     } else {
         m_exportStatus =
-            fmt::format(f_("Exported {} notes. Left out: {} in noise mode, {} of samples not in the list."), midi.notes,
-                        midi.noise, midi.unknown);
+            fmt::format(f_("Exported {} notes. Left out: {} in noise mode, {} of samples that are silent or gone."),
+                        midi.notes, midi.noise, midi.unknown);
+        if (span.first) m_exportStatus += _(" The notes start where the logger was last resumed, or a state loaded.");
     }
 }
 
@@ -375,6 +397,7 @@ void PCSX::Widgets::SPUSamples::rebuild(PCSX::SPULogger* logger, const uint8_t* 
         // rather than credited to the wrong sample. After a gap in the log, every address may have
         // changed and changed back, so all histories restart.
         const bool replaced = gap || (s.pitchesSignature != 0 && s.pitchesSignature != s.signature);
+        if (replaced) s.since = seen;
         if (gap || s.pitchesSignature != s.signature) {
             s.pitches.clear();
             s.keyOnLoops.clear();

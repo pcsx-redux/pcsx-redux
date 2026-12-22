@@ -755,8 +755,8 @@ void impl::clearScopeChunk(int n) {
 
 // The note a voice's sample sounds at pitch 1000h, if it has one.
 std::optional<double> impl::scopeRoot(unsigned ch) {
-    const uint8_t* start = s_chan[ch].adpcm.start();
-    if (start < spuRamBase || start >= spuRamBase + c_spuRamSize) return std::nullopt;
+    const uint32_t start = m_voiceStarts[ch].load(std::memory_order_relaxed);
+    if (start >= c_spuRamSize) return std::nullopt;
     // Hashing 24 samples on every frame adds up, and what is at an address rarely changes.
     auto& root = m_scopeRoots[ch];
     const auto now = std::chrono::steady_clock::now();
@@ -764,7 +764,7 @@ std::optional<double> impl::scopeRoot(unsigned ch) {
     root.start = start;
     root.expires = now + std::chrono::milliseconds(500);
     root.note = std::nullopt;
-    const auto extent = SPUSample::walk(spuRamBase, static_cast<uint32_t>(start - spuRamBase));
+    const auto extent = SPUSample::walk(spuRamBase, start);
     if (extent.truncated || isSilentSample(spuRamBase, extent)) return std::nullopt;
     const std::pair<uint64_t, uint32_t> key{SPUSample::signature(spuRamBase, extent),
                                             extent.hasLoop ? extent.loop - extent.start : ~0u};

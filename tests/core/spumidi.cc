@@ -243,11 +243,11 @@ TEST(SPUMidi, NoiseAndUnknownSamplesAreCountedOut) {
     EXPECT_TRUE(result.data.empty());
     EXPECT_EQ(result.noise, 1u);
     EXPECT_EQ(result.unknown, 1u);
-    // Out of noise mode, and with a pitch that only comes after the key-on.
-    c.reg(100, 0x194, 0).on(100, 0, 0x1000, 0).reg(200, 4, 0x1000).off(300, 0);
+    // Out of noise mode, and with a pitch that only comes 100ms after the key-on. The other voice starts the file.
+    c.reg(100, 0x194, 0).on(100, 2, 0x1000, 0x1000).on(100, 0, 0x1000, 0).reg(200, 4, 0x1000).off(300, 0);
     const auto notes = notesOf(parse(write(c.events, c.options).data).at(1));
     ASSERT_EQ(notes.size(), 1u);
-    EXPECT_EQ(notes[0].start, 384u);
+    EXPECT_EQ(notes[0].start, 192u);
 }
 
 TEST(SPUMidi, EveryVoiceHasItsOwnPortAndChannel) {

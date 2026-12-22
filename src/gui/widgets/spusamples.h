@@ -67,6 +67,7 @@ class SPUSamples {
         uint32_t voiceMask = 0;        // voices seen keying it on
         RootKey::PitchCounts pitches;  // key-ons by pitch register, for the content in pitchesSignature
         uint64_t pitchesSignature = 0;
+        uint64_t since = 0;           // the logger's count when this content was first seen, if it replaced another
         bool pitchesDropped = false;  // key-ons were discarded as ambiguous since the last kept one
         // Loop address the voice held at each key-on, for the content in pitchesSignature.
         std::map<uint32_t, uint32_t> keyOnLoops;
@@ -122,7 +123,7 @@ class SPUSamples {
     std::vector<float> m_waveform;
     FileDialog<FileDialogMode::Save> m_exportDialog;
     FileDialog<FileDialogMode::Save> m_midiDialog;
-    void exportMidi(const PCSX::SPULogger* logger, const uint8_t* spuRam, const PCSX::u8string& path);
+    void exportMidi(PCSX::SPULogger* logger, const uint8_t* spuRam, const PCSX::u8string& path);
     FileDialog<FileDialogMode::Open> m_overlayDialog;
     std::string m_exportStatus;
     std::string m_overlayStatus;

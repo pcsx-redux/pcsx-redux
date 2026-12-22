@@ -32,6 +32,7 @@
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/spulogger.h"
+#include "core/sstate.h"
 #include "core/system.h"
 #include "fmt/format.h"
 #include "gtest/gtest.h"
@@ -263,4 +264,42 @@ TEST_F(SPUSamplesLoops, InstrumentsAreNumberedLikeTheSoundFont) {
     EXPECT_EQ(instruments.at(c_a).program, instruments.at(c_copy).program);
     EXPECT_EQ(instruments.at(c_a).length, 0u);
     EXPECT_EQ(instruments.at(c_last).length, uint32_t(c_blocks * 28));
+}
+
+// Pausing the logger or loading a state breaks the history of the registers. The entries that follow
+// from one another are the ones after it, with the registers as they were by then.
+TEST_F(SPUSamplesLoops, AnInterruptedCaptureKeepsItsLastSpan) {
+    write(0x0c00, 0x1111);
+    keyOn(c_a);
+    EXPECT_EQ(m_logger->lastSpan().first, 0u);
+    // Pausing to end a capture takes nothing away from it.
+    m_logger->setEnabled(false);
+    write(0x0c00, 0x2222);
+    mix(8);
+    EXPECT_EQ(m_logger->lastSpan().first, 0u);
+    m_logger->setEnabled(true);
+    size_t before = m_logger->size();
+    write(0x0c02, 0x3333);
+    EXPECT_EQ(m_logger->lastSpan().first, before);
+    EXPECT_EQ(m_logger->lastSpan().registers[0], 0x2222);
+
+    PCSX::SaveStates::SaveState state = PCSX::SaveStates::constructSaveState();
+    auto& saved = state.get<PCSX::SaveStates::SPUField>();
+    m_spu->save(saved);
+    write(0x0c00, 0x4444);
+    mix(8);
+    before = m_logger->size();
+    m_spu->load(saved);
+    EXPECT_GE(m_logger->lastSpan().first, before);
+    EXPECT_EQ(m_logger->lastSpan().registers[0], 0x2222);
+    m_logger->clear();
+    EXPECT_EQ(m_logger->lastSpan().first, 0u);
+}
+
+// A note belongs to the sample that was there when it was keyed on.
+TEST_F(SPUSamplesLoops, ReplacedSamplesTakeNoOldNotes) {
+    keyOn(c_b);
+    EXPECT_EQ(rebuild().since, 0u);
+    put(m_spu->getSpuRam(), c_b, 0x04, 0x60);
+    EXPECT_EQ(rebuild().since, m_logger->seen());
 }
