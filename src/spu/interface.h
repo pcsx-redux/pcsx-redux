@@ -25,6 +25,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #include "core/decode_xa.h"
@@ -93,6 +94,9 @@ class impl final : public SPUInterface {
         std::lock_guard<std::mutex> lock(m_overlayMutex);
         return m_overlay;
     }
+    std::shared_ptr<Preview> previewSample(const SPUSample::Extent& extent, std::string& error) final;
+    std::shared_ptr<Preview> previewReplacement(uint64_t signature, uint32_t bytes, std::string& error) final;
+    std::optional<VoicePosition> getVoicePosition(unsigned voice) final;
     uint32_t getTransferAddr() final { return spuAddr; }
     uint16_t getCtrl() final { return readCtrl(); }
     bool getDMAWaiting() final { return m_dmaWaiting; }
@@ -357,6 +361,11 @@ class impl final : public SPUInterface {
     std::atomic<bool> m_mixerWaiting = false;
     std::atomic<bool> m_cpuWaiting = false;
     std::mutex m_syncMutex;
+    // What getVoicePosition returns, written by the mixer thread after each chunk: the block address
+    // times 256, plus the samples taken, plus kVoicePlaying.
+    static constexpr uint32_t kVoicePlaying = 1u << 31;
+    std::atomic<uint32_t> m_voicePositions[MAXCHAN] = {};
+    void publishVoicePosition(int ch);
     // Set from the UI thread, read by the mixer at key-on.
     std::mutex m_overlayMutex;
     std::shared_ptr<const Overlay> m_overlay;

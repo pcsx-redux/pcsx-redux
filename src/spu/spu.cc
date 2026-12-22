@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -733,6 +734,7 @@ void PCSX::SPU::impl::mixChunk(int n) {
     // Collect the chunk from every channel into the mix accumulators.
     for (ch = 0; ch < MAXCHAN; ch++) {
         synthesizeChannel(ch, &s_chan[ch], capVoice1Index, capVoice3Index, n);
+        publishVoicePosition(ch);
     }
     if (m_scopeChunk) m_scopeHead.store(m_mixPos + n, std::memory_order_release);
 
@@ -921,6 +923,7 @@ void PCSX::SPU::impl::wipeChannels() {
         m_adsrShadow[i].reset();
         m_pitchShadow[i] = 0;
         m_fmodShadow[i] = 0;
+        m_voicePositions[i].store(0, std::memory_order_relaxed);
     }
     m_reverb.reset();
 }
@@ -1090,6 +1093,84 @@ long PCSX::SPU::impl::close(void) {
     m_wavDump.reset();
 
     return 0;
+}
+
+void PCSX::SPU::impl::publishVoicePosition(int ch) {
+    const auto& voice = s_chan[ch];
+    const uint8_t* block = voice.adpcm.block();
+    uint32_t position = 0;
+    if (voice.data.get<Chan::On>().value && block) {
+        position = kVoicePlaying | uint32_t(block - spuRamBase) << 8 | uint32_t(voice.adpcm.position());
+    }
+    m_voicePositions[ch].store(position, std::memory_order_relaxed);
+}
+
+std::optional<PCSX::SPUInterface::VoicePosition> PCSX::SPU::impl::getVoicePosition(unsigned voice) {
+    if (voice >= MAXCHAN) return std::nullopt;
+    const uint32_t position = m_voicePositions[voice].load(std::memory_order_relaxed);
+    if (!(position & kVoicePlaying)) return std::nullopt;
+    return VoicePosition{(position & ~kVoicePlaying) >> 8, position & 0xff};
+}
+
+namespace {
+
+class SoundPreview final : public PCSX::SPU::Preview {
+  public:
+    SoundPreview(std::shared_ptr<PCSX::SPU::SDLAudio::Sound>&& sound) : m_sound(std::move(sound)) {}
+    void stop() override { m_sound->stop(); }
+    bool isPlaying() override { return m_sound->isPlaying(); }
+
+  private:
+    std::shared_ptr<PCSX::SPU::SDLAudio::Sound> m_sound;
+};
+
+}  // namespace
+
+std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewSample(const SPUSample::Extent& extent,
+                                                                   std::string& error) {
+    if (!spuRamBase || extent.truncated || extent.end > c_spuRamSize || extent.start >= extent.end) {
+        error = "the sample has no end";
+        return nullptr;
+    }
+    std::vector<uint8_t> data(spuRamBase + extent.start, spuRamBase + extent.end);
+    SDLAudio::SoundDescriptor descriptor;
+    descriptor.format = SDLAudio::SoundDescriptor::Format::SPU;
+    descriptor.rate = 44100;
+    if (extent.repeats) {
+        if (extent.hasLoop && extent.loop >= extent.start && extent.loop < extent.end) {
+            descriptor.loopStart = extent.loop - extent.start;
+        } else {
+            // It repeats from somewhere unknown, so it plays once.
+            data[data.size() - SPUSample::c_blockSize + 1] &= ~SPUSample::c_flagRepeat;
+        }
+    }
+    auto sound = m_audioOut.playSound(data.data(), data.size(), descriptor, error);
+    if (!sound) return nullptr;
+    return std::make_shared<SoundPreview>(std::move(sound));
+}
+
+std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewReplacement(uint64_t signature, uint32_t bytes,
+                                                                        std::string& error) {
+    const auto overlay = getOverlay();
+    const auto* entry = overlay ? overlay->find(signature, bytes) : nullptr;
+    if (!entry || entry->pcm.empty()) {
+        error = "the sample has no replacement";
+        return nullptr;
+    }
+    std::vector<int16_t> pcm;
+    pcm.reserve(entry->pcm.size());
+    for (float v : entry->pcm) pcm.push_back(int16_t(std::clamp(v, -32768.0f, 32767.0f)));
+    SDLAudio::SoundDescriptor descriptor;
+    descriptor.format = SDLAudio::SoundDescriptor::Format::PCM;
+    descriptor.rate = unsigned(std::clamp(std::lround(entry->previewRate()), 1l, 384000l));
+    if (entry->loops) {
+        descriptor.loopStart = size_t(entry->loopStart);
+        descriptor.loopEnd = size_t(entry->loopEnd);
+    }
+    auto sound = m_audioOut.playSound(reinterpret_cast<const uint8_t*>(pcm.data()), pcm.size() * sizeof(int16_t),
+                                      descriptor, error);
+    if (!sound) return nullptr;
+    return std::make_shared<SoundPreview>(std::move(sound));
 }
 
 // The mixer runs at 44.1kHz, the rate the pitch computation assumes, and the sink plays it

@@ -36,6 +36,7 @@
 #include "gtest/gtest.h"
 #include "gui/widgets/spusamples.h"
 #include "spu/interface.h"
+#include "supportpsx/sf2.h"
 
 namespace {
 
@@ -178,4 +179,62 @@ TEST_F(SPUSamplesLoops, ALoopWrittenWhileTheLoggerIsPausedCounts) {
     keyOn(c_b);
     const auto& s = rebuild();
     EXPECT_FALSE(s.gameLoop) << std::hex << "credited with " << s.loop;
+}
+
+// Where a voice is reading follows the mixer: one block for each 28 samples at pitch 1000h, then
+// round the loop, and nowhere before the first key-on or past the end of a one-shot.
+TEST_F(SPUSamplesLoops, VoicePositionFollowsTheMixer) {
+    EXPECT_FALSE(m_spu->getVoicePosition(0).has_value());
+    EXPECT_FALSE(m_spu->getVoicePosition(24).has_value());
+    uint8_t* ram = m_spu->getSpuRam();
+    write(0x0c06, uint16_t(c_a >> 3));
+    mix(8);
+    write(0x0d88, 1);
+    mix(1);
+    auto where = [&]() {
+        const auto p = m_spu->getVoicePosition(0);
+        return p ? int((p->block - c_a) / 16 * 28 + p->sample) : -1;
+    };
+    mix(16);
+    const int first = where();
+    ASSERT_GE(first, 0);
+    ASSERT_LT(first, 28);
+    mix(28);
+    EXPECT_EQ(where(), first + 28);
+    mix(28);
+    EXPECT_EQ(where(), first + 56);
+    // Sample A loops to its own first block after its fourth.
+    mix(28 * 2);
+    EXPECT_EQ(where(), first);
+    // Without the repeat flag, the voice is off once the last block has played.
+    ram[c_a + 16 * (c_blocks - 1) + 1] = 0x01;
+    mix(28 * (c_blocks + 1));
+    EXPECT_EQ(where(), -1);
+}
+
+// The block libspu parks its idle voices on isn't a sample worth listing or exporting.
+TEST_F(SPUSamplesLoops, ParkedVoicesAreSilentSamples) {
+    constexpr uint32_t c_parked = 0x3000;
+    memset(m_spu->getSpuRam() + c_parked, 0x07, 16);
+    keyOn(c_parked);
+    keyOn(c_b);
+    EXPECT_FALSE(rebuild().silent);
+    ASSERT_TRUE(m_widget.samples().contains(c_parked));
+    EXPECT_TRUE(m_widget.samples().at(c_parked).silent);
+    const auto bank = PCSX::Widgets::SPUSamples::exportSF2(m_spu->getSpuRam(), m_widget.samples());
+    EXPECT_EQ(PCSX::SF2::read(bank.data(), bank.size()).size(), 1u);
+}
+
+// Clearing forgets what was seen so far and nothing else: a key-on after it lists its sample again.
+TEST_F(SPUSamplesLoops, ClearOnlyForgetsThePast) {
+    keyOn(c_a);
+    keyOn(c_b);
+    EXPECT_EQ(rebuild().keyOns, 1u);
+    const auto events = m_logger->size();
+    m_widget.clear(m_logger);
+    EXPECT_TRUE(m_widget.samples().empty());
+    EXPECT_EQ(m_logger->size(), events);
+    keyOn(c_b);
+    EXPECT_EQ(rebuild().keyOns, 1u);
+    EXPECT_EQ(m_widget.samples().size(), 1u);
 }

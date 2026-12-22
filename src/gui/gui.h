@@ -553,6 +553,7 @@ class GUI final : public UI {
     bool m_clearTextures = true;
     bool m_presentAfterHardReset = false;
     Widgets::ShaderEditor m_offscreenShaderEditor = {"offscreen"};
+    bool m_newDisc = false;  // mounted since the last reset
     ImFont *getMainFont() { return m_fonts.getMain(); }
     ImFont *getMonoFont() { return m_fonts.getMono(); }
     // ImGui v1.92's PushFont takes a size. We pass the closest-matching font's

@@ -134,6 +134,7 @@ class AdpcmDecoder {
 
     static constexpr int kSamplesPerBlock = 28;
     bool bufferExhausted() const { return m_pos >= kSamplesPerBlock; }
+    int position() const { return m_pos; }
     int32_t takeSample() { return m_samples[m_pos++]; }
     // Key-on leaves the buffer empty so the first sample forces a decode.
     void emptyBuffer() {

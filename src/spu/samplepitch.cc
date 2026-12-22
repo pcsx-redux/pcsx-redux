@@ -20,6 +20,7 @@
 #include "spu/samplepitch.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 #include "spu/adpcm.h"
 #include "supportpsx/rootkey.h"
@@ -54,4 +55,19 @@ std::optional<double> PCSX::SPU::sampleFundamental(const uint8_t* spuRam, const 
     const auto pcm = decodeSample(spuRam, extent, loops ? loopStart + Fundamental::c_maxInput : 0);
     const auto window = RootKey::analysisWindow(pcm, loops, loopStart);
     return Fundamental::estimate(window, 44100);
+}
+
+bool PCSX::SPU::isSilentSample(const uint8_t* spuRam, const SPUSample::Extent& extent) {
+    if (extent.truncated) return false;
+    bool zeros = true;
+    for (uint32_t addr = extent.start; zeros && addr < extent.end; addr += SPUSample::c_blockSize) {
+        zeros =
+            std::all_of(spuRam + addr + 2, spuRam + addr + SPUSample::c_blockSize, [](uint8_t b) { return b == 0; });
+    }
+    if (zeros) return true;
+    if (extent.blocks() != 1 || !extent.repeats || !extent.hasLoop || extent.loop != extent.start) return false;
+    // 36 dB below full scale.
+    constexpr int c_quiet = 512;
+    const auto pcm = decodeSample(spuRam, extent);
+    return std::all_of(pcm.begin(), pcm.end(), [](int v) { return std::abs(v) < c_quiet; });
 }

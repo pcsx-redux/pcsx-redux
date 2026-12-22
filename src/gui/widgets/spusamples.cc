@@ -57,6 +57,60 @@ void PCSX::Widgets::SPUSamples::decode(const uint8_t* spuRam, const Sample& samp
     }
 }
 
+PCSX::Widgets::SPUSamples::~SPUSamples() = default;
+
+void PCSX::Widgets::SPUSamples::clear(const PCSX::SPULogger* logger) {
+    stopPreview();
+    m_previewError.clear();
+    m_samples.clear();
+    m_waveform.clear();
+    m_selected = false;
+    m_lastSeen = logger->seen();
+    m_lastClears = logger->clears();
+}
+
+void PCSX::Widgets::SPUSamples::stopPreview() { m_preview.reset(); }
+
+void PCSX::Widgets::SPUSamples::previewButton(const Sample& sample, PreviewKind kind) {
+    const bool playing = m_preview && m_previewStart == sample.start && m_previewKind == kind;
+    ImGui::PushID(int(sample.start));
+    ImGui::PushID(int(kind));
+    if (ImGui::SmallButton(playing ? _("Stop") : _("Play"))) {
+        stopPreview();
+        m_previewError.clear();
+        if (!playing) {
+            m_preview = kind == PreviewKind::Original
+                            ? g_emulator->m_spu->previewSample(sample, m_previewError)
+                            : g_emulator->m_spu->previewReplacement(sample.signature, sample.end - sample.start,
+                                                                    m_previewError);
+            m_previewStart = sample.start;
+            m_previewKind = kind;
+        }
+    }
+    ImGui::PopID();
+    ImGui::PopID();
+}
+
+void PCSX::Widgets::SPUSamples::drawPlayheads(const Sample& sample) {
+    for (unsigned voice = 0; voice < m_playheads.size(); voice++) {
+        double& playhead = m_playheads[voice];
+        if (m_autoRefresh) {
+            const auto position = g_emulator->m_spu->getVoicePosition(voice);
+            const bool here = position && position->block >= sample.start && position->block < sample.end;
+            playhead =
+                here ? double((position->block - sample.start) / c_blockSize * c_samplesPerBlock + position->sample)
+                     : -1.0;
+        }
+        const bool playing = playhead >= 0.0;
+        // The voices that keyed it on stay in the legend, so it holds still between their notes.
+        if (!playing && !(sample.voiceMask & (1u << voice))) continue;
+        ImPlotSpec spec;
+        spec.LineColor = ImColor::HSV(float(voice) / float(m_playheads.size()), 0.75f, 0.95f);
+        spec.LineWeight = 2.0f;
+        ImPlot::PlotInfLines(fmt::format(f_("Voice {}"), voice).c_str(), &playhead, playing ? 1 : 0, spec);
+    }
+}
+
 namespace {
 
 // A sample that repeats with no loop-start flag jumps, at its end, to whatever loop address the
@@ -109,7 +163,7 @@ std::vector<uint8_t> PCSX::Widgets::SPUSamples::exportSF2(const uint8_t* spuRam,
         // Sound RAM may have changed since the map was last rebuilt.
         Sample s = cached;
         static_cast<SPUSample::Extent&>(s) = SPUSample::walk(spuRam, start);
-        if (s.truncated) continue;
+        if (s.truncated || SPU::isSilentSample(spuRam, s)) continue;
         s.signature = SPUSample::signature(spuRam, s);
         // Key-ons logged against other content at this address say nothing about this sample.
         if (s.signature != cached.pitchesSignature) {
@@ -254,6 +308,7 @@ void PCSX::Widgets::SPUSamples::rebuild(PCSX::SPULogger* logger, const uint8_t* 
     for (auto& [start, s] : m_samples) {
         static_cast<SPUSample::Extent&>(s) = SPUSample::walk(spuRam, start);
         s.signature = s.truncated ? 0 : SPUSample::signature(spuRam, s);
+        s.silent = SPU::isSilentSample(spuRam, s);
         if (s.truncated) {
             s.root = {};
             continue;
@@ -319,6 +374,13 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
     bool refresh = ImGui::Button(_("Refresh"));
     ImGui::SameLine();
     ImGui::Checkbox(_("Auto refresh"), &m_autoRefresh);
+    ImGui::SameLine();
+    ImGui::Checkbox(_("Show silent"), &m_showSilent);
+    ImGuiHelpers::ShowHelpMarker(
+        _("Also list the samples with no sound in them, such as the block libspu parks idle voices on. They are "
+          "never exported."));
+    ImGui::SameLine();
+    if (ImGui::Button(_("Clear"))) clear(logger);
     if (refresh || (m_autoRefresh && (logger->seen() != m_lastSeen || logger->clears() != m_lastClears))) {
         rebuild(logger, spuRam);
     }
@@ -326,7 +388,13 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
     if (!logger->enabled()) {
         ImGui::TextWrapped("%s", _("Sample starts come from key on events. Enable the SPU logger to collect them."));
     }
-    ImGui::TextUnformatted(fmt::format(f_("{} samples"), m_samples.size()).c_str());
+    if (m_preview && !m_preview->isPlaying()) stopPreview();
+    if (m_preview && !m_samples.contains(m_previewStart)) stopPreview();
+
+    const size_t silent = std::count_if(m_samples.begin(), m_samples.end(), [](auto& s) { return s.second.silent; });
+    std::string count = fmt::format(f_("{} samples"), m_samples.size() - silent);
+    if (silent) count += fmt::format(f_(", {} silent"), silent);
+    ImGui::TextUnformatted(count.c_str());
     ImGui::SameLine();
     if (ImGui::Button(_("Export SoundFont..."))) m_exportDialog.openDialog();
     ImGui::TextWrapped("%s",
@@ -354,13 +422,19 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
     if (m_overlayStatusFor.owner_before(overlay) || overlay.owner_before(m_overlayStatusFor)) m_overlayStatus.clear();
     if (!m_overlayStatus.empty()) ImGui::TextUnformatted(m_overlayStatus.c_str());
 
+    if (!m_previewError.empty()) {
+        ImGui::TextUnformatted(fmt::format(f_("Unable to play the sample: {}"), m_previewError).c_str());
+    }
+
     const bool showWaveform = m_selected && !m_waveform.empty();
     const float tableHeight = ImGui::GetContentRegionAvail().y * (showWaveform ? 0.4f : 1.0f);
     if (ImGui::BeginTable(
-            "SPUSamples", 10,
+            "SPUSamples", 11,
             ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit,
             ImVec2(0, tableHeight))) {
         ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn(_("Original"));
+        ImGui::TableSetupColumn(_("Replacement"));
         ImGui::TableSetupColumn(_("Start"));
         ImGui::TableSetupColumn(_("End"));
         ImGui::TableSetupColumn(_("Samples"));
@@ -370,24 +444,30 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
         ImGui::TableSetupColumn(_("Signature"));
         ImGui::TableSetupColumn(_("Root"));
         ImGui::TableSetupColumn(_("Check"));
-        ImGui::TableSetupColumn(_("Replaced"));
         ImGui::TableHeadersRow();
 
         for (auto& [start, s] : m_samples) {
+            if (s.silent && !m_showSilent) continue;
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
+            if (!s.truncated) previewButton(s, PreviewKind::Original);
+            ImGui::TableSetColumnIndex(1);
+            if (overlay && !s.truncated && overlay->find(s.signature, s.end - s.start)) {
+                previewButton(s, PreviewKind::Replacement);
+            }
+            ImGui::TableSetColumnIndex(2);
             const bool isSelected = m_selected && m_selectedStart == start;
             if (ImGui::Selectable(fmt::format("{:05x}", start).c_str(), isSelected,
-                                  ImGuiSelectableFlags_SpanAllColumns)) {
+                                  ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
                 m_selected = true;
                 m_selectedStart = start;
                 decode(spuRam, s, m_waveform);
             }
-            ImGui::TableSetColumnIndex(1);
-            ImGui::TextUnformatted(fmt::format("{:05x}{}", s.end, s.truncated ? "+" : "").c_str());
-            ImGui::TableSetColumnIndex(2);
-            ImGui::TextUnformatted(fmt::format("{}", (s.end - start) / c_blockSize * 28).c_str());
             ImGui::TableSetColumnIndex(3);
+            ImGui::TextUnformatted(fmt::format("{:05x}{}", s.end, s.truncated ? "+" : "").c_str());
+            ImGui::TableSetColumnIndex(4);
+            ImGui::TextUnformatted(fmt::format("{}", (s.end - start) / c_blockSize * 28).c_str());
+            ImGui::TableSetColumnIndex(5);
             if (s.repeats && s.hasLoop) {
                 ImGui::TextUnformatted(fmt::format("{:05x}{}", s.loop, s.gameLoop ? _(" (register)") : "").c_str());
             } else if (s.repeats) {
@@ -395,9 +475,9 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
             } else {
                 ImGui::TextUnformatted(_("one shot"));
             }
-            ImGui::TableSetColumnIndex(4);
+            ImGui::TableSetColumnIndex(6);
             ImGui::TextUnformatted(fmt::format("{}", s.keyOns).c_str());
-            ImGui::TableSetColumnIndex(5);
+            ImGui::TableSetColumnIndex(7);
             std::string voices;
             for (unsigned v = 0; v < 24; v++) {
                 if (!(s.voiceMask & (1u << v))) continue;
@@ -405,18 +485,18 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
                 voices += fmt::format("{}", v);
             }
             ImGui::TextUnformatted(voices.c_str());
-            ImGui::TableSetColumnIndex(6);
+            ImGui::TableSetColumnIndex(8);
             if (s.truncated) {
                 ImGui::TextUnformatted(_("no end"));
             } else {
                 ImGui::TextUnformatted(fmt::format("{:016x}", s.signature).c_str());
             }
-            ImGui::TableSetColumnIndex(7);
+            ImGui::TableSetColumnIndex(9);
             if (!s.truncated && s.root.status != RootKey::Status::Unpitched) {
                 ImGui::TextUnformatted(
                     fmt::format("{} {:+}c", RootKey::noteName(s.root.key), int(s.root.correction)).c_str());
             }
-            ImGui::TableSetColumnIndex(8);
+            ImGui::TableSetColumnIndex(10);
             if (!s.truncated) {
                 switch (s.root.status) {
                     case RootKey::Status::Unpitched:
@@ -434,9 +514,6 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
                         break;
                 }
             }
-            ImGui::TableSetColumnIndex(9);
-            if (overlay && !s.truncated && overlay->find(s.signature, s.end - s.start))
-                ImGui::TextUnformatted(_("yes"));
         }
         ImGui::EndTable();
     }
@@ -451,6 +528,7 @@ void PCSX::Widgets::SPUSamples::draw(PCSX::SPULogger* logger, const uint8_t* spu
                 const double loopAt = double((it->second.loop - it->second.start) / c_blockSize * 28);
                 ImPlot::PlotInfLines(_("Loop"), &loopAt, 1);
             }
+            if (it != m_samples.end()) drawPlayheads(it->second);
             ImPlot::EndPlot();
         }
     }

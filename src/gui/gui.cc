@@ -490,7 +490,14 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     // A hard reset clears VRAM, but while paused nothing presents it, so the last frame would linger.
     m_listener.listen<Events::ExecutionFlow::Reset>([this](const auto& event) {
         if (event.hard) m_presentAfterHardReset = true;
+        // A disc swapped while the game runs is still the same game, so a new disc only counts once
+        // the machine restarts on it. The samples of the previous game would otherwise stay listed.
+        if (event.hard || m_newDisc || !m_exeToLoad.empty()) {
+            m_spuSamplesWidget.clear(g_emulator->m_spuLogger.get());
+        }
+        m_newDisc = false;
     });
+    m_listener.listen<Events::IsoMounted>([this](const auto& event) { m_newDisc = true; });
     m_listener.listen<Events::ExecutionFlow::SaveStateBiosMismatch>([this](const auto& event) {
         addNotice(
             fmt::format(f_("This state uses a different BIOS: {} replaces {}"), event.stateBios, event.currentBios),
@@ -1365,6 +1372,8 @@ void PCSX::GUI::endFrame() {
     if (m_spuLoggerWidget.m_show) m_spuLoggerWidget.draw(g_emulator->m_spuLogger.get(), _("SPU Logger"));
     if (m_spuSamplesWidget.m_show) {
         m_spuSamplesWidget.draw(g_emulator->m_spuLogger.get(), g_emulator->m_spu->getSpuRam(), _("SPU Samples"));
+    } else {
+        m_spuSamplesWidget.stopPreview();
     }
     if (m_heapViewer.m_show) m_heapViewer.draw(g_emulator->m_mem.get(), _("PSYQo Heap Viewer"));
     if (m_scopeProfiler.m_show) m_scopeProfiler.draw(_("PSYQo Scope Profiler"), this);

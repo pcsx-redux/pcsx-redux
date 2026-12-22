@@ -39,6 +39,7 @@ namespace PCSX {
 
 namespace SPU {
 class Overlay;
+class Preview;
 }
 
 namespace Widgets {
@@ -54,6 +55,7 @@ namespace Widgets {
 class SPUSamples {
   public:
     SPUSamples(bool& show, std::vector<std::string>& favorites);
+    ~SPUSamples();
     void draw(PCSX::SPULogger* logger, const uint8_t* spuRam, const char* title);
 
     bool& m_show;
@@ -68,12 +70,13 @@ class SPUSamples {
         // Loop address the voice held at each key-on, for the content in pitchesSignature.
         std::map<uint32_t, uint32_t> keyOnLoops;
         bool gameLoop = false;  // the loop comes from keyOnLoops, not from a loop-start flag
+        bool silent = false;    // see SPU::isSilentSample
         RootKey::Result root;
     };
 
     // Decodes a sample from its start, with the filter history cleared as key-on does.
     static void decode(const uint8_t* spuRam, const Sample& sample, std::vector<float>& out);
-    // Every sample that ends in sound RAM, decoded, as one preset each. The root key comes
+    // Every sample that ends in sound RAM and isn't silent, decoded, as one preset each. The root key comes
     // from the sample's fundamental at its stored rate (pitch 1000h, 44100 Hz), checked
     // against the key-on pitches in `pitches`; the bank comment names the convention and
     // lists the samples that need a human. Copies of one sample at several addresses are exported
@@ -86,6 +89,10 @@ class SPUSamples {
     // Brings the map up to date with the logger and sound RAM. draw() calls it.
     void rebuild(PCSX::SPULogger* logger, const uint8_t* spuRam);
     const std::map<uint32_t, Sample>& samples() const { return m_samples; }
+    // Forgets the samples seen so far. The logger keeps its events, but only the ones after this
+    // count from now on.
+    void clear(const PCSX::SPULogger* logger);
+    void stopPreview();
 
   private:
     std::map<uint32_t, Sample> m_samples;
@@ -94,6 +101,17 @@ class SPUSamples {
     uint64_t m_lastSeen = ~uint64_t(0);
     uint64_t m_lastClears = 0;
     bool m_autoRefresh = true;
+    bool m_showSilent = false;
+    enum class PreviewKind { Original, Replacement };
+    // A Play button, or a Stop one while that sound is playing.
+    void previewButton(const Sample& sample, PreviewKind kind);
+    void drawPlayheads(const Sample& sample);
+    std::shared_ptr<SPU::Preview> m_preview;
+    uint32_t m_previewStart = 0;
+    PreviewKind m_previewKind = PreviewKind::Original;
+    std::string m_previewError;
+    // By voice: where it is in the selected sample, in samples, or -1.
+    std::array<double, 24> m_playheads{};
     bool m_selected = false;
     uint32_t m_selectedStart = 0;
     std::vector<float> m_waveform;

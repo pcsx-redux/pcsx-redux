@@ -40,6 +40,11 @@ std::vector<int16_t> decodeSample(const uint8_t* spuRam, const SPUSample::Extent
 // plays: estimated over its loop, or past its attack if it does not loop.
 std::optional<double> sampleFundamental(const uint8_t* spuRam, const SPUSample::Extent& extent);
 
+// Whether a sample is there for its voice to rest on: every block of it decodes to silence, or it
+// is one quiet block going round itself. libspu parks idle voices on the second kind, a block at
+// 1000h filled with 07h, which decodes to 224 and 0 in turn.
+bool isSilentSample(const uint8_t* spuRam, const SPUSample::Extent& extent);
+
 }  // namespace SPU
 
 }  // namespace PCSX

@@ -21,6 +21,8 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "core/decode_xa.h"
 #include "core/psxemulator.h"
@@ -29,12 +31,21 @@
 #include "core/sstate.h"
 #include "json.hpp"
 #include "lua/luawrapper.h"
+#include "supportpsx/spusample.h"
 
 namespace PCSX {
 
 namespace SPU {
 class Overlay;
-}
+
+// A sample playing outside of the emulated SPU, for listening to it. Destroying it stops it.
+class Preview {
+  public:
+    virtual ~Preview() = default;
+    virtual void stop() = 0;
+    virtual bool isPlaying() = 0;
+};
+}  // namespace SPU
 
 class SPUInterface {
   public:
@@ -69,6 +80,21 @@ class SPUInterface {
     virtual void setOverlay(std::shared_ptr<const SPU::Overlay>) = 0;
     virtual std::shared_ptr<const SPU::Overlay> getOverlay() = 0;
     static constexpr size_t c_spuRamSize = 512 * 1024;
+    // Plays a sample of sound RAM through the audio output, at pitch 1000h, going round its loop
+    // until stopped. The emulated voices aren't involved, and the emulation can be paused. Returns
+    // nullptr, with the reason in `error`, when nothing can be played.
+    virtual std::shared_ptr<SPU::Preview> previewSample(const SPUSample::Extent&, std::string& error) = 0;
+    // Same, for what the current overlay replaces that sample with, at the note the original has at
+    // pitch 1000h.
+    virtual std::shared_ptr<SPU::Preview> previewReplacement(uint64_t signature, uint32_t bytes,
+                                                             std::string& error) = 0;
+    // Where a voice is reading: the address of its ADPCM block, and how many of the 28 samples of
+    // that block it has taken. Nothing when it isn't playing. Follows the mixer, a chunk at a time.
+    struct VoicePosition {
+        uint32_t block = 0;
+        uint32_t sample = 0;
+    };
+    virtual std::optional<VoicePosition> getVoicePosition(unsigned voice) = 0;
     // Current sound-RAM transfer cursor, as set by 1F801DA6h and advanced by every transfer.
     // Read it before handing a DMA off, since the transfer is what moves it.
     virtual uint32_t getTransferAddr() = 0;
