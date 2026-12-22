@@ -12,6 +12,21 @@ Breakpoints are always checked before mapping the memory, so it's safe to keep b
 
 Click the `Clear maps` button to zero out all of the maps, when starting anew.
 
+## CD-ROM drive status
+
+The CD-ROM viewer (`Debug > CD-Rom`) shows, next to the picture of the disc, what the drive is doing:
+
+- the command in progress, the one waiting, and the last one started, with their parameters
+- the interrupt the CPU hasn't acknowledged yet, with its response bytes
+- the position of the head and of the last seek target, in minutes, seconds and frames, and as the LBA the filesystem uses
+- the file under the head
+- the mode register, bit by bit, the XA filter, and how much of the data FIFO has been read
+- whether the drive got the secret unlock commands (50h to 56h)
+
+`View > Show drive status` turns the panel off.
+
+Some games ask the drive how often it saw the license string, to detect a modchip. To test or debug such a check, enable `Modchip in the CD-ROM drive` in `Configuration > Emulation`: the drive then answers like one with a modchip.
+
 ## ISO browser file viewer
 
 In the ISO browser (`Debug > CD-Rom > Show Iso Browser`), right-clicking a file offers `View`, next to `Extract`, `Replace` and `Hex Edit`. It opens a `View - <file>` window with these tabs:
