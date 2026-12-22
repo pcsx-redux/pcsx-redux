@@ -507,7 +507,7 @@ const char* PCSX::Debug::cop0RegisterName(unsigned reg) {
 void PCSX::Debug::cop0BreakpointAdded() {
     // Blocks compiled before this breakpoint have no check on their COP0 moves.
     auto& cpu = g_emulator->m_cpu;
-    if (cpu && cpu->isDynarec()) cpu->invalidateCache();
+    if (cpu && cpu->isDynarec()) cpu->invalidateAllBlocks();
 }
 
 bool PCSX::Debug::hasCop0Breakpoint(unsigned reg, bool write) {

@@ -314,6 +314,12 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         m_invalidateBlocks();
     }
 
+    virtual void invalidateAllBlocks() override final {
+        memset(m_regs.iCacheAddr, 0xff, sizeof(m_regs.iCacheAddr));
+        memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
+        uncompileAll();
+    }
+
     virtual void SetPGXPMode(uint32_t pgxpMode) final {
         if (pgxpMode != 0) {
             throw std::runtime_error("PGXP not supported in x64 JIT");

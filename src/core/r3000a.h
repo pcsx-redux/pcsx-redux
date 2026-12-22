@@ -678,6 +678,11 @@ Formula One 2001
         memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
     }
 
+    // Like invalidateCache(), but also drops blocks already compiled from the BIOS ROM. The x64
+    // recompiler's invalidateCache() only reaches RAM blocks; a COP0 breakpoint must reach the
+    // moves in BIOS code too, so adding one goes through here.
+    virtual void invalidateAllBlocks() { invalidateCache(); }
+
     /* The i-cache is 256 lines of four words. Each line has one tag holding the physical page
        (bits 31-12) of the code it caches and a valid bit per word (bits 3-0); the tag sits in the
        first word of the line's slot in iCacheAddr, the other three are unused. A fetch hits when
