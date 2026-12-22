@@ -327,6 +327,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         memset(m_regs.iCacheAddr, 0xff, sizeof(m_regs.iCacheAddr));
         memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
         m_invalidateBlocks();
+        m_uncachedBlocks.clear();
     }
 
     virtual void SetPGXPMode(uint32_t pgxpMode) final {
