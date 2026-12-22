@@ -451,6 +451,11 @@ class GPU {
         static void editTexture(Overlay &);
         static bool isInsideTriangle(int x, int y, int x1, int y1, int x2, int y2, int x3, int y3);
         static bool isInsideLine(int x, int y, int x1, int y1, int x2, int y2);
+        // The GPU drops a line segment that spans 1024 or more columns or 512 or more rows (SCPH-5501,
+        // gpu-raster-phase14).
+        static bool lineOverLimit(int x1, int y1, int x2, int y2) {
+            return (std::abs(x2 - x1) >= 1024) || (std::abs(y2 - y1) >= 512);
+        }
         // The pixel address wraps modulo 2048 on both axes, and vertex plus offset sums range over
         // -2048..2046, so VRAM pixel x, y is also reached by a primitive covering x - 2048 or y - 2048.
         template <typename Test>
@@ -987,21 +992,28 @@ class GPU {
             if (drawFirst) return {0, 3};
             return {};
         }
+        // Calls f with the vertices of each triangle the GPU draws.
+        template <typename F>
+        void forEachDrawnTriangle(F &&f) const {
+            const auto drawn = drawnVertices();
+            if (drawn.hasTriangle(0)) f(0, 1, 2);
+            if constexpr (shape == Shape::Quad) {
+                if (drawn.hasTriangle(1)) f(1, 2, 3);
+            }
+        }
         void reset() override {
             m_state = READ_COLOR;
             m_count = 0;
         }
         bool isInside(unsigned x, unsigned y) override {
             return isInsideWrapped(x, y, [this](int x, int y) {
-                if (isInsideTriangle(x, y, this->x[0] + offset.x, this->y[0] + offset.y, this->x[1] + offset.x,
-                                     this->y[1] + offset.y, this->x[2] + offset.x, this->y[2] + offset.y)) {
-                    return true;
-                }
-                if constexpr (shape == Shape::Quad) {
-                    return isInsideTriangle(x, y, this->x[1] + offset.x, this->y[1] + offset.y, this->x[2] + offset.x,
-                                            this->y[2] + offset.y, this->x[3] + offset.x, this->y[3] + offset.y);
-                }
-                return false;
+                bool inside = false;
+                forEachDrawnTriangle([&](unsigned a, unsigned b, unsigned c) {
+                    inside |= isInsideTriangle(x, y, this->x[a] + offset.x, this->y[a] + offset.y,
+                                               this->x[b] + offset.x, this->y[b] + offset.y, this->x[c] + offset.x,
+                                               this->y[c] + offset.y);
+                });
+                return inside;
             });
         }
         uint32_t colors[count];
@@ -1237,11 +1249,16 @@ class GPU {
         bool isInside(unsigned x, unsigned y) override {
             return isInsideWrapped(x, y, [this](int x, int y) {
                 const int left = this->x + offset.x, top = this->y + offset.y;
-                return (x >= left) && (y >= top) && (x < left + this->w) && (y < top + this->h);
+                return (x >= left) && (y >= top) && (x < left + drawnWidth()) && (y < top + drawnHeight());
             });
         }
 
         int x, y, w, h;
+        // The GPU keeps 10 bits of a variable width and 9 of a variable height: 1024 wide draws nothing, 1025
+        // wide draws one column (SCPH-5501, gpu-raster-phase14).
+        int drawnWidth() const { return w & 0x3ff; }
+        int drawnHeight() const { return h & 0x1ff; }
+        bool drawsNothing() const { return (drawnWidth() == 0) || (drawnHeight() == 0); }
         struct Empty {};
         typedef typename std::conditional<textured == Textured::Yes, unsigned, Empty>::type TextureUnitType;
         struct EmptyU {};

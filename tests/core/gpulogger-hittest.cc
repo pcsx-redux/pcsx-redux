@@ -153,6 +153,44 @@ class GPULoggerHitTest : public ::testing::Test {
         EXPECT_EQ(c.extras, 0u) << "first undrawn pixel the filter lists: " << c.firstExtra;
     }
 
+    // The triangles of the last primitive's footprint, and its statistics.
+    struct Footprint {
+        unsigned triangles = 0;
+        int minX = 4096, minY = 4096, maxX = -4096, maxY = -4096;
+        PCSX::GPU::GPUStats stats;
+    };
+    Footprint footprint(PCSX::GPU::Logged::PixelOp op = PCSX::GPU::Logged::PixelOp::WRITE) {
+        Footprint f;
+        for (auto& node : logger()->frameLog()) {
+            node.cumulateStats(&f.stats);
+            node.getVertices(
+                [&f](auto a, auto b, auto c) {
+                    f.triangles++;
+                    for (auto p : {a, b, c}) {
+                        f.minX = std::min(f.minX, int(p.x()));
+                        f.maxX = std::max(f.maxX, int(p.x()));
+                        f.minY = std::min(f.minY, int(p.y()));
+                        f.maxY = std::max(f.maxY, int(p.y()));
+                    }
+                },
+                op);
+        }
+        return f;
+    }
+    // A primitive the GPU drops changes nothing, and the logger says so everywhere.
+    void expectDropped(const std::vector<uint32_t>& words) {
+        const auto c = measure(words);
+        EXPECT_EQ(c.drawnCount, 0u);
+        EXPECT_EQ(c.extras, 0u) << "first pixel the filter lists: " << c.firstExtra;
+        const auto f = footprint();
+        EXPECT_EQ(f.triangles, 0u);
+        EXPECT_EQ(footprint(PCSX::GPU::Logged::PixelOp::READ).triangles, 0u);
+        EXPECT_EQ(f.stats.triangles + f.stats.texturedTriangles + f.stats.rectangles + f.stats.sprites, 0u);
+        EXPECT_EQ(f.stats.pixelWrites, 0u);
+        EXPECT_EQ(f.stats.pixelReads, 0u);
+        EXPECT_EQ(f.stats.texelReads, 0u);
+    }
+
     TestSystem m_system;
     std::unique_ptr<PCSX::Emulator> m_emulator;
     PCSX::System* m_oldSystem = nullptr;
@@ -569,4 +607,69 @@ TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
     auto nop = dynamic_cast<PCSX::GPU::Nop*>(&*it);
     ASSERT_NE(nop, nullptr);
     EXPECT_EQ(nop->raw, 0x03123456u);
+}
+
+// The GPU drops a triangle or a line spanning 1024 columns or 512 rows, and a rectangle whose masked size is
+// zero, even when part of it is on screen.
+TEST_F(GPULoggerHitTest, OversizedTriangleIsDropped) {
+    expectDropped({0x20000000 | c_white, xy(-100, 10), xy(924, 10), xy(0, 100)});
+    expectDropped({0x22000000 | c_white, xy(10, -100), xy(100, 412), xy(10, 200)});
+    expectDropped({0x26808080, xy(-100, 10), 0, xy(924, 10), 0x0100000f, xy(0, 100), 0x00000f00});
+    // Controls, one column and one row under the limit.
+    expectCovers(measure({0x20000000 | c_white, xy(-100, 10), xy(923, 10), xy(0, 100)}));
+    EXPECT_EQ(footprint().stats.triangles, 1u);
+    expectCovers(measure({0x20000000 | c_white, xy(10, -100), xy(100, 411), xy(10, 200)}));
+}
+
+TEST_F(GPULoggerHitTest, OversizedQuadIsDropped) {
+    // v1-v2 belongs to both triangles.
+    expectDropped({0x2a000000 | c_white, xy(0, 0), xy(924, 0), xy(-100, 100), xy(900, 100)});
+}
+
+TEST_F(GPULoggerHitTest, QuadWithOneOversizedTriangle) {
+    // Only v0-v1 is over the limit, then only v1-v3.
+    clearVram();
+    expectExact(measure({0x28000000 | c_white, xy(-600, 10), xy(500, 10), xy(400, 60), xy(500, 60)}));
+    auto f = footprint();
+    EXPECT_EQ(f.triangles, 1u);
+    EXPECT_EQ(f.minX, 400);
+    EXPECT_EQ(f.maxX, 500);
+    EXPECT_EQ(f.stats.triangles, 1u);
+    EXPECT_NEAR(f.stats.pixelWrites, 100 * 50 / 2, 2);
+
+    clearVram();
+    expectExact(measure({0x28000000 | c_white, xy(400, 10), xy(500, 10), xy(400, 60), xy(-600, 60)}));
+    f = footprint();
+    EXPECT_EQ(f.triangles, 1u);
+    EXPECT_EQ(f.minX, 400);
+    EXPECT_EQ(f.maxX, 500);
+    EXPECT_NEAR(f.stats.pixelWrites, 100 * 50 / 2, 2);
+}
+
+TEST_F(GPULoggerHitTest, OversizedLineIsDropped) {
+    expectDropped({0x42000000 | c_white, xy(-100, 10), xy(924, 20)});
+    expectDropped({0x42000000 | c_white, xy(10, -100), xy(20, 412)});
+    expectExact(measure({0x40000000 | c_white, xy(-100, 10), xy(923, 10)}));
+}
+
+// Each segment of a poly-line is tested on its own.
+TEST_F(GPULoggerHitTest, PolyLineWithOneOversizedSegment) {
+    clearVram();
+    expectExact(measure({0x48000000 | c_white, xy(-500, 10), xy(600, 10), xy(700, 10), 0x55555555}));
+    const auto f = footprint();
+    EXPECT_EQ(f.triangles, 2u);
+    EXPECT_EQ(f.minX, 600);
+    EXPECT_EQ(f.stats.pixelWrites, 100u);
+}
+
+TEST_F(GPULoggerHitTest, RectSizeIsMasked) {
+    expectDropped({0x62000000 | c_white, xy(10, 10), xy(1024, 20)});
+    expectDropped({0x62000000 | c_white, xy(10, 10), xy(20, 512)});
+    expectDropped({0x66808080, xy(10, 10), 0, xy(1024, 20)});
+    clearVram();
+    expectExact(measure({0x60000000 | c_white, xy(10, 10), xy(1025, 513)}));
+    const auto f = footprint();
+    EXPECT_EQ(f.maxX - f.minX, 1);
+    EXPECT_EQ(f.maxY - f.minY, 1);
+    EXPECT_EQ(f.stats.pixelWrites, 1u);
 }

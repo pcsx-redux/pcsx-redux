@@ -429,9 +429,7 @@ uint32_t GPU::Rect<size, textured, blend, modulation>::drawCycles() const {
     constexpr bool semi = blend == Blend::Semi;
     // Untextured and cached-textured rectangles cost the same.
     DrawCost cost = semi ? DrawCost{50, 8, 0.78f} : DrawCost{50, 2, 0.53f};
-    // The renderers mask a variable size to 10 bits of width and 9 of height: 1024 wide draws
-    // nothing, 1025 wide draws one column.
-    const int width = w & 0x3ff, height = h & 0x1ff;
+    const int width = drawnWidth(), height = drawnHeight();
     if constexpr (textured == Textured::Yes) {
         if (!fitsTextureCache(tpage.texDepth, std::min(width, 256), std::min(height, 256))) {
             cost = uncachedCost(tpage.texDepth, semi, 2);
@@ -2080,23 +2078,21 @@ template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Texture
 void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::generateStatsInfo() {
     float pixelArea = 0.0f;
     float textureArea = 0.0f;
+    unsigned triangles = 0;
 
-    pixelArea = triangleArea(x[0], x[1], x[2], y[0], y[1], y[2]);
-    if constexpr (shape == Shape::Quad) {
-        pixelArea += triangleArea(x[1], x[2], x[3], y[1], y[2], y[3]);
-    }
-    if constexpr (textured == Textured::Yes) {
-        unsigned shift = tpage.texDepth == TexDepth::Tex4Bits ? 2 : tpage.texDepth == TexDepth::Tex8Bits ? 1 : 0;
-        textureArea += triangleArea(u[0] >> shift, u[1] >> shift, u[2] >> shift, v[0], v[1], v[2]);
-        if constexpr (shape == Shape::Quad) {
-            textureArea += triangleArea(u[1] >> shift, u[2] >> shift, u[3] >> shift, v[1], v[2], v[3]);
+    forEachDrawnTriangle([&](unsigned a, unsigned b, unsigned c) {
+        triangles++;
+        pixelArea += triangleArea(x[a], x[b], x[c], y[a], y[b], y[c]);
+        if constexpr (textured == Textured::Yes) {
+            unsigned shift = tpage.texDepth == TexDepth::Tex4Bits ? 2 : tpage.texDepth == TexDepth::Tex8Bits ? 1 : 0;
+            textureArea += triangleArea(u[a] >> shift, u[b] >> shift, u[c] >> shift, v[a], v[b], v[c]);
         }
-    }
+    });
 
     if constexpr (textured == Textured::Yes) {
-        stats.texturedTriangles = shape == Shape::Quad ? 2 : 1;
+        stats.texturedTriangles = triangles;
     } else {
-        stats.triangles = shape == Shape::Quad ? 2 : 1;
+        stats.triangles = triangles;
     }
     stats.pixelWrites = pixelArea;
     if constexpr (blend == Blend::Semi) {
@@ -2109,6 +2105,7 @@ template <PCSX::GPU::Shading shading, PCSX::GPU::LineType lineType, PCSX::GPU::B
 void PCSX::GPU::Line<shading, lineType, blend>::generateStatsInfo() {
     unsigned pixels = 0;
     for (unsigned i = 1; i < colors.size(); i++) {
+        if (lineOverLimit(x[i - 1], y[i - 1], x[i], y[i])) continue;
         auto dx = std::abs(x[i] - x[i - 1]);
         auto dy = std::abs(y[i] - y[i - 1]);
         if (dx > dy) {
@@ -2137,7 +2134,8 @@ void PCSX::GPU::Line<shading, lineType, blend>::cumulateStats(GPUStats *accum) {
 
 template <PCSX::GPU::Size size, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend, PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Rect<size, textured, blend, modulation>::cumulateStats(GPUStats *stats) {
-    auto s = h * w;
+    if (drawsNothing()) return;
+    auto s = drawnHeight() * drawnWidth();
     stats->pixelWrites += s;
     if constexpr (textured == Textured::Yes) {
         unsigned shift = tpage.texDepth == TexDepth::Tex4Bits ? 2 : tpage.texDepth == TexDepth::Tex8Bits ? 1 : 0;
@@ -2174,36 +2172,26 @@ static void addWrapped(const PCSX::GPU::Logged::AddTri &add, PCSX::OpenGL::ivec2
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
           PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::getVertices(AddTri &&add, PixelOp op) {
+    if (drawnVertices().empty()) return;
+    auto addDrawn = [&]() {
+        forEachDrawnTriangle([&](unsigned a, unsigned b, unsigned c) {
+            addWrapped(add, {wrapCoord(x[a], offset.x), wrapCoord(y[a], offset.y)},
+                       {wrapCoord(x[b], offset.x), wrapCoord(y[b], offset.y)},
+                       {wrapCoord(x[c], offset.x), wrapCoord(y[c], offset.y)});
+        });
+    };
     if (op == PixelOp::WRITE) {
-        addWrapped(add, {wrapCoord(x[0], offset.x), wrapCoord(y[0], offset.y)},
-                   {wrapCoord(x[1], offset.x), wrapCoord(y[1], offset.y)},
-                   {wrapCoord(x[2], offset.x), wrapCoord(y[2], offset.y)});
-        if constexpr (shape == Shape::Quad) {
-            addWrapped(add, {wrapCoord(x[1], offset.x), wrapCoord(y[1], offset.y)},
-                       {wrapCoord(x[2], offset.x), wrapCoord(y[2], offset.y)},
-                       {wrapCoord(x[3], offset.x), wrapCoord(y[3], offset.y)});
-        }
+        addDrawn();
     } else if (op == PixelOp::READ) {
-        if constexpr (blend == Blend::Semi) {
-            addWrapped(add, {wrapCoord(x[0], offset.x), wrapCoord(y[0], offset.y)},
-                       {wrapCoord(x[1], offset.x), wrapCoord(y[1], offset.y)},
-                       {wrapCoord(x[2], offset.x), wrapCoord(y[2], offset.y)});
-            if constexpr (shape == Shape::Quad) {
-                addWrapped(add, {wrapCoord(x[1], offset.x), wrapCoord(y[1], offset.y)},
-                           {wrapCoord(x[2], offset.x), wrapCoord(y[2], offset.y)},
-                           {wrapCoord(x[3], offset.x), wrapCoord(y[3], offset.y)});
-            }
-        }
+        if constexpr (blend == Blend::Semi) addDrawn();
         if constexpr (textured == Textured::Yes) {
             unsigned tx = tpage.tx * 64;
             unsigned ty = tpage.ty * 256;
             unsigned shift = tpage.texDepth == TexDepth::Tex4Bits ? 2 : tpage.texDepth == TexDepth::Tex8Bits ? 1 : 0;
-            add({int((u[0] >> shift) + tx), int(v[0] + ty)}, {int((u[1] >> shift) + tx), int(v[1] + ty)},
-                {int((u[2] >> shift) + tx), int(v[2] + ty)});
-            if constexpr (shape == Shape::Quad) {
-                add({int((u[1] >> shift) + tx), int(v[1] + ty)}, {int((u[2] >> shift) + tx), int(v[2] + ty)},
-                    {int((u[3] >> shift) + tx), int(v[3] + ty)});
-            }
+            forEachDrawnTriangle([&](unsigned a, unsigned b, unsigned c) {
+                add({int((u[a] >> shift) + tx), int(v[a] + ty)}, {int((u[b] >> shift) + tx), int(v[b] + ty)},
+                    {int((u[c] >> shift) + tx), int(v[c] + ty)});
+            });
             if (tpage.texDepth == TexDepth::Tex4Bits) {
                 addLine(std::move(add), clutX(), clutY(), clutX() + 16, clutY());
             } else if (tpage.texDepth == TexDepth::Tex8Bits) {
@@ -2225,6 +2213,7 @@ void PCSX::GPU::Line<shading, lineType, blend>::getVertices(AddTri &&add, PixelO
         auto y0 = y[i - 1];
         auto y1 = y[i];
 
+        if (lineOverLimit(x0, y0, x1, y1)) continue;
         addLine([&add](auto v1, auto v2, auto v3) { addWrapped(add, v1, v2, v3); }, wrapCoord(x0, offset.x),
                 wrapCoord(y0, offset.y), wrapCoord(x1, offset.x), wrapCoord(y1, offset.y));
     }
@@ -2232,6 +2221,8 @@ void PCSX::GPU::Line<shading, lineType, blend>::getVertices(AddTri &&add, PixelO
 
 template <PCSX::GPU::Size size, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend, PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Rect<size, textured, blend, modulation>::getVertices(AddTri &&add, PixelOp op) {
+    if (drawsNothing()) return;
+    const int w = drawnWidth(), h = drawnHeight();
     if (op == PixelOp::WRITE) {
         const int rx = wrapCoord(x, offset.x), ry = wrapCoord(y, offset.y);
         addWrapped(add, {rx, ry}, {rx + w, ry}, {rx + w, ry + h});
@@ -2275,7 +2266,7 @@ bool PCSX::GPU::Logged::isInsideTriangle(int x, int y, int x1, int y1, int x2, i
 // Walks the same pixels as the soft renderer's line rasterizer (gpu/soft/lines.cc), including the
 // size cull that drops a segment with |dx| >= 1024 or |dy| >= 512.
 bool PCSX::GPU::Logged::isInsideLine(int x, int y, int x1, int y1, int x2, int y2) {
-    if (std::abs(x2 - x1) >= 1024 || std::abs(y2 - y1) >= 512) return false;
+    if (lineOverLimit(x1, y1, x2, y2)) return false;
     if (x2 < x1) {
         std::swap(x1, x2);
         std::swap(y1, y2);
