@@ -126,8 +126,8 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     spu.get<SaveStates::CBCDLeft>().copyTo(reinterpret_cast<uint8_t *>(captureBuffer.CDCapLeft));
     spu.get<SaveStates::CBCDRight>().copyTo(reinterpret_cast<uint8_t *>(captureBuffer.CDCapRight));
     captureBuffer.currIndex = spu.get<SaveStates::CBCurrIndex>().value;
-    captureBuffer.endIndex = spu.get<SaveStates::CBEndIndex>().value;
-    captureBuffer.startIndex = spu.get<SaveStates::CBStartIndex>().value;
+    captureBuffer.endIndex = uint32_t(spu.get<SaveStates::CBEndIndex>().value) % CaptureBuffer::CB_SIZE;
+    captureBuffer.startIndex = uint32_t(spu.get<SaveStates::CBStartIndex>().value) % CaptureBuffer::CB_SIZE;
     capBufVoiceIndex = spu.get<SaveStates::CBVoiceIndex>().value;
 
     spu.get<SaveStates::SPURam>().copyTo(reinterpret_cast<uint8_t *>(spuMem));
@@ -258,6 +258,8 @@ void PCSX::SPU::impl::reset() {
 }
 
 void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoints &checkpoints) {
+    // Offsets into sound RAM, or the value that says there is none: a damaged state must not point past it.
+    auto offset = [](uint32_t value, uint32_t none) { return value < c_spuRamSize ? value & ~1 : none; };
     const uint64_t now = cycleToSample(PCSX::g_emulator->m_cpu->m_regs.cycle);
     for (unsigned i = 0; i < MAXCHAN; i++) {
         auto &cp = m_envelopeCheckpoint[i];
@@ -272,16 +274,16 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.cachedState = in.get<SaveStates::ECPCachedState>().value;
             cp.cachedVol = in.get<SaveStates::ECPCachedVol>().value;
             cp.cachedOn = in.get<SaveStates::ECPCachedOn>().value;
-            cp.block = in.get<SaveStates::ECPBlock>().value;
-            cp.loop = in.get<SaveStates::ECPLoop>().value;
+            cp.block = offset(in.get<SaveStates::ECPBlock>().value, EnvelopeCheckpoint::kStopped);
+            cp.loop = offset(in.get<SaveStates::ECPLoop>().value, EnvelopeCheckpoint::kNoLoop);
             cp.ignoreLoop = in.get<SaveStates::ECPIgnoreLoop>().value;
             cp.left = in.get<SaveStates::ECPLeft>().value;
             cp.pos = in.get<SaveStates::ECPPos>().value;
             cp.pitchStep = in.get<SaveStates::ECPPitchStep>().value;
             cp.ended = in.get<SaveStates::ECPEnded>().value;
             cp.untracked = in.get<SaveStates::ECPUntracked>().value;
-            cp.keyOnBlock = in.get<SaveStates::ECPKeyOnBlock>().value;
-            cp.keyOnLoop = in.get<SaveStates::ECPKeyOnLoop>().value;
+            cp.keyOnBlock = offset(in.get<SaveStates::ECPKeyOnBlock>().value, EnvelopeCheckpoint::kStopped);
+            cp.keyOnLoop = offset(in.get<SaveStates::ECPKeyOnLoop>().value, EnvelopeCheckpoint::kNoLoop);
             continue;
         }
         // A state saved without the walk: re-anchor it on the restored mixer envelope, one step

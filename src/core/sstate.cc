@@ -116,6 +116,17 @@ void announceBiosMismatch(const std::optional<PCSX::Events::ExecutionFlow::SaveS
 
 }  // namespace
 
+// A damaged state must not push these out of the buffers they index.
+void PCSX::SaveStates::Access::boundIndices() {
+    auto& cdrom = *g_emulator->m_cdrom;
+    cdrom.m_dataFIFOPending = std::min<uint32_t>(cdrom.m_dataFIFOPending, sizeof(cdrom.m_dataFIFO));
+    cdrom.m_dataFIFOSize = std::min<uint32_t>(cdrom.m_dataFIFOSize, sizeof(cdrom.m_dataFIFO));
+    cdrom.m_dataFIFOIndex = std::min(cdrom.m_dataFIFOIndex, cdrom.m_dataFIFOSize);
+    auto& sio = *g_emulator->m_sio;
+    sio.m_maxBufferIndex = std::min<uint32_t>(sio.m_maxBufferIndex, sizeof(sio.m_buffer) - 1);
+    sio.m_bufferIndex = std::min(sio.m_bufferIndex, sio.m_maxBufferIndex);
+}
+
 PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
     auto* cd = g_emulator->m_cdrom.get();
     return SaveState{
@@ -772,6 +783,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_allocTracker->reset();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
+    Access::boundIndices();
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
     if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();
