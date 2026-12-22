@@ -19,7 +19,7 @@
 -- it reads at addresses known in advance.
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
 local BASE, MAIN, RESULTS = 0x80000000, 0x80100000, 0x80110000
-local DATA, LOAD, MIRROR = 0x80120000, 0x80100800, 0x200000
+local DATA, LOAD, SWITCH, MIRROR = 0x80120000, 0x80100800, 0x80100900, 0x200000
 -- Starts in the last two words of the first 2MB, and goes on in the next.
 local ACROSS = 0x801ffff8
 local MIRRORED, SEPARATE = 0x0a88, 0x0b88
@@ -48,12 +48,23 @@ for i = 1, 2 do
     call('uncached code, separate ' .. i, ACROSS + 0x20000000, 0x21)
 end
 
+ramSize(MIRRORED)
+call('data, in the routine that sets RAM_SIZE', SWITCH, 0x2222)
+ramSize(MIRRORED)
+call('data, mirrored again', LOAD, 0x1111)
+-- A halfword store changes the register, and the word store after it moves the memory.
+add('li $t0, 0xbf801060\nli $t1, %d\nsh $t1, 0($t0)\nnop\n', SEPARATE)
+ramSize(SEPARATE)
+call('data, after a halfword and a word store', LOAD, 0x2222)
+
 local marker = word(RESULTS) + #expected
 local frames = 0
 RamRemapVsync = PCSX.Events.createEventListener('GPU::Vsync', function()
     frames = frames + 1
     if frames == 120 then
         emit(LOAD, string.format('lui $t2, 0x%x\nlw $v0, 0($t2)\nnop\njr $ra\nnop\n', bit.rshift(DATA + MIRROR, 16)))
+        emit(SWITCH, string.format('lui $t0, 0xbf80\nli $t1, %d\nsw $t1, 0x1060($t0)\nlui $t2, 0x%x\nlw $v0, 0($t2)\nnop\n' ..
+                                       'jr $ra\nnop\n', SEPARATE, bit.rshift(DATA + MIRROR, 16)))
         emit(ACROSS, 'li $v0, 1\nnop\n')
         emit(BASE, 'addiu $v0, $v0, 0x10\njr $ra\nnop\n')
         emit(BASE + MIRROR, 'addiu $v0, $v0, 0x20\njr $ra\nnop\n')

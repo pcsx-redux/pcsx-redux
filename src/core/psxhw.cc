@@ -678,14 +678,11 @@ void PCSX::HW::write32(uint32_t add, uint32_t value) {
         case 0x1f80105c:  // guizmo register
             g_emulator->m_sio1->writeGuizmo(value);
             return;
-        case 0x1f801060: {  // Ram size
-            const bool changed = g_emulator->m_mem->readHardwareRegister<0x1060>() != value;
+        case 0x1f801060:
             g_emulator->m_mem->writeHardwareRegister<0x1060>(value);
-            g_emulator->m_mem->setLuts();
             // Compiled code holds the host addresses that the old mapping gave.
-            if (changed) g_emulator->m_cpu->biuCacheFlush();
-            break;
-        }
+            if (g_emulator->m_mem->setLuts()) g_emulator->m_cpu->biuCacheFlush();
+            break;  // Ram size
         case 0x1f801070:
             if (g_emulator->settings.get<Emulator::SettingSpuIrq>()) g_emulator->m_mem->setIRQ(0x200);
             g_emulator->m_mem->clearIRQ(~value);

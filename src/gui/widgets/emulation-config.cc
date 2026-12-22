@@ -133,7 +133,7 @@ interval to 0 to disable.)"));
 
         if (memChanged) {
             changed = true;
-            g_emulator->m_mem->setLuts();
+            if (g_emulator->m_mem->setLuts()) g_emulator->m_cpu->biuCacheFlush();
         }
 
         {

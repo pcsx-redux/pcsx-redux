@@ -307,6 +307,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         // The guest address catches code running across a mirror boundary, the host pointer a
         // store through a RAM mirror or another segment.
         const uint32_t addr = address & 0x1fffffff;
+        // RAM_SIZE: the rest of the block may read other memory at the same address.
+        if (addr == 0x1f801060) return true;
         const uint32_t next = m_pc & 0x1fffffff;
         if (addr >= next && addr - next < window) return true;
         auto& memory = PCSX::g_emulator->m_mem;

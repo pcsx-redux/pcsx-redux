@@ -64,7 +64,8 @@ class Memory {
     void reset();
     void shutdown();
 
-    void setLuts();
+    // Returns whether any RAM address reads other memory than before.
+    bool setLuts();
 
     enum class ReadType { Data, Instr };
 
