@@ -1338,6 +1338,8 @@ void InterpretedCPU::psxMTC0(uint32_t code) {
 // The breakpoints run before the move. When one pauses, the move completes, and execBlock stops right
 // after it, the way the dynarec ends its block there.
 void InterpretedCPU::checkCop0Breakpoints(uint32_t code, uint32_t value) {
+    // Like the other breakpoints, these stay out of guest calls: a pause can't stop one midway.
+    if (m_inRunUntil) return;
     PCSX::g_emulator->m_debug->checkCop0(code, m_regs.pc - 4, value);
     if (!PCSX::g_system->running()) m_cop0BreakpointHit = true;
 }

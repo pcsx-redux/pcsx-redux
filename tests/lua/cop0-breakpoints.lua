@@ -295,24 +295,31 @@ end
 -- A breakpoint added once the move has already been compiled and run still fires, with no
 -- cache invalidation from the test.
 function TestCop0Breakpoints:test_breakpoint_added_after_the_code_ran()
-    writeSnippet(CODE)
-    PCSX.invalidateCache()
-    local regs = PCSX.getRegisters()
-    regs.GPR.n.t1 = 0
-    regs.pc = CODE
     local co = coroutine.running()
-    runUntilPaused(co)
-    lu.assertEquals(regs.GPR.n.t1, 1)
+    local regs = PCSX.getRegisters()
+    -- Not the ROM address the other tests use, whose block may have been compiled with a check.
+    for _, addr in ipairs({ CODE, ROM - 0x100 }) do
+        local where = string.format('%08x', addr)
+        local restore = saveBytes(addr, 24)
+        writeSnippet(addr)
+        PCSX.invalidateCache()
+        regs.GPR.n.t1 = 0
+        regs.pc = addr
+        runUntilPaused(co)
+        lu.assertEquals(regs.GPR.n.t1, 1, where)
 
-    regs.GPR.n.t1 = 0
-    regs.CP0.r[3] = 0
-    regs.pc = CODE
-    local hits = {}
-    local bp = recordingBreakpoint(3, 'Cop0Write', co, hits)
-    runUntilPaused(co)
-    bp:remove()
+        regs.GPR.n.t1 = 0
+        regs.CP0.r[3] = 0
+        regs.pc = addr
+        local hits = {}
+        local bp = recordingBreakpoint(3, 'Cop0Write', co, hits)
+        bp:setSkipKernel(false)
+        runUntilPaused(co)
+        bp:remove()
+        restore()
 
-    lu.assertEquals(#hits, 1)
-    lu.assertEquals(regs.pc, CODE + 12)
-    lu.assertEquals(regs.GPR.n.t1, 0)
+        lu.assertEquals(#hits, 1, where)
+        lu.assertEquals(regs.pc, addr + 12, where)
+        lu.assertEquals(regs.GPR.n.t1, 0, where)
+    end
 end
