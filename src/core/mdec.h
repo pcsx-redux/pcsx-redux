@@ -51,9 +51,7 @@ class MDEC {
     void serialize(SaveStateWrapper *);
     void deserialize(const SaveStateWrapper *);
 
-    // An uploaded quant table as the AAN decoder caches it (each entry times
-    // its prescale factor), and back. The factors are all non-zero, so the
-    // reverse is an exact division.
+    // The form old save states have quant tables in: each entry times a constant of its position, and back.
     static void iqtab_init(int *iqtab, const unsigned char *qt);
     static void qtab_fromIqtab(unsigned char *qt, const int *iqtab);
 
@@ -133,8 +131,7 @@ class MDEC {
     // Where in a macroblock the last DMA1 started. HW::dmaExec asks about that transfer right after it.
     uint32_t m_dma1Start = 0;
 
-    // The quant tables (raw and AAN-prescaled) and the MDEC(3) matrix. The
-    // decoder that reads them is shared with tools/mdec.
+    // The quant tables and the MDEC(3) matrix. The decoder that reads them is shared with tools/mdec.
     MDECDecoder::Tables m_tables;
     // The hardware does NOT initialise the scale matrix: measured 2026-09-14 on
     // real consoles, a decode with no MDEC(3) upload returns flat mid-grey for

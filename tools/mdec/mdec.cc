@@ -268,9 +268,8 @@ Usage: mdec rawdecode -i input.bin -o output.png -width W -height H [options]
               (rawencode -order).
 
   The stream carries no dimensions, which is why they are mandatory rather than
-  guessed. This is the emulator's MDEC decoder, byte for byte: the standard
-  matrix runs its AAN IDCT, any other "scale" runs psx-spx's real_idct_core, so
-  a custom matrix is honoured the way the hardware honours it.
+  guessed. This is the emulator's MDEC decoder, byte for byte, and
+  gives the pixels a console gives, with a custom "scale" too.
 )");
 }
 

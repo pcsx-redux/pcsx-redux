@@ -663,20 +663,17 @@ void PCSX::MDEC::serialize(SaveStateWrapper* w) {
     mdecSave.get<MDECChipVersion>().value = 1;
     mdecSave.get<MDECChip>().copyFrom(chip);
     for (unsigned i = 0; i < 64; i++) {
-        mdecSave.get<MDECIQY>().value[i].value = m_tables.iqY[i];
-        mdecSave.get<MDECIQUV>().value[i].value = m_tables.iqUV[i];
         mdecSave.get<MDECQTY>().value[i].value = m_tables.qtY[i];
         mdecSave.get<MDECQTUV>().value[i].value = m_tables.qtUV[i];
         mdecSave.get<MDECScaleTable>().value[i].value = m_tables.scale[i];
     }
     // Only deserialisation counts elements, and deserialize() reads a zero count as a state from
     // before these fields existed. Say they are full, or an in-memory capture restores as one.
-    mdecSave.get<MDECIQY>().count = 64;
-    mdecSave.get<MDECIQUV>().count = 64;
+    mdecSave.get<MDECIQY>().count = 0;
+    mdecSave.get<MDECIQUV>().count = 0;
     mdecSave.get<MDECQTY>().count = 64;
     mdecSave.get<MDECQTUV>().count = 64;
     mdecSave.get<MDECScaleTable>().count = 64;
-    mdecSave.get<MDECCustomScale>().value = m_tables.customScale ? 1 : 0;
 }
 
 void PCSX::Counters::serialize(SaveStateWrapper* w) {
@@ -1113,13 +1110,14 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     const bool oldState = mdecSave.get<MDECQTY>().count == 0 || mdecSave.get<MDECQTUV>().count == 0 ||
                           mdecSave.get<MDECScaleTable>().count == 0;
     if (oldState) standardTables_init();
-    for (unsigned i = 0; i < 64; i++) {
-        m_tables.iqY[i] = mdecSave.get<MDECIQY>().value[i].value;
-        m_tables.iqUV[i] = mdecSave.get<MDECIQUV>().value[i].value;
-    }
     if (oldState) {
-        qtab_fromIqtab(m_tables.qtY, m_tables.iqY);
-        qtab_fromIqtab(m_tables.qtUV, m_tables.iqUV);
+        int iqY[64], iqUV[64];
+        for (unsigned i = 0; i < 64; i++) {
+            iqY[i] = mdecSave.get<MDECIQY>().value[i].value;
+            iqUV[i] = mdecSave.get<MDECIQUV>().value[i].value;
+        }
+        qtab_fromIqtab(m_tables.qtY, iqY);
+        qtab_fromIqtab(m_tables.qtUV, iqUV);
         return;
     }
     for (unsigned i = 0; i < 64; i++) {
@@ -1127,7 +1125,6 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
         m_tables.qtUV[i] = static_cast<uint8_t>(mdecSave.get<MDECQTUV>().value[i].value);
         m_tables.scale[i] = static_cast<int16_t>(mdecSave.get<MDECScaleTable>().value[i].value);
     }
-    m_tables.customScale = mdecSave.get<MDECCustomScale>().value != 0;
     // Not serialised: an all-zero matrix is what a console holds before MDEC(3).
     scaleTableUploaded =
         std::any_of(std::begin(m_tables.scale), std::end(m_tables.scale), [](int16_t v) { return v != 0; });
