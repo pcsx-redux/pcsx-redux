@@ -1076,8 +1076,7 @@ function TestIsoBuilder:test_audioTracks()
         lu.assertEquals(data:sub(1, 8), string.char(0, 0, 0, tag, 1, 0, 0, tag))
         lu.assertEquals(data:byte(bytes), tag)
         lu.assertEquals(data:sub(bytes + 1), string.rep('\0', size - bytes))
-        -- As in cuepregap.lua, audio sectors are read by their absolute position, 150 past the LBA.
-        local audio = iso:open(track:getLBA() + 150, size, 'RAW')
+        local audio = iso:open(track:getLBA(), size, 'RAW')
         lu.assertTrue(tostring(audio:read(size)) == data, 'audio read off the disc')
     end
     os.remove(base)
