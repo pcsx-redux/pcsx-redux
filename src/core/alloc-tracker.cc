@@ -171,8 +171,11 @@ void PCSX::AllocTracker::onEntry(size_t arenaIndex, const pcsx_AllocEntry& entry
         // The allocator's own calls run on a stack below the frame it was
         // entered with. An entry above that frame, or level with it but from a
         // different return address (a tail call keeps ra), means the call we
-        // are waiting on was abandoned and its return will never fire.
-        bool abandoned = regs.sp > arena.captureSp || (regs.sp == arena.captureSp && regs.ra != arena.captureRa);
+        // are waiting on was abandoned and its return will never fire. Neither
+        // will one whose breakpoint the user removed.
+        auto pending = m_pendingBreakpoints.find(arena.captureId);
+        bool abandoned = pending == m_pendingBreakpoints.end() || pending->second.empty() ||
+                         regs.sp > arena.captureSp || (regs.sp == arena.captureSp && regs.ra != arena.captureRa);
         if (!abandoned) return;
         dropCapture(arenaIndex);
     }
