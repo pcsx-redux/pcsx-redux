@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <stdexcept>
 
 #include "core/cdrom.h"
 #include "core/gpu.h"
@@ -188,7 +189,12 @@ void PCSX::GPUDumper::flushFile() {
     if (m_out.empty()) return;
     for (auto& w : m_out) w = SWAP_LE32(w);
     const ssize_t size = m_out.size() * 4;
-    if (m_file->write(m_out.data(), size) != size) m_writeFailed = true;
+    // A file can also throw, such as when the seek before the write cannot flush what is still buffered.
+    try {
+        if (m_file->write(m_out.data(), size) != size) m_writeFailed = true;
+    } catch (const std::runtime_error&) {
+        m_writeFailed = true;
+    }
     m_out.clear();
 }
 
