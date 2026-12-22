@@ -1456,9 +1456,9 @@ class GPU {
     IO<Fifo> m_readFifo = new Fifo();
     Slice m_vramReadSlice;
 
-    TPage m_lastTPage;
-    TWindow m_lastTWindow;
-    DrawingOffset m_lastOffset;
+    TPage m_lastTPage = TPage(0);
+    TWindow m_lastTWindow = TWindow(0);
+    DrawingOffset m_lastOffset = DrawingOffset(0);
 
     uint32_t m_dataRet = 0;
     // The bits a GP1(10h) answer keeps above its own field.

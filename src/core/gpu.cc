@@ -896,6 +896,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingStartRaw = 0;
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
+            m_lastTPage = TPage(0);
+            m_lastTWindow = TWindow(0);
+            m_lastOffset = DrawingOffset(0);
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
             // GPUREAD keeps its value across GP1(00h), but the next GP1(10h) answer keeps no high bits.
             m_readLatchPending = false;

@@ -476,6 +476,46 @@ local function checkDisabledFirstCommand(path)
                relogged == 0
 end
 
+-- GP1(00h) clears the texture page the command decoder keeps, so the replay of a frame that follows one starts
+-- from page 0, as its sprites were drawn, and not from the page set before the reset.
+local function checkReset(path)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    local area = { 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023 }
+    packet(0x00, area)
+    for _, page in ipairs({ { 0, 0x7c1f }, { 512, 0x03e0 } }) do
+        local texels = { 0xa0000000, xy(page[1], 0), xy(16, 16) }
+        for i = 0, 127 do texels[#texels + 1] = page[2] * 0x10001 end
+        packet(0x00, texels)
+    end
+    packet(0x05, {})
+    -- A 15-bit page at x 512, then the reset at the end of the frame.
+    packet(0x00, { 0xe1000108 })
+    packet(0x00, { 0x65000000, xy(20, 100), 0x00000000, xy(8, 8) })
+    packet(0x01, { 0x00000000 })
+    packet(0x00, area)
+    packet(0x02, {})
+    -- 4-bit texels through the palette at the top left of page 0: 0x7c1f holds 15, 1, 12 and 7, so the first
+    -- pixel of the sprite is palette entry 15.
+    packet(0x00, { 0x65000000, xy(200, 200), 0x00000000, xy(8, 8) })
+    packet(0x02, {})
+    save()
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.seek(2)
+    local played = player.getVRAM()
+    player.replay()
+    local replayed = countDiffs(played, player.getVRAM())
+    player.setLogging(false)
+    os.remove(path)
+    local function pixel(x, y) return ffi.cast('const uint16_t*', played.data)[y * 1024 + x] % 0x8000 end
+    local before, after = pixel(20, 100), pixel(200, 200)
+    print(string.format('%s: sprite before the reset %04x, after it %04x, %d pixels differ in the replay', path, before,
+                        after, replayed))
+    return before == 0x03e0 and after == 0x7c1f and replayed == 0
+end
+
 local tmp = os.tmpname()
 os.remove(tmp)
 local first, second = tmp .. '-1.gpd', tmp .. '-2.gpd'
@@ -509,6 +549,7 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkRetype(synthetic, true) and ok
         ok = checkTextureOff(synthetic) and ok
         ok = checkDisabledFirstCommand(tmp .. '-4.gpd') and ok
+        ok = checkReset(tmp .. '-6.gpd') and ok
         os.remove(synthetic)
         stage = 2
     elseif stage == 2 and vsyncs >= 150 then
