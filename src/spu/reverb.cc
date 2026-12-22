@@ -52,18 +52,16 @@ void PCSX::SPU::ReverbUnit::store(SPUCHAN* voice, int ns) {
 
 ////////////////////////////////////////////////////////////////////////
 
-// Resolve a work-area offset to a sample index, wrapping at both ends. Offsets
-// arrive in 32-bit units, hence the * 4.
+// Resolve a work-area offset to a sample index. Offsets arrive in 8 byte units,
+// hence the * 4. The hardware wraps once, at the top of sound RAM, and never checks
+// the result against the bottom of the work area: an offset larger than the area, or
+// a negative one, lands below it. Measured on SCPH-1001, 5501, 7001 and 9002.
 int PCSX::SPU::ReverbUnit::wrapOffset(int offset, int extraSample) const {
-    offset = offset * 4 + rvb.CurrAddr + extraSample;
-    // The work area runs from StartAddr to the end of SPU RAM and is circular in
-    // both directions. StartAddr is a register value * 4, so size is never 0.
-    const int size = 0x40000 - rvb.StartAddr;
-    int rel = (offset - rvb.StartAddr) % size;
-    if (rel < 0) rel += size;
-    offset = rvb.StartAddr + rel;
-    if (offset == irqIndex) irqHit = true;
-    return offset;
+    constexpr int kRamSamples = 0x40000;
+    int index = rvb.CurrAddr + ((offset * 4 + extraSample) & (kRamSamples - 1));
+    if (index >= kRamSamples) index = (index - kRamSamples + rvb.StartAddr) & (kRamSamples - 1);
+    if (index == irqIndex) irqHit = true;
+    return index;
 }
 
 int PCSX::SPU::ReverbUnit::getBuffer(int offset, uint16_t* spuMem) const {

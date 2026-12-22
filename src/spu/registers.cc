@@ -510,11 +510,9 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
             if (val == 0xFFFF || val <= 0x200) {
                 m_reverb.rvb.StartAddr = m_reverb.rvb.CurrAddr = 0;
             } else {
-                const long iv = (uint32_t)val << 2;
-                if (m_reverb.rvb.StartAddr != iv) {
-                    m_reverb.rvb.StartAddr = (uint32_t)val << 2;
-                    m_reverb.rvb.CurrAddr = m_reverb.rvb.StartAddr;
-                }
+                // Any write restarts the sweep, one of the same value too.
+                m_reverb.rvb.StartAddr = (uint32_t)val << 2;
+                m_reverb.rvb.CurrAddr = m_reverb.rvb.StartAddr;
             }
             break;
 
