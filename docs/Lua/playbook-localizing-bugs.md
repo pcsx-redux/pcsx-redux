@@ -114,6 +114,8 @@ out:close()
 player.unload()
 ```
 
+The player has a GPU logger of its own, separate from the emulator's. `player.setLogging(enabled[, overdrawStats])` turns it on, and with `overdrawStats` it also counts the overdraw of each frame the player steps through. The counts are read with `player.getOverdrawStats([read])` and `player.getOverdrawSum(read, x, y, w, h[, kind])`, which work like the emulator's [`PCSX.GPU.getOverdrawStats` and `PCSX.GPU.getOverdrawSum`](redux-basics.md), about the last frame stepped. Counting needs the OpenGL context of the GUI, so the statistics stay `nil` without it.
+
 `PCSX.GPU.getVRAM()` returns the emulator's own VRAM in the same layout. On the Crash title menu, replaying the dump gives back the displayed frame byte for byte. Other areas of VRAM, such as textures, can differ, depending on what was uploaded around the moment the dump stopped, so comparing the display area is what tells whether the replay reproduces the picture.
 
 From there, the dump is a self-contained test case:
