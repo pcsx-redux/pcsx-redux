@@ -138,7 +138,7 @@ movie:setSectorMode('M2_FORM2')
 movie:setXA { interleaved = true }   -- 0x3555, or 0x1555 without interleaved
 ```
 
-Each field overrides only its own bits: `ownerRead`, `ownerExecute`, `groupRead`, `groupExecute`, `worldRead` and `worldExecute` (bits 0, 2, 4, 6, 8 and 10, all set unless you pass `false`), `form` (1 for bit 11, 2 for bit 12), `interleaved` (bit 13), `cdda` (bit 14) and `directory` (bit 15, which defaults to whether the node is a directory). Directories are form 1. A file's form comes from its sector mode and keeps following it, so `setSectorMode` can be called before or after `setXA`; an explicit `form`, or a later `setXAAttribs`, stops that. `RAW` and `M2_RAW` files carry their form in each sector's subheader, so `setXA` on one of them needs `form` spelled out. `cdda = true` leaves both form bits clear unless `form` is given, but the builder does not lay out audio tracks, so pointing such an entry at one is still up to you.
+Each field overrides only its own bits: `ownerRead`, `ownerExecute`, `groupRead`, `groupExecute`, `worldRead` and `worldExecute` (bits 0, 2, 4, 6, 8 and 10, all set unless you pass `false`), `form` (1 for bit 11, 2 for bit 12), `interleaved` (bit 13), `cdda` (bit 14) and `directory` (bit 15, which defaults to whether the node is a directory). Directories are form 1. A file's form comes from its sector mode and keeps following it, so `setSectorMode` can be called before or after `setXA`; an explicit `form`, or a later `setXAAttribs`, stops that. `RAW` and `M2_RAW` files carry their form in each sector's subheader, so `setXA` on one of them needs `form` spelled out. `cdda = true` leaves both form bits clear unless `form` is given. The entries made by `createAudioFile` have it already.
 
 `setXA(true)` is the same as `setXA {}`, and `setXA(false)` drops the XA record from the entry. `setXAAttribs` writes the raw 16-bit value. A node nobody calls any of these on inherits the XA flag from its parent, with an attribute word of 0.
 
@@ -167,15 +167,61 @@ Layout overrides:
 :close(threadCount) -- threadCount defaults to 0
 ```
 
-This is where the work happens: the layout is computed, then the PVD, the volume descriptor set terminator, both path tables, the directory extents, the anchor padding and finally the file contents are written in that order.
+This is where the work happens: the audio tracks are written, the layout is computed, then the PVD, the volume descriptor set terminator, both path tables, the directory extents, the anchor padding and finally the file contents are written in that order.
 
 EDC and ECC are computed for every sector the builder assembles itself, and the file contents are processed in parallel. `threadCount` is the number of worker threads to use for that; 0 means one per hardware thread. There is no way to turn the computation off, since an image with wrong EDC is not a useful image. The only exception is file content in `RAW` or `M2_RAW` mode, which already carries its own EDC and ECC and is written as supplied. An `M2_RAW` file can ask for them to be recomputed with `setRecomputeEDC`, described above.
 
-The builder does not add trailing padding past the end of the volume, and on real hardware that is a problem. The Mechacon has trouble seeking near the end of a disc: it regularly overshoots, and with nothing past the last real sector, it gets stuck there. Zero-filled sectors after the data are a landing zone that guarantees it cannot.
+The builder does not add trailing padding past the end of the volume, unless there are audio tracks, in which case the data track ends with 150 empty sectors. On real hardware, missing padding is a problem. The Mechacon has trouble seeking near the end of a disc: it regularly overshoots, and with nothing past the last real sector, it gets stuck there. Zero-filled sectors after the data are a landing zone that guarantees it cannot.
 
 How many of them you need is a function of the read pattern. If the read is linear from the start of an extent and never goes near the edge of the written area, read-ahead slack is all there is to cover, and the 150 sectors `exe2iso` appends, two seconds of disc time, are right for a disc holding a single executable. If arbitrary seeks near the last written sector are possible, size against the overshoot instead: the authoring tool appends 9000, since an archive can be seeked into anywhere, including its own edge. Neither number is wrong; they answer different questions.
 
 PCSX-Redux reads a truncated tail perfectly happily, so an image missing its padding passes every test you can run without a burner. Append the sectors after `close()`: the layout always starts at sector 16 and leaves the cursor past the end of the volume, so a loop of blank `writeSector` calls lands exactly where it should.
+
+## CD audio tracks
+
+```lua
+:addAudioTrack(content, output[, opts])   -- returns an audio track
+:createAudioFile(parent, name, track)     -- returns a DirTree node, the .DA file of that track
+:getCueSheet(dataName)                    -- returns the cue sheet as a string
+```
+
+Audio tracks come after the data track, in the order they are added, and the first one is track 2. Each track is written to a file of its own, separate from the image given to `PCSX.isoBuilder`.
+
+`content` is a `File` object holding raw samples: 44100Hz, stereo, signed 16-bit, little endian. `Support.File.ffmpegAudioFile` decodes any audio file into that. The last sector is padded with silence.
+
+`output` is either a filename or a `File` object. A filename is created, or emptied, by `close()`, and nothing happens to that file if anything is wrong before then. A `File` object has to be empty, and needs `opts.name` for the cue sheet. `opts.pregap` is the number of silent sectors before the audio, 150 by default as on pressed discs. The pregap is part of the output file.
+
+The track has three methods, and the last two are only meaningful after `close()`:
+
+```lua
+:getNumber()   :getLBA()   :getSectors()
+```
+
+`getLBA` is where the audio itself starts, past the pregap.
+
+`createAudioFile` gives a track its entry in the filesystem, the way `.DA` files show on pressed discs. `close()` fills in its position and size, and its XA attribute word is `0x4555`. It is optional, since a game can also play a track by its number.
+
+`getCueSheet` takes the filename of the data track. Mount or burn the cue sheet, since the data track alone knows nothing about the audio.
+
+```lua
+local out = Support.File.open('mydisc.bin', 'TRUNCATE')
+local builder = PCSX.isoBuilder(out)
+local root = builder:createRoot()
+-- ...add the data files...
+
+local music = Support.File.ffmpegAudioFile(Support.File.open('music.flac'), {
+    channels = 'Stereo', endianness = 'Little', sampleFormat = 'S16', frequency = 44100,
+})
+local track = builder:addAudioTrack(music, 'mydisc-02.bin')
+builder:createAudioFile(root, 'MUSIC.DA', track)
+
+builder:close()
+out:close()
+
+local cue = Support.File.open('mydisc.cue', 'TRUNCATE')
+cue:write(builder:getCueSheet('mydisc.bin'))
+cue:close()
+```
 
 ## A complete example
 
