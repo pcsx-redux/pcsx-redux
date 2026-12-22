@@ -357,10 +357,22 @@ void PCSX::ISO9660Builder::checkAudioOutput(const AudioTrack& track) const {
         if (a == b) return true;
         std::error_code ec;
         if (std::filesystem::equivalent(a, b, ec) && !ec) return true;
-        auto resolvedA = std::filesystem::weakly_canonical(std::filesystem::absolute(a, ec), ec);
-        if (ec) return false;
-        auto resolvedB = std::filesystem::weakly_canonical(std::filesystem::absolute(b, ec), ec);
-        return !ec && (resolvedA == resolvedB);
+        // weakly_canonical leaves a dangling symlink unresolved, so follow the chain first: a link and the
+        // name it points at are the same destination the moment the link is opened.
+        auto resolve = [](std::filesystem::path p) {
+            std::error_code ec;
+            for (int depth = 0; depth < 40; depth++) {
+                auto status = std::filesystem::symlink_status(p, ec);
+                if (ec || !std::filesystem::is_symlink(status)) break;
+                auto target = std::filesystem::read_symlink(p, ec);
+                if (ec) break;
+                p = target.is_absolute() ? target : p.parent_path() / target;
+            }
+            std::error_code ec2;
+            auto canon = std::filesystem::weakly_canonical(std::filesystem::absolute(p, ec2), ec2);
+            return ec2 ? p : canon;
+        };
+        return resolve(a) == resolve(b);
     };
     // Not being able to tell gets the benefit of the doubt.
     auto isOutput = [](IO<File> file, const AudioTrack& of) {
@@ -1173,8 +1185,13 @@ void PCSX::ISO9660Builder::writePostgap() {
 void PCSX::ISO9660Builder::writeAudioTracks() {
     auto checkOutput = [this](AudioTrack& track) {
         checkAudioOutput(track);
-        if (track.out && (track.out->size() != 0)) {
-            throw std::runtime_error("ISO9660Builder: the output of an audio track isn't empty");
+        if (track.out) {
+            if (!track.out->writable()) {
+                throw std::runtime_error("ISO9660Builder: the output of an audio track isn't writable");
+            }
+            if (track.out->size() != 0) {
+                throw std::runtime_error("ISO9660Builder: the output of an audio track isn't empty");
+            }
         }
     };
     // Again, since the disc may have got more files after the tracks were added, and for all of them before

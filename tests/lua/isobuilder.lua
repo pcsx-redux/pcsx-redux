@@ -1235,6 +1235,39 @@ function TestIsoBuilder:test_audioChecksComeFirst()
     os.remove(second)
 end
 
+-- A read-only output passes the emptiness check but can't be written; it is caught before anything is.
+function TestIsoBuilder:test_audioOutputMustBeWritable()
+    local first, second = os.tmpname(), os.tmpname()
+    local keep = Support.File.open(first, 'TRUNCATE'); keep:write('precious'); keep:close()
+    local empty = Support.File.open(second, 'TRUNCATE'); empty:close()
+    local builder = audioDisc(Support.File.buffer())
+    builder:addAudioTrack(audioContent(2352, 1), first)
+    builder:addAudioTrack(audioContent(2352, 2), Support.File.open(second))  -- read-only
+    lu.assertErrorMsgContains('writable', function() builder:close() end)
+    local check = Support.File.open(first)
+    lu.assertEquals(tostring(check:read(100)), 'precious')
+    check:close()
+    os.remove(first); os.remove(second)
+end
+
+-- A dangling symlink output and its target name are the same destination, and that shows before writing.
+function TestIsoBuilder:test_audioOutputFollowsSymlinks()
+    if ffi.os ~= 'Linux' then return end
+    local target = os.tmpname()
+    os.remove(target)
+    local link = target .. '.link'
+    os.remove(link)
+    os.execute(string.format('ln -s %q %q', target, link))
+    local builder = audioDisc(Support.File.buffer())
+    builder:addAudioTrack(audioContent(2352, 1), link)
+    -- The link and the name it points at are one destination, caught when the second track is added.
+    lu.assertErrorMsgContains('of its own', function()
+        builder:addAudioTrack(audioContent(2352, 2), target)
+    end)
+    lu.assertNil(io.open(target))
+    os.remove(link); os.remove(target)
+end
+
 -- An output can be empty and still be about to write somewhere else than at its start.
 function TestIsoBuilder:test_audioOutputStartsAtZero()
     local builder, out = audioDisc(Support.File.buffer()), Support.File.buffer()
