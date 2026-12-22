@@ -88,11 +88,11 @@ class Interpolator {
     // it owes one, emits at the current fractional position, then advances.
     static constexpr int32_t kUnity = 0x10000;
     bool owesSample() const { return m_spos >= kUnity; }
-    int owedSamples() const { return m_spos / kUnity; }
     void tookSample() { m_spos -= kUnity; }
     void advance() { m_spos += m_sinc; }
     void setStep(int32_t step) { m_sinc = step; }
     int32_t step() const { return m_sinc; }
+    int32_t position() const { return m_spos; }
 
     // The noise generator substitutes its own level for the decoded sample. The
     // no/simple modes read their input from the current-sample slot, so it has to

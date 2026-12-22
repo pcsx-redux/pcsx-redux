@@ -163,6 +163,22 @@ class SPUMix : public ::testing::Test {
         write(voice < 16 ? H_SPUon1 : H_SPUon2, 1 << (voice & 15));
     }
 
+    // Voice 1 released down to 0, reading nothing but one block far away, and set up for a note that attacks at
+    // once and holds.
+    void silence(uint32_t start, uint16_t pitch) {
+        write(0x0c14, 0);
+        write(0x0c16, 0x6000 >> 3);
+        write(H_SPUon1, 2);
+        mix(10);
+        write(0x0c1a, 0);
+        write(H_SPUoff1, 2);
+        mix(40);
+        write(0x0c14, pitch);
+        write(0x0c16, start >> 3);
+        write(0x0c18, 0x00ff);
+        write(0x0c1a, 0x1fdf);
+    }
+
     // Makes [mLSAME] a recording of the left input, a halfword for every second sample, from
     // `head` on. The other writes go out of the way.
     void startTape(uint16_t head) {
@@ -808,10 +824,13 @@ TEST_F(SPUMix, WritesBetweenTwoKeyWrites) {
     mix(20);
     EXPECT_EQ(agree(1), 0x2000);
     // A new note over a playing one.
+    write(0x0c1a, 0x1fdf);
     for (int parity = 0; parity < 2; parity++) {
         if ((m_sample ^ parity) & 1) mix(1);
         write(0x0c1c, 0x2000);
         write(H_SPUon1, 2);
+        // The sample being made still has the old level.
+        mix(1);
         for (int i = 0; i < 12; i++) agree(1);
         mix(100);
         EXPECT_GT(agree(1), 0x7000);
@@ -934,6 +953,7 @@ TEST_F(SPUMix, ASecondKeyWriteReplacesTheFirst) {
 
 // The SPU answers byte and word loads too.
 TEST_F(SPUMix, RegistersReadAtEveryWidth) {
+    ASSERT_NE(m_emulator->m_mem->init(), -1);
     auto& hw = *m_emulator->m_hw;
     std::unique_ptr<PCSX::SPUInterface> mine = std::move(m_spu);
     std::swap(m_emulator->m_spu, mine);
@@ -946,6 +966,7 @@ TEST_F(SPUMix, RegistersReadAtEveryWidth) {
     EXPECT_EQ(hw.read8(0x1f801c15), 0x12);
     std::swap(m_emulator->m_spu, mine);
     m_spu.reset(static_cast<PCSX::SPU::impl*>(mine.release()));
+    m_emulator->m_mem->shutdown();
 }
 
 // Two voices, an envelope and main volume, started at different times, step on the same samples.
@@ -989,12 +1010,12 @@ TEST_F(SPUMix, TheInterruptComparesTheHalfwordBeingRead) {
         write(0x0c14, 0x0100);
         write(H_SPUirqAddr, address >> 3);
         int first = -1, last = -1;
-        // A write counts from the sample after next.
-        for (int i = 0; i < 1400; i += 3) {
+        // A write counts from the sample after next, and the interrupt shows one after the read.
+        for (int i = 0; i < 1400; i += 5) {
             write(H_SPUctrl, 0xc000);
             mix(1);
             write(H_SPUctrl, 0xc040);
-            mix(2);
+            mix(4);
             if (!(m_spu->readRegister(H_SPUstat) & 0x40)) continue;
             if (first < 0) first = i;
             last = i;
@@ -1006,9 +1027,298 @@ TEST_F(SPUMix, TheInterruptComparesTheHalfwordBeingRead) {
     const auto middle = window(0x1080 + 16 + 8);
     ASSERT_GE(start.first, 0);
     ASSERT_GE(middle.first, 0);
-    EXPECT_NEAR(start.second - start.first, 28 * 16, 4);
-    EXPECT_NEAR(middle.first - start.first, 12 * 16, 4);
-    EXPECT_NEAR(middle.second - middle.first, 4 * 16, 4);
+    EXPECT_NEAR(start.second - start.first, 28 * 16, 6);
+    EXPECT_NEAR(middle.first - start.first, 12 * 16, 6);
+    EXPECT_NEAR(middle.second - middle.first, 4 * 16, 6);
+}
+
+// A voice reads 4 to 8 samples ahead of what it plays. In output samples from the first envelope step, times
+// the pitch over 1000h: block n raises the interrupt at 28n - 8, its second half at 28n + 4, and an
+// end block sets ENDX at 28n + 16. One output sample earlier than such a read, the repeat address moves to
+// a block with the loop-start flag, and a voice that ends goes silent (SCPH-1001, 5501, 7001).
+TEST_F(SPUMix, AVoiceReadsAhead) {
+    write(H_SPUReverbAddr, 0xffff);
+    write(0x0c10, 0x3fff);
+    write(0x0c12, 0x3fff);
+    write(0x0c18, 0x00ff);
+    write(0x0c1a, 0x1fdf);
+    write(0x0c16, 0x3000 >> 3);
+    const auto play = [&](uint16_t pitch, int irq) {
+        struct Times {
+            int loop = -1, endx = -1, silent = -1, irq = -1;
+        } times;
+        write(H_SPUctrl, 0xc000);
+        write(H_SPUirqAddr, irq < 0 ? 0xf000 : (0x3000 >> 3) + irq);
+        silence(0x3000, pitch);
+        write(0x0c1e, 0x5000 >> 3);
+        mix(4);
+        write(H_SPUon1, 2);
+        write(H_SPUctrl, 0xc040);
+        while (!m_spu->readRegister(0x0c1c)) mix(1);
+        for (int j = 0; j < 2000; j++) {
+            if (times.loop < 0 && m_spu->readRegister(0x0c1e) == 0x3010 >> 3) times.loop = j;
+            if (times.endx < 0 && (m_spu->readRegister(H_SPUMute1) & 2)) times.endx = j;
+            if (times.silent < 0 && !m_spu->readRegister(0x0c1c)) times.silent = j;
+            if (times.irq < 0 && (m_spu->readRegister(H_SPUstat) & 0x40)) times.irq = j;
+            mix(1);
+        }
+        return times;
+    };
+    for (const uint16_t end : {0x0100, 0x0300}) {
+        std::vector<uint16_t> data(5 * 8, 0x1111);
+        for (int block = 0; block < 5; block++) data[block * 8] = 0;
+        data[8] = 0x0400;
+        data[3 * 8] = end;
+        upload(0x3000, data);
+        for (const int pitch : {0x0100, 0x0400, 0x1000, 0x2000}) {
+            SCOPED_TRACE(::testing::Message() << std::hex << "end " << end << " pitch " << pitch);
+            const auto when = [&](int samples) { return samples * 0x1000 / pitch; };
+            const auto flags = play(pitch, -1);
+            // The registers show the mixer a sample late here, but for ENVX.
+            EXPECT_NEAR(flags.loop, when(20) - 1, 1);
+            EXPECT_NEAR(flags.endx, when(100), 1);
+            EXPECT_EQ(flags.silent, end == 0x0100 ? when(100) - 1 : -1);
+            for (int unit = 1; unit < 8; unit++) {
+                EXPECT_NEAR(play(pitch, unit).irq, when(unit & 1 ? 14 * unit - 10 : 14 * unit - 8), 1) << unit;
+            }
+        }
+    }
+}
+
+// The SPU goes by the header as it is in RAM. At a pitch of 100h block 2 is read from sample 767 on, its last
+// halfword at 1151, and block 3 at 1215. Consoles took the new flags at once, up to each of these (SCPH-1001,
+// 5501, 7001).
+TEST_F(SPUMix, AHeaderChangedWhileItsBlockIsRead) {
+    write(H_SPUReverbAddr, 0xffff);
+    write(0x0c18, 0x00ff);
+    write(0x0c1a, 0x1fdf);
+    write(0x0c16, 0x3000 >> 3);
+    write(0x0c14, 0x0100);
+    struct Seen {
+        int loop = -1, endx = -1, silent = -1, next = -1;
+    };
+    const auto play = [&](uint16_t from, uint16_t to, int at) {
+        std::vector<uint16_t> data(4 * 8, 0x1111);
+        for (int block = 0; block < 4; block++) data[block * 8] = 0;
+        data[2 * 8] = from;
+        data[3 * 8] = 0x0300;
+        Seen seen;
+        write(H_SPUctrl, 0xc000);
+        silence(0x3000, 0x0100);
+        write(0x0c1e, 0x5000 >> 3);
+        upload(0x3000, data);
+        write(H_SPUirqAddr, 0x3030 >> 3);
+        mix(4);
+        write(H_SPUon1, 2);
+        while (!m_spu->readRegister(0x0c1c)) mix(1);
+        if (from != 0x0400 && to != 0x0400) write(0x0c1e, 0x5000 >> 3);
+        write(H_SPUctrl, 0xc040);
+        for (int j = 0; j < 1400; j++) {
+            if (j == at) {
+                upload(0x3020, {to});
+                write(H_SPUctrl, 0xc040);
+            }
+            if (seen.loop < 0 && m_spu->readRegister(0x0c1e) == 0x3020 >> 3) seen.loop = j;
+            if (seen.endx < 0 && (m_spu->readRegister(H_SPUMute1) & 2)) seen.endx = j;
+            if (seen.silent < 0 && !m_spu->readRegister(0x0c1c)) seen.silent = j;
+            if (seen.next < 0 && (m_spu->readRegister(H_SPUstat) & 0x40)) seen.next = j;
+            mix(1);
+        }
+        return seen;
+    };
+    const auto check = [&](uint16_t from, uint16_t to, int at, const Seen& expected) {
+        SCOPED_TRACE(::testing::Message() << std::hex << from << " to " << to << " at " << std::dec << at);
+        const auto seen = play(from, to, at);
+        EXPECT_NEAR(seen.loop, expected.loop, expected.loop < 0 ? 0 : 3);
+        EXPECT_NEAR(seen.endx, expected.endx, expected.endx < 0 ? 0 : 3);
+        EXPECT_NEAR(seen.silent, expected.silent, expected.silent < 0 ? 0 : 3);
+        EXPECT_NEAR(seen.next, expected.next, expected.next < 0 ? 0 : 3);
+    };
+    // loop, ENDX, silent, block 3
+    check(0x0000, 0x0100, 1140, {-1, 1151, 1150, -1});
+    check(0x0000, 0x0100, 1180, {-1, -1, 1180, -1});
+    check(0x0000, 0x0100, 1225, {-1, -1, -1, 1215});
+    check(0x0100, 0x0000, 1140, {-1, -1, -1, 1215});
+    check(0x0100, 0x0000, 1180, {-1, 1151, 1150, 1215});
+    check(0x0100, 0x0000, 1225, {-1, 1151, 1150, -1});
+    check(0x0000, 0x0300, 1140, {-1, 1151, -1, -1});
+    check(0x0000, 0x0300, 1180, {-1, -1, -1, -1});
+    check(0x0300, 0x0000, 1180, {-1, 1151, -1, 1215});
+    check(0x0300, 0x0100, 1180, {-1, 1151, 1180, -1});
+    check(0x0000, 0x0400, 700, {767, -1, -1, 1215});
+    check(0x0000, 0x0400, 1000, {1000, -1, -1, 1215});
+    check(0x0000, 0x0400, 1225, {-1, -1, -1, 1215});
+}
+
+// A header, or a start address, that changes while a key-on reads it. Where the note goes on is the same
+// for the mixer and for ENVX.
+TEST_F(SPUMix, ChangesWhileAKeyOnReadsTheHeader) {
+    std::vector<uint16_t> block(8, 0x7777);
+    const auto put = [&](uint32_t address, uint16_t header) {
+        block[0] = header;
+        upload(address, block);
+    };
+    write(0x0c10, 0x3fff);
+    int loops = 0, ends = 0;
+    for (int kind = 0; kind < 3; kind++) {
+        for (int n = 0; n < 14; n++) {
+            SCOPED_TRACE(::testing::Message() << "kind " << kind << " after " << n / 2 << " parity " << n % 2);
+            silence(0x3000, 0x1000);
+            put(0x3000, kind == 1 ? 0x0300 : 0x0700);
+            put(0x4000, 0x0300);
+            put(0x5000, 0x0100);
+            write(0x0c1e, 0x5000 >> 3);
+            mix(4);
+            if ((m_sample ^ n) & 1) mix(1);
+            write(H_SPUon1, 2);
+            if (n / 2) mix(n / 2);
+            // Sound RAM changes at once, after everything up to now has been mixed.
+            catchUp();
+            if (kind == 2) {
+                write(0x0c16, 0x4000 >> 3);
+                write(0x0c16, 0x3000 >> 3);
+                write(0x0c16, 0x4000 >> 3);
+            } else {
+                put(0x3000, kind == 1 ? 0x0700 : 0x0300);
+            }
+            follow();
+            mix(300);
+            const bool on = m_spu->readRegister(0x0c1c) != 0;
+            EXPECT_EQ(mix(1)[0] != 0, on);
+            (on ? loops : ends)++;
+        }
+    }
+    EXPECT_GT(loops, 0);
+    EXPECT_GT(ends, 0);
+}
+
+// Volume sweeps go through a state with the level they had, for the mixer and for VOLX.
+TEST_F(SPUMix, SweepsGoThroughAState) {
+    playLevel(3);
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    std::array<std::vector<int>, 2> seen;
+    for (const bool saved : {false, true}) {
+        write(0x0c30, 0);
+        write(H_SPUmvolL, 0);
+        while (m_sample % 0x8000) mix(1);
+        write(0x0c30, 0xab4a);
+        write(H_SPUmvolL, 0x8000 | (0x0e << 2) | 2);
+        mix(301);
+        catchUp();
+        if (saved) {
+            m_spu->save(*state);
+            m_spu->load(*state);
+        }
+        follow();
+        for (int i = 0; i < 40; i++) {
+            const int heard = mix(9)[0];
+            seen[saved].insert(seen[saved].end(), {heard, m_spu->readRegister(0x0e0c), m_spu->readRegister(0x0db8)});
+        }
+    }
+    EXPECT_EQ(seen[0], seen[1]);
+}
+
+// A new sample over one that has ended, with nobody having looked at the voice in between.
+TEST_F(SPUMix, AnUploadOverAFinishedVoice) {
+    std::vector<uint16_t> ends(4 * 8, 0x1111), loops(4 * 8, 0x1111);
+    for (int block = 0; block < 4; block++) {
+        ends[block * 8] = block == 3 ? 0x0100 : 0;
+        loops[block * 8] = block == 3 ? 0x0300 : block == 0 ? 0x0400 : 0;
+    }
+    for (const bool dma : {true, false}) {
+        upload(0x3000, ends);
+        write(0x0c14, 0x1000);
+        write(0x0c16, 0x3000 >> 3);
+        write(0x0c18, 0x00ff);
+        write(0x0c1a, 0x1fdf);
+        write(H_SPUon1, 2);
+        mix(1000);
+        if (dma) {
+            upload(0x3000, loops);
+        } else {
+            write(H_SPUaddr, 0x3000 >> 3);
+            for (const uint16_t halfword : loops) write(H_SPUdata, halfword);
+        }
+        EXPECT_EQ(m_spu->readRegister(0x0c1c), 0);
+        mix(100);
+        EXPECT_EQ(m_spu->readRegister(0x0c1c), 0);
+    }
+}
+
+// The interrupt shows a sample after the read. A key-on in between does not lose it.
+TEST_F(SPUMix, AnInterruptOwedAtAKeyOn) {
+    write(H_SPUReverbAddr, 0xffff);
+    std::vector<uint16_t> data(4 * 8, 0x1111);
+    for (int block = 0; block < 4; block++) data[block * 8] = block == 3 ? 0x0300 : 0;
+    upload(0x3000, data);
+    upload(0x5000, data);
+    write(0x0c14, 0x1000);
+    write(0x0c18, 0x00ff);
+    write(0x0c1a, 0x1fdf);
+    int seen = 0;
+    for (int after = 15; after < 40; after++) {
+        write(H_SPUctrl, 0xc000);
+        write(H_SPUirqAddr, 0x3010 >> 3);
+        write(0x0c16, 0x3000 >> 3);
+        silence(0x3000, 0x1000);
+        write(H_SPUon1, 2);
+        while (!m_spu->readRegister(0x0c1c)) mix(1);
+        write(H_SPUctrl, 0xc040);
+        mix(after);
+        write(0x0c16, 0x5000 >> 3);
+        write(H_SPUon1, 2);
+        mix(8);
+        const bool fired = m_spu->readRegister(H_SPUstat) & 0x40;
+        // Block 1 is read 20 samples in: once it has been, whatever comes after.
+        if (seen) EXPECT_TRUE(fired) << after;
+        seen += fired;
+    }
+    EXPECT_GE(seen, 18);
+}
+
+// A state from before the voices read ahead, taken in the last block of a one-shot. The note ends, for
+// the mixer and for ENVX.
+TEST_F(SPUMix, AnOlderStateInTheLastBlock) {
+    using PCSX::SPU::AdpcmDecoder;
+    using namespace PCSX::SPU::Chan;
+    playLevel(3, 0x5000);
+    write(0x0c1e, 0x5000 >> 3);
+    std::vector<uint16_t> data(4 * 8, 0x7777);
+    for (int block = 0; block < 4; block++) data[block * 8] = block == 3 ? 0x0100 : 0;
+    upload(0x3000, data);
+    write(0x0c10, 0x3fff);
+    write(0x0c14, 0x1000);
+    write(0x0c16, 0x3000 >> 3);
+    write(0x0c18, 0x00ff);
+    write(0x0c1a, 0x1fdf);
+    write(H_SPUon1, 2);
+    mix(60);
+    catchUp();
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    for (const bool walk : {true, false}) {
+        m_spu->save(*state);
+        auto& voice = state->get<PCSX::SaveStates::Channels>().value[1].get<PCSX::SaveStates::Data>();
+        for (int i = AdpcmDecoder::kVersionSlot; i < AdpcmDecoder::kSavedSlots; i++) voice.get<SB>().value[i].value = 0;
+        voice.get<CurrPtr>().value = AdpcmDecoder::kStoppedOffset;
+        voice.get<LoopPtr>().value = 0x5000;
+        voice.get<SBPos>().value = 10;
+        auto& checkpoints = state->get<PCSX::SaveStates::EnvelopeCheckpoints>();
+        checkpoints.value[1].get<PCSX::SaveStates::ECPReadout>().value = 0;
+        if (!walk) checkpoints.count = 0;
+        m_spu->load(*state);
+        follow();
+        EXPECT_GT(m_spu->readRegister(0x0c1c), 0x7000);
+        mix(40);
+        EXPECT_EQ(m_spu->readRegister(0x0c1c), 0);
+        write(0x0c30, 0);
+        write(0x0c32, 0);
+        mix(4);
+        EXPECT_NEAR(mix(1)[0], 0, 2);
+        write(0x0c30, 0x3fff);
+        write(H_SPUon1, 2);
+        mix(60);
+        catchUp();
+    }
 }
 
 // So does pitch modulation: the voice below shortens the way round the sample.

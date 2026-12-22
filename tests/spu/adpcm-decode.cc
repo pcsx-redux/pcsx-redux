@@ -38,18 +38,19 @@ using Nibbles = std::array<uint8_t, 14>;
 
 constexpr Nibbles kMixed = {0xa5, 0x4d, 0xca, 0x18, 0x25, 0x30, 0xbb, 0x1d, 0x6d, 0x13, 0x2c, 0xde, 0xd6, 0x23};
 
-std::vector<int32_t> decode(AdpcmDecoder &decoder, uint8_t header, const Nibbles &nibbles) {
+using History = std::array<int32_t, 2>;
+
+std::vector<int32_t> decode(History &history, uint8_t header, const Nibbles &nibbles) {
     uint8_t block[16] = {header, 0};
     std::copy(nibbles.begin(), nibbles.end(), block + 2);
-    decoder.decodeBlock(block);
-    std::vector<int32_t> samples;
-    while (!decoder.bufferExhausted()) samples.push_back(decoder.takeSample());
+    std::vector<int32_t> samples(28);
+    PCSX::ADPCM::Decoder::decodeSPUSamples(block, history, samples.data());
     return samples;
 }
 
 std::vector<int32_t> decode(uint8_t header, const Nibbles &nibbles) {
-    AdpcmDecoder decoder;
-    return decode(decoder, header, nibbles);
+    History history = {};
+    return decode(history, header, nibbles);
 }
 
 Nibbles filled(uint8_t value) {
@@ -82,9 +83,9 @@ TEST(SPUAdpcmDecode, historyHoldsTheClampedSample) {
 TEST(SPUAdpcmDecode, filters5To15HaveNoFeedback) {
     const auto unfiltered = decode(0x04, kMixed);
     for (int filter = 5; filter < 16; filter++) {
-        AdpcmDecoder decoder;
-        decode(decoder, 0x00, filled(0x77));
-        EXPECT_EQ(decode(decoder, (filter << 4) | 4, kMixed), unfiltered) << "filter " << filter;
+        History history = {};
+        decode(history, 0x00, filled(0x77));
+        EXPECT_EQ(decode(history, (filter << 4) | 4, kMixed), unfiltered) << "filter " << filter;
     }
 }
 
@@ -107,10 +108,10 @@ TEST(SPUAdpcmDecode, keyOnKeepsTheHistoryOfTheLastDecodedGroup) {
     }
     ram[16 * 4] = 0x4c;
     std::vector<int32_t> old;
-    AdpcmDecoder reference;
+    History history = {};
     for (int block = 0; block < 4; block++) {
-        reference.decodeBlock(ram + block * 16);
-        while (!reference.bufferExhausted()) old.push_back(reference.takeSample());
+        old.resize(old.size() + 28);
+        PCSX::ADPCM::Decoder::decodeSPUSamples(ram + block * 16, history, &*old.end() - 28);
     }
 
     struct Case {
@@ -121,16 +122,18 @@ TEST(SPUAdpcmDecode, keyOnKeepsTheHistoryOfTheLastDecodedGroup) {
     for (const auto &[newest, group] : {Case{3, 11}, Case{14, 11}, Case{15, 23}, Case{26, 23}, Case{27, 35},
                                         Case{38, 35}, Case{75, 83}, Case{86, 83}}) {
         AdpcmDecoder decoder;
+        decoder.setStart(ram);
+        decoder.setLoop(ram);
+        decoder.keyOn();
+        decoder.readGroup(ram, false);
         for (int taken = 0; taken <= newest; taken++) {
-            if (decoder.bufferExhausted()) {
-                decoder.setCurr(ram + (taken / 28 + 1) * 16);
-                decoder.decodeBlock(ram + taken / 28 * 16);
-            }
-            decoder.takeSample();
+            EXPECT_EQ(decoder.takeSample(), old[taken]);
+            // The SPU looks at most once per output sample, which takes 1 to 4 of these.
+            if (decoder.wantsGroup(0)) decoder.readGroup(ram, false);
         }
         decoder.setStart(ram + 16 * 4);
-        decoder.keyOn(0);
-        decoder.decodeBlock(decoder.curr());
+        decoder.keyOn();
+        decoder.readGroup(ram, false);
         EXPECT_EQ(decoder.takeSample(), ((old[group] * 122 >> 5) + (old[group - 1] * -60 >> 5)) >> 1)
             << "newest " << newest;
     }

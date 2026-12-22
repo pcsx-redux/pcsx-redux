@@ -104,6 +104,7 @@ void PCSX::SPU::impl::writeDMAMem(uint16_t* mainMem, int size) {
     // The mixer reads sound RAM as it plays: it has to have played everything before this
     // cycle from the old contents.
     catchUp(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    settleWalks(PCSX::g_emulator->m_cpu->m_regs.cycle);
     std::lock_guard<std::mutex> lock(cbMtx);
 
     for (int i = 0; i < size; i++) {

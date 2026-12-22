@@ -21,15 +21,15 @@
 
 #include <algorithm>
 #include <array>
-#include <iterator>
 
 #include "supportpsx/adpcm.h"
 
 void PCSX::SPU::AdpcmDecoder::saveTo(Protobuf::Int32 &history1, Protobuf::Int32 &history2, Protobuf::Int32 &startOffset,
                                      Protobuf::Int32 &currOffset, Protobuf::Int32 &loopOffset, uint8_t *ramBase,
                                      Protobuf::Int32 *sb, Protobuf::Int32 &sbPos) const {
-    history1.value = m_s1;
-    history2.value = m_s2;
+    // Where older versions look for the filters' history.
+    history1.value = m_ring[(m_write + kRingSize - 1) % kRingSize];
+    history2.value = m_ring[(m_write + kRingSize - 2) % kRingSize];
     auto storeOffset = [ramBase](uint8_t *ptr, Protobuf::Int32 &offset) {
         if (!ptr) {
             offset.value = kNullOffset;
@@ -42,21 +42,22 @@ void PCSX::SPU::AdpcmDecoder::saveTo(Protobuf::Int32 &history1, Protobuf::Int32 
     storeOffset(m_start, startOffset);
     storeOffset(m_curr, currOffset);
     storeOffset(m_loop, loopOffset);
-    for (int i = 0; i < kSamplesPerBlock; i++) sb[i].value = m_samples[i];
-    for (int i = 0; i < kTailSamples; i++) sb[kTailSlot + i].value = m_tail[i];
-    sb[kTakenSlot].value = m_taken;
+    for (int i = 0; i < kSamplesPerBlock; i++) sb[i].value = i < kRingSize ? m_ring[i] : 0;
+    sb[kVersionSlot].value = kVersion;
+    sb[kWriteSlot].value = m_write;
+    sb[kQueuedSlot].value = m_queued;
+    sb[kGroupSlot].value = m_group;
+    sb[kPendingSlot].value = m_endPending | m_irqPending << 1 | m_endsNext << 2;
     sb[kBlockSlot].value = m_block ? m_block - ramBase + 1 : 0;
     sb[kKeyOnAgeSlot].value = startupDelayActive() ? m_keyOnAge + 1 : 0;
     sb[kKeyOnServiceSlot].value = startupDelayActive() ? m_keyOnService : 0;
-    sbPos.value = m_pos;
+    sbPos.value = kSamplesPerBlock;
 }
 
 void PCSX::SPU::AdpcmDecoder::loadFrom(const Protobuf::Int32 &history1, const Protobuf::Int32 &history2,
                                        const Protobuf::Int32 &startOffset, const Protobuf::Int32 &currOffset,
                                        const Protobuf::Int32 &loopOffset, uint8_t *ramBase, const Protobuf::Int32 *sb,
                                        const Protobuf::Int32 &sbPos) {
-    m_s1 = history1.value;
-    m_s2 = history2.value;
     // Anything outside sound RAM other than the null marker restores as stopped. That covers
     // kStoppedOffset, and also states written before it existed, which stored kStopped as a
     // truncated pointer difference.
@@ -68,62 +69,63 @@ void PCSX::SPU::AdpcmDecoder::loadFrom(const Protobuf::Int32 &history1, const Pr
     m_start = restore(startOffset);
     m_curr = restore(currOffset);
     m_loop = restore(loopOffset);
-    for (int i = 0; i < kSamplesPerBlock; i++) m_samples[i] = sb[i].value;
-    m_pos = sbPos.value;
-    // Older states have none, and get one with the next block.
     const int32_t block = sb[kBlockSlot].value - 1;
     m_block = block >= 0 && block < kRamSize ? ramBase + block : nullptr;
-    for (int i = 0; i < kTailSamples; i++) m_tail[i] = sb[kTailSlot + i].value;
-    m_taken = sb[kTakenSlot].value;
     // Older states do not tell a voice that is starting, and start it there and then.
     const int age = sb[kKeyOnAgeSlot].value;
     m_keyOnAge = age > 0 ? age - 1 : kPlaying;
     m_keyOnService = age > 0 ? std::clamp<int>(sb[kKeyOnServiceSlot].value, 1, 2) : 0;
-    // An older state has no count. Take the block being played for the first one.
-    if (m_taken == 0 && m_pos < kSamplesPerBlock) m_taken = m_pos;
-}
-
-PCSX::SPU::AdpcmDecoder::DecodeResult PCSX::SPU::AdpcmDecoder::decodeBlock(uint8_t *block) {
-    m_block = block;
-    std::copy(std::end(m_samples) - kTailSamples, std::end(m_samples), m_tail);
-    const History history = decodeSamples(block, {m_s1, m_s2}, m_samples);
-    m_s1 = history.s1;
-    m_s2 = history.s2;
-    // The caller reads this block from the top.
-    m_pos = 0;
-    return {block + 16, block[1]};
-}
-
-PCSX::SPU::AdpcmDecoder::History PCSX::SPU::AdpcmDecoder::decodeSamples(const uint8_t *block, History history,
-                                                                        int32_t *out) {
-    std::array<int32_t, 2> state = {history.s1, history.s2};
-    ADPCM::Decoder::decodeSPUSamples(block, state, out);
-    return {state[0], state[1]};
-}
-
-// The hardware decodes 12 samples at a time, counted from key-on, and a key-on leaves the
-// history at the end of one of these groups: the one that ends between 3 samples before and
-// 8 samples after the last one played. Ours is at the end of a 28 sample block, so look the
-// two samples up, in the block before or the block after when they are not in this one.
-// Measured on SCPH-1000 and SCPH-5501.
-void PCSX::SPU::AdpcmDecoder::holdHistory(int pending) {
-    // Nothing decoded since the last key-on: the history it left still stands.
-    if (m_taken == 0) return;
-    constexpr int kGroup = 12;
-    const int64_t played = int64_t(m_taken) + pending;
-    // The first group is decoded before the voice is heard, however little of it was played.
-    const int64_t groupEnd = std::max<int64_t>((played + 8) / kGroup, 1) * kGroup;
-    int32_t window[kTailSamples + 2 * kSamplesPerBlock];
-    auto block = std::copy(std::begin(m_tail), std::end(m_tail), window);
-    auto next = std::copy(std::begin(m_samples), std::end(m_samples), block);
-    const auto newest = block + m_pos + (groupEnd - m_taken) - 1;
-    if (newest >= next) {
-        // After an end block the hardware reads on from the repeat address.
-        const uint8_t *following = stopped() ? m_loop : m_curr;
-        if (!following) return;
-        decodeSamples(following, {m_s1, m_s2}, next);
+    m_endPending = m_irqPending = m_endsNext = false;
+    if (sb[kVersionSlot].value == kVersion) {
+        for (int i = 0; i < kRingSize; i++) m_ring[i] = sb[i].value;
+        m_write = std::clamp(sb[kWriteSlot].value / kSamplesPerGroup, 0, 2) * kSamplesPerGroup;
+        m_queued = std::clamp<int>(sb[kQueuedSlot].value, 0, kRingSize - 1);
+        m_group = m_block ? std::clamp<int>(sb[kGroupSlot].value, 0, kGroupsPerBlock) : 0;
+        m_endPending = sb[kPendingSlot].value & 1;
+        m_irqPending = sb[kPendingSlot].value & 2;
+        m_endsNext = sb[kPendingSlot].value & 4;
+        return;
     }
-    if (newest - 1 < window || newest >= next + kSamplesPerBlock) return;
-    m_s1 = newest[0];
-    m_s2 = newest[-1];
+    // An older state has all 28 samples of the block being played, how many of them are taken, and
+    // the block to go to next, which is none if the voice ends with this one. Take from it the groups
+    // the SPU would have read by now.
+    const int taken = std::clamp<int>(sbPos.value, 0, kSamplesPerBlock);
+    int groups = std::min(taken / kSamplesPerGroup + 2, kGroupsPerBlock);
+    const int decoded = groups * kSamplesPerGroup;
+    m_queued = std::max(decoded - taken, 0);
+    m_write = decoded % kRingSize;
+    for (int i = 1; i <= kRingSize; i++) {
+        m_ring[(m_write + kRingSize - i) % kRingSize] = decoded >= i ? sb[decoded - i].value : 0;
+    }
+    // The block itself is not in there. It is the one before the next, but for a loop or the end. A loop
+    // goes on early with what is next, and so does the end, which silences the voice first.
+    m_group = 0;
+    m_endsNext = stopped();
+    if (groups == kGroupsPerBlock || !m_curr || stopped() || m_curr == m_loop || m_curr - ramBase < 16) return;
+    m_block = m_curr - 16;
+    m_group = groups;
+}
+
+bool PCSX::SPU::AdpcmDecoder::readGroup(uint8_t *ramBase, bool ignoreLoop) {
+    // The address counter is 19 bits wide: a stream with no end flag runs off the top of the 512KiB
+    // sound RAM and continues from address 0. After an end block the voice goes on at the repeat
+    // address as it is now.
+    const auto next = [this, ramBase] {
+        return ends(flags()) ? kStopped : ramBase + (uint32_t(m_block - ramBase) + 16) % kRamSize;
+    };
+    if (blockDone()) {
+        m_curr = next();
+        m_group = 0;
+    }
+    if (m_group == 0) {
+        m_block = stopped() ? (m_loop ? m_loop : ramBase) : m_curr ? m_curr : ramBase;
+        if ((flags() & 4) && !ignoreLoop) m_loop = m_block;
+        m_curr = next();
+    }
+    const auto before = [this](int n) { return m_ring[(m_write + kRingSize - n) % kRingSize]; };
+    std::array<int32_t, 2> history = {before(1), before(2)};
+    ADPCM::Decoder::decodeSPUGroup(m_block, m_group, history, m_ring + m_write);
+    m_write = (m_write + kSamplesPerGroup) % kRingSize;
+    m_queued += kSamplesPerGroup;
+    return ++m_group == kGroupsPerBlock;
 }

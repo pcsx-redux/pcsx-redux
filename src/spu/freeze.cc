@@ -27,6 +27,10 @@
 #include "spu/interface.h"
 #include "spu/registers.h"
 
+// Set in ECPReadout by every state that has it.
+static constexpr uint32_t c_readoutPresent = 1 << 24;
+static constexpr uint32_t c_readoutEndsNext = 1 << 25;
+
 void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     // Mix up to the CPU's cycle so every queued write is applied: the saved voice state is
     // then the state at that cycle, and the queue itself never needs saving.
@@ -246,6 +250,14 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     if (currAddr >= m_reverb.rvb.StartAddr && currAddr <= 0x3ffff) {
         m_reverb.rvb.CurrAddr = currAddr;
     }
+    // The sweeps the CPU side reads go on from here.
+    const uint64_t now = cycleToSample(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    for (auto &voice : s_chan) {
+        voice.volume.currentLeft(now);
+        voice.volume.currentRight(now);
+    }
+    m_mainVolume.currentLeft(now);
+    m_mainVolume.currentRight(now);
     rebuildShadows();
     loadEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
     const uint32_t on = spu.get<SaveStates::SPUKeysOn>().value, off = spu.get<SaveStates::SPUKeysOff>().value;
@@ -286,7 +298,10 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
     for (unsigned i = 0; i < MAXCHAN; i++) {
         auto &cp = m_envelopeCheckpoint[i];
         cp = EnvelopeCheckpoint{};
-        if (checkpoints.count == MAXCHAN) {
+        // Older states count whole blocks in the walk. Theirs only serves for a voice that is about to start.
+        const bool present = checkpoints.count == MAXCHAN;
+        const uint32_t readout = present ? checkpoints.value[i].get<SaveStates::ECPReadout>().value : 0;
+        if (present && ((readout & c_readoutPresent) || s_chan[i].data.get<Chan::New>().value)) {
             const auto &in = checkpoints.value[i];
             cp.keyOnCycle = in.get<SaveStates::ECPKeyOnCycle>().value;
             cp.serviceSample = in.get<SaveStates::ECPServiceSample>().value;
@@ -296,30 +311,56 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.cachedState = in.get<SaveStates::ECPCachedState>().value;
             cp.cachedVol = in.get<SaveStates::ECPCachedVol>().value;
             cp.cachedOn = in.get<SaveStates::ECPCachedOn>().value;
-            cp.block = in.get<SaveStates::ECPBlock>().value;
+            cp.block = in.get<SaveStates::ECPBlock>().value % sizeof(spuMem);
             cp.loop = in.get<SaveStates::ECPLoop>().value;
             cp.ignoreLoop = in.get<SaveStates::ECPIgnoreLoop>().value;
-            cp.left = in.get<SaveStates::ECPLeft>().value;
+            cp.queued = in.get<SaveStates::ECPLeft>().value;
             cp.pos = in.get<SaveStates::ECPPos>().value;
             cp.pitchStep = in.get<SaveStates::ECPPitchStep>().value;
             cp.ended = in.get<SaveStates::ECPEnded>().value;
             cp.untracked = in.get<SaveStates::ECPUntracked>().value;
             cp.keyOnBlock = in.get<SaveStates::ECPKeyOnBlock>().value;
             cp.keyOnLoop = in.get<SaveStates::ECPKeyOnLoop>().value;
+            cp.group = std::min<int>(readout & 0xff, AdpcmDecoder::kGroupsPerBlock);
+            cp.lead = std::min<int>((readout >> 16) & 0xff, AdpcmDecoder::kKeyOnSilentSamples);
+            cp.endsNext = readout & c_readoutEndsNext;
+            cp.loop %= sizeof(spuMem);
+            if (!(readout & c_readoutPresent)) {
+                cp.cachedSample = 0;
+                cp.cachedState = cp.cachedVol = 0;
+                cp.cachedOn = true;
+                resetReadoutWalk(i);
+            }
             continue;
         }
-        // A state saved without the walk: re-anchor it on the restored mixer envelope, one step
-        // taken at the load sample. The ADPCM cursor is unknown, so the voice is not walked for
-        // its end block until the next KEY ON.
-        if (!s_chan[i].data.get<Chan::On>().value) continue;
+        // A state saved without the walk: re-anchor it on the restored voice, one step taken at the load
+        // sample.
+        const bool on = s_chan[i].data.get<Chan::On>().value;
+        // A voice released down to 0 is still keyed: a write to ENVX brings it back.
+        if (!on && !(present && checkpoints.value[i].get<SaveStates::ECPKeyedOn>().value)) continue;
         const auto &ex = s_chan[i].adsr.ex();
         cp.keyedOn = true;
         cp.serviceSample = now >= AdpcmDecoder::kKeyOnSilentSamples ? now - AdpcmDecoder::kKeyOnSilentSamples : 0;
         cp.cachedSample = 1;
         cp.cachedState = ex.get<exState>().value;
         cp.cachedVol = ex.get<exEnvelopeVol>().value;
-        cp.cachedOn = true;
-        cp.untracked = true;
+        cp.cachedOn = on;
+        cp.ended = s_chan[i].adsr.killed();
+        cp.untracked = m_fmodShadow[i] == 1;
+        const auto &adpcm = s_chan[i].adpcm;
+        const auto offset = [this](const uint8_t *p) {
+            return p && p != AdpcmDecoder::kStopped ? static_cast<uint32_t>(p - spuRamBase) : 0;
+        };
+        cp.loop = offset(adpcm.loop());
+        cp.block = adpcm.group() ? offset(adpcm.block()) : adpcm.stopped() ? cp.loop : offset(adpcm.curr());
+        cp.group = adpcm.group();
+        cp.queued = adpcm.queued();
+        cp.endsNext = adpcm.endsNext();
+        cp.ignoreLoop = s_chan[i].data.get<Chan::IgnoreLoop>().value;
+        cp.pos = s_chan[i].interp.position();
+        cp.pitchStep = m_pitchShadow[i] << 4;
+        cp.keyOnBlock = cp.block;
+        cp.keyOnLoop = cp.loop;
     }
 }
 
@@ -338,7 +379,8 @@ void PCSX::SPU::impl::saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &c
         out.get<SaveStates::ECPBlock>().value = cp.block;
         out.get<SaveStates::ECPLoop>().value = cp.loop;
         out.get<SaveStates::ECPIgnoreLoop>().value = cp.ignoreLoop;
-        out.get<SaveStates::ECPLeft>().value = cp.left;
+        out.get<SaveStates::ECPLeft>().value = cp.queued;
+        out.get<SaveStates::ECPReadout>().value = c_readoutPresent | (cp.endsNext ? c_readoutEndsNext : 0) | cp.lead << 16 | cp.group;
         out.get<SaveStates::ECPPos>().value = cp.pos;
         out.get<SaveStates::ECPPitchStep>().value = cp.pitchStep;
         out.get<SaveStates::ECPEnded>().value = cp.ended;

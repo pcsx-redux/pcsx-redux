@@ -21,29 +21,39 @@
 
 #include <stdint.h>
 
+#include <algorithm>
+#include <iterator>
+
 #include "support/protobuf.h"
 
 namespace PCSX {
 
 namespace SPU {
 
-// Self-contained per-voice ADPCM decoder. Owns the decode cursor into sound RAM
-// (start/current/loop pointers) and the two-sample IIR decode history, and
-// turns a 16-byte ADPCM block into 28 PCM samples. Extracted out of the SPUCHAN
-// per-voice struct and the MainThread synthesis loop; the math and the cursor
-// bookkeeping are unchanged. The loop/stop flag resolution and the SPU IRQ check
-// stay in MainThread, which owns the SPU-wide state they need; this class just
-// exposes the cursor so that code can keep driving it.
+// A voice's way through its sample: the cursors into sound RAM and the samples it has decoded.
+//
+// The SPU reads ADPCM data a halfword at a time, 4 samples, into a ring of 12. It looks once per output
+// sample, before the voice takes any, and reads another halfword if no more than 4 are left. The
+// feedback of the filters comes from the ring as well. A key-on starts over at the beginning of the
+// ring, so its first samples take what is at the end of it, whatever that is.
+//
+// The header is not kept. The SPU reads it again for every output sample, and goes by what it finds:
+// - shift and filter for the halfword it reads,
+// - the loop-start flag at any time until it goes to the next block,
+// - the end flag when it reads the last halfword, for ENDX, and when it goes to the next block, for where
+//   that is,
+// - the end flag without the repeat one from the last halfword until the next block, to end the voice.
+// Measured on SCPH-1001, 5501 and 7001 (nugget tests/spu/read-ahead, keyon-decode and header).
+//
+// The flags' effects on the voice, ENDX and the SPU interrupt stay in the mixer, which owns them.
 class AdpcmDecoder {
   public:
-    // Key-on: rewind the decode cursor to the sample start. The IIR history is not
-    // cleared, the new sample's first block starts from what the voice decoded last.
-    // `pending` is how many more samples the voice would have taken before it stopped.
-    void keyOn(int pending) {
-        holdHistory(pending);
+    // Key-on: back to the start address, and to the beginning of the ring. An interrupt that is owed stays.
+    void keyOn() {
         m_curr = m_start;
         m_block = nullptr;
-        m_taken = 0;
+        m_group = m_write = m_queued = 0;
+        m_endPending = m_endsNext = false;
     }
 
     // Key-on timeline. A KEY ON write reaching the mixer at sample `applied` is serviced
@@ -99,15 +109,14 @@ class AdpcmDecoder {
         m_curr = nullptr;
         m_loop = nullptr;
         m_block = nullptr;
-        m_s1 = 0;
-        m_s2 = 0;
-        m_taken = 0;
+        m_group = m_write = m_queued = 0;
+        m_endPending = m_irqPending = m_endsNext = false;
+        std::fill(std::begin(m_ring), std::end(m_ring), 0);
     }
 
-    // Cursor sentinel for a voice that decoded a stop/loop-end block with no loop
-    // target: the next synthesis pass sees it in the cursor and turns the voice
-    // off. It is a deliberately invalid, non-null pointer, distinct from the
-    // nullptr "wiped" state. The savestate bridge stores it as kStoppedOffset.
+    // The cursor after an end block, until the repeat address is taken at the next read. A deliberately
+    // invalid, non-null pointer, distinct from the nullptr "wiped" state. The savestate bridge
+    // stores it as kStoppedOffset.
     inline static uint8_t *const kStopped = reinterpret_cast<uint8_t *>(~uintptr_t(0));
     bool stopped() const { return m_curr == kStopped; }
     static constexpr int32_t kNullOffset = -1;
@@ -118,16 +127,16 @@ class AdpcmDecoder {
     uint8_t *start() const { return m_start; }
     uint8_t *curr() const { return m_curr; }
     uint8_t *loop() const { return m_loop; }
-    // The 16-byte block whose samples are being played, or nullptr before the first decode. Unlike
-    // curr(), it stays on that block after a loop-end redirect.
+    // The 16-byte block being read, or nullptr before the first read. curr() is the one after it.
     uint8_t *block() const { return m_block; }
-    void clearBlock() { m_block = nullptr; }
+    void setBlock(uint8_t *p) { m_block = p; }
+    int group() const { return m_group; }
     void setStart(uint8_t *p) { m_start = p; }
     void setCurr(uint8_t *p) { m_curr = p; }
     void setLoop(uint8_t *p) { m_loop = p; }
 
     // Savestate bridge (freeze.cc only). Encode/decode this decoder's runtime
-    // state - the two-sample IIR history and the three sound-RAM cursors - into
+    // state - the ring of samples and the three sound-RAM cursors - into
     // the per-channel savestate fields. The fields are passed in rather than the
     // whole channel message because adpcm.h cannot include types.h (it is
     // included by it). `ramBase` is spuRamBase; each cursor is stored as a byte
@@ -139,74 +148,89 @@ class AdpcmDecoder {
                   const Protobuf::Int32 &currOffset, const Protobuf::Int32 &loopOffset, uint8_t *ramBase,
                   const Protobuf::Int32 *sb, const Protobuf::Int32 &sbPos);
 
-    struct DecodeResult {
-        uint8_t *blockEnd;  // one past the 16-byte block just decoded
-        int flags;          // the block's flag byte (loop/repeat/end bits)
-    };
+    static constexpr int kSamplesPerGroup = 4;
+    static constexpr int kGroupsPerBlock = 7;
+    static constexpr int kRingSize = 12;
+    // With this many samples left the voice reads on. `ahead` is what an interpolation with a shorter
+    // window than the SPU's leaves in the ring, so that it does not change when things are read.
+    bool wantsGroup(int ahead) const { return m_queued <= kSamplesPerGroup + ahead; }
+    int queued() const { return m_queued; }
+    int32_t takeSample() {
+        const int at = m_write - m_queued--;
+        return m_ring[at < 0 ? at + kRingSize : at];
+    }
 
-    // Decode the 16-byte ADPCM block beginning at `block` into our own 28-sample
-    // buffer, advancing the IIR history, and rewind the read cursor to the top of
-    // that buffer. The buffer is ours because we are the only thing that fills it;
-    // the voice pulls samples back out one at a time. Returns the address just past
-    // the block and the block's flag byte, which the caller needs for its IRQ check
-    // and loop handling.
-    DecodeResult decodeBlock(uint8_t *block);
+    // Reads the next group. `ramBase` is the start of sound RAM. True for the last one of a block.
+    bool readGroup(uint8_t *ramBase, bool ignoreLoop);
+    // The flags of the block being read, as they are in RAM now.
+    int flags() const { return m_block ? m_block[1] : 0; }
+    static constexpr bool ends(int flags) { return (flags & 1) != 0; }
+    // Without the repeat flag the end of the block silences the voice. The other bits do not matter: 0x07
+    // makes the block itself the loop and repeats it, and 0x0b or 0x83 repeat like 0x03 (nugget
+    // tests/spu/flag07).
+    static constexpr bool silences(int flags) { return (flags & 3) == 1; }
+    // Once per output sample, before anything is read.
+    void latchLoopStart(bool ignoreLoop) {
+        if (m_group && (flags() & 4) && !ignoreLoop) m_loop = m_block;
+    }
+    // A voice from an older state that ends with the block it was in. Which block is not known, so it ends
+    // once it is out of samples.
+    bool endsNext() const { return m_endsNext; }
+    bool takeEndsNext() {
+        const bool ends = m_endsNext;
+        m_endsNext = false;
+        return ends;
+    }
+    // Whether the block has been read to its end, and the next has not been started.
+    bool blockDone() const { return m_group == kGroupsPerBlock; }
+
+    // ENDX comes one sample after the last group of an end block is read.
+    void setEndPending() { m_endPending = true; }
+    bool takeEndPending() {
+        const bool pending = m_endPending;
+        m_endPending = false;
+        return pending;
+    }
+    // So does the interrupt. Whether it is enabled counts when the voice reads (SCPH-1001, 5501, 7001).
+    void setIrqPending(bool pending) { m_irqPending = pending; }
+    bool irqPending() const { return m_irqPending; }
 
     static constexpr int kSamplesPerBlock = 28;
-    // Slots of the savestate's per-voice sample buffer. The interpolator uses 28 to 32.
-    static constexpr int kTailSlot = 33;
-    static constexpr int kTakenSlot = 38;
-    static constexpr int kBlockSlot = 39;  // 0 for none, or one more than the offset
-    static constexpr int kKeyOnAgeSlot = 40;  // 0 once the voice plays, or one more than the age
-    static constexpr int kKeyOnServiceSlot = 41;
-    static constexpr int kSavedSlots = 42;
-    bool bufferExhausted() const { return m_pos >= kSamplesPerBlock; }
-    int32_t takeSample() {
-        m_taken++;
-        return m_samples[m_pos++];
-    }
-    // Whether the SPU is reading `address`, a multiple of 8, as the interrupt compares it. It reads
-    // the header again at every sample, so the start of the block matches as long as the block
-    // plays. The halfword at +8 holds samples 12 to 15 and only matches during those. Measured on
-    // SCPH-1001, 5501 and 7001 (nugget tests/spu/irq-position).
-    static constexpr int kSecondUnitSample = 12;
-    static constexpr int kSamplesPerHalfword = 4;
+    // Slots of the savestate's per-voice sample buffer. The ring is at 0 and the interpolator uses 28
+    // to 32. Older states have a whole block of samples there, and 0 in the version.
+    static constexpr int kVersionSlot = 33;
+    static constexpr int kWriteSlot = 34;
+    static constexpr int kQueuedSlot = 35;
+    static constexpr int kGroupSlot = 36;
+    static constexpr int kPendingSlot = 37;   // 1 for ENDX, 2 for the interrupt, 4 for endsNext()
+    static constexpr int kBlockSlot = 38;     // 0 for none, or one more than the offset
+    static constexpr int kKeyOnAgeSlot = 39;  // 0 once the voice plays, or one more than the age
+    static constexpr int kKeyOnServiceSlot = 40;
+    static constexpr int kSavedSlots = 41;
+    static constexpr int kVersion = 0x10000;  // no sample
+    // Whether the SPU is reading `address`, a multiple of 8, as the interrupt compares it. It reads the
+    // header at every sample, so the start of the block matches until the next one is read. The other
+    // halfword that can match is the one at + 8, the fourth of the data (nugget tests/spu/irq-position).
     bool reads(const uint8_t *address) const {
         if (!m_block) return false;
-        if (address == m_block) return true;
-        return address == m_block + 8 && m_pos > kSecondUnitSample && m_pos <= kSecondUnitSample + kSamplesPerHalfword;
-    }
-    // Whether the last sample taken was the first of the halfword at +8.
-    bool enteredSecondUnit() const { return m_pos == kSecondUnitSample + 1; }
-    // Key-on leaves the buffer empty so the first sample forces a decode.
-    void emptyBuffer() {
-        m_pos = kSamplesPerBlock;
-        m_block = nullptr;
+        return address == m_block || (address == m_block + 8 && m_group == 4);
     }
 
   private:
-    struct History {
-        int32_t s1;
-        int32_t s2;
-    };
-    // Decode the 28 samples of `block` into `out`, starting from and returning a history.
-    static History decodeSamples(const uint8_t *block, History history, int32_t *out);
-    void holdHistory(int pending);
-
     uint8_t *m_start = nullptr;                // start pointer into sound RAM
     uint8_t *m_curr = nullptr;                 // current position in sound RAM
     uint8_t *m_loop = nullptr;                 // loop pointer into sound RAM
-    uint8_t *m_block = nullptr;                // block being played
-    int32_t m_s1 = 0;                          // last decoded sample (IIR history)
-    int32_t m_s2 = 0;                          // next-to-last decoded sample (IIR history)
+    uint8_t *m_block = nullptr;                // block being read
+    int m_group = 0;                           // groups of the block already read, 0 for one at m_curr
+    int32_t m_ring[kRingSize] = {};            // decoded samples
+    int m_write = 0;                           // where the next one goes
+    int m_queued = 0;                          // how many before that are still to be taken
+    bool m_endPending = false;
+    bool m_irqPending = false;
+    bool m_endsNext = false;
     static constexpr int kPlaying = 1 << 30;   // an age past any key-on
     int m_keyOnAge = kPlaying;                 // samples since key-on reached the mixer
     int m_keyOnService = 0;                    // samples from that to the key-on service
-    int32_t m_samples[kSamplesPerBlock] = {};  // the decoded block
-    int m_pos = kSamplesPerBlock;              // read cursor into it
-    static constexpr int kTailSamples = kTakenSlot - kTailSlot;
-    int32_t m_tail[kTailSamples] = {};  // the last samples of the block before it
-    uint32_t m_taken = 0;               // samples taken since key-on
 };
 
 }  // namespace SPU

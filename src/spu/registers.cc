@@ -79,7 +79,7 @@ uint16_t PCSX::SPU::impl::reconstructEnvelope(int ch, uint64_t cycle) {
         cp.cachedState = walk.ex().get<exState>().value;
         cp.cachedVol = 0;
         cp.cachedOn = true;
-        resetAdpcmWalk(ch);
+        resetReadoutWalk(ch);
     }
 
     // An end block without repeat stopped the voice: Release, envelope 0, and nothing
@@ -107,15 +107,24 @@ uint16_t PCSX::SPU::impl::reconstructEnvelope(int ch, uint64_t cycle) {
     if (m_fmodShadow[ch] == 1) cp.untracked = true;
     const bool walkAdpcm = !cp.untracked;
 
+    // The voice reads the first header at each of the first samples after a key-on, and the readout starts
+    // before the envelope does. No sample ends that early.
+    for (; walkAdpcm && cp.lead && now + cp.lead >= firstStep; cp.lead--) {
+        if (cp.lead > AdpcmDecoder::kKeyOnReadoutLead) {
+            if ((spuRamBase[cp.block + 1] & 4) && !cp.ignoreLoop) cp.loop = cp.block;
+        } else {
+            walkReadout(cp);
+        }
+    }
+
     bool on = cp.cachedOn;
     for (uint64_t s = cp.cachedSample; s < steps; s++) {
-        if (walkAdpcm && adpcmWalkReachedStop(cp)) {
+        if (walkAdpcm && walkReadout(cp)) {
             cp.ended = true;
             cp.cachedSample = steps;
             return 0;
         }
         walk.step(s >= releaseAt, on, firstStep + s);
-        if (walkAdpcm) cp.pos += cp.pitchStep;
     }
 
     cp.cachedSample = steps;
@@ -156,45 +165,47 @@ void PCSX::SPU::impl::setEnabled(bool enabled, uint64_t cycle) {
     }
 }
 
-// Advance the walk's ADPCM cursor the way synthesizeVoice does before an envelope
-// step: consume every sample the pitch counter owes, reading the flag byte of each
-// new block straight out of SPU RAM. Returns true when a sample is owed past an end
-// block without repeat, which is where the mixer turns the voice off.
-bool PCSX::SPU::impl::adpcmWalkReachedStop(EnvelopeCheckpoint& cp) {
-    while (cp.pos >= 0x10000) {
-        if (cp.left == 0) {
-            if (cp.block == EnvelopeCheckpoint::kStopped) return true;
-            const uint8_t flags = spuRamBase[cp.block + 1];
-            uint32_t next = cp.block + 16;
-            if ((flags & 4) && !cp.ignoreLoop) cp.loop = cp.block;
-            if (flags & 1) {
-                const bool repeat = (flags & 3) == 3 && cp.loop != EnvelopeCheckpoint::kNoLoop;
-                next = repeat ? cp.loop : EnvelopeCheckpoint::kStopped;
-            }
-            if (next != EnvelopeCheckpoint::kStopped && next >= sizeof(spuMem)) next -= sizeof(spuMem);
-            cp.block = next;
-            cp.left = 28;
-        }
-        cp.left--;
-        cp.pos -= 0x10000;
+// The ENVX walk's readout, readVoice() without the samples. Returns true when it reads the end of a
+// sample that does not repeat, which is where the mixer turns the voice off.
+bool PCSX::SPU::impl::walkReadout(EnvelopeCheckpoint& cp) {
+    const auto flags = [&] { return spuRamBase[cp.block + 1]; };
+    const auto latchLoopStart = [&] {
+        if ((flags() & 4) && !cp.ignoreLoop) cp.loop = cp.block;
+    };
+    const auto wantsGroup = [&] { return cp.queued <= AdpcmDecoder::kSamplesPerGroup + readAhead(); };
+    if (cp.group) latchLoopStart();
+    bool ended = cp.group == AdpcmDecoder::kGroupsPerBlock && !wantsGroup() && AdpcmDecoder::silences(flags());
+    if (cp.endsNext && wantsGroup()) {
+        cp.endsNext = false;
+        ended = true;
     }
-    return false;
+    while (wantsGroup()) {
+        if (cp.group == AdpcmDecoder::kGroupsPerBlock) {
+            cp.block = AdpcmDecoder::ends(flags()) ? cp.loop : (cp.block + 16) % sizeof(spuMem);
+            cp.group = 0;
+        }
+        if (cp.group == 0) latchLoopStart();
+        cp.queued += AdpcmDecoder::kSamplesPerGroup;
+        if (++cp.group == AdpcmDecoder::kGroupsPerBlock && AdpcmDecoder::silences(flags())) ended = true;
+    }
+    cp.queued -= cp.pos >> 16;
+    cp.pos = (cp.pos & 0xffff) + cp.pitchStep;
+    return ended;
 }
 
-// Put the ADPCM half of the walk back at KEY ON: the start address, an empty block,
-// the pitch counter seeded the way Interpolator::keyOn seeds it, and the current pitch.
-// The addresses are the ones SoundOn recorded at the key-on write.
-void PCSX::SPU::impl::resetAdpcmWalk(int ch) {
+// Put the readout half of the walk back at KEY ON: the start address, an empty ring, the pitch counter
+// seeded the way Interpolator::keyOn seeds it, and the current pitch. The addresses are the ones
+// SoundOn recorded.
+void PCSX::SPU::impl::resetReadoutWalk(int ch) {
     auto& cp = m_envelopeCheckpoint[ch];
     cp.block = cp.keyOnBlock;
-    cp.loop = cp.keyOnLoop;
+    cp.loop = cp.keyOnLoop == EnvelopeCheckpoint::kNoLoop ? 0 : cp.keyOnLoop;
     cp.ignoreLoop = false;
-    cp.left = 0;
+    cp.group = cp.queued = 0;
+    cp.lead = AdpcmDecoder::kKeyOnSilentSamples;
     cp.pos = settings.get<Interpolation>() >= 2 ? Interpolator::kGaussKeyOnPosition : 0x10000;
     cp.pitchStep = m_pitchShadow[ch] << 4;
-    // The readout has a lead on the envelope's first step.
-    cp.pos += AdpcmDecoder::kKeyOnReadoutLead * cp.pitchStep;
-    cp.ended = false;
+    cp.ended = cp.endsNext = false;
     cp.untracked = m_fmodShadow[ch] == 1;
 }
 
@@ -353,7 +364,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 // Logged post-truncation, with the raw register value kept alongside, so a game
                 // setting a start address off the block grid stays visible.
                 g_emulator->m_spuLogger->log(SPULogger::Kind::VoiceStart, (uint32_t)((val << 3) & ~0xf), 0, val, ch);
-                moveKeyOn(ch, sampleAfter(cycle));
+                moveKeyOn(ch, cycle);
                 break;
             case 14: {
                 g_emulator->m_spuLogger->log(SPULogger::Kind::VoiceLoop, (uint32_t)((val << 3) & ~0xf), 0, val, ch);
@@ -379,6 +390,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 // The mixer reads sound RAM as it plays, so it has to be exactly here when the
                 // word changes under it.
                 catchUp(cycle);
+                settleWalks(cycle);
                 std::lock_guard<std::mutex> lock(cbMtx);
                 g_emulator->m_spuLogger->log(SPULogger::Kind::PIOWrite, spuAddr, 2, val);
                 spuMem[spuAddr >> 1] = val;
@@ -535,15 +547,13 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
     switch (r) {
         case H_SPUctrl: {
             // Writing IRQ9 Enable = 0 is the acknowledge: only that, or SPU Enable = 0, clears
-            // the SPUSTAT flag, and having both at 1 again re-arms the interrupt.
-            if (!irqEnabled(val)) spuStat &= ~StatusFlags::IRQFlag;
-            const bool rearmed = irqEnabled(val) && !irqEnabled(spuCtrl);
-            spuCtrl = val;
-            // The compare holds while a voice reads the address, so re-arming during that raises
-            // IRQ9 again rather than waiting for the next pass.
-            if (rearmed) {
-                for (unsigned ch = 0; ch < MAXCHAN; ch++) checkVoiceIrq(&s_chan[ch]);
+            // the SPUSTAT flag, and having both at 1 again re-arms the interrupt. One that is still to show
+            // is gone too (SCPH-1001, 5501, 7001).
+            if (!irqEnabled(val)) {
+                spuStat &= ~StatusFlags::IRQFlag;
+                for (auto& voice : s_chan) voice.adpcm.setIrqPending(false);
             }
+            spuCtrl = val;
             m_ctrlWritesPending--;
             m_noise.setClock((spuCtrl & (ControlFlags::NoiseShiftMask | ControlFlags::NoiseStepMask)) >> 8);
             break;
@@ -557,8 +567,6 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
 
         case H_SPUirqAddr:
             irqAddress = spuRamBase + ((uint32_t)val << 3);
-            // The compare holds as long as a voice reads the address, not only from when it gets there.
-            for (unsigned ch = 0; ch < MAXCHAN; ch++) checkVoiceIrq(&s_chan[ch]);
             break;
 
         case H_SPUrvolL:
@@ -911,12 +919,21 @@ void PCSX::SPU::impl::settleKeys(uint64_t cycle) {
     SoundOn(16, 24, keys.on[1], m_keySlot.cycle);
 }
 
+// Before sound RAM changes: the ENVX walks go by the headers the voices have read, not by new ones.
+void PCSX::SPU::impl::settleWalks(uint64_t cycle) {
+    settleKeys(cycle);
+    for (unsigned ch = 0; ch < MAXCHAN; ch++) {
+        const auto& cp = m_envelopeCheckpoint[ch];
+        if (cp.keyedOn && !cp.ended && !cp.untracked) reconstructEnvelope(ch, cycle);
+    }
+}
+
 // A start address written right after a key-on still counts. The ENVX walk has not left the first
 // block then. A header the voice has fetched at the old address may have moved the repeat address.
-void PCSX::SPU::impl::moveKeyOn(int ch, uint64_t sample) {
+void PCSX::SPU::impl::moveKeyOn(int ch, uint64_t cycle) {
     auto& cp = m_envelopeCheckpoint[ch];
-    if (!cp.keyedOn || sample >= cp.serviceSample + AdpcmDecoder::kKeyOnStartReads) return;
-    if (sample > cp.serviceSample && (spuRamBase[cp.block + 1] & 4) && !cp.ignoreLoop) cp.loop = cp.block;
+    if (!cp.keyedOn || sampleAfter(cycle) >= cp.serviceSample + AdpcmDecoder::kKeyOnStartReads) return;
+    reconstructEnvelope(ch, cycle);
     cp.keyOnBlock = cp.block = startAddress(ch);
 }
 
@@ -967,7 +984,7 @@ void PCSX::SPU::impl::SoundOn(int start, int end, uint16_t val, uint64_t cycle) 
         cp.cachedState = 0;  // AdsrEnvelope's Attack
         cp.cachedVol = 0;
         cp.cachedOn = true;
-        resetAdpcmWalk(ch);
+        resetReadoutWalk(ch);
     }
 }
 
@@ -1076,16 +1093,7 @@ void PCSX::SPU::impl::SetPitch(int ch, uint16_t val, uint64_t cycle) {
     if (cp.keyedOn) reconstructEnvelope(ch, cycle);
     const int NP = Interpolator::clampPitch(val);
     m_pitchShadow[ch] = NP;
-    const int32_t step = NP << 4;
-    // resetAdpcmWalk counted the whole readout lead at the pitch of the KEY ON. The part of it
-    // the mixer has not run yet goes at the new one.
-    const uint64_t firstStep = cp.serviceSample + AdpcmDecoder::kKeyOnSilentSamples;
-    const uint64_t applied = sampleAfter(cycle);
-    if (cp.keyedOn && applied < firstStep) {
-        const int pending = std::min<uint64_t>(firstStep - applied, AdpcmDecoder::kKeyOnReadoutLead);
-        cp.pos += pending * (step - cp.pitchStep);
-    }
-    cp.pitchStep = step;
+    cp.pitchStep = NP << 4;
 }
 
 // Set the pitch for voice ch.

@@ -78,13 +78,14 @@ class VoiceVolume {
     }
 
     // Savestate bridge (freeze.cc only). The saved level is the effective one,
-    // as before. The reader's sample clock is not saved: it starts at the load.
+    // as before, and its lowest bit is above the raw value. The reader's sample clock is not saved: it
+    // starts at the first access after the load.
     void saveTo(Protobuf::Int32 &left, Protobuf::Int32 &right, Protobuf::Int32 &leftRaw,
                 Protobuf::Int32 &rightRaw) const {
         left.value = this->left();
         right.value = this->right();
-        leftRaw.value = m_left.mixRaw;
-        rightRaw.value = m_right.mixRaw;
+        leftRaw.value = m_left.mixRaw | (m_left.mix.level & 1) << 16;
+        rightRaw.value = m_right.mixRaw | (m_right.mix.level & 1) << 16;
     }
     void loadFrom(const Protobuf::Int32 &left, const Protobuf::Int32 &right, const Protobuf::Int32 &leftRaw,
                   const Protobuf::Int32 &rightRaw) {
@@ -92,8 +93,8 @@ class VoiceVolume {
         m_right = Side{};
         m_left.raw = m_left.mixRaw = leftRaw.value;
         m_right.raw = m_right.mixRaw = rightRaw.value;
-        m_left.mix.level = m_left.reader.level = left.value * 2;
-        m_right.mix.level = m_right.reader.level = right.value * 2;
+        m_left.mix.level = m_left.reader.level = left.value * 2 + ((leftRaw.value >> 16) & 1);
+        m_right.mix.level = m_right.reader.level = right.value * 2 + ((rightRaw.value >> 16) & 1);
     }
 
     // The same for main volume, whose registers were written again before: the level a sweep had.

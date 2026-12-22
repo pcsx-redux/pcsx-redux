@@ -60,15 +60,13 @@ constexpr int kCaptureSampleMax = 32767;
 inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
     voice->adsr.keyOn();
 
-    // Rewind the decode cursor to the sample start. On hardware the old sample plays until
-    // two samples before the key-on is serviced, which can be one more than the mixer gave it.
-    const bool lateService = AdpcmDecoder::keyOnServiceSample(m_mixPos) - m_mixPos > 1;
-    voice->adpcm.keyOn(lateService ? voice->interp.owedSamples() : 0);
+    // The old sample was heard up to the sample before this one, and read once more for it.
+    checkVoiceIrq(voice);
+    if (voice->adpcm.wantsGroup(readAhead())) voice->adpcm.readGroup(spuRamBase, true);
+    watchVoiceIrq(voice);
+    voice->adpcm.keyOn();
     // Key-on reaches the mixer at the head of this chunk; see AdpcmDecoder::startKeyOn.
     voice->adpcm.startKeyOn(m_mixPos);
-
-    // Force a block decode on the first sample.
-    voice->adpcm.emptyBuffer();
 
     // Initialize the channel flags.
     voice->data.get<Chan::New>().value = false;
@@ -197,103 +195,57 @@ void PCSX::SPU::impl::triggerIrq() {
 }
 
 // IRQ9 when the voice reads the interrupt address.
+void PCSX::SPU::impl::watchVoiceIrq(SPUCHAN *voice) {
+    voice->adpcm.setIrqPending(irqEnabled(spuCtrl) && voice->adpcm.reads(irqAddress));
+}
+
 void PCSX::SPU::impl::checkVoiceIrq(SPUCHAN *voice) {
-    if (!irqEnabled(spuCtrl) || !voice->adpcm.reads(irqAddress)) return;
+    if (!irqEnabled(spuCtrl) || !voice->adpcm.irqPending()) return;
     // Debug flag.
     voice->data.get<Chan::IrqDone>().value = 1;
     triggerIrq();
 }
 
-// Everything that happens at an ADPCM block boundary: decode the next 16-byte block into
-// the voice's 28-sample buffer, then the two things that hang off that boundary - the IRQ
-// address check, and the loop/stop flag that decides where the cursor goes next. Split out
-// of synthesizeChannel because it is the only part of the pitch loop that is not per-sample.
-// Returns false when the voice ended on a previous pass and the caller must stop synthesizing
-// it. Once it is silent, the readout carries on from the repeat address.
-bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
-    // Current decode position.
-    uint8_t *cursor = voice->adpcm.curr();
-    if (cursor == AdpcmDecoder::kStopped) {
-        // kStopped after an end block is a mute still owed to an audible voice. Once the voice
-        // is silent the cursor goes to the repeat address, as it does on hardware for every end
-        // block: the readout never stops, and a silent voice still raises IRQ9.
-        if (voice->data.get<Chan::On>().value || voice->adpcm.loop() == nullptr) {
-            voice->adpcm.clearBlock();  // Nothing is read until the readout resumes.
-            return false;
-        }
-        cursor = voice->adpcm.loop();
+// The part of an output sample that a voice always does, heard or not: read on in sound RAM and move the
+// samples it owes into the interpolation window. IRQ9 and ENDX show the read of the sample before.
+void PCSX::SPU::impl::readVoice(int ch, SPUCHAN *voice) {
+    auto &adpcm = voice->adpcm;
+    if (adpcm.takeEndPending()) spuEndx |= 1u << ch;
+    checkVoiceIrq(voice);
+    const bool ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
+    adpcm.latchLoopStart(ignoreLoop);
+    // The voice is silent from this very sample on, with the last ones of the block still to come.
+    const auto end = [&] {
+        if (AdpcmDecoder::silences(adpcm.flags())) voice->adsr.kill();
+    };
+    if (adpcm.blockDone() && !adpcm.wantsGroup(readAhead())) end();
+    if (adpcm.endsNext() && adpcm.wantsGroup(readAhead())) {
+        adpcm.takeEndsNext();
+        adpcm.setEndPending();
         voice->adsr.kill();
     }
-
-    auto &ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
-
-    // The decoder owns the predictor/shift parse and the s_1/s_2 IIR history; it hands back
-    // the address just past the block and the flag byte.
-    const auto decoded = voice->adpcm.decodeBlock(cursor);
-    cursor = decoded.blockEnd;
-    const int blockFlags = decoded.flags;
-
-    checkVoiceIrq(voice);
-
-    // Latch the loop address.
-    if ((blockFlags & 4) && !ignoreLoop) voice->adpcm.setLoop(cursor - 16);
-
-    // Stop/loop flag: this is the last block of the sample.
-    if (blockFlags & 1) {
-        // ENDX latches on the end flag.
-        spuEndx |= 1u << ch;
-
-        // Keep playing when bits 0-1 are both set (loop-end + repeat) and a loop address was
-        // latched. The hardware ignores the other bits here: a block flagged 0x07 latches itself
-        // as the loop and repeats it, and 0x0b or 0x83 repeat like 0x03 (nugget
-        // tests/spu/flag07). The null-loop guard avoids following an address that was never set.
-        // Anything else mutes the voice once this block has played, and kStopped holds that until
-        // it does; the jump to the repeat address happens at the top of the next call.
-        cursor =
-            ((blockFlags & 3) != 3 || voice->adpcm.loop() == nullptr) ? AdpcmDecoder::kStopped : voice->adpcm.loop();
+    while (adpcm.wantsGroup(readAhead())) {
+        if (!adpcm.readGroup(spuRamBase, ignoreLoop)) continue;
+        if (AdpcmDecoder::ends(adpcm.flags())) adpcm.setEndPending();
+        end();
     }
-
-    // The address counter is 19 bits wide: a stream with no end flag runs off the top of
-    // the 512KiB sound RAM and continues from address 0, rather than out of spuMem.
-    if (cursor != AdpcmDecoder::kStopped && cursor >= spuRamBase + sizeof(spuMem)) cursor -= sizeof(spuMem);
-
-    // Store the cursor for the next cycle.
-    voice->adpcm.setCurr(cursor);
-
-    return true;
+    while (voice->interp.owesSample()) {
+        voice->interp.storeVal(adpcm.takeSample(), settings.get<Interpolation>());
+        voice->interp.tookSample();
+    }
+    watchVoiceIrq(voice);
 }
 
-// The readout half of a voice that is not being synthesized. Advance the pitch counter
-// over the batch and decode blocks as it consumes them, throwing the samples away: what
-// is wanted is the block boundary, where the IRQ address check and the ENDX latch live.
-// Only a step of 0 stops the readout. A voice silenced by an end block resumes here
-// from its repeat address, see decodeNextBlock.
-// The pitch is live, modulation included (nugget tests/spu/silent-pitch): `modulator` is the
-// voice below for a modulated one, and null for the others.
+// The readout half of a voice that is not being synthesized. Only a step of 0 stops it.
+// The pitch is live, modulation included (nugget tests/spu/silent-pitch): `modulator` is the voice below for
+// a modulated one, and null for the others. The samples go into the window, since a write to ENVX can
+// make the voice heard again.
 void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *modulator) {
     for (int ns = 0; ns < n; ns++) {
         if (modulator) FModChangeFrequency(voice, modulator[ns]);
-        while (voice->interp.owesSample()) {
-            if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) return;
-            // A write to ENVX can make the voice heard again, with these samples in the window.
-            voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>());
-            if (voice->adpcm.enteredSecondUnit()) checkVoiceIrq(voice);
-            voice->interp.tookSample();
-        }
+        readVoice(ch, voice);
         voice->interp.advance();
     }
-}
-
-// Move the voice's owed samples from the decoder into the interpolation window. Returns false
-// when the voice has run off the end of its sample.
-bool PCSX::SPU::impl::fillWindow(int ch, SPUCHAN *voice) {
-    while (voice->interp.owesSample()) {
-        if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) return false;
-        voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>());
-        if (voice->adpcm.enteredSecondUnit()) checkVoiceIrq(voice);
-        voice->interp.tookSample();
-    }
-    return true;
 }
 
 template <PCSX::SPU::FModRole Role, PCSX::SPU::SampleSource Src>
@@ -378,17 +330,28 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             if (fetch >= 0 && !enabled) voice->adsr.kill();
             if (fetch >= 0 && fetch < AdpcmDecoder::kKeyOnHeaderFetches) {
                 // Key-on clears this voice's ENDX bit when it is serviced.
-                if (fetch == 0) spuEndx &= ~(1u << ch);
+                if (fetch == 0) {
+                    spuEndx &= ~(1u << ch);
+                    voice->adpcm.takeEndPending();
+                }
                 if (fetch < AdpcmDecoder::kKeyOnStartReads && voice->adpcm.curr() != voice->adpcm.start()) {
                     voice->adpcm.setCurr(voice->adpcm.start());
                     startOverlay(voice);
                 }
                 const uint8_t *first = voice->adpcm.curr();
+                voice->adpcm.setBlock(voice->adpcm.curr());
+                // These reads raise the interrupt too, three samples before the envelope's first step at
+                // the earliest (SCPH-1001, 5501, 7001). From the third on it is up to readVoice().
+                if (!voice->adpcm.readoutLeads()) {
+                    checkVoiceIrq(voice);
+                    watchVoiceIrq(voice);
+                }
                 if ((first[1] & 4) && !voice->data.get<Chan::IgnoreLoop>().value) {
                     voice->adpcm.setLoop(voice->adpcm.curr());
                 }
             }
-            if (voice->adpcm.readoutLeads() && fillWindow(ch, voice)) {
+            if (voice->adpcm.readoutLeads()) {
+                readVoice(ch, voice);
                 if (voice->overlay.active()) voice->overlay.next(voice->interp.step());
                 voice->interp.advance();
             }
@@ -398,19 +361,20 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             continue;
         }
 
-        // A noise voice still walks its ADPCM stream. The decoded samples are
-        // thrown away below, but the cursor advance, the IRQ address check and
-        // the ENDX latch all hang off the block boundary.
-        if (!enabled || voice->adsr.killed() || !fillWindow(ch, voice)) {
-            // The voice was killed, or ran off the end of its sample on a previous pass. It is
-            // silent now, but its capture mirror still fills: ns samples are already done this
-            // chunk, so write silence for the remaining n-ns.
+        // A noise voice still reads its ADPCM stream, with all that comes of it, and throws the
+        // samples away below.
+        readVoice(ch, voice);
+        if (!enabled || voice->adsr.killed()) {
+            // The voice was killed, or has just read the end of its sample. It is silent now, but its
+            // capture mirror still fills: ns samples are already done this chunk, so write silence
+            // for the remaining n-ns.
             on = false;
             voice->adsr.kill();
             captureVoiceSilence(ch, capVoice1Index, capVoice3Index, ns, n);
             // The sweep keeps running for the rest of the chunk, and so does the readout.
             for (int rest = ns + 1; rest < n; rest++) voice->volume.step(m_mixPos + rest);
-            walkSilentVoice(ch, voice, n - ns, kIsFModTarget ? modulator + ns : nullptr);
+            voice->interp.advance();
+            walkSilentVoice(ch, voice, n - ns - 1, kIsFModTarget ? modulator + ns + 1 : nullptr);
             // Done with this channel.
             return;
         }

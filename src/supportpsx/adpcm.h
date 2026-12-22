@@ -197,10 +197,16 @@ class Decoder {
     // tests/spu/adpcm-decode).
     template <typename Sample>
     static void decodeSPUSamples(const uint8_t* block, std::array<int32_t, 2>& history, Sample* output) {
+        for (unsigned group = 0; group < 7; group++) decodeSPUGroup(block, group, history, output + group * 4);
+    }
+
+    // The four samples in halfword `group`, 0 to 6, of the block's data.
+    template <typename Sample>
+    static void decodeSPUGroup(const uint8_t* block, unsigned group, std::array<int32_t, 2>& history, Sample* output) {
         const unsigned shift = block[0] & 0x0f;
         const unsigned rawFilter = block[0] >> 4;
         const auto& filter = c_filters[rawFilter < c_filters.size() ? rawFilter : 0];
-        for (unsigned i = 0; i < 28; i++) {
+        for (unsigned i = group * 4; i < group * 4 + 4; i++) {
             // Byte 2 holds sample 0 in its low nibble, and sample 1 in its high nibble, and so on.
             const int32_t nibble = (block[2 + i / 2] >> ((i & 1) * 4)) & 0x0f;
             const int32_t expanded = static_cast<int16_t>(nibble << 12);
@@ -209,7 +215,7 @@ class Decoder {
             const int32_t sample = std::clamp(residual + (feedback >> 1), -32768, 32767);
             history[1] = history[0];
             history[0] = sample;
-            output[i] = static_cast<Sample>(sample);
+            *output++ = static_cast<Sample>(sample);
         }
     }
 
