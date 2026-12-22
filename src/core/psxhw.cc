@@ -91,6 +91,16 @@ uint8_t PCSX::HW::read8(uint32_t add) {
             hard = g_emulator->m_sio1->readStat8();
             // Log command below is overly spammy
             break;
+        case 0x1f801045:
+        case 0x1f801046:
+        case 0x1f801047:
+            hard = g_emulator->m_sio->readStatus32() >> ((hwadd & 3) * 8);
+            break;
+        case 0x1f801055:
+        case 0x1f801056:
+        case 0x1f801057:
+            hard = g_emulator->m_sio1->readStat32() >> ((hwadd & 3) * 8);
+            break;
         case 0x1f801058:  // mode register
             hard = g_emulator->m_sio1->readMode8();
             break;
@@ -162,6 +172,9 @@ uint16_t PCSX::HW::read16(uint32_t add) {
         case 0x1f801044:
             hard = g_emulator->m_sio->readStatus16();
             break;
+        case 0x1f801046:
+            hard = g_emulator->m_sio->readStatus32() >> 16;
+            break;
         case 0x1f801048:
             hard = g_emulator->m_sio->readMode16();
             break;
@@ -177,6 +190,9 @@ uint16_t PCSX::HW::read16(uint32_t add) {
         case 0x1f801054:  // stat register
             hard = g_emulator->m_sio1->readStat16();
             // Log command below is overly spammy
+            break;
+        case 0x1f801056:
+            hard = g_emulator->m_sio1->readStat32() >> 16;
             break;
         case 0x1f801058:  // mode register
             hard = g_emulator->m_sio1->readMode16();

@@ -33,28 +33,41 @@ class SIOBaudTimer {
     void load(uint64_t cycle) {
         m_start = cycle;
         m_remaining = 0;
+        m_extra = 0;
     }
-    // The next load changes, but the count in progress goes on from value.
-    void carryOn(uint64_t cycle, uint32_t value) {
+    // The next load changes, but the count in progress goes on until it runs out.
+    void carryOn(uint64_t cycle, uint32_t sum, bool emptyWraps) {
+        const Count count = at(cycle, sum, emptyWraps);
         m_start = cycle;
-        m_remaining = value;
+        m_remaining = count.value + count.extra;
+        m_extra = count.extra;
     }
     // sum: the two loads together. emptyWraps: with nothing to load, SIO1 goes on through all 21
     // bits, and SIO0 stays at 0.
-    uint32_t value(uint64_t cycle, uint32_t sum, bool emptyWraps) const {
-        uint64_t elapsed = cycle - m_start;
-        if (elapsed < m_remaining) return m_remaining - uint32_t(elapsed);
-        elapsed -= m_remaining;
-        if (sum == 0) return emptyWraps ? uint32_t(0 - elapsed) & c_mask : 0;
-        const uint32_t phase = elapsed % sum;
-        const uint32_t half = sum / 2;
-        return phase < sum - half ? half - phase : sum - phase;
-    }
+    uint32_t value(uint64_t cycle, uint32_t sum, bool emptyWraps) const { return at(cycle, sum, emptyWraps).value; }
 
     uint64_t m_start = 0;
+    // Cycles until the first load after m_start, and how many of them are spent at 0.
     uint32_t m_remaining = 0;
+    uint32_t m_extra = 0;
 
   private:
+    struct Count {
+        uint32_t value;
+        uint32_t extra;
+    };
+    Count at(uint64_t cycle, uint32_t sum, bool emptyWraps) const {
+        // The cycle counter goes back when a guest call made from Lua returns: hold until it catches up.
+        uint64_t elapsed = cycle > m_start ? cycle - m_start : 0;
+        if (elapsed < m_remaining) return {m_remaining - uint32_t(elapsed) - m_extra, m_extra};
+        elapsed -= m_remaining;
+        if (sum == 0) return {emptyWraps ? uint32_t(0 - elapsed) & c_mask : 0, 0};
+        const uint32_t phase = elapsed % sum;
+        const uint32_t half = sum / 2;
+        if (phase < sum - half) return {half - phase, sum & 1};
+        return {sum - phase, 0};
+    }
+
     static constexpr uint32_t c_mask = 0x1fffff;
 };
 

@@ -466,9 +466,8 @@ void PCSX::SIO::write8(uint8_t value) {
 void PCSX::SIO::writeStatus16(uint16_t value) {}
 
 void PCSX::SIO::writeMode16(uint16_t value) {
-    if ((value ^ m_regs.mode) & 3) {
-        const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
-        m_baudTimer.carryOn(cycle, m_baudTimer.value(cycle, baudTimerSum(), false));
+    if (baudTimerSum(value) != baudTimerSum(m_regs.mode)) {
+        m_baudTimer.carryOn(g_emulator->m_cpu->m_regs.cycle, baudTimerSum(m_regs.mode), false);
     }
     m_regs.mode = value;
 }
@@ -551,9 +550,9 @@ void PCSX::SIO::writeBaud16(uint16_t value) {
     m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
 }
 
-uint32_t PCSX::SIO::baudTimerSum() const {
+uint32_t PCSX::SIO::baudTimerSum(uint16_t mode) const {
     static constexpr uint8_t c_factors[4] = {1, 1, 16, 64};
-    return uint32_t(m_regs.baud) * c_factors[m_regs.mode & 3];
+    return uint32_t(m_regs.baud) * c_factors[mode & 3];
 }
 
 uint8_t PCSX::SIO::read8() {
@@ -570,7 +569,7 @@ uint8_t PCSX::SIO::read8() {
 }
 
 uint32_t PCSX::SIO::readStatus32() {
-    const uint32_t timer = m_baudTimer.value(g_emulator->m_cpu->m_regs.cycle, baudTimerSum(), false);
+    const uint32_t timer = m_baudTimer.value(g_emulator->m_cpu->m_regs.cycle, baudTimerSum(m_regs.mode), false);
     return (m_regs.status & 0x7ff) | (timer << 11);
 }
 

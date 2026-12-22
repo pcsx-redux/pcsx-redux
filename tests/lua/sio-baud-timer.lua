@@ -26,6 +26,7 @@ TestSIOBaudTimer = {}
 local WRITE = 0x80100000
 local PARK = WRITE + 26 * 4
 local RESET = PARK + 8
+local LANES = RESET + 10 * 4
 local SIO0, SIO1 = 0x1f801040, 0x1f801050
 
 local function resumeFromMainLoop(co)
@@ -133,6 +134,16 @@ function TestSIOBaudTimer:setUp()
         nop
         b     -11
         nop
+        lui   $t0, 0x1f80
+        lw    $t1, 4($a0)
+        lhu   $t2, 0x1120($t0)
+        bne   $a3, $zero, -1
+        addiu $a3, $a3, -1
+        lhu   $t3, 6($a0)
+        lhu   $t4, 0x1120($t0)
+        lbu   $t5, 6($a0)
+        b     -21
+        nop
     ]]):compileToMemory(PCSX.getMemPtr(), WRITE, 0x80000000)
     PCSX.invalidateCache()
 end
@@ -163,6 +174,18 @@ end
 function TestSIOBaudTimer:test_odd_baud_is_not_rounded()
     for spin = 0, 140 do check(SIO1, 0x4e, 0x0101, 0x0101, { spin }) end
     check(SIO0, 0x4d, 0x0101, 0x0101, { 0, 40, 77, 1000 })
+end
+
+-- Bits 16-31 alone, long after a full read
+function TestSIOBaudTimer:test_upper_half()
+    for port, mode in pairs({ [SIO0] = 0x4e, [SIO1] = 0x4d }) do
+        run(WRITE, port, mode, 0xfffe, 0)
+        local first, _, cycles = run(LANES, port, 0, 0, 2000)
+        local regs = PCSX.getRegisters().GPR.n
+        lu.assertTrue(cycles > 2000 and first > cycles + 64)
+        lu.assertEquals(regs.t3, bit.rshift(first - cycles, 5))
+        lu.assertTrue(bit.band(regs.t3 - regs.t5, 0xff) <= 1)
+    end
 end
 
 function TestSIOBaudTimer:test_reset()

@@ -317,7 +317,7 @@ void PCSX::SIO1::writeCtrl16(uint16_t v) {
         m_regs.mode = 0;
         m_regs.control = 0;
         // The count goes on through a reset.
-        m_baudTimer.carryOn(g_emulator->m_cpu->m_regs.cycle, baudTimerField() >> 11);
+        m_baudTimer.carryOn(g_emulator->m_cpu->m_regs.cycle, m_regs.baud, true);
         m_regs.baud = 0;
         m_regs.data = 0;
         if (m_sio1fifo.isA<Fifo>()) {

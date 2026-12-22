@@ -293,7 +293,7 @@ class SIO {
         .status = StatusFlags::TX_DATACLEAR | StatusFlags::TX_FINISHED,  // Transfer Ready and the Buffer is Empty
     };
     SIOBaudTimer m_baudTimer;
-    uint32_t baudTimerSum() const;
+    uint32_t baudTimerSum(uint16_t mode) const;
 
     uint8_t m_currentDevice = DeviceType::None;
     // The first byte of the current pad access: 01h, or 01h to 04h for a multitap's slots.
