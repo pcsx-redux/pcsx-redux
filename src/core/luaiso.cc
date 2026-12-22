@@ -31,6 +31,7 @@
 #include "core/cdrom.h"
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 #include "support/strings-helpers.h"
 #include "supportpsx/iec-60908b.h"
 #include "supportpsx/iso9660-builder.h"
@@ -449,15 +450,6 @@ uint8_t dirTreeGetDateDay(PCSX::ISO9660::DirTree* node) {
 }
 
 }  // namespace
-
-template <typename T, size_t S>
-static void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 static void registerCDRomSymbols(PCSX::Lua L) {
     REGISTER(L, cdromSetIso);

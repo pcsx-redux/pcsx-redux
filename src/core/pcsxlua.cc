@@ -39,6 +39,7 @@
 #include "core/sstate.h"
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 
 namespace {
 
@@ -404,15 +405,6 @@ PCSX::SaveStates::SaveState& guestState() {
 }
 
 }  // namespace
-
-template <typename T, size_t S>
-static void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 static void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

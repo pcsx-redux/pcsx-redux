@@ -36,6 +36,7 @@
     <ClInclude Include="..\..\src\lua\glffi.h" />
     <ClInclude Include="..\..\src\lua\luafile.h" />
     <ClInclude Include="..\..\src\lua\luawrapper.h" />
+    <ClInclude Include="..\..\src\lua\register-symbol.h" />
     <ClInclude Include="..\..\src\lua\sqliteffi.h" />
     <ClInclude Include="..\..\src\lua\zlibffi.h" />
     <ClInclude Include="..\..\third_party\lua-protobuf\pb.h" />
