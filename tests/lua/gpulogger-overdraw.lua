@@ -147,6 +147,11 @@ local function run()
     expect('frame 1 rectangles pixels', s and s.byKind.rectangles.pixels, 1000)
     expect('frame 1 max', s and s.max, 2)
     expect('frame 1 polygons written', s and s.byKind.polygons.total, 0)
+    -- Asking for the statistics again keeps the frame that is logged.
+    local logged = Player.getLoggedCount()
+    Player.setLogging(true, true)
+    expect('commands logged after asking for the statistics again', Player.getLoggedCount(), logged)
+    expect('commands were logged', logged > 0, true)
     -- Plays the half frame, then stops.
     expect('the dump ends mid-frame', Player.step(), false)
     Player.rewind()

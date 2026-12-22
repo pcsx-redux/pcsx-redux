@@ -186,13 +186,8 @@ void PCSX::Widgets::GPULogger::drawMenuBar() {
 }
 
 void PCSX::Widgets::GPULogger::drawLoggerOptions(PCSX::GPULogger* logger) {
-    if (ImGui::Checkbox(_("GPU logging"), &logger->m_enabled)) {
-        if (logger->m_enabled) {
-            logger->enable();
-        } else {
-            logger->disable();
-        }
-    }
+    bool enabled = logger->m_enabled;
+    if (ImGui::Checkbox(_("GPU logging"), &enabled)) logger->setEnabled(enabled);
     ImGuiHelpers::ShowHelpMarker(
         _("Logs each frame's draw calls. When enabled, all the commands sent to the GPU will be logged and displayed "
           "here. This will contain only a single frame worth of commands. The feature can be pretty demanding in CPU "
@@ -455,7 +450,7 @@ void PCSX::Widgets::GPULogger::drawVramBreakpoints(PCSX::GPULogger* logger) {
 }
 
 void PCSX::Widgets::GPULogger::drawFrameStats(PCSX::GPULogger* logger) {
-    std::string label = fmt::format(f_("Frame {}###FrameCounterNode"), logger->m_frameCounter - m_frameCounterOrigin);
+    std::string label = fmt::format(f_("Frame {}###FrameCounterNode"), frameNumber(logger->m_frameCounter));
     if (ImGui::TreeNode(label.c_str())) {
         if (ImGui::Button(_("Reset frame counter"))) {
             m_frameCounterOrigin = logger->m_frameCounter;
@@ -580,7 +575,7 @@ void PCSX::Widgets::GPULogger::drawOverdrawHistory(PCSX::GPULogger* logger) {
             ImGui::TableNextColumn();
             if (ImGui::RadioButton("##b", m_compareB == f.frame)) m_compareB = f.frame;
             ImGui::TableNextColumn();
-            ImGui::Text("%llu", (unsigned long long)(f.frame - std::min(f.frame, m_frameCounterOrigin)));
+            ImGui::Text("%lld", (long long)frameNumber(f.frame));
             ImGui::TableNextColumn();
             ImGui::Text("%u", f.written.pixels);
             ImGui::TableNextColumn();
@@ -611,11 +606,9 @@ void PCSX::Widgets::GPULogger::drawOverdrawCompare(const PCSX::GPULogger::Overdr
                                                    const PCSX::GPULogger::OverdrawFrame& b) {
     constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit;
     if (!ImGui::BeginTable("OverdrawCompare", 4, flags)) return;
-    const auto frameA = (unsigned long long)(a.frame - std::min(a.frame, m_frameCounterOrigin));
-    const auto frameB = (unsigned long long)(b.frame - std::min(b.frame, m_frameCounterOrigin));
     ImGui::TableSetupColumn("");
-    ImGui::TableSetupColumn(fmt::format(f_("A: frame {}"), frameA).c_str());
-    ImGui::TableSetupColumn(fmt::format(f_("B: frame {}"), frameB).c_str());
+    ImGui::TableSetupColumn(fmt::format(f_("A: frame {}"), frameNumber(a.frame)).c_str());
+    ImGui::TableSetupColumn(fmt::format(f_("B: frame {}"), frameNumber(b.frame)).c_str());
     ImGui::TableSetupColumn("B - A");
     ImGui::TableHeadersRow();
     auto row = [](const char* name, int64_t va, int64_t vb) {

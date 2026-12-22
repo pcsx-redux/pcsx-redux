@@ -179,12 +179,16 @@ class GPULogger {
     // Returns false if the frame cannot be saved, leaving an existing file alone, or if writing the file fails.
     bool saveFrame(const std::filesystem::path& path);
     void highlight(GPU::Logged* node, bool only = false);
+    // Sets up the heatmaps. The log is left alone, so they can be added while logging is on.
     void enable();
     void disable();
     void setEnabled(bool enabled) {
         if (enabled == m_enabled) return;
         m_enabled = enabled;
         if (enabled) {
+            // Commands ran unlogged while logging was off, so nothing logged before can be replayed with what
+            // follows, and disable() dropped its VRAM snapshot. The log restarts at the next command.
+            clearFrameLog();
             enable();
         } else {
             disable();

@@ -17,12 +17,17 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <cstdlib>
+
 #include "gtest/gtest.h"
 #include "main/main.h"
+
+static bool haveDisplay() { return std::getenv("DISPLAY") || std::getenv("WAYLAND_DISPLAY"); }
 
 // The overdraw counts come from the GPU logger's heatmaps, which need the OpenGL context of the GUI, so this
 // runs without -no-ui.
 TEST(GPULogger, OverdrawKindsAndRewind) {
+    if (!haveDisplay()) GTEST_SKIP() << "no display";
     MainInvoker invoker("-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-no-gui-log", "-interpreter",
                         "-dofile", "tests/lua/gpulogger-overdraw.lua");
     int ret = invoker.invoke();

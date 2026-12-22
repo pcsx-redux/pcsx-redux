@@ -84,6 +84,8 @@ class GPULogger {
     bool m_setHighlightRange = false;
     bool m_hoverHighlight = false;
     uint64_t m_frameCounterOrigin = 0;
+    // Counted from the last reset of the counter, so negative for a frame before it.
+    int64_t frameNumber(uint64_t frame) const { return int64_t(frame - m_frameCounterOrigin); }
     // The two frames of the overdraw history being compared, by frame number. Unset while ~0.
     uint64_t m_compareA = ~uint64_t(0);
     uint64_t m_compareB = ~uint64_t(0);

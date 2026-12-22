@@ -137,9 +137,6 @@ PCSX::GPULogger::GPULogger(bool followEmulator) : m_listener(g_system->m_eventBu
 }
 
 void PCSX::GPULogger::enable() {
-    // Commands ran unlogged while logging was off, so nothing logged before can be replayed with what
-    // follows, and disable() dropped its VRAM snapshot. The log restarts at the next command.
-    clearFrameLog();
     // Without the GUI, such as with -no-ui, nothing loaded the OpenGL entry points.
     if (!glGetIntegerv) return;
     GLint textureUnits;
