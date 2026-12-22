@@ -228,10 +228,10 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     // The replays above were queued: apply them now, with the mixer stopped.
     drainEventsNow();
     // The reverb address replay moved the work-area address back to the start of the area. A
-    // state that saved the address puts it back; one from before that field carries zero, never
-    // a valid address while reverb is on, and keeps the start.
+    // state that saved the address puts it back; one from before that field carries zero, and
+    // keeps the start.
     const int currAddr = spu.get<SaveStates::SPUReverbCurrAddr>().value;
-    if (m_reverb.rvb.StartAddr && currAddr >= m_reverb.rvb.StartAddr && currAddr <= 0x3ffff) {
+    if (currAddr >= m_reverb.rvb.StartAddr && currAddr <= 0x3ffff) {
         m_reverb.rvb.CurrAddr = currAddr;
     }
     rebuildShadows();

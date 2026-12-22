@@ -366,8 +366,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 return;
             case H_SPUReverbAddr:
                 // The mixer applies the base later; log the byte offset it will settle on.
-                g_emulator->m_spuLogger->log(SPULogger::Kind::ReverbAddr,
-                                             (val == 0xffff || val <= 0x200) ? 0 : (uint32_t)val << 3, 0, val);
+                g_emulator->m_spuLogger->log(SPULogger::Kind::ReverbAddr, (uint32_t)val << 3, 0, val);
                 break;
 
             // CD audio volume: the mixer applies it to the CD input (applyRegister).
@@ -507,13 +506,9 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
             break;
 
         case H_SPUReverbAddr:
-            if (val == 0xFFFF || val <= 0x200) {
-                m_reverb.rvb.StartAddr = m_reverb.rvb.CurrAddr = 0;
-            } else {
-                // Any write restarts the sweep, one of the same value too.
-                m_reverb.rvb.StartAddr = (uint32_t)val << 2;
-                m_reverb.rvb.CurrAddr = m_reverb.rvb.StartAddr;
-            }
+            // Any write restarts the sweep, one of the same value too. No value turns the unit off:
+            // it runs with a work area over the capture buffers, or one of 8 bytes.
+            m_reverb.rvb.StartAddr = m_reverb.rvb.CurrAddr = (uint32_t)val << 2;
             break;
 
         case H_SPUirqAddr:

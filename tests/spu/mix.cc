@@ -391,17 +391,20 @@ TEST_F(SPUMix, LowestMainVolumeSaturates) {
     EXPECT_EQ(*std::min_element(right.begin(), right.end()), -16384);
 }
 
-// mBASE 0 turns the unit off, on both sides.
-TEST_F(SPUMix, NothingComesFromAReverbThatIsOff) {
-    upload(c_area, std::vector<uint16_t>(c_areaSize, 0x6000));
-    write(H_SPUReverbAddr, c_area >> 3);
-    write(H_SPUrvolL, 0x7fff);
-    write(H_SPUrvolR, 0x7fff);
-    EXPECT_GT(mix(100)[2 * 99 + 1], 0x5000);
-    write(H_SPUReverbAddr, 0);
-    const auto out = mix(100);
-    EXPECT_EQ(out[2 * 99], 0);
-    EXPECT_EQ(out[2 * 99 + 1], 0);
+// There is no work area address that turns the unit off.
+TEST_F(SPUMix, TheReverbRunsAtAnyAddress) {
+    write(H_RVBon1, 2);
+    playLevel(1);
+    mix(100);
+    for (uint16_t base : {0x0000, 0x0001, 0x0200, 0x0201, 0xfffe, 0xffff}) {
+        const int room = base < 0xfffe ? c_region : (0x80000 - base * 8) / 2;
+        startTape(base < 0xfffe ? at(8, 0) : 0);
+        const uint32_t tape = base * 8 + (base < 0xfffe ? 2 * 8 * c_region : 0);
+        upload(tape, std::vector<uint16_t>(room));
+        write(H_SPUReverbAddr, base);
+        mix(2 * 100);
+        EXPECT_NEAR(loud(download(tape, room)), std::min(room, 100), 1) << "base " << base;
+    }
 }
 
 // EON counts at every sample, and SPUCNT bit 7 only stops the writes to the work area. The

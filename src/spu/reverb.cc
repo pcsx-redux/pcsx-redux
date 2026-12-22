@@ -128,9 +128,6 @@ void PCSX::SPU::ReverbUnit::reset() {
 
 int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
     // This function is called at 44.1 kHz.
-    // Reverb is off.
-    if (!rvb.StartAddr) return 0;
-
     m_callCount++;
 
     // psx-spx: the unit spends "one 44100h cycle on left calculations, and the next on
@@ -209,7 +206,6 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
 ////////////////////////////////////////////////////////////////////////
 
 int PCSX::SPU::ReverbUnit::mixRight() {
-    if (!rvb.StartAddr) return 0;
     // The mirror of the left output stage: mixLeft has already run for this 44.1kHz
     // cycle and left m_altLeftTick set, so the right channel takes the interpolating
     // polyphase on its own compute cycle and the passthrough on the other one.
