@@ -69,13 +69,19 @@ Usage: {} input.xm|input.mod [-h] [-a amp] [-f] -o output.xmp -s output.smp
         fmt::print("Unable to open file: {}\n", inputs[0]);
         return -1;
     }
-    PCSX::IO<PCSX::File> samples(new PCSX::PosixFile(samplesFile.value().c_str(), PCSX::FileOps::TRUNCATE));
+    PCSX::IO<PCSX::File> samples(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     PCSX::IO<PCSX::File> song(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     const auto print = [](std::string_view text) { fmt::print("{}", text); };
     if (!PCSX::XMConvert::convert(file, inputs[0], song, samples, {amplification, fit, print})) return -1;
-    PCSX::IO<PCSX::File> out(new PCSX::PosixFile(output.value().c_str(), PCSX::FileOps::TRUNCATE));
-    out->write(std::move(song.asA<PCSX::BufferFile>()->borrow()));
-    out->close();
+    auto store = [](PCSX::IO<PCSX::File> from, const std::string& path) {
+        PCSX::IO<PCSX::File> out(new PCSX::PosixFile(path.c_str(), PCSX::FileOps::TRUNCATE));
+        const auto slice = from.asA<PCSX::BufferFile>()->borrow();
+        const bool ok = !out->failed() && out->write(slice.data(), slice.size()) == ssize_t(slice.size()) &&
+                        out.asA<PCSX::PosixFile>()->closeChecked() == 0;
+        if (!ok) fmt::print("Unable to write file: {}\n", path);
+        return ok;
+    };
+    if (!store(samples, samplesFile.value()) || !store(song, output.value())) return -1;
     fmt::print("All done, files {} and {} written out.\n", output.value(), samplesFile.value());
     return 0;
 }

@@ -448,6 +448,7 @@ static bool loadXM(PCSX::IO<PCSX::File>& file, std::string_view name, unsigned a
 // instrument per sample, no envelopes, the same effect numbers. Returns the channel count, or 0 if the
 // tag at offset 1080 is not one this reader knows (15-sample modules included).
 static unsigned modChannels(PCSX::IO<PCSX::File>& file) {
+    file->rSeek(0);
     if (file->size() < 1084) return 0;
     file->rSeek(1080);
     auto slice = file->read(4);
@@ -693,6 +694,7 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
     // Looping samples force their loop start block to filter 0, which clips the next block without this.
     encoder->setCarryCompensation(true);
     unsigned spuOffset = 0;
+    PCSX::IO<PCSX::File> encoded(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     for (unsigned i = 0; i < samples.size(); i++) {
         auto& s = samples[i];
         log("Sample {:3} [{:22}] - ", i, s.name);
@@ -703,7 +705,7 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
         encoder->reset();
         auto p = prepare(s);
         s.spuOffset = spuOffset;
-        const unsigned written = PCSX::SPUSampleLayout::encode(*encoder, p.pcm, s.layout, samplesOut);
+        const unsigned written = PCSX::SPUSampleLayout::encode(*encoder, p.pcm, s.layout, encoded);
         spuOffset += written;
         log("{} samples -> {} bytes", s.pcm.size(), written);
         if (s.rateShift) log(", rate / {}", 1 << s.rateShift);
@@ -833,6 +835,11 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
     if (offsetsAt + 16 + 20 != c_headerSize) throw std::runtime_error("header size");
 
     log("Song file is {} bytes.\n", out->size());
-    songOut->write(std::move(out.asA<PCSX::BufferFile>()->borrow()));
-    return true;
+    auto store = [&](PCSX::IO<PCSX::File> from, PCSX::IO<PCSX::File> to, std::string_view what) {
+        const auto slice = from.asA<PCSX::BufferFile>()->borrow();
+        if (to->write(slice.data(), slice.size()) == ssize_t(slice.size())) return true;
+        log("Could not write the {}.\n", what);
+        return false;
+    };
+    return store(encoded, samplesOut, "samples") && store(out, songOut, "song");
 }
