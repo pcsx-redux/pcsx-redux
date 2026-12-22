@@ -320,6 +320,36 @@ PCSX::ISO9660::DirTree* PCSX::ISO9660Builder::createFile(ISO9660::DirTree* paren
     return raw;
 }
 
+unsigned PCSX::ISO9660Builder::addAudioTrack(IO<File> content, IO<File> out, uint32_t pregap) {
+    if (!content || content->failed()) throw std::runtime_error("ISO9660Builder: cannot read the audio track");
+    if (!out || out->failed()) throw std::runtime_error("ISO9660Builder: cannot write the audio track");
+    // A disc has up to 99 tracks, and the first one is the data.
+    if (m_audioTracks.size() >= 98) throw std::runtime_error("ISO9660Builder: too many audio tracks");
+    AudioTrack track;
+    track.content = content;
+    track.out = out;
+    track.pregap = pregap;
+    m_audioTracks.push_back(track);
+    return m_audioTracks.size() + 1;
+}
+
+const PCSX::ISO9660Builder::AudioTrack& PCSX::ISO9660Builder::audioTrack(unsigned track) const {
+    if ((track < 2) || (track - 2 >= m_audioTracks.size())) {
+        throw std::runtime_error("ISO9660Builder: there is no audio track " + std::to_string(track));
+    }
+    return m_audioTracks[track - 2];
+}
+
+PCSX::ISO9660::DirTree* PCSX::ISO9660Builder::createAudioFile(ISO9660::DirTree* parent, const std::string& name,
+                                                              unsigned track) {
+    audioTrack(track);
+    auto* node = createFile(parent, name, nullptr);
+    node->m_audioTrack = track;
+    // Readable and executable by everyone, CD-DA, and no form, as on pressed discs.
+    node->m_xa.get<ISO9660LowLevel::DirEntry_XA_Attribs>().value = 0x4555;
+    return node;
+}
+
 void PCSX::ISO9660Builder::appendChild(ISO9660::DirTree* parent, ISO9660::DirTree* child) {
     child->m_parent = parent;
     if (!parent->m_firstChild) {
@@ -433,9 +463,16 @@ void PCSX::ISO9660Builder::computeLayout() {
     }
 
     // Collect files in insertion order (DFS through children).
+    std::vector<ISO9660::DirTree*> audioFiles;
     std::function<void(ISO9660::DirTree*)> collectFiles = [&](ISO9660::DirTree* dir) {
         for (ISO9660::DirTree* child = dir->m_firstChild; child; child = child->m_nextSibling) {
-            if (!child->m_isDir) {
+            if (child->m_audioTrack) {
+                if (child->hasAnchorLBA()) {
+                    throw std::runtime_error("ISO9660Builder: audio entry '" + child->m_name +
+                                             "' cannot be anchored, its track decides where it is");
+                }
+                audioFiles.push_back(child);
+            } else if (!child->m_isDir) {
                 m_filesInOrder.push_back(child);
             } else {
                 collectFiles(child);
@@ -530,7 +567,28 @@ void PCSX::ISO9660Builder::computeLayout() {
         currentSector += fileSectors;
     }
 
+    if (!m_audioTracks.empty()) currentSector += c_postgap;
     m_totalSectors = currentSector;
+
+    // Directory records have a fixed size, so where the audio lands doesn't change anything above.
+    computeAudioLayout();
+    for (auto* file : audioFiles) {
+        const auto& track = audioTrack(file->m_audioTrack);
+        file->m_assignedLBA = track.lba;
+        // Lengths are in 2048 bytes sectors for these too.
+        file->m_computedSize = track.sectors * 2048;
+    }
+}
+
+void PCSX::ISO9660Builder::computeAudioLayout() {
+    uint32_t currentSector = m_totalSectors;
+    for (auto& track : m_audioTracks) {
+        track.sectors = ceilDiv(track.content->size(), IEC60908b::FRAMESIZE_RAW);
+        if (track.sectors == 0) throw std::runtime_error("ISO9660Builder: empty audio track");
+        track.lba = currentSector + track.pregap;
+        currentSector = track.lba + track.sectors;
+    }
+    m_discSectors = currentSector;
 }
 
 // Serialize a directory entry record into a buffer. Returns number of bytes written.
@@ -732,7 +790,7 @@ void PCSX::ISO9660Builder::serializePVD(uint8_t* buf) const {
     copyField(40, m_pvd.get<ISO9660LowLevel::PVD_VolumeIdent>().value, 32);
 
     // Volume Space Size (both endian)
-    writeBothEndian32(buf + 80, m_totalSectors);
+    writeBothEndian32(buf + 80, m_discSectors);
 
     // Volume Set Size (both endian) = 1
     writeBothEndian16(buf + 120, 1);
@@ -1058,8 +1116,56 @@ void PCSX::ISO9660Builder::writeAnchorPadding() {
     }
 }
 
+void PCSX::ISO9660Builder::writePostgap() {
+    if (m_audioTracks.empty()) return;
+    // Nothing past the header, subheader included.
+    const std::vector<uint8_t> zeros(2336);
+    for (uint32_t lba = m_totalSectors - c_postgap; lba < m_totalSectors; lba++) {
+        writeSectorAt(zeros.data(), IEC60908b::MSF(lba + 150), IEC60908b::SectorMode::M2_RAW);
+    }
+}
+
+void PCSX::ISO9660Builder::writeAudioTracks() {
+    // The tracks were placed right after the data, so the image has to end where it was computed to.
+    if (!m_audioTracks.empty() && (m_out->size() != size_t(m_totalSectors) * IEC60908b::FRAMESIZE_RAW)) {
+        throw std::runtime_error("ISO9660Builder: the data track doesn't end where its layout does");
+    }
+    constexpr size_t c_chunk = 64;
+    std::vector<uint8_t> buffer(c_chunk * IEC60908b::FRAMESIZE_RAW);
+    for (auto& track : m_audioTracks) {
+        track.content->rSeek(0, SEEK_SET);
+        track.out->wSeek(0, SEEK_SET);
+        bool ended = false;
+        uint32_t position = 0;
+        const uint32_t total = track.pregap + track.sectors;
+        while (position < total) {
+            const bool silent = position < track.pregap;
+            const uint32_t left = (silent ? track.pregap : total) - position;
+            const uint32_t sectors = std::min<uint32_t>(left, c_chunk);
+            const size_t size = sectors * IEC60908b::FRAMESIZE_RAW;
+            memset(buffer.data(), 0, size);
+            size_t got = 0;
+            while (!silent && !ended && (got < size)) {
+                ssize_t n = track.content->read(buffer.data() + got, size - got);
+                if (n <= 0) {
+                    ended = true;
+                } else {
+                    got += n;
+                }
+            }
+            if (track.out->write(buffer.data(), size) != ssize_t(size)) {
+                throw std::runtime_error("ISO9660Builder: failed writing an audio track");
+            }
+            position += sectors;
+        }
+    }
+}
+
 void PCSX::ISO9660Builder::close(unsigned threadCount) {
     if (!m_out) return;
+    if (!m_audioTracks.empty() && !m_root) {
+        throw std::runtime_error("ISO9660Builder: audio tracks need a filesystem before them");
+    }
 
     computeLayout();
     writePVDSector();
@@ -1068,4 +1174,6 @@ void PCSX::ISO9660Builder::close(unsigned threadCount) {
     writeDirectories();
     writeAnchorPadding();
     writeFiles(threadCount);
+    writePostgap();
+    writeAudioTracks();
 }

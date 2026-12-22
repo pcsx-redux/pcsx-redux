@@ -975,3 +975,137 @@ function TestIsoBuilder:test_m2RawRecomputeOn()
         assertSameBytes(frames, 2 * 2352 + 16, sectors[3], 0, 2336, what .. ', form 2 sector without EDC')
     end
 end
+
+-- Audio which says where it is: each 32 bits sample is its own index, plus a tag.
+local function audioContent(bytes, tag)
+    local data = ffi.new('uint8_t[?]', bytes)
+    for i = 0, bytes - 1 do
+        data[i] = i % 4 == 3 and tag or bit.band(bit.rshift(math.floor(i / 4), 8 * (i % 4)), 0xff)
+    end
+    local file = Support.File.buffer()
+    file:write(ffi.string(data, bytes))
+    return file
+end
+
+local function audioDisc(out)
+    local builder = PCSX.isoBuilder(out)
+    builder:writeLicense()
+    local root = builder:createRoot(1)
+    root:setXA {}
+    builder:createFile(root, 'DATA.BIN', generateTestContent(5000))
+    return builder, root
+end
+
+local function le32(s, offset)
+    local a, b, c, d = s:byte(offset + 1, offset + 4)
+    return a + b * 0x100 + c * 0x10000 + d * 0x1000000
+end
+
+function TestIsoBuilder:test_audioTracks()
+    local base = os.tmpname()
+    local names = { base .. '.bin', base .. ' (Track 2).bin', base .. ' (Track 3).bin', base .. '.cue' }
+    local out = Support.File.open(names[1], 'TRUNCATE')
+    local builder, root = audioDisc(out)
+    -- 10 sectors and a bit, then exactly 100.
+    local first, second = audioContent(2352 * 10 + 100, 0xa2), audioContent(2352 * 100, 0xa3)
+    local track2 = builder:addAudioTrack(first, names[2])
+    local track3 = builder:addAudioTrack(second, names[3], { pregap = 75 })
+    lu.assertEquals({ track2:getNumber(), track3:getNumber() }, { 2, 3 })
+    -- Out of order, which doesn't matter: an entry follows its track.
+    local entry3 = builder:createAudioFile(root, 'SECOND.DA', track3)
+    local entry2 = builder:createAudioFile(root, 'FIRST.DA', track2)
+    lu.assertEquals(entry2:getXAAttribs(), 0x4555)
+    entry2:setXA {}
+    lu.assertEquals(entry2:getXAAttribs(), 0x4555)
+    builder:close()
+
+    -- 16 sectors of license, 2 descriptors, 4 path tables, the root, 3 sectors of data, 150 empty ones.
+    local dataSectors = 16 + 2 + 4 + 1 + 3 + 150
+    lu.assertEquals(tonumber(out:size()), dataSectors * 2352)
+    lu.assertEquals(track2:getLBA(), dataSectors + 150)
+    lu.assertEquals(track2:getSectors(), 11)
+    lu.assertEquals(track3:getLBA(), dataSectors + 150 + 11 + 75)
+    lu.assertEquals(track3:getSectors(), 100)
+    lu.assertEquals(entry2:getLBA(), track2:getLBA())
+    lu.assertEquals(entry2:getSize(), 11 * 2048)
+
+    -- The volume covers the whole disc, audio included.
+    local pvd = tostring(out:readAt(2048, 16 * 2352 + 24))
+    lu.assertEquals(le32(pvd, 80), track3:getLBA() + 100)
+
+    -- The empty sectors have a header, and nothing after.
+    local last = tostring(out:readAt(2352, (dataSectors - 1) * 2352))
+    lu.assertEquals(last:byte(16), 2)
+    lu.assertEquals(last:sub(17), string.rep('\0', 2336))
+
+    local cue = builder:getCueSheet(names[1])
+    local short = base:match('[^/\\]*$')
+    lu.assertEquals(cue, table.concat({
+        'FILE "' .. short .. '.bin" BINARY', '  TRACK 01 MODE2/2352', '    INDEX 01 00:00:00',
+        'FILE "' .. short .. ' (Track 2).bin" BINARY', '  TRACK 02 AUDIO', '    INDEX 00 00:00:00',
+        '    INDEX 01 00:02:00', 'FILE "' .. short .. ' (Track 3).bin" BINARY', '  TRACK 03 AUDIO',
+        '    INDEX 00 00:00:00', '    INDEX 01 00:01:00', '',
+    }, '\n'))
+    local cueFile = Support.File.open(names[4], 'TRUNCATE')
+    cueFile:write(cue)
+    cueFile:close()
+    out:close()
+
+    -- Mount the disc: the table of contents and the directory entries have to agree on where each audio
+    -- track sits, which is the whole point of patching the .DA extents.
+    local iso = PCSX.openIso(names[4])
+    lu.assertFalse(iso:failed())
+    lu.assertEquals(iso:getTN(), 3)
+    local entries = {}
+    for _, entry in ipairs(iso:createReader():listDir()) do entries[entry.name] = entry end
+    for name, expected in pairs({
+        ['FIRST.DA;1'] = { track2, 2 },
+        ['SECOND.DA;1'] = { track3, 3 },
+    }) do
+        local track, number = expected[1], expected[2]
+        lu.assertNotNil(entries[name], name)
+        lu.assertEquals(entries[name].lba, track:getLBA())
+        lu.assertEquals(entries[name].size, track:getSectors() * 2048)
+        local td = iso:getTD(number)
+        lu.assertEquals((td.m * 60 + td.s) * 75 + td.f - 150, track:getLBA())
+    end
+
+    -- The track files themselves carry the pregap of silence and then the samples. Reading audio sectors
+    -- back through the mounted disc is the CD reader's job and not tested here; these are the bytes the
+    -- builder wrote.
+    for _, expected in ipairs({
+        { names[2], 150, 0xa2, 2352 * 10 + 100, 11 },
+        { names[3], 75, 0xa3, 2352 * 100, 100 },
+    }) do
+        local file, pregap, tag, bytes, sectors = expected[1], expected[2], expected[3], expected[4], expected[5]
+        local f = Support.File.open(file)
+        lu.assertEquals(tonumber(f:size()), (pregap + sectors) * 2352)
+        lu.assertEquals(tostring(f:readAt(2352, (pregap - 1) * 2352)), string.rep('\0', 2352))
+        local data = tostring(f:readAt(sectors * 2352, pregap * 2352))
+        lu.assertEquals(data:sub(1, 8), string.char(0, 0, 0, tag, 1, 0, 0, tag))
+        lu.assertEquals(data:byte(bytes), tag)
+        -- The partial last sector is padded with silence.
+        lu.assertEquals(data:sub(bytes + 1), string.rep('\0', #data - bytes))
+        f:close()
+    end
+    os.remove(base)
+    for _, name in ipairs(names) do os.remove(name) end
+end
+
+function TestIsoBuilder:test_audioErrors()
+    local builder, root = audioDisc(Support.File.buffer())
+    lu.assertErrorMsgContains('File', function() builder:addAudioTrack(nil, Support.File.buffer()) end)
+    lu.assertErrorMsgContains('output', function() builder:addAudioTrack(audioContent(2352, 1), nil) end)
+    lu.assertErrorMsgContains('pregap', function()
+        builder:addAudioTrack(audioContent(2352, 1), Support.File.buffer(), { pregap = -1 })
+    end)
+    lu.assertErrorMsgContains('track', function() builder:createAudioFile(root, 'NONE.DA', nil) end)
+    local track = builder:addAudioTrack(audioContent(2352, 1), Support.File.buffer())
+    lu.assertErrorMsgContains('without a name', function() builder:getCueSheet('disc.bin') end)
+    builder:createAudioFile(root, 'TRACK.DA', track):setAnchorLBA(1000)
+    lu.assertErrorMsgContains('anchored', function() builder:close() end)
+
+    builder = audioDisc(Support.File.buffer())
+    builder:addAudioTrack(Support.File.buffer(), Support.File.buffer())
+    lu.assertErrorMsgContains('empty audio track', function() builder:close() end)
+end

@@ -77,6 +77,10 @@ uint32_t isoBuilderWriteSector(ISO9660Builder* builder, const uint8_t* sectorDat
 uint32_t isoBuilderWriteSectorAt(ISO9660Builder* builder, const uint8_t* sectorData, uint32_t dataSize, uint32_t lba, enum SectorMode mode);
 uint32_t isoBuilderGetCurrentLBA(ISO9660Builder* builder);
 const char* isoBuilderClose(ISO9660Builder* builder, uint32_t threadCount);
+uint32_t isoBuilderAddAudioTrack(ISO9660Builder* builder, LuaFile* content, LuaFile* out, uint32_t pregap,
+                                 const char** message);
+uint32_t isoBuilderAudioTrackLBA(ISO9660Builder* builder, uint32_t track);
+uint32_t isoBuilderAudioTrackSectors(ISO9660Builder* builder, uint32_t track);
 
 // High-level filesystem-aware ISO builder
 typedef struct { char opaque[?]; } IsoDirTree;
@@ -107,12 +111,14 @@ void hlPvdSetBibliographicFileIdent(ISO9660Builder* b, const char* val);
 IsoDirTree* hlCreateRoot(ISO9660Builder* b, uint32_t sectorCount);
 IsoDirTree* hlCreateDir(ISO9660Builder* b, IsoDirTree* parent, const char* name, uint32_t sectorCount);
 IsoDirTree* hlCreateFile(ISO9660Builder* b, IsoDirTree* parent, const char* name, LuaFile* content);
+IsoDirTree* hlCreateAudioFile(ISO9660Builder* b, IsoDirTree* parent, const char* name, uint32_t track);
 
 // DirTree property access
 const char* dirTreeGetName(IsoDirTree* node);
 uint32_t dirTreeGetSize(IsoDirTree* node);
 uint32_t dirTreeGetLBA(IsoDirTree* node);
 bool dirTreeIsDir(IsoDirTree* node);
+uint32_t dirTreeGetAudioTrack(IsoDirTree* node);
 bool dirTreeIsHidden(IsoDirTree* node);
 void dirTreeSetHidden(IsoDirTree* node, bool val);
 bool dirTreeShouldSkip(IsoDirTree* node);
@@ -266,7 +272,9 @@ local function xaAttribsFromFields(node, fields)
     local isDir = C.dirTreeIsDir(node)
     local attribs = 0
     for name, mask in pairs(xaPermissionBits) do if fields[name] ~= false then attribs = bit.bor(attribs, mask) end end
-    local flags = { interleaved = false, cdda = false, directory = isDir }
+    local flags = { interleaved = false, cdda = C.dirTreeGetAudioTrack(node) ~= 0, directory = isDir }
+    local cdda = fields.cdda
+    if cdda == nil then cdda = flags.cdda end
     for name, mask in pairs(xaFlagBits) do
         local value = fields[name]
         if value == nil then value = flags[name] end
@@ -276,7 +284,7 @@ local function xaAttribsFromFields(node, fields)
     if form == nil then
         if isDir then
             form = 1
-        elseif not fields.cdda then
+        elseif not cdda then
             form = xaFormForMode(C.dirTreeGetSectorMode(node))
             following = true
         end
@@ -372,6 +380,17 @@ local function sectorData(data, size, mode)
     return ffi.cast('const uint8_t*', data), size
 end
 
+-- The sheet refers to files by name, next to it.
+local function cueFileName(name)
+    name = name:match('[^/\\]*$')
+    if name == '' or name:find('["\r\n]') then error('invalid file name for a cue sheet: ' .. name) end
+    return name
+end
+
+local function cueTime(sectors)
+    return string.format('%02d:%02d:%02d', math.floor(sectors / 4500), math.floor(sectors / 75) % 60, sectors % 75)
+end
+
 local function createIsoBuilderWrapper(wrapper)
     local function pvdGetter(getter)
         return function(self)
@@ -383,6 +402,7 @@ local function createIsoBuilderWrapper(wrapper)
         _wrapper = ffi.gc(wrapper, C.deleteIsoBuilder),
         -- Nodes whose XA form bits were derived by setXA and follow their sector mode, keyed by node address.
         _xaFollowing = {},
+        _audioTracks = {},
         failed = function(self) return C.isoBuilderFailed(self._wrapper) end,
         getCurrentLBA = function(self) return C.isoBuilderGetCurrentLBA(self._wrapper) end,
         writeSector = function(self, data, a, b)
@@ -445,6 +465,64 @@ local function createIsoBuilderWrapper(wrapper)
         createFile = function(self, parent, name, fileHandle)
             return createDirTreeWrapper(C.hlCreateFile(self._wrapper, parent._node, name, fileHandle._wrapper),
                                         self._xaFollowing)
+        end,
+        -- Adds an audio track, written to a file of its own. The output is a filename, or a File along with
+        -- opts.name, the name the cue sheet should have for it.
+        addAudioTrack = function(self, content, output, opts)
+            opts = opts or {}
+            local name = opts.name
+            if type(output) == 'string' then
+                name = name or output
+                output = Support.File.open(output, 'TRUNCATE')
+            end
+            if type(output) ~= 'table' or output._type ~= 'File' then
+                error('addAudioTrack: the output must be a File or a filename')
+            end
+            if type(content) ~= 'table' or content._type ~= 'File' then
+                error('addAudioTrack: the content must be a File')
+            end
+            if name then name = cueFileName(name) end
+            local pregap = opts.pregap or 150
+            if type(pregap) ~= 'number' or pregap < 0 or pregap % 1 ~= 0 then
+                error('addAudioTrack: the pregap must be a number of sectors')
+            end
+            local message = ffi.new('const char*[1]')
+            local number = C.isoBuilderAddAudioTrack(self._wrapper, content._wrapper, output._wrapper, pregap, message)
+            if number == 0 then error(ffi.string(message[0])) end
+            local track = {
+                _builder = self,
+                _name = name,
+                _pregap = pregap,
+                getNumber = function(self) return number end,
+                -- Both are known once the builder is closed.
+                getLBA = function(self) return C.isoBuilderAudioTrackLBA(self._builder._wrapper, number) end,
+                getSectors = function(self) return C.isoBuilderAudioTrackSectors(self._builder._wrapper, number) end,
+            }
+            table.insert(self._audioTracks, track)
+            return track
+        end,
+        createAudioFile = function(self, parent, name, track)
+            if type(track) ~= 'table' or track._builder ~= self then
+                error('createAudioFile: requires a track from addAudioTrack')
+            end
+            return createDirTreeWrapper(C.hlCreateAudioFile(self._wrapper, parent._node, name, track:getNumber()),
+                                        self._xaFollowing)
+        end,
+        -- The cue sheet of the disc. dataName is the file name of the data track.
+        getCueSheet = function(self, dataName)
+            local lines = {
+                'FILE "' .. cueFileName(dataName) .. '" BINARY', '  TRACK 01 MODE2/2352', '    INDEX 01 00:00:00',
+            }
+            for _, track in ipairs(self._audioTracks) do
+                if not track._name then
+                    error('getCueSheet: audio track ' .. track:getNumber() .. ' was added without a name')
+                end
+                table.insert(lines, 'FILE "' .. track._name .. '" BINARY')
+                table.insert(lines, string.format('  TRACK %02d AUDIO', track:getNumber()))
+                if track._pregap > 0 then table.insert(lines, '    INDEX 00 00:00:00') end
+                table.insert(lines, '    INDEX 01 ' .. cueTime(track._pregap))
+            end
+            return table.concat(lines, '\n') .. '\n'
         end,
         close = function(self, threadCount)
             local err = C.isoBuilderClose(self._wrapper, threadCount or 0)

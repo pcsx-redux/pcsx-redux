@@ -386,10 +386,31 @@ PCSX::ISO9660::DirTree* hlCreateFile(PCSX::ISO9660Builder* b, PCSX::ISO9660::Dir
     return b->createFile(parent, name, content->file);
 }
 
+// Returns 0 and fills in the error for Lua when the track can't be added.
+uint32_t isoBuilderAddAudioTrack(PCSX::ISO9660Builder* b, PCSX::LuaFFI::LuaFile* content, PCSX::LuaFFI::LuaFile* out,
+                                 uint32_t pregap, const char** message) {
+    static thread_local std::string error;
+    try {
+        return b->addAudioTrack(content->file, out->file, pregap);
+    } catch (const std::exception& e) {
+        error = e.what();
+        *message = error.c_str();
+        return 0;
+    }
+}
+// The Lua side only hands over track numbers it got from the function above.
+uint32_t isoBuilderAudioTrackLBA(PCSX::ISO9660Builder* b, uint32_t track) { return b->getAudioTrackLBA(track); }
+uint32_t isoBuilderAudioTrackSectors(PCSX::ISO9660Builder* b, uint32_t track) { return b->getAudioTrackSectors(track); }
+PCSX::ISO9660::DirTree* hlCreateAudioFile(PCSX::ISO9660Builder* b, PCSX::ISO9660::DirTree* parent, const char* name,
+                                          uint32_t track) {
+    return b->createAudioFile(parent, name, track);
+}
+
 const char* dirTreeGetName(PCSX::ISO9660::DirTree* node) { return node->getName().data(); }
 uint32_t dirTreeGetSize(PCSX::ISO9660::DirTree* node) { return node->getSize(); }
 uint32_t dirTreeGetLBA(PCSX::ISO9660::DirTree* node) { return node->getLBA(); }
 bool dirTreeIsDir(PCSX::ISO9660::DirTree* node) { return node->isDir(); }
+uint32_t dirTreeGetAudioTrack(PCSX::ISO9660::DirTree* node) { return node->getAudioTrack(); }
 bool dirTreeIsHidden(PCSX::ISO9660::DirTree* node) { return node->isHidden(); }
 void dirTreeSetHidden(PCSX::ISO9660::DirTree* node, bool val) { node->setHidden(val); }
 bool dirTreeShouldSkip(PCSX::ISO9660::DirTree* node) { return node->shouldSkip(); }
@@ -497,6 +518,7 @@ static void registerDirTreeSymbols(PCSX::Lua L) {
     REGISTER(L, dirTreeGetSize);
     REGISTER(L, dirTreeGetLBA);
     REGISTER(L, dirTreeIsDir);
+    REGISTER(L, dirTreeGetAudioTrack);
     REGISTER(L, dirTreeIsHidden);
     REGISTER(L, dirTreeSetHidden);
     REGISTER(L, dirTreeShouldSkip);
@@ -578,6 +600,10 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, hlCreateRoot);
     REGISTER(L, hlCreateDir);
     REGISTER(L, hlCreateFile);
+    REGISTER(L, hlCreateAudioFile);
+    REGISTER(L, isoBuilderAddAudioTrack);
+    REGISTER(L, isoBuilderAudioTrackLBA);
+    REGISTER(L, isoBuilderAudioTrackSectors);
     registerDirTreeSymbols(L);
 
     L.settable();
