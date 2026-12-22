@@ -77,37 +77,26 @@ PCSX::CDRIso::CDRIso() {
 }
 
 // this function tries to get the .sub file of the given .img
-bool PCSX::CDRIso::opensubfile(const char *isoname) {
-    char subname[MAXPATHLEN];
+bool PCSX::CDRIso::opensubfile(const std::filesystem::path &isoname) {
+    if (isoname.empty()) return false;
 
-    // copy name of the iso and change extension from .img to .sub
-    strncpy(subname, isoname, sizeof(subname));
-    subname[MAXPATHLEN - 1] = '\0';
-
-    if (strlen(subname) >= 4) {
-        strcpy(subname + strlen(subname) - 4, ".sub");
-    }
-
+    // GAME.sub for GAME.img, and for GAME.img.ecm on the second try.
+    auto subname = isoname;
+    subname.replace_extension("sub");
     m_subHandle.setFile(new UvFile(subname));
-    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-        m_subHandle.asA<UvFile>()->startCaching();
-    }
-    if (!m_subHandle->failed()) return true;
-    m_subHandle.reset();
-
-    if (strlen(subname) >= 8) {
-        strcpy(subname + strlen(subname) - 8, ".sub");
-    }
-
-    m_subHandle.setFile(new UvFile(subname));
-    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-        m_subHandle.asA<UvFile>()->startCaching();
+    if (m_subHandle->failed() && ((isoname.extension() == ".ecm") || (isoname.extension() == ".ECM"))) {
+        subname = isoname;
+        subname.replace_extension().replace_extension("sub");
+        m_subHandle.setFile(new UvFile(subname));
     }
     if (m_subHandle->failed()) {
         m_subHandle.reset();
         return false;
     }
 
+    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
+        m_subHandle.asA<UvFile>()->startCaching();
+    }
     return true;
 }
 
@@ -295,10 +284,10 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
         PCSX::g_system->printf("[+ecm]");
     }
 
-    if (!m_subChanMixed && opensubfile(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
+    if (!m_subChanMixed && opensubfile(m_isoPath)) {
         PCSX::g_system->printf("[+sub]");
     }
-    if (opensbifile(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
+    if (opensbifile(m_isoPath)) {
         PCSX::g_system->printf("[+sbi]");
     }
 
