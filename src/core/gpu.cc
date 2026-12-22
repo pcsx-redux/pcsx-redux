@@ -775,8 +775,9 @@ bool PCSX::GPU::dmaBlockRequestLow() const {
 
 // Moves the blocks left in BCR from MADR one at a time, re-reading direction and step from CHCR,
 // so registers rewritten while the channel waited between blocks take effect. With GP1(04h)=0
-// there is no DREQ: a forced block (CHCR bit 28) still goes, and of its words only 0, 2, 4...
-// reach the GPU while MADR moves past the whole block (SCPH-1000, 1001, 5501, 7001).
+// there is no DREQ: a forced block (CHCR bit 28) still goes, and of its words only the ones at
+// addresses with bit 2 set reach the GPU, while MADR moves past the whole block (SCPH-1000, 1001,
+// 5501, 7001).
 bool PCSX::GPU::dmaSync1(uint32_t chcr) {
     auto &mem = g_emulator->m_mem;
     // MSAN addresses stay as they are, anything else has 24 bits.
@@ -793,9 +794,10 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
     m_dma2Waiting = false;
 
     // Returns false if the block runs out of the window, which stops the channel at that block.
-    auto block = [&](bool everyOther) {
-        for (uint32_t i = 0; i < bs; i += everyOther ? 2 : 1) {
+    auto block = [&](bool forced) {
+        for (uint32_t i = 0; i < bs; i++) {
             const uint32_t addr = madr + i * step;
+            if (forced && !(addr & 4)) continue;
             if (!mem->dmaReaches(addr)) return false;
             uint32_t *p = mem->getPointer<uint32_t>(addr);
             if (!p) continue;
