@@ -575,7 +575,7 @@ TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
 TEST_F(GPULoggerHitTest, FlippedRectangleReadsBothEndsOfThePage) {
     clearVram();
     logger()->clearFrameLog();
-    gp0({0xe1003100});                                    // X and Y flip, 15-bit texels, page at 0, 0
+    gp0({0xe1003100});                            // X and Y flip, 15-bit texels, page at 0, 0
     gp0({0x75808080, xy(100, 100), 0x00000000});  // 8x8 from U = 0, V = 0
     auto& list = logger()->frameLog();
     auto reads = [&](int x, int y) {
