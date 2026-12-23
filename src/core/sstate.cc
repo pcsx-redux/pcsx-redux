@@ -657,7 +657,7 @@ void PCSX::MDEC::serialize(SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& mdecSave = w->state.get<MDECField>();
 
-    static_assert(sizeof(m_state) == 2048);
+    static_assert(sizeof(m_state) == 2560);
     uint8_t chip[sizeof(m_state)];
     memcpy(chip, &m_state, sizeof(chip));
     mdecSave.get<MDECChipVersion>().value = 1;

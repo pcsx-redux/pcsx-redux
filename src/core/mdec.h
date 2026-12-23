@@ -42,6 +42,7 @@ class MDEC {
     uint32_t dma1Blocks(uint32_t madr, uint32_t bcr) const;
     // Where the DMA1 that just started ended, if it is done moving. Otherwise the address given, until it is.
     uint32_t dma1End(uint32_t madr) const;
+    void dmaStopped(unsigned channel);
     void scheduledCallback0();
     void scheduledCallback1();
 
@@ -71,6 +72,8 @@ class MDEC {
     static inline const float MDEC_BIAS = 2.0f;
 
     enum : uint32_t { None, Decode, Quant, Scale };
+    // The words of a macroblock at 24 bits, the largest there is.
+    static constexpr uint32_t c_macroblockMax = 192;
 
     // All of it 32-bit words, so that a save state can hold it as it is.
     struct State {
@@ -105,7 +108,8 @@ class MDEC {
         uint32_t late;         // They are not: rows 2 to 8 are read a block later than the first.
         uint32_t rowsPending;  // And these rows are still to be read.
 
-        uint32_t out[128];
+        // Room for a whole macroblock of an old save state, on top of what the chip holds.
+        uint32_t out[256];
         uint32_t outPos;
         uint32_t outCount;
         uint32_t lastOut;

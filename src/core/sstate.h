@@ -440,7 +440,7 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("custom_scale"), 15> MDECCu
 // Everything else in the chip, as MDEC::State has it. It replaces fields 1 to 9, which are only read when the
 // version is zero.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("chip_version"), 16> MDECChipVersion;
-typedef Protobuf::Field<Protobuf::FixedBytes<2048>, TYPESTRING("chip"), 17> MDECChip;
+typedef Protobuf::Field<Protobuf::FixedBytes<2560>, TYPESTRING("chip"), 17> MDECChip;
 typedef Protobuf::Message<TYPESTRING("MDEC"), MDECReg0, MDECReg1, MDECRl, MDECRlEnd, MDECBlockBufferPos,
                           MDECBlockBuffer, MDECDMAADR, MDECDMABCR, MDECDMACHCR, MDECIQY, MDECIQUV, MDECQTY, MDECQTUV,
                           MDECScaleTable, MDECCustomScale, MDECChipVersion, MDECChip>

@@ -344,12 +344,12 @@ bool PCSX::MDEC::runDMA1() {
         return false;
     }
     bool moved = false;
+    uint32_t from = wordOffset(s.outIndex);
     while (dma.left) {
         // A transfer that asks for more than the decode gives still ends.
         const bool over = (s.outCount == 0) && (dma.left != dma.words) && (s.kind == Decode) && inputEnded() &&
                           !s.waiting && !s.rowsPending;
         if ((s.outCount == 0) && !over) return moved;
-        const uint32_t from = wordOffset(s.outIndex);
         const uint32_t to = over ? from + 1 : wordOffset(s.outIndex + 1);
         const uint32_t word = popWord();
         if (!mem->dmaReaches(dma.address)) {
@@ -358,6 +358,7 @@ bool PCSX::MDEC::runDMA1() {
         }
         if (auto *p = mem->getPointer<uint32_t>(dma.address)) *p = SWAP_LE32(word);
         dma.address += (to - from) * 4;
+        if (!over && isColour()) from = s.outIndex ? to : 0;
         dma.left--;
         moved = true;
     }
@@ -410,9 +411,10 @@ void PCSX::MDEC::write1(uint32_t data) {
         memcpy(fresh.luma, s.luma, sizeof(s.luma));
         memcpy(fresh.chroma, s.chroma, sizeof(s.chroma));
         fresh.lastOut = s.lastOut;
-        fresh.dma1.finishing = s.dma1.finishing;
-        fresh.dma1.stopped = s.dma1.stopped;
-        fresh.dma1.address = s.dma1.address;
+        // The DMA channels are not part of it: one that was started goes on once the MDEC asks again
+        // (SCPH-1000, 5501 and 7001, with DMA0 and DMA1 both waiting).
+        fresh.dma0 = s.dma0;
+        fresh.dma1 = s.dma1;
         s = fresh;
         // Enable bits that come with a reset are lost.
         return;
@@ -454,8 +456,20 @@ void PCSX::MDEC::dma0(uint32_t adr, uint32_t bcr, uint32_t chcr) {
         return;
     }
 
+    g_emulator->m_cpu->unschedule(Schedule::MDECINDMA);
     m_state.dma0 = {1, adr, blocks, blockSize, 0, uint32_t(std::min<uint64_t>(words, INT32_MAX))};
     run();
+}
+
+// Software stopped the channel: what it was about to report must not end the next transfer.
+void PCSX::MDEC::dmaStopped(unsigned channel) {
+    if (channel == 0) {
+        m_state.dma0.active = 0;
+        g_emulator->m_cpu->unschedule(Schedule::MDECINDMA);
+    } else {
+        m_state.dma1.active = m_state.dma1.finishing = 0;
+        g_emulator->m_cpu->unschedule(Schedule::MDECOUTDMA);
+    }
 }
 
 void PCSX::MDEC::scheduledCallback0() {
@@ -514,11 +528,13 @@ void PCSX::MDEC::scheduledCallback1() {
 void PCSX::MDEC::sanitizeState() {
     auto &s = m_state;
     if ((s.fifoCount > 32) || (!s.draining && (s.fifoCount == 32)) || (s.fifoPos > 64) || (s.codeCount > 63) ||
-        (s.coefficient > 63) || (s.block > 5) || (!isColour() && s.block) || (s.writeBuffer > 1) ||
-        (s.readBuffer > 1) || (s.outPos >= std::size(s.out)) || (s.outCount > std::size(s.out) / 2 + 42) ||
-        (s.outIndex >= macroblockWords())) {
+        (s.coefficient > 63) || (s.codeCount > s.coefficient + 1) || (s.block > 5) || (!isColour() && s.block) ||
+        (s.writeBuffer > 1) || (s.readBuffer > 1) || (s.outPos >= std::size(s.out)) || (s.outCount > c_macroblockMax) ||
+        (s.outIndex >= c_macroblockMax)) {
         s = {};
     }
+    s.dma0.address &= ~3;
+    s.dma1.address &= ~3;
 }
 
 void PCSX::MDEC::restoreOldState(uint32_t reg0, uint32_t reg1, uint32_t rl, uint32_t rlEnd, uint32_t taken,
@@ -544,7 +560,8 @@ void PCSX::MDEC::restoreOldState(uint32_t reg0, uint32_t reg1, uint32_t rl, uint
             readStream(&first, from, 1);
             acceptWord((SWAP_LE32(first) & 0xffff0000) | c_padding);
             s.dma0.address += 4;
-            if (--s.dma0.blocks == 0) s.dma0.active = 0;
+            // That was all of it, and DMA0 only has to end.
+            if (--s.dma0.blocks == 0) s.dma0 = {1, s.dma0.address, 1, 2, 1, 1};
         }
         const uint32_t size = macroblockWords();
         taken /= 4;
@@ -560,7 +577,7 @@ void PCSX::MDEC::restoreOldState(uint32_t reg0, uint32_t reg1, uint32_t rl, uint
     }
     if (pendingAddress) {
         const uint32_t words = (pendingBcr >> 16) * (pendingBcr & 0xffff);
-        s.dma1 = {1, pendingAddress, words, words, 0, 0};
+        s.dma1 = {1, pendingAddress & ~3, words, words, 0, 0};
     } else {
         s.dma1.finishing = g_emulator->m_mem->isDMABusy<1>();
         s.dma1.stopped = 1;

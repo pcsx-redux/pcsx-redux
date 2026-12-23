@@ -468,6 +468,32 @@ TEST_F(MDECRamEnd, PictureStopsAtTheWindow) {
     }
 }
 
+// Clearing CHCR while a transfer counts down to its interrupt: there is none, and the next one is not cut short.
+TEST_F(MDECRamEnd, StoppedTransfersDoNotComplete) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    auto pending = [this](PCSX::Schedule event) {
+        return (m_emulator->m_cpu->m_regs.scheduleMask & (1u << static_cast<unsigned>(event))) != 0;
+    };
+    ASSERT_TRUE(pending(PCSX::Schedule::MDECINDMA));
+    ASSERT_TRUE(pending(PCSX::Schedule::MDECOUTDMA));
+    m_hw->write32(0x1f801088, 0);
+    m_hw->write32(0x1f801098, 0);
+    EXPECT_FALSE(pending(PCSX::Schedule::MDECINDMA));
+    EXPECT_FALSE(pending(PCSX::Schedule::MDECOUTDMA));
+}
+
+// A reset is the MDEC's own. A DMA1 that waits for a picture gets the first one after it.
+TEST_F(MDECRamEnd, WaitingDMASurvivesAReset) {
+    setUpMdec();
+    memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    reset();
+    dmaIn(0x38000020, c_stream);
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), m_ref[i]) << i;
+}
+
 // Pictures can be taken in pieces that are no whole number of macroblocks, with a save state in between. The
 // next piece goes on from where MADR was left: 32 words into a macroblock that is the start of Y2.
 TEST_F(MDECRamEnd, SaveStateKeepsAHalfTakenMacroblock) {
