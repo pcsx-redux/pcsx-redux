@@ -314,6 +314,17 @@ TEST(PsyqObj, ImportedSymbolPlusAddend) {
     }
 }
 
+// Nothing completes this one. The low half that is off the least keeps the carry right.
+TEST(PsyqObj, HighHalfAlone) {
+    Converted c;
+    Lnk lnk;
+    lnk.u8(14).u16(3).str("ext");
+    lnk.bytes(1, 12).symbol(kHi, 0, 3, 0x18000).symbol(kLo, 4, 3, 0x100).symbol(kLo, 8, 3, 0x8010);
+    lnk.convert("psyq-obj-alone.o", c);
+    if (HasFatalFailure()) return;
+    EXPECT_EQ(linkedAddend(c, 0), 0x18010u);
+}
+
 TEST(PsyqObj, UnusualObjects) {
     // A symbol in an empty section
     Lnk empty;

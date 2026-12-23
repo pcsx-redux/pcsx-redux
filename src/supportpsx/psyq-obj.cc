@@ -897,7 +897,8 @@ bool PsyqLnkFile::Section::generateElfRelocations(ElfRelocationPass pass, const 
 
 // The addend of a HI16 is only complete with the low half of its LO16, and the linker takes the next LO16 against the
 // same symbol for that. So every HI16 goes right before the first LO16 with its symbol and its full addend. Several
-// HI16 can share one LO16. One without any stays where it is.
+// HI16 can share one LO16. One without any goes to the LO16 with the closest low half, the least likely to give it
+// a wrong carry.
 void PsyqLnkFile::Section::pairHighRelocations(ELFIO::relocation_section_accessor& rela) {
     struct Entry {
         ELFIO::Elf64_Addr offset;
@@ -926,18 +927,45 @@ void PsyqLnkFile::Section::pairHighRelocations(ELFIO::relocation_section_accesso
         if (entry.type == unsigned(elf_mips_reloc_type::R_MIPS_LO16)) lows.insert(target(entry));
     }
 
+    // The low half that `alone` can be put before, or lows.end() when its symbol has none.
+    auto closestLow = [&](const Target& alone) {
+        auto best = lows.end();
+        for (auto low = lows.lower_bound(Target(alone.first, INT32_MIN)); low != lows.end(); ++low) {
+            if (low->first != alone.first) break;
+            auto distance = [&](auto& it) { return std::abs(int16_t(it->second) - int16_t(alone.second)); };
+            if (best == lows.end() || distance(low) < distance(best)) best = low;
+        }
+        return best;
+    };
+    std::map<Target, std::vector<Entry>> pending;
+    std::set<Target> unpaired;
+    for (auto& [wanted, list] : highs) {
+        auto low = lows.find(wanted);
+        if (low == lows.end()) {
+            for (auto& entry : list) {
+                fmt::print(stderr, "No low half for the relocation at {:08x}, the linked address can be off by 64kB\n",
+                           entry.offset);
+            }
+            low = closestLow(wanted);
+        }
+        if (low == lows.end()) {
+            unpaired.insert(wanted);
+        } else {
+            auto& target = pending[*low];
+            target.insert(target.end(), list.begin(), list.end());
+        }
+    }
+
     ELFIO::Elf_Xword out = 0;
     auto emit = [&](const Entry& entry) { rela.set_entry(out++, entry.offset, entry.symbol, entry.type, 0); };
     for (auto& entry : entries) {
         if (entry.type == unsigned(elf_mips_reloc_type::R_MIPS_HI16)) {
-            if (lows.find(target(entry)) != lows.end()) continue;
-            fmt::print("    :: No low half for the relocation at {:08x}, the linked address can be off by 64kB\n",
-                       entry.offset);
+            if (unpaired.find(target(entry)) == unpaired.end()) continue;
         } else if (entry.type == unsigned(elf_mips_reloc_type::R_MIPS_LO16)) {
-            auto high = highs.find(target(entry));
-            if (high != highs.end()) {
-                for (auto& pending : high->second) emit(pending);
-                highs.erase(high);
+            auto high = pending.find(target(entry));
+            if (high != pending.end()) {
+                for (auto& waiting : high->second) emit(waiting);
+                pending.erase(high);
             }
         }
         emit(entry);
