@@ -33,7 +33,7 @@ class Counters {
   private:
     static inline void setIrq(uint32_t irq) { g_emulator->m_mem->setIRQ(irq); }
     uint32_t readCounterInternal(uint32_t index);
-    void writeCounterInternal(uint32_t index, uint32_t value, int64_t startAdjust = 0);
+    void writeCounterInternal(uint32_t index, uint32_t value, int64_t startAdjust = 0, bool changed = true);
     // Cycles a counter sits at 0 after a reset on target before counting again. Measured as 2 on
     // the system clock for all three timers (period target + 2); 0 on sysclock/8 and the dotclock.
     uint32_t resetDwell(uint32_t index) const {
@@ -71,12 +71,17 @@ class Counters {
         r.cycleStart += whole;
         r.startFrac = uint32_t(whole * r.rateDen - span);
     }
-    void scheduleEvent(uint32_t index, uint32_t value);
+    // Pick the next event from the count. `changed` says that the count or the target just became what it is,
+    // which hits when the two are equal.
+    void scheduleEvent(uint32_t index, uint32_t value, bool changed);
     // Guest writes to counter 1 on the hblank clock count from the last hblank edge.
     void anchorToHblank(uint32_t index);
 
     void set();
-    void reset(uint32_t index);
+    // Run the event a counter is due, and with a reset on target the whole periods that ended by `limit`.
+    void reset(uint32_t index, uint64_t limit);
+    // Run a counter's events up to a cycle.
+    void fireUpTo(uint32_t index, uint64_t limit);
     void requestIrq(uint32_t index, uint16_t condition);
     void calculateHsync();
     uint32_t nextLineLength();
@@ -125,6 +130,8 @@ class Counters {
     static const uint32_t CounterQuantity = 4;
     static const uint32_t CountToOverflow = 0;
     static const uint32_t CountToTarget = 1;
+    // Reset on a target of 0: the count stays at 0, without another hit.
+    static const uint32_t StuckAtZero = 2;
 
     static const uint16_t JITTER_FLAGS = (Rc2OneEighthClock | RcIrqRegenerate | RcCountToTarget);
 
@@ -173,6 +180,7 @@ class Counters {
     // A counter held by its gate cannot reach an event past the hold.
     bool eventHeld(uint32_t index) const {
         const auto& r = m_rcnts[index];
+        if (r.counterState == StuckAtZero) return true;
         const uint64_t hold = heldFrom(index);
         return hold && (r.cycleStart + r.cycle > hold);
     }

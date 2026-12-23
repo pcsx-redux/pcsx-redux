@@ -41,19 +41,21 @@ inline uint64_t PCSX::Counters::gatedCycle(uint32_t index) const {
     return hold ? std::min(cycle, hold) : cycle;
 }
 
-inline void PCSX::Counters::writeCounterInternal(uint32_t index, uint32_t value, int64_t startAdjust) {
+inline void PCSX::Counters::writeCounterInternal(uint32_t index, uint32_t value, int64_t startAdjust, bool changed) {
     if (value > 0xffff) {
         verboseLog(1, "[RCNT %i] writeCounter > 0xffff: %x\n", index, value);
         value &= 0xffff;
     }
 
+    // The reset still stands, and the write is lost.
+    if (m_rcnts[index].counterState == StuckAtZero) return;
     // Anchor to the same gated time readCounterInternal samples, so a write reads back as written.
     m_rcnts[index].cycleStart = gatedCycle(index);
     m_rcnts[index].startFrac = 0;
     m_rcnts[index].cycleStart -= ticksToCycles(index, value);
     // A positive adjust puts cycleStart in the future: the counter reads 0 until then.
     m_rcnts[index].cycleStart += startAdjust;
-    scheduleEvent(index, value);
+    scheduleEvent(index, value, changed);
 }
 
 void PCSX::Counters::anchorToHblank(uint32_t index) {
@@ -64,31 +66,26 @@ void PCSX::Counters::anchorToHblank(uint32_t index) {
     if (now > m_rcnts[3].cycleStart) m_rcnts[1].cycleStart -= now - m_rcnts[3].cycleStart;
 }
 
-void PCSX::Counters::scheduleEvent(uint32_t index, uint32_t value) {
-    // Hardware tested (SCPH-5501): counter reaches target value briefly before
-    // resetting. Fast reads can observe the target value; slow reads (printf) cannot.
-    // The comparison boundary needs more precise measurement to determine if
-    // reset happens on the same cycle as reaching target or the next cycle.
-    // TODO: determine exact reset timing with cycle-accurate measurement.
-    // Schedule next event: target hit first (for flag/IRQ), then overflow.
-    // If RcCountToTarget is not set, the counter doesn't reset at target,
-    // but bit 11 (RcCountEqTarget) is still set when the counter passes
-    // the target value. However, if target == 0xFFFF, the target and
-    // overflow events coincide - skip straight to overflow to avoid
-    // redundant processing.
-    if (value < m_rcnts[index].target && m_rcnts[index].target != 0xffff) {
+void PCSX::Counters::scheduleEvent(uint32_t index, uint32_t value, bool changed) {
+    // The target is hit when the count becomes equal to it, by counting or by a write to either one. The wrap
+    // comes one tick after FFFFh, so a target of FFFFh is hit just before the overflow. Past the target the
+    // counter runs on to the wrap, also with the reset on target enabled. Writing what was there already is
+    // no hit. Measured on SCPH-1000, 1001, 5501 and 7001.
+    if (value < m_rcnts[index].target || (changed && value == m_rcnts[index].target)) {
         m_rcnts[index].cycle = ticksToCycles(index, m_rcnts[index].target);
         m_rcnts[index].counterState = CountToTarget;
     } else {
-        m_rcnts[index].cycle = ticksToCycles(index, 0xffff);
+        m_rcnts[index].cycle = ticksToCycles(index, 0x10000);
         m_rcnts[index].counterState = CountToOverflow;
     }
     verboseLog(5, "[RCNT %i] scount: %x\n", index, value);
 }
 
 inline uint32_t PCSX::Counters::readCounterInternal(uint32_t index) {
+    if (m_rcnts[index].counterState == StuckAtZero) return 0;
     uint64_t count = gatedCycle(index);
-    if (count < m_rcnts[index].cycleStart) return 0;  // still in the post-reset dwell
+    // The start can lie before cycle 0, or after now: still in the post-reset dwell.
+    if (int64_t(count - m_rcnts[index].cycleStart) < 0) return 0;
     count -= m_rcnts[index].cycleStart;
 
     // The reset event is only processed between blocks, so a read can land after the
@@ -97,8 +94,9 @@ inline uint32_t PCSX::Counters::readCounterInternal(uint32_t index) {
     if (m_rcnts[index].counterState == CountToTarget && (m_rcnts[index].mode & RcCountToTarget)) {
         const uint64_t span = ticksToCycles(index, m_rcnts[index].target);
         if (count > span) {
-            const uint64_t over = count - span;
+            if (span == 0) return 0;
             const uint64_t dwell = resetDwell(index);
+            const uint64_t over = (count - span) % (span + dwell);
             if (over < dwell) return 0;
             return cyclesToTicks(index, over - dwell) & 0xffff;
         }
@@ -119,6 +117,9 @@ void PCSX::Counters::set() {
 
     for (int i = 0; i < CounterQuantity; ++i) {
         if (eventHeld(i)) continue;
+        // Without an interrupt the event only shows in the registers. Any access to them updates first, and
+        // so does every line.
+        if ((i < 3) && !(m_rcnts[i].mode & (RcIrqOnTarget | RcIrqOnOverflow))) continue;
         int64_t countToUpdate = m_rcnts[i].cycle - (m_psxNextCounter - m_rcnts[i].cycleStart);
 
         if (countToUpdate < 0) {
@@ -138,43 +139,66 @@ void PCSX::Counters::set() {
     m_psxNextCounter += next;
 }
 
-void PCSX::Counters::reset(uint32_t index) {
-    uint64_t count;
+void PCSX::Counters::reset(uint32_t index, uint64_t limit) {
+    auto &rcnt = m_rcnts[index];
 
-    if (m_rcnts[index].counterState == CountToTarget) {
-        if (m_rcnts[index].mode & RcCountToTarget) {
-            // Restart from the cycle the target was reached, keeping the sub-tick phase so a
-            // late event does not stretch the period. On the system clock the counter then sits
-            // at 0 for 2 more cycles, making the period target + 2 (measured on SCPH-1001, 5501
-            // and 7001 for all three timers; timer 2's /8 source stays exactly 8 * target).
-            const uint64_t now = gatedCycle(index);
-            advanceStart(index, m_rcnts[index].target);
-            m_rcnts[index].cycleStart += resetDwell(index);
-            // The count the next event is chosen from is the one after the dwell: a reset
-            // that runs late but still inside the dwell leaves the counter at 0.
-            count = now > m_rcnts[index].cycleStart ? cyclesToTicks(index, now - m_rcnts[index].cycleStart) : 0;
-            scheduleEvent(index, count);
-        } else {
-            // The counter runs on through the target, so its start stays where it is. Counter 1 on hblanks
-            // gets here up to a cycle before the hblank itself: the target still counts as reached.
-            count = std::max<uint32_t>(readCounterInternal(index), m_rcnts[index].target);
-            scheduleEvent(index, count);
-        }
-
-        requestIrq(index, RcIrqOnTarget);
-
-        m_rcnts[index].mode |= RcCountEqTarget;
-    } else if (m_rcnts[index].counterState == CountToOverflow) {
-        // Keep the sub-tick phase across the wrap, as for the target reset above.
-        advanceStart(index, 0xffff);
-        count = cyclesToTicks(index, gatedCycle(index) - m_rcnts[index].cycleStart);
-        scheduleEvent(index, count);
-
+    if (rcnt.counterState == CountToOverflow) {
+        // Keep the sub-tick phase across the wrap, as for the target reset below.
+        advanceStart(index, 0x10000);
+        rcnt.mode |= RcOverflow;
         requestIrq(index, RcIrqOnOverflow);
-
-        m_rcnts[index].mode |= RcOverflow;
+        scheduleEvent(index, 0, true);
+        return;
     }
 
+    uint64_t hits = 1;
+    if (!(rcnt.mode & RcCountToTarget)) {
+        // The counter runs on through the target, so its start stays where it is. Counter 1 on hblanks
+        // gets here up to a cycle before the hblank itself: the target still counts as reached.
+        scheduleEvent(index, rcnt.target, false);
+    } else if (rcnt.target == 0) {
+        rcnt.counterState = StuckAtZero;
+    } else {
+        // Restart from the cycle the target was reached, keeping the sub-tick phase so a
+        // late event does not stretch the period. On the system clock the counter then sits
+        // at 0 for 2 more cycles, making the period target + 2 (measured on SCPH-1001, 5501
+        // and 7001 for all three timers; timer 2's /8 source stays exactly 8 * target).
+        const uint64_t dwell = resetDwell(index);
+        advanceStart(index, rcnt.target);
+        rcnt.cycleStart += dwell;
+        // A short period can end several times before the CPU gets here. Every scanline has to be
+        // seen, so counter 3 goes one at a time.
+        const uint64_t hold = heldFrom(index);
+        const uint64_t now = hold ? std::min(limit, hold) : limit;
+        if ((index < 3) && (int64_t(now - rcnt.cycleStart) > 0)) {
+            const uint64_t period = uint64_t(rcnt.target) * rcnt.rate + dwell * rcnt.rateDen;
+            const uint64_t laps = ((now - rcnt.cycleStart) * rcnt.rateDen + rcnt.startFrac) / period;
+            advanceStart(index, laps * rcnt.target);
+            rcnt.cycleStart += laps * dwell;
+            hits += laps;
+        }
+        scheduleEvent(index, 0, false);
+    }
+
+    rcnt.mode |= RcCountEqTarget;
+    // Enough of them to see a toggled bit 10 fall, and to leave it as all of them would.
+    if (hits > 3) hits = 2 + (hits & 1);
+    while (hits--) requestIrq(index, RcIrqOnTarget);
+
+    // On the system clock the count still gets from FFFFh to the wrap before the reset.
+    if ((rcnt.mode & RcCountToTarget) && (rcnt.target == 0xffff) && resetDwell(index)) {
+        rcnt.mode |= RcOverflow;
+        requestIrq(index, RcIrqOnOverflow);
+    }
+}
+
+void PCSX::Counters::fireUpTo(uint32_t index, uint64_t limit) {
+    const auto due = [&]() {
+        return !eventHeld(index) && (int64_t(limit - m_rcnts[index].cycleStart) >= int64_t(m_rcnts[index].cycle));
+    };
+    if (!due()) return;
+    // The target and the overflow can be a tick apart. Anything beyond that is left to the next update.
+    for (int events = 0; (events < 4) && due(); events++) reset(index, limit);
     set();
 }
 
@@ -233,10 +257,6 @@ void PCSX::Counters::update() {
         }
     }
 
-    const auto fireUpTo = [this](uint32_t index, uint64_t limit) {
-        if (eventHeld(index)) return;
-        if (int64_t(limit - m_rcnts[index].cycleStart) >= int64_t(m_rcnts[index].cycle)) reset(index);
-    };
     // The end of the hblank window acts on counter 0 after whatever the counter reached before it.
     const auto endHblank = [&]() {
         const uint64_t end = m_rcnts[0].blankEnd;
@@ -248,19 +268,20 @@ void PCSX::Counters::update() {
     };
     endHblank();
 
-    // The next hblank can stop or clear a gated counter: an event past it waits until that is done.
-    const uint64_t gateLimit = std::min(cycle, m_rcnts[3].cycleStart + m_rcnts[3].cycle);
-    fireUpTo(0, isGateEnabled(0, m_rcnts[0].mode) ? gateLimit : cycle);
-    fireUpTo(1, isGateEnabled(1, m_rcnts[1].mode) ? gateLimit : cycle);
-    fireUpTo(2, cycle);
+    const auto fireCounters = [&]() {
+        // The next hblank can stop or clear a gated counter, and it is the tick of counter 1 on the hblank
+        // clock: an event past it waits until that is done.
+        const uint64_t lineEnd = std::min(cycle, m_rcnts[3].cycleStart + m_rcnts[3].cycle);
+        fireUpTo(0, isGateEnabled(0, m_rcnts[0].mode) ? lineEnd : cycle);
+        fireUpTo(1, (isGateEnabled(1, m_rcnts[1].mode) || (m_rcnts[1].mode & Rc1HSyncClock)) ? lineEnd : cycle);
+        fireUpTo(2, cycle);
+    };
+    fireCounters();
     // rcnt base.
     if (int64_t(cycle - m_rcnts[3].cycleStart) >= int64_t(m_rcnts[3].cycle)) {
-        reset(3);
-        // reset() scheduled the next line with this line's length; give it its own. When the CPU
-        // ran past the whole next line too, reset() picked the overflow event: keep counting to
-        // the target, so the overdue line fires on the next update instead of 65535 cycles later.
+        reset(3, cycle);
+        // reset() scheduled the next line with this line's length; give it its own.
         m_rcnts[3].target = nextLineLength();
-        m_rcnts[3].counterState = CountToTarget;
         m_rcnts[3].cycle = m_rcnts[3].target;
 
         // Counter 1 on the hblank clock ticks every whole-cycle rate, while lines alternate
@@ -274,12 +295,13 @@ void PCSX::Counters::update() {
             m_noHblankFrom = hasEdges ? 0 : hblank;
             if (m_rcnts[1].mode & Rc1HSyncClock) {
                 if (m_rcnts[1].holdFrom) m_rcnts[1].holdFrom = hblank;
-                writeCounterInternal(1, count, int64_t(hblank) - int64_t(gatedCycle(1)));
+                writeCounterInternal(1, count, int64_t(hblank) - int64_t(gatedCycle(1)), false);
             }
         } else {
-            if ((m_rcnts[1].mode & Rc1HSyncClock) && !m_rcnts[1].holdFrom && (hblank >= m_rcnts[1].cycleStart)) {
+            if ((m_rcnts[1].mode & Rc1HSyncClock) && !m_rcnts[1].holdFrom &&
+                (int64_t(hblank - m_rcnts[1].cycleStart) >= 0) && (m_rcnts[1].counterState != StuckAtZero)) {
                 const uint32_t count = cyclesToTicks(1, hblank - m_rcnts[1].cycleStart) & 0xffff;
-                writeCounterInternal(1, count, int64_t(hblank) - int64_t(cycle));
+                writeCounterInternal(1, count, int64_t(hblank) - int64_t(cycle), false);
             }
             if (!hasEdges) m_noHblankFrom = hblank;
         }
@@ -303,6 +325,7 @@ void PCSX::Counters::update() {
         }
 
         startLine();
+        fireCounters();
     }
 }
 
@@ -389,8 +412,10 @@ void PCSX::Counters::blankingEnds(uint32_t index, uint64_t when) {
 }
 
 void PCSX::Counters::startCounterAt(uint32_t index, uint64_t when) {
+    // Clearing a count that stood at 0 is no hit for a target of 0.
+    const bool changed = readCounterInternal(index) != 0;
     m_rcnts[index].holdFrom = 0;
-    writeCounterInternal(index, 0, int64_t(when) - int64_t(PCSX::g_emulator->m_cpu->m_regs.cycle));
+    writeCounterInternal(index, 0, int64_t(when) - int64_t(PCSX::g_emulator->m_cpu->m_regs.cycle), changed);
 }
 
 void PCSX::Counters::writeCounter(uint32_t index, uint32_t value) {
@@ -400,7 +425,7 @@ void PCSX::Counters::writeCounter(uint32_t index, uint32_t value) {
     // Like a mode write, this arms the one-shot interrupt again. A target write does not.
     m_rcnts[index].mode |= RcIrqRequest;
     m_rcnts[index].irqState = false;
-    writeCounterInternal(index, value);
+    writeCounterInternal(index, value, 0, readCounterInternal(index) != value);
     anchorToHblank(index);
     set();
 }
@@ -461,8 +486,11 @@ void PCSX::Counters::writeMode(uint32_t index, uint32_t value) {
     verboseLog(1, "[RCNT %i] writeMode: %x\n", index, value);
 
     update();
-    // Bits 11 and 12 are flags, and 13 to 15 read as 0. The write sets bit 10.
-    m_rcnts[index].mode = (value & 0x03ff) | RcIrqRequest;
+    // The write clears the count, which is no hit when it was 0 already.
+    const bool changed = readCounterInternal(index) != 0;
+    // Bits 11 and 12 are flags that only a read clears, and 13 to 15 read as 0. The write sets bit 10.
+    m_rcnts[index].mode = (m_rcnts[index].mode & (RcCountEqTarget | RcOverflow)) | (value & 0x03ff) | RcIrqRequest;
+    m_rcnts[index].counterState = CountToOverflow;
     m_rcnts[index].irqState = false;
     m_rcnts[index].blankEnd = 0;
     m_rcnts[index].holdFrom = 0;
@@ -472,8 +500,11 @@ void PCSX::Counters::writeMode(uint32_t index, uint32_t value) {
     // Initialize gate state
     m_rcnts[index].gateStarted = 0;
 
-    writeCounterInternal(index, 0);
+    writeCounterInternal(index, 0, 0, changed);
     anchorToHblank(index);
+    if (!changed && (value & RcCountToTarget) && (m_rcnts[index].target == 0)) {
+        m_rcnts[index].counterState = StuckAtZero;
+    }
     if (isGateEnabled(index, value)) {
         // The gates are levels: written during blanking, the counter starts out in it.
         const uint64_t now = PCSX::g_emulator->m_cpu->m_regs.cycle;
@@ -498,8 +529,16 @@ void PCSX::Counters::writeTarget(uint32_t index, uint32_t value) {
     // The target is only 16 bits. To make sure of this, the 32-bit write handlers mask it with 0xFFFF
     // The count goes on undisturbed, prescaler phase included, also when the new target is below it.
     const uint32_t count = readCounterInternal(index);
+    const bool changed = m_rcnts[index].target != value;
     m_rcnts[index].target = value;
-    scheduleEvent(index, count);
+    if (m_rcnts[index].counterState == StuckAtZero) {
+        if (!changed) return;
+        m_rcnts[index].counterState = CountToOverflow;
+        writeCounterInternal(index, 0);
+        anchorToHblank(index);
+    } else {
+        scheduleEvent(index, count, changed);
+    }
     set();
 }
 
@@ -512,7 +551,7 @@ uint32_t PCSX::Counters::readCounter(uint32_t index) {
     // PE2 decompresses a sector inside its CD ready callback and gives up on the load when timer 2
     // (mode 248h, system clock / 8, target FFFFh) reaches 28224, one sector at double speed. The
     // decompressor is plain code charged BIAS cycles per instruction here. The guard reads the reset
-    // at target mode bit: a target of FFFFh is scheduled as CountToOverflow.
+    // at target mode bit.
     if (index == 2 && (m_rcnts[index].mode & RcCountToTarget) &&
         (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingRCntFix>() ||
          ((m_rcnts[index].mode & 0x2FF) == JITTER_FLAGS))) {
@@ -549,8 +588,10 @@ uint32_t PCSX::Counters::peekCounter(uint32_t index) { return readCounterInterna
 uint32_t PCSX::Counters::readMode(uint32_t index) {
     update();
 
+    // The read clears the flags, but bit 11 stays while the count is on the target.
     uint16_t mode = m_rcnts[index].mode;
-    m_rcnts[index].mode &= 0xe7ff;
+    m_rcnts[index].mode &= ~RcOverflow;
+    if (readCounterInternal(index) != m_rcnts[index].target) m_rcnts[index].mode &= ~RcCountEqTarget;
 
     verboseLog(2, "[RCNT %i] rmode: %x\n", index, mode);
     return mode;
@@ -637,6 +678,8 @@ void PCSX::Counters::init() {
     for (auto &rcnt : m_rcnts) {
         rcnt.blankEnd = 0;
         rcnt.holdFrom = 0;
+        rcnt.counterState = CountToOverflow;
+        rcnt.mode &= ~(RcCountEqTarget | RcOverflow);
     }
     m_noHblankFrom = 0;
 
@@ -658,7 +701,7 @@ void PCSX::Counters::init() {
     m_rcnts[3].target = nextLineLength();
 
     for (int i = 0; i < CounterQuantity; ++i) {
-        writeCounterInternal(i, 0);
+        writeCounterInternal(i, 0, 0, false);
     }
 
     m_hSyncCount = 0;
