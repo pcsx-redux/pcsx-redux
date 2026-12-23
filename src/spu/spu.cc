@@ -213,6 +213,39 @@ void PCSX::SPU::impl::checkVoiceIrq(SPUCHAN *voice) {
     triggerIrq();
 }
 
+uint64_t PCSX::SPU::impl::samplesWithoutIrq() const {
+    if (!irqEnabled(spuCtrl) || !irqAddress || (spuStat & StatusFlags::IRQFlag)) return UINT64_MAX;
+    // A key-on takes a few samples.
+    if (m_keysPending) return 0;
+    // The capture buffers are written to all the time, and so is what the reverb writes to.
+    const uint32_t written = !(spuCtrl & ControlFlags::ReverbMasterEnable) ? AdpcmDecoder::kRamSize
+                             : m_reverb.writesInArea()                     ? m_reverb.rvb.StartAddr * 2
+                                                                           : 0;
+    const auto fixed = [written](uint32_t offset) { return offset >= 0x1000 && offset < written; };
+    uint64_t least = m_reverb.samplesUntil(static_cast<int>((irqAddress - spuRamBase) >> 1), m_mixPos);
+    for (size_t ch = 0; ch < MAXCHAN; ch++) {
+        const auto &voice = s_chan[ch];
+        const auto &data = voice.data;
+        const auto &adpcm = voice.adpcm;
+        if (data.get<Chan::New>().value || adpcm.startupDelayActive() || adpcm.irqPending()) return 0;
+        const uint64_t groups = adpcm.groupsUntil(irqAddress, spuRamBase, data.get<Chan::IgnoreLoop>().value, fixed);
+        if (groups == 0) return 0;
+        const int role = data.get<Chan::FMod>().value;
+        const bool modulated = role == static_cast<int>(FModRole::Target) ||
+                               role == static_cast<int>(FModRole::TargetAndSource);
+        // Modulation can no more than double a pitch, and one from 8000h up is negative before it.
+        const int pitch = data.get<Chan::RawPitch>().value;
+        const int32_t step = Interpolator::clampPitch(!modulated ? pitch : pitch < 0x8000 ? pitch * 2 : 0xffff) << 4;
+        // It reads on once there is no more than a group left, after the samples it takes for this one.
+        const int64_t used = adpcm.queued() + (int64_t(groups) - 2) * AdpcmDecoder::kSamplesPerGroup - readAhead();
+        const uint64_t until = used <= 0 ? 0 : voice.interp.samplesToUse(used, step);
+        if (until == UINT64_MAX) continue;
+        // The interrupt shows the read of the sample before.
+        least = std::min(least, used <= 0 ? 1 : until + 2);
+    }
+    return least;
+}
+
 // The part of an output sample that a voice always does, heard or not: read on in sound RAM and move the
 // samples it owes into the interpolation window. IRQ9 and ENDX show the read of the sample before.
 void PCSX::SPU::impl::readVoice(int ch, SPUCHAN *voice) {

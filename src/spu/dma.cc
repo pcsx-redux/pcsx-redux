@@ -31,11 +31,20 @@
 // from this IRQ and garbles when it arrives late (redux#2970). A transfer goes by the CPU's cycles
 // alone, so the CPU does all of it.
 void PCSX::SPU::impl::armEvents() {
+    const uint64_t now = PCSX::g_emulator->m_cpu->m_regs.cycle;
+    // One that the address has passed since stays owed, unless IRQ9 was turned off.
+    if (!irqEnabled(m_ctrlShadow) || !m_transferIrqCycle || now < m_transferMatchCycle) findTransferIrq(now);
+    // One more while the flag is up changes nothing, and only SPUCNT takes it down.
+    if (irqFlagStays()) m_transferIrqCycle = 0;
+    scheduleEvents();
+}
+
+void PCSX::SPU::impl::scheduleEvents() {
     auto& cpu = PCSX::g_emulator->m_cpu;
     const uint64_t now = cpu->m_regs.cycle;
     uint64_t next = UINT64_MAX;
     const uint32_t addr = static_cast<uint32_t>(spuIrq) << 3;
-    if (irqEnabled(m_ctrlShadow) && addr != 0 && addr < 0x1000) {
+    if (irqEnabled(m_ctrlShadow) && addr < 0x1000) {
         const uint64_t slot = (addr & 0x3ff) >> 1;
         // sampleAfter(now) is the first sample not produced yet; sample s is produced at s * cyclesPerSample.
         const uint64_t first = sampleAfter(now);
@@ -43,12 +52,9 @@ void PCSX::SPU::impl::armEvents() {
         if (hit < first) hit += kCaptureRegionSamples;
         next = sampleToCycle(hit);
     }
-    // One that the address has passed since stays owed, unless IRQ9 was turned off.
-    if (!irqEnabled(m_ctrlShadow) || !m_transferIrqCycle || now < m_transferMatchCycle) findTransferIrq(now);
-    // One more while the flag is up changes nothing, and only SPUCNT takes it down.
-    if ((spuStat & StatusFlags::IRQFlag) && !m_ctrlWritesPending.load()) m_transferIrqCycle = 0;
     if (m_transferIrqCycle) next = std::min(next, m_transferIrqCycle);
     if (m_fifoMoving) next = std::min(next, m_transfer.landed);
+    if (m_irqLookCycle) next = std::min(next, m_irqLookCycle);
     if (next == UINT64_MAX) {
         cpu->unschedule(Schedule::SPUIRQ);
     } else {
@@ -62,7 +68,16 @@ void PCSX::SPU::impl::eventDue() {
     catchUp(now);
     if (PCSX::g_emulator->m_cpu->m_regs.spuInterrupt.exchange(false)) interrupt();
     raiseTransferIrq(now);
+    if (m_irqLookCycle && now >= m_irqLookCycle) {
+        const uint64_t none = m_mixerRunning.load() ? samplesWithoutIrq() : UINT64_MAX;
+        m_irqLookCycle = none == UINT64_MAX ? 0 : sampleToCycle(m_mixPos + none);
+    }
     armEvents();
+}
+
+void PCSX::SPU::impl::lookForIrq(uint64_t cycle) {
+    m_irqLookCycle = irqEnabled(m_ctrlShadow) && !irqFlagStays() ? sampleToCycle(sampleAfter(cycle)) : 0;
+    scheduleEvents();
 }
 
 // SPUSTAT is put together at the end of a sample, and so shows an IRQ9 there. The transfer address raises
@@ -116,6 +131,7 @@ void PCSX::SPU::impl::settleTransfer(uint64_t cycle) {
     m_fifoMoving -= n;
     m_fifoCount -= n;
     std::copy(m_fifo + n, m_fifo + n + m_fifoCount, m_fifo);
+    lookForIrq(cycle);
 }
 
 // 1F801DA8h: 32 halfwords fit, and the DMA modes take none from the CPU.
@@ -275,16 +291,20 @@ void PCSX::SPU::impl::resetCaptureBuffer() {
     m_ctrlCycle = 0;
 }
 
-// How long the CPU's side of a DMA block takes, from the SPU asking for it: with 16 words, 56 cycles to
-// write and 152 to read, at the DEV4 timing that games use. CHCR goes idle a little later still. 607
-// blocks of a write take 672250 cycles on SCPH-1001 and SCPH-5501.
-static constexpr uint32_t blockCycles(uint32_t words, bool toSpu) { return words * (toSpu ? 7 : 19) / 2; }
-static constexpr uint32_t idleCycles(bool toSpu) { return toSpu ? 90 : 30; }
+// How long the CPU's side of a DMA block takes, from the last halfword before it, at the DEV4 timing that
+// games use. A small enough block is there in time for the next one. CHCR goes idle a little later still.
+// From blocks of 1 to 128 words, 128 words in all, and from long transfers: 607 blocks of a write take 672250
+// cycles (SCPH-1001, 5501, 7001).
+static constexpr uint32_t blockCycles(uint32_t words, bool toSpu) {
+    return toSpu ? std::max(words * 17 / 4, 16u) - 16 : words * 33 / 4;
+}
+static constexpr uint32_t idleCycles(bool toSpu) { return toSpu ? 44 : 32; }
 
 void PCSX::SPU::impl::forgetTransfer() {
     m_transfer = {};
     m_fifoCount = m_fifoMoving = m_replacedCount = 0;
     m_transferIrqCycle = 0;
+    m_irqLookCycle = 0;
 }
 
 uint32_t PCSX::SPU::impl::dmaStarted(uint32_t blocks, uint32_t blockWords, bool toSpu) {
@@ -326,4 +346,5 @@ void PCSX::SPU::impl::writeDMAMem(uint16_t* mainMem, int size) {
         // Increment the SPU address and wrap around.
         spuAddr = (spuAddr + 2) & 0x7ffff;
     }
+    lookForIrq(PCSX::g_emulator->m_cpu->m_regs.cycle);
 }

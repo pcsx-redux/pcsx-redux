@@ -102,6 +102,11 @@ class impl final : public SPUInterface {
     void setDMAWaiting(bool waiting) final { m_dmaWaiting = waiting; }
     void resetCaptureBuffer() final;
     void eventDue() final;
+    // How many samples from the next one to mix on are sure to come without an IRQ9 from a voice or the
+    // reverb, as long as no register is written and nothing goes to sound RAM, or UINT64_MAX for no end.
+    // Exact, except where a pitch or the header of a block to come is not known yet. With the mixer
+    // caught up, or stopped.
+    uint64_t samplesWithoutIrq() const;
     void writeDMAMem(uint16_t *, int) final;
     void readDMAMem(uint16_t *, int) final;
     uint32_t dmaStarted(uint32_t blocks, uint32_t blockWords, bool toSpu) final;
@@ -338,6 +343,13 @@ class impl final : public SPUInterface {
     // capture/decode-buffer walk reaches the IRQ address, the one at which a transfer does, or the end
     // of a transfer by hand.
     void armEvents();
+    void scheduleEvents();
+    // The flag is up, and no write to SPUCNT that could take it down is on its way.
+    bool irqFlagStays() const { return (spuStat & StatusFlags::IRQFlag) && !m_ctrlWritesPending.load(); }
+    // CPU thread. The mixer runs behind the CPU, and an IRQ9 of a voice or of the reverb would come late by
+    // that much. So the CPU works out how long none can come, brings the mixer up to there and looks again.
+    // This makes it look at the next sample, for a write that may have changed the answer.
+    void lookForIrq(uint64_t cycle);
     void findTransferIrq(uint64_t now);
     void raiseTransferIrq(uint64_t cycle);
     void forgetTransfer();
@@ -541,7 +553,7 @@ class impl final : public SPUInterface {
     bool m_mainRightWritten = false;
 
     // ENDX (1F801D9C/1D9E): one bit per voice, set when the voice consumes an
-    // ADPCM block carrying the end flag, cleared on key-on. Read-only.
+    // ADPCM block carrying the end flag, cleared on key-on and by a write.
     std::atomic<uint32_t> spuEndx = 0;
 
     // Storage for the PSX register values.
@@ -563,6 +575,8 @@ class impl final : public SPUInterface {
     // address gets there.
     uint64_t m_transferIrqCycle = 0;
     uint64_t m_transferMatchCycle = 0;
+    // When to look for an IRQ9 of the mixer's next, or 0 for not at all.
+    uint64_t m_irqLookCycle = 0;
     // SPUSTAT is put together once per sample: SPUCNT before its last write, and when that was.
     uint16_t m_ctrlBefore = 0;
     uint64_t m_ctrlCycle = 0;

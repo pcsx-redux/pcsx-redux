@@ -208,6 +208,51 @@ class AdpcmDecoder {
     static constexpr int kKeyOnServiceSlot = 40;
     static constexpr int kSavedSlots = 41;
     static constexpr int kVersion = 0x10000;  // no sample
+    // How many more groups the voice has to read until reads(address) can turn true, or fewer. It follows the
+    // loop flags as they are in RAM now, up to the first block that `fixed` says something writes to. From
+    // there the voice can only go on in a straight line, or jump to where it can jump to already.
+    template <typename Fixed>
+    uint64_t groupsUntil(const uint8_t *address, const uint8_t *ramBase, bool ignoreLoop, Fixed fixed) const {
+        const uint8_t *block = m_block;
+        const uint8_t *loop = m_loop;
+        const auto after = [&loop, ramBase](const uint8_t *from) {
+            if (ends(from[1])) return loop ? loop : ramBase;
+            return ramBase + (uint32_t(from - ramBase) + 16) % kRamSize;
+        };
+        const auto blocksFrom = [address, ramBase](const uint8_t *from) -> uint64_t {
+            const uint8_t *start = from ? from : ramBase;
+            return (uint32_t((address - ramBase) & ~15) - uint32_t(start - ramBase)) % kRamSize / 16;
+        };
+        const uint8_t *next;
+        uint64_t groups = 1;
+        if (m_group && block) {
+            if (address == block) return 0;
+            if (address == block + 8 && m_group <= 4) return 4 - m_group;
+            groups += kGroupsPerBlock - m_group;
+            if (!fixed(uint32_t(block - ramBase))) {
+                const uint8_t *straight = ramBase + (uint32_t(block - ramBase) + 16) % kRamSize;
+                return groups +
+                       std::min({blocksFrom(straight), blocksFrom(loop), blocksFrom(block)}) * kGroupsPerBlock;
+            }
+            if ((block[1] & 4) && !ignoreLoop) loop = block;
+            next = after(block);
+        } else {
+            next = stopped() ? (loop ? loop : ramBase) : m_curr ? m_curr : ramBase;
+        }
+        for (int i = 0; i < kLookahead; i++) {
+            if (address == next) return groups;
+            if (address == next + 8) return groups + 3;
+            if (!fixed(uint32_t(next - ramBase))) {
+                return groups + std::min(blocksFrom(next), blocksFrom(loop) + 1) * kGroupsPerBlock;
+            }
+            if ((next[1] & 4) && !ignoreLoop) loop = next;
+            next = after(next);
+            groups += kGroupsPerBlock;
+        }
+        return groups;
+    }
+    static constexpr int kLookahead = 64;
+
     // Whether the SPU is reading `address`, a multiple of 8, as the interrupt compares it. It reads the
     // header at every sample, so the start of the block matches until the next one is read. The other
     // halfword that can match is the one at + 8, the fourth of the data (nugget tests/spu/irq-position).

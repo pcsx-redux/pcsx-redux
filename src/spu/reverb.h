@@ -72,6 +72,10 @@ class ReverbUnit {
     // match, reads and writes alike, and the write slots match even when the master
     // enable bit stops the writes (nugget tests/spu/revirq).
     int irqIndex = -1;
+    // How many samples from `position` on cannot set irqHit for this index, as the registers are now.
+    uint64_t samplesUntil(int index, uint64_t position) const;
+    // Whether what it writes stays in the work area. An offset larger than that lands below it.
+    bool writesInArea() const;
     mutable bool irqHit = false;
 
     // Savestate bridge (freeze.cc only): mirror the resampling filter state to/from the

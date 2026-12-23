@@ -20,6 +20,7 @@
 #include "spu/registers.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "core/logger.h"
 #include "core/psxdma.h"
@@ -334,7 +335,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
     settleKeys(cycle);
 
     g_emulator->m_spuLogger->logRegWrite(r - 0xc00, val, regArea);
-    regArea[(r - 0xc00) >> 1] = val;
+    const uint16_t before = std::exchange(regArea[(r - 0xc00) >> 1], val);
 
     if (r >= 0x0c00 && r < 0x0d80) {
         const int ch = (r >> 4) - 0xc0;
@@ -347,6 +348,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 break;
             case 4:
                 SetPitch(ch, val, cycle);
+                if (val > before) lookForIrq(cycle);
                 break;
             // The ENVX walk runs with the old rates up to this write.
             case 8:
@@ -365,8 +367,10 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 // setting a start address off the block grid stays visible.
                 g_emulator->m_spuLogger->log(SPULogger::Kind::VoiceStart, (uint32_t)((val << 3) & ~0xf), 0, val, ch);
                 moveKeyOn(ch, cycle);
+                lookForIrq(cycle);
                 break;
             case 14: {
+                lookForIrq(cycle);
                 g_emulator->m_spuLogger->log(SPULogger::Kind::VoiceLoop, (uint32_t)((val << 3) & ~0xf), 0, val, ch);
                 // Bring the ENVX walk up to this write before it sees the new address.
                 m_keySlot.loop[ch] = (uint32_t)((val << 3) & ~0xf);
@@ -398,6 +402,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 m_ctrlShadow = val;
                 m_ctrlWritesPending++;
                 if (m_dmaWaiting) dma4Resume();
+                lookForIrq(cycle);
                 armEvents();
                 break;
 
@@ -410,6 +415,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
 
             case H_SPUirqAddr:
                 spuIrq = val;
+                lookForIrq(cycle);
                 armEvents();
                 break;
 
@@ -419,6 +425,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
             case H_SPUReverbAddr:
                 // The mixer applies the base later; log the byte offset it will settle on.
                 g_emulator->m_spuLogger->log(SPULogger::Kind::ReverbAddr, (uint32_t)val << 3, 0, val);
+                lookForIrq(cycle);
                 break;
 
             // CD audio volume: the mixer applies it to the CD input (applyRegister).
@@ -441,12 +448,18 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
             case H_SPUoff1:
             case H_SPUoff2:
                 writeKeys(r, val, cycle);
+                if (r == H_SPUon1 || r == H_SPUon2) lookForIrq(cycle);
                 break;
             case H_FMod1:
                 FModOn(0, 16, val, cycle);
+                lookForIrq(cycle);
                 break;
             case H_FMod2:
                 FModOn(16, 24, val, cycle);
+                lookForIrq(cycle);
+                break;
+            default:
+                if (r >= H_Reverb && r < H_Reverb + 0x40) lookForIrq(cycle);
                 break;
         }
     }
@@ -575,12 +588,13 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
         case H_ExtRight:
             break;
 
-        // Voice 0..23 ON/OFF (status) (ENDX), read-only.
+        // ENDX. A write clears all 16 bits, whatever the value (SCPH-1001, 5501, 7001).
         case H_SPUMute1:
+            spuEndx &= 0xffff0000;
             break;
 
-        // Voice 0..23 ON/OFF2 (status) (ENDX), read-only.
         case H_SPUMute2:
+            spuEndx &= 0xffff;
             break;
 
         case H_SPUon1:

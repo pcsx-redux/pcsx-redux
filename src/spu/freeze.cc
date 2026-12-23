@@ -221,7 +221,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     // whatever a guest wrote over the rest.
     spuStat = spu.get<SaveStates::SPUStat>().value & (StatusFlags::IRQFlag | StatusFlags::CBIndex);
     spuEndx = spu.get<SaveStates::SPUEndx>().value & 0xffffff;
-    m_dmaWaiting = spu.get<SaveStates::SPUDMAWaiting>().value;
+    m_dmaWaiting = false;
 
     // Older states lack the XA resampler and the CD feed cycle, and load them as an SPU just opened
     // has them.
@@ -296,6 +296,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     readRepeatAddresses();
 
     // After the replay of SPUCNT above, which would start a transfer.
+    m_dmaWaiting = spu.get<SaveStates::SPUDMAWaiting>().value;
     // openWith() used to start the transfer address at 0xffffffff, so a state saved before the guest
     // set it holds that, outside sound RAM. It loads as 0, where an SPU opened now starts.
     const uint32_t savedAddr = spu.get<SaveStates::SPUAddr>().value;
@@ -327,6 +328,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     m_transferMatchCycle = 0;
     m_transferIrqCycle = std::min(spu.get<SaveStates::SPUTransferIrqCycle>().value,
                                   sampleToCycle(sampleAfter(PCSX::g_emulator->m_cpu->m_regs.cycle)));
+    lookForIrq(PCSX::g_emulator->m_cpu->m_regs.cycle);
     armEvents();
 
     // Start sound processing again.

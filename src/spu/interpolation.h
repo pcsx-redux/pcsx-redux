@@ -90,6 +90,13 @@ class Interpolator {
     bool owesSample() const { return m_spos >= kUnity; }
     void tookSample() { m_spos -= kUnity; }
     void advance() { m_spos += m_sinc; }
+    // How many samples from the next one on it takes until `count` of the voice's have been used, at this
+    // pitch step. The one that uses the last of them does not count.
+    uint64_t samplesToUse(int64_t count, int32_t step) const {
+        const int64_t missing = count * kUnity - m_spos;
+        if (missing <= 0) return 0;
+        return step > 0 ? uint64_t((missing + step - 1) / step) : UINT64_MAX;
+    }
     void setStep(int32_t step) { m_sinc = step; }
     int32_t step() const { return m_sinc; }
     int32_t position() const { return m_spos; }

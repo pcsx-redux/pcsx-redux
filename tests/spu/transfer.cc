@@ -223,11 +223,12 @@ TEST_F(SPUTransfer, AStopCutsADMAWrite) {
     EXPECT_EQ(landed(), 64u);
 }
 
-// CHCR busy for writes of 16 word blocks (SCPH-1001, SCPH-5501), and the reads that go with them.
+// CHCR busy for writes of 16 word blocks (SCPH-1001, SCPH-5501), and the reads that go with them. A single
+// block takes as long as the code that reads CHCR, about.
 TEST_F(SPUTransfer, DMATakesAsLongAsTheFifo) {
     static constexpr struct {
         unsigned blocks, cycles, within;
-    } c_writes[] = {{1, 144, 20}, {2, 1140, 250}, {4, 3365, 250}, {16, 16600, 300}, {256, 282900, 600}, {607, 672250, 900}};
+    } c_writes[] = {{1, 120, 40}, {2, 1140, 250}, {4, 3365, 250}, {16, 16600, 300}, {256, 282900, 600}, {607, 672250, 900}};
     for (const auto& row : c_writes) {
         address(0);
         ctrl(0x20);
@@ -587,12 +588,14 @@ TEST_F(SPUTransfer, AStateGoesOnByItself) {
     cycle() = saved;
     m_emulator->m_cpu->unschedule(PCSX::Schedule::SPUIRQ);
     m_spu->load(*state);
-    ASSERT_TRUE(m_emulator->m_cpu->isScheduled(PCSX::Schedule::SPUIRQ));
-    // 400h bytes are 16 blocks.
-    cycle() = m_emulator->m_cpu->m_regs.scheduleTargets[static_cast<unsigned>(PCSX::Schedule::SPUIRQ)];
-    EXPECT_NEAR(cycle() - saved, 17600, 1000);
-    due();
+    // The SPU has a look at its voices first. 400h bytes are 16 blocks.
+    for (int i = 0; i < 3 && !(stat() & 0x40); i++) {
+        ASSERT_TRUE(m_emulator->m_cpu->isScheduled(PCSX::Schedule::SPUIRQ));
+        cycle() = m_emulator->m_cpu->m_regs.scheduleTargets[static_cast<unsigned>(PCSX::Schedule::SPUIRQ)];
+        due();
+    }
     EXPECT_EQ(stat() & 0x40, 0x40);
+    EXPECT_NEAR(cycle() - saved, 17600, 1000);
 }
 
 // Nor does what ran before the load, or before a hard reset, end up in the sound RAM of the state.

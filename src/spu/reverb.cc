@@ -203,6 +203,55 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, 
 
 ////////////////////////////////////////////////////////////////////////
 
+// The addresses are those of mixLeft(), left and right. Each comes by the index once per lap of CurrAddr
+// that it can reach it, from above or from below the top of RAM.
+uint64_t PCSX::SPU::ReverbUnit::samplesUntil(int index, uint64_t position) const {
+    constexpr int kRamSamples = 0x40000;
+    constexpr int kMask = kRamSamples - 1;
+    const struct {
+        int offset, extraSample;
+    } taps[] = {
+        {rvb.IIR_SRC_A0, 0},   {rvb.IIR_SRC_A1, 0},   {rvb.IIR_SRC_B0, 0},   {rvb.IIR_SRC_B1, 0},
+        {rvb.IIR_DEST_A0, 0},  {rvb.IIR_DEST_A1, 0},  {rvb.IIR_DEST_B0, 0},  {rvb.IIR_DEST_B1, 0},
+        {rvb.IIR_DEST_A0, -1}, {rvb.IIR_DEST_A1, -1}, {rvb.IIR_DEST_B0, -1}, {rvb.IIR_DEST_B1, -1},
+        {rvb.ACC_SRC_A0, 0},   {rvb.ACC_SRC_A1, 0},   {rvb.ACC_SRC_B0, 0},   {rvb.ACC_SRC_B1, 0},
+        {rvb.ACC_SRC_C0, 0},   {rvb.ACC_SRC_C1, 0},   {rvb.ACC_SRC_D0, 0},   {rvb.ACC_SRC_D1, 0},
+        {rvb.MIX_DEST_A0, 0},  {rvb.MIX_DEST_A1, 0},  {rvb.MIX_DEST_B0, 0},  {rvb.MIX_DEST_B1, 0},
+        {rvb.MIX_DEST_A0 - rvb.FB_SRC_A, 0},          {rvb.MIX_DEST_A1 - rvb.FB_SRC_A, 0},
+        {rvb.MIX_DEST_B0 - rvb.FB_SRC_B, 0},          {rvb.MIX_DEST_B1 - rvb.FB_SRC_B, 0},
+    };
+    uint64_t least = UINT64_MAX;
+    const auto reaches = [&](int address) {
+        int steps = address - rvb.CurrAddr;
+        if (steps < 0) {
+            if (address < rvb.StartAddr) return;
+            steps += kRamSamples - rvb.StartAddr;
+        }
+        least = std::min<uint64_t>(least, steps);
+    };
+    for (const auto& tap : taps) {
+        const int offset = (tap.offset * 4 + tap.extraSample) & kMask;
+        if (index >= offset) reaches(index - offset);
+        const int wrapped = (index - rvb.StartAddr - offset) & kMask;
+        if (wrapped + offset >= kRamSamples) reaches(wrapped);
+    }
+    if (least == UINT64_MAX) return least;
+    // Two samples make a step, and the first of this one may be gone.
+    const uint64_t gone = position & 1;
+    return least ? least * 2 - gone : 0;
+}
+
+bool PCSX::SPU::ReverbUnit::writesInArea() const {
+    constexpr int kRamSamples = 0x40000;
+    const int heads[] = {rvb.IIR_DEST_A0, rvb.IIR_DEST_A1, rvb.IIR_DEST_B0, rvb.IIR_DEST_B1,
+                         rvb.MIX_DEST_A0, rvb.MIX_DEST_A1, rvb.MIX_DEST_B0, rvb.MIX_DEST_B1};
+    return std::all_of(std::begin(heads), std::end(heads), [this](int offset) {
+        return ((offset * 4) & (kRamSamples - 1)) < kRamSamples - rvb.StartAddr;
+    });
+}
+
+////////////////////////////////////////////////////////////////////////
+
 int PCSX::SPU::ReverbUnit::mixRight() {
     // The mirror of the left output stage: mixLeft has already run for this 44.1kHz
     // cycle and left m_altLeftTick set, so the right channel takes the interpolating

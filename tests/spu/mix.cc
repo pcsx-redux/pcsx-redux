@@ -1032,6 +1032,68 @@ TEST_F(SPUMix, TheInterruptComparesTheHalfwordBeingRead) {
     EXPECT_NEAR(middle.second - middle.first, 4 * 16, 6);
 }
 
+// The CPU goes by samplesWithoutIrq() to take an interrupt of the mixer's on time. No interrupt may come
+// earlier than it says, and it should not take many looks to get to one.
+TEST_F(SPUMix, TheNextInterruptIsKnown) {
+    Random random{0x13579bdf};
+    unsigned hits = 0, looks = 0, never = 0;
+    for (int round = 0; round < 300; round++) {
+        SCOPED_TRACE(::testing::Message() << "round " << round);
+        const bool modulated = round % 4 == 3, reverbOnly = round % 4 == 2, reverbWrites = round % 8 >= 6;
+        write(H_SPUctrl, 0xc000);
+        std::vector<uint16_t> data(0x2000);
+        for (size_t i = 0; i < data.size(); i++) data[i] = random();
+        for (size_t block = 0; block < data.size(); block += 8) {
+            const uint32_t dice = random() >> 24;
+            data[block] = (dice < 16 ? 0x0100 : dice < 48 ? 0x0300 : dice < 96 ? 0x0400 : 0) | 2;
+        }
+        upload(0x4000, data);
+        // Where it writes, it also writes over the blocks, and with large offsets below its area.
+        const int offsetShift = reverbWrites ? 16 : 20;
+        for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, i < 2 || i > 9 ? random() >> offsetShift : 0);
+        write(H_SPUReverbAddr, reverbWrites ? 0x400 + (random() >> 19) : 0x10000 - 0x400 - (random() >> 20));
+        for (uint32_t ch = 0; ch < 24; ch++) {
+            const uint32_t reg = 0x0c00 + ch * 16;
+            write(reg, 0);
+            write(reg + 2, 0);
+            write(reg + 4, reverbOnly ? 0 : random() >> (17 + random() % 4));
+            write(reg + 6, (0x4000 + (random() % 0x3f0) * 16) >> 3);
+            write(reg + 8, 0x00ff);
+            write(reg + 10, 0x1fc0);
+        }
+        write(H_FMod1, modulated ? random() : 0);
+        write(H_FMod2, modulated ? random() : 0);
+        write(H_SPUon1, 0xffff);
+        write(H_SPUon2, 0x00ff);
+        mix(20 + random() % 2000);
+        write(H_SPUirqAddr, reverbOnly ? 0xf000 + (random() >> 20) : (0x4000 >> 3) + (random() >> 21));
+        write(H_SPUctrl, reverbWrites ? 0xc0c0 : 0xc040);
+        mix(2);
+        const auto raised = [&] { return (m_spu->readRegister(H_SPUstat) & 0x40) != 0; };
+        unsigned here = 0;
+        for (uint64_t passed = 0; !raised() && passed < 20000;) {
+            uint64_t none = m_spu->samplesWithoutIrq();
+            if (none == UINT64_MAX) {
+                never++;
+                none = 20000;
+            }
+            for (uint64_t left = none; left; left -= std::min<uint64_t>(left, 500)) mix(std::min<uint64_t>(left, 500));
+            ASSERT_FALSE(raised()) << "within " << none << " samples";
+            mix(1);
+            passed += none + 1;
+            here++;
+        }
+        if (!raised() || !here) continue;
+        hits++;
+        looks += here;
+    }
+    EXPECT_GT(hits, 100);
+    EXPECT_GT(never, 0);
+    EXPECT_LT(looks, hits * 10);
+    RecordProperty("hits", hits);
+    RecordProperty("looks", looks);
+}
+
 // A voice reads 4 to 8 samples ahead of what it plays. In output samples from the first envelope step, times
 // the pitch over 1000h: block n raises the interrupt at 28n - 8, its second half at 28n + 4, and an
 // end block sets ENDX at 28n + 16. One output sample earlier than such a read, the repeat address moves to
@@ -1478,6 +1540,32 @@ TEST_F(SPUMix, SwitchingTheSpuOffEndsTheVoices) {
     out = mix(100);
     EXPECT_GT(out[2 * 99], 0x6000);
     EXPECT_GT(envx(), 0x7000);
+}
+
+// A write of anything to one half of ENDX clears it, and leaves the other one.
+TEST_F(SPUMix, AWriteClearsEndx) {
+    playNoise({0x3fff}, {0x3fff}, false);
+    const auto endx = [&](uint32_t reg) { return static_cast<uint16_t>(m_spu->readRegister(reg)); };
+    for (uint16_t value : {0x0000, 0xffff, 0x0001}) {
+        for (int half = 0; half < 2; half++) {
+            const uint32_t here = half ? H_SPUMute2 : H_SPUMute1, there = half ? H_SPUMute1 : H_SPUMute2;
+            for (int ch : {1, 17}) {
+                write(0x0c06 + ch * 16, (0x1080 + 63 * 16) >> 3);
+                write(0x0c04 + ch * 16, 0x1000);
+            }
+            write(H_SPUon1, 2);
+            write(H_SPUon2, 2);
+            mix(60);
+            for (int ch : {1, 17}) write(0x0c04 + ch * 16, 0);
+            mix(4);
+            ASSERT_EQ(endx(here) & 2, 2);
+            ASSERT_EQ(endx(there) & 2, 2);
+            write(here, value);
+            mix(2);
+            EXPECT_EQ(endx(here), 0);
+            EXPECT_EQ(endx(there) & 2, 2);
+        }
+    }
 }
 
 // A key-on takes hold on an odd sample, one to three after the write. The SPU has to be on by then.
