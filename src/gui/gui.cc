@@ -1573,9 +1573,24 @@ void PCSX::GUI::announceConnectedControllers() {
     SDL_free(ids);
 }
 
+void PCSX::GUI::paceIdleFrame() {
+    if (m_idleSwapInterval <= 0) return;
+    const auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(m_window));
+    const float refreshRate = (mode && (mode->refresh_rate > 0.0f)) ? mode->refresh_rate : 60.0f;
+    const auto period = static_cast<uint64_t>(m_idleSwapInterval * 1000000000.0 / refreshRate);
+    const uint64_t elapsed = SDL_GetTicksNS() - m_lastIdleFrame;
+    // A swap that does wait can return a little early, and sleeping then could miss the next refresh.
+    if (elapsed < (period * 9 / 10)) SDL_DelayNS(period - elapsed);
+    m_lastIdleFrame = SDL_GetTicksNS();
+}
+
 void PCSX::GUI::update(bool vsync) {
     glDisable(GL_SCISSOR_TEST);
     endFrame();
+#ifndef __EMSCRIPTEN__
+    // A queued save state load also reads as not running, in the middle of the emulation.
+    if (!g_system->running() && !g_system->hasPendingSaveStateLoad()) paceIdleFrame();
+#endif
     // Pads init after GUI::init, so the first update() is when already-connected
     // controllers can be announced. Flush the ADDED events SDL queued at subsystem
     // init so startFrame doesn't notice them again.

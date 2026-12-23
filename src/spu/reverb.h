@@ -21,6 +21,8 @@
 
 #include <stdint.h>
 
+#include <algorithm>
+
 #include "spu/types.h"
 #include "support/protobuf.h"
 
@@ -53,14 +55,15 @@ class ReverbUnit {
     // Zero the reverb work state (was memset(&rvb, 0, sizeof(REVERBInfo))).
     void reset();
 
-    // Per-voice reverb arm on key-on (was impl::StartREVERB).
-    void start(SPUCHAN *voice, uint16_t spuCtrl);
     // Re-init the mixing buffer each block (was impl::InitREVERB).
     void init(int nssize);
-    // Mix one active reverb voice into the buffer (was impl::StoreREVERB).
-    void store(SPUCHAN *voice, int ns);
-    // Produce the left/right wet-out sample (was impl::MixREVERBLeft / MixREVERBRight).
-    int mixLeft(int ns, uint16_t *spuMem, uint16_t spuCtrl);
+    // Add to the input of sample `ns` of the batch, in half units like the mixer's sum.
+    void send(int ns, int left, int right) {
+        mixStart[ns << 1] += left;
+        mixStart[(ns << 1) + 1] += right;
+    }
+    // Produce the left/right wet-out sample, in half units. `position` counts samples like key-on does.
+    int mixLeft(int ns, uint64_t position, uint16_t *spuMem, uint16_t spuCtrl);
     int mixRight();
 
     // SPU IRQ9 from the work area. The caller sets irqIndex to the halfword index of
@@ -75,24 +78,18 @@ class ReverbUnit {
     // SPU-level savestate fields. A state saved without them carries zeroes, which is a
     // reset filter.
     template <typename InL, typename InR, typename OutL, typename OutR>
-    void saveTo(InL &inL, InR &inR, OutL &outL, OutR &outR, Protobuf::Bool &altLeftTick,
-                Protobuf::Int32 &callCount) const {
+    void saveTo(InL &inL, InR &inR, OutL &outL, OutR &outR) const {
         saveHistory(m_h44L, inL);
         saveHistory(m_h44R, inR);
         saveHistory(m_h22L, outL);
         saveHistory(m_h22R, outR);
-        altLeftTick.value = m_altLeftTick;
-        callCount.value = m_callCount;
     }
     template <typename InL, typename InR, typename OutL, typename OutR>
-    void loadFrom(const InL &inL, const InR &inR, const OutL &outL, const OutR &outR, const Protobuf::Bool &altLeftTick,
-                  const Protobuf::Int32 &callCount) {
+    void loadFrom(const InL &inL, const InR &inR, const OutL &outL, const OutR &outR) {
         loadHistory(m_h44L, inL);
         loadHistory(m_h44R, inR);
         loadHistory(m_h22L, outL);
         loadHistory(m_h22R, outR);
-        m_altLeftTick = altLeftTick.value;
-        m_callCount = callCount.value;
     }
 
   private:
@@ -106,18 +103,18 @@ class ReverbUnit {
     }
     template <int N, typename Field>
     static void loadHistory(int (&history)[N], const Field &field) {
-        for (int i = 0; i < N; i++) history[i] = field.value[i].value;
+        // Older states kept the input before its clamp.
+        for (int i = 0; i < N; i++) history[i] = std::clamp<int>(field.value[i].value, -0x8000, 0x7fff);
     }
 
     // The input/output resampling FIR (psx-spx "Reverb Buffer Resampling").
-    // m_h44[k] = the 44.1kHz reverb input k samples ago; m_h22[k] = the 22.05kHz wet output
-    // k ticks ago.
+    // m_h44[k] = the 44.1kHz reverb input k samples ago; m_h22[k] = the 22.05kHz output k ticks
+    // ago, before the output volume.
     int m_h44L[kFirTaps] = {};
     int m_h44R[kFirTaps] = {};
     int m_h22L[kFirOutTaps] = {};
     int m_h22R[kFirOutTaps] = {};
     bool m_altLeftTick = false;  // which half of the 22.05kHz iteration this 44.1kHz cycle runs
-    int m_callCount = 0;         // 44.1kHz cycles run with reverb on; its parity picks m_altLeftTick
 
     void resetFilterState();
     void firPushIn(int l, int r);

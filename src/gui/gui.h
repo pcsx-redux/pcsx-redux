@@ -377,6 +377,10 @@ class GUI final : public UI {
     bool &m_fullWindowRender = {settings.get<FullWindowRender>().value};
     bool &m_showMenu = {settings.get<ShowMenu>().value};
     int &m_idleSwapInterval = {settings.get<IdleSwapInterval>().value};
+    // Sleeps out an idle frame that the swap interval should have held back and didn't: drivers can
+    // be set to ignore it.
+    void paceIdleFrame();
+    uint64_t m_lastIdleFrame = 0;
     bool m_showThemes = false;
     bool m_showDemo = false;
     bool m_showImPlotDemo = false;

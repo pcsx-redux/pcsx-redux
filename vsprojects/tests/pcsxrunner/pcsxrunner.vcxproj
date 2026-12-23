@@ -298,6 +298,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\srwrite.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\icache.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\irq-branch-slot.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\isc-const.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\bios-loadexe.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\spu-players.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\libc-routines.cc" />
@@ -335,6 +336,7 @@
     <ClCompile Include="..\..\..\tests\modconv-layout.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />
+    <ClCompile Include="..\..\..\tests\spu\mix.cc" />
     <ClCompile Include="..\..\..\tests\spu\overlay.cc" />
     <ClCompile Include="..\..\..\tests\modconv-stretch.cc" />
     <ClCompile Include="..\..\..\tests\spu\speed.cc" />
@@ -387,6 +389,8 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\strict-cdrom.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\get-random.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\tapcard.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\uncached-code.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\ram-remap.cc" />
     <ClCompile Include="..\..\..\tests\spu\adsr.cc" />
     <ClCompile Include="..\..\..\tests\spu\adpcm-decode.cc" />
     <ClCompile Include="..\..\..\tests\spu\reverbstate.cc" />

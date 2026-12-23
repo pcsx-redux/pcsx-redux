@@ -34,6 +34,29 @@ SOFTWARE.
 #include "support/slice.h"
 #include "support/windowswrapper.h"
 
+std::filesystem::path PCSX::pathFromBytes(std::string_view bytes) {
+#ifdef _WIN32
+    if (bytes.empty()) return {};
+    auto convert = [&bytes](UINT codePage, DWORD flags) -> std::wstring {
+        int needed = MultiByteToWideChar(codePage, flags, bytes.data(), int(bytes.size()), nullptr, 0);
+        if (needed <= 0) return {};
+        std::wstring ret(needed, L'\0');
+        MultiByteToWideChar(codePage, flags, bytes.data(), int(bytes.size()), ret.data(), needed);
+        return ret;
+    };
+    auto wide = convert(CP_UTF8, MB_ERR_INVALID_CHARS);
+    if (!wide.empty()) return wide;
+    // Not CP_ACP, which our manifest turns into UTF-8.
+    DWORD codePage = 0;
+    GetLocaleInfoEx(LOCALE_NAME_SYSTEM_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER,
+                    reinterpret_cast<LPWSTR>(&codePage), sizeof(codePage) / sizeof(wchar_t));
+    if ((codePage == 0) || (codePage == CP_UTF8)) codePage = 1252;
+    return convert(codePage, 0);
+#else
+    return bytes;
+#endif
+}
+
 std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File> other) {
     if (other.holds(this)) return true;
     return std::nullopt;
