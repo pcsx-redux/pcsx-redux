@@ -72,7 +72,7 @@ which changes the rendering of the game accordingly,
 and requires the user to change the settings of
 their TV set to match the aspect ratio of the game.)"));
         changed |= needFontReload | ratioChanged;
-        if (needFontReload) gui->m_reloadFonts = true;
+        if (needFontReload) gui->m_fonts.requestReload();
         if (ratioChanged) gui->m_setupScreenSize = true;
     }
     ImGui::End();

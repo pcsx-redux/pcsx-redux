@@ -36,8 +36,13 @@ void DynaRecCPU::recLUI(uint32_t code) {
     markConst(_Rt_, m_regs.code << 16);
 }
 
-// The Dynarec doesn't currently handle overflow exceptions, so we treat ADD the same as ADDU
-void DynaRecCPU::recADD(uint32_t code) { recADDU(code); }
+void DynaRecCPU::recADD(uint32_t code) {
+    if (emitOverflowCheck(OverflowOp::Add, _Rs_, _Rt_)) recADDU(code);
+}
+
+void DynaRecCPU::recADDI(uint32_t code) {
+    if (emitOverflowCheck(OverflowOp::Add, _Rs_, _Rt_, _Imm_)) recADDIU(code);
+}
 
 void DynaRecCPU::recADDU(uint32_t code) {
     BAILZERO(_Rd_);
@@ -125,7 +130,9 @@ void DynaRecCPU::recADDIU(uint32_t code) {
     }
 }
 
-void DynaRecCPU::recSUB(uint32_t code) { recSUBU(code); }
+void DynaRecCPU::recSUB(uint32_t code) {
+    if (emitOverflowCheck(OverflowOp::Sub, _Rs_, _Rt_)) recSUBU(code);
+}
 
 void DynaRecCPU::recSUBU(uint32_t code) {
     BAILZERO(_Rd_);
@@ -1318,23 +1325,9 @@ void DynaRecCPU::recCOP1or3(uint32_t code) {
 // do nothing here otherwise. On silicon SWCz stores an unspecified value.
 void DynaRecCPU::recLSCz(uint32_t code) { emitCopUnusableCheck((code >> 26) & 3); }
 
-// Raises a coprocessor unusable exception, and leaves the block, if SR.CUz is clear, or with userModeOnly, if
-// SR.CUz is clear and the CPU is in user mode (KUc set). Code emitted after this only runs with the
-// coprocessor usable.
-void DynaRecCPU::emitCopUnusableCheck(unsigned z, bool userModeOnly) {
-    Label usable;
-
-    flushRegs();
-    if (userModeOnly) {
-        gen.mov(eax, dword[contextPointer + COP0_OFFSET(12)]);
-        gen.and_(eax, (0x10000000 << z) | 2);
-        gen.cmp(eax, 2);
-        gen.jne(usable, Xbyak::CodeGenerator::T_NEAR);
-    } else {
-        gen.test(dword[contextPointer + COP0_OFFSET(12)], 0x10000000 << z);
-        gen.jnz(usable, Xbyak::CodeGenerator::T_NEAR);
-    }
-
+// Raises an exception, and leaves the block. The guest registers have to be current already. This doesn't change
+// what the compiler knows, so it can be emitted behind a condition.
+void DynaRecCPU::emitExceptionExit(uint32_t cause) {
     // The load started by the previous instruction still lands
     if (m_firstInstruction && m_fullLoadDelayEmulation) {
         Label noDelayedLoad;
@@ -1352,14 +1345,83 @@ void DynaRecCPU::emitCopUnusableCheck(unsigned z, bool userModeOnly) {
     }
     emitGTEFlushQueue(true);
 
-    emitExceptionCall(Exception::CoprocessorUnusable);
+    emitExceptionCall(cause);
     if constexpr (ENABLE_PROFILER) {
         endProfiling();
     }
     gen.add(qword[contextPointer + CYCLE_OFFSET],
             (m_instructionCount + m_romInstructionCount * PCSX::Emulator::ROM_EXTRA_BIAS) * PCSX::Emulator::BIAS);
     gen.jmp((void*)m_returnFromBlock);
+}
 
+// Raises an overflow exception, and leaves the block, if rs + rt or rs - rt overflows as a signed operation. The
+// second operand is imm when there is one. The allocated registers are only written back on the way out, so the
+// code after this keeps them. Returns false if it always overflows, and then the destination isn't to be written.
+bool DynaRecCPU::emitOverflowCheck(OverflowOp op, int rs, int rt, std::optional<uint32_t> imm) {
+    constexpr uint32_t cause = static_cast<uint32_t>(Exception::ArithmeticOverflow) << 2;
+    const bool lhsConst = m_gprs[rs].isConst();
+    const bool rhsConst = imm.has_value() || m_gprs[rt].isConst();
+    const uint32_t rhs = imm.value_or(rhsConst ? m_gprs[rt].val : 0);
+
+    if (rhsConst && (rhs == 0)) return true;
+    if (lhsConst && (m_gprs[rs].val == 0) && (op == OverflowOp::Add)) return true;
+
+    if (lhsConst && rhsConst) {
+        const int64_t a = int32_t(m_gprs[rs].val);
+        const int64_t b = int32_t(rhs);
+        const int64_t result = op == OverflowOp::Add ? a + b : a - b;
+        if (result == int32_t(result)) return true;
+        syncRegisters(1, 31);
+        emitExceptionExit(cause);
+        m_pcWrittenBack = true;
+        m_stopCompiling = true;
+        m_linkedPC = std::nullopt;
+        return false;
+    }
+
+    if (lhsConst) {
+        allocateReg(rt);
+    } else if (rhsConst) {
+        allocateReg(rs);
+    } else {
+        alloc_rt_rs(m_regs.code);
+    }
+    Label noOverflow;
+    if (lhsConst) {
+        gen.mov(eax, m_gprs[rs].val);
+    } else {
+        gen.mov(eax, m_gprs[rs].allocatedReg);
+    }
+    if (rhsConst) {
+        op == OverflowOp::Add ? gen.add(eax, rhs) : gen.sub(eax, rhs);
+    } else {
+        op == OverflowOp::Add ? gen.add(eax, m_gprs[rt].allocatedReg) : gen.sub(eax, m_gprs[rt].allocatedReg);
+    }
+    gen.jno(noOverflow, Xbyak::CodeGenerator::T_NEAR);
+    syncRegisters(1, 31);
+    emitExceptionExit(cause);
+    gen.L(noOverflow);
+    return true;
+}
+
+// Raises a coprocessor unusable exception, and leaves the block, if SR.CUz is clear, or with userModeOnly, if
+// SR.CUz is clear and the CPU is in user mode (KUc set). Code emitted after this only runs with the
+// coprocessor usable.
+void DynaRecCPU::emitCopUnusableCheck(unsigned z, bool userModeOnly) {
+    Label usable;
+
+    flushRegs();
+    if (userModeOnly) {
+        gen.mov(eax, dword[contextPointer + COP0_OFFSET(12)]);
+        gen.and_(eax, (0x10000000 << z) | 2);
+        gen.cmp(eax, 2);
+        gen.jne(usable, Xbyak::CodeGenerator::T_NEAR);
+    } else {
+        gen.test(dword[contextPointer + COP0_OFFSET(12)], 0x10000000 << z);
+        gen.jnz(usable, Xbyak::CodeGenerator::T_NEAR);
+    }
+
+    emitExceptionExit((static_cast<uint32_t>(Exception::CoprocessorUnusable) << 2) | (z << 28));
     gen.L(usable);
 }
 
@@ -1954,11 +2016,12 @@ void DynaRecCPU::recException(Exception e) {
     m_stopCompiling = true;
     m_linkedPC = std::nullopt;  // The exception replaces the PC that a branch before us linked to
     if (m_inDelaySlot) flushRegs();  // targetsNextInstruction may look at what the branch compared
-    emitExceptionCall(e);
+    prepareForCall();
+    emitExceptionCall(static_cast<uint32_t>(e) << 2);
 }
 
-// Raises an exception on the instruction being compiled. Clobbers eax.
-void DynaRecCPU::emitExceptionCall(Exception e) {
+// Raises an exception on the instruction being compiled. Clobbers eax, and leaves what the compiler knows alone.
+void DynaRecCPU::emitExceptionCall(uint32_t cause) {
     if (m_inDelaySlot) {
         const auto nextOffset = (uintptr_t)&m_exceptionNextPC - (uintptr_t)this;
         if (m_slotNextPC) {
@@ -1969,10 +2032,10 @@ void DynaRecCPU::emitExceptionCall(Exception e) {
         }
     }
     loadThisPointer(arg1.cvt64());
-    gen.moveImm(arg2, static_cast<uint32_t>(e) << 2);
+    gen.moveImm(arg2, cause);
     gen.moveImm(arg3, m_inDelaySlot ? m_slotBranchPC | 1 : 0);
     gen.mov(dword[contextPointer + PC_OFFSET], m_instructionPC);
-    call(exceptionWrapper);
+    gen.callFunc(exceptionWrapper);
 }
 
 void DynaRecCPU::recSYSCALL(uint32_t code) { recException(Exception::Syscall); }

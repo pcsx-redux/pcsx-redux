@@ -146,6 +146,37 @@ TEST(SPUAdsr, VoicesShareTheStepGrid) {
     }
 }
 
+// Above 6000h an exponential attack steps a quarter as often, but at most every 32768 samples. At
+// shifts 30 and 31 the slower rate overflows, and they step every 32 and 64 (SCPH-1001, 5501, 7001).
+TEST(SPUAdsr, SlowestExponentialAttacksOverflowPastTheKnee) {
+    static constexpr struct {
+        int rate;
+        uint64_t period;
+        int step;
+    } c_cases[] = {{0x61, 32768, 6}, {0x6a, 32768, 5}, {0x74, 32768, 7}, {0x78, 32, 7},
+                   {0x79, 32, 6},    {0x7b, 32, 4},    {0x7c, 64, 7},    {0x7e, 64, 5}};
+    for (const auto& c : c_cases) {
+        SCOPED_TRACE(c.rate);
+        AdsrEnvelope env;
+        program(env, 15, 0, c.rate);
+        env.ex().get<PCSX::SPU::exAttackModeExp>().value = 1;
+        env.setLevel(0x7000);
+        bool on = true;
+        int last = 0x7000;
+        std::vector<uint64_t> at;
+        for (uint64_t s = 0; at.size() < 3 && s < 4 * 32768; s++) {
+            const int now = env.step(false, on, s);
+            if (now == last) continue;
+            EXPECT_EQ(now - last, c.step);
+            last = now;
+            at.push_back(s);
+        }
+        ASSERT_EQ(at.size(), 3);
+        EXPECT_EQ(at[1] - at[0], c.period);
+        EXPECT_EQ(at[2] - at[1], c.period);
+    }
+}
+
 TEST(SPUAdsr, MidDecaySettlesAtSustain14) {
     // Silicon ENVX sequence, one step per sample, settling ~0.75ms after the peak.
     const std::vector<int> silicon = {0x3800, 0x7000, 0x7fff, 0x7fbf, 0x7f7f, 0x7f3f, 0x7eff, 0x7ebf, 0x7e7f,

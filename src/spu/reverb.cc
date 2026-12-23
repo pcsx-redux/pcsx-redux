@@ -29,41 +29,21 @@
 
 ////////////////////////////////////////////////////////////////////////
 
-void PCSX::SPU::ReverbUnit::start(SPUCHAN* voice, uint16_t spuCtrl) {
-    voice->data.get<Chan::RVBActive>().value = voice->data.get<Chan::Reverb>().value && (spuCtrl & kReverbMasterEnable);
-}
-
-////////////////////////////////////////////////////////////////////////
-
 // Helper for Neill's reverb: re-initializes the reverb mixing buffer.
 void PCSX::SPU::ReverbUnit::init(int nssize) { memset(mixStart, 0, nssize * 2 * 4); }
 
 ////////////////////////////////////////////////////////////////////////
 
-void PCSX::SPU::ReverbUnit::store(SPUCHAN* voice, int ns) {
-    const int sendLeft = (voice->data.get<Chan::sval>().value * voice->volume.left()) / 0x4000;
-    const int sendRight = (voice->data.get<Chan::sval>().value * voice->volume.right()) / 0x4000;
-
-    // Every active reverb voice is summed into the mixing buffer, interleaved.
-    ns <<= 1;
-    mixStart[ns] += sendLeft;
-    mixStart[ns + 1] += sendRight;
-}
-
-////////////////////////////////////////////////////////////////////////
-
-// Resolve a work-area offset to a sample index, wrapping at both ends. Offsets
-// arrive in 32-bit units, hence the * 4.
+// Resolve a work-area offset to a sample index. Offsets arrive in 8 byte units,
+// hence the * 4. The hardware wraps once, at the top of sound RAM, and never checks
+// the result against the bottom of the work area: an offset larger than the area, or
+// a negative one, lands below it. Measured on SCPH-1001, 5501, 7001 and 9002.
 int PCSX::SPU::ReverbUnit::wrapOffset(int offset, int extraSample) const {
-    offset = offset * 4 + rvb.CurrAddr + extraSample;
-    // The work area runs from StartAddr to the end of SPU RAM and is circular in
-    // both directions. StartAddr is a register value * 4, so size is never 0.
-    const int size = 0x40000 - rvb.StartAddr;
-    int rel = (offset - rvb.StartAddr) % size;
-    if (rel < 0) rel += size;
-    offset = rvb.StartAddr + rel;
-    if (offset == irqIndex) irqHit = true;
-    return offset;
+    constexpr int kRamSamples = 0x40000;
+    int index = rvb.CurrAddr + ((offset * 4 + extraSample) & (kRamSamples - 1));
+    if (index >= kRamSamples) index = (index - kRamSamples + rvb.StartAddr) & (kRamSamples - 1);
+    if (index == irqIndex) irqHit = true;
+    return index;
 }
 
 int PCSX::SPU::ReverbUnit::getBuffer(int offset, uint16_t* spuMem) const {
@@ -82,41 +62,41 @@ namespace {
 // psx-spx "Reverb Buffer Resampling": input to and output from the reverb unit are
 // resampled with this 39-tap FIR.
 //
-// Normalisation, worked from the table rather than assumed: all 39 taps sum to 32766
-// (~0x8000), so the DECIMATING direction divides by 0x8000. Upsampling zero-stuffs, so
-// the two output phases split the taps - the odd indices contribute only h[19]=0x4000
-// (a passthrough of the raw 22kHz sample) and the even indices sum to 16382 (~0x4000).
-// The INTERPOLATING direction therefore divides by 0x4000. Getting those two the same
-// way round would present as a plausible 2x gain error rather than as a filter fault.
+// Down, all 39 taps count, and they add up to 7FFEh. Up, every other input is a zero: one
+// phase is the centre tap alone, which passes the sample, and the other is the even taps,
+// which add up to 3FFEh.
 constexpr int kFir[39] = {
     -0x0001, 0x0000, 0x0002, 0x0000,  -0x000A, 0x0000, 0x0023, 0x0000, -0x0067, 0x0000,  0x010A, 0x0000, -0x0268,
     0x0000,  0x0534, 0x0000, -0x0B90, 0x0000,  0x2806, 0x4000, 0x2806, 0x0000,  -0x0B90, 0x0000, 0x0534, 0x0000,
     -0x0268, 0x0000, 0x010A, 0x0000,  -0x0067, 0x0000, 0x0023, 0x0000, -0x000A, 0x0000,  0x0002, 0x0000, -0x0001,
 };
-// The histories it runs over are per-unit state (ReverbUnit::m_h44L and friends). The FIR
-// is centred, so a causal implementation runs a fixed delay (19 samples in / 10 ticks
-// out). That is harmless here: p3-compare.py scores modulo rotation, so a constant group
-// delay costs nothing.
-// A hardware fixed-point datapath keeps the upper multiplier bits, which is an
-// arithmetic shift, i.e. floor. C's / rounds toward zero, so the two differ by one
-// LSB on every negative product; the shift is the one that matches the silicon.
-inline int rdiv15(int64_t v) { return (int)(v >> 15); }
-inline int rdiv14(int64_t v) { return (int)(v >> 14); }
-// Every named intermediate of the spec formula (Lin, IIR_INPUT, ACC, the running
-// Lout/Rout between the APF clauses) is saturated to the 16-bit rail, mirroring a
-// datapath whose registers are 16 bits wide rather than only clamping on the way to
-// memory.
-inline int sat16(int v) { return std::clamp(v, -32768, 32767); }
+// The histories it runs over are per-unit state (ReverbUnit::m_h44L and friends).
+
+// The arithmetic is the hardware's, bit for bit: every product keeps one bit below the result,
+// they are added up in full width, and the sum is halved and clamped once at the end of each
+// stage. Measured by reading back a work area filled with noise (nugget tests/spu/reverb-core),
+// SCPH-1001, 5501 and 7001.
+inline int product(int a, int b) { return (a * b) >> 14; }
+inline int finish(int sum) { return std::clamp(sum >> 1, -32768, 32767); }
+// The all-pass coefficients also count negated, and -(-8000h) does not fit.
+inline int negated(int coefficient) { return std::min(-coefficient, 32767); }
 inline int firDecimate(const int* h) {
-    int64_t a = 0;
-    for (int i = 0; i < 39; i++) a += (int64_t)kFir[i] * h[i];
-    return rdiv15(a);
+    int sum = 0;
+    for (int i = 0; i < 39; i++) sum += product(kFir[i], h[i]);
+    return finish(sum);
 }
-inline int firInterp(const int* h, bool passthrough) {
-    if (passthrough) return h[10];
-    int64_t a = 0;
-    for (int i = 0; i < 39; i += 2) a += (int64_t)kFir[i] * h[i / 2];
-    return rdiv14(a);
+inline int firInterp(const int* h) {
+    int sum = 0;
+    for (int i = 0; i < 39; i += 2) sum += (kFir[i] * h[i / 2]) >> 13;
+    return finish(sum);
+}
+// The one pole filter in front of each reflection. -8000h, which would be 2 for the old value,
+// gives -2 instead, and nothing when the old value is -8000h too.
+inline int reflect(int input, int previous, int alpha) {
+    const int feedback = alpha != -0x8000      ? product(previous, (0x8000 - alpha) & ~1)
+                         : previous == -0x8000 ? 0
+                                               : -4 * previous;
+    return finish(product(input, alpha) + feedback);
 }
 }  // namespace
 
@@ -127,7 +107,6 @@ void PCSX::SPU::ReverbUnit::resetFilterState() {
     std::fill(std::begin(m_h22L), std::end(m_h22L), 0);
     std::fill(std::begin(m_h22R), std::end(m_h22R), 0);
     m_altLeftTick = false;
-    m_callCount = 0;
 }
 
 void PCSX::SPU::ReverbUnit::firPushIn(int l, int r) {
@@ -139,23 +118,14 @@ void PCSX::SPU::ReverbUnit::firPushIn(int l, int r) {
     m_h44R[0] = r;
 }
 
-// The FIR histories and the L/R parity are reverb-unit state too; a reset that left
-// them would replay the previous tail through h22[9].
+// The FIR histories are reverb-unit state too; a reset that left them would replay the previous tail through h22[9].
 void PCSX::SPU::ReverbUnit::reset() {
     memset((void*)&rvb, 0, sizeof(REVERBInfo));
     resetFilterState();
 }
 
-int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
+int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, uint16_t spuCtrl) {
     // This function is called at 44.1 kHz.
-    // Reverb is off.
-    if (!rvb.StartAddr) {
-        rvb.lastWetLeft = rvb.lastWetRight = rvb.wetLeft = rvb.wetRight = 0;
-        return 0;
-    }
-
-    m_callCount++;
-
     // psx-spx: the unit spends "one 44100h cycle on left calculations, and the next on
     // right". A complete 22.05kHz iteration is therefore two 44.1kHz cycles, each half
     // running the same formula against that channel's half of the register set, and the
@@ -164,9 +134,11 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
     // master enable bit is clear. That bit only gates writes into the buffer.
     // Games that stream audio into the work area depend on this.
     const bool writeEnabled = (spuCtrl & kReverbMasterEnable) != 0;
-    firPushIn(*(mixStart + (ns << 1)), *(mixStart + (ns << 1) + 1));
-    m_altLeftTick = (m_callCount & 1) != 0;
-    const int in = sat16(m_altLeftTick ? firDecimate(m_h44L) : firDecimate(m_h44R));
+    firPushIn(finish(mixStart[ns << 1]), finish(mixStart[(ns << 1) + 1]));
+    // Consoles take a voice keyed on into the left side on the same one of its samples every time:
+    // the turns and the key-on service run off one clock (nugget tests/spu/reverb-core).
+    m_altLeftTick = (position & 1) == 0;
+    const int in = firDecimate(m_altLeftTick ? m_h44L : m_h44R);
     const int sSame = m_altLeftTick ? rvb.IIR_SRC_A0 : rvb.IIR_SRC_A1;
     const int dSame = m_altLeftTick ? rvb.IIR_DEST_A0 : rvb.IIR_DEST_A1;
     const int sDiff = m_altLeftTick ? rvb.IIR_SRC_B0 : rvb.IIR_SRC_B1;
@@ -179,10 +151,8 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
     const int mA = m_altLeftTick ? rvb.MIX_DEST_A0 : rvb.MIX_DEST_A1;
     const int mB = m_altLeftTick ? rvb.MIX_DEST_B0 : rvb.MIX_DEST_B1;
     auto at = [&](int off, int extra) { return (int)reinterpret_cast<int16_t*>(spuMem)[wrapOffset(off, extra)]; };
-    const int iirSame =
-        sat16(rdiv15((int64_t)(getBuffer(sSame, spuMem) * rvb.IIR_COEF)) + rdiv15((int64_t)(in * inCoef)));
-    const int iirDiff =
-        sat16(rdiv15((int64_t)(getBuffer(sDiff, spuMem) * rvb.IIR_COEF)) + rdiv15((int64_t)(in * inCoef)));
+    const int inSame = finish(product(in, inCoef) + product(getBuffer(sSame, spuMem), rvb.IIR_COEF));
+    const int inDiff = finish(product(in, inCoef) + product(getBuffer(sDiff, spuMem), rvb.IIR_COEF));
     // psx-spx stores the IIR result at [mLSAME] and reads the previous value back
     // from [mLSAME-2], i.e. the destination cell itself one 16-bit sample earlier -
     // hence the -1 extraSample on the read and none on the store.
@@ -192,52 +162,32 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
         touch(dDiff, -1);
         touch(dDiff, 0);
     } else {
-        setBuffer<0>(
-            dSame,
-            rdiv15((int64_t)(iirSame * rvb.IIR_ALPHA)) + rdiv15((int64_t)(at(dSame, -1) * (32768L - rvb.IIR_ALPHA))),
-            spuMem);
-        setBuffer<0>(
-            dDiff,
-            rdiv15((int64_t)(iirDiff * rvb.IIR_ALPHA)) + rdiv15((int64_t)(at(dDiff, -1) * (32768L - rvb.IIR_ALPHA))),
-            spuMem);
+        setBuffer<0>(dSame, reflect(inSame, at(dSame, -1), rvb.IIR_ALPHA), spuMem);
+        setBuffer<0>(dDiff, reflect(inDiff, at(dDiff, -1), rvb.IIR_ALPHA), spuMem);
     }
-    int out = sat16(rdiv15((int64_t)(getBuffer(c1, spuMem) * rvb.ACC_COEF_A)) +
-                    rdiv15((int64_t)(getBuffer(c2, spuMem) * rvb.ACC_COEF_B)) +
-                    rdiv15((int64_t)(getBuffer(c3, spuMem) * rvb.ACC_COEF_C)) +
-                    rdiv15((int64_t)(getBuffer(c4, spuMem) * rvb.ACC_COEF_D)));
-    // psx-spx "SPU Reverb Formula", APF1 then APF2, three clauses each:
-    //   Lout=Lout-vAPF1*[mLAPF1-dAPF1], [mLAPF1]=Lout, Lout=Lout*vAPF1+[mLAPF1-dAPF1]
-    //   Lout=Lout-vAPF2*[mLAPF2-dAPF2], [mLAPF2]=Lout, Lout=Lout*vAPF2+[mLAPF2-dAPF2]
-    //   LeftOutput = Lout*vLOUT          (all products divided by 8000h)
+    // psx-spx "SPU Reverb Formula", the four comb taps, then APF1 and APF2. What an all-pass
+    // stage hands on is never clamped by itself: it is a part of the next stage's sum.
+    const int comb = product(getBuffer(c1, spuMem), rvb.ACC_COEF_A) + product(getBuffer(c2, spuMem), rvb.ACC_COEF_B) +
+                     product(getBuffer(c3, spuMem), rvb.ACC_COEF_C) + product(getBuffer(c4, spuMem), rvb.ACC_COEF_D);
     const int tapA = getBuffer(mA - rvb.FB_SRC_A, spuMem);
-    out = sat16(out - rdiv15((int64_t)(tapA * rvb.FB_ALPHA)));
+    int out = finish(comb + product(tapA, negated(rvb.FB_ALPHA)));
     if (writeEnabled) {
         setBuffer<0>(mA, out, spuMem);
     } else {
         touch(mA, 0);
     }
-    out = sat16(rdiv15((int64_t)(out * rvb.FB_ALPHA)) + tapA);
     const int tapB = getBuffer(mB - rvb.FB_SRC_B, spuMem);
-    out = sat16(out - rdiv15((int64_t)(tapB * rvb.FB_X)));
+    out = finish(product(out, rvb.FB_ALPHA) + 2 * tapA + product(tapB, negated(rvb.FB_X)));
     if (writeEnabled) {
         setBuffer<0>(mB, out, spuMem);
     } else {
         touch(mB, 0);
     }
-    out = sat16(rdiv15((int64_t)(out * rvb.FB_X)) + tapB);
-    // vLOUT/vROUT are signed 16bit and their products divide by 8000h, not 4000h.
-    // registers.cc assigns these from a uint16_t with no cast, unlike every other
-    // reverb coefficient there, so sign-extend at the point of use.
-    const int vol = m_altLeftTick ? (int)(int16_t)rvb.VolLeft : (int)(int16_t)rvb.VolRight;
-    const int wet = rdiv15((int64_t)out * vol);
-    if (m_altLeftTick) {
-        rvb.wetLeft = wet;
-        for (int i = 19; i > 0; i--) m_h22L[i] = m_h22L[i - 1];
-        m_h22L[0] = wet;
-    } else {
-        rvb.wetRight = wet;
-        for (int i = 19; i > 0; i--) m_h22R[i] = m_h22R[i - 1];
-        m_h22R[0] = wet;
+    out = finish(product(out, rvb.FB_X) + 2 * tapB);
+    int* const history = m_altLeftTick ? m_h22L : m_h22R;
+    for (int i = kFirOutTaps - 1; i > 0; i--) history[i] = history[i - 1];
+    history[0] = out;
+    if (!m_altLeftTick) {
         // Address advances once per COMPLETE 22.05kHz iteration, after both halves.
         rvb.CurrAddr++;
         if (rvb.CurrAddr > 0x3ffff) rvb.CurrAddr = rvb.StartAddr;
@@ -246,8 +196,9 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint16_t* spuMem, uint16_t spuCtrl) {
     // and the centre-tap passthrough on the other one, which puts the wet output one
     // phase earlier than pairing them the obvious way round. h22[9] and not h22[10]:
     // on the off cycle h22[10] is 21 ticks old, so the parity swap on its own would
-    // jitter the group delay between 19 and 21.
-    return m_altLeftTick ? firInterp(m_h22L, false) : m_h22L[9];
+    // jitter the group delay between 19 and 21. The output volume comes after the filter.
+    // registers.cc assigns it from a uint16_t with no cast, unlike the coefficients.
+    return product(m_altLeftTick ? firInterp(m_h22L) : m_h22L[9], static_cast<int16_t>(rvb.VolLeft));
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -256,7 +207,7 @@ int PCSX::SPU::ReverbUnit::mixRight() {
     // The mirror of the left output stage: mixLeft has already run for this 44.1kHz
     // cycle and left m_altLeftTick set, so the right channel takes the interpolating
     // polyphase on its own compute cycle and the passthrough on the other one.
-    return !m_altLeftTick ? firInterp(m_h22R, false) : m_h22R[9];
+    return product(m_altLeftTick ? m_h22R[9] : firInterp(m_h22R), static_cast<int16_t>(rvb.VolRight));
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -341,98 +292,4 @@ They appear to be signed.  They can be negative.
 None of the documented presets make them negative, though.
 
 Yes, 1DF0 and 1DF2 appear to be backwards.  Not a typo.
-
------------------------------------------------------------------------------
-
-What it does
-------------
-
-We take all reverb sources:
-- regular channels that have the reverb bit on
-- cd and external sources, if their reverb bits are on
-and mix them into one stereo 44100hz signal.
-
-Lowpass/downsample that to 22050hz.  The PSX uses a proper bandlimiting
-algorithm here, but I haven't figured out the hysterically exact specifics.
-I use an 8-tap filter with these coefficients, which are nice but probably
-not the real ones:
-
-0.037828187894
-0.157538631280
-0.321159685278
-0.449322115345
-0.449322115345
-0.321159685278
-0.157538631280
-0.037828187894
-
-So we have two input samples (INPUT_SAMPLE_L, INPUT_SAMPLE_R) every 22050hz.
-
-* IN MY EMULATION, I divide these by 2 to make it clip less.
-  (and of course the L/R output coefficients are adjusted to compensate)
-  The real thing appears to not do this.
-
-At every 22050hz tick:
-- If the reverb bit is enabled (bit 7 of 1DAA), execute the reverb
-  steady-state algorithm described below
-- AFTERWARDS, retrieve the "wet out" L and R samples from the reverb buffer
-  (This part may not be exactly right and I guessed at the coefs. TODO: check later.)
-  L is: 0.333 * (buffer[MIX_DEST_A0] + buffer[MIX_DEST_B0])
-  R is: 0.333 * (buffer[MIX_DEST_A1] + buffer[MIX_DEST_B1])
-- Advance the current buffer position by 1 sample
-
-The wet out L and R are then upsampled to 44100hz and played at the
-"reverberation depth left/right" (1D84/1D86) volume, independent of the main
-volume.
-
------------------------------------------------------------------------------
-
-Reverb steady-state
--------------------
-
-The reverb steady-state algorithm is fairly clever, and of course by
-"clever" I mean "batshit insane".
-
-buffer[x] is relative to the current buffer position, not the beginning of
-the buffer.  Note that all buffer offsets must wrap around so they're
-contained within the reverb work area.
-
-Clipping is performed at the end... maybe also sooner, but definitely at
-the end.
-
-IIR_INPUT_A0 = buffer[IIR_SRC_A0] * IIR_COEF + INPUT_SAMPLE_L * IN_COEF_L;
-IIR_INPUT_A1 = buffer[IIR_SRC_A1] * IIR_COEF + INPUT_SAMPLE_R * IN_COEF_R;
-IIR_INPUT_B0 = buffer[IIR_SRC_B0] * IIR_COEF + INPUT_SAMPLE_L * IN_COEF_L;
-IIR_INPUT_B1 = buffer[IIR_SRC_B1] * IIR_COEF + INPUT_SAMPLE_R * IN_COEF_R;
-
-IIR_A0 = IIR_INPUT_A0 * IIR_ALPHA + buffer[IIR_DEST_A0] * (1.0 - IIR_ALPHA);
-IIR_A1 = IIR_INPUT_A1 * IIR_ALPHA + buffer[IIR_DEST_A1] * (1.0 - IIR_ALPHA);
-IIR_B0 = IIR_INPUT_B0 * IIR_ALPHA + buffer[IIR_DEST_B0] * (1.0 - IIR_ALPHA);
-IIR_B1 = IIR_INPUT_B1 * IIR_ALPHA + buffer[IIR_DEST_B1] * (1.0 - IIR_ALPHA);
-
-buffer[IIR_DEST_A0 + 1sample] = IIR_A0;
-buffer[IIR_DEST_A1 + 1sample] = IIR_A1;
-buffer[IIR_DEST_B0 + 1sample] = IIR_B0;
-buffer[IIR_DEST_B1 + 1sample] = IIR_B1;
-
-ACC0 = buffer[ACC_SRC_A0] * ACC_COEF_A +
-       buffer[ACC_SRC_B0] * ACC_COEF_B +
-       buffer[ACC_SRC_C0] * ACC_COEF_C +
-       buffer[ACC_SRC_D0] * ACC_COEF_D;
-ACC1 = buffer[ACC_SRC_A1] * ACC_COEF_A +
-       buffer[ACC_SRC_B1] * ACC_COEF_B +
-       buffer[ACC_SRC_C1] * ACC_COEF_C +
-       buffer[ACC_SRC_D1] * ACC_COEF_D;
-
-FB_A0 = buffer[MIX_DEST_A0 - FB_SRC_A];
-FB_A1 = buffer[MIX_DEST_A1 - FB_SRC_A];
-FB_B0 = buffer[MIX_DEST_B0 - FB_SRC_B];
-FB_B1 = buffer[MIX_DEST_B1 - FB_SRC_B];
-
-buffer[MIX_DEST_A0] = ACC0 - FB_A0 * FB_ALPHA;
-buffer[MIX_DEST_A1] = ACC1 - FB_A1 * FB_ALPHA;
-buffer[MIX_DEST_B0] = (FB_ALPHA * ACC0) - FB_A0 * (FB_ALPHA^0x8000) - FB_B0 * FB_X;
-buffer[MIX_DEST_B1] = (FB_ALPHA * ACC1) - FB_A1 * (FB_ALPHA^0x8000) - FB_B1 * FB_X;
-
------------------------------------------------------------------------------
 */

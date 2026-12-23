@@ -243,7 +243,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // In a delay slot, where its branch goes. Without a value the branch wrote that to the guest PC.
     std::optional<uint32_t> m_slotNextPC = std::nullopt;
     uint32_t m_exceptionNextPC = 0;  // The same at run time, for exceptionWrapper
-    void emitExceptionCall(Exception e);
+    void emitExceptionCall(uint32_t cause);
 
     template <LoadingMode mode = LoadingMode::Load>
     void reserveReg(int index);
@@ -268,7 +268,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     static bool usesArgumentRegisters(uint32_t addr, bool write) {
         return addr == 0x1f802094 || (!write && (addr == 0x1f80208c || addr == 0x1f802090));
     }
-    void syncArgumentRegisters();
+    void syncArgumentRegisters() { syncRegisters(4, 5); }
+    void syncRegisters(int first, int last);
     void handleKernelCall();
     void emitDispatcher();
     void uncompileAll();
@@ -646,6 +647,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void recSpecial(uint32_t code);
 
     void recADD(uint32_t code);
+    void recADDI(uint32_t code);
     void recADDIU(uint32_t code);
     void recADDU(uint32_t code);
     void recAND(uint32_t code);
@@ -661,6 +663,9 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void recCOP1or3(uint32_t code);
     void recLSCz(uint32_t code);
     void emitCopUnusableCheck(unsigned z, bool userModeOnly = false);
+    void emitExceptionExit(uint32_t cause);
+    enum class OverflowOp { Add, Sub };
+    bool emitOverflowCheck(OverflowOp op, int rs, int rt, std::optional<uint32_t> imm = std::nullopt);
     void emitCu2Check() {
         if (m_cu2Checked) return;
         emitCopUnusableCheck(2);
@@ -788,7 +793,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     const recompilationFunc m_recBSC[64] = {
         &DynaRecCPU::recSpecial, &DynaRecCPU::recREGIMM,  &DynaRecCPU::recJ,       &DynaRecCPU::recJAL,      // 00
         &DynaRecCPU::recBEQ,     &DynaRecCPU::recBNE,     &DynaRecCPU::recBLEZ,    &DynaRecCPU::recBGTZ,     // 04
-        &DynaRecCPU::recADDIU,   &DynaRecCPU::recADDIU,   &DynaRecCPU::recSLTI,    &DynaRecCPU::recSLTIU,    // 08
+        &DynaRecCPU::recADDI,    &DynaRecCPU::recADDIU,   &DynaRecCPU::recSLTI,    &DynaRecCPU::recSLTIU,    // 08
         &DynaRecCPU::recANDI,    &DynaRecCPU::recORI,     &DynaRecCPU::recXORI,    &DynaRecCPU::recLUI,      // 0c
         &DynaRecCPU::recCOP0,    &DynaRecCPU::recCOP1or3, &DynaRecCPU::recCOP2,    &DynaRecCPU::recCOP1or3,  // 10
         &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 14

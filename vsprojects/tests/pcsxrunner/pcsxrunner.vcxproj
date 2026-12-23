@@ -280,6 +280,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\binloader-symbols.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\profiler.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\openbios-fallback.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\overflow.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\hwevents.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump-deinterlace.cc" />
@@ -337,6 +338,7 @@
     <ClCompile Include="..\..\..\tests\modconv-layout.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />
+    <ClCompile Include="..\..\..\tests\spu\mix.cc" />
     <ClCompile Include="..\..\..\tests\spu\overlay.cc" />
     <ClCompile Include="..\..\..\tests\modconv-stretch.cc" />
     <ClCompile Include="..\..\..\tests\spu\speed.cc" />

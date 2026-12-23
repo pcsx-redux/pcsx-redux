@@ -19,6 +19,8 @@
 
 #include "spu/interpolation.h"
 
+#include <algorithm>
+
 #include "spu/gauss.h"
 
 namespace PCSX::SPU {
@@ -104,7 +106,7 @@ void PCSX::SPU::Interpolator::interpolateUp() {
 
         m_state[0] = (m_state[0] * m_sinc) / 0x20000L;
         if (m_sinc <= 0x8000)
-            m_state[1] = m_state[2] - (m_state[0] * ((0x10000 / m_sinc) - 1));
+            m_state[1] = m_state[2] - (m_state[0] * ((0x10000 / std::max(1, m_sinc)) - 1));
         else
             m_state[1] += m_state[0];
     } else
@@ -128,18 +130,11 @@ void PCSX::SPU::Interpolator::interpolateDown() {
 
 ////////////////////////////////////////////////////////////////////////
 
-void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType, bool unmuted) {
-    // A muted voice stores silence; otherwise the sample is clamped.
-    if (!unmuted)
-        fa = 0;
-    else {
-        // The floor is -32768, not -32767: an ADPCM block can decode to the
-        // bottom of the int16 range, and clamping one short of it shaves an
-        // LSB that then rides into every interpolation window the sample
-        // appears in.
-        if (fa > 32767L) fa = 32767L;
-        if (fa < -32768L) fa = -32768L;
-    }
+void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType) {
+    // The floor is -32768, not -32767: an ADPCM block can decode to the bottom of the int16
+    // range, and clamping one short of it shaves an LSB that then rides into every
+    // interpolation window the sample appears in.
+    fa = std::clamp(fa, -32768, 32767);
 
     if (interpolationType >= 2) {
         // Gauss/cubic interpolation.

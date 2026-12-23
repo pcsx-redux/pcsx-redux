@@ -217,21 +217,23 @@ typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("ended"), 16> ECPEnded;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("untracked"), 17> ECPUntracked;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keyOnBlock"), 18> ECPKeyOnBlock;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keyOnLoop"), 19> ECPKeyOnLoop;
+// Where the walk is in the block: halfwords read in bits 0 to 7, output samples before the
+// first envelope step in 16 to 23. Bit 24 marks the field present, bit 25 a voice about to end.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("readout"), 20> ECPReadout;
 typedef Protobuf::Message<TYPESTRING("EnvelopeCheckpoint"), ECPKeyOnCycle, ECPServiceSample, ECPKeyOffCycle, ECPKeyedOn,
                           ECPCachedSample, ECPCachedState, ECPCachedVol, ECPCachedFraction, ECPCachedOn, ECPBlock,
                           ECPLoop, ECPIgnoreLoop, ECPLeft, ECPPos, ECPPitchStep, ECPEnded, ECPUntracked, ECPKeyOnBlock,
-                          ECPKeyOnLoop>
+                          ECPKeyOnLoop, ECPReadout>
     EnvelopeCheckpoint;
 typedef Protobuf::RepeatedField<EnvelopeCheckpoint, 24, TYPESTRING("envelopeCheckpoint"), 21> EnvelopeCheckpoints;
 
-// The reverb resampling FIR (SPU::ReverbUnit): the 39-tap input history, the 20-tap output
-// history, and the L/R parity. A state saved without them loads all zeroes, a reset filter.
+// The reverb resampling FIR (SPU::ReverbUnit): the 39-tap input history and the 20-tap output
+// history. A state saved without them loads all zeroes, a reset filter.
 typedef Protobuf::RepeatedField<Protobuf::Int32, 39, TYPESTRING("reverbFirInL"), 22> SPUReverbFirInL;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 39, TYPESTRING("reverbFirInR"), 23> SPUReverbFirInR;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 20, TYPESTRING("reverbFirOutL"), 24> SPUReverbFirOutL;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 20, TYPESTRING("reverbFirOutR"), 25> SPUReverbFirOutR;
-typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("reverbAltLeftTick"), 26> SPUReverbAltLeftTick;
-typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("reverbCallCount"), 27> SPUReverbCallCount;
+// Skip IDs 26 and 27, which side of the reverb was next: that follows from the sample position.
 // The reverb work-area address (REVERBInfo::CurrAddr), in samples. Zero in a state saved without it.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("reverbCurrAddr"), 28> SPUReverbCurrAddr;
 // The noise clock's position in its period, in samples. Older states carry noiseCount instead.
@@ -253,13 +255,23 @@ typedef Protobuf::Field<Protobuf::Int16, TYPESTRING("xaLastR"), 36> SPUXALastR;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("cdFeedCycle"), 37> SPUCDFeedCycle;
 // A sync-1 DMA4 waiting between blocks for SPUCNT's transfer mode. False in a state saved without it.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("dmaWaiting"), 38> SPUDMAWaiting;
+// ids 39 to 44 are taken by the XA resampler
+// Main volume's level, for a sweep. A state saved without it starts the sweep over from 0.
+typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelL"), 45> SPUMainLevelL;
+typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelR"), 46> SPUMainLevelR;
+// KON (bits 0 to 23) and KOFF as written, if the SPU has yet to look at them, and the CPU cycle of the
+// last of these writes.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keysOn"), 47> SPUKeysOn;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keysOff"), 48> SPUKeysOff;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("keysCycle"), 49> SPUKeysCycle;
 
 typedef Protobuf::Message<
     TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
     CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx,
     SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR,
-    SPUReverbAltLeftTick, SPUReverbCallCount, SPUReverbCurrAddr, SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL,
-    SPUXARingR, SPUXARingPos, SPUXAInputsTaken, SPUXALastL, SPUXALastR, SPUCDFeedCycle, SPUDMAWaiting>
+    SPUReverbCurrAddr, SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL, SPUXARingR, SPUXARingPos, SPUXAInputsTaken,
+    SPUXALastL, SPUXALastR, SPUCDFeedCycle, SPUDMAWaiting, SPUMainLevelL, SPUMainLevelR,
+    SPUKeysOn, SPUKeysOff, SPUKeysCycle>
     SPU;
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;
 
@@ -364,7 +376,7 @@ typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad1"), 81> SIOPad1;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad2"), 82> SIOPad2;
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("baud_timer_start"), 83> SIOBaudTimerStart;
 typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("baud_timer_remaining"), 84> SIOBaudTimerRemaining;
-typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("baud_timer_extra"), 85> SIOBaudTimerExtra;
+typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("baud_timer_first_running"), 85> SIOBaudTimerFirstRunning;
 
 typedef Protobuf::Message<
     TYPESTRING("SIO"), SIOBuffer, SIOStatusReg, SIOModeReg, SIOCtrlReg, SIOBaudReg, SIOBufferMaxIndex, SIOBufferIndex,
@@ -381,7 +393,7 @@ typedef Protobuf::Message<
     SIOMCD2CDirectoryFlag, SIOMCD2CChecksumIn, SIOMCD2CChecksumOut, SIOMCD2CCommandTicks, SIOMCD2CCurrentCommand,
     SIOMCD2CSector, SIOMCD2CDataOffset, SIOMCD2DTempBuffer, SIOMCD2DDirectoryFlag, SIOMCD2DChecksumIn,
     SIOMCD2DChecksumOut, SIOMCD2DCommandTicks, SIOMCD2DCurrentCommand, SIOMCD2DSector, SIOMCD2DDataOffset, SIOPad1,
-    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerExtra>
+    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning>
     SIO;
 typedef Protobuf::MessageField<SIO, TYPESTRING("sio"), 7> SIOField;
 // skip id 8
@@ -606,10 +618,10 @@ typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("baud_rate"), 9> SIO1StateB
 // skip id 10
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("baud_timer_start"), 11> SIO1StateBaudTimerStart;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("baud_timer_remaining"), 12> SIO1StateBaudTimerRemaining;
-typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("baud_timer_extra"), 13> SIO1StateBaudTimerExtra;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("baud_timer_first_running"), 13> SIO1StateBaudTimerFirstRunning;
 typedef Protobuf::Message<TYPESTRING("SIO1State"), SIO1StateVersion, SIO1StateData, SIO1StateStatus, SIO1StateMode,
                           SIO1StateControl, SIO1StateBaud, SIO1StateMisc, SIO1StateCycleCount, SIO1StateBaudRate,
-                          SIO1StateBaudTimerStart, SIO1StateBaudTimerRemaining, SIO1StateBaudTimerExtra>
+                          SIO1StateBaudTimerStart, SIO1StateBaudTimerRemaining, SIO1StateBaudTimerFirstRunning>
     SIO1State;
 typedef Protobuf::MessageField<SIO1State, TYPESTRING("sio1"), 18> SIO1StateField;
 

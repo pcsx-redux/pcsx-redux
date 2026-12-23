@@ -302,7 +302,8 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     }
                     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
                     fd = m_availableFDs.front();
-                    auto file = m_pcdrvFiles.insert(fd, new PCdrvFile(basepath / filename, FileOps::TRUNCATE));
+                    auto file =
+                        m_pcdrvFiles.insert(fd, new PCdrvFile(basepath / pathFromBytes(filename), FileOps::TRUNCATE));
                     file->m_relativeFilename = filename;
                     if ((*file)->failed()) {
                         regs.v0 = -1;
@@ -346,7 +347,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     }
                     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
                     PCdrvFiles::iterator file;
-                    auto path = basepath / filename;
+                    auto path = basepath / pathFromBytes(filename);
                     fd = m_availableFDs.front();
                     if (regs.a2 == 0) {
                         file = m_pcdrvFiles.insert(fd, new PCdrvFile(path));
@@ -553,12 +554,12 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
     return true;
 }
 
-void PCSX::R3000Acpu::restorePCdrvFile(const std::filesystem::path& filename, uint16_t fd, bool writable,
-                                       ssize_t readPosition, ssize_t writePosition) {
+void PCSX::R3000Acpu::restorePCdrvFile(const std::string& filename, uint16_t fd, bool writable, ssize_t readPosition,
+                                       ssize_t writePosition) {
     auto& emuSettings = g_emulator->settings;
     auto& debugSettings = emuSettings.get<Emulator::SettingDebugSettings>();
     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
-    auto path = basepath / filename;
+    auto path = basepath / pathFromBytes(filename);
     PCdrvFile* file;
     if (writable) {
         // Neither truncate nor append: the guest's writes go where its write position says.
@@ -577,7 +578,7 @@ void PCSX::R3000Acpu::restorePCdrvFile(const std::filesystem::path& filename, ui
         delete file;
         return;
     }
-    file->m_relativeFilename = filename.string();
+    file->m_relativeFilename = filename;
     if (readPosition < 0) {
         (*file)->rSeek(0, SEEK_END);
     } else {
@@ -619,15 +620,18 @@ void PCSX::R3000Acpu::branchTestEvents() {
     if (cycle >= g_emulator->m_counters->m_psxNextCounter) g_emulator->m_counters->update();
     g_emulator->dispatchVSync();
 
-    if (m_regs.spuInterrupt.exchange(false)) g_emulator->m_spu->interrupt();
+    // This runs on every branch, so only pay for the locked exchange when the flag is up.
+    if (m_regs.spuInterrupt.load(std::memory_order_relaxed) && m_regs.spuInterrupt.exchange(false)) {
+        g_emulator->m_spu->interrupt();
+    }
 
     const uint32_t scheduleMask = m_regs.scheduleMask;
 
-    int32_t lowestDistance = std::numeric_limits<int64_t>::max();
-    uint64_t lowestTarget = cycle;
     uint64_t* targets = m_regs.scheduleTargets;
 
-    if ((scheduleMask != 0) && (m_regs.lowestTarget < cycle)) {
+    if ((scheduleMask != 0) && (m_regs.lowestTarget <= cycle)) {
+        // The callbacks may schedule more events, which lowers this one too.
+        m_regs.lowestTarget = std::numeric_limits<int64_t>::max();
 #define checkAndUpdate(irq_, act)                             \
     {                                                         \
         constexpr unsigned irq = static_cast<unsigned>(irq_); \
@@ -636,9 +640,8 @@ void PCSX::R3000Acpu::branchTestEvents() {
             uint64_t target = targets[irq];                   \
             int64_t dist = target - cycle;                    \
             if (dist > 0) {                                   \
-                if (lowestDistance > dist) {                  \
-                    lowestDistance = dist;                    \
-                    lowestTarget = target;                    \
+                if (target < m_regs.lowestTarget) {           \
+                    m_regs.lowestTarget = target;             \
                 }                                             \
             } else {                                          \
                 m_regs.scheduleMask &= ~mask;                 \
@@ -659,7 +662,6 @@ void PCSX::R3000Acpu::branchTestEvents() {
         checkAndUpdate(Schedule::CDRDMA, g_emulator->m_cdrom->scheduledDmaCallback);
         checkAndUpdate(Schedule::LUA, g_emulator->m_lua->interrupt);
         checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->captureIrqDue(); });
-        m_regs.lowestTarget = lowestTarget;
     }
     auto& mem = g_emulator->m_mem;
     auto istat = mem->readHardwareRegister<Memory::ISTAT>();

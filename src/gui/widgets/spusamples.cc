@@ -20,13 +20,14 @@
 #include "gui/widgets/spusamples.h"
 
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 #include "core/spu.h"
 #include "core/system.h"
 #include "imgui.h"
 #include "implot/implot.h"
-#include "spu/adpcm.h"
+#include "supportpsx/adpcm.h"
 #include "spu/overlay.h"
 #include "spu/samplepitch.h"
 #include "support/file.h"
@@ -47,13 +48,11 @@ PCSX::Widgets::SPUSamples::SPUSamples(bool& show, std::vector<std::string>& favo
 
 void PCSX::Widgets::SPUSamples::decode(const uint8_t* spuRam, const Sample& sample, std::vector<float>& out) {
     out.clear();
-    // decodeBlock reads the block in place without writing it, but takes a mutable pointer.
-    uint8_t* ram = const_cast<uint8_t*>(spuRam);
-    SPU::AdpcmDecoder decoder;
-    decoder.reset();
+    std::array<int32_t, 2> history = {};
+    float samples[c_samplesPerBlock];
     for (uint32_t addr = sample.start; addr + c_blockSize <= sample.end; addr += c_blockSize) {
-        decoder.decodeBlock(ram + addr);
-        while (!decoder.bufferExhausted()) out.push_back(float(decoder.takeSample()));
+        ADPCM::Decoder::decodeSPUSamples(spuRam + addr, history, samples);
+        out.insert(out.end(), std::begin(samples), std::end(samples));
     }
 }
 

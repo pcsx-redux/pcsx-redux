@@ -24,7 +24,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "spu/adpcm.h"
+#include "supportpsx/adpcm.h"
 #include "spu/samplepitch.h"
 #include "supportpsx/rootkey.h"
 #include "supportpsx/sf2.h"
@@ -184,12 +184,12 @@ TEST(SPUSamplePitch, LoopDecodeKeepsTheFilterHistory) {
     EXPECT_EQ(pcm.size() % c_samplesPerBlock, 0u);
 
     // Reference: one decoder walking blocks 0, 1, 2, 1, 2, ...
-    PCSX::SPU::AdpcmDecoder decoder;
-    decoder.reset();
+    std::array<int32_t, 2> history = {};
     std::vector<int16_t> expected;
     for (unsigned b = 0; expected.size() < pcm.size(); b = b == 2 ? 1 : b + 1) {
-        decoder.decodeBlock(ram.data() + start + b * c_blockSize);
-        while (!decoder.bufferExhausted()) expected.push_back(int16_t(std::clamp(decoder.takeSample(), -32768, 32767)));
+        int16_t samples[c_samplesPerBlock];
+        PCSX::ADPCM::Decoder::decodeSPUSamples(ram.data() + start + b * c_blockSize, history, samples);
+        expected.insert(expected.end(), std::begin(samples), std::end(samples));
     }
     EXPECT_EQ(pcm, expected);
 

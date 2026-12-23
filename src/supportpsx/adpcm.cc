@@ -326,15 +326,13 @@ void PCSX::ADPCM::Encoder::processXABlock(const int16_t* input, uint8_t* output,
 
 void PCSX::ADPCM::Decoder::reset() { m_history = {}; }
 
-void PCSX::ADPCM::Decoder::decodeUnit(uint8_t header, unsigned maxFilter, const int32_t* expanded, int16_t* output,
-                                      unsigned outputStride, unsigned channel) {
+void PCSX::ADPCM::Decoder::decodeUnit(uint8_t header, const int32_t* expanded, int16_t* output, unsigned outputStride,
+                                      unsigned channel) {
     // Reserved shift values 13..15 behave the same as 9.
     unsigned shift = header & 0x0f;
     if (shift > 12) shift = 9;
-    // XA headers only have 2 bits of filter. SPU headers have more room, but the filter values past 4 are
-    // not documented; we treat them as filter 0, meaning no prediction.
-    unsigned filter = (header >> 4) & (maxFilter == 3 ? 0x03 : 0x07);
-    if (filter > maxFilter) filter = 0;
+    // XA headers only have 2 bits of filter.
+    const unsigned filter = (header >> 4) & 0x03;
     const int32_t f0 = c_filters[filter][0];
     const int32_t f1 = c_filters[filter][1];
     auto& history = m_history[channel];
@@ -355,14 +353,7 @@ void PCSX::ADPCM::Decoder::decodeUnit(uint8_t header, unsigned maxFilter, const 
 
 void PCSX::ADPCM::Decoder::decodeSPUBlock(const uint8_t* block, int16_t* output, uint8_t* flagsOut) {
     if (flagsOut) *flagsOut = block[1];
-    // Byte 2 holds sample 0 in its low nibble, and sample 1 in its high nibble, and so on.
-    int32_t expanded[28];
-    for (unsigned i = 0; i < 28; i++) {
-        int32_t nibble = (block[2 + i / 2] >> ((i & 1) * 4)) & 0x0f;
-        if (nibble >= 8) nibble -= 16;
-        expanded[i] = nibble * 4096;
-    }
-    decodeUnit(block[0], 4, expanded, output, 1, 0);
+    decodeSPUSamples(block, m_history[0], output);
 }
 
 unsigned PCSX::ADPCM::Decoder::decodeXASoundGroup(const uint8_t* group, int16_t* output, unsigned bitsPerSample,
@@ -393,10 +384,10 @@ unsigned PCSX::ADPCM::Decoder::decodeXASoundGroup(const uint8_t* group, int16_t*
         }
         const uint8_t header = group[4 + unit];
         if (channels == 1) {
-            decodeUnit(header, 3, expanded, output + unit * 28, 1, 0);
+            decodeUnit(header, expanded, output + unit * 28, 1, 0);
         } else {
             const unsigned channel = unit & 1;
-            decodeUnit(header, 3, expanded, output + (unit / 2) * 56 + channel, 2, channel);
+            decodeUnit(header, expanded, output + (unit / 2) * 56 + channel, 2, channel);
         }
     }
     return units * 28;
