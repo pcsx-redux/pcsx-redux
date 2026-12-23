@@ -21,9 +21,15 @@ uint64_t djbHash(const char* str, size_t len);
 
 local C = ffi.load 'SUPPORT_EXTRA'
 
--- The wasm build runs PUC-Lua, where load takes the string and loadstring and unpack are gone.
-local loadstring = loadstring or load
-local unpack = unpack or table.unpack
+-- The wasm build runs PUC-Lua, which has none of these three. They are globals there too, as the
+-- other scripts here and the ones users write for LuaJIT rely on them. A proxy from newproxy only
+-- ever carries a __gc, which PUC-Lua honors on tables.
+loadstring = loadstring or load
+unpack = unpack or table.unpack
+newproxy = newproxy or function() return {} end
+
+local loadstring = loadstring
+local unpack = unpack
 
 -- Relative names resolve next to the caller's own chunk, which the C side reads off the stack. A file
 -- run by dofile that forwards with a tail call ("return Support.extra.dofile(...)") has no frame left
