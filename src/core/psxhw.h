@@ -29,7 +29,7 @@
 namespace PCSX {
 
 class HW {
-  public:
+   public:
     void reset();
     uint8_t read8(uint32_t add);
     uint16_t read16(uint32_t add);
@@ -48,6 +48,7 @@ class HW {
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
     uint32_t dma1BlocksInWindow(uint32_t madr, uint32_t bcr);
+    uint32_t dma1End(uint32_t madr);
     bool dma2(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma3(uint32_t madr, uint32_t bcr, uint32_t chcr);
 
@@ -163,6 +164,7 @@ class HW {
                     return;
                 }
             }
+            if constexpr (n == 1) madr = dma1End(madr);
             mem->template setMADR<n>(madr);
             if (mode == 0) {
                 mem->template setBCR<n>(bcr & 0xffff0000);

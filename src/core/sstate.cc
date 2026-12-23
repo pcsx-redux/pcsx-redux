@@ -657,31 +657,23 @@ void PCSX::MDEC::serialize(SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& mdecSave = w->state.get<MDECField>();
 
-    mdecSave.get<MDECReg0>().value = mdec.reg0;
-    mdecSave.get<MDECReg1>().value = mdec.reg1;
-    // Both relative to 1MB, modulo 2^32.
-    mdecSave.get<MDECRl>().value = mdec.rl - 0x100000;
-    mdecSave.get<MDECRlEnd>().value = mdec.rl_end - 0x100000;
-    mdecSave.get<MDECBlockBufferPos>().value = mdec.block_buffer_pos;
-    mdecSave.get<MDECBlockBuffer>().copyFrom(mdec.block_buffer);
-    mdecSave.get<MDECDMAADR>().value = mdec.pending_dma1.adr;
-    mdecSave.get<MDECDMABCR>().value = mdec.pending_dma1.bcr;
-    mdecSave.get<MDECDMACHCR>().value = mdec.pending_dma1.chcr;
+    static_assert(sizeof(m_state) == 2560);
+    uint8_t chip[sizeof(m_state)];
+    memcpy(chip, &m_state, sizeof(chip));
+    mdecSave.get<MDECChipVersion>().value = 1;
+    mdecSave.get<MDECChip>().copyFrom(chip);
     for (unsigned i = 0; i < 64; i++) {
-        mdecSave.get<MDECIQY>().value[i].value = m_tables.iqY[i];
-        mdecSave.get<MDECIQUV>().value[i].value = m_tables.iqUV[i];
         mdecSave.get<MDECQTY>().value[i].value = m_tables.qtY[i];
         mdecSave.get<MDECQTUV>().value[i].value = m_tables.qtUV[i];
         mdecSave.get<MDECScaleTable>().value[i].value = m_tables.scale[i];
     }
     // Only deserialisation counts elements, and deserialize() reads a zero count as a state from
     // before these fields existed. Say they are full, or an in-memory capture restores as one.
-    mdecSave.get<MDECIQY>().count = 64;
-    mdecSave.get<MDECIQUV>().count = 64;
+    mdecSave.get<MDECIQY>().count = 0;
+    mdecSave.get<MDECIQUV>().count = 0;
     mdecSave.get<MDECQTY>().count = 64;
     mdecSave.get<MDECQTUV>().count = 64;
     mdecSave.get<MDECScaleTable>().count = 64;
-    mdecSave.get<MDECCustomScale>().value = m_tables.customScale ? 1 : 0;
 }
 
 void PCSX::Counters::serialize(SaveStateWrapper* w) {
@@ -1095,17 +1087,20 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& mdecSave = w->state.get<MDECField>();
 
-    mdec.reg0 = mdecSave.get<MDECReg0>().value;
-    mdec.reg1 = mdecSave.get<MDECReg1>().value;
-    mdec.rl = (mdecSave.get<MDECRl>().value + 0x100000) & ~1;
-    mdec.rl_end = (mdecSave.get<MDECRlEnd>().value + 0x100000) & ~1;
-    // Older states hold part of a host pointer here, which says nothing about the position.
-    const uint32_t pos = mdecSave.get<MDECBlockBufferPos>().value;
-    mdec.block_buffer_pos = pos < sizeof(mdec.block_buffer) ? pos & ~3 : 0;
-    mdecSave.get<MDECBlockBuffer>().copyTo(mdec.block_buffer);
-    mdec.pending_dma1.adr = mdecSave.get<MDECDMAADR>().value;
-    mdec.pending_dma1.bcr = mdecSave.get<MDECDMABCR>().value;
-    mdec.pending_dma1.chcr = mdecSave.get<MDECDMACHCR>().value;
+    if (mdecSave.get<MDECChipVersion>().value == 1) {
+        uint8_t chip[sizeof(m_state)];
+        mdecSave.get<MDECChip>().copyTo(chip);
+        memcpy(&m_state, chip, sizeof(chip));
+        sanitizeState();
+    } else {
+        alignas(4) uint8_t macroblock[768];
+        mdecSave.get<MDECBlockBuffer>().copyTo(macroblock);
+        const uint32_t taken = mdecSave.get<MDECBlockBufferPos>().value;
+        restoreOldState(mdecSave.get<MDECReg0>().value, mdecSave.get<MDECReg1>().value,
+                        (mdecSave.get<MDECRl>().value + 0x100000) & ~1,
+                        (mdecSave.get<MDECRlEnd>().value + 0x100000) & ~1, taken < sizeof(macroblock) ? taken : 0,
+                        macroblock, mdecSave.get<MDECDMAADR>().value, mdecSave.get<MDECDMABCR>().value);
+    }
     // Fields 12-15 were added without a version bump. A state from before them
     // deserialises zero elements into the repeated fields, which would otherwise
     // leave all-zero quant tables and a zero scale matrix. Those emulators always
@@ -1115,13 +1110,14 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     const bool oldState = mdecSave.get<MDECQTY>().count == 0 || mdecSave.get<MDECQTUV>().count == 0 ||
                           mdecSave.get<MDECScaleTable>().count == 0;
     if (oldState) standardTables_init();
-    for (unsigned i = 0; i < 64; i++) {
-        m_tables.iqY[i] = mdecSave.get<MDECIQY>().value[i].value;
-        m_tables.iqUV[i] = mdecSave.get<MDECIQUV>().value[i].value;
-    }
     if (oldState) {
-        qtab_fromIqtab(m_tables.qtY, m_tables.iqY);
-        qtab_fromIqtab(m_tables.qtUV, m_tables.iqUV);
+        int iqY[64], iqUV[64];
+        for (unsigned i = 0; i < 64; i++) {
+            iqY[i] = mdecSave.get<MDECIQY>().value[i].value;
+            iqUV[i] = mdecSave.get<MDECIQUV>().value[i].value;
+        }
+        qtab_fromIqtab(m_tables.qtY, iqY);
+        qtab_fromIqtab(m_tables.qtUV, iqUV);
         return;
     }
     for (unsigned i = 0; i < 64; i++) {
@@ -1129,7 +1125,6 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
         m_tables.qtUV[i] = static_cast<uint8_t>(mdecSave.get<MDECQTUV>().value[i].value);
         m_tables.scale[i] = static_cast<int16_t>(mdecSave.get<MDECScaleTable>().value[i].value);
     }
-    m_tables.customScale = mdecSave.get<MDECCustomScale>().value != 0;
     // Not serialised: an all-zero matrix is what a console holds before MDEC(3).
     scaleTableUploaded =
         std::any_of(std::begin(m_tables.scale), std::end(m_tables.scale), [](int16_t v) { return v != 0; });
