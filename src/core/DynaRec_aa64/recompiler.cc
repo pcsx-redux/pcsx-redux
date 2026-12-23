@@ -581,6 +581,7 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
         uint32_t* targetPtr = slotPtr ? memory->getPointer<uint32_t>(*slotBranchTarget) : nullptr;
         if (slotPtr && targetPtr && isBranch(*slotPtr)) {
             const uint32_t firstTarget = *slotBranchTarget;
+            const bool alwaysTaken = m_linkedPC.has_value();
             const uint32_t slotPC = m_pc;
             const auto savedLoads0 = m_delayedLoadInfo[0];
             const auto savedLoads1 = m_delayedLoadInfo[1];
@@ -642,12 +643,11 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
             m_pc = slotPC;
             m_inDelaySlot = false;
             m_nextIsDelaySlot = true;
-            // The second branch may leave the PC alone, so it has to be the ordinary one again. After a jump this
-            // path is dead, and ends here.
-            const uint32_t firstOp = *memory->getPointer<uint32_t>(slotPC - 4) >> 26;
-            m_stopCompiling = firstOp == 2 || firstOp == 3;
+            // The second branch may leave the PC alone, so it has to be the ordinary one again.
+            m_stopCompiling = false;
             m_pcWrittenBack = false;
             m_linkedPC = std::nullopt;
+            if (alwaysTaken) break;  // Nothing gets here, and there may be no more code in memory
         }
         if (!compileInstruction()) {
             return invalidBlock();

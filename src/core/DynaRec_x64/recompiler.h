@@ -518,6 +518,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     static bool isBranch(uint32_t code) {
         const uint32_t op = code >> 26;
         if (op == 0) return (code & 0x3e) == 0x08;  // JR, JALR
+        if (op >= 0x10 && op <= 0x13) return ((code >> 21) & 0x1f) == 8;  // BCzF, BCzT
         return op >= 1 && op <= 7;
     }
 
@@ -525,7 +526,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // `pc` is the address after the branch, which is the base of a relative branch.
     std::optional<uint32_t> staticBranchTarget(uint32_t code, uint32_t pc) {
         const uint32_t op = code >> 26;
-        if (op == 1 || (op >= 4 && op <= 7)) return (uint32_t)((int16_t)code * 4) + pc;
+        if (op == 1 || (op >= 4 && op <= 7) || (op >= 0x10 && isBranch(code)))
+            return (uint32_t)((int16_t)code * 4) + pc;
         if (op == 2 || op == 3) return (pc & 0xf0000000) | ((code & 0x03ffffff) << 2);
         if (op == 0 && (code & 0x3e) == 0x08) {
             const unsigned rs = (code >> 21) & 0x1f;

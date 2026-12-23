@@ -678,16 +678,22 @@ void PCSX::R3000Acpu::branchTestEvents() {
         // A load that the last instruction started lands before the handler's first one.
         landDelayedLoads();
 
-        // A branch in the delay slot of a taken branch leaves its own jump pending here, and the next
+        // A taken branch in the slot of another one leaves its own jump pending here. Taken or not, the next
         // instruction is that branch's delay slot. The interrupt is taken on that delay slot: EPC is the
         // branch with BD set, and the pending jump is dropped, since returning runs the branch again.
+        bool jumps = false;
         for (auto& pending : m_delayedLoadInfo) {
-            if (!pending.pcActive) continue;
+            jumps = jumps || pending.pcActive;
             pending.pcActive = false;
             pending.fromLink = false;
+        }
+        if (m_nextIsBranchSlot) {
+            m_nextIsBranchSlot = false;
             m_nextIsDelaySlot = false;
-            m_regs.pc.raw() = pending.branchPC + 4;
-            if (R3000Acpu::exception(0x400, true)) m_regs.CP0.n.Cause |= c_causeBT;
+            if (R3000Acpu::exception(0x400, true)) {
+                m_regs.CP0.n.EPC = m_nextSlotBranchPC;
+                if (jumps) m_regs.CP0.n.Cause |= c_causeBT;
+            }
             return;
         }
         exception(0x400, 0);
