@@ -843,6 +843,10 @@ void PCSX::OpenGL_GPU::vblank(bool fromGui) {
     if (!fromGui) m_gui->flip();  // Set up offscreen framebuffer before rendering
 
     m_gui->m_offscreenShaderEditor.render(m_gui, texture, {startX, startY}, {width, height}, m_gui->getRenderSize());
+
+    // A vsync can come in the middle of a block, and the program goes on writing to the GPU until the block ends.
+    // The GUI only takes over then.
+    if (!fromGui) setOpenGLContext();
 }
 
 // Push the VRAM fitment / bank gate state down to the shaders. Called from
