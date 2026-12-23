@@ -352,6 +352,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\dma-breakpoint-wrap.cc" />
     <ClCompile Include="..\..\..\tests\core\pad-config.cc" />
     <ClCompile Include="..\..\..\tests\core\lua-completion.cc" />
+    <ClCompile Include="..\..\..\tests\support\settings.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-index.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-json.cc" />
     <ClCompile Include="..\..\..\tests\core\stream-file-eof.cc" />

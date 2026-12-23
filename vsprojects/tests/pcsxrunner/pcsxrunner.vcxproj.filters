@@ -279,6 +279,9 @@
     <ClCompile Include="..\..\..\tests\core\lua-completion.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\support\settings.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\luawrapper-index.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

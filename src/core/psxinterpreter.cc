@@ -2425,6 +2425,8 @@ void InterpretedCPU::execJitBlock() {
             branchTest();
             return;
         }
+        // A COP0 breakpoint stops in the middle of a block.
+        if (!PCSX::g_system->running()) return;
     }
     if (!cop0Armed()) execBlock<false, false>();
 }

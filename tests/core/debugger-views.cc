@@ -164,6 +164,8 @@ TEST(WriteBreakpoint, ComparesTheBytesItWatches) {
     EXPECT_EQ(part(0x4433aabb, 4, 0x100003, 1), 0x44);
     EXPECT_EQ(part(0xaabb, 2, 0x100001, 1), 0xaa);
     EXPECT_EQ(part(0x4433aabb, 4, 0x100000, 4), 0x4433aabb);
+    // A DMA of 16 words.
+    EXPECT_EQ(part(0x4433aabb, 64, 0x100004, 1), 0x4433aabb);
     // A byte stored in a word that is watched.
     EXPECT_EQ(part(0xbb, 1, 0x100000, 4), 0xbb);
 }

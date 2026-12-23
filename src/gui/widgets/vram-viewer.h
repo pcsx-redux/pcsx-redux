@@ -140,6 +140,8 @@ class VRAMViewer : public ZoomableImage {
     // Before DPI scaling.
     float &m_magnifyRadius = m_view.get<MagnifyRadius>().value;
     VRAMMode &m_vramMode = m_view.get<Mode>().value;
+    // The one the view was last laid out for. Lua can change the other.
+    VRAMMode m_viewMode = VRAM_16BITS;
     float m_monitorDPI;
     ImVec2 m_monitorPosition;
     ImVec2 m_monitorResolution;

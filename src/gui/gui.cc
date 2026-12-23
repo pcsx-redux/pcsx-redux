@@ -885,6 +885,7 @@ void PCSX::GUI::saveCfg() {
     // simply undo the wipe: this gets called on quit, on layout changes, and whenever a config widget
     // reports a change, so all three would race the reset otherwise.
     if (m_settingsNuked) return;
+    syncWindowFlags();
     std::filesystem::path cfgTmpPath = g_system->getPersistentDir() / "pcsx.json.tmp";
     std::filesystem::path cfgPath = g_system->getPersistentDir() / "pcsx.json";
     {

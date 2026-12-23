@@ -637,7 +637,10 @@ void PCSX::Widgets::VRAMViewer::draw(GUI *gui, unsigned int VRAMTexture) {
         if (!m_firstShown) {
             // Not our own resetView(), which would also reset the saved magnifier options.
             ZoomableImage::resetView();
+            m_viewMode = m_vramMode;
             m_firstShown = true;
+        } else if (m_vramMode != m_viewMode) {
+            modeChanged();
         }
         if (ImGui::BeginMenuBar()) {
             if (ImGui::BeginMenu(_("File"))) {
@@ -764,6 +767,7 @@ void PCSX::Widgets::VRAMViewer::draw(GUI *gui, unsigned int VRAMTexture) {
 }
 
 void PCSX::Widgets::VRAMViewer::modeChanged() {
+    m_viewMode = m_vramMode;
     ImVec2 dimensions = m_cornerBR - m_cornerTL;
     ImVec2 texTL = ImVec2(0.0f, 0.0f) - m_cornerTL / dimensions;
     ImVec2 texBR = ImVec2(1.0f, 1.0f) - (m_cornerBR - m_resolution) / dimensions;

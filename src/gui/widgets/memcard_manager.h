@@ -64,6 +64,7 @@ class MemcardManager {
     std::vector<std::pair<std::string, std::unique_ptr<uint8_t[]>>> m_undo;
 
     GLuint m_iconTextures[15] = {0};
+    bool m_texturesArePocketstation = false;
 
     clip::image getIconRGBA8888(const SIO::McdBlock& block);
 

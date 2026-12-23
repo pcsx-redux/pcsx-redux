@@ -72,11 +72,12 @@ class Debug {
     static uint64_t gprsWrittenBy(uint32_t code);
     // The values a register breakpoint sees. A load still in its delay slot counts as written.
     static uint32_t gprWritten(unsigned reg);
-    // The part of a stored value that a breakpoint of size bytes at address watches. storeSize is a power of two, the
-    // store is aligned to it, and the two overlap. All of the value if the breakpoint is not inside of the store.
+    // The part of a stored value that a breakpoint of size bytes at address watches. storeSize is that of the
+    // instruction, the store is aligned to it, and the two overlap. All of the value if the breakpoint is not inside
+    // of the store, or if this is the length of a DMA.
     static constexpr uint32_t watchedPart(uint32_t value, unsigned storeSize, uint32_t address, unsigned size) {
         const unsigned offset = address & (storeSize - 1);
-        if ((size == 0) || (offset + size > storeSize) || (size >= 4)) return value;
+        if ((storeSize > 4) || (size == 0) || (offset + size > storeSize) || (size >= 4)) return value;
         return (value >> (offset * 8)) & ((1u << (size * 8)) - 1);
     }
     static uint32_t gprAboutToBeRead(unsigned reg);

@@ -33,6 +33,7 @@ void PCSX::Widgets::MemcardManager::initTextures() {
     // Initialize the OpenGL textures used for the icon images
     // This must only be called when our OpenGL context is set up
     glGenTextures(15, m_iconTextures);
+    m_texturesArePocketstation = m_drawPocketstationIcons;
     for (int i = 0; i < 15; i++) {
         glBindTexture(GL_TEXTURE_2D, m_iconTextures[i]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -240,7 +241,9 @@ bool PCSX::Widgets::MemcardManager::draw(GUI* gui, const char* title) {
 
     ImGui::SliderInt(_("Icon size"), &m_iconSize, 16, 512);
     m_iconSize = std::clamp(m_iconSize, 16, 512);
-    if (ImGui::Checkbox(_("Draw Pocketstation icons"), &m_drawPocketstationIcons)) {
+    ImGui::Checkbox(_("Draw Pocketstation icons"), &m_drawPocketstationIcons);
+    // Lua can change it too.
+    if (m_drawPocketstationIcons != m_texturesArePocketstation) {
         glDeleteTextures(15, m_iconTextures);  // Recreate our textures to fit our new format
         initTextures();
     }
