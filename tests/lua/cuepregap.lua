@@ -64,8 +64,7 @@ function TestCuePregap:tearDown()
 end
 
 local function readSector(iso, lba)
-    -- Audio sectors are read by their absolute MSF position, which is 150 past the LBA.
-    local file = iso:open(lba + 150, 2352, 'RAW')
+    local file = iso:open(lba, 2352, 'RAW')
     local data = tostring(file:read(2352))
     file:close()
     return data

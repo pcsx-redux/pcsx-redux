@@ -128,6 +128,12 @@
     <ClCompile Include="..\..\src\gui\gui.cc" />
     <ClCompile Include="..\..\src\gui\gui-menubar.cc" />
     <ClCompile Include="..\..\src\gui\gui-output.cc" />
+    <ClCompile Include="..\..\src\gui\offscreen-buffers.cc" />
+    <ClCompile Include="..\..\src\gui\fonts.cc" />
+    <ClCompile Include="..\..\src\gui\notifiers.cc" />
+    <ClCompile Include="..\..\src\gui\gui-markdown.cc" />
+    <ClCompile Include="..\..\src\gui\gui-savestates.cc" />
+    <ClCompile Include="..\..\src\gui\gui-thorvg.cc" />
     <ClCompile Include="..\..\src\gui\gui-memeditors.cc" />
     <ClCompile Include="..\..\src\gui\gui-about-ffmpeg.cc" />
     <ClCompile Include="..\..\src\gui\gui-platform-desktop.cc" />
@@ -195,6 +201,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\src\gui\gui.h" />
+    <ClInclude Include="..\..\src\gui\offscreen-buffers.h" />
+    <ClInclude Include="..\..\src\gui\fonts.h" />
+    <ClInclude Include="..\..\src\gui\notifiers.h" />
     <ClInclude Include="..\..\src\gui\luaimguiextra.h" />
     <ClInclude Include="..\..\src\gui\luaimplot.h" />
     <ClInclude Include="..\..\src\gui\memeditor-route.h" />

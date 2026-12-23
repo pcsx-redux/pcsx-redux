@@ -758,7 +758,7 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
 
     if (m_gprs[_Rs_].isConst()) {  // Store the address in first argument register
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerRead(addr);
+        const auto pointer = directRead(addr);
 
         if (pointer != nullptr && (_Rt_) != 0) {
             allocateRegWithoutLoad(_Rt_);
@@ -838,10 +838,24 @@ void DynaRecCPU::recMTC0(uint32_t code) {
         }
     }
 
+    if (_Rd_ == 12 && !(m_gprs[_Rt_].isConst() && (m_gprs[_Rt_].val & 0x10000) == 0)) handleIsolation();
+
     // Writing to SR/Cause can sometimes forcefully fire an interrupt. So we need to emit extra code to check.
     if (_Rd_ == 12 || _Rd_ == 13) {
         testSoftwareInterrupt<true>();
     }
+}
+
+// Emitted after a write to SR that may set IsC. The spill is for both paths, as in testSoftwareInterrupt.
+void DynaRecCPU::handleIsolation() {
+    Label label;
+    prepareForCall();
+    gen.Ldr(w0, MemOperand(contextPointer, COP0_OFFSET(12)));
+    gen.Tst(w0, 0x10000);
+    gen.bz(label);
+    loadThisPointer(arg1.X());
+    call(dropDirectAccessWrapper);
+    gen.L(label);
 }
 
 // Checks if a write to SR/CAUSE forcibly triggered an interrupt
@@ -1099,7 +1113,7 @@ void DynaRecCPU::recRFE(uint32_t code) {
 void DynaRecCPU::recSB(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerWrite(addr, 8);
+        const auto pointer = directWrite(addr, 8);
 
         if (pointer != nullptr) {
             if (m_gprs[_Rt_].isConst()) {
@@ -1140,7 +1154,7 @@ void DynaRecCPU::recSB(uint32_t code) {
 void DynaRecCPU::recSH(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerWrite(addr, 16);
+        const auto pointer = directWrite(addr, 16);
         if (pointer != nullptr) {
             if (m_gprs[_Rt_].isConst()) {
                 store<16>(m_gprs[_Rt_].val & 0xFFFF, pointer);
@@ -1149,36 +1163,6 @@ void DynaRecCPU::recSH(uint32_t code) {
                 store<16>(m_gprs[_Rt_].allocatedReg, pointer);
             }
 
-            return;
-        }
-
-        else if (addr == 0x1f801070) {  // I_STAT
-            gen.Mov(x0, (uint64_t)&PCSX::g_emulator->m_mem->m_hard[0x1070]);
-            if (m_gprs[_Rt_].isConst()) {
-                gen.Ldrh(w1, MemOperand(x0));
-                gen.Mov(w2, m_gprs[_Rt_].val & 0xFFFF);
-                gen.And(w1, w1, w2);
-                gen.Strh(w1, MemOperand(x0));
-            } else {
-                allocateReg(_Rt_);
-                gen.Ldrh(w1, MemOperand(x0));
-                gen.And(w1, w1, m_gprs[_Rt_].allocatedReg);
-                gen.Strh(w1, MemOperand(x0));
-            }
-
-            return;
-        }
-
-        else if (addr >= 0x1f801c00 && addr < 0x1f801e00) {  // SPU registers
-            gen.Mov(arg1, addr);
-            if (m_gprs[_Rt_].isConst()) {
-                gen.Mov(arg2, m_gprs[_Rt_].val & 0xFFFF);
-            } else {
-                allocateReg(_Rt_);
-                gen.Mov(arg2, m_gprs[_Rt_].allocatedReg);
-            }
-
-            call(SPU_writeRegisterWrapper);
             return;
         }
 
@@ -1210,7 +1194,7 @@ void DynaRecCPU::recSH(uint32_t code) {
 void DynaRecCPU::recSW(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerWrite(addr, 32);
+        const auto pointer = directWrite(addr, 32);
         if (pointer != nullptr) {
             if (m_gprs[_Rt_].isConst()) {
                 store<32>(m_gprs[_Rt_].val, pointer);

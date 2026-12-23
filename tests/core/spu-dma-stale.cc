@@ -108,7 +108,7 @@ class SPUDMAStale : public ::testing::Test {
 }  // namespace
 
 TEST_F(SPUDMAStale, ClearedWriteDoesNotEndTheNextTransfer) {
-    m_hw->write16(c_spucnt, 0x0020);  // DMA write: the SPU asks
+    m_hw->write16(c_spucnt, 0x8020);  // DMA write: the SPU asks
     start(c_blocks);
     EXPECT_TRUE(chcr() & c_busy);
 
@@ -125,7 +125,7 @@ TEST_F(SPUDMAStale, ClearedWriteDoesNotEndTheNextTransfer) {
     EXPECT_FALSE(dicr() & c_dma4Flag);
 
     // Asked for, the waiting transfer moves its 4 blocks and completes on its own schedule.
-    m_hw->write16(c_spucnt, 0x0020);
+    m_hw->write16(c_spucnt, 0x8020);
     EXPECT_FALSE(m_spu->getDMAWaiting());
     EXPECT_TRUE(chcr() & c_busy);
     runTo(c_oldCompletion + 1000 + 150 + 3 * 1109);
@@ -134,7 +134,7 @@ TEST_F(SPUDMAStale, ClearedWriteDoesNotEndTheNextTransfer) {
 }
 
 TEST_F(SPUDMAStale, RestartedChannelDropsTheOldCompletion) {
-    m_hw->write16(c_spucnt, 0x0020);
+    m_hw->write16(c_spucnt, 0x8020);
     start(c_blocks);
     runTo(5000);
     // A new start without clearing bit 24 first.

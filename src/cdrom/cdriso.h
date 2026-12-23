@@ -198,10 +198,10 @@ class CDRIso {
     bool handlepbp(const char* isofile);
     bool handlecbin(const char* isofile);
     bool handleecm(const char* isoname, IO<File> cdh, int32_t* accurate_length);
-    bool opensubfile(const char* isoname);
-    bool opensbifile(const char* isoname);
+    bool opensubfile(const std::filesystem::path& isoname);
+    bool opensbifile(std::filesystem::path isoname);
 
-    bool LoadSBI(const char* filename);
+    bool LoadSBI(const std::filesystem::path& filename);
 
     ssize_t cdread_normal(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t cdread_sub_mixed(IO<File> f, unsigned int base, void* dest, int sector);

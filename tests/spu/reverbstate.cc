@@ -176,7 +176,7 @@ TEST_F(SPUReverbState, TwoInstancesInterleavedMatchOne) {
 TEST_F(SPUReverbState, SavestateRoundTripMatchesUninterrupted) {
     const auto expected = render();
 
-    for (size_t saveFrame : {130, 3000}) {
+    for (size_t saveFrame : {130, 131, 3000}) {
         SCOPED_TRACE(saveFrame);
         std::vector<int16_t> out(c_frames * 2);
         std::string serialised;

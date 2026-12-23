@@ -27,6 +27,7 @@
 #include <memory>
 #include <string>
 
+#include "core/pio-cart.h"
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
 #include "core/psxmem.h"
@@ -37,7 +38,11 @@
 
 namespace {
 
-using PCSX::Tests::TestSystem;
+class TestSystem final : public PCSX::Tests::TestSystem {
+  public:
+    void log(PCSX::LogClass, std::string&&) override { m_logs++; }
+    unsigned m_logs = 0;
+};
 
 constexpr uint32_t c_1MB = 0x100000;
 
@@ -410,4 +415,101 @@ TEST_F(MemoryBusError, BiosWindowBoundsMappedLoads) {
     m_mem->m_busErrorArmed = true;
     EXPECT_EQ(m_mem->read32(0xbfc10000), 0x1234u);
     EXPECT_FALSE(m_mem->m_busErrorTaken);
+}
+
+namespace {
+
+// The debugger is on and the i-cache enabled, as while a game runs: an unknown address logs and pauses.
+class MemoryExpansion : public MemoryBusError {
+  protected:
+    using DebugSettings = PCSX::Emulator::DebugSettings;
+    void SetUp() override {
+        MemoryBusError::SetUp();
+        m_mem->write32(0xfffe0130, 0x1e988);
+        debugSettings().get<DebugSettings::Debug>().value = true;
+        m_system.resume();
+    }
+    DebugSettings::type& debugSettings() { return m_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>(); }
+    void readAll(uint32_t address) {
+        EXPECT_EQ(m_mem->read8(address), 0xff) << std::hex << address;
+        EXPECT_EQ(m_mem->read16(address), 0xffff) << std::hex << address;
+        EXPECT_EQ(m_mem->read32(address), 0xffffffff) << std::hex << address;
+    }
+    void writeAll(uint32_t address) {
+        m_mem->write8(address, 0);
+        m_mem->write16(address, 0);
+        m_mem->write32(address, 0);
+    }
+    // Whether the accesses since the last call logged and paused. They do both or neither.
+    bool caught(unsigned accesses) {
+        const bool paused = !m_system.running();
+        EXPECT_EQ(m_system.m_logs, paused ? accesses : 0);
+        m_system.m_logs = 0;
+        m_system.resume();
+        return paused;
+    }
+};
+
+}  // namespace
+
+TEST_F(MemoryExpansion, EmptyWindowIsQuiet) {
+    for (uint32_t address : {0x1f000000u, 0x1f000004u, 0x1f000080u, 0x9f000080u, 0xbf000084u, 0x1f07fffcu}) {
+        readAll(address);
+        EXPECT_FALSE(caught(3)) << std::hex << address;
+        writeAll(address);
+        EXPECT_FALSE(caught(3)) << std::hex << address;
+        readAll(address);
+        EXPECT_FALSE(caught(3)) << std::hex << address;
+    }
+}
+
+// Running code from the empty port is a lost program, not a probe.
+TEST_F(MemoryExpansion, FetchesAreCaught) {
+    EXPECT_EQ(m_mem->read32(0x1f000080, PCSX::Memory::ReadType::Instr), 0xffffffff);
+    EXPECT_TRUE(caught(1));
+}
+
+TEST_F(MemoryExpansion, FollowsTheWindow) {
+    readAll(0x1f080000);
+    EXPECT_TRUE(caught(3));
+    writeAll(0x1f080000);
+    EXPECT_TRUE(caught(3));
+    auto& hw = *m_emulator->m_hw;
+    hw.write32(0x1f801008, 0x0014243f);
+    readAll(0x1f080000);
+    EXPECT_FALSE(caught(3));
+    hw.write32(0x1f801000, 0x1f400000);
+    readAll(0x1f000000);
+    EXPECT_TRUE(caught(3));
+    readAll(0x1f400000);
+    EXPECT_FALSE(caught(3));
+    // Before the BIOS sets the registers, the whole region.
+    hw.write32(0x1f801000, 0);
+    hw.write32(0x1f801008, 0);
+    readAll(0x1f7ffffc);
+    EXPECT_FALSE(caught(3));
+}
+
+TEST_F(MemoryExpansion, SettingCatchesAccesses) {
+    debugSettings().get<DebugSettings::EmptyExpansion>().value = true;
+    readAll(0x1f000080);
+    EXPECT_TRUE(caught(3));
+    writeAll(0x1f000080);
+    EXPECT_TRUE(caught(3));
+    // Without the debugger, it only logs.
+    debugSettings().get<DebugSettings::Debug>().value = false;
+    readAll(0x1f000080);
+    EXPECT_TRUE(m_system.running());
+    EXPECT_EQ(m_system.m_logs, 3);
+}
+
+// A cartridge register is 8 bits wide: wider reads put the byte at the lowest address first.
+TEST_F(MemoryExpansion, CartridgeRegisterWidths) {
+    m_emulator->settings.get<PCSX::Emulator::SettingPIOConnected>().value = true;
+    m_emulator->m_pioCart->setSwitch(true);
+    EXPECT_EQ(m_mem->read8(0x1f060000), 0xff);
+    EXPECT_EQ(m_mem->read8(0x1f060001), 0x00);
+    EXPECT_EQ(m_mem->read8(0x1f060002), 0xfe);
+    EXPECT_EQ(m_mem->read16(0x1f060000), 0x00ff);
+    EXPECT_EQ(m_mem->read32(0x1f060000), 0xfffe00ff);
 }
