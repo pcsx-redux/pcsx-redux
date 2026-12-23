@@ -1657,8 +1657,9 @@ class CDRomImpl final : public PCSX::CDRom {
             m_readingState = ReadingState::None;
             m_readingType = ReadingType::None;
             m_setLocPending = false;
-            m_autoPause = false;
-            m_report = false;
+            // SCPH-1000, 7001 and 9002: GetParam gives this mode after an Init. SCPH-9002: a read then gives
+            // 2340 bytes a sector, and the filter stays (nugget tests/cdrom/commands cdlinitmode.c).
+            applyMode(0x20);
             memset(m_lastLocP, 0, sizeof(m_lastLocP));
             // Probably need to cancel other scheduled tasks here.
             return true;
