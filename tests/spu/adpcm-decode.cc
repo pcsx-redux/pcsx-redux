@@ -113,7 +113,7 @@ TEST(SPUAdpcmDecode, keyOnKeepsTheHistoryOfTheLastDecodedGroup) {
     History history = {};
     for (int block = 0; block < 4; block++) {
         old.resize(old.size() + 28);
-        PCSX::ADPCM::Decoder::decodeSPUSamples(ram + block * 16, history, &*old.end() - 28);
+        PCSX::ADPCM::Decoder::decodeSPUSamples(ram + block * 16, history, old.data() + old.size() - 28);
     }
 
     struct Case {
