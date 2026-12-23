@@ -381,6 +381,12 @@ class Memory {
     void busErrorWrite(uint32_t address, size_t size, uint32_t value) {
         if (!m_busErrorTaken) sendWriteToLua(address, size, value);
     }
+    // Whether address is in the EXP1 window, as its base and delay/size registers set it, with nothing
+    // plugged in. Reads there return all ones and writes are dropped, which programs looking for a
+    // cartridge rely on, the BIOS first.
+    bool inEmptyExpansion(uint32_t address) const;
+    // Logs the access, and pauses when the debugger is on, if the EmptyExpansion setting asks for it.
+    void emptyExpansionAccess(uint32_t address, bool write);
     // Asks the read LUT whether every page of a span is RAM or BIOS ROM, and whether a span in
     // RAM is no larger than the RAM behind the window. Returns why not, if it isn't.
     std::optional<std::string> checkLoadSpan(uint32_t address, uint64_t size) const;
