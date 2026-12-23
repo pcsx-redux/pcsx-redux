@@ -377,6 +377,38 @@ bool DynaRecCPU::emitOverflowCheck(OverflowOp op, int rs, int rt, std::optional<
     return true;
 }
 
+// Raises an address error, and leaves the block, if the address of a load or store isn't a multiple of its size in
+// bytes. This comes before anything else the instruction does, since the load before it still lands when it traps.
+// Returns false if it always traps, and then the access isn't to be compiled.
+bool DynaRecCPU::emitAlignmentCheck(uint32_t code, uint32_t size, Exception e) {
+    const uint32_t cause = static_cast<uint32_t>(e) << 2;
+    const uint32_t mask = size - 1;
+
+    if (m_gprs[_Rs_].isConst()) {
+        const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
+        if ((addr & mask) == 0) return true;
+        syncRegisters(1, 31);
+        gen.Mov(w0, addr);
+        gen.Str(w0, MemOperand(contextPointer, COP0_OFFSET(8)));
+        emitExceptionExit(cause);
+        m_pcWrittenBack = true;
+        m_stopCompiling = true;
+        m_linkedPC = std::nullopt;
+        return false;
+    }
+
+    Label aligned;
+    allocateReg(_Rs_);
+    gen.moveAndAdd(w0, m_gprs[_Rs_].allocatedReg, _Imm_);
+    gen.Tst(w0, mask);
+    gen.beq(aligned);
+    syncRegisters(1, 31);
+    gen.Str(w0, MemOperand(contextPointer, COP0_OFFSET(8)));
+    emitExceptionExit(cause);
+    gen.L(aligned);
+    return true;
+}
+
 // Raises a coprocessor unusable exception, and leaves the block, if SR.CUz is clear, or with userModeOnly, if
 // SR.CUz is clear and the CPU is in user mode (KUc set). Code emitted after this only runs with the
 // coprocessor usable.
@@ -806,6 +838,10 @@ void DynaRecCPU::recompileLoadWithDelay(uint32_t code, LoadDelayDependencyType t
 
 template <int size, bool signExtend>
 void DynaRecCPU::recompileLoad(uint32_t code) {
+    if constexpr (size != 8) {
+        if (!emitAlignmentCheck(code, size / 8, Exception::LoadAddressError)) return;
+    }
+
     const auto loadDelayDependency = getLoadDelayDependencyType(_Rt_);
     if (loadDelayDependency != LoadDelayDependencyType::NoDependency) {
         recompileLoadWithDelay<size, signExtend>(code, loadDelayDependency);
@@ -1221,6 +1257,8 @@ void DynaRecCPU::recSB(uint32_t code) {
 }
 
 void DynaRecCPU::recSH(uint32_t code) {
+    if (!emitAlignmentCheck(code, 2, Exception::StoreAddressError)) return;
+
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
         const auto pointer = directWrite(addr, 16);
@@ -1261,6 +1299,8 @@ void DynaRecCPU::recSH(uint32_t code) {
 }
 
 void DynaRecCPU::recSW(uint32_t code) {
+    if (!emitAlignmentCheck(code, 4, Exception::StoreAddressError)) return;
+
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
         const auto pointer = directWrite(addr, 32);

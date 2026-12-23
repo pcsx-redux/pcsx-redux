@@ -44,7 +44,7 @@ bool DynaRecCPU::Init() {
     m_dummyBlocks = new DynarecCallback[0x10000 / 4];  // Allocate one page worth of dummy blocks
     m_uncachedEntries = new DynarecCallback[0x10000 / 4];
 
-    gen.reset();
+    gen.resetAll();
 
     for (int page = 0; page < 0x10000; page++) {  // Default all pages to dummy blocks
         m_recompilerLUT[page] = &m_dummyBlocks[0];
@@ -183,7 +183,7 @@ void DynaRecCPU::dropBlocks() {
 }
 
 void DynaRecCPU::flushCache() {
-    gen.reset();       // Reset the emitter's code pointer and code size variables
+    gen.resetAll();    // Reset the emitter's code pointer and code size variables
     emitDispatcher();  // Re-emit dispatcher
     uncompileAll();    // Mark all blocks as uncompiled
 }
@@ -386,7 +386,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         gen.align(16);  // Align next block
     }
 
-    if (gen.getSize() > codeCacheSize) {  // Flush JIT cache if we've gone above the acceptable size
+    if (gen.isFull()) {  // Flush JIT cache if we've gone above the acceptable size
         flushCache();
     }
 

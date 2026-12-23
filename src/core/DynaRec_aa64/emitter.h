@@ -31,7 +31,8 @@ using namespace vixl::aarch64;
 
 // Allocate 32MB for the code cache.
 constexpr size_t codeCacheSize = 32 * 1024 * 1024;
-constexpr size_t allocSize = codeCacheSize + 0x1000;
+// Leaves room for the block which goes over that size, before the cache is flushed
+constexpr size_t allocSize = codeCacheSize + 0x10000;
 
 // Allocate a bit more memory to be safe.
 // This has to be static so JIT code will be close enough to the executable to address stuff with pc-relative accesses

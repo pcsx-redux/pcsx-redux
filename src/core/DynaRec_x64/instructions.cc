@@ -800,6 +800,9 @@ void DynaRecCPU::recompileLoadWithDelay(uint32_t code, LoadDelayDependencyType t
 template <int size, bool signExtend>
 void DynaRecCPU::recompileLoad(uint32_t code) {
     static_assert(size == 8 || size == 16 || size == 32);
+    if constexpr (size != 8) {
+        if (!emitAlignmentCheck(code, size / 8, Exception::LoadAddressError)) return;
+    }
 
     const auto loadDelayDependency = getLoadDelayDependencyType(_Rt_);
     if (loadDelayDependency != LoadDelayDependencyType::NoDependency) {
@@ -1001,6 +1004,8 @@ void DynaRecCPU::recSB(uint32_t code) {
 }
 
 void DynaRecCPU::recSH(uint32_t code) {
+    if (!emitAlignmentCheck(code, 2, Exception::StoreAddressError)) return;
+
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
         const auto pointer = directWrite(addr, 16);
@@ -1041,6 +1046,8 @@ void DynaRecCPU::recSH(uint32_t code) {
 }
 
 void DynaRecCPU::recSW(uint32_t code) {
+    if (!emitAlignmentCheck(code, 4, Exception::StoreAddressError)) return;
+
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
         const auto pointer = directWrite(addr, 32);
@@ -1401,6 +1408,46 @@ bool DynaRecCPU::emitOverflowCheck(OverflowOp op, int rs, int rt, std::optional<
     syncRegisters(1, 31);
     emitExceptionExit(cause);
     gen.L(noOverflow);
+    return true;
+}
+
+// Raises an address error, and leaves the block, if the address of a load or store isn't a multiple of its size in
+// bytes. This comes before anything else the instruction does, since the load before it still lands when it traps.
+// Returns false if it always traps, and then the access isn't to be compiled.
+bool DynaRecCPU::emitAlignmentCheck(uint32_t code, uint32_t size, Exception e) {
+    const uint32_t cause = static_cast<uint32_t>(e) << 2;
+    const uint32_t mask = size - 1;
+
+    if (m_gprs[_Rs_].isConst()) {
+        const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
+        if ((addr & mask) == 0) return true;
+        syncRegisters(1, 31);
+        gen.mov(dword[contextPointer + COP0_OFFSET(8)], addr);
+        emitExceptionExit(cause);
+        m_pcWrittenBack = true;
+        m_stopCompiling = true;
+        m_linkedPC = std::nullopt;
+        return false;
+    }
+
+    Label unaligned;
+    allocateReg(_Rs_);
+    const Reg32 base = m_gprs[_Rs_].allocatedReg;
+    if ((_Imm_ & mask) == 0) {
+        gen.test(base.cvt8(), mask);
+    } else {
+        gen.moveAndAdd(eax, base, _Imm_);
+        gen.test(al, mask);
+    }
+    gen.jnz(unaligned, Xbyak::CodeGenerator::T_NEAR);
+
+    gen.beginCold();
+    gen.L(unaligned);
+    syncRegisters(1, 31);
+    gen.moveAndAdd(eax, base, _Imm_);
+    gen.mov(dword[contextPointer + COP0_OFFSET(8)], eax);
+    emitExceptionExit(cause);
+    gen.endCold();
     return true;
 }
 
