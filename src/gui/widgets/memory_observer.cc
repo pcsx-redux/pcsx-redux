@@ -426,15 +426,17 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                         ImGui::Text("%x", currentAddress);
                         ImGui::TableSetColumnIndex(1);
                         if (displayAsFixedPoint) {
-                            ImGui::Text(valueDisplayFormat, memValue >> 12, memValue & 0xfff);
+                            ImGui::Text(valueDisplayFormat, static_cast<int32_t>(memValue >> 12),
+                                        static_cast<int32_t>(memValue & 0xfff));
                         } else {
-                            ImGui::Text(valueDisplayFormat, memValue);
+                            ImGui::Text(valueDisplayFormat, static_cast<int32_t>(memValue));
                         }
                         ImGui::TableSetColumnIndex(2);
                         if (displayAsFixedPoint) {
-                            ImGui::Text(valueDisplayFormat, scannedValue >> 12, scannedValue & 0xfff);
+                            ImGui::Text(valueDisplayFormat, static_cast<int32_t>(scannedValue >> 12),
+                                        static_cast<int32_t>(scannedValue & 0xfff));
                         } else {
-                            ImGui::Text(valueDisplayFormat, scannedValue);
+                            ImGui::Text(valueDisplayFormat, static_cast<int32_t>(scannedValue));
                         }
                         ImGui::TableSetColumnIndex(3);
                         auto CheckboxName = fmt::format(f_("##{}"), row);

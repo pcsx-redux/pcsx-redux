@@ -87,6 +87,17 @@ TEST(FileSeek, Mem4G) {
     EXPECT_EQ(f->wSeek(-16, SEEK_END), f->rSeek(-16, SEEK_END));
 }
 
+// Every address is there, and what goes past the last one is cut.
+TEST(FileSeek, Mem4GEnds) {
+    PCSX::IO<PCSX::File> f(new PCSX::Mem4G());
+    char out[8] = {};
+    EXPECT_EQ(f->writeAt("abcd", 4, 0), 4);
+    EXPECT_EQ(f->writeAt("efghij", 6, 0xfffffffc), 4);
+    EXPECT_EQ(f->readAt(out, 4, 0), 4);
+    EXPECT_EQ(f->readAt(out + 4, 4, 0xfffffffc), 4);
+    EXPECT_EQ(std::string(out, 8), "abcdefgh");
+}
+
 // std::ios_base::end carries the same sign as fseek.
 TEST(FileSeek, FileIStreamSeekEnd) {
     char data[] = "0123456789";
