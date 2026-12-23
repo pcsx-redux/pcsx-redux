@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 
@@ -111,6 +112,19 @@ class SIO {
     uint16_t readMode16() { return m_regs.mode; }
     uint16_t readCtrl16() { return m_regs.control; }
     uint16_t readBaud16() { return m_regs.baud; }
+
+    // For save states: the received bytes nobody read yet, oldest first.
+    static constexpr size_t c_rxFifoSize = 8;
+    uint8_t getRxFifo(uint8_t (&bytes)[c_rxFifoSize]) const {
+        auto fifo = m_rxFIFO;
+        uint8_t count = 0;
+        while (!fifo.isEmpty()) bytes[count++] = fifo.pull();
+        return count;
+    }
+    void setRxFifo(const uint8_t (&bytes)[c_rxFifoSize], size_t count) {
+        m_rxFIFO.clear();
+        for (size_t i = 0; i < std::min(count, c_rxFifoSize); i++) m_rxFIFO.push(bytes[i]);
+    }
 
     void acknowledge();
     void init();
@@ -316,7 +330,7 @@ class SIO {
     // Read attempted and failed: as with cards 1 and 2, the slot behaves as if empty.
     bool m_tapMemoryCardFailed[c_tapCardCount] = {};
 
-    FIFO<uint8_t, 8> m_rxFIFO;
+    FIFO<uint8_t, c_rxFifoSize> m_rxFIFO;
 
     // ---- PocketStation cycle-delta catch-up -------------------------------------------------
     // A docked PocketStation runs its ARM7 off the shared R3000A cycle counter. The catch-up is
