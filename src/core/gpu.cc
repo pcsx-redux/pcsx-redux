@@ -955,6 +955,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
                 m_processor->reset();
                 m_defaultProcessor.setActive();
             }
+            // It also ends a GP0(C0h) with words left to read; bit 27 clears (SCPH-1000, 5501, 7001).
+            m_readFifo->reset();
+            m_readLatchPending = false;
             m_copyBusyUntil = 0;
             cancelCopyDrawCycles();
             CtrlClearFifo ctrl;

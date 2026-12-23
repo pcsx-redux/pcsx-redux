@@ -163,6 +163,7 @@ class CDRomImpl final : public PCSX::CDRom {
         m_xaEnded = false;
         m_xaFirstSector = true;
         xa_decode_reset(&m_xa);
+        m_soundMapEnabled = false;
         m_atv[0] = m_atvPending[0] = 0x80;
         m_atv[1] = m_atvPending[1] = 0;
         m_atv[2] = m_atvPending[2] = 0x80;
@@ -706,7 +707,8 @@ class CDRomImpl final : public PCSX::CDRom {
                 m_commandFifo.hasValue = true;
                 break;
             case 1: {
-                // WR DATA
+                // WR DATA: sound map data. Without the sound map enabled it goes nowhere.
+                if (!m_soundMapEnabled) break;
                 PCSX::g_system->log(PCSX::LogClass::CDROM, "CD-Rom: w1:1 not available yet\n");
                 PCSX::g_system->pause();
             } break;
@@ -835,15 +837,17 @@ class CDRomImpl final : public PCSX::CDRom {
                 */
                 // clang-format on
                 bool ack = false;
+                const uint8_t causes = value & ~0x40;
                 // cause ack
-                if (value == 0x07) {
+                if (causes == 0x07) {
                     // partial ack?
                     ack = true;
                 }
-                if (value == 0x1f) {
+                if (causes == 0x1f) {
                     // all ack?
                     ack = true;
                 }
+                if (value & 0x40) m_commandFifo.payloadSize = 0;
                 if (ack) {
                     if (debug) {
                         PCSX::g_system->log(PCSX::LogClass::CDROM, "CD-Rom: acked %02x (was %i)\n", value,
@@ -853,10 +857,7 @@ class CDRomImpl final : public PCSX::CDRom {
                     maybeScheduleNextCommand();
                     return;
                 }
-                if (value & 0x40) {
-                    m_commandFifo.payloadSize = 0;
-                    return;
-                }
+                if (value & 0x40) return;
                 // CLRBFWRDY and CLRBFEMPT clear interrupt statuses that are not emulated, so on their own
                 // they have nothing to clear. psyqo's CDRomDevice writes 18h for them before using the drive.
                 if ((value & ~0x18) == 0) return;
