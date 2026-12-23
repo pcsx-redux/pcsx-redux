@@ -135,7 +135,7 @@ class DMARamEnd : public ::testing::Test {
         m_hw->write16(0x1f801da6, 0);
         m_spu->writeDMAMem(pattern, c_words * 2);
         m_hw->write16(0x1f801da6, 0);
-        m_hw->write16(0x1f801daa, 0x0030);  // SPUCNT: DMA read
+        m_hw->write16(0x1f801daa, 0x8030);  // SPUCNT: DMA read
     }
     static uint32_t spuWord(unsigned i) { return ((0x1000 + 2 * i + 1) << 16) | (0x1000 + 2 * i); }
     void spuToRam(uint32_t madr) {
@@ -174,7 +174,7 @@ class DMARamEnd : public ::testing::Test {
     void ramToSpu(uint32_t ram) {
         setSource(ram);
         m_hw->write16(0x1f801da6, 0);
-        m_hw->write16(0x1f801daa, 0x0020);  // SPUCNT: DMA write
+        m_hw->write16(0x1f801daa, 0x8020);  // SPUCNT: DMA write
         dma(4, ram - c_tail, (1 << 16) | c_words, 0x01000201);
         uint16_t back[c_words * 2];
         m_hw->write16(0x1f801da6, 0);
@@ -287,7 +287,7 @@ TEST_F(DMARamEnd, PacedTransferStopsAtTheWindowEnd) {
     m_hw->write16(0x1f801daa, 0);
     dma(4, 0x800000 - 0x10, (3 << 16) | 2, 0x01000200);
     EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
-    m_hw->write16(0x1f801daa, 0x0030);
+    m_hw->write16(0x1f801daa, 0x8030);
     for (unsigned i = 0; i < 4; i++) EXPECT_EQ(wram32(0x800000 - 0x10 + i * 4), spuWord(i)) << "word " << i;
     EXPECT_EQ(wram32(0), 0u);
     EXPECT_EQ(m_hw->read32(0x1f8010c0), 0x800000u);
