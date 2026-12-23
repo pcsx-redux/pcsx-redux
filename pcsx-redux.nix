@@ -40,8 +40,8 @@ let
     ({
       owner = "grumpycoders";
       repo = "zep";
-      rev = "1c107cbe1ed39e5d453cb5d9fb5811abfe644571";
-      hash = "sha256-n2N5/llbPAytHrXZLTjT7tA3q633Vz1i8yBj8WTlRmM=";
+      rev = "56b02d059b5e26c672d212d61e2e1e65469480e2";
+      hash = "sha256-iQcFyfBuPok0aLmeFhez6kue5Yx2xsKwDfMX8HQ00BE=";
     })
     ({
       owner = "pcsx-redux";

@@ -107,6 +107,7 @@ class MemoryObserver {
     // The results before the last scan, if there were any.
     std::vector<AddressValuePair> m_undoResults;
     ScanType m_undoScanType = ScanType::ExactValue;
+    int64_t m_undoValue = 0;
     bool m_compareToFirst = false;
     void undoLastScan();
     bool m_hex = false;
