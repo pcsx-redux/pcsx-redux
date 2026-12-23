@@ -51,7 +51,7 @@ void PCSX::GUI::renderTvgViewport(ImGuiViewport* viewport, SDL_Window* window) {
     if (it == m_tvgViewports.end()) return;
     auto& vp = it->second;
 
-    int winWidth, winHeight, fbWidth, fbHeight;
+    int winWidth = 0, winHeight = 0, fbWidth = 0, fbHeight = 0;
     SDL_GetWindowSize(window, &winWidth, &winHeight);
     SDL_GetWindowSizeInPixels(window, &fbWidth, &fbHeight);
     if ((winWidth <= 0) || (winHeight <= 0) || (fbWidth <= 0) || (fbHeight <= 0)) return;
