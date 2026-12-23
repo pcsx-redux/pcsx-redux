@@ -121,6 +121,30 @@ function TestCallGuest:test_load_in_the_return_delay_slot_lands()
     lu.assertEquals(r.v0, 0xbeef)
 end
 
+-- The call ends while a unit is busy, and that must not be left for the next one.
+local function checkRepeatedCalls(access, start)
+    if not interpreter() then lu.skip('needs the interpreter') end
+    assemble(CODE, 'nop\nnop\n' .. RETURN)
+    ram32(CODE)[0] = access
+    ram32(CODE)[1] = start
+    local first = PCSX.callGuest { pc = CODE }
+    lu.assertEquals(first.status, 'returned')
+    for _ = 1, 10 do lu.assertEquals(PCSX.callGuest({ pc = CODE }).cycles, first.cycles) end
+end
+
+function TestCallGuest:test_busy_divider_does_not_outlive_the_call()
+    checkRepeatedCalls(0x00001012, 0x0109001a) -- mflo $v0; div $t0, $t1
+end
+
+function TestCallGuest:test_busy_gte_does_not_outlive_the_call()
+    if not interpreter() then lu.skip('needs the interpreter') end
+    local cop0 = PCSX.getRegisters().CP0.r
+    local status = cop0[12]
+    cop0[12] = bit.bor(status, 0x40000000)
+    checkRepeatedCalls(0x48080000, 0x4a280030) -- mfc2 $t0, $0; RTPT
+    cop0[12] = status
+end
+
 function TestCallGuest:test_runaway_callee_runs_out_of_cycles()
     if not interpreter() then lu.skip('needs the interpreter') end
     local regs = PCSX.getRegisters()

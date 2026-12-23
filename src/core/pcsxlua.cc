@@ -652,6 +652,14 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
             const uint32_t savedPC = regs.pc;
             const uint32_t savedCode = regs.code;
             const uint64_t savedCycle = regs.cycle;
+            // Points on the same clock: left behind, they would stall the next access for as long as the call took.
+            const uint64_t savedMuldivReady = regs.muldivReady;
+            const uint64_t savedGteReady = regs.gteReady;
+            const auto rewindClock = [&]() {
+                regs.cycle = savedCycle;
+                regs.muldivReady = savedMuldivReady;
+                regs.gteReady = savedGteReady;
+            };
             /* Read-only peek at the callstack monitor. We deliberately don't drive it: a frame
                is opened by the callee spilling $ra, not by us, and CallStacks::setSP has a
                branch that destroys non-matching stacks, so a naive save/restore is unsafe. */
@@ -785,7 +793,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 undoInputs();
                 regs.GPR = savedGPR;
                 regs.pc.raw() = savedPC;
-                regs.cycle = savedCycle;
+                rewindClock();
                 return L.error(
                     "callGuest can't be nested: this one was called from inside another guest call, or from a Lua "
                     "handler run by a guest access, such as a PCSX.execSlots function. An ExecutionFlow event "
@@ -795,7 +803,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 undoInputs();
                 regs.GPR = savedGPR;
                 regs.pc.raw() = savedPC;
-                regs.cycle = savedCycle;
+                rewindClock();
                 return L.error(
                     "callGuest needs the interpreter: the recompilers emit no per-instruction checks, so they can't "
                     "be stopped on an arbitrary pc. Start with -interpreter, or turn the dynarec off in Emulation "
@@ -848,7 +856,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
             regs.CP2C = savedCP2C;
             regs.pc.raw() = savedPC;
             regs.code = savedCode;
-            regs.cycle = savedCycle;
+            rewindClock();
 
             L.newtable();
             L.push("status");
