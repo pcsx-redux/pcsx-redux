@@ -696,6 +696,91 @@ TEST_F(GPULoggerHitTest, ReplayRestoresAllRows) {
     EXPECT_EQ(pixel(10, 1023), 0x3456);
 }
 
+// An upload is logged when its last word arrives, but its rows reach VRAM as they complete. The frame it is
+// logged in starts from the VRAM before its first row, so without the upload none of its rows are left.
+TEST_F(GPULoggerHitTest, SplitUploadIsNotInTheStartingVram) {
+    for (bool acrossFrames : {false, true}) {
+        SCOPED_TRACE(acrossFrames ? "frame change during the upload" : "one frame");
+        logger()->clearFrameLog();
+        clearVram();
+        logger()->setFrame(1);
+        logger()->clearFrameLog();
+        const auto words = upload(40, 100, 16, 8);
+        for (unsigned i = 0; i < 40; i++) gpu()->writeData(words[i]);
+        ASSERT_NE(vram()[100 * 1024 + 40], 0);
+        if (acrossFrames) logger()->setFrame(2);
+        for (unsigned i = 40; i < words.size(); i++) gpu()->writeData(words[i]);
+        ASSERT_EQ(logger()->loggedCount(), 1u);
+        auto& node = *logger()->frameLog().begin();
+        node.enabled = false;
+        logger()->replay(gpu());
+        auto v = vram();
+        for (unsigned y = 100; y < 108; y++) EXPECT_EQ(v[y * 1024 + 40], 0) << "row " << y;
+        node.enabled = true;
+        logger()->replay(gpu());
+        v = vram();
+        for (unsigned y = 100; y < 108; y++) EXPECT_NE(v[y * 1024 + 40], 0) << "row " << y;
+    }
+}
+
+// GP1(01h) ends an upload that is never logged, so what it wrote belongs to the starting VRAM.
+TEST_F(GPULoggerHitTest, EndedUploadIsInTheStartingVram) {
+    clearVram();
+    logger()->setFrame(1);
+    logger()->clearFrameLog();
+    const auto words = upload(40, 100, 16, 8);
+    for (unsigned i = 0; i < 40; i++) gpu()->writeData(words[i]);
+    // A frame that starts in the middle of the upload.
+    gpu()->writeStatus(0x05000000);
+    gpu()->writeStatus(0x01000000);
+    gp0({0x60000000 | c_white, xy(200, 200), xy(4, 4)});
+    const auto drawn = vram();
+    ASSERT_NE(drawn[100 * 1024 + 40], 0);
+    logger()->replay(gpu());
+    EXPECT_EQ(vram(), drawn);
+}
+
+// A replay with a disabled node leaves the GPU drawing as the emulated machine set it up.
+TEST_F(GPULoggerHitTest, ReplayKeepsTheDrawingEnvironment) {
+    clearVram();
+    logger()->clearFrameLog();
+    logger()->setFrame(1);
+    setOffset(100, 0);
+    logger()->frameLog().begin()->enabled = false;
+    logger()->replay(gpu());
+    gp0({0x60000000 | c_white, xy(0, 50), xy(4, 4)});
+    const auto v = vram();
+    EXPECT_NE(v[50 * 1024 + 100], 0);
+    EXPECT_EQ(v[50 * 1024], 0);
+}
+
+// GP0 draws skip the rows of one field in 480i only, and a frame can change the display mode between two
+// commands. Replay draws each one in the mode it was sent in.
+TEST_F(GPULoggerHitTest, ReplayFollowsTheDisplayMode) {
+    gp0({0xe1000000});
+    // There is no beam here to take the field from.
+    gpu()->m_fieldOverride = 1;
+    for (bool interlacedFirst : {true, false}) {
+        SCOPED_TRACE(interlacedFirst ? "480i first" : "240p first");
+        clearVram();
+        gpu()->writeStatus(interlacedFirst ? 0x08000024 : 0x08000000);
+        logger()->setFrame(1);
+        logger()->clearFrameLog();
+        gp0({0x60000000 | c_white, xy(10, 10), xy(8, 8)});
+        gpu()->writeStatus(interlacedFirst ? 0x08000000 : 0x08000024);
+        gp0({0x60000000 | c_white, xy(40, 10), xy(8, 8)});
+        const auto drawn = vram();
+        const bool first = (drawn[10 * 1024 + 10] != 0) != (drawn[11 * 1024 + 10] != 0);
+        const bool second = (drawn[10 * 1024 + 40] != 0) != (drawn[11 * 1024 + 40] != 0);
+        ASSERT_EQ(first, interlacedFirst);
+        ASSERT_EQ(second, !interlacedFirst);
+        const uint32_t mode = gpu()->getStatusControl(8);
+        logger()->replay(gpu());
+        EXPECT_EQ(vram(), drawn);
+        EXPECT_EQ(gpu()->getStatusControl(8), mode);
+    }
+}
+
 // Every GP0 and GP1 word is logged, including the ones the GPU does nothing with.
 TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
     logger()->clearFrameLog();

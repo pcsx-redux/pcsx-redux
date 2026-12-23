@@ -638,6 +638,40 @@ local function checkSaveFrame(path, setup)
     return bad == 0 and edited > 0 and display
 end
 
+-- After a rewind, the first frame starts from the VRAM the dump sets up, not from the last frame played.
+local function checkFirstFrame(path)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    packet(0x00, { 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023 })
+    packet(0x05, {})
+    packet(0x00, { 0x600000ff, xy(10, 10), xy(20, 20) })
+    packet(0x02, {})
+    packet(0x00, { 0x6000ff00, xy(200, 200), xy(20, 20) })
+    packet(0x02, {})
+    save()
+    local player = PCSX.GPU.DumpPlayer
+    if not player.load(path) then return false end
+    player.setLogging(true)
+    player.seek(2)
+    local last = player.getVRAM()
+    player.rewind()
+    player.step()
+    local played = player.getVRAM()
+    player.replay()
+    local replayed = countDiffs(played, player.getVRAM())
+    local file = path .. '-saved'
+    local saved = -1
+    if player.saveFrame(file) and player.load(file) then
+        player.step()
+        saved = countDiffs(played, player.getVRAM())
+    end
+    player.setLogging(false)
+    os.remove(file)
+    os.remove(path)
+    print(string.format('%s: first frame, %d pixels differ in the replay, %d in the saved frame', path, replayed, saved))
+    return countDiffs(played, last) > 0 and replayed == 0 and saved == 0
+end
+
 -- In 480i a command skips the rows of the field it was sent in, and the field can change inside a frame.
 local function checkFields(path)
     local packet, save = dumpWriter(path)
@@ -805,6 +839,7 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkDisabledFirstCommand(tmp .. '-4.gpd') and ok
         ok = checkReset(tmp .. '-6.gpd') and ok
         ok = checkFields(tmp .. '-7.gpd') and ok
+        ok = checkFirstFrame(tmp .. '-8.gpd') and ok
         ok = checkSaveRefused(tmp .. '-5.gpd') and ok
         ok = checkSaveFrame(first) and ok
         ok = checkSaveFrame(synthetic, {}) and ok
