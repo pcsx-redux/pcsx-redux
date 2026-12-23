@@ -270,6 +270,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\cdrom.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\cop0.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\copbranch.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\dcache.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\disasm-syscall.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\cpu.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\dma.cc" />

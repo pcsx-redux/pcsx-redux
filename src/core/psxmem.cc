@@ -338,6 +338,7 @@ uint8_t PCSX::Memory::read8(uint32_t address) {
         }
         [[likely]];
         const uint32_t offset = address & 0xffff;
+        if (loadFillsScratchpad(address)) [[unlikely]] fillScratchpad(address);
         return *(pointer + offset);
     } else if (takeBusError(address, false)) [[unlikely]] {
         return busErrorRead(address, 1);
@@ -400,6 +401,7 @@ uint16_t PCSX::Memory::read16(uint32_t address) {
         }
         [[likely]];
         const uint32_t offset = address & 0xffff;
+        if (loadFillsScratchpad(address)) [[unlikely]] fillScratchpad(address);
         return SWAP_LEu16(*(uint16_t *)(pointer + offset));
     } else if (takeBusError(address, false)) [[unlikely]] {
         return busErrorRead(address, 2);
@@ -467,6 +469,10 @@ void PCSX::Memory::writeIsolated(uint32_t address, uint32_t value) {
     }
 }
 
+void PCSX::Memory::fillScratchpad(uint32_t address) {
+    memcpy(&m_hard[address & 0x3fc], m_readLUT[address >> 16] + (address & 0xfffc), 4);
+}
+
 uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
     if (readType == ReadType::Data) g_emulator->m_cpu->m_regs.cycle += 1;
     if (m_sandbox && (readType == ReadType::Data) && sandboxBlocks(address)) [[unlikely]]
@@ -502,6 +508,7 @@ uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
         }
         [[likely]];
         const uint32_t offset = address & 0xffff;
+        if ((readType == ReadType::Data) && loadFillsScratchpad(address)) [[unlikely]] fillScratchpad(address);
         return SWAP_LEu32(*(uint32_t *)(pointer + offset));
     } else if (takeBusError(address, false)) [[unlikely]] {
         return busErrorRead(address, 4);
@@ -771,10 +778,13 @@ void PCSX::Memory::write32(uint32_t address, uint32_t value) {
         // Decoded by its bits: 800h, 804h and 1E90Ch (OpenBIOS, and TOCA World Touring Cars, SLES-02572,
         // whose FlushCache runs from 0xa002f79c),
         // ps1-bare-metal's 1E98Ch and the i-cache probes' 1E908h all set up cache maintenance.
+        // The recompilers load constant RAM addresses straight from host memory, so the blocks compiled
+        // before the data cache starts filling the scratchpad have to go.
+        const bool startsFilling = biuDataCacheFills(value) && !biuDataCacheFills(m_BIU);
         m_BIU = value;
         m_biuWritten = true;
         // RAM moves here if RAM_SIZE was last written with a byte or halfword store.
-        if (setLuts() || biuCacheMaintenance(value)) g_emulator->m_cpu->biuCacheFlush();
+        if (setLuts() || biuCacheMaintenance(value) || startsFilling) g_emulator->m_cpu->biuCacheFlush();
     } else if (sendWriteToLua(address, 4, value)) {
     } else if (inEmptyExpansion(address)) {
         emptyExpansionAccess(address, true);
