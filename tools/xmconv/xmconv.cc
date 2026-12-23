@@ -29,6 +29,7 @@
 #include "fmt/format.h"
 #include "support/file.h"
 #include "support/tool-args.h"
+#include "support/tool-output.h"
 #include "supportpsx/adpcm.h"
 #include "supportpsx/spu-sample-layout.h"
 
@@ -503,6 +504,19 @@ static bool loadMOD(PCSX::IO<PCSX::File>& file, std::string_view name, unsigned 
     m.orders = std::move(orders);
     file->skip(4);  // the tag
 
+    const size_t patternsSize = size_t(numPatterns) * channels * 256;
+    size_t samplesSize = 0;
+    for (auto length : lengths) samplesSize += length;
+    const size_t available = file->size() - file->rTell();
+    if (available < patternsSize) {
+        fmt::print("Truncated MOD file.\n");
+        return false;
+    }
+    if (available - patternsSize < samplesSize) {
+        fmt::print("Warning: the last {} bytes of the samples are missing, and replaced by silence.\n",
+                   samplesSize - (available - patternsSize));
+    }
+
     // Periods to XM notes, at finetune 0: ProTracker period times 4 against the Amiga table the player uses.
     static const uint16_t c_octave3[12] = {3424, 3232, 3048, 2880, 2712, 2560, 2416, 2280, 2152, 2032, 1920, 1812};
     auto periodToNote = [](unsigned period) -> uint8_t {
@@ -715,7 +729,7 @@ Usage: {} input.xm|input.mod [-h] [-a amp] [-f] -o output.xmp -s output.smp
     }
 
     fmt::print("Converting samples...\n");
-    PCSX::IO<PCSX::File> encoded(new PCSX::PosixFile(samplesFile.value().c_str(), PCSX::FileOps::TRUNCATE));
+    PCSX::IO<PCSX::File> encoded(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     std::unique_ptr<PCSX::ADPCM::Encoder> encoder(new PCSX::ADPCM::Encoder);
     // Looping samples force their loop start block to filter 0, which clips the next block without this.
     encoder->setCarryCompensation(true);
@@ -741,7 +755,6 @@ Usage: {} input.xm|input.mod [-h] [-a amp] [-f] -o output.xmp -s output.smp
         }
         fmt::print("\n");
     }
-    encoded->close();
     if (spuOffset >= c_spuMemory) {
         fmt::print("Not enough SPU memory to store all samples; {} bytes required but only {} available.{}\n",
                    spuOffset, c_spuMemory, fit ? "" : " Try -f.");
@@ -860,9 +873,8 @@ Usage: {} input.xm|input.mod [-h] [-a amp] [-f] -o output.xmp -s output.smp
     out->writeAt<uint32_t>(samplesOffset, offsetsAt + 12);
     if (offsetsAt + 16 + 20 != c_headerSize) throw std::runtime_error("header size");
 
-    PCSX::IO<PCSX::File> song(new PCSX::PosixFile(output.value().c_str(), PCSX::FileOps::TRUNCATE));
-    song->write(std::move(out.asA<PCSX::BufferFile>()->borrow()));
-    song->close();
+    if (!PCSX::ToolOutput::write(output.value(), out.asA<PCSX::BufferFile>())) return -1;
+    if (!PCSX::ToolOutput::write(samplesFile.value(), encoded.asA<PCSX::BufferFile>())) return -1;
     fmt::print("Song file is {} bytes.\n", out->size());
     fmt::print("All done, files {} and {} written out.\n", output.value(), samplesFile.value());
     return 0;
