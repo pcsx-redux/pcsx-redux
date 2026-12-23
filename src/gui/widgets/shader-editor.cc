@@ -412,70 +412,68 @@ PCSX::OpenGL::Status PCSX::Widgets::ShaderEditor::compile(GUI *gui,
     auto L = *g_emulator->m_lua;
     std::filesystem::path f = resolveBase(m_baseFilename);
 
-    if (m_autocompile) {
-        m_lastLuaErrors.clear();
-        auto oldNormalPrinter = L.normalPrinter;
-        auto oldErrorPrinter = L.errorPrinter;
-        L.normalPrinter = [](std::string_view) {};
-        L.errorPrinter = [this](std::string_view msg) { m_lastLuaErrors.push_back(std::string(msg)); };
-        int top = L.gettop();
-        // grabbing the table where we'll store our shader invoker
-        getRegistry(L);
-        // each ShaderEditor has its own constant index for this table
-        L.push(m_index);
-        // this table will contain the sandbox environment
-        L.newtable();
-        // assign _G to __index's metatable
-        if (L.newmetatable("SHADER_EDITOR_METATABLE")) {
-            L.push("__index");
-            L.push("_G");
-            L.gettable(LUA_GLOBALSINDEX);
+    m_lastLuaErrors.clear();
+    auto oldNormalPrinter = L.normalPrinter;
+    auto oldErrorPrinter = L.errorPrinter;
+    L.normalPrinter = [](std::string_view) {};
+    L.errorPrinter = [this](std::string_view msg) { m_lastLuaErrors.push_back(std::string(msg)); };
+    int top = L.gettop();
+    // grabbing the table where we'll store our shader invoker
+    getRegistry(L);
+    // each ShaderEditor has its own constant index for this table
+    L.push(m_index);
+    // this table will contain the sandbox environment
+    L.newtable();
+    // assign _G to __index's metatable
+    if (L.newmetatable("SHADER_EDITOR_METATABLE")) {
+        L.push("__index");
+        L.push("_G");
+        L.gettable(LUA_GLOBALSINDEX);
+        L.settable();
+    }
+    L.setmetatable();
+    L.push("shaderProgramID");
+    L.push(static_cast<lua_Number>(shaderProgram));
+    L.settable();
+    try {
+        f.replace_extension("lua");
+        L.load(getLuaText(), f.string().c_str(), false);
+        // assign our sandbox as the global environment of this new piece of code
+        L.copy(-2);
+        L.setfenv();
+        // and evaluate it
+        L.pcall();
+        bool gotGLerror = false;
+        auto errors = gui->getGLerrors();
+        for (const auto &error : errors) {
+            m_lastLuaErrors.push_back(error);
+            gotGLerror = true;
+        }
+        if (!gotGLerror) {
+            m_displayError = false;
+            // if no error, reload settings
+            json settings;
+            try {
+                f.replace_extension("json");
+                std::ifstream in(f);
+                if (in.is_open()) {
+                    in >> settings;
+                }
+            } catch (...) {
+            }
+            L.fromJson(settings);
+
+            // and remember the newest Lua code
             L.settable();
         }
-        L.setmetatable();
-        L.push("shaderProgramID");
-        L.push(static_cast<lua_Number>(shaderProgram));
-        L.settable();
-        try {
-            f.replace_extension("lua");
-            L.load(getLuaText(), f.string().c_str(), false);
-            // assign our sandbox as the global environment of this new piece of code
-            L.copy(-2);
-            L.setfenv();
-            // and evaluate it
-            L.pcall();
-            bool gotGLerror = false;
-            auto errors = gui->getGLerrors();
-            for (const auto &error : errors) {
-                m_lastLuaErrors.push_back(error);
-                gotGLerror = true;
-            }
-            if (!gotGLerror) {
-                m_displayError = false;
-                // if no error, reload settings
-                json settings;
-                try {
-                    f.replace_extension("json");
-                    std::ifstream in(f);
-                    if (in.is_open()) {
-                        in >> settings;
-                    }
-                } catch (...) {
-                }
-                L.fromJson(settings);
-
-                // and remember the newest Lua code
-                L.settable();
-            }
-        } catch (...) {
-            m_displayError = true;
-        }
-        while (top < L.gettop()) {
-            L.pop();
-        }
-        L.normalPrinter = oldNormalPrinter;
-        L.errorPrinter = oldErrorPrinter;
+    } catch (...) {
+        m_displayError = true;
     }
+    while (top < L.gettop()) {
+        L.pop();
+    }
+    L.normalPrinter = oldNormalPrinter;
+    L.errorPrinter = oldErrorPrinter;
 
     if (m_autosave) {
         persist(f, "vert", m_vertexShaderEditor.getText(), m_defaultVS);
@@ -504,9 +502,18 @@ void PCSX::Widgets::ShaderEditor::persist(std::filesystem::path f, const char *e
 }
 
 bool PCSX::Widgets::ShaderEditor::draw(GUI *gui, const char *title) {
-    if (!ImGui::Begin(title, &m_show)) return false;
+    ImGui::SetNextWindowSize(ImVec2(800, 600), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin(title, &m_show)) {
+        ImGui::End();
+        return false;
+    }
     ImGui::Checkbox(_("Auto compile"), &m_autocompile);
     ImGui::SameLine();
+    bool compileNow = false;
+    if (!m_autocompile) {
+        compileNow = ImGui::Button(_("Compile"));
+        ImGui::SameLine();
+    }
     ImGui::Checkbox(_("Auto save"), &m_autosave);
     ImGui::SameLine();
     ImGui::Checkbox(_("Show all"), &m_showAll);
@@ -569,8 +576,12 @@ bool PCSX::Widgets::ShaderEditor::draw(GUI *gui, const char *title) {
 
     ImGui::End();
 
-    return m_vertexShaderEditor.hasTextChanged() || m_pixelShaderEditor.hasTextChanged() ||
-           m_luaEditor.hasTextChanged();
+    m_textChanged |= m_vertexShaderEditor.hasTextChanged();
+    m_textChanged |= m_pixelShaderEditor.hasTextChanged();
+    m_textChanged |= m_luaEditor.hasTextChanged();
+    if (!compileNow && (!m_autocompile || !m_textChanged)) return false;
+    m_textChanged = false;
+    return true;
 }
 
 void PCSX::Widgets::ShaderEditor::setConfigure(bool configure) {

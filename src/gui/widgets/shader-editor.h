@@ -96,6 +96,7 @@ class ShaderEditor {
     std::vector<std::string> m_lastLuaErrors;
     bool m_displayError = false;
     bool m_autocompile = true;
+    bool m_textChanged = false;
     bool m_autosave = true;
     bool m_showAll = false;
     bool m_setupVAO = true;

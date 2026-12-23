@@ -22,6 +22,8 @@
 #include <GL/gl3w.h>
 
 #include "gui/gui.h"
+#include "imgui.h"
+#include "imgui_internal.h"
 #include "zep/regress.h"
 
 static float dpi_pixel_height_from_point_size(float pointSize, float pixelScaleY) {
@@ -57,7 +59,7 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
     auto dpiScale = ImGui::GetWindowDpiScale();
     if (dpiScale <= 0.0f) return;
     auto font = gui->getMonoFont();
-    if (!font) return;
+    if (!font) font = ImGui::GetFont();  // The font files are missing
 
     if (!m_dpiScale.has_value() || (m_dpiScale.value() != dpiScale) || m_font != font) {
         m_dpiScale = dpiScale;
@@ -135,6 +137,10 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
     }
 
     if (ImGui::IsWindowFocused()) {
+        // SDL only sends characters while something asks for them, and this isn't an ImGui text box. It also keeps the
+        // keys away from the emulated pads.
+        ImGui::GetCurrentContext()->PlatformImeData.WantTextInput = true;
+
         bool handled = false;
 
         uint32_t mod = 0;
@@ -212,8 +218,8 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
                 m_editor->SetGlobalMode(Zep::ZepMode_Vim::StaticName());
                 handled = true;
             } else {
-                for (const auto ch : {ImGuiKey_A, ImGuiKey_Z}) {
-                    if (ImGui::IsKeyPressed(ch)) {
+                for (int ch = ImGuiKey_A; ch <= ImGuiKey_Z; ch++) {
+                    if (ImGui::IsKeyPressed(ImGuiKey(ch))) {
                         buffer.GetMode()->AddKeyPress(ch - ImGuiKey_A + 'a', mod);
                         handled = true;
                     }

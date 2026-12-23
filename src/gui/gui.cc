@@ -1023,7 +1023,8 @@ void PCSX::GUI::startFrame() {
 
     auto& io = ImGui::GetIO();
 
-    m_fonts.reloadIfNeeded(settings.get<MainFontSize>().value, settings.get<MonoFontSize>().value);
+    m_fonts.reloadIfNeeded(std::max(settings.get<MainFontSize>().value, 1),
+                           std::max(settings.get<MonoFontSize>().value, 1));
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
