@@ -550,6 +550,26 @@ class GPU {
         return a;
     }
 
+    // The rows the transfers address, taken from the bank gate and the fitted VRAM when a command is
+    // received, so a logged transfer keeps the rows it touched if the gate moves later. Rows wrap at
+    // wrap, and nothing is written to or read from the ones at present and above.
+    struct TransferRows {
+        unsigned wrap = 512, present = 512;
+        struct Span {
+            unsigned y, h;
+        };
+        // The spans of rows covered by h rows (512 at most) starting at y. Returns how many, 0 to 2.
+        unsigned spans(unsigned y, unsigned h, Span out[2]) const;
+        unsigned count(unsigned y, unsigned h) const;
+        bool contains(unsigned py, unsigned y, unsigned h) const {
+            return (py < present) && (((py - y) & (wrap - 1)) < h);
+        }
+    };
+    TransferRows transferRows() const {
+        if (!vram2MBGateOpen()) return {512, 512};
+        return {1024, vram2MBFitted() ? 1024u : 512u};
+    }
+
     // Whether column px lies in the w columns starting at x, counting the wrap at 1024.
     static bool inTransferColumns(unsigned px, unsigned x, unsigned w) { return ((px - x) & c_Coord10Mask) < w; }
 
@@ -646,13 +666,14 @@ class GPU {
         void reset() override { m_state = READ_COMMAND; }
         bool isInside(unsigned x, unsigned y) override {
             const auto r = resolved();
-            return inTransferColumns(x, r.dX, r.w) && (y >= r.dY) && (y < r.dY + r.h);
+            return inTransferColumns(x, r.dX, r.w) && rows.contains(y, r.dY, r.h);
         }
         // A copy holding the decoded rectangles, the form write0() takes.
         BlitVramVram resolved() const;
 
         // The parameters as sent: the 16-bit halves of the three words. Decoded by resolved().
         unsigned sX, sY, dX, dY, w, h;
+        TransferRows rows;
 
         // Set on the resolved copy: the source or destination runs past column 1023.
         bool clipped = false;
@@ -676,6 +697,7 @@ class GPU {
             y = other.y;
             w = other.w;
             h = other.h;
+            rows = other.rows;
             m_stride = other.m_stride;
             data.copy(other.data);
         }
@@ -690,12 +712,13 @@ class GPU {
         void flushHeldRow();
         bool isInside(unsigned x, unsigned y) override {
             const auto a = decoded();
-            return inTransferColumns(x, a.x, a.w) && (y >= a.y) && (y < a.y + a.h);
+            return inTransferColumns(x, a.x, a.w) && rows.contains(y, a.y, a.h);
         }
         TransferArea decoded() const { return decodeTransfer(x, y, w, h); }
 
         // The parameters as sent: the 16-bit halves of the two words. Decoded by decoded().
         unsigned x, y, w, h;
+        TransferRows rows;
         Slice data;
 
       private:
@@ -723,6 +746,7 @@ class GPU {
 
         // The parameters as sent: the 16-bit halves of the two words. Decoded by decoded().
         unsigned x, y, w, h;
+        TransferRows rows;
 
       private:
         enum { READ_COMMAND, READ_XY, READ_HW } m_state = READ_COMMAND;

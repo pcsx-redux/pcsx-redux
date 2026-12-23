@@ -689,22 +689,22 @@ void PCSX::GPU::FastFill::drawLogNode(unsigned itemIndex, const DrawLogSettings&
 void PCSX::GPU::BlitVramVram::drawLogNode(unsigned, const DrawLogSettings&) {
     ImGui::Text("  Sent from X: %i, Y: %i, to X: %i, Y: %i, W: %i, H: %i", sX, sY, dX, dY, w, h);
     const auto r = resolved();
-    ImGui::Text("  From X: %i, Y: %i", r.sX, r.sY);
-    ImGui::Text("  To X: %i, Y: %i", r.dX, r.dY);
+    ImGui::Text("  From X: %i, Y: %i", r.sX, r.sY & (rows.wrap - 1));
+    ImGui::Text("  To X: %i, Y: %i", r.dX, r.dY & (rows.wrap - 1));
     ImGui::Text("  W: %i, H: %i", r.w, r.h);
 }
 
 void PCSX::GPU::BlitRamVram::drawLogNode(unsigned, const DrawLogSettings&) {
     ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
     const auto a = decoded();
-    ImGui::Text("  X: %i, Y: %i", a.x, a.y);
+    ImGui::Text("  X: %i, Y: %i", a.x, a.y & (rows.wrap - 1));
     ImGui::Text("  W: %i, H: %i", a.w, a.h);
 }
 
 void PCSX::GPU::BlitVramRam::drawLogNode(unsigned, const DrawLogSettings&) {
     ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
     const auto a = decoded();
-    ImGui::Text("  X: %i, Y: %i", a.x, a.y);
+    ImGui::Text("  X: %i, Y: %i", a.x, a.y & (rows.wrap - 1));
     ImGui::Text("  W: %i, H: %i", a.w, a.h);
 }
 
@@ -873,17 +873,16 @@ void PCSX::GPU::FastFill::cumulateStats(GPUStats* stats) {
 }
 void PCSX::GPU::BlitVramVram::cumulateStats(GPUStats* stats) {
     const auto r = resolved();
-    auto s = r.h * r.w;
-    stats->pixelWrites += s;
-    stats->pixelReads += s;
+    stats->pixelWrites += rows.count(r.dY, r.h) * r.w;
+    stats->pixelReads += rows.count(r.sY, r.h) * r.w;
 }
 void PCSX::GPU::BlitRamVram::cumulateStats(GPUStats* stats) {
     const auto a = decoded();
-    stats->pixelWrites += a.h * a.w;
+    stats->pixelWrites += rows.count(a.y, a.h) * a.w;
 }
 void PCSX::GPU::BlitVramRam::cumulateStats(GPUStats* stats) {
     const auto a = decoded();
-    stats->pixelReads += a.h * a.w;
+    stats->pixelReads += rows.count(a.y, a.h) * a.w;
 }
 
 void PCSX::GPU::FastFill::getVertices(AddTri&& add, PixelOp op) {
@@ -896,34 +895,39 @@ void PCSX::GPU::FastFill::getVertices(AddTri&& add, PixelOp op) {
         add({x1, y1}, {x0, y1}, {x0, y0});
     }
 }
-// A transfer rectangle, split in two where its columns run past 1023 and wrap to 0.
-static void addTransferRect(PCSX::GPU::Logged::AddTri& add, unsigned x, unsigned y, unsigned w, unsigned h) {
+// A transfer rectangle, split where its columns run past 1023 or its rows past the wrap.
+static void addTransferRect(PCSX::GPU::Logged::AddTri& add, const PCSX::GPU::TransferRows& rows, unsigned x, unsigned y,
+                            unsigned w, unsigned h) {
     const unsigned first = std::min(w, 1024 - x);
-    auto rect = [&](int x0, int x1) {
-        const int y0 = y, y1 = y + h;
-        add({x0, y0}, {x1, y0}, {x1, y1});
-        add({x1, y1}, {x0, y1}, {x0, y0});
-    };
-    rect(x, x + first);
-    if (first < w) rect(0, w - first);
+    PCSX::GPU::TransferRows::Span spans[2];
+    const unsigned n = rows.spans(y, h, spans);
+    for (unsigned i = 0; i < n; i++) {
+        const int y0 = spans[i].y, y1 = spans[i].y + spans[i].h;
+        auto rect = [&](int x0, int x1) {
+            add({x0, y0}, {x1, y0}, {x1, y1});
+            add({x1, y1}, {x0, y1}, {x0, y0});
+        };
+        rect(x, x + first);
+        if (first < w) rect(0, w - first);
+    }
 }
 void PCSX::GPU::BlitVramVram::getVertices(AddTri&& add, PixelOp op) {
     const auto r = resolved();
     if (op == PixelOp::READ) {
-        addTransferRect(add, r.sX, r.sY, r.w, r.h);
+        addTransferRect(add, rows, r.sX, r.sY, r.w, r.h);
     } else if (op == PixelOp::WRITE) {
-        addTransferRect(add, r.dX, r.dY, r.w, r.h);
+        addTransferRect(add, rows, r.dX, r.dY, r.w, r.h);
     }
 }
 void PCSX::GPU::BlitRamVram::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::READ) return;
     const auto a = decoded();
-    addTransferRect(add, a.x, a.y, a.w, a.h);
+    addTransferRect(add, rows, a.x, a.y, a.w, a.h);
 }
 void PCSX::GPU::BlitVramRam::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::WRITE) return;
     const auto a = decoded();
-    addTransferRect(add, a.x, a.y, a.w, a.h);
+    addTransferRect(add, rows, a.x, a.y, a.w, a.h);
 }
 
 void PCSX::GPU::Logged::addLine(AddTri&& add, int x1, int y1, int x2, int y2) {

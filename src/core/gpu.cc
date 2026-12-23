@@ -1340,6 +1340,25 @@ bool PCSX::GPU::FastFill::draw(GPU *gpu) const {
     return (n > 1) || (r[0].x != decoded().x);
 }
 
+unsigned PCSX::GPU::TransferRows::spans(unsigned y, unsigned h, Span out[2]) const {
+    y &= wrap - 1;
+    unsigned n = 0;
+    auto add = [&](unsigned from, unsigned to) {
+        to = std::min(to, present);
+        if (from < to) out[n++] = {from, to - from};
+    };
+    add(y, std::min(y + h, wrap));
+    if (y + h > wrap) add(0, y + h - wrap);
+    return n;
+}
+
+unsigned PCSX::GPU::TransferRows::count(unsigned y, unsigned h) const {
+    Span s[2];
+    unsigned total = 0;
+    for (unsigned i = 0, n = spans(y, h, s); i < n; i++) total += s[i].h;
+    return total;
+}
+
 void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {
     uint32_t value;
     switch (m_state) {
@@ -1367,6 +1386,7 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             h = value >> 16;
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
+            rows = m_gpu->transferRows();
             // Logged with the parameters as sent; the copy runs on the decoded rectangles.
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             auto copy = resolved();
@@ -1462,6 +1482,7 @@ void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, ui
             // row loop) must use the effective counts. Using the raw value
             // desyncs the transfer: too few words sent stalls the GPU forever
             // waiting for the rest, too many corrupts the command stream.
+            rows = m_gpu->transferRows();
             m_stride = decoded().w;
             size = (m_stride * decoded().h + 1) / 2;
             m_rowsLanded = 0;
@@ -1526,6 +1547,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             h = value >> 16;
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
+            rows = m_gpu->transferRows();
             // Logged with the parameters as sent; the readback below runs on the decoded rectangle.
             m_gpu->m_logger->addNode(*this, origin, origvalue, length);
             const auto area = decoded();
