@@ -270,6 +270,7 @@ void PCSX::Memory::reset() {
     if (!g_emulator->settings.get<Emulator::SettingEXP1Filepath>().value.empty()) {
         loadEXP1FromFile(g_emulator->settings.get<Emulator::SettingEXP1Filepath>().value);
     }
+    if (g_emulator->settings.get<Emulator::SettingPIOConnected>().value) g_emulator->m_pioCart->setLuts();
 
     uint32_t crc = crc32(0L, Z_NULL, 0);
     m_biosCRC = crc = crc32(crc, m_bios, bios_size);

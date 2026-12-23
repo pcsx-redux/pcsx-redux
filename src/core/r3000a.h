@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -376,7 +377,12 @@ class R3000Acpu {
     bool exception(Exception e, bool bd, bool cop0 = false) {
         return exception(static_cast<std::underlying_type<Exception>::type>(e) << 2, bd, cop0);
     }
-    bool exception(uint32_t code, bool bd, bool cop0 = false);
+    virtual bool exception(uint32_t code, bool bd, bool cop0 = false);
+    void slotException(uint32_t code, uint32_t branch, uint32_t next);
+    static constexpr uint32_t c_causeBD = 0x80000000;
+    static constexpr uint32_t c_causeBT = 0x40000000;
+    uint32_t exceptionCE(Exception e) const;
+    bool targetsNextInstruction(uint32_t branch) const;
     void branchTest();
 
   private:
@@ -507,16 +513,16 @@ class R3000Acpu {
     // Only the interpreter sets these.
     bool m_nextIsBranchSlot = false;
     uint32_t m_nextSlotBranchPC = 0;
-    struct {
+    struct DelayedLoadInfo {
         uint32_t index = 0;
         uint32_t value = 0;
         uint32_t mask = 0;
         uint32_t pcValue = 0;
-        uint32_t branchPC = 0;
         bool active = false;
         bool pcActive = false;
         bool fromLink = false;
-    } m_delayedLoadInfo[2];
+    };
+    std::array<DelayedLoadInfo, 2> m_delayedLoadInfo;
     unsigned m_currentDelayedLoad = 0;
     // GTE register writes not yet visible to the GTE, oldest first.
     struct GTEPendingWrite {
@@ -571,7 +577,6 @@ class R3000Acpu {
         auto &delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad];
         delayedLoad.pcActive = true;
         delayedLoad.pcValue = value;
-        delayedLoad.branchPC = m_regs.pc - 4;
         delayedLoad.fromLink = fromLink;
     }
     void flushCurrentDelayedLoad() {
@@ -584,6 +589,18 @@ class R3000Acpu {
             delayedLoad.active = false;
         }
     }
+    // Completes the loads still on their way to a register, between two instructions.
+    virtual void landDelayedLoads() {
+        m_currentDelayedLoad ^= 1;
+        flushCurrentDelayedLoad();
+        m_currentDelayedLoad ^= 1;
+        flushCurrentDelayedLoad();
+    }
+    // A save state holds the load in flight the way the interpreter keeps it, in m_delayedLoadInfo. Compiled code uses
+    // those fields for its own values, so a recompiler moves the load there only while a state is taken, and back out
+    // after one was put into it. A state the recompilers saved before they did this has leftovers there: not meaningful.
+    virtual void exportDelayedLoad() {}
+    virtual void importDelayedLoad(bool meaningful) {}
 
   protected:
     R3000Acpu(const std::string &name) : m_name(name) {}
