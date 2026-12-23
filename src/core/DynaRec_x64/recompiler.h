@@ -512,7 +512,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void importDelayedLoad(bool meaningful) final {
         auto& load = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
         m_runtimeLoadDelay.active = load.active && meaningful;
-        m_delayedLoadInfo[0].active = m_delayedLoadInfo[1].active = false;
+        // Nor would a branch the interpreter was paused behind do anything here, except go on to the next state.
+        for (auto& info : m_delayedLoadInfo) info.active = info.pcActive = info.fromLink = false;
         if (!m_runtimeLoadDelay.active) return;
         m_runtimeLoadDelay.index = load.index;
         m_runtimeLoadDelay.value = (m_regs.GPR.r[load.index] & load.mask) | load.value;
