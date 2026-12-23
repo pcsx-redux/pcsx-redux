@@ -128,7 +128,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // through enterUncachedBlock, which compiles the block again if one of these words has changed.
     struct UncachedBlock {
         DynarecCallback code;
-        std::vector<std::pair<const uint32_t*, uint32_t>> words;
+        std::vector<std::pair<uint32_t, uint32_t>> words;  // Address and opcode
     };
     std::unordered_map<uint32_t, UncachedBlock> m_uncachedBlocks;
     UncachedBlock* m_uncachedBlock = nullptr;  // The one being compiled, if any
@@ -316,6 +316,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         const uint32_t addr = address & 0x1fffffff;
         // RAM_SIZE: the rest of the block may read other memory at the same address.
         if (addr == 0x1f801060) return true;
+        // The same for a cartridge, which can change banks or answer with something else after a write.
+        if (addr >= 0x1f000000 && addr < 0x1f800000) return true;
         const uint32_t next = m_pc & 0x1fffffff;
         if (addr >= next && addr - next < window) return true;
         auto& memory = PCSX::g_emulator->m_mem;
