@@ -33,3 +33,17 @@ TEST(SaveStateLoadDelay, Dynarec) {
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
+
+TEST(SaveStateLoadDelay, MidBlockInterpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/sstate-mid-block.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}
+
+TEST(SaveStateLoadDelay, MidBlockDynarec) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-dofile",
+                        "tests/lua/sstate-mid-block.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}

@@ -192,6 +192,7 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             NextIsBranchSlot{g_emulator->m_cpu->m_nextIsBranchSlot},
             NextSlotBranchPC{g_emulator->m_cpu->m_nextSlotBranchPC},
             ICacheLineTags{},
+            HasLoadInFlight{},
         },
         GPU{},
         SPU{},
@@ -436,10 +437,21 @@ void fillThumbnail(PCSX::SaveStates::Thumbnail& thumbnail) {
     }
 }
 
+// The CPU's own fields come back at the end: a state can be taken in the middle of a block, which still reads them.
+struct LoadInFlightExport {
+    LoadInFlightExport() { PCSX::g_emulator->m_cpu->exportDelayedLoad(); }
+    ~LoadInFlightExport() { PCSX::g_emulator->m_cpu->m_delayedLoadInfo = m_saved; }
+    LoadInFlightExport(const LoadInFlightExport&) = delete;
+    LoadInFlightExport& operator=(const LoadInFlightExport&) = delete;
+
+  private:
+    decltype(PCSX::R3000Acpu::m_delayedLoadInfo) m_saved = PCSX::g_emulator->m_cpu->m_delayedLoadInfo;
+};
+
 }  // namespace
 
 std::string PCSX::SaveStates::save() {
-    g_emulator->m_cpu->exportDelayedLoad();
+    LoadInFlightExport loadInFlight;
     SaveState state = constructSaveState();
     SaveStateWrapper wrapper(state);
 
@@ -451,6 +463,7 @@ std::string PCSX::SaveStates::save() {
     state.get<MemoryField>().get<BIUWritten>().value = g_emulator->m_mem->getBIUWritten();
     state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
+    state.get<RegistersField>().get<HasLoadInFlight>().value = true;
     state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value = true;
     state.get<CDRomField>().get<CDHasSkipCommands>().value = true;
     fillThumbnail(state.get<ThumbnailField>());
@@ -479,7 +492,7 @@ std::string PCSX::SaveStates::save() {
 }
 
 void PCSX::SaveStates::capture(SaveState& state) {
-    g_emulator->m_cpu->exportDelayedLoad();
+    LoadInFlightExport loadInFlight;
     SaveStateWrapper wrapper(state);
 
     state.get<SaveStateInfoField>().get<VersionString>().value = "PCSX-Redux SaveState v4";
@@ -493,6 +506,7 @@ void PCSX::SaveStates::capture(SaveState& state) {
     state.get<MemoryField>().get<BIUWritten>().value = g_emulator->m_mem->getBIUWritten();
     state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
+    state.get<RegistersField>().get<HasLoadInFlight>().value = true;
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
 
@@ -532,7 +546,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_cpu->invalidateCache();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
-    g_emulator->m_cpu->importDelayedLoad();
+    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
@@ -775,7 +789,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_allocTracker->reset();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
-    g_emulator->m_cpu->importDelayedLoad();
+    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
     if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();

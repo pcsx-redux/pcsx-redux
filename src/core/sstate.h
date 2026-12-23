@@ -109,10 +109,12 @@ typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("next_slot_branch_pc"), 
 // Set by every save made since the i-cache keeps one tag per line. Without it, icache_addr holds the
 // older per-word addresses and is converted on load.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("icache_line_tags"), 27> ICacheLineTags;
+// Set by every save made since the recompilers keep their load in flight in delay_slot_info_1 and 2 too.
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("has_load_in_flight"), 28> HasLoadInFlight;
 typedef Protobuf::Message<TYPESTRING("Registers"), GPR, CP0, CP2D, CP2C, PC, Code, Cycle, ScheduleMask, ICacheAddr,
                           ICacheCode, NextIsDelaySlot, DelaySlotInfo1, DelaySlotInfo2, CurrentDelayedLoad,
                           ScheduleTargetsField, InISR, MulDivReady, GteReady, GtePending1, GtePending2, GtePending3,
-                          GtePendingCount, NextIsBranchSlot, NextSlotBranchPC, ICacheLineTags>
+                          GtePendingCount, NextIsBranchSlot, NextSlotBranchPC, ICacheLineTags, HasLoadInFlight>
     Registers;
 typedef Protobuf::MessageField<Registers, TYPESTRING("registers"), 4> RegistersField;
 

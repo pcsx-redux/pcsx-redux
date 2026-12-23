@@ -508,13 +508,13 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         load.value = m_runtimeLoadDelay.value;
         load.mask = 0;
     }
-    void importDelayedLoad() final {
+    void importDelayedLoad(bool meaningful) final {
         auto& load = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
-        m_runtimeLoadDelay.active = load.active;
-        if (!load.active) return;
+        m_runtimeLoadDelay.active = load.active && meaningful;
+        m_delayedLoadInfo[0].active = m_delayedLoadInfo[1].active = false;
+        if (!m_runtimeLoadDelay.active) return;
         m_runtimeLoadDelay.index = load.index;
         m_runtimeLoadDelay.value = (m_regs.GPR.r[load.index] & load.mask) | load.value;
-        load.active = false;
     }
     static void recErrorWrapper(DynaRecCPU* that) { that->error(); }
 
