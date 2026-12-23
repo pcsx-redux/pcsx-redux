@@ -22,6 +22,8 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "core/psxmem.h"
+
 namespace PCSX {
 
 /* What each instruction costs with SettingBusTiming on, in place of a flat cost. Every instruction
@@ -35,9 +37,10 @@ class BusTiming {
 
     /* Runs before the instruction at pc executes, with the registers it will read. fillWords is how
        many words the i-cache fetched for it, 0 on a hit, and gteReady when the GTE is done with its
-       last command. Returns the cycle the instruction ends at. */
+       last command. isolation is null unless SR.IsC is set; an access it sends into the i-cache stays off the
+       bus. Returns the cycle the instruction ends at. */
     uint64_t step(uint64_t cycle, uint32_t pc, uint32_t code, const uint32_t* gpr, uint32_t fillWords,
-                  uint64_t gteReady = 0) {
+                  uint64_t gteReady, const Memory* isolation) {
         // The clock goes back when a save state is loaded.
         if (cycle < m_now) reset();
         m_now = cycle;
@@ -47,11 +50,15 @@ class BusTiming {
         const uint32_t op = code >> 26;
         const uint32_t rs = (code >> 21) & 31;
         const uint32_t rt = (code >> 16) & 31;
-        const uint32_t address = gpr[rs] + int16_t(code);
+        uint32_t address = gpr[rs] + int16_t(code);
         if (op < 0x20) {
             if (loadIsLate() && names(code, m_load.reg)) waitForLoad(true);
         } else if ((c_memoryOps >> (op - 0x20)) & 1) {
             const bool cop2 = op >= 0x30;
+            if (isolation) [[unlikely]] {
+                const bool isolated = (op & 8) ? isolation->isolatedStore(address) : isolation->isolatedLoad(address);
+                if (isolated) address = c_offTheBus;
+            }
             if (loadIsLate() && ((m_load.reg == rs) || (!cop2 && (m_load.reg == rt)))) waitForLoad(true);
             if ((op & 8) == 0) {
                 // A load to $zero discards its value, so no later instruction waits on it.
@@ -73,6 +80,8 @@ class BusTiming {
     static constexpr uint8_t c_widths[8] = {1, 2, 4, 4, 1, 2, 4, 4};
     // Opcodes 20h to 3Fh that reach memory: LB to LWR, SB to SWL, SWR, LWC2 and SWC2.
     static constexpr uint32_t c_memoryOps = 0x04044f7f;
+    // The scratchpad, which has no wait of its own.
+    static constexpr uint32_t c_offTheBus = 0x1f800000;
     static constexpr unsigned c_queueDepth = 5;  // four entries, and the store on the bus
 
     static Region region(uint32_t address) {

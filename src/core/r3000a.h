@@ -684,8 +684,8 @@ Formula One 2001
         memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
     }
 
-    // Forgets the accesses the bus timing model has under way. A snapshot doesn't hold them, so taking one
-    // does this too: the run that goes on then takes the same cycles as a run restored from it.
+    // Forgets the accesses the bus timing model has under way. A snapshot doesn't hold them, so taking a
+    // rewind checkpoint does this too: the run that goes on then takes the same cycles as a replay from it.
     virtual void dropTimingState() {}
 
     /* The i-cache is 256 lines of four words. Each line has one tag holding the physical page

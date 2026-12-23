@@ -2132,7 +2132,8 @@ inline void InterpretedCPU::execBlock() {
         m_regs.pc.increment();
         if (m_busTimingOn) [[unlikely]] {
             m_regs.cycle = m_busTiming.step(m_regs.cycle, pc, code, m_regs.GPR.r, m_fillPC == pc ? m_fillWords : 0,
-                                            m_regs.gteReady);
+                                            m_regs.gteReady,
+                                            (m_regs.CP0.n.Status & 0x10000) ? PCSX::g_emulator->m_mem.get() : nullptr);
             m_fillWords = 0;
         } else {
             m_regs.cycle += PCSX::Emulator::BIAS;

@@ -353,6 +353,7 @@ void PCSX::Emulator::captureRewindState(bool restarting) {
     auto& ring = *m_rewindRing;
     auto state = ring.acquire();
     SaveStates::capture(*state);
+    m_cpu->dropTimingState();
     ring.m_states.push_back({std::move(state), m_cpu->m_regs.cycle});
     // Bound the ring. RewindCount == 0 means unbounded (use with care).
     const uint32_t count = settings.get<SettingRewindCount>().value;
