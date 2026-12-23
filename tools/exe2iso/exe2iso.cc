@@ -88,6 +88,10 @@ Usage: {} input.ps-exe [-license file] [-nopad] -o output.bin
             fmt::print("Error opening license file {}\n", license.value());
             return -1;
         }
+        if (!PCSX::ISO9660Builder::isLicense(licenseFile)) {
+            fmt::print("Not a license file: {}\n", license.value());
+            return -1;
+        }
     }
 
     // The inputs are read after the output gets truncated.
@@ -114,10 +118,7 @@ Usage: {} input.ps-exe [-license file] [-nopad] -o output.bin
         // Sectors 0-15 are the license/system area. With no license file this writes zeroed
         // sectors, which boot on most everything except a region-locked (e.g. Japanese)
         // console; pass -license to embed a real one.
-        if (!builder.writeLicense(licenseFile)) {
-            fmt::print("Not a license file: {}\n", license.value());
-            return -1;
-        }
+        builder.writeLicense(licenseFile);
 
         // The whole disc: a single PSX.EXE in the root directory. The builder appends the
         // ";1" version suffix and lays the file out as Mode 2 Form 1 data with valid EDC/ECC.

@@ -45,6 +45,16 @@ TEST(ISO9660License, TellsWhetherTheFileIsALicense) {
     EXPECT_FALSE(writeLicense({}));
 }
 
+TEST(ISO9660License, IsLicenseLeavesTheFileUsable) {
+    std::vector<uint8_t> image(2352 * 16);
+    PCSX::IO<PCSX::File> file(new PCSX::BufferFile(image.data(), image.size()));
+    EXPECT_FALSE(PCSX::ISO9660Builder::isLicense(file));
+    image[0x24e2] = 'L';
+    EXPECT_TRUE(PCSX::ISO9660Builder::isLicense(file));
+    EXPECT_EQ(file->rTell(), 0);
+    EXPECT_FALSE(PCSX::ISO9660Builder::isLicense(new PCSX::FailedFile()));
+}
+
 TEST(ISO9660License, NoFileIsNotAnError) {
     PCSX::IO<PCSX::File> out(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     PCSX::ISO9660Builder builder(out);

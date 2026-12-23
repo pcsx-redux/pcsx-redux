@@ -89,7 +89,22 @@ size_t readLicense(PCSX::IO<PCSX::File> file, uint8_t* buffer, size_t size) {
     return total;
 }
 
+// An official license file from the sdk, or whole sectors in its layout.
+bool isLicenseFile(const uint8_t* data, size_t size) { return (data[0x2492] == 'L') || isWholeLicenseSectors(size); }
+
+// The license sectors of a disc image.
+bool isLicenseImage(const uint8_t* data) { return data[0x24e2] == 'L'; }
+
 }  // namespace
+
+bool PCSX::ISO9660Builder::isLicense(IO<File> licenseFile) {
+    if (!licenseFile || licenseFile->failed()) return false;
+    std::vector<uint8_t> data(IEC60908b::FRAMESIZE_RAW * 16);
+    const auto position = licenseFile->rTell();
+    const size_t size = readLicense(licenseFile, data.data(), data.size());
+    licenseFile->rSeek(position, SEEK_SET);
+    return isLicenseFile(data.data(), size) || isLicenseImage(data.data());
+}
 
 bool PCSX::ISO9660Builder::writeLicense(IO<File> licenseFile) {
     uint8_t licenseData[IEC60908b::FRAMESIZE_RAW * 16];
@@ -100,13 +115,13 @@ bool PCSX::ISO9660Builder::writeLicense(IO<File> licenseFile) {
     auto writeSectors = [this](const uint8_t* data, size_t stride, IEC60908b::SectorMode mode) {
         for (unsigned i = 0; i < 16; i++) writeSectorAt(data + stride * i, {0, 2, uint8_t(i)}, mode);
     };
-    if ((licenseData[0x2492] == 'L') || isWholeLicenseSectors(size)) {
+    if (isLicenseFile(licenseData, size)) {
         // official license file from the sdk, in 2336 bytes per sector.
         // It's unfortunately usually mangled badly, and we need to massage it.
         // A file made of whole 2336-byte sectors is taken as the same format,
         // so a custom license works too. Missing sectors stay zero.
         writeSectors(licenseData + 8, 2336, IEC60908b::SectorMode::M2_FORM1);
-    } else if (licenseData[0x24e2] == 'L') {
+    } else if (isLicenseImage(licenseData)) {
         // looks like an iso file itself
         writeSectors(licenseData, IEC60908b::FRAMESIZE_RAW, IEC60908b::SectorMode::RAW);
     } else {

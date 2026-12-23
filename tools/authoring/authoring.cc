@@ -428,13 +428,6 @@ Usage: {} input.json [-h] -o output.bin
         }
     }
 
-    PCSX::IO<PCSX::File> out(new PCSX::PosixFile(output.value(), PCSX::FileOps::TRUNCATE));
-    if (out->failed()) {
-        fmt::print("Error opening output file {}\n", output.value());
-        return -1;
-    }
-    PCSX::ISO9660Builder builder(out);
-
     PCSX::IO<PCSX::File> licenseFile(new PCSX::FailedFile);
     if (license.has_value()) {
         licenseFile.setFile(new PCSX::PosixFile(license.value()));
@@ -442,7 +435,18 @@ Usage: {} input.json [-h] -o output.bin
             fmt::print("Error opening license file {}\n", license.value());
             return -1;
         }
+        if (!PCSX::ISO9660Builder::isLicense(licenseFile)) {
+            fmt::print("Not a license file: {}\n", license.value());
+            return -1;
+        }
     }
+
+    PCSX::IO<PCSX::File> out(new PCSX::PosixFile(output.value(), PCSX::FileOps::TRUNCATE));
+    if (out->failed()) {
+        fmt::print("Error opening output file {}\n", output.value());
+        return -1;
+    }
+    PCSX::ISO9660Builder builder(out);
 
     unsigned threadCount = PCSX::ToolArgs::get(threadsFlag).value_or(0);
     if (threadCount == 0) threadCount = std::thread::hardware_concurrency();
@@ -460,10 +464,7 @@ Usage: {} input.json [-h] -o output.bin
         return -1;
     }
 
-    if (!builder.writeLicense(licenseFile)) {
-        fmt::print("Not a license file: {}\n", license.value());
-        return -1;
-    }
+    builder.writeLicense(licenseFile);
 
     PCSX::BinaryLoader::Info info;
     PCSX::IO<PCSX::Mem4G> memory(new PCSX::Mem4G());
@@ -771,8 +772,7 @@ Usage: {} input.json [-h] -o output.bin
     indexEntryDataBuffer[7] = '1';
     // The reader allows (byte + 1) * 16 bytes, so 4095 is the largest margin the byte holds.
     if (maxMargin.load() >= 4096) {
-        fmt::print("Decompression margin of {} bytes does not fit the archive header (4095 max).\n",
-                   maxMargin.load());
+        fmt::print("Decompression margin of {} bytes does not fit the archive header (4095 max).\n", maxMargin.load());
         return -1;
     }
     uint32_t maxMarginValue = maxMargin.load() >> 4;
