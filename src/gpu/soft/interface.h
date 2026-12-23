@@ -193,7 +193,7 @@ class impl final : public GPU, private SoftRenderer {
     }
     template <Shading shading, Shape shape, Textured textured, Blend blend, Modulation modulation>
     void dispatchPoly(Poly<shading, shape, textured, blend, modulation> *);
-    // NTSC 480i with GP0(E1h).10 (draw to display area) clear: drawing primitives and GP0(02h) do not
+    // 480i with GP0(E1h).10 (draw to display area) clear: drawing primitives and GP0(02h) do not
     // write the VRAM rows whose (y & 1) equals GPUSTAT.31 at the time they are drawn. updateSkipParity()
     // samples that on this thread before each drawing primitive is dispatched, and forwards it to the
     // renderer's m_skipParity when it changed. m_pushedSkipParity is this thread's view of the renderer

@@ -120,7 +120,7 @@ bool GPU::drawing() {
 int GPU::fieldSkipParity() {
     // Same predicate as the renderers' row skip, without the Deinterlace setting: that one changes
     // what is drawn on the host, not what the GPU spends.
-    if ((m_envRaw[1] & 0x400) || ((m_statusControl[8] & 0x2c) != 0x24)) return -1;
+    if ((m_envRaw[1] & 0x400) || !is480i()) return -1;
     return readStatusFromBus() >> 31;
 }
 
@@ -651,7 +651,7 @@ uint32_t PCSX::GPU::readStatusFromBus() {
     // the line, on displayed lines. Outside the display range it is GP1(05h) Y's parity, 480i too.
     // Same on v0 and v2. Bit 13 is the field flag on v2 and stays clear in
     // 480i on v0; there is no GPU revision setting, so this models v2.
-    if (((mode & 0x2c) == 0x24) && (m_fieldOverride >= 0)) return ret | (uint32_t(m_fieldOverride) << 31);
+    if (is480i() && (m_fieldOverride >= 0)) return ret | (uint32_t(m_fieldOverride) << 31);
     // A detached GPU (the dump player's) is not on the emulated machine's beam; reading the live
     // counters would advance them. It reports the held flag and no displayed line.
     if (m_detached) return ret | (m_fieldFlag ? 0x00002000 : 0);
@@ -659,7 +659,7 @@ uint32_t PCSX::GPU::readStatusFromBus() {
     const uint32_t y = m_statusControl[5] >> 10;
     if (beam.field) ret |= 0x00002000;
     bool b31 = y & 1;
-    if (beam.active) b31 = ((mode & 0x24) == 0x24) ? !beam.field : ((y + beam.line) & 1);
+    if (beam.active) b31 = is480i() ? !beam.field : ((y + beam.line) & 1);
     if (b31) ret |= 0x80000000;
     return ret;
 }
@@ -1060,7 +1060,7 @@ void PCSX::GPU::write1(CtrlQuery *ctrl) {
 }
 
 void PCSX::GPU::dumpField() {
-    if (m_dumper->recording() && ((m_statusControl[8] & 0x2c) == 0x24)) m_dumper->field(readStatusFromBus() >> 31);
+    if (m_dumper->recording() && is480i()) m_dumper->field(readStatusFromBus() >> 31);
 }
 
 void PCSX::GPU::writeData(uint32_t value) {

@@ -22,12 +22,10 @@
 #include <GL/gl3w.h>
 #include <stdarg.h>
 
-#include <deque>
 #include <functional>
 #include <magic_enum/magic_enum_all.hpp>
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,6 +34,9 @@
 #include "core/system.h"
 #include "core/ui.h"
 #include "fmt/printf.h"
+#include "gui/fonts.h"
+#include "gui/notifiers.h"
+#include "gui/offscreen-buffers.h"
 #include "gui/widgets/about.h"
 #include "gui/widgets/alloc_tracker.h"
 #include "gui/widgets/assembly.h"
@@ -227,7 +228,6 @@ class GUI final : public UI {
     void (*m_onChangedViewportOldCallback)(ImGuiViewport *viewport) = nullptr;
     void (*m_destroyWindowOldCallback)(ImGuiViewport *viewport) = nullptr;
     void glErrorCallback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar *message);
-    void changeScale(float scale);
     bool m_onlyLogGLErrors = false;
     std::vector<std::string> m_glErrors;
 
@@ -248,6 +248,9 @@ class GUI final : public UI {
         static unsigned m_id;
     };
     static void openUrl(std::string_view url);
+    // Sets what gets called when ImGui reports a misuse of its API, and returns what was there.
+    typedef std::function<void(const char *)> ImguiUserErrorHandler;
+    static ImguiUserErrorHandler setImguiUserErrorHandler(ImguiUserErrorHandler &&handler);
     void setOnlyLogGLErrors(bool value) { m_onlyLogGLErrors = value; }
     class ScopedOnlyLog {
       public:
@@ -268,7 +271,7 @@ class GUI final : public UI {
     void setLua(Lua L);
     void close();
     void update(bool vsync = false);
-    void flip();
+    void flip() { m_offscreenBuffers.flip(); }
     void setViewport();
     void setFullscreen(bool fullscreen);
     void setRawMouseMotion();
@@ -282,56 +285,9 @@ class GUI final : public UI {
             m_luaConsole.addLog(msg);
         }
     }
-    class Notifier {
-      public:
-        Notifier(std::function<const char *()> title) : m_title(title) {}
-        void notify(const std::string &message) {
-            m_message = message;
-            m_toOpen = true;
-        }
-        bool draw() {
-            if (m_toOpen) {
-                ImGui::OpenPopup(m_title());
-                m_toOpen = false;
-            }
-            bool done = false;
-            if (ImGui::BeginPopupModal(m_title(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-                ImGui::TextUnformatted(m_message.c_str());
-                if (ImGui::Button(_("Ok"), ImVec2(120, 0))) {
-                    ImGui::CloseCurrentPopup();
-                    done = true;
-                }
-                ImGui::EndPopup();
-            }
-            return done;
-        }
-
-      private:
-        const std::function<const char *()> m_title;
-        bool m_toOpen = false;
-        std::string m_message;
-    };
     void addNotification(const std::string &notification) { m_notifier.notify(notification); }
 
-    // Short-lived messages drawn at the bottom of the main viewport, which fade out on their own and never
-    // take focus. Use them for anything the user doesn't have to act on, failures included: a state that
-    // couldn't be saved is an Error notice. The kind only picks the colour of the bar on the left. If the
-    // user has to do something about it, use addNotification instead.
-    enum class NoticeKind { Info, Warning, Error };
-    class PassiveNotifier {
-      public:
-        void notify(const std::string &message, NoticeKind kind) { m_pending.push_back({message, kind, 0.0}); }
-        void draw();
-
-      private:
-        struct Notice {
-            std::string message;
-            NoticeKind kind;
-            double shownAt;
-        };
-        std::deque<Notice> m_pending;
-        std::deque<Notice> m_shown;
-    };
+    using NoticeKind = PCSX::NoticeKind;
     void addNotice(const std::string &notice, NoticeKind kind) { m_passiveNotifier.notify(notice, kind); }
 
     void magicOpen(const char *path);
@@ -400,10 +356,7 @@ class GUI final : public UI {
     void renderTvgViewport(ImGuiViewport *viewport, SDL_Window *window);
     void destroyTvgViewport(unsigned viewportId, SDL_Window *window);
 
-    unsigned int m_offscreenFrameBuffer = 0;
-    unsigned int m_offscreenTextures[2] = {0, 0};
-    unsigned int m_offscreenDepthBuffer = 0;
-    int m_currentTexture = 0;
+    OffscreenBuffers m_offscreenBuffers;
 
     ImVec4 m_backgroundColor = ImColor(114, 144, 154);
     ImVec2 m_framebufferSize = ImVec2(1, 1);  // Size of the SDL window framebuffer (in pixels)
@@ -415,6 +368,10 @@ class GUI final : public UI {
     bool &m_fullWindowRender = {settings.get<FullWindowRender>().value};
     bool &m_showMenu = {settings.get<ShowMenu>().value};
     int &m_idleSwapInterval = {settings.get<IdleSwapInterval>().value};
+    // Sleeps out an idle frame that the swap interval should have held back and didn't: drivers can
+    // be set to ignore it.
+    void paceIdleFrame();
+    uint64_t m_lastIdleFrame = 0;
     bool m_showThemes = false;
     bool m_showDemo = false;
     bool m_showImPlotDemo = false;
@@ -585,16 +542,7 @@ class GUI final : public UI {
     bool m_reportGLErrors = false;
     std::string m_imguiUserError;
 
-    std::map<float, ImFont *> m_mainFonts;
-    std::map<float, ImFont *> m_monoFonts;
-    ImFont *findClosestFont(const std::map<float, ImFont *> &fonts);
-    std::set<float> m_allScales;
-    bool m_hasJapanese = false;
-    float m_currentScale = 1.0f;
-
-    ImFont *loadFont(const PCSX::u8string &name, int size, ImGuiIO &io, bool combine);
-
-    bool m_reloadFonts = true;
+    Fonts m_fonts;
     Widgets::ShaderEditor m_outputShaderEditor = {"output"};
 
     Widgets::Updater m_updater;
@@ -604,14 +552,14 @@ class GUI final : public UI {
     std::unique_ptr<uint32_t[]> getSplashScreen(uint32_t destWidth, uint32_t destHeight);
 
   public:
-    bool hasJapanese() { return m_hasJapanese; }
+    bool hasJapanese() { return m_fonts.hasJapanese(); }
     bool m_setupScreenSize = true;
     bool m_announcedStartupControllers = false;
     bool m_clearTextures = true;
     bool m_presentAfterHardReset = false;
     Widgets::ShaderEditor m_offscreenShaderEditor = {"offscreen"};
-    ImFont *getMainFont() { return findClosestFont(m_mainFonts); }
-    ImFont *getMonoFont() { return findClosestFont(m_monoFonts); }
+    ImFont *getMainFont() { return m_fonts.getMain(); }
+    ImFont *getMonoFont() { return m_fonts.getMono(); }
     // ImGui v1.92's PushFont takes a size. We pass the closest-matching font's
     // LegacySize (the size that was passed to AddFontFromFileTTF) so the
     // per-scale font map continues to drive rendering size, matching pre-1.92
