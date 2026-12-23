@@ -472,7 +472,7 @@ void DynaRecCPU::recLWC2(uint32_t code) {
         gen.moveAndAdd(arg2, m_gprs[_Rs_].allocatedReg, _Imm_);
     }
 
-    callMemoryFunc(&PCSX::Memory::read32);
+    callRead32();
     queueGTEWrite(false, _Rt_, false, 0, eax);
 }
 

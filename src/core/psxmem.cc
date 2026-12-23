@@ -767,8 +767,8 @@ void PCSX::Memory::write32(uint32_t address, uint32_t value) {
         // ps1-bare-metal's 1E98Ch and the i-cache probes' 1E908h all set up cache maintenance.
         m_BIU = value;
         m_biuWritten = true;
-        if (biuCacheMaintenance(value)) g_emulator->m_cpu->biuCacheFlush();
-        setLuts();
+        // RAM moves here if RAM_SIZE was last written with a byte or halfword store.
+        if (setLuts() || biuCacheMaintenance(value)) g_emulator->m_cpu->biuCacheFlush();
     } else if (sendWriteToLua(address, 4, value)) {
     } else if (isiCacheEnabled()) {
         g_emulator->m_cpu->ClearStore(address);
@@ -996,7 +996,7 @@ std::optional<std::string> PCSX::Memory::checkLoadSpan(uint32_t address, uint64_
     return {};
 }
 
-void PCSX::Memory::setLuts() {
+bool PCSX::Memory::setLuts() {
     // RAM_SIZE reads 0 from reset until the BIOS sets it, which keeps the whole window mapped.
     // The LUTs only cover 8MB of window; past that, pages stay unmapped.
     constexpr uint32_t c_lutWindow = 0x00800000;
@@ -1006,8 +1006,11 @@ void PCSX::Memory::setLuts() {
     // and drops stores, without a bus error, which is what an unmapped page outside decodesBusError does.
     if ((ramSizeRegister != 0) && (ramSize() == 0x00200000)) window = std::min(window, ramBank0(ramSizeRegister));
     const int max = ramSize() >> 16;
+    bool moved = false;
     for (int i = 0; i < 0x80; i++) {
-        m_readLUT[i + 0x0000] = (uint32_t(i) << 16) < window ? (uint8_t *)&m_wram[(i & (max - 1)) << 16] : nullptr;
+        uint8_t *const ram = (uint32_t(i) << 16) < window ? (uint8_t *)&m_wram[(i & (max - 1)) << 16] : nullptr;
+        moved |= m_readLUT[i] != ram;
+        m_readLUT[i] = ram;
     }
     memcpy(m_readLUT + 0x8000, m_readLUT, 0x80 * sizeof(void *));
     memcpy(m_readLUT + 0xa000, m_readLUT, 0x80 * sizeof(void *));
@@ -1021,6 +1024,7 @@ void PCSX::Memory::setLuts() {
         memset(m_writeLUT + 0xa000, 0, 0x80 * sizeof(void *));
     }
     g_system->m_eventBus->signal(PCSX::Events::Memory::SetLuts{});
+    return moved;
 }
 
 std::string_view PCSX::Memory::getBiosVersionString() {
