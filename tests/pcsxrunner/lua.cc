@@ -251,6 +251,9 @@ TEST(LuaGdbReverseShell, ShellHalt) { EXPECT_EQ(runGdbReverseShell(false, "shell
 TEST(LuaGdbReverseShell, ShellHaltLeave) { EXPECT_EQ(runGdbReverseShell(false, "shellhalt-leave"), 0); }
 TEST(LuaPCdrv, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcdrv"), 0); }
 TEST(LuaPCWrite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcwrite"), 0); }
+TEST(LuaCop0Breakpoints, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.cop0-breakpoints"), 0); }
+TEST(LuaCop0Breakpoints, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.cop0-breakpoints"), 0); }
+TEST(LuaGprBreakpoints, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpr-breakpoints"), 0); }
 TEST(LuaSaveStateBranchSlot, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-branchslot"), 0); }
 TEST(LuaSaveStateSPUCnt, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-spucnt"), 0); }
 TEST(LuaSIO1TxIrq, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sio1-txirq"), 0); }

@@ -626,6 +626,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void recLWL(uint32_t code);
     void recLWR(uint32_t code);
     void recMFC0(uint32_t code);
+    void emitCop0BreakpointCheck(uint32_t code);
+    static void cop0BreakpointWrapper(uint32_t code, uint32_t pc, uint32_t value);
     void recMFC2(uint32_t code);
     void recMFHI(uint32_t code);
     void recMFLO(uint32_t code);
