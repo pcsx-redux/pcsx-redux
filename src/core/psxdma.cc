@@ -43,6 +43,99 @@ static bool spuRequests(uint32_t chcr) {
     return (chcr & 1) ? mode == 2 : mode == 3;
 }
 
+// MSAN addresses stay as they are, anything else has 24 bits.
+static uint32_t dmaAddress(uint32_t addr) {
+    auto &mem = PCSX::g_emulator->m_mem;
+    return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0xfffffc);
+}
+static uint32_t dmaStep(uint32_t chcr) { return (chcr & 2) ? uint32_t(-4) : 4u; }
+
+// Moves `words` words at madr between RAM and the FIFO. False if they run out of the window.
+static bool dma4Block(uint32_t chcr, uint32_t madr, uint32_t words) {
+    auto &mem = PCSX::g_emulator->m_mem;
+    auto &spu = PCSX::g_emulator->m_spu;
+    const uint32_t step = dmaStep(chcr);
+    const bool toSpu = chcr & 1;
+    PCSX::g_emulator->m_spuLogger->log(toSpu ? PCSX::SPULogger::Kind::DMAWrite : PCSX::SPULogger::Kind::DMARead,
+                                       spu->getTransferAddr(), words * 4, madr);
+    uint32_t i = 0;
+    uint16_t last = 0;
+    for (; i < words; i++) {
+        const uint32_t addr = madr + i * step;
+        if (!mem->dmaReaches(addr)) break;
+        uint16_t *p = mem->getPointer<uint16_t>(addr);
+        if (!p) continue;
+        if (toSpu) {
+            if (i < c_spuFifoWords) spu->writeDMAMem(p, 2);
+        } else {
+            if (i < c_spuFifoWords) {
+                spu->readDMAMem(p, 2);
+                last = p[1];
+            } else {
+                p[0] = p[1] = last;
+            }
+            mem->msanDmaWrite(addr, 4);
+            PCSX::g_emulator->m_cpu->Clear(addr, 1);
+        }
+    }
+    if (i && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
+                     .get<PCSX::Emulator::DebugSettings::Debug>()) {
+        // One that steps down covers its words ending at madr.
+        const uint32_t low = (chcr & 2) ? madr - (i - 1) * 4 : madr;
+        PCSX::g_emulator->m_debug->checkDMA(4, low, i * 4, !toSpu);
+    }
+    return i == words;
+}
+
+// A block that the SPU did not ask for goes nowhere, and one from it reads as FFFFh (SCPH-1001, 5501, 7001).
+static void dma4Nothing(uint32_t chcr, uint32_t madr, uint32_t words) {
+    if (chcr & 1) return;
+    auto &mem = PCSX::g_emulator->m_mem;
+    for (uint32_t i = 0; i < words; i++) {
+        const uint32_t addr = madr + i * dmaStep(chcr);
+        if (!mem->dmaReaches(addr)) break;
+        uint32_t *p = mem->getPointer<uint32_t>(addr);
+        if (!p) continue;
+        *p = 0xffffffff;
+        mem->msanDmaWrite(addr, 4);
+        PCSX::g_emulator->m_cpu->Clear(addr, 1);
+    }
+}
+
+static bool dma4Stop() {
+    PCSX::g_emulator->m_mem->dmaInterruptError();
+    scheduleSPUDMAIRQ(1);
+    return true;
+}
+
+// Sync 0 is a single block. It waits for the SPU to ask, too, unless it is forced (CHCR bit 28). MADR and BCR
+// stay as they were, except with chopping (SCPH-1001, 5501, 7001).
+static bool dma4Sync0(uint32_t chcr) {
+    auto &mem = PCSX::g_emulator->m_mem;
+    auto &spu = PCSX::g_emulator->m_spu;
+    const bool forced = chcr & 0x10000000;
+    const bool requested = spuRequests(chcr);
+    spu->setDMAWaiting(!forced && !requested);
+    if (!forced && !requested) return true;
+    mem->setCHCR<4>(chcr & ~0x10000000);
+    const uint32_t madr = dmaAddress(mem->getMADR<4>());
+    const uint32_t bcr = mem->getBCR<4>();
+    const uint32_t words = (bcr & 0xffff) ? (bcr & 0xffff) : 0x10000;
+    if (!requested) {
+        dma4Nothing(chcr, madr, words);
+    } else if (!dma4Block(chcr, madr, words)) {
+        return dma4Stop();
+    }
+    if (chcr & 0x100) {
+        mem->setMADR<4>(madr + words * dmaStep(chcr));
+        mem->setBCR<4>(bcr & 0xffff0000);
+    }
+    // One that is not forced has to wait for the transfer before it.
+    const uint32_t cycles = requested ? spu->dmaStarted(1, words, chcr & 1) : 0;
+    scheduleSPUDMAIRQ(forced ? words * ((chcr & 1) ? 17 : 33) / 4 + 16 : cycles);
+    return true;
+}
+
 // Moves the blocks left in BCR from MADR one at a time, re-reading direction and step from CHCR, so
 // MADR and BCR rewritten while the channel waited between blocks take effect. A forced block (CHCR
 // bit 28) taken while the transfer mode does not ask for it is read from RAM, MADR moves past it,
@@ -50,54 +143,22 @@ static bool spuRequests(uint32_t chcr) {
 static bool dma4Sync1(uint32_t chcr) {
     auto &mem = PCSX::g_emulator->m_mem;
     auto &spu = PCSX::g_emulator->m_spu;
-    // MSAN addresses stay as they are, anything else has 24 bits.
-    auto physical = [&](uint32_t addr) -> uint32_t {
-        return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0xfffffc);
-    };
-    uint32_t madr = physical(mem->getMADR<4>());
+    uint32_t madr = dmaAddress(mem->getMADR<4>());
     const uint32_t bcr = mem->getBCR<4>();
     const uint32_t bs = bcr & 0xffff;
     uint32_t blocks = bcr >> 16;
-    const uint32_t step = (chcr & 2) ? uint32_t(-4) : 4u;
-    const bool toSpu = chcr & 1;
     uint32_t moved = 0;   // out of or into RAM
     uint32_t landed = 0;  // and into or out of sound RAM
     spu->setDMAWaiting(false);
 
     // Returns false if the block runs out of the window, which stops the channel at that block.
     auto block = [&](bool lands) {
-        if (lands) {
-            PCSX::g_emulator->m_spuLogger->log(toSpu ? PCSX::SPULogger::Kind::DMAWrite : PCSX::SPULogger::Kind::DMARead,
-                                               spu->getTransferAddr(), bs * 4, madr);
+        if (!lands) {
+            dma4Nothing(chcr, madr, bs);
+        } else if (!dma4Block(chcr, madr, bs)) {
+            return false;
         }
-        uint32_t i = 0;
-        uint16_t last = 0;
-        for (; lands && i < bs; i++) {
-            const uint32_t addr = madr + i * step;
-            if (!mem->dmaReaches(addr)) break;
-            uint16_t *p = mem->getPointer<uint16_t>(addr);
-            if (!p) continue;
-            if (toSpu) {
-                if (i < c_spuFifoWords) spu->writeDMAMem(p, 2);
-            } else {
-                if (i < c_spuFifoWords) {
-                    spu->readDMAMem(p, 2);
-                    last = p[1];
-                } else {
-                    p[0] = p[1] = last;
-                }
-                mem->msanDmaWrite(addr, 4);
-                PCSX::g_emulator->m_cpu->Clear(addr, 1);
-            }
-        }
-        if (i && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
-                         .get<PCSX::Emulator::DebugSettings::Debug>()) {
-            // A block that steps down covers its words ending at madr.
-            const uint32_t low = (chcr & 2) ? madr - (i - 1) * 4 : madr;
-            PCSX::g_emulator->m_debug->checkDMA(4, low, i * 4, !toSpu);
-        }
-        if (lands && (i < bs)) return false;
-        madr += bs * step;
+        madr += bs * dmaStep(chcr);
         blocks--;
         moved++;
         if (lands) landed++;
@@ -106,9 +167,7 @@ static bool dma4Sync1(uint32_t chcr) {
     auto stop = [&]() {
         mem->setMADR<4>(madr);
         mem->setBCR<4>((blocks << 16) | bs);
-        mem->dmaInterruptError();
-        scheduleSPUDMAIRQ(1);
-        return true;
+        return dma4Stop();
     };
 
     if (chcr & 0x10000000) {
@@ -126,7 +185,7 @@ static bool dma4Sync1(uint32_t chcr) {
     }
     mem->setMADR<4>(madr);
     mem->setBCR<4>(bs);
-    const uint32_t cycles = landed ? spu->dmaStarted(landed, bs, toSpu) : 0;
+    const uint32_t cycles = landed ? spu->dmaStarted(landed, bs, chcr & 1) : 0;
     scheduleSPUDMAIRQ(cycles + (moved - landed) * (150 + bs) + 1);
     return true;
 }
@@ -152,15 +211,27 @@ void dma4Resume() {
     }
     // A busy channel that DPCR has disabled keeps waiting.
     if (!mem->isDMAEnabled<4>() || !spuRequests(chcr)) return;
-    dma4Sync1(chcr);
+    switch (chcr & 0x700) {
+        case 0x000:
+        case 0x100:
+            dma4Sync0(chcr);
+            break;
+        case 0x200:
+            dma4Sync1(chcr);
+            break;
+    }
 }
 
 bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
     // A CHCR write that keeps bit 24 while the channel waits between blocks does not start a new
     // transfer: the remaining blocks take its direction and step when the transfer mode asks.
-    if (PCSX::g_emulator->m_spu->getDMAWaiting()) return true;
+    // Bit 28 forces the next one through even so (SCPH-1001, 5501, 7001).
+    if (PCSX::g_emulator->m_spu->getDMAWaiting() && !(chcr & 0x10000000)) return true;
     // A new transfer: whatever completion an earlier one scheduled is not its own.
     PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::SPUDMA);
+    if ((chcr & 0x00000600) == 0) return dma4Sync0(chcr);
+    // Blocks and chopping together never finish. SCPH-1001 and 5501 lock up, 7001 goes on without it.
+    if ((chcr & 0x00000700) == 0x00000300) return true;
     // Sync 1 that is forced (bit 28), steps backwards (bit 1), that the SPU is not asking for yet, or with
     // blocks its FIFO has no room for.
     if ((chcr & 0x00000600) == 0x00000200 &&

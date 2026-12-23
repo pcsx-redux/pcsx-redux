@@ -895,7 +895,6 @@ const void *PCSX::Memory::pointerWrite(uint32_t address, int size) {
                 case 0x1f8010d4:
                 case 0x1f8010e4:
                 case 0x1f801074:
-                case 0x1f8010f0:
                     return size == 32 ? &m_hard[address & 0xffff] : nullptr;
 
                 default:

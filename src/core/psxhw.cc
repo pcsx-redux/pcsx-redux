@@ -744,10 +744,18 @@ void PCSX::HW::write32(uint32_t add, uint32_t value) {
         case 0x1f8010f0: {
             auto &mem = g_emulator->m_mem;
             const bool otcWasEnabled = mem->isDMAEnabled<6>();
+            const bool spuWasEnabled = mem->isDMAEnabled<4>();
             mem->writeHardwareRegister<0x10f0>(value);
-            // Enabling DMA6 starts a transfer already latched in its CHCR. Whether the other channels do the
-            // same has not been measured.
+            // Enabling DMA6 or DMA4 starts a transfer already latched in its CHCR, or lets it go on
+            // (SCPH-1001, 5501, 7001). The other channels have not been measured.
             if (!otcWasEnabled && mem->isDMAEnabled<6>() && mem->isDMABusy<6>()) dmaExec<6>(mem->getCHCR<6>());
+            if (!spuWasEnabled && mem->isDMAEnabled<4>() && mem->isDMABusy<4>()) {
+                if (g_emulator->m_spu->getDMAWaiting()) {
+                    dma4Resume();
+                } else if (!g_emulator->m_cpu->isScheduled(Schedule::SPUDMA)) {
+                    dmaExec<4>(mem->getCHCR<4>());
+                }
+            }
             break;
         }
         case 0x1f8010f4: {
