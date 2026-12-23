@@ -138,22 +138,22 @@ msgstr ""
 msgid "Allocator tracker return"
 msgstr ""
 
-#: src/core/cdrom.cc:2200
+#: src/core/cdrom.cc:2202
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "CD-ROM 标签：%.32s\n"
 
-#: src/core/cdrom.cc:2201
+#: src/core/cdrom.cc:2203
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "CD-ROM ID: %.9s\n"
 
-#: src/core/cdrom.cc:2202
+#: src/core/cdrom.cc:2204
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "CD-ROM EXE 名字：%.255s\n"
 
-#: src/core/cdrom.cc:2205
+#: src/core/cdrom.cc:2207
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
@@ -226,7 +226,7 @@ msgstr "Step out (没有调用栈)"
 msgid "Breakpoint triggered: PC=0x%08x - Cause: %s %s\n"
 msgstr "断点触发：PC=0x%08x-原因：%s%s\n"
 
-#: src/core/debug.cc:526 src/gui/widgets/assembly.cc:543
+#: src/core/debug.cc:552 src/gui/widgets/assembly.cc:543
 #: src/gui/widgets/assembly.cc:625
 msgid "Step Out"
 msgstr "Step Out"
@@ -298,77 +298,77 @@ msgstr ""
 msgid "GDB client"
 msgstr "GDB 客户端"
 
-#: src/core/gpu.cc:555 src/core/gpu.cc:1095 src/core/psxhw.h:97
+#: src/core/gpu.cc:554 src/core/gpu.cc:1110 src/core/psxhw.h:98
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/gpu.cc:560 src/core/gpu.cc:1100 src/core/psxhw.h:102
+#: src/core/gpu.cc:559 src/core/gpu.cc:1115 src/core/psxhw.h:103
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/gpu.cc:1724
+#: src/core/gpu.cc:1739
 msgid "Color"
 msgstr ""
 
-#: src/core/gpu.cc:1739 src/core/gpulogger.cc:591
+#: src/core/gpu.cc:1754 src/core/gpulogger.cc:591
 msgid "100% Back + 100% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1739 src/core/gpulogger.cc:594
+#: src/core/gpu.cc:1754 src/core/gpulogger.cc:594
 msgid "100% Back - 100% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1739 src/core/gpulogger.cc:588
+#: src/core/gpu.cc:1754 src/core/gpulogger.cc:588
 msgid "50% Back + 50% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1740 src/core/gpulogger.cc:597
+#: src/core/gpu.cc:1755 src/core/gpulogger.cc:597
 msgid "100% Back + 25% Front"
 msgstr ""
 
-#: src/core/gpu.cc:1742
+#: src/core/gpu.cc:1757
 msgid "Blending"
 msgstr ""
 
-#: src/core/gpu.cc:1751 src/core/gpu.cc:1852
+#: src/core/gpu.cc:1766 src/core/gpu.cc:1867
 msgid "Shading: Flat"
 msgstr ""
 
-#: src/core/gpu.cc:1754 src/core/gpu.cc:1855
+#: src/core/gpu.cc:1769 src/core/gpu.cc:1870
 msgid "Shading: Gouraud"
 msgstr ""
 
-#: src/core/gpu.cc:1758
+#: src/core/gpu.cc:1773
 msgid "Textured"
 msgstr ""
 
-#: src/core/gpu.cc:1761 src/core/gpu.cc:1858 src/core/gpu.cc:1912
+#: src/core/gpu.cc:1776 src/core/gpu.cc:1873 src/core/gpu.cc:1927
 msgid "Semi-transparency blending"
 msgstr ""
 
-#: src/core/gpu.cc:1778 src/core/gpu.cc:1837 src/core/gpu.cc:1894
+#: src/core/gpu.cc:1793 src/core/gpu.cc:1852 src/core/gpu.cc:1909
 #, fuzzy, c-format
 msgid "Vertex %i"
 msgstr "顶点渲染器"
 
-#: src/core/gpu.cc:1802 src/core/gpu.cc:1883 src/core/gpu.cc:1925
+#: src/core/gpu.cc:1817 src/core/gpu.cc:1898 src/core/gpu.cc:1940
 #, c++-format
 msgid "Go to primitive##{}"
 msgstr ""
 
-#: src/core/gpu.cc:1810 src/core/gpu.cc:1935
+#: src/core/gpu.cc:1825 src/core/gpu.cc:1950
 #, fuzzy, c++-format
 msgid "Go to texture##{}"
 msgstr "Context##{0}"
 
-#: src/core/gpu.cc:1821 src/core/gpu.cc:1946
+#: src/core/gpu.cc:1836 src/core/gpu.cc:1961
 #, c++-format
 msgid "Go to CLUT##{}"
 msgstr ""
 
-#: src/core/gpu.cc:1864
+#: src/core/gpu.cc:1879
 #, c-format
 msgid "Line %i"
 msgstr ""
@@ -581,7 +581,7 @@ msgstr "无法打开源文件：%s\n"
 msgid "Guest command struct at %8.8lx is not in mapped memory\n"
 msgstr ""
 
-#: src/core/mdec.cc:136
+#: src/core/mdec.cc:175
 msgid ""
 "MDEC decode issued with no scale table uploaded. Real hardware has no "
 "default here and will decode this to flat grey; send MDEC(3) before "
@@ -860,12 +860,12 @@ msgstr ""
 msgid "Unknown 8-bit write in EXP1/PIO: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxhw.cc:366
+#: src/core/psxhw.cc:385
 #, c-format
 msgid "Called msanGetChainPtr with invalid header pointer %8.8lx\n"
 msgstr ""
 
-#: src/core/psxhw.cc:816
+#: src/core/psxhw.cc:839
 #, c-format
 msgid "Called msanSetChainPtr with invalid header pointer %8.8lx\n"
 msgstr ""
@@ -1170,7 +1170,7 @@ msgstr ""
 msgid "Failed to create the shared display memory block\n"
 msgstr ""
 
-#: src/core/sio.cc:577
+#: src/core/sio.cc:593
 msgid "Wrong block number"
 msgstr "错误的块号"
 
@@ -1202,7 +1202,7 @@ msgstr ""
 "由于连接不可靠，SIO1 TCP 会话关闭。\n"
 "请重启 SI01 服务器/客户端后重试"
 
-#: src/core/sstate.cc:111
+#: src/core/sstate.cc:112
 #, c-format
 msgid "The save state carries a different BIOS: %s replaces %s.\n"
 msgstr ""
@@ -1500,7 +1500,7 @@ msgstr "保存存档至存档槽"
 msgid "Quick-save slot"
 msgstr "快速存档"
 
-#: src/gui/gui-menubar.cc:79 src/gui/gui-menubar.cc:100
+#: src/gui/gui-menubar.cc:79 src/gui/gui-menubar.cc:101
 #, c++-format
 msgid "Slot {}"
 msgstr "槽 {0}"
@@ -1522,177 +1522,177 @@ msgstr "加载存档槽"
 msgid "Quick-load slot"
 msgstr "快速存档"
 
-#: src/gui/gui-menubar.cc:121
+#: src/gui/gui-menubar.cc:124
 msgid "Load global state"
 msgstr "加载全局存档"
 
-#: src/gui/gui-menubar.cc:125
+#: src/gui/gui-menubar.cc:129
 msgid "Open LID"
 msgstr "打开 PS光盘盖"
 
-#: src/gui/gui-menubar.cc:128
+#: src/gui/gui-menubar.cc:132
 msgid "Close LID"
 msgstr "关闭 PS光盘盖"
 
-#: src/gui/gui-menubar.cc:131
+#: src/gui/gui-menubar.cc:135
 msgid "Open and close LID"
 msgstr "打开和关闭 PS光盘盖"
 
-#: src/gui/gui-menubar.cc:135
+#: src/gui/gui-menubar.cc:139
 #, fuzzy
 msgid "Reset settings..."
 msgstr "重置 Scaler"
 
-#: src/gui/gui-menubar.cc:139
+#: src/gui/gui-menubar.cc:143
 msgid "Reboot"
 msgstr "重启"
 
-#: src/gui/gui-menubar.cc:142
+#: src/gui/gui-menubar.cc:146
 msgid "Quit"
 msgstr "退出"
 
-#: src/gui/gui-menubar.cc:148 src/gui/gui-menubar.cc:225
+#: src/gui/gui-menubar.cc:152 src/gui/gui-menubar.cc:229
 msgid "Emulation"
 msgstr "模拟"
 
-#: src/gui/gui-menubar.cc:149
+#: src/gui/gui-menubar.cc:153
 msgid "Start emulation"
 msgstr "开始模拟"
 
-#: src/gui/gui-menubar.cc:152
+#: src/gui/gui-menubar.cc:156
 msgid "Pause emulation"
 msgstr "暂停模拟"
 
-#: src/gui/gui-menubar.cc:155
+#: src/gui/gui-menubar.cc:159
 msgid "Frame step"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:158
+#: src/gui/gui-menubar.cc:162
 msgid "Soft Reset"
 msgstr "软重启"
 
-#: src/gui/gui-menubar.cc:161
+#: src/gui/gui-menubar.cc:165
 msgid "Hard Reset"
 msgstr "硬重启"
 
-#: src/gui/gui-menubar.cc:164 src/gui/widgets/gpudump.cc:138
+#: src/gui/gui-menubar.cc:168 src/gui/widgets/gpudump.cc:138
 msgid "Rewind"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:167
+#: src/gui/gui-menubar.cc:171
 msgid "Take Screenshot"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:173 src/gui/widgets/cdrom-viewer.cc:374
+#: src/gui/gui-menubar.cc:177 src/gui/widgets/cdrom-viewer.cc:374
 #: src/gui/widgets/ram-viewer.cc:512 src/gui/widgets/vram-viewer.cc:684
 msgid "Configuration"
 msgstr "设置"
 
-#: src/gui/gui-menubar.cc:174
+#: src/gui/gui-menubar.cc:178
 #, fuzzy
 msgid "Fullscreen"
 msgstr "全屏渲染"
 
-#: src/gui/gui-menubar.cc:178
+#: src/gui/gui-menubar.cc:182
 #, fuzzy
 msgid "Full window render"
 msgstr "全屏渲染"
 
-#: src/gui/gui-menubar.cc:184
+#: src/gui/gui-menubar.cc:188
 msgid "Shader presets"
 msgstr "着色器预设"
 
-#: src/gui/gui-menubar.cc:185
+#: src/gui/gui-menubar.cc:189
 msgid "Default shader"
 msgstr "默认渲染器"
 
-#: src/gui/gui-menubar.cc:188
+#: src/gui/gui-menubar.cc:192
 msgid "CRT-lottes shader"
 msgstr "CRT-lottes 渲染器"
 
-#: src/gui/gui-menubar.cc:215
+#: src/gui/gui-menubar.cc:219
 msgid "Configure Shaders"
 msgstr "设置渲染器"
 
-#: src/gui/gui-menubar.cc:220
+#: src/gui/gui-menubar.cc:224
 msgid "Controls"
 msgstr "控制"
 
-#: src/gui/gui-menubar.cc:221
+#: src/gui/gui-menubar.cc:225
 msgid "Manage Memory Cards"
 msgstr "管理记忆卡"
 
-#: src/gui/gui-menubar.cc:226 src/gui/gui-menubar.cc:318
+#: src/gui/gui-menubar.cc:230 src/gui/gui-menubar.cc:322
 msgid "GPU"
 msgstr "GPU"
 
-#: src/gui/gui-menubar.cc:227 src/gui/gui-menubar.cc:335
+#: src/gui/gui-menubar.cc:231 src/gui/gui-menubar.cc:339
 msgid "SPU"
 msgstr "SPU"
 
-#: src/gui/gui-menubar.cc:228
+#: src/gui/gui-menubar.cc:232
 msgid "PIO Cartridge"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:229 src/gui/gui.cc:1502
+#: src/gui/gui-menubar.cc:233 src/gui/gui.cc:1502
 msgid "Network"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:231
+#: src/gui/gui-menubar.cc:235
 msgid "UI"
 msgstr "UI"
 
-#: src/gui/gui-menubar.cc:232 src/gui/widgets/isobrowser.cc:634
+#: src/gui/gui-menubar.cc:236 src/gui/widgets/isobrowser.cc:634
 msgid "System"
 msgstr "系统"
 
-#: src/gui/gui-menubar.cc:236 src/gui/widgets/assembly.cc:537
+#: src/gui/gui-menubar.cc:240 src/gui/widgets/assembly.cc:537
 msgid "Debug"
 msgstr "调试"
 
-#: src/gui/gui-menubar.cc:237
+#: src/gui/gui-menubar.cc:241
 msgid "Show Logs"
 msgstr "打开日志"
 
-#: src/gui/gui-menubar.cc:239
+#: src/gui/gui-menubar.cc:243
 msgid "Show Lua Console"
 msgstr "打开 Lua 控制台"
 
-#: src/gui/gui-menubar.cc:240
+#: src/gui/gui-menubar.cc:244
 msgid "Show Lua Inspector"
 msgstr "打开 Lua 检查器"
 
-#: src/gui/gui-menubar.cc:241
+#: src/gui/gui-menubar.cc:245
 msgid "Show Lua editor"
 msgstr "打开 Lua 编辑器"
 
-#: src/gui/gui-menubar.cc:246
+#: src/gui/gui-menubar.cc:250
 #, fuzzy
 msgid "Enable PCdrv"
 msgstr "启用"
 
-#: src/gui/gui-menubar.cc:253
+#: src/gui/gui-menubar.cc:257
 msgid "PCdrv base directory"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:264
+#: src/gui/gui-menubar.cc:268
 #, fuzzy
 msgid "CPU"
 msgstr "GPU"
 
-#: src/gui/gui-menubar.cc:265
+#: src/gui/gui-menubar.cc:269
 msgid "Show Registers"
 msgstr "打开寄存器"
 
-#: src/gui/gui-menubar.cc:266
+#: src/gui/gui-menubar.cc:270
 msgid "Show Assembly"
 msgstr "打开汇编调试器"
 
-#: src/gui/gui-menubar.cc:268 src/gui/gui-menubar.cc:270
+#: src/gui/gui-menubar.cc:272 src/gui/gui-menubar.cc:274
 msgid "Show DynaRec Disassembly"
 msgstr "打开 DynaRec 反汇编器"
 
-#: src/gui/gui-menubar.cc:272
+#: src/gui/gui-menubar.cc:276
 msgid ""
 "DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling "
 "[Dynarec CPU]\n"
@@ -1701,274 +1701,274 @@ msgstr ""
 "DynaRec 反汇编程序在Interpreted CPU 模式下不可用\n"
 "请在设置->模拟中打开 [Dynarec CPU]并重启PCSX-Redux 后重试"
 
-#: src/gui/gui-menubar.cc:275
+#: src/gui/gui-menubar.cc:279
 #, fuzzy
 msgid "Show CPU Trace"
 msgstr "追踪CPU"
 
-#: src/gui/gui-menubar.cc:276
+#: src/gui/gui-menubar.cc:280
 #, fuzzy
 msgid "Show Hardware Events"
 msgstr "硬件寄存器"
 
-#: src/gui/gui-menubar.cc:277
+#: src/gui/gui-menubar.cc:281
 msgid "Show Breakpoints"
 msgstr "显示断点"
 
-#: src/gui/gui-menubar.cc:278
+#: src/gui/gui-menubar.cc:282
 msgid "Show Callstacks"
 msgstr "显示调用堆栈"
 
-#: src/gui/gui-menubar.cc:279
+#: src/gui/gui-menubar.cc:283
 #, fuzzy
 msgid "Show Profiler"
 msgstr "打开寄存器"
 
-#: src/gui/gui-menubar.cc:280
+#: src/gui/gui-menubar.cc:284
 msgid "Memory Editors"
 msgstr "内存编辑器"
 
-#: src/gui/gui-menubar.cc:292
+#: src/gui/gui-menubar.cc:296
 msgid "Show Memory Observer"
 msgstr "打开内存观察器"
 
-#: src/gui/gui-menubar.cc:293
+#: src/gui/gui-menubar.cc:297
 #, fuzzy
 msgid "Show RAM viewer"
 msgstr "打开显存查看器 #"
 
-#: src/gui/gui-menubar.cc:294
+#: src/gui/gui-menubar.cc:298
 #, fuzzy
 msgid "Show MSAN Viewer"
 msgstr "打开显存查看器 #"
 
-#: src/gui/gui-menubar.cc:295
+#: src/gui/gui-menubar.cc:299
 msgid "Show Typed Debugger"
 msgstr "显示 Typed Debugger"
 
-#: src/gui/gui-menubar.cc:296
+#: src/gui/gui-menubar.cc:300
 #, fuzzy
 msgid "Show Patches"
 msgstr "显示调用堆栈"
 
-#: src/gui/gui-menubar.cc:297
+#: src/gui/gui-menubar.cc:301
 msgid "Show Interrupts Scaler"
 msgstr "显示中断定标器"
 
-#: src/gui/gui-menubar.cc:298
+#: src/gui/gui-menubar.cc:302
 #, fuzzy
 msgid "Show Free Camera"
 msgstr "打开日志"
 
-#: src/gui/gui-menubar.cc:299
+#: src/gui/gui-menubar.cc:303
 msgid "First Chance Exceptions"
 msgstr "First Chance Exceptions"
 
-#: src/gui/gui-menubar.cc:319
+#: src/gui/gui-menubar.cc:323
 msgid "VRAM viewers"
 msgstr "显存（VRAM）查看器"
 
-#: src/gui/gui-menubar.cc:320
+#: src/gui/gui-menubar.cc:324
 msgid "Show main VRAM viewer"
 msgstr "打开主显存（VRAM）查看器"
 
-#: src/gui/gui-menubar.cc:321
+#: src/gui/gui-menubar.cc:325
 msgid "Show CLUT VRAM viewer"
 msgstr "打开显存颜色表（CLUT）查看器"
 
-#: src/gui/gui-menubar.cc:324
+#: src/gui/gui-menubar.cc:328
 msgid "Show VRAM viewer #"
 msgstr "打开显存查看器 #"
 
-#: src/gui/gui-menubar.cc:330
+#: src/gui/gui-menubar.cc:334
 #, fuzzy
 msgid "Show GPU logger"
 msgstr "打开 GPU 调试"
 
-#: src/gui/gui-menubar.cc:331
+#: src/gui/gui-menubar.cc:335
 msgid "Show GPU dump recorder / player"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:332
+#: src/gui/gui-menubar.cc:336
 msgid "Show GPU debug"
 msgstr "打开 GPU 调试"
 
-#: src/gui/gui-menubar.cc:336
+#: src/gui/gui-menubar.cc:340
 msgid "Show SPU debug"
 msgstr "打开 SPU 调试"
 
-#: src/gui/gui-menubar.cc:337
+#: src/gui/gui-menubar.cc:341
 #, fuzzy
 msgid "Show SPU voice scopes"
 msgstr "打开 SPU 调试"
 
-#: src/gui/gui-menubar.cc:338
+#: src/gui/gui-menubar.cc:342
 #, fuzzy
 msgid "Show SPU logger"
 msgstr "打开 GPU 调试"
 
-#: src/gui/gui-menubar.cc:339
+#: src/gui/gui-menubar.cc:343
 #, fuzzy
 msgid "Show SPU samples"
 msgstr "打开 SPU 调试"
 
-#: src/gui/gui-menubar.cc:342
+#: src/gui/gui-menubar.cc:346
 #, fuzzy
 msgid "Show Network"
 msgstr "打开 Lua 编辑器"
 
-#: src/gui/gui-menubar.cc:343
+#: src/gui/gui-menubar.cc:347
 msgid "CD-Rom"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:344
-msgid "Show Iso Browser"
-msgstr ""
-
-#: src/gui/gui-menubar.cc:345
-#, fuzzy
-msgid "Show CD-ROM viewer"
-msgstr "打开显存查看器 #"
-
 #: src/gui/gui-menubar.cc:348
-msgid "Misc hardware"
+msgid "Show Iso Browser"
 msgstr ""
 
 #: src/gui/gui-menubar.cc:349
 #, fuzzy
+msgid "Show CD-ROM viewer"
+msgstr "打开显存查看器 #"
+
+#: src/gui/gui-menubar.cc:352
+msgid "Misc hardware"
+msgstr ""
+
+#: src/gui/gui-menubar.cc:353
+#, fuzzy
 msgid "Show HW Registers"
 msgstr "打开寄存器"
 
-#: src/gui/gui-menubar.cc:350
+#: src/gui/gui-menubar.cc:354
 msgid "Show SIO1 debug"
 msgstr "打开 SIO1 调试"
 
-#: src/gui/gui-menubar.cc:353
+#: src/gui/gui-menubar.cc:357
 #, fuzzy
 msgid "Show PSYQo heap viewer"
 msgstr "打开主显存（VRAM）查看器"
 
-#: src/gui/gui-menubar.cc:354
+#: src/gui/gui-menubar.cc:358
 #, fuzzy
 msgid "Show PSYQo scope profiler"
 msgstr "打开主显存（VRAM）查看器"
 
-#: src/gui/gui-menubar.cc:355
+#: src/gui/gui-menubar.cc:359
 #, fuzzy
 msgid "Show PocketStation LCD"
 msgstr "Draw Pocketstation icons"
 
-#: src/gui/gui-menubar.cc:356
+#: src/gui/gui-menubar.cc:360
 #, fuzzy
 msgid "Show allocator tracker"
 msgstr "显示调用堆栈"
 
-#: src/gui/gui-menubar.cc:358
+#: src/gui/gui-menubar.cc:362
 #, fuzzy
 msgid "Kernel"
 msgstr "内核调用"
 
-#: src/gui/gui-menubar.cc:359
+#: src/gui/gui-menubar.cc:363
 msgid "Kernel Events"
 msgstr "内核事件"
 
-#: src/gui/gui-menubar.cc:360
+#: src/gui/gui-menubar.cc:364
 msgid "Kernel Handlers"
 msgstr "内核处理程序"
 
-#: src/gui/gui-menubar.cc:361 src/gui/gui.cc:1417
+#: src/gui/gui-menubar.cc:365 src/gui/gui.cc:1417
 msgid "Kernel Calls"
 msgstr "内核调用"
 
-#: src/gui/gui-menubar.cc:364
+#: src/gui/gui-menubar.cc:368
 #, fuzzy
 msgid "Rendering"
 msgstr "渲染器"
 
-#: src/gui/gui-menubar.cc:365
+#: src/gui/gui-menubar.cc:369
 msgid "Show Output Shader Editor"
 msgstr "打开渲染器输出编辑器"
 
-#: src/gui/gui-menubar.cc:366
+#: src/gui/gui-menubar.cc:370
 msgid "Show Offscreen Shader Editor"
 msgstr "显示离屏着色器编辑器"
 
-#: src/gui/gui-menubar.cc:367
+#: src/gui/gui-menubar.cc:371
 #, fuzzy
 msgid "Reset shaders"
 msgstr "重置 Scaler"
 
-#: src/gui/gui-menubar.cc:375
+#: src/gui/gui-menubar.cc:379
 msgid "Dalos"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:376
+#: src/gui/gui-menubar.cc:380
 #, fuzzy
 msgid "Show Canvas"
 msgstr "显示调用堆栈"
 
-#: src/gui/gui-menubar.cc:380
+#: src/gui/gui-menubar.cc:384
 msgid "Help"
 msgstr "帮助"
 
-#: src/gui/gui-menubar.cc:381
+#: src/gui/gui-menubar.cc:385
 msgid "Show ImGui Demo"
 msgstr "打开 ImGUI Demo"
 
-#: src/gui/gui-menubar.cc:382
+#: src/gui/gui-menubar.cc:386
 #, fuzzy
 msgid "Show ImPlot Demo"
 msgstr "打开 ImGUI Demo"
 
-#: src/gui/gui-menubar.cc:384
+#: src/gui/gui-menubar.cc:388
 msgid "Show UvFile information"
 msgstr "显示 UvFile 信息"
 
-#: src/gui/gui-menubar.cc:386 src/gui/gui.cc:1471
+#: src/gui/gui-menubar.cc:390 src/gui/gui.cc:1471
 msgid "About"
 msgstr "关于"
 
-#: src/gui/gui-menubar.cc:391
+#: src/gui/gui-menubar.cc:395
 #, c-format
 msgid "CPU: %s"
 msgstr "CPU:%s"
 
-#: src/gui/gui-menubar.cc:393 src/gui/widgets/isobrowser.cc:688
+#: src/gui/gui-menubar.cc:397 src/gui/widgets/isobrowser.cc:688
 #, c-format
 msgid "GAME ID: %s"
 msgstr "游戏光盘ID：%s"
 
-#: src/gui/gui-menubar.cc:396
+#: src/gui/gui-menubar.cc:400
 #, c-format
 msgid "%.2f FPS (%.2f ms)"
 msgstr "%.2f FPS (%.2f ms)"
 
-#: src/gui/gui-menubar.cc:398
+#: src/gui/gui-menubar.cc:402
 #, c-format
 msgid "%.2f guest FPS"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:401
+#: src/gui/gui-menubar.cc:405
 #, c-format
 msgid "%.2f ms audio buffer (%i frames)"
 msgstr "%.2f ms 音频缓冲器 (%i 帧)"
 
-#: src/gui/gui-menubar.cc:403
+#: src/gui/gui-menubar.cc:407
 #, fuzzy
 msgctxt "Audio status"
 msgid "Idle"
 msgstr "闲置中"
 
-#: src/gui/gui-menubar.cc:407
+#: src/gui/gui-menubar.cc:411
 msgid "Turbo"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:417 src/gui/gui-menubar.cc:420
+#: src/gui/gui-menubar.cc:421 src/gui/gui-menubar.cc:424
 #, fuzzy
 msgid "Reset settings"
 msgstr "重置 Scaler"
 
-#: src/gui/gui-menubar.cc:422
+#: src/gui/gui-menubar.cc:426
 msgid ""
 "This will restore every setting to its default value, including the window "
 "layout, the input bindings, the paths to the BIOS and the memory cards, and "
@@ -1979,14 +1979,14 @@ msgid ""
 "The emulator will reboot to complete the operation."
 msgstr ""
 
-#: src/gui/gui-menubar.cc:427
+#: src/gui/gui-menubar.cc:431
 #, fuzzy
 msgid "Reset and reboot"
 msgstr "重置 Scaler"
 
-#: src/gui/gui-menubar.cc:432 src/gui/widgets/assembly.cc:1133
+#: src/gui/gui-menubar.cc:436 src/gui/widgets/assembly.cc:1133
 #: src/gui/widgets/dalos.cc:630 src/gui/widgets/gpudump.cc:101
-#: src/gui/widgets/sio1.cc:202 src/gui/widgets/updater.cc:134
+#: src/gui/widgets/sio1.cc:202 src/gui/widgets/updater.cc:133
 msgid "Cancel"
 msgstr "取消"
 
@@ -2218,46 +2218,46 @@ msgstr "控制器类型"
 msgid "Controller disconnected: {}"
 msgstr ""
 
-#: src/gui/gui.cc:1843
+#: src/gui/gui.cc:1850
 #, fuzzy, c++-format
 msgid "State saved to {}"
 msgstr "作弊码已保存至：%s\n"
 
-#: src/gui/gui.cc:1845
+#: src/gui/gui.cc:1852
 #, fuzzy, c++-format
 msgid "Failed to save state to {}"
 msgstr "找不到%s解码器\n"
 
-#: src/gui/gui.cc:1856 src/gui/gui.cc:1878
+#: src/gui/gui.cc:1863 src/gui/gui.cc:1885
 #, fuzzy, c++-format
 msgid "Failed to load state from {}"
 msgstr "找不到%s解码器\n"
 
-#: src/gui/gui.cc:1881
+#: src/gui/gui.cc:1888
 #, fuzzy, c++-format
 msgid "State loaded from {}"
 msgstr "已从%s处加载作弊码\n"
 
-#: src/gui/gui.cc:2144
+#: src/gui/gui.cc:2151
 #, fuzzy, c++-format
 msgid "Screenshot saved to {}\n"
 msgstr "作弊码已保存至：%s\n"
 
-#: src/gui/gui.cc:2146
+#: src/gui/gui.cc:2153
 #, fuzzy, c++-format
 msgid "Screenshot saved to {}"
 msgstr "作弊码已保存至：%s\n"
 
-#: src/gui/gui.cc:2148
+#: src/gui/gui.cc:2155
 #, fuzzy
 msgid "Failed to save screenshot"
 msgstr "找不到%s解码器\n"
 
-#: src/gui/gui.h:298
+#: src/gui/gui.h:299
 msgid "Ok"
 msgstr "好"
 
-#: src/gui/gui.h:576
+#: src/gui/gui.h:578
 msgid "Notification"
 msgstr "通知"
 
@@ -4909,33 +4909,33 @@ msgctxt "Search increment"
 msgid "Step"
 msgstr "Step"
 
-#: src/gui/widgets/named_savestates.cc:81
+#: src/gui/widgets/named_savestates.cc:82
 #, fuzzy
 msgid "Filename:"
 msgstr "文件名"
 
 #. Ensure that we don't add invalid characters to the filename
 #. This also filters on pasted text
-#: src/gui/widgets/named_savestates.cc:91
+#: src/gui/widgets/named_savestates.cc:92
 msgid "Enter the name of your save state here"
 msgstr ""
 
-#: src/gui/widgets/named_savestates.cc:117
+#: src/gui/widgets/named_savestates.cc:118
 #, fuzzy
 msgid "Create save"
 msgstr "自动保存"
 
 #. The save state exists
-#: src/gui/widgets/named_savestates.cc:123
+#: src/gui/widgets/named_savestates.cc:124
 msgid "Overwrite save"
 msgstr ""
 
-#: src/gui/widgets/named_savestates.cc:127
+#: src/gui/widgets/named_savestates.cc:128
 #, fuzzy
 msgid "Load save"
 msgstr "自动保存"
 
-#: src/gui/widgets/named_savestates.cc:133
+#: src/gui/widgets/named_savestates.cc:134
 #, fuzzy
 msgid "Delete save"
 msgstr "自动保存"
@@ -5963,19 +5963,19 @@ msgctxt "Update dialog button"
 msgid "Update"
 msgstr "更新"
 
-#: src/gui/widgets/updater.cc:105 src/gui/widgets/updater.cc:111
+#: src/gui/widgets/updater.cc:104 src/gui/widgets/updater.cc:110
 msgid ""
 "An error has occured while downloading\n"
 "and/or applying the update."
 msgstr "下载或安装更新时发生致命错误"
 
-#: src/gui/widgets/updater.cc:118
+#: src/gui/widgets/updater.cc:117
 #, fuzzy
 msgctxt "Update dialog button"
 msgid "Download"
 msgstr "下载"
 
-#: src/gui/widgets/updater.cc:128
+#: src/gui/widgets/updater.cc:127
 msgid "An error has occured while downloading the update."
 msgstr "下载更新时发生致命错误"
 
