@@ -23,10 +23,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <semaphore>
 #include <span>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -336,7 +338,7 @@ static bool encodeXA(const std::filesystem::path& basePath, const std::string& p
     return true;
 }
 
-int main(int argc, char** argv) {
+static int author(int argc, char** argv) {
     args::ArgumentParser parser("");
     args::ValueFlag<std::string> outputFlag(parser, "output", "", {"o"});
     args::ValueFlag<std::string> basedirFlag(parser, "basedir", "", {"basedir"});
@@ -403,6 +405,29 @@ Usage: {} input.json [-h] -o output.bin
         return -1;
     }
 
+    // The inputs are read after the output gets truncated.
+    auto isOutput = [&output](const std::filesystem::path& path) {
+        std::error_code ec;
+        if (!std::filesystem::equivalent(path, output.value(), ec)) return false;
+        fmt::print("The output file is an input file: {}\n", output.value());
+        return true;
+    };
+    if (isOutput(input) || (license.has_value() && isOutput(license.value())) ||
+        isOutput(basePath / indexData["executable"].get<std::string>())) {
+        return -1;
+    }
+    for (const auto& fileInfo : indexData["files"]) {
+        if (!fileInfo.is_object()) continue;
+        if (fileInfo.contains("path") && fileInfo["path"].is_string() &&
+            isOutput(basePath / fileInfo["path"].get<std::string>())) {
+            return -1;
+        }
+        if (!fileInfo.contains("xa") || !fileInfo["xa"].is_object() || !fileInfo["xa"].contains("tracks")) continue;
+        for (const auto& track : fileInfo["xa"]["tracks"]) {
+            if (track.is_string() && isOutput(basePath / track.get<std::string>())) return -1;
+        }
+    }
+
     PCSX::IO<PCSX::File> out(new PCSX::PosixFile(output.value(), PCSX::FileOps::TRUNCATE));
     if (out->failed()) {
         fmt::print("Error opening output file {}\n", output.value());
@@ -419,7 +444,9 @@ Usage: {} input.json [-h] -o output.bin
         }
     }
 
-    const unsigned threadCount = PCSX::ToolArgs::get(threadsFlag).value_or(std::thread::hardware_concurrency());
+    unsigned threadCount = PCSX::ToolArgs::get(threadsFlag).value_or(0);
+    if (threadCount == 0) threadCount = std::thread::hardware_concurrency();
+    if (threadCount == 0) threadCount = 1;
 
     nlohmann::json pvdData = nlohmann::json::object();
     if (indexData.contains("pvd") && indexData["pvd"].is_object()) {
@@ -433,7 +460,10 @@ Usage: {} input.json [-h] -o output.bin
         return -1;
     }
 
-    builder.writeLicense(licenseFile);
+    if (!builder.writeLicense(licenseFile)) {
+        fmt::print("Not a license file: {}\n", license.value());
+        return -1;
+    }
 
     PCSX::BinaryLoader::Info info;
     PCSX::IO<PCSX::Mem4G> memory(new PCSX::Mem4G());
@@ -445,6 +475,10 @@ Usage: {} input.json [-h] -o output.bin
     }
     if (!info.pc.has_value()) {
         fmt::print("File {} is invalid.\n", executablePath);
+        return -1;
+    }
+    if (memory->actualSize() == 0) {
+        fmt::print("File {} has nothing to load.\n", executablePath);
         return -1;
     }
 
@@ -568,13 +602,14 @@ Usage: {} input.json [-h] -o output.bin
                     workUnit.semaphore.release();
                     continue;
                 }
-                unsigned size = file->size();
-                if (size >= 2 * 1024 * 1024) {
+                const size_t fileSize = file->size();
+                if (fileSize >= 2 * 1024 * 1024) {
                     workUnit.summary = "it is 2 MB or more, more than an archive file holds (a video needs \"movie\")";
                     workUnit.failed = true;
                     workUnit.semaphore.release();
                     continue;
                 }
+                const unsigned size = fileSize;
                 unsigned originalSectorsCount = (size + 2047) / 2048;
                 std::vector<uint8_t> dataIn;
                 dataIn.resize(originalSectorsCount * 2048);
@@ -850,5 +885,19 @@ Usage: {} input.json [-h] -o output.bin
     writeToBuffer<uint32_t, std::endian::big>(rootSector + 82, executableSectorsCount * 2048);
     builder.writeSectorAt(rootSector, {0, 2, 22}, PCSX::IEC60908b::SectorMode::M2_FORM1);
 
+    if (out.asA<PCSX::PosixFile>()->closeChecked() != 0) {
+        fmt::print("Unable to write output file: {}\n", output.value());
+        return -1;
+    }
+
     return 0;
+}
+
+int main(int argc, char** argv) {
+    try {
+        return author(argc, argv);
+    } catch (const std::exception& e) {
+        fmt::print("Unable to create the image: {}\n", e.what());
+        return -1;
+    }
 }
