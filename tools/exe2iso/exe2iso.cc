@@ -20,6 +20,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <exception>
+#include <filesystem>
+#include <system_error>
+
 #include "args/args.hxx"
 #include "fmt/format.h"
 #include "support/file.h"
@@ -73,6 +77,9 @@ Usage: {} input.ps-exe [-license file] [-nopad] -o output.bin
         fmt::print("Error opening input file {}\n", inputs[0]);
         return -1;
     }
+    if (exeFile->readAt<uint64_t>(0) != 0x45584520582d5350) {
+        fmt::print(stderr, "Warning: {} is not a PS-X EXE, and won't boot.\n", inputs[0]);
+    }
 
     PCSX::IO<PCSX::File> licenseFile(new PCSX::FailedFile);
     if (license.has_value()) {
@@ -83,39 +90,60 @@ Usage: {} input.ps-exe [-license file] [-nopad] -o output.bin
         }
     }
 
+    // The inputs are read after the output gets truncated.
+    for (const auto& path : {inputs[0], license.value_or(inputs[0])}) {
+        std::error_code ec;
+        if (std::filesystem::equivalent(path, output.value(), ec)) {
+            fmt::print("The output file is an input file: {}\n", path);
+            return -1;
+        }
+    }
+
     PCSX::IO<PCSX::File> out(new PCSX::PosixFile(output.value(), PCSX::FileOps::TRUNCATE));
     if (out->failed()) {
         fmt::print("Error opening output file {}\n", output.value());
         return -1;
     }
 
-    PCSX::ISO9660Builder builder(out);
+    try {
+        PCSX::ISO9660Builder builder(out);
 
-    // PlayStation discs identify themselves through the PVD system identifier.
-    builder.getPVD().get<PCSX::ISO9660LowLevel::PVD_SystemIdent>().set("PLAYSTATION", ' ');
+        // PlayStation discs identify themselves through the PVD system identifier.
+        builder.getPVD().get<PCSX::ISO9660LowLevel::PVD_SystemIdent>().set("PLAYSTATION", ' ');
 
-    // Sectors 0-15 are the license/system area. With no license file this writes zeroed
-    // sectors, which boot on most everything except a region-locked (e.g. Japanese)
-    // console; pass -license to embed a real one.
-    builder.writeLicense(licenseFile);
-
-    // The whole disc: a single PSX.EXE in the root directory. The builder appends the
-    // ";1" version suffix and lays the file out as Mode 2 Form 1 data with valid EDC/ECC.
-    PCSX::ISO9660::DirTree* root = builder.createRoot();
-    builder.createFile(root, "PSX.EXE", exeFile);
-
-    // Compute the layout and emit the full image: volume descriptors, path tables, the
-    // root directory, and the executable.
-    builder.close();
-
-    // Optional trailing padding, sitting past the end of the declared volume so it's
-    // purely physical. See c_trailingPaddingSectors for the rationale.
-    if (pad) {
-        uint8_t blank[2048];
-        memset(blank, 0, sizeof(blank));
-        for (unsigned i = 0; i < c_trailingPaddingSectors; i++) {
-            builder.writeSector(blank, PCSX::IEC60908b::SectorMode::M2_FORM1);
+        // Sectors 0-15 are the license/system area. With no license file this writes zeroed
+        // sectors, which boot on most everything except a region-locked (e.g. Japanese)
+        // console; pass -license to embed a real one.
+        if (!builder.writeLicense(licenseFile)) {
+            fmt::print("Not a license file: {}\n", license.value());
+            return -1;
         }
+
+        // The whole disc: a single PSX.EXE in the root directory. The builder appends the
+        // ";1" version suffix and lays the file out as Mode 2 Form 1 data with valid EDC/ECC.
+        PCSX::ISO9660::DirTree* root = builder.createRoot();
+        builder.createFile(root, "PSX.EXE", exeFile);
+
+        // Compute the layout and emit the full image: volume descriptors, path tables, the
+        // root directory, and the executable.
+        builder.close();
+
+        // Optional trailing padding, sitting past the end of the declared volume so it's
+        // purely physical. See c_trailingPaddingSectors for the rationale.
+        if (pad) {
+            uint8_t blank[2048];
+            memset(blank, 0, sizeof(blank));
+            for (unsigned i = 0; i < c_trailingPaddingSectors; i++) {
+                builder.writeSector(blank, PCSX::IEC60908b::SectorMode::M2_FORM1);
+            }
+        }
+    } catch (const std::exception& e) {
+        fmt::print("Unable to write output file: {} ({})\n", output.value(), e.what());
+        return -1;
+    }
+    if (out.asA<PCSX::PosixFile>()->closeChecked() != 0) {
+        fmt::print("Unable to write output file: {}\n", output.value());
+        return -1;
     }
 
     fmt::print("Done.\n");

@@ -91,11 +91,12 @@ size_t readLicense(PCSX::IO<PCSX::File> file, uint8_t* buffer, size_t size) {
 
 }  // namespace
 
-void PCSX::ISO9660Builder::writeLicense(IO<File> licenseFile) {
+bool PCSX::ISO9660Builder::writeLicense(IO<File> licenseFile) {
     uint8_t licenseData[IEC60908b::FRAMESIZE_RAW * 16];
     memset(licenseData, 0, sizeof(licenseData));
     size_t size = 0;
-    if (licenseFile && !licenseFile->failed()) size = readLicense(licenseFile, licenseData, sizeof(licenseData));
+    const bool hasLicense = licenseFile && !licenseFile->failed();
+    if (hasLicense) size = readLicense(licenseFile, licenseData, sizeof(licenseData));
     auto writeSectors = [this](const uint8_t* data, size_t stride, IEC60908b::SectorMode mode) {
         for (unsigned i = 0; i < 16; i++) writeSectorAt(data + stride * i, {0, 2, uint8_t(i)}, mode);
     };
@@ -111,7 +112,9 @@ void PCSX::ISO9660Builder::writeLicense(IO<File> licenseFile) {
     } else {
         memset(licenseData, 0, sizeof(licenseData));
         writeSectors(licenseData, 0, IEC60908b::SectorMode::M2_FORM1);
+        return !hasLicense;
     }
+    return true;
 }
 
 PCSX::IEC60908b::MSF PCSX::ISO9660Builder::writeSectorAt(const uint8_t* sectorData, PCSX::IEC60908b::MSF msf,
