@@ -803,6 +803,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 				{
 					struct tsf_region instRegion;
 					tsf_u16 whichInst = ppgen->genAmount.wordAmount;
+					hadGenInstrument = 1; //even if it is skipped, or it would count as a global zone
 					if (whichInst >= hydra->instNum - 1) continue;
 
 					tsf_region_clear(&instRegion, TSF_FALSE);
@@ -817,6 +818,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 							if (pigen->genOper == GenSampleID)
 							{
 								struct tsf_hydra_shdr* pshdr;
+								hadSampleID = 1; //even if it is skipped, or it would count as a global zone
 								if (pigen->genAmount.wordAmount >= hydra->shdrNum) continue;
 
 								//preset region key and vel ranges are a filter for the zone regions
@@ -860,7 +862,6 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 								if (region_index == preset->regionNum) continue;
 								preset->regions[region_index] = zoneRegion;
 								region_index++;
-								hadSampleID = 1;
 							}
 							else tsf_region_operator(&zoneRegion, pigen->genOper, &pigen->genAmount, TSF_NULL);
 						}
@@ -872,7 +873,6 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 						// Modulators (TODO)
 						//if (ibag->instModNdx < ibag[1].instModNdx) addUnsupportedOpcode("any modulator");
 					}
-					hadGenInstrument = 1;
 				}
 				else tsf_region_operator(&presetRegion, ppgen->genOper, &ppgen->genAmount, TSF_NULL);
 			}
