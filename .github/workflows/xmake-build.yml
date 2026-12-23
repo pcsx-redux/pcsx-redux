@@ -135,13 +135,33 @@ jobs:
           path: dist
           include-hidden-files: true
 
+  wasm-boot:
+    needs: wasm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.6.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: pcsx-redux-wasm
+          path: dist
+      - name: Boot the bundle in Chrome
+        run: node tests/wasm/boot.mjs dist
+
   # Publishes the bundle to https://tools.psx.dev/redux/, which is GitHub Pages
   # on ps1dev/redux. Pages cannot send COOP/COEP, so the page gets its cross
   # origin isolation from enable-threads.js instead. The site repository holds
   # a single commit, replaced on every deploy, so it does not grow a copy of
   # the bundle per push.
   wasm-deploy:
-    needs: wasm
+    needs: [wasm, wasm-boot]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'pcsx-redux/pcsx-redux'
     runs-on: ubuntu-latest
     permissions:

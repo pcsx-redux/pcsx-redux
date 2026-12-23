@@ -356,6 +356,7 @@ target("pcsx-redux", function()
     -- like a missing file rather than a build-system quirk.
     add_ldflags("--preload-file=src/mips/openbios/openbios.bin@/resources/openbios.bin",
                 "--preload-file=resources/pcsx-redux.ico@/resources/pcsx-redux.ico",
+                "--preload-file=resources/fileviewers.lua@/resources/fileviewers.lua",
                 "--preload-file=third_party/noto/NotoSans-Regular.ttf@/fonts/NotoSans-Regular.ttf",
                 "--preload-file=third_party/noto/NotoMono-Regular.ttf@/fonts/NotoMono-Regular.ttf",
                 "--preload-file=$(buildir)/version.json@/version.json",

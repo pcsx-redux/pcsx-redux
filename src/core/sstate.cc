@@ -274,7 +274,7 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             SIOPad2{},
             SIOBaudTimerStart{g_emulator->m_sio->m_baudTimer.m_start},
             SIOBaudTimerRemaining{g_emulator->m_sio->m_baudTimer.m_remaining},
-            SIOBaudTimerExtra{g_emulator->m_sio->m_baudTimer.m_extra},
+            SIOBaudTimerFirstRunning{g_emulator->m_sio->m_baudTimer.m_firstRunning},
         },
         Hardware{},
         Counters{},
@@ -723,7 +723,7 @@ void PCSX::SIO1::serialize(SaveStateWrapper* w) {
     sio1.get<SIO1StateBaudRate>().value = m_baudRate;
     sio1.get<SIO1StateBaudTimerStart>().value = m_baudTimer.m_start;
     sio1.get<SIO1StateBaudTimerRemaining>().value = m_baudTimer.m_remaining;
-    sio1.get<SIO1StateBaudTimerExtra>().value = m_baudTimer.m_extra;
+    sio1.get<SIO1StateBaudTimerFirstRunning>().value = m_baudTimer.m_firstRunning;
 }
 
 void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
@@ -743,7 +743,7 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
     m_baudRate = sio1.get<SIO1StateBaudRate>().value;
     m_baudTimer.m_start = sio1.get<SIO1StateBaudTimerStart>().value;
     m_baudTimer.m_remaining = sio1.get<SIO1StateBaudTimerRemaining>().value;
-    m_baudTimer.m_extra = sio1.get<SIO1StateBaudTimerExtra>().value;
+    m_baudTimer.m_firstRunning = sio1.get<SIO1StateBaudTimerFirstRunning>().value;
 }
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {
@@ -1011,8 +1011,8 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     // A v4 state only carries 1MB of VRAM. Restore it into the lower bank and leave
     // the upper one as clearVRAM() sets it on a fresh console of this fitment.
     const bool vram1MB = w->state.get<SaveStateInfoField>().get<Version>().value == 4;
-    restoreState(status, reinterpret_cast<const uint16_t*>(gpu.get<GPUVRam>().value),
-                 vram1MB ? 512 : 1024, gpu.get<GPUEnvironment>().value);
+    restoreState(status, reinterpret_cast<const uint16_t*>(gpu.get<GPUVRam>().value), vram1MB ? 512 : 1024,
+                 gpu.get<GPUEnvironment>().value);
     // A state saved before the default range was stored holds a GP1(07h) never written as zero, which
     // those builds read as the default range.
     const bool legacyBeam = !(w->state.get<CountersField>().get<CountersBeam>().value & 1);
