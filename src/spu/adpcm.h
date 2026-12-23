@@ -96,6 +96,10 @@ class AdpcmDecoder {
     bool readoutLeads() const {
         return startupDelayActive() && m_keyOnAge >= m_keyOnService + kKeyOnSilentSamples - kKeyOnReadoutLead;
     }
+    // Whether it has run on a sample already.
+    bool readoutStarted() const {
+        return m_keyOnAge > m_keyOnService + kKeyOnSilentSamples - kKeyOnReadoutLead;
+    }
     // Whether a key-on or key-off landing now is lost on this voice.
     bool ignoresKeys() const { return startupDelayActive() && m_keyOnAge <= m_keyOnService + 1; }
     // Whether a repeat address write landing now holds against loop-start flags.

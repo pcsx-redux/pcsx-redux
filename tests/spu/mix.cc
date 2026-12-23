@@ -1620,3 +1620,42 @@ TEST_F(SPUMix, MuteLeavesTheReverb) {
     EXPECT_GT(out[2 * 99], 0x5000);
     EXPECT_GT(out[2 * 99 + 1], 0x5000);
 }
+
+// A pitch counts from the voice's turn in the sample on, 24 cycles for each voice after voice 1. ENVX, which the
+// CPU side works out by itself, has to see the same end of the sample as is heard.
+TEST_F(SPUMix, APitchCountsFromTheTurnOfItsVoice) {
+    // Sixteen blocks of a level, and no repeat.
+    std::vector<uint16_t> blocks(16 * 8, 0x7777);
+    for (int b = 0; b < 16; b++) blocks[b * 8] = b == 0 ? 0x0400 : b == 15 ? 0x0100 : 0;
+    // Samples from the write to the last one heard, and to the first one where ENVX is 0.
+    const auto run = [&](int voice, uint32_t cycles) {
+        // The key-on is taken on every other sample.
+        mix(20 + (m_sample & 1));
+        upload(0x1080, blocks);
+        const uint32_t base = 0x0c00 + voice * 0x10;
+        write(base + 0, 0x3fff);
+        write(base + 2, 0x3fff);
+        write(base + 4, 0x3fff);
+        write(base + 6, 0x1080 >> 3);
+        write(base + 8, 0x000f);
+        write(base + 10, 0x1fc0);
+        write(H_SPUon1, 1 << voice);
+        mix(60);
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(base + 4, 0x1000);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+        int heard = 0, envelope = 0;
+        for (int i = 1; i < 600; i++) {
+            const auto out = mix(1);
+            if (out[0]) heard = i;
+            if (m_spu->readRegister(base + 12)) envelope = i;
+        }
+        EXPECT_GT(heard, 50);
+        // ENVX is read after the sample, and is 0 along with the first silent one.
+        EXPECT_EQ(envelope + 1, heard);
+        return heard;
+    };
+    EXPECT_EQ(run(1, 170), run(1, 700));
+    EXPECT_EQ(run(15, 170), run(15, 700) + 3);
+    EXPECT_EQ(run(15, 170), run(1, 170) + 3);
+}

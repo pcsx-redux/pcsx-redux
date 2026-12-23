@@ -564,6 +564,11 @@ void PCSX::SPU::impl::resync(uint64_t cycle) {
     if (running) SetupThread();
 }
 
+static constexpr bool isVoicePitch(uint32_t reg) {
+    const uint32_t r = reg & 0xfff;
+    return r >= 0xc00 && r < 0xd80 && (r & 0xf) == 4;
+}
+
 void PCSX::SPU::impl::pushEvent(uint64_t cycle, uint32_t reg, uint16_t value) {
     const uint64_t pushed = m_eventsPushed.load(std::memory_order_relaxed);
     if (pushed - m_eventsApplied.load() >= kEventQueueSize) {
@@ -578,6 +583,7 @@ void PCSX::SPU::impl::pushEvent(uint64_t cycle, uint32_t reg, uint16_t value) {
     event.sample = sampleAfter(cycle);
     event.reg = reg;
     event.value = value;
+    event.beforeVoice = isVoicePitch(reg) && beforeTurn((reg >> 4) & 0x1f, cycle);
     m_eventsPushed.store(pushed + 1, std::memory_order_release);
 }
 
@@ -591,7 +597,7 @@ void PCSX::SPU::impl::drainEventsNow() {
         const uint64_t service = AdpcmDecoder::keyOnServiceSample(event.sample);
         if (service != keyService) latchKeys();
         keyService = service;
-        applyRegister(event.reg, event.value);
+        applyRegister(event.reg, event.value, event.beforeVoice);
     }
     m_eventsApplied.store(applied);
 }
@@ -602,7 +608,7 @@ void PCSX::SPU::impl::applyDueEvents() {
     while (applied != pushed) {
         const auto &event = m_events[applied & (kEventQueueSize - 1)];
         if (event.sample > m_mixPos) break;
-        applyRegister(event.reg, event.value);
+        applyRegister(event.reg, event.value, event.beforeVoice);
         applied++;
     }
     m_eventsApplied.store(applied);

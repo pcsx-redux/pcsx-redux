@@ -191,7 +191,7 @@ class impl final : public SPUInterface {
     // device. The host pulls the output with mixSynchronous() and closes with close() as usual.
     // Register writes are still stamped with the CPU cycle and applied at the matching sample,
     // so the host keeps PCSX::g_emulator's cycle on the same clock as the samples it mixes: a
-    // write at cycle (n - 1) * 768 takes effect at sample n. CPU reads do not wait for the
+    // write at cycle (n - 1) * 768 takes effect at sample n, a pitch right after sample n - 1. CPU reads do not wait for the
     // mixer in this mode (catchUp is a no-op); the host is the mixer.
     bool openSynchronous();
     // Applies the queued writes as they come due and mixes the next `frames` samples into
@@ -304,6 +304,7 @@ class impl final : public SPUInterface {
     uint16_t reconstructEnvelope(int ch, uint64_t cycle);
     // Samples elapsed at a CPU cycle, on the hardware 768 cycles/sample ratio.
     uint64_t cycleToSample(uint64_t cycle) const;
+    bool beforeTurn(uint32_t voice, uint64_t cycle) const;
     // The CPU cycle a sample is produced at; cycleToSample's inverse.
     uint64_t sampleToCycle(uint64_t sample) const;
     // Installs a new 16.16 pitch step and notifies the interpolator.
@@ -329,6 +330,8 @@ class impl final : public SPUInterface {
         uint64_t sample;
         uint32_t reg;
         uint16_t value;
+        // The SPU had not come to this voice yet in the sample before.
+        bool beforeVoice;
     };
     static constexpr size_t kEventQueueSize = 16384;
     static_assert((kEventQueueSize & (kEventQueueSize - 1)) == 0);
@@ -370,7 +373,7 @@ class impl final : public SPUInterface {
     void publishProgress();
     // The mixer-side half of a register write: everything the voices and the mix see.
     // writeRegister is the CPU-side half, which stamps and queues it.
-    void applyRegister(uint32_t reg, uint16_t val);
+    void applyRegister(uint32_t reg, uint16_t val, bool beforeVoice = false);
     bool applyMixVolume(uint32_t r, uint16_t val);
     // CPU-side shadows of state the mixer owns, rebuilt from the mixer's state after a load.
     void rebuildShadows();
@@ -430,7 +433,7 @@ class impl final : public SPUInterface {
     void FModOnApply(int start, int end, uint16_t val);
     void NoiseOn(int start, int end, uint16_t val);
     void SetPitch(int ch, uint16_t val, uint64_t cycle);
-    void SetPitchApply(int ch, uint16_t val);
+    void SetPitchApply(int ch, uint16_t val, bool beforeVoice);
     void ReverbOn(int start, int end, uint16_t val);
 
     // XA.

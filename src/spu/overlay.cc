@@ -79,7 +79,14 @@ int32_t PCSX::SPU::OverlayVoice::next(int32_t step) {
     if (m_entry->loops && double(i + 1) >= m_entry->loopEnd) b = pcm[size_t(m_entry->loopStart)];
     const double value = a + (b - a) * frac;
 
-    m_pos += double(step) / 65536.0 * m_ratio;
+    advance(step);
+    return int32_t(std::clamp(std::lround(value), -32768l, 32767l));
+}
+
+void PCSX::SPU::OverlayVoice::advance(int32_t step) {
+    if (!m_entry || m_ended) return;
+    const auto& pcm = m_entry->pcm;
+    m_pos = std::max(m_pos + double(step) / 65536.0 * m_ratio, 0.0);
     if (m_entry->loops) {
         const double length = m_entry->loopEnd - m_entry->loopStart;
         while (m_pos >= m_entry->loopEnd) m_pos -= length;
@@ -87,5 +94,4 @@ int32_t PCSX::SPU::OverlayVoice::next(int32_t step) {
         // Silence, not the original, for the rest of the note.
         m_ended = true;
     }
-    return int32_t(std::clamp(std::lround(value), -32768l, 32767l));
 }

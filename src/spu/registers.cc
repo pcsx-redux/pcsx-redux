@@ -42,6 +42,12 @@ uint64_t readerCycle() { return PCSX::g_emulator->m_cpu->m_regs.cycle; }
 
 uint64_t PCSX::SPU::impl::cycleToSample(uint64_t cycle) const { return cycle / cyclesPerSample(); }
 
+// The SPU goes through the voices one after the other, 24 cycles each, voice 1 first and voice 0 last. A
+// pitch written before a voice's turn counts in that sample (SCPH-1001, 5501, 7001).
+bool PCSX::SPU::impl::beforeTurn(uint32_t voice, uint64_t cycle) const {
+    return cycle - sampleToCycle(cycleToSample(cycle)) < (voice ? voice - 1 : 23) * 24;
+}
+
 uint64_t PCSX::SPU::impl::sampleToCycle(uint64_t sample) const { return sample * cyclesPerSample(); }
 
 // Evaluate voice `ch`'s envelope at `cycle` by stepping a COPY forward from the
@@ -492,7 +498,7 @@ bool PCSX::SPU::impl::applyMixVolume(uint32_t r, uint16_t val) {
     return false;
 }
 
-void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
+void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val, bool beforeVoice) {
     const uint32_t r = reg & 0xfff;
 
     // Check if this is one of the voice configuration registers.
@@ -510,7 +516,7 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val) {
                 break;
             // Pitch.
             case 4:
-                SetPitchApply(ch, val);
+                SetPitchApply(ch, val, beforeVoice);
                 break;
             // Sample start address.
             case 6:
@@ -1091,14 +1097,24 @@ void PCSX::SPU::impl::SetPitch(int ch, uint16_t val, uint64_t cycle) {
     if (cp.keyedOn) reconstructEnvelope(ch, cycle);
     const int NP = Interpolator::clampPitch(val);
     m_pitchShadow[ch] = NP;
+    // As SetPitchApply() does for the voice itself, once its readout has started.
+    if (cp.keyedOn && cp.lead < AdpcmDecoder::kKeyOnReadoutLead && beforeTurn(ch, cycle)) {
+        cp.pos += (NP << 4) - cp.pitchStep;
+    }
     cp.pitchStep = NP << 4;
 }
 
 // Set the pitch for voice ch.
-void PCSX::SPU::impl::SetPitchApply(int ch, uint16_t val) {
+void PCSX::SPU::impl::SetPitchApply(int ch, uint16_t val, bool beforeVoice) {
     // Kept as written: pitch modulation multiplies the whole register.
     s_chan[ch].data.get<Chan::RawPitch>().value = val;
     int NP = Interpolator::clampPitch(val);
+    // The voice went on by this pitch in the sample before already. With pitch modulation it did not, but
+    // by how much would take the modulator of that sample.
+    if (beforeVoice && !(s_chan[ch].data.get<Chan::FMod>().value & static_cast<int>(FModRole::Target))) {
+        const int32_t more = s_chan[ch].interp.advanceAgain(NP << 4);
+        if (s_chan[ch].overlay.active()) s_chan[ch].overlay.advance(more);
+    }
 
     // Calculate the frequency.
     NP = (44100L * NP) / 4096L;
