@@ -22,6 +22,8 @@
 #include <stdint.h>
 
 #include <compare>
+#include <deque>
+#include <optional>
 #include <string>
 
 #include "core/psxemulator.h"
@@ -63,7 +65,6 @@ typedef Protobuf::Message<TYPESTRING("SIO1Version"), SIO1VersionField> SIO1Info;
 class SIO1 {
     /*
      * TODO:
-     * Implement DSR interrupts
      * Add/verify cases for all R/W functions exist in psxhw.cpp
      */
 
@@ -73,35 +74,26 @@ class SIO1 {
     SIO1Mode getSIO1Mode() { return m_sio1Mode; }
     void scheduledCallback();
 
-    void poll() {
-        if (fifoError()) return;
-        if (m_sio1Mode == SIO1Mode::Protobuf) {
-            sio1StateMachine();
-        } else {
-            if (m_sio1fifo->size() >= 1) {
-                receiveCallback();
-            }
-        }
-    }
+    void poll();
 
     void reset() {
         if (m_sio1fifo.isA<Fifo>()) m_sio1fifo.asA<Fifo>()->reset();
+        applyLineStates(true);
         m_regs.data = 0;
-        m_regs.status = (SR_TXRDY | SR_TXRDY2 | SR_DSR | SR_CTS);
+        m_regs.status = SR_TXRDY | SR_TXRDY2 | peerLines();
         m_regs.mode = 0;
         m_regs.control = 0;
         m_regs.baud = 0;
         m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
-        m_decodeState = READ_SIZE;
-        messageSize = 0;
+        m_line.clear();
+        m_lineIdle = true;
+        m_heldByte.reset();
         initialMessage = true;
         g_emulator->m_cpu->unschedule(Schedule::SIO1);
     }
 
     void stopSIO1Connection() {
-        m_decodeState = READ_SIZE;
-        messageSize = 0;
-        initialMessage = true;
+        startConnection();
         if (m_sio1fifo.isA<Fifo>()) {
             m_sio1fifo.asA<Fifo>()->reset();
         } else if (m_sio1fifo) {
@@ -114,6 +106,7 @@ class SIO1 {
         if (m_sio1Mode == SIO1Mode::Raw) {
             m_sio1fifo = newFifo;
         } else {
+            startConnection();
             m_fifo = newFifo;
             m_sio1fifo.setFile(new Fifo());
         }
@@ -172,10 +165,11 @@ class SIO1 {
     void writeGuizmo(uint16_t v);
 
     void receiveCallback();
+    void receiveFromLine();
     void sio1StateMachine();
 
-    // The registers, the interrupt delay and the receive buffer. Not the connection, nor the
-    // decoder reading from it.
+    // The registers and the interrupt delay. Not the connection, nor what is on its way over it:
+    // the receive buffer, and a byte the transmitter still holds.
     void serialize(SaveStateWrapper *);
     void deserialize(const SaveStateWrapper *);
 
@@ -192,10 +186,50 @@ class SIO1 {
     uint64_t m_cycleCount = c_defaultCycleCount;
     uint64_t m_baudRate = c_defaultBaudRate;
     bool initialMessage = true;
+    // Bytes the peer has sent that have not reached the receive FIFO yet, and the cycle the next
+    // one is complete. Part of the connection, so not in save states.
+    std::string m_line;
+    uint64_t m_nextCharacter = 0;
+    // Changes of the peer's DTR and RTS, with the cycle each one is due.
+    struct LineState {
+        uint64_t due;
+        bool dsr;
+        bool cts;
+    };
+    std::deque<LineState> m_lineStates;
+    void applyLineStates(bool all);
+    // Nothing has been on the line, or nothing could be received, since the last byte.
+    bool m_lineIdle = true;
+    // The last cycle at which the FIFO had room, or RTS was clear; with RXEN clear, when bytes began to wait.
+    uint64_t m_lastRead = 0;
+    static constexpr uint64_t c_pollCycles = 2200;
+    // For waitForPeer(): the last read of STAT, how many made a loop, and whether the peer has said
+    // nothing since a wait. Before its first word there is nothing to wait for either.
+    static constexpr uint64_t c_statLoopCycles = 500;
+    static constexpr unsigned c_statLoopReads = 8;
+    uint64_t m_lastStatRead = 0;
+    unsigned m_statReads = 0;
+    bool m_waitedInVain = true;
+    static constexpr unsigned c_waits = 4;
+    unsigned m_waitsLeft = 0;
+    // The cycles at which STAT.0 and STAT.2 rise for the byte being sent.
+    uint64_t m_transmitReady = 0;
+    uint64_t m_transmitEnd = 0;
+    // A written byte that can't start yet: TXEN or CTS is clear, or the byte before it is going out.
+    std::optional<uint8_t> m_heldByte;
+    bool m_heldWithTxEnabled = false;
     SIOPayload makeDataMessage(std::string &&data);
     SIOPayload makeFlowControlMessage();
     std::string encodeMessage(SIOPayload message);
-    void sendDataMessage();
+    void transmitByte(uint8_t byte);
+    void updateTransmitter();
+    void waitForPeer();
+    // Forget whatever the last connection left behind.
+    void startConnection();
+    // DSR and CTS are the peer's to set, so a reset or a save state doesn't touch them. They read
+    // as on when there is no peer.
+    uint32_t peerLines() { return m_fifo ? (m_regs.status & (SR_DSR | SR_CTS)) : (SR_DSR | SR_CTS); }
+    uint64_t characterCycles();
     void sendFlowControlMessage();
     void transmitMessage(std::string &&message);
     void decodeMessage();
@@ -276,9 +310,10 @@ class SIO1 {
     // What STAT reads right now: the stored value, with RXRDY following the receive buffer.
     uint32_t currentStatus();
     void loadResetValues();
-    void transmitData();
-    bool isTransmitReady();
-    bool txInterruptPending();
+    bool transmitInterruptPending();
+    bool receiveInterruptPending();
+    bool dsrInterruptPending();
+    void raiseInterrupt();
 
     IO<File> m_fifo;
     IO<File> m_sio1fifo;

@@ -918,6 +918,8 @@ PCSX::UvFifo::UvFifo(const std::string_view address, unsigned port) : File(File:
 
 void PCSX::UvFifo::startRead(Control *control) {
     control->m_tcp->data = control;
+    // SIO1 and the debuggers send small messages and wait for the answers.
+    uv_tcp_nodelay(control->m_tcp, 1);
     uv_read_start(
         reinterpret_cast<uv_stream_t *>(control->m_tcp),
         [](uv_handle_t *handle, size_t suggested_size, uv_buf_t *buf) {

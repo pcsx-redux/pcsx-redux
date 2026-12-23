@@ -712,6 +712,8 @@ void PCSX::SIO1::serialize(SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& sio1 = w->state.get<SIO1StateField>();
     auto status = m_regs.status & ~SR_RXRDY;
+    // A byte that waits or is going out isn't saved, so the transmitter is saved as idle.
+    status |= SR_TXRDY | SR_TXRDY2;
     sio1.get<SIO1StateVersion>().value = 1;
     sio1.get<SIO1StateData>().value = m_regs.data;
     sio1.get<SIO1StateStatus>().value = status;
@@ -733,8 +735,13 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
         loadResetValues();
         return;
     }
+    m_heldByte.reset();
+    // The cycle counter jumps with the state.
+    m_nextCharacter = m_lastRead = UINT64_MAX;
     m_regs.data = sio1.get<SIO1StateData>().value;
-    m_regs.status = sio1.get<SIO1StateStatus>().value & ~SR_RXRDY;
+    applyLineStates(true);
+    const uint32_t lines = peerLines();
+    m_regs.status = (sio1.get<SIO1StateStatus>().value & ~(SR_RXRDY | SR_DSR | SR_CTS)) | lines;
     m_regs.mode = sio1.get<SIO1StateMode>().value;
     m_regs.control = sio1.get<SIO1StateControl>().value;
     m_regs.baud = sio1.get<SIO1StateBaud>().value;

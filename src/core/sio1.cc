@@ -19,6 +19,10 @@
 
 #include "core/sio1.h"
 
+#include <algorithm>
+#include <chrono>
+#include <thread>
+
 #include "support/uvfile.h"
 
 PCSX::SIOPayload PCSX::SIO1::makeFlowControlMessage() {
@@ -46,8 +50,9 @@ bool PCSX::SIO1::connecting() {
 
 void PCSX::SIO1::transmitMessage(std::string &&message) {
     if (fifoError()) return;
+    m_waitsLeft = c_waits;
 
-    m_fifo->write<uint8_t>(message.size());
+    message.insert(message.begin(), char(message.size()));
     m_fifo->write(std::move(message));
 }
 
@@ -57,17 +62,8 @@ std::string PCSX::SIO1::encodeMessage(SIOPayload message) {
     return std::string(outslice.finalize());
 }
 
-void PCSX::SIO1::sendDataMessage() {
-    if (fifoError()) return;
-
-    std::string txByte(1, m_regs.data);
-    SIOPayload payload = makeDataMessage(std::move(txByte));
-    std::string message = encodeMessage(payload);
-    transmitMessage(std::move(message));
-}
-
 void PCSX::SIO1::sendFlowControlMessage() {
-    if (fifoError()) return;
+    if (fifoError() || connecting()) return;
 
     pollFlowControl();
     if (!initialMessage) {
@@ -80,13 +76,12 @@ void PCSX::SIO1::sendFlowControlMessage() {
     transmitMessage(std::move(message));
 
     if (initialMessage) {
-        if (!connecting() && !fifoError()) g_system->printf("%s", _("SIO1 client connected\n"));
+        g_system->printf("%s", _("SIO1 client connected\n"));
         initialMessage = false;
     }
 }
 
 void PCSX::SIO1::decodeMessage() {
-    if (fifoError()) return;
     std::string message = m_fifo->readString(messageSize);
 
     SIOPayload payload;
@@ -101,26 +96,108 @@ void PCSX::SIO1::decodeMessage() {
         stopSIO1Connection();
         return;
     }
+    m_waitedInVain = false;
     processMessage(payload);
 }
 
 void PCSX::SIO1::processMessage(SIOPayload payload) {
     if (!payload.get<DataTransferField>().get<DataTransferData>().hasData()) {
-        setDsr(payload.get<FlowControlField>().get<FlowControlDXR>().value);
-        setCts(payload.get<FlowControlField>().get<FlowControlXTS>().value);
+        // It comes after the bytes sent before it, however many of those are still on their way.
+        const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+        uint64_t due = cycle;
+        if (!m_line.empty()) due = std::max(m_nextCharacter, cycle) + m_line.size() * characterCycles();
+        if (!m_lineStates.empty()) due = std::max(due, m_lineStates.back().due);
+        m_lineStates.push_back({due, payload.get<FlowControlField>().get<FlowControlDXR>().value,
+                                payload.get<FlowControlField>().get<FlowControlXTS>().value});
+        applyLineStates(false);
     } else {
-        std::string &byte = payload.get<DataTransferField>().get<DataTransferData>().value;
-        PCSX::Slice pushByte;
-        pushByte.acquire(std::move(byte));
-        if (m_regs.control & CR_RTS) {
-            m_sio1fifo.asA<Fifo>()->pushSlice(std::move(pushByte));
-            receiveCallback();
+        // The peer sent this when its CTS, our RTS, allowed it. What RTS says by the time the
+        // message gets here is no reason to lose it.
+        if (m_line.empty()) {
+            m_lineIdle = true;
+            if (!(m_regs.control & CR_RXEN)) m_lastRead = g_emulator->m_cpu->m_regs.cycle;
         }
+        m_line += payload.get<DataTransferField>().get<DataTransferData>().value;
+        receiveFromLine();
     }
 }
 
+void PCSX::SIO1::applyLineStates(bool all) {
+    const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+    while (!m_lineStates.empty()) {
+        const auto state = m_lineStates.front();
+        // Further away than anything can be: the cycle counter has jumped back.
+        const bool jumped = state.due > cycle + g_emulator->m_psxClockSpeed;
+        if (!all && !jumped && (state.due > cycle)) return;
+        m_lineStates.pop_front();
+        setDsr(state.dsr);
+        setCts(state.cts);
+        updateTransmitter();
+        if (dsrInterruptPending()) raiseInterrupt();
+    }
+}
+
+// A message brings its bytes all at once, a cable brings one per character time. Bytes past the
+// eighth unread one wait on the line instead of overrunning the FIFO: the two emulators don't run
+// in lockstep, so the peer can be well ahead without the game being slow to read. A game that has
+// left a full FIFO alone for a quarter of a second without clearing RTS isn't reading: then it is
+// an overrun, and as on the console the FIFO keeps its first seven bytes and the last one received.
+void PCSX::SIO1::receiveFromLine() {
+    applyLineStates(false);
+    auto fifo = m_sio1fifo.asA<Fifo>();
+    if (!fifo || m_line.empty()) return;
+    const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+    const uint64_t character = characterCycles();
+    const uint64_t quarterSecond = g_emulator->m_psxClockSpeed / 4;
+    if (m_nextCharacter > cycle + character) m_nextCharacter = cycle + character;
+    if (m_lastRead > cycle) m_lastRead = cycle;
+    if (!(m_regs.control & CR_RXEN)) {
+        // On a cable these would be lost. But a game that clears RXEN between two reads counts on
+        // the peer taking its time, and here a peer that is ahead has already sent the next part.
+        if ((cycle - m_lastRead) > quarterSecond) m_line.clear();
+        m_lineIdle = true;
+        return;
+    }
+    if (!(m_regs.control & CR_RTS)) m_lastRead = cycle;
+    if (fifo->size() < 8) {
+        m_lastRead = cycle;
+        // After a pause the character times count from here.
+        if (m_lineIdle) m_nextCharacter = std::max(m_nextCharacter, cycle);
+        m_lineIdle = false;
+    } else if ((cycle - m_lastRead) > quarterSecond) {
+        uint8_t bytes[8];
+        fifo->read(bytes, 8);
+        bytes[7] = m_line.back();
+        PCSX::Slice kept;
+        kept.copy(bytes, 8);
+        fifo->pushSlice(std::move(kept));
+        m_line.clear();
+        m_regs.status |= SR_RXOVERRUN;
+        return;
+    }
+    while (!m_line.empty() && (m_nextCharacter <= cycle) && (fifo->size() < 8)) {
+        PCSX::Slice byte;
+        byte.copy(m_line.data(), 1);
+        m_line.erase(0, 1);
+        fifo->pushSlice(std::move(byte));
+        m_waitsLeft = c_waits;
+        // Catch up on what one scanline, the polling period, can hide, and on no more than that.
+        m_nextCharacter = std::max(m_nextCharacter, cycle - std::min(cycle, c_pollCycles)) + character;
+        receiveCallback();
+    }
+    if (fifo->size() >= 8) m_lineIdle = true;
+}
+
+uint64_t PCSX::SIO1::characterCycles() {
+    const unsigned factor = std::max(1, m_reloadFactor[m_regs.mode & 0x3]);
+    const unsigned halfBits = 2 * (1 + 5 + ((m_regs.mode >> 2) & 0x3) + ((m_regs.mode >> 4) & 0x1)) +
+                              std::max(2, ((m_regs.mode >> 6) & 0x3) + 1);
+    return std::max<uint64_t>(1, uint64_t(m_regs.baud) * factor * halfBits / 2);
+}
+
 void PCSX::SIO1::sio1StateMachine() {
-    if (fifoError()) return;
+    // Not fifoError(): what a peer sent before it closed the connection still counts.
+    if (!m_fifo || m_fifo->failed()) return;
 
     switch (m_decodeState) {
         case READ_SIZE:
@@ -131,24 +208,47 @@ void PCSX::SIO1::sio1StateMachine() {
                     if (m_fifo->size() < messageSize) return;
                     decodeMessage();
                     m_decodeState = READ_SIZE;
-                    if (fifoError()) return;
+                    if (!m_fifo) return;
             }
     }
 }
 
-void PCSX::SIO1::scheduledCallback() {
-    g_emulator->m_mem->setIRQ(IRQ8_SIO);
-    m_regs.status |= SR_IRQ;
+void PCSX::SIO1::scheduledCallback() { updateTransmitter(); }
 
-    if (!m_sio1fifo || m_sio1fifo->eof()) return;
+void PCSX::SIO1::startConnection() {
+    m_decodeState = READ_SIZE;
+    messageSize = 0;
+    initialMessage = true;
+    m_waitedInVain = true;
+    m_line.clear();
+    m_lineIdle = true;
+    m_lineStates.clear();
+    // With nothing on the other end the console reads both of these as on. The byte that waited
+    // for CTS goes out, to nobody.
+    m_regs.status |= SR_DSR | SR_CTS;
+    if (m_heldByte) m_regs.status |= SR_TXRDY;
+    m_heldByte.reset();
+}
+
+void PCSX::SIO1::poll() {
     if (m_sio1Mode == SIO1Mode::Raw) {
-        if (m_sio1fifo->size() >= 1) {
-            receiveCallback();
-        }
+        if (!fifoError() && (m_sio1fifo->size() >= 1)) receiveCallback();
+        return;
     }
-    if (m_sio1fifo.isA<Fifo>()) {
-        if (m_sio1fifo->size() > 8) m_sio1fifo.asA<Fifo>()->reset();
+    const bool gone = m_fifo && fifoError();
+    sio1StateMachine();
+    if (gone) {
+        // What the peer sent before it left still has to reach the program.
+        std::string line = std::move(m_line);
+        startConnection();
+        m_line = std::move(line);
+        m_fifo.reset();
     }
+    // A new peer, a reset or a save state can leave the other side with old values.
+    sendFlowControlMessage();
+    updateTransmitter();
+    receiveFromLine();
+    if (receiveInterruptPending() || dsrInterruptPending()) raiseInterrupt();
 }
 
 uint8_t PCSX::SIO1::readData8() {
@@ -187,7 +287,41 @@ uint32_t PCSX::SIO1::readData32() {
     return m_regs.data;
 }
 
+// A program that reads STAT over and over is waiting for the peer, and gives up after a time that
+// is ample for a cable and is not for an answer that has to come out of another process. So let the
+// emulated time stand still until something comes in. The peer may be drawing or sleeping until its
+// next frame, so that can take a few frames. If nothing came, don't wait again before it speaks up,
+// and wait a few times at most for every byte that comes in and everything sent out: a peer that
+// only plays with its lines is no reason to stop.
+void PCSX::SIO1::waitForPeer() {
+    using namespace std::chrono_literals;
+    const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+    const bool loop = (cycle - m_lastStatRead) < c_statLoopCycles;
+    m_lastStatRead = cycle;
+    if ((m_sio1Mode != SIO1Mode::Protobuf) || fifoError()) return;
+    if (m_fifo->size() == 0) {
+        m_statReads = loop ? m_statReads + 1 : 0;
+        if (!m_line.empty() || !m_lineStates.empty()) return;
+        if ((m_statReads < c_statLoopReads) || !(m_regs.status & SR_TXRDY2)) return;
+        if (m_waitedInVain || (m_waitsLeft == 0) || (m_sio1fifo->size() > 0)) return;
+        m_waitsLeft--;
+        const auto end = std::chrono::steady_clock::now() + 100ms;
+        while ((m_fifo->size() == 0) && !fifoError() && (std::chrono::steady_clock::now() < end)) {
+            std::this_thread::sleep_for(20us);
+        }
+        if (m_fifo->size() == 0) {
+            m_waitedInVain = true;
+            return;
+        }
+    }
+    m_statReads = 0;
+    sio1StateMachine();
+}
+
 uint8_t PCSX::SIO1::readStat8() {
+    waitForPeer();
+    receiveFromLine();
+    updateTransmitter();
     updateStat();
     return m_regs.status;
 }
@@ -197,94 +331,109 @@ uint32_t PCSX::SIO1::baudTimerField() {
 }
 
 uint16_t PCSX::SIO1::readStat16() {
+    waitForPeer();
+    receiveFromLine();
+    updateTransmitter();
     updateStat();
     return (m_regs.status & 0x7ff) | baudTimerField();
 }
 
 uint32_t PCSX::SIO1::readStat32() {
+    waitForPeer();
+    receiveFromLine();
+    updateTransmitter();
     updateStat();
     return (m_regs.status & 0x7ff) | baudTimerField();
 }
 
 void PCSX::SIO1::receiveCallback() {
     updateStat();
-    if (!m_sio1fifo || m_sio1fifo->eof()) return;
-    if (m_regs.control & CR_RXIRQEN) {
-        if (!(m_regs.status & SR_IRQ)) {
-            switch ((m_regs.control & 0x300) >> 8) {
-                case 0:
-                    if (!(m_sio1fifo->size() >= 1)) return;
-                    break;
-
-                case 1:
-                    if (!(m_sio1fifo->size() >= 2)) return;
-                    break;
-
-                case 2:
-                    if (!(m_sio1fifo->size() >= 4)) return;
-                    break;
-
-                case 3:
-                    if (!(m_sio1fifo->size() >= 8)) return;
-                    break;
-            }
-            scheduleInterrupt(m_cycleCount);
-        }
-    }
+    if (receiveInterruptPending()) raiseInterrupt();
 }
 
-void PCSX::SIO1::transmitData() {
+void PCSX::SIO1::transmitByte(uint8_t byte) {
     switch (m_sio1Mode) {
         case SIO1Mode::Protobuf:
-            if (!fifoError()) sendDataMessage();
+            if (!fifoError()) transmitMessage(encodeMessage(makeDataMessage(std::string(1, byte))));
             break;
         case SIO1Mode::Raw:
             // Running out of incoming data does not stop the peer from reading what we send.
-            if (m_sio1fifo && !m_sio1fifo->failed()) m_sio1fifo->write<uint8_t>(m_regs.data);
+            if (m_sio1fifo && !m_sio1fifo->failed()) m_sio1fifo->write<uint8_t>(byte);
             break;
     }
+}
 
-    // The byte counts as in flight until the scheduled interrupt, which stands for STAT.0 rising
-    // once the start bit is out. An ack in that window sticks until then. A write while a byte
-    // is already in flight keeps the first byte's deadline.
-    if ((m_regs.control & CR_TXIRQEN) && !g_emulator->m_cpu->isScheduled(Schedule::SIO1)) {
-        scheduleInterrupt(m_cycleCount);
+// STAT.0 drops with a write to DATA and rises once that byte has started; STAT.2 is
+// clear while a byte is being sent. The peer gets a byte when its start bit goes out.
+void PCSX::SIO1::updateTransmitter() {
+    const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+    const uint64_t character = characterCycles();
+    uint64_t start = cycle;
+    // The cycle counter can jump back, and the rate can change under a byte.
+    if (m_transmitEnd > cycle + character) m_transmitEnd = cycle + character;
+    while (true) {
+        if (!(m_regs.status & SR_TXRDY2) && (m_transmitEnd <= cycle)) {
+            m_regs.status |= SR_TXRDY2;
+            // The next byte follows this one, not the moment somebody looks.
+            start = std::max(m_transmitEnd, cycle - std::min(cycle, c_pollCycles));
+        }
+        const bool idle = m_regs.status & SR_TXRDY2;
+        // TXEN counts as set if it was when the byte was written: WipEout 2097 clears it right after.
+        const bool enabled = m_heldWithTxEnabled || (m_regs.control & CR_TXEN);
+        if (!m_heldByte || !idle || !enabled || !(m_regs.status & SR_CTS)) break;
+        transmitByte(*m_heldByte);
+        m_heldByte.reset();
+        m_regs.status &= ~SR_TXRDY2;
+        m_transmitReady = start + m_cycleCount;
+        m_transmitEnd = start + character;
+    }
+    if (m_transmitReady > cycle + character) m_transmitReady = cycle + character;
+    if (!m_heldByte && (m_transmitReady <= cycle)) m_regs.status |= SR_TXRDY;
+    if (transmitInterruptPending()) {
+        raiseInterrupt();
+    } else if ((m_regs.control & CR_TXIRQEN) && !g_emulator->m_cpu->isScheduled(Schedule::SIO1)) {
+        const uint64_t next = (m_regs.status & SR_TXRDY2) ? 0 : m_heldByte ? m_transmitEnd : m_transmitReady;
+        if (next > cycle) scheduleInterrupt(next - cycle);
     }
 }
 
-// The TX interrupt follows the ready flags: it is raised while TXIEN is set and STAT.0 or STAT.2
-// is set, whether or not a byte was ever written or anything is connected, and an ack does not
-// clear it while that holds and no byte is in flight.
-bool PCSX::SIO1::txInterruptPending() {
-    if (!(m_regs.control & CR_TXIRQEN)) return false;
-    if (m_regs.status & SR_IRQ) return false;
-    return m_regs.status & (SR_TXRDY | SR_TXRDY2);
+// All three interrupt sources are levels: each one keeps STAT.9 raised for as long as its condition
+// holds, an ack included, and enabling one whose condition already holds raises it at once. I_STAT
+// only sees STAT.9 rise. Measured on two consoles.
+
+// Neither a written byte nor a connection is needed for this one, only an idle transmitter.
+bool PCSX::SIO1::transmitInterruptPending() {
+    return (m_regs.control & CR_TXIRQEN) && (m_regs.status & (SR_TXRDY | SR_TXRDY2));
 }
 
-bool PCSX::SIO1::isTransmitReady() {
-    return (m_regs.control & CR_TXEN) && (m_regs.status & SR_CTS) && (m_regs.status & SR_TXRDY2);
+bool PCSX::SIO1::receiveInterruptPending() {
+    if (!(m_regs.control & CR_RXIRQEN) || !m_sio1fifo || m_sio1fifo->eof()) return false;
+    return m_sio1fifo->size() >= (size_t(1) << ((m_regs.control >> 8) & 3));
+}
+
+bool PCSX::SIO1::dsrInterruptPending() { return (m_regs.control & CR_DSRIRQEN) && (m_regs.status & SR_DSR); }
+
+void PCSX::SIO1::raiseInterrupt() {
+    if (m_regs.status & SR_IRQ) return;
+    m_regs.status |= SR_IRQ;
+    g_emulator->m_mem->setIRQ(IRQ8_SIO);
+    g_emulator->m_mem->writeHardwareRegister<0x1054>(m_regs.status);
 }
 
 uint32_t PCSX::SIO1::currentStatus() {
-    uint32_t status = m_regs.status;
-    if (m_sio1Mode == SIO1Mode::Raw ? !m_sio1fifo : fifoError()) return status;
-    if (m_sio1fifo->size() > 0) {
-        status |= SR_RXRDY;
-    } else {
-        status &= ~SR_RXRDY;
-    }
-    return status;
+    const uint32_t status = m_regs.status & ~SR_RXRDY;
+    return (m_sio1fifo && (m_sio1fifo->size() > 0)) ? (status | SR_RXRDY) : status;
 }
 
 void PCSX::SIO1::updateStat() {
-    if (m_sio1Mode == SIO1Mode::Raw ? !m_sio1fifo : fifoError()) return;
     m_regs.status = currentStatus();
     g_emulator->m_mem->writeHardwareRegister<0x1054>(m_regs.status);
 }
 
 void PCSX::SIO1::loadResetValues() {
+    applyLineStates(true);
     m_regs.data = 0;
-    m_regs.status = (SR_TXRDY | SR_TXRDY2 | SR_DSR | SR_CTS);
+    m_regs.status = SR_TXRDY | SR_TXRDY2 | peerLines();
     m_regs.mode = 0;
     m_regs.control = 0;
     m_regs.baud = 0;
@@ -292,6 +441,9 @@ void PCSX::SIO1::loadResetValues() {
     m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
     m_cycleCount = c_defaultCycleCount;
     m_baudRate = c_defaultBaudRate;
+    m_line.clear();
+    m_lineIdle = true;
+    m_heldByte.reset();
     if (m_sio1fifo.isA<Fifo>()) m_sio1fifo.asA<Fifo>()->reset();
     g_emulator->m_cpu->unschedule(Schedule::SIO1);
     g_emulator->m_mem->writeHardwareRegister<0x1054>(m_regs.status);
@@ -305,6 +457,7 @@ void PCSX::SIO1::writeBaud16(uint16_t v) {
 }
 
 void PCSX::SIO1::writeCtrl16(uint16_t v) {
+    const bool wasReceiving = m_regs.control & CR_RXEN;
     m_regs.control = v;
 
     if (m_regs.control & CR_ACK) {
@@ -313,6 +466,7 @@ void PCSX::SIO1::writeCtrl16(uint16_t v) {
     }
 
     if (m_regs.control & CR_RESET) {
+        applyLineStates(true);
         m_regs.status = (m_regs.status & (SR_DSR | SR_CTS)) | SR_TXRDY | SR_TXRDY2;
         m_regs.mode = 0;
         m_regs.control = 0;
@@ -320,6 +474,8 @@ void PCSX::SIO1::writeCtrl16(uint16_t v) {
         m_baudTimer.carryOn(g_emulator->m_cpu->m_regs.cycle, m_regs.baud, true);
         m_regs.baud = 0;
         m_regs.data = 0;
+        m_line.clear();
+        m_heldByte.reset();
         if (m_sio1fifo.isA<Fifo>()) {
             m_sio1fifo.asA<Fifo>()->reset();
         }
@@ -328,36 +484,45 @@ void PCSX::SIO1::writeCtrl16(uint16_t v) {
     }
 
     if (!(m_regs.control & CR_RXEN)) {
+        if (wasReceiving) m_lastRead = g_emulator->m_cpu->m_regs.cycle;
         if (m_sio1fifo.isA<Fifo>()) {
             m_sio1fifo.asA<Fifo>()->reset();
         }
     }
 
-    if (txInterruptPending() && !g_emulator->m_cpu->isScheduled(Schedule::SIO1)) {
-        g_emulator->m_mem->setIRQ(IRQ8_SIO);
-        m_regs.status |= SR_IRQ;
-    }
+    if (receiveInterruptPending() || dsrInterruptPending()) raiseInterrupt();
 
     if (m_sio1Mode == SIO1Mode::Protobuf) sendFlowControlMessage();
+    updateTransmitter();
     g_emulator->m_mem->writeHardwareRegister<0x105a, uint16_t>(m_regs.control);
     g_emulator->m_mem->writeHardwareRegister<0x1054>(m_regs.status);
 }
 
 void PCSX::SIO1::writeData8(uint8_t v) {
     m_regs.data = v;
-    if (isTransmitReady()) {
-        transmitData();
+    updateTransmitter();
+    if (m_sio1Mode == SIO1Mode::Raw) {
+        // A file or a plain socket, not a line: it takes bytes as fast as they come.
+        if ((m_regs.control & CR_TXEN) && (m_regs.status & SR_CTS)) transmitByte(v);
+    } else {
+        // It waits here until TXEN and CTS let it start and the byte before it is out.
+        m_heldByte = v;
+        m_heldWithTxEnabled = m_regs.control & CR_TXEN;
+        m_regs.status &= ~SR_TXRDY;
+        updateTransmitter();
     }
     g_emulator->m_mem->writeHardwareRegister<0x1050, uint8_t>(m_regs.data);
 }
 
-void PCSX::SIO1::writeMode16(uint16_t v) { m_regs.mode = v; }
+void PCSX::SIO1::writeMode16(uint16_t v) {
+    m_regs.mode = v;
+    calcCycleCount();
+}
 
 void PCSX::SIO1::writeStat32(uint32_t v) {
-    m_regs.status = v;
-    if (isTransmitReady()) {
-        transmitData();
-    }
+    // The lines and the state of the transmitter aren't the program's to change.
+    constexpr uint32_t c_live = SR_DSR | SR_CTS | SR_TXRDY | SR_TXRDY2;
+    m_regs.status = (v & ~c_live) | (m_regs.status & c_live);
     g_emulator->m_mem->writeHardwareRegister<0x1054>(m_regs.status);
 }
 
@@ -384,5 +549,9 @@ void PCSX::SIO1::calcCycleCount() {
     int reload = m_reloadFactor[m_regs.mode & 0x3];
     if (m_regs.baud * reload <= 0) return;
     m_baudRate = g_emulator->m_psxClockSpeed / (m_regs.baud * reload);
-    m_cycleCount = g_emulator->m_psxClockSpeed / (m_baudRate * 8);
+    // STAT.0 comes back between 72 and 90 cycles into a bit of 144.
+    m_cycleCount = uint64_t(m_regs.baud) * reload * 5 / 8;
+    // What is scheduled was for the old rate.
+    g_emulator->m_cpu->unschedule(Schedule::SIO1);
+    updateTransmitter();
 }
