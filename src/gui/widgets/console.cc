@@ -116,8 +116,38 @@ void PCSX::Widgets::Console::draw(const char* title, GUI* gui) {
     ImGui::End();
 }
 
+// Like a shell: Tab types what all the candidates start with, and lists them when there are several.
+void PCSX::Widgets::Console::complete(ImGuiInputTextCallbackData* data) {
+    const auto completion = m_completer(std::string_view(data->Buf, data->CursorPos));
+    const auto& candidates = completion.candidates;
+    if (candidates.empty()) return;
+    std::string_view common = candidates[0];
+    for (const auto& candidate : candidates) {
+        size_t same = 0;
+        while (same < common.size() && same < candidate.size() && common[same] == candidate[same]) same++;
+        common = common.substr(0, same);
+    }
+    if (common.size() >= completion.word.size() && common != completion.word) {
+        const int start = data->CursorPos - int(completion.word.size());
+        data->DeleteChars(start, int(completion.word.size()));
+        data->InsertChars(start, common.data(), common.data() + common.size());
+    }
+    if (candidates.size() == 1) return;
+    std::string line;
+    for (const auto& candidate : candidates) {
+        if (!line.empty() && line.size() + candidate.size() > 100) addLog(std::exchange(line, {}));
+        if (!line.empty()) line += "  ";
+        line += candidate;
+    }
+    addLog(std::move(line));
+    m_scrollToBottom = true;
+}
+
 int PCSX::Widgets::Console::TextEditCallback(ImGuiInputTextCallbackData* data) {
     switch (data->EventFlag) {
+        case ImGuiInputTextFlags_CallbackCompletion:
+            if (m_completer) complete(data);
+            break;
         case ImGuiInputTextFlags_CallbackHistory: {
             const int prev_history_pos = m_historyPos;
             if (data->EventKey == ImGuiKey_UpArrow) {

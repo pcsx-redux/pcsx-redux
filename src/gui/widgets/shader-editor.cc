@@ -206,6 +206,7 @@ std::filesystem::path resolveBase(std::filesystem::path f) {
 PCSX::Widgets::ShaderEditor::ShaderEditor(const std::string &base, const std::string_view &dVS,
                                           const std::string_view &dPS, const std::string_view &dL)
     : m_baseFilename(base), m_defaultVS(dVS), m_defaultPS(dPS), m_defaultL(dL), m_index(++s_index) {
+    setLuaCompleter();
     std::filesystem::path f = resolveBase(base);
     {
         f.replace_extension("vert");
@@ -248,12 +249,18 @@ PCSX::Widgets::ShaderEditor::ShaderEditor(const std::string &base, const std::st
     }
 }
 
+void PCSX::Widgets::ShaderEditor::setLuaCompleter() {
+    m_luaEditor.setCompleter(
+        [](std::string_view code, std::string_view text) { return completeLua(*g_emulator->m_lua, code, text); });
+}
+
 PCSX::Widgets::ShaderEditor::ShaderEditor(const std::string &base)
     : m_baseFilename(base),
       m_defaultVS(c_defaultVertexShader),
       m_defaultPS(c_defaultPixelShader),
       m_defaultL(c_defaultLuaInvoker),
       m_index(++s_index) {
+    setLuaCompleter();
     setDefaults();
     std::filesystem::path f = resolveBase(base);
     {

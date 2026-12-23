@@ -91,6 +91,7 @@ class ShaderEditor {
     ZepEditor m_vertexShaderEditor = {"VertexShader.vert"};
     ZepEditor m_pixelShaderEditor = {"PixelShader.frag"};
     ZepEditor m_luaEditor = {"LuaInvoker.lua"};
+    void setLuaCompleter();
     GLuint m_shaderProgram = 0;
     std::string m_errorMessage;
     std::vector<std::string> m_lastLuaErrors;

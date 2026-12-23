@@ -455,6 +455,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
         m_imguiUserError = msg;
     };
     bool luaStdout = g_system->getArgs().isLuaStdoutEnabled();
+    m_luaConsole.setCompleter([](std::string_view code) { return completeLua(*g_emulator->m_lua, code); });
     m_luaConsole.setCmdExec([this, luaStdout](const std::string& cmd) {
         ScopedOnlyLog scopedOnlyLog(this);
         try {
@@ -1040,7 +1041,8 @@ void PCSX::GUI::startFrame() {
     if (g_emulator->settings.get<Emulator::SettingKioskMode>().value) return;
 
     // Check hotkeys (TODO: Make configurable)
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    // Not when a text box or an editor has a use for the key.
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner)) {
         m_showMenu = !m_showMenu;
     }
     if (io.KeyAlt) {
