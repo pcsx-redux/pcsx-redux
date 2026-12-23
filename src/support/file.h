@@ -452,7 +452,7 @@ class PosixFile : public File {
     virtual int getc() final override {
         if (failed()) throw std::runtime_error("Invalid file");
         if (!m_atReadPtr) {
-            if (fseek(m_handle, m_ptrR, SEEK_SET) < 0) throw std::runtime_error("Error seeking file...");
+            if (seekHandle(m_ptrR, SEEK_SET) < 0) throw std::runtime_error("Error seeking file...");
             m_atReadPtr = true;
         }
         int r = fgetc(m_handle);
@@ -494,6 +494,8 @@ class PosixFile : public File {
     int closeChecked();
 
   private:
+    int seekHandle(int64_t pos, int wheel);
+    int64_t tellHandle();
     virtual void closeInternal() final override;
     const std::filesystem::path m_filename;
     FILE* m_handle = nullptr;

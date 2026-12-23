@@ -125,3 +125,18 @@ TEST(FileSeek, PosixFileAgrees) {
     }
     std::filesystem::remove(path);
 }
+
+// A file can be larger than what a long holds on Windows. Nothing is written, so this doesn't fill the disk.
+TEST(FileSeek, PosixFilePast2GB) {
+    if (sizeof(ssize_t) < 8) GTEST_SKIP() << "offsets are 32 bits here";
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-file-seek-large-test.bin";
+    {
+        PCSX::IO<PCSX::File> f(new PCSX::PosixFile(path, PCSX::FileOps::TRUNCATE));
+        ASSERT_FALSE(f->failed());
+        const ssize_t target = ssize_t(3) * 1024 * 1024 * 1024;
+        EXPECT_EQ(f->rSeek(target, SEEK_SET), target);
+        EXPECT_EQ(f->wSeek(target + 1, SEEK_SET), target + 1);
+        EXPECT_EQ(f->wSeek(-1, SEEK_CUR), target);
+    }
+    std::filesystem::remove(path);
+}
