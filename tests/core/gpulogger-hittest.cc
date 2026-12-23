@@ -28,6 +28,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/gpu.h"
@@ -176,6 +177,35 @@ class GPULoggerHitTest : public ::testing::Test {
                 op);
         }
         return f;
+    }
+    // The spans of rows the last primitive's footprint covers, first row included and last excluded,
+    // in order and joined where they touch.
+    using Rows = std::vector<std::pair<int, int>>;
+    Rows footprintRows(PCSX::GPU::Logged::PixelOp op) {
+        Rows spans, joined;
+        for (auto& node : logger()->frameLog()) {
+            node.getVertices(
+                [&spans](auto a, auto b, auto c) {
+                    spans.emplace_back(std::min({int(a.y()), int(b.y()), int(c.y())}),
+                                       std::max({int(a.y()), int(b.y()), int(c.y())}));
+                },
+                op);
+        }
+        std::sort(spans.begin(), spans.end());
+        for (auto span : spans) {
+            if (!joined.empty() && (span.first <= joined.back().second)) {
+                joined.back().second = std::max(joined.back().second, span.second);
+            } else {
+                joined.push_back(span);
+            }
+        }
+        return joined;
+    }
+    // GP0(A0h) words sending w x h white pixels. w is even.
+    static std::vector<uint32_t> upload(unsigned x, unsigned y, unsigned w, unsigned h) {
+        std::vector<uint32_t> words = {0xa0000000, xy(x, y), xy(w, h)};
+        words.resize(3 + w * h / 2, 0x7fff7fff);
+        return words;
     }
     // A primitive the GPU drops changes nothing, and the logger says so everywhere.
     void expectDropped(const std::vector<uint32_t>& words) {
@@ -417,6 +447,79 @@ TEST_F(GPULoggerHitTest, FastFillWrapsAtRow512) {
         EXPECT_EQ(tris, 4u) << "fill y=" << arm.y << " h=" << arm.h;
         EXPECT_EQ(minY, 0) << "fill y=" << arm.y << " h=" << arm.h;
         EXPECT_EQ(maxY, 512) << "fill y=" << arm.y << " h=" << arm.h;
+    }
+}
+
+// The rows of the transfers wrap at row 512 with the bank gate closed, as on every retail console.
+// The filter, the footprint and the statistics all follow the wrap, for reads and for writes.
+TEST_F(GPULoggerHitTest, TransfersWrapAtRow512) {
+    using PixelOp = PCSX::GPU::Logged::PixelOp;
+    struct Arm {
+        unsigned y, h;
+        Rows rows;
+    };
+    for (auto arm : {Arm{100, 20, {{100, 120}}}, Arm{500, 20, {{0, 8}, {500, 512}}}, Arm{800, 16, {{288, 304}}},
+                     Arm{1020, 10, {{0, 6}, {508, 512}}}, Arm{300, 512, {{0, 512}}}}) {
+        SCOPED_TRACE("y=" + std::to_string(arm.y) + " h=" + std::to_string(arm.h));
+        clearVram();
+        expectExact(measure(upload(40, arm.y, 16, arm.h)));
+        EXPECT_EQ(footprintRows(PixelOp::WRITE), arm.rows);
+        EXPECT_EQ(footprintRows(PixelOp::READ), Rows{});
+        EXPECT_EQ(footprint().stats.pixelWrites, 16u * arm.h);
+
+        clearVram();
+        gp0({0x02000000 | c_white, xy(0, 200), xy(16, 511), 0x02000000 | c_white, xy(0, 199), xy(16, 1)});
+        expectExact(measure({0x80000000, xy(0, 200), xy(400, arm.y), xy(16, arm.h)}));
+        EXPECT_EQ(footprintRows(PixelOp::WRITE), arm.rows);
+        measure({0x80000000, xy(0, arm.y), xy(400, 0), xy(16, arm.h)});
+        EXPECT_EQ(footprintRows(PixelOp::READ), arm.rows);
+        EXPECT_EQ(footprint().stats.pixelReads, 16u * arm.h);
+
+        measure({0xc0000000, xy(40, arm.y), xy(16, arm.h)});
+        EXPECT_EQ(footprintRows(PixelOp::READ), arm.rows);
+        EXPECT_EQ(footprintRows(PixelOp::WRITE), Rows{});
+        EXPECT_EQ(footprint().stats.pixelReads, 16u * arm.h);
+    }
+}
+
+// With the bank gate open the rows wrap at 1024. Rows 512 and up are the second bank: a 1MB board
+// has nothing there, so they are neither written nor read.
+TEST_F(GPULoggerHitTest, TransfersInTheSecondBank) {
+    using PixelOp = PCSX::GPU::Logged::PixelOp;
+    struct Arm {
+        unsigned y, h;
+        Rows with1MB, with2MB;
+    };
+    for (bool fitted : {false, true}) {
+        m_emulator->settings.get<PCSX::Emulator::Setting2MBVRAM>() = fitted;
+        gpu()->writeStatus(0x09000001);
+        gpu()->vramConfigChanged();
+        for (auto arm : {Arm{500, 20, {{500, 512}}, {{500, 520}}}, Arm{800, 16, {}, {{800, 816}}},
+                         Arm{1020, 10, {{0, 6}}, {{0, 6}, {1020, 1024}}}}) {
+            SCOPED_TRACE((fitted ? "2MB, y=" : "1MB, y=") + std::to_string(arm.y));
+            const auto& rows = fitted ? arm.with2MB : arm.with1MB;
+            unsigned count = 0;
+            for (auto [from, to] : rows) count += to - from;
+            clearVram();
+            const auto c = measure(upload(40, arm.y, 16, arm.h));
+            EXPECT_EQ(c.misses, 0u) << "first drawn pixel the filter misses: " << c.firstMiss;
+            EXPECT_EQ(c.extras, 0u) << "first undrawn pixel the filter lists: " << c.firstExtra;
+            EXPECT_EQ(footprintRows(PixelOp::WRITE), rows);
+            EXPECT_EQ(footprint().stats.pixelWrites, 16u * count);
+            auto& node = *logger()->frameLog().begin();
+            for (unsigned y = 0; y < 1024; y++) {
+                const bool in = std::any_of(rows.begin(), rows.end(),
+                                            [y](auto r) { return int(y) >= r.first && int(y) < r.second; });
+                EXPECT_EQ(node.isInside(40, y), in) << "row " << y;
+            }
+
+            measure({0x80000000, xy(0, 100), xy(400, arm.y), xy(16, arm.h)});
+            EXPECT_EQ(footprintRows(PixelOp::WRITE), rows);
+            measure({0x80000000, xy(0, arm.y), xy(400, 100), xy(16, arm.h)});
+            EXPECT_EQ(footprintRows(PixelOp::READ), rows);
+            measure({0xc0000000, xy(40, arm.y), xy(16, arm.h)});
+            EXPECT_EQ(footprintRows(PixelOp::READ), rows);
+        }
     }
 }
 
