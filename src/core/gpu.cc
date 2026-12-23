@@ -35,6 +35,7 @@
 #include "core/psxhw.h"
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
+#include "support/imgui-helpers.h"
 
 #define GPUSTATUS_READYFORCOMMANDS 0x10000000  // GP0 FIFO empty
 #define GPUSTATUS_READYFORVRAM 0x08000000
@@ -912,6 +913,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingStartRaw = 0;
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
+            m_lastTPage = TPage(0);
+            m_lastTWindow = TWindow(0);
+            m_lastOffset = DrawingOffset(0);
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
             // GPUREAD keeps its value across GP1(00h), but the next GP1(10h) answer keeps no high bits.
             m_readLatchPending = false;
@@ -1629,6 +1633,30 @@ PCSX::GPU::TPage::TPage(uint32_t value) {
     }
 }
 
+PCSX::GPU::DrawEnvironment PCSX::GPU::drawEnvironment() const {
+    // A textured primitive sets the texture page as well, so it comes from the decoder, not GP0(E1h).
+    DrawEnvironment env = {m_lastTPage.raw & c_PacketInfoMask, m_envRaw[2] & c_PacketInfoMask,
+                           m_envRaw[3] & c_PacketInfoMask,     m_envRaw[4] & c_PacketInfoMask,
+                           m_envRaw[5] & c_PacketInfoMask,     m_envRaw[6] & c_PacketInfoMask};
+    for (unsigned i = 0; i < 6; i++) env.display[i] = m_statusControl[DrawEnvironment::c_displayCommands[i]];
+    return env;
+}
+
+void PCSX::GPU::restoreDrawEnvironment(const DrawEnvironment &env) {
+    TPage tpage(env.tpage);
+    write0(&tpage);
+    TWindow twindow(env.twindow);
+    write0(&twindow);
+    DrawingAreaStart start(env.areaStart);
+    write0(&start);
+    DrawingAreaEnd end(env.areaEnd);
+    write0(&end);
+    DrawingOffset offset(env.offset);
+    write0(&offset);
+    MaskBit mask(env.mask);
+    write0(&mask);
+}
+
 PCSX::GPU::TWindow::TWindow(uint32_t value) {
     x = value & c_TWindowFieldMask;
     y = (value >> 5) & c_TWindowFieldMask;
@@ -1757,6 +1785,61 @@ void PCSX::GPU::Logged::editBlendFunction(Overlay &overlay, BlendFunction curren
     if (ImGui::Combo(_("Blending"), &function, names, 4)) overlay.blendFunction = BlendFunction(function);
 }
 
+// The type edits store a value only while it differs from the logged one, so setting it back is a revert.
+void PCSX::GPU::Logged::editBlend(Overlay &overlay, Blend current) {
+    bool semi = overlay.blend.value_or(current) == Blend::Semi;
+    if (ImGui::Checkbox(_("Semi-transparent"), &semi)) {
+        const Blend edited = semi ? Blend::Semi : Blend::Off;
+        if (edited == current) {
+            overlay.blend.reset();
+        } else {
+            overlay.blend = edited;
+        }
+    }
+}
+
+void PCSX::GPU::Logged::editShading(Overlay &overlay, Shading current) {
+    bool gouraud = overlay.shading.value_or(current) == Shading::Gouraud;
+    if (ImGui::Checkbox(_("Gouraud shading"), &gouraud)) {
+        const Shading edited = gouraud ? Shading::Gouraud : Shading::Flat;
+        if (edited == current) {
+            overlay.shading.reset();
+        } else {
+            overlay.shading = edited;
+        }
+    }
+}
+
+void PCSX::GPU::Logged::editTexture(Overlay &overlay) {
+    bool on = overlay.textured != Textured::No;
+    if (ImGui::Checkbox(_("Texture"), &on)) {
+        if (on) {
+            overlay.textured.reset();
+            overlay.doubleColors = false;
+        } else {
+            overlay.textured = Textured::No;
+        }
+    }
+    if (on) return;
+    ImGui::Checkbox(_("Double the colours"), &overlay.doubleColors);
+    ImGuiHelpers::ShowHelpMarker(
+        _("A textured colour of 0x80 is full brightness, while an untextured colour is drawn as is. Without "
+          "doubling, the colours of a node drawn without its texture show at half brightness. Untextured "
+          "semi-transparency takes its blend mode from the draw mode (GP0(E1h)), not from the node."));
+}
+
+void PCSX::GPU::Logged::editModulation(Overlay &overlay, Modulation current) {
+    bool raw = overlay.modulation.value_or(current) == Modulation::Off;
+    if (ImGui::Checkbox(_("Raw texture"), &raw)) {
+        const Modulation edited = raw ? Modulation::Off : Modulation::On;
+        if (edited == current) {
+            overlay.modulation.reset();
+        } else {
+            overlay.modulation = edited;
+        }
+    }
+}
+
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
           PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::drawLogNode(unsigned itemIndex,
@@ -1846,17 +1929,27 @@ void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::drawLogNode(u
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
           PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::drawEditor(Overlay &overlay) {
+    // A flat polygon made Gouraud starts every vertex at the flat colour.
+    const uint32_t flat = overlay.colors[0].value_or(baseColor(0, overlay));
     for (unsigned i = 0; i < count; i++) {
         ImGui::PushID(i);
         ImGui::Separator();
         ImGui::Text(_("Vertex %i"), i);
-        if (colorEditable(i)) editColor(overlay, i, colors[i]);
+        if (colorEditable(i, &overlay)) {
+            editColor(overlay, i, shading == Shading::Flat ? flat : baseColor(i, overlay));
+        }
         editXY(overlay, i, x[i], y[i]);
         ImGui::PopID();
     }
+    ImGui::Separator();
+    editShading(overlay, shading);
+    editBlend(overlay, blend);
     if constexpr (textured == Textured::Yes) {
-        ImGui::Separator();
-        editBlendFunction(overlay, tpage.blendFunction);
+        editTexture(overlay);
+        if (overlay.textured != Textured::No) {
+            editModulation(overlay, modulation);
+            editBlendFunction(overlay, tpage.blendFunction);
+        }
     }
 }
 
@@ -1903,14 +1996,19 @@ void PCSX::GPU::Line<shading, lineType, blend>::drawLogNode(unsigned itemIndex, 
 
 template <PCSX::GPU::Shading shading, PCSX::GPU::LineType lineType, PCSX::GPU::Blend blend>
 void PCSX::GPU::Line<shading, lineType, blend>::drawEditor(Overlay &overlay) {
+    // A flat line made Gouraud starts every vertex at the flat colour.
+    const uint32_t flat = overlay.colors[0].value_or(colors[0]);
     for (unsigned i = 0; i < editableCount(); i++) {
         ImGui::PushID(i);
         ImGui::Separator();
         ImGui::Text(_("Vertex %i"), i);
-        if (colorEditable(i)) editColor(overlay, i, colors[i]);
+        if (colorEditable(i, &overlay)) editColor(overlay, i, shading == Shading::Flat ? flat : colors[i]);
         editXY(overlay, i, x[i], y[i]);
         ImGui::PopID();
     }
+    ImGui::Separator();
+    editShading(overlay, shading);
+    editBlend(overlay, blend);
 }
 
 template <PCSX::GPU::Size size, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend, PCSX::GPU::Modulation modulation>
@@ -1969,11 +2067,14 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::drawLogNode(unsigned it
 
 template <PCSX::GPU::Size size, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend, PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Rect<size, textured, blend, modulation>::drawEditor(Overlay &overlay) {
-    // A textured rectangle without modulation has no colour field, so this cannot be a runtime test.
-    if constexpr ((textured == Textured::No) || (modulation == Modulation::On)) {
-        editColor(overlay, 0, color);
-    }
+    // A textured rectangle without modulation has no colour field, and starts neutral with the texture off.
+    uint32_t current = 0x808080;
+    if constexpr ((textured == Textured::No) || (modulation == Modulation::On)) current = color;
+    if (colorEditable(0, &overlay)) editColor(overlay, 0, current);
     editXY(overlay, 0, x, y);
+    ImGui::Separator();
+    editBlend(overlay, blend);
+    if constexpr (textured == Textured::Yes) editTexture(overlay);
 }
 
 static float triangleArea(float x1, float x2, float x3, float y1, float y2, float y3) {
@@ -2232,12 +2333,104 @@ bool PCSX::GPU::Logged::isInsideLine(int x, int y, int x1, int y1, int x2, int y
     }
 }
 
-void PCSX::GPU::getRestoreSequence(std::vector<uint32_t> &gp0, std::vector<uint32_t> &gp1) const {
-    gp1.clear();
-    gp1.push_back(0x00000000);
-    for (unsigned cmd : {3, 8, 6, 7, 5, 4}) gp1.push_back(m_statusControl[cmd]);
-    gp0.clear();
-    for (unsigned cmd = 1; cmd <= 6; cmd++) gp0.push_back(m_envRaw[cmd]);
+void PCSX::GPU::LoggedControl::encode(GPUDumper &out) const { out.gp1(value); }
+
+void PCSX::GPU::ClearCache::encode(GPUDumper &out) const { out.gp0(0x01000000); }
+void PCSX::GPU::Irq1Request::encode(GPUDumper &out) const { out.gp0(0x1f000000); }
+void PCSX::GPU::Nop::encode(GPUDumper &out) const { out.gp0(raw); }
+void PCSX::GPU::TPage::encode(GPUDumper &out) const { out.gp0(0xe1000000 | raw); }
+void PCSX::GPU::TWindow::encode(GPUDumper &out) const { out.gp0(0xe2000000 | raw); }
+void PCSX::GPU::DrawingAreaStart::encode(GPUDumper &out) const { out.gp0(0xe3000000 | raw); }
+void PCSX::GPU::DrawingAreaEnd::encode(GPUDumper &out) const { out.gp0(0xe4000000 | raw); }
+void PCSX::GPU::DrawingOffset::encode(GPUDumper &out) const { out.gp0(0xe5000000 | raw); }
+void PCSX::GPU::MaskBit::encode(GPUDumper &out) const { out.gp0(0xe6000000 | raw); }
+
+static uint32_t halves(unsigned low, unsigned high) { return (low & 0xffff) | (high << 16); }
+
+void PCSX::GPU::FastFill::encode(GPUDumper &out) const {
+    out.gp0(0x02000000 | color);
+    out.gp0(halves(x, y));
+    out.gp0(halves(w, h));
+}
+
+void PCSX::GPU::BlitVramVram::encode(GPUDumper &out) const {
+    out.gp0(0x80000000);
+    out.gp0(halves(sX, sY));
+    out.gp0(halves(dX, dY));
+    out.gp0(halves(w, h));
+}
+
+void PCSX::GPU::BlitRamVram::encode(GPUDumper &out) const {
+    out.gp0(0xa0000000);
+    out.gp0(halves(x, y));
+    out.gp0(halves(w, h));
+    out.gp0LE(data.data<uint32_t>(), data.size() / 4);
+}
+
+void PCSX::GPU::BlitVramRam::encode(GPUDumper &out) const {
+    out.gp0(0xc0000000);
+    out.gp0(halves(x, y));
+    out.gp0(halves(w, h));
+    const auto a = decoded();
+    out.read((a.w * a.h + 1) / 2);
+}
+
+template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
+          PCSX::GPU::Modulation modulation>
+void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::encode(GPUDumper &out) const {
+    uint32_t command = 0x20;
+    if constexpr (shading == Shading::Gouraud) command |= 0x10;
+    if constexpr (shape == Shape::Quad) command |= 0x08;
+    if constexpr (textured == Textured::Yes) command |= 0x04;
+    if constexpr (blend == Blend::Semi) command |= 0x02;
+    if constexpr (modulation == Modulation::Off) command |= 0x01;
+    for (unsigned i = 0; i < count; i++) {
+        if (i == 0) {
+            out.gp0((command << 24) | colors[0]);
+        } else if constexpr (shading == Shading::Gouraud) {
+            out.gp0(colors[i]);
+        }
+        out.gp0(encodeXY(x[i], y[i]));
+        if constexpr (textured == Textured::Yes) {
+            const uint32_t attribute = i == 0 ? clutraw : i == 1 ? tpage.raw : 0;
+            out.gp0(u[i] | (v[i] << 8) | (attribute << 16));
+        }
+    }
+}
+
+template <PCSX::GPU::Shading shading, PCSX::GPU::LineType lineType, PCSX::GPU::Blend blend>
+void PCSX::GPU::Line<shading, lineType, blend>::encode(GPUDumper &out) const {
+    uint32_t command = 0x40;
+    if constexpr (shading == Shading::Gouraud) command |= 0x10;
+    if constexpr (lineType == LineType::Poly) command |= 0x08;
+    if constexpr (blend == Blend::Semi) command |= 0x02;
+    for (unsigned i = 0; i < x.size(); i++) {
+        if (i == 0) {
+            out.gp0((command << 24) | colors[0]);
+        } else if constexpr (shading == Shading::Gouraud) {
+            out.gp0(colors[i]);
+        }
+        out.gp0(encodeXY(x[i], y[i]));
+    }
+    // No vertex or colour written above matches the terminator: the bits it tests are clear in them.
+    if constexpr (lineType == LineType::Poly) out.gp0(0x55555555);
+}
+
+template <PCSX::GPU::Size size, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend, PCSX::GPU::Modulation modulation>
+void PCSX::GPU::Rect<size, textured, blend, modulation>::encode(GPUDumper &out) const {
+    uint32_t command = 0x60;
+    if constexpr (size == Size::S1) command |= 0x08;
+    if constexpr (size == Size::S8) command |= 0x10;
+    if constexpr (size == Size::S16) command |= 0x18;
+    if constexpr (textured == Textured::Yes) command |= 0x04;
+    if constexpr (blend == Blend::Semi) command |= 0x02;
+    if constexpr (modulation == Modulation::Off) command |= 0x01;
+    uint32_t rgb = 0;
+    if constexpr ((textured == Textured::No) || (modulation == Modulation::On)) rgb = color;
+    out.gp0((command << 24) | rgb);
+    out.gp0(encodeXY(x, y));
+    if constexpr (textured == Textured::Yes) out.gp0(u | (v << 8) | (uint32_t(clutraw) << 16));
+    if constexpr (size == Size::Variable) out.gp0(halves(w, h));
 }
 
 PCSX::GPU::ScreenShot PCSX::GPU::takeScreenShot(bool rgb24) {

@@ -301,10 +301,64 @@ const char* getGPUDumpPlayerNodeName(unsigned index) {
 }
 bool setGPUDumpPlayerNodeColor(unsigned index, unsigned vertex, uint32_t color) {
     auto node = getGPUDumpPlayerNode(index);
-    if (!node || !node->editable() || (vertex >= 4) || !node->colorEditable(vertex)) return false;
+    if (!node || !node->editable() || (vertex >= 4) || !node->colorEditable(vertex, node->overlay.get())) return false;
     if (!node->overlay) node->overlay = std::make_unique<PCSX::GPU::Logged::Overlay>();
     node->overlay->colors[vertex] = color & 0xffffff;
     return true;
+}
+// A type edit is stored only while it differs from the logged type, so setting it back reverts it.
+template <typename T>
+static bool setGPUDumpPlayerNodeType(unsigned index, std::optional<T> logged,
+                                     std::optional<T> PCSX::GPU::Logged::Overlay::*field, T value) {
+    auto node = getGPUDumpPlayerNode(index);
+    if (!node || !node->editable() || !logged) return false;
+    if (!node->overlay) node->overlay = std::make_unique<PCSX::GPU::Logged::Overlay>();
+    if (value == *logged) {
+        ((*node->overlay).*field).reset();
+    } else {
+        (*node->overlay).*field = value;
+    }
+    return true;
+}
+bool setGPUDumpPlayerNodeSemiTransparent(unsigned index, bool semi) {
+    auto node = getGPUDumpPlayerNode(index);
+    return setGPUDumpPlayerNodeType(index, node ? node->blendType() : std::nullopt,
+                                    &PCSX::GPU::Logged::Overlay::blend,
+                                    semi ? PCSX::GPU::Blend::Semi : PCSX::GPU::Blend::Off);
+}
+bool setGPUDumpPlayerNodeGouraud(unsigned index, bool gouraud) {
+    auto node = getGPUDumpPlayerNode(index);
+    return setGPUDumpPlayerNodeType(index, node ? node->shadingType() : std::nullopt,
+                                    &PCSX::GPU::Logged::Overlay::shading,
+                                    gouraud ? PCSX::GPU::Shading::Gouraud : PCSX::GPU::Shading::Flat);
+}
+bool setGPUDumpPlayerNodeRawTexture(unsigned index, bool raw) {
+    auto node = getGPUDumpPlayerNode(index);
+    return setGPUDumpPlayerNodeType(index, node ? node->modulationType() : std::nullopt,
+                                    &PCSX::GPU::Logged::Overlay::modulation,
+                                    raw ? PCSX::GPU::Modulation::Off : PCSX::GPU::Modulation::On);
+}
+bool setGPUDumpPlayerNodeTextured(unsigned index, bool textured) {
+    auto node = getGPUDumpPlayerNode(index);
+    return setGPUDumpPlayerNodeType(index, node ? node->texturedType() : std::nullopt,
+                                    &PCSX::GPU::Logged::Overlay::textured,
+                                    textured ? PCSX::GPU::Textured::Yes : PCSX::GPU::Textured::No);
+}
+bool setGPUDumpPlayerNodeDoubleColors(unsigned index, bool doubleColors) {
+    auto node = getGPUDumpPlayerNode(index);
+    if (!node || !node->editable() || !node->texturedType()) return false;
+    if (!node->overlay) node->overlay = std::make_unique<PCSX::GPU::Logged::Overlay>();
+    node->overlay->doubleColors = doubleColors;
+    return true;
+}
+bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled) {
+    auto node = getGPUDumpPlayerNode(index);
+    if (!node) return false;
+    node->enabled = enabled;
+    return true;
+}
+bool saveGPUDumpPlayerFrame(const char* path) {
+    return PCSX::g_emulator->m_gpuDumpPlayer->logger()->saveFrame(path);
 }
 void clearGPUDumpPlayerNodeOverlay(unsigned index) {
     auto node = getGPUDumpPlayerNode(index);
@@ -501,6 +555,13 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, getGPUDumpPlayerLoggedCount);
     REGISTER(L, getGPUDumpPlayerNodeName);
     REGISTER(L, setGPUDumpPlayerNodeColor);
+    REGISTER(L, setGPUDumpPlayerNodeSemiTransparent);
+    REGISTER(L, setGPUDumpPlayerNodeGouraud);
+    REGISTER(L, setGPUDumpPlayerNodeRawTexture);
+    REGISTER(L, setGPUDumpPlayerNodeTextured);
+    REGISTER(L, setGPUDumpPlayerNodeDoubleColors);
+    REGISTER(L, setGPUDumpPlayerNodeEnabled);
+    REGISTER(L, saveGPUDumpPlayerFrame);
     REGISTER(L, clearGPUDumpPlayerNodeOverlay);
     REGISTER(L, replayGPUDumpPlayer);
     REGISTER(L, getGPUDumpPlayerVRAM);

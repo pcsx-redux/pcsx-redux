@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <array>
+#include <filesystem>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -73,7 +74,10 @@ class GPULogger {
     bool followsEmulator() const { return m_followEmulator; }
     void setFrame(uint64_t frame);
     // Logging without the VRAM heatmaps, which need an OpenGL context; enable() sets those up.
-    void setLogging(bool enabled) { m_enabled = enabled; }
+    void setLogging(bool enabled) {
+        if (enabled && !m_enabled) clearFrameLog();
+        m_enabled = enabled;
+    }
     size_t loggedCount() const { return m_list.size(); }
     GPU::LoggedList& frameLog() { return m_list; }
     void clearFrameLog() {
@@ -82,6 +86,8 @@ class GPULogger {
         // or published by the next setFrame().
         m_pendingNewFrame = true;
         m_overdrawDirty = false;
+        // Commands since the last frame boundary have run, so the log restarts from the state at its next one.
+        m_frameEnvironmentValid = false;
     }
     template <typename T>
     void addNode(const T& data, GPU::Logged::Origin origin, uint32_t value, uint32_t length) {
@@ -142,6 +148,14 @@ class GPULogger {
     // Reading the counts back stalls the GL pipeline once per frame, so it only runs when asked for.
     bool m_overdrawStats = false;
     void replay(GPU*);
+    // Whether the log holds a frame that saveFrame() can write.
+    bool canSaveFrame() const;
+    // Writes the logged frame as a one-frame GPU dump: the state the frame started with, then the enabled nodes
+    // with their edits. It draws what replay() does, except for the rows skipped in 480i: a dump plays from the
+    // frame's own display mode and never deinterlaces, while replay follows the GPU's current mode and the
+    // Deinterlace setting. A dump holds 1MB of VRAM, so a frame that had the second bank open is refused.
+    // Returns false if the frame cannot be saved, leaving an existing file alone, or if writing the file fails.
+    bool saveFrame(const std::filesystem::path& path);
     void highlight(GPU::Logged* node, bool only = false);
     void enable();
     void disable();
@@ -198,6 +212,12 @@ class GPULogger {
     std::vector<float> m_writtenOverdrawPixels, m_readOverdrawPixels;
     GPU::LoggedList m_list;
     Slice m_vram;
+    GPU::DrawEnvironment m_environment = {};
+    // Read at each frame boundary, before the frame's first command changes it.
+    GPU::DrawEnvironment m_frameEnvironment = {};
+    bool m_frameEnvironmentValid = false;
+    // Whether the GP1(09h) gate was open at any point of the logged frame.
+    bool m_secondBankOpen = false;
     float m_impact = 1.0f / 256.0f;
     float m_decayRate = 1.0f / 1024.0f;
 

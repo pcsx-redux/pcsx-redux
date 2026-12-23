@@ -23,12 +23,15 @@
 #include <limits>
 #include <utility>
 
+#include "core/cdrom.h"
 #include "core/gpu.h"
+#include "core/gpudump.h"
 #include "core/gte.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "imgui/imgui.h"
+#include "support/file.h"
 
 namespace {
 
@@ -134,6 +137,9 @@ PCSX::GPULogger::GPULogger(bool followEmulator) : m_listener(g_system->m_eventBu
 }
 
 void PCSX::GPULogger::enable() {
+    // Commands ran unlogged while logging was off, so nothing logged before can be replayed with what
+    // follows, and disable() dropped its VRAM snapshot. The log restarts at the next command.
+    clearFrameLog();
     GLint textureUnits;
     glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &textureUnits);
     if (textureUnits < 5) return;
@@ -281,6 +287,10 @@ void PCSX::GPULogger::setFrame(uint64_t frame) {
     }
     m_overdrawDirty = false;
     m_frameCounter = frame;
+    if (gpu()) {
+        m_frameEnvironment = gpu()->drawEnvironment();
+        m_frameEnvironmentValid = true;
+    }
     if (frame > 0) dropFramesBefore(frame - 1);
 }
 
@@ -314,8 +324,11 @@ void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin ori
     node->length = length;
     node->pc = m_followEmulator ? g_emulator->m_cpu->m_regs.pc : 0;
     node->frame = frame;
+    if ((gpu()->getStatusControl(8) & 0x2c) == 0x24) node->field = gpu()->readStatusFromBus() >> 31;
     node->generateStatsInfo();
     m_list.push_back(node);
+    // GP1(09h) is logged before it applies, so a frame that closes the gate still counts as having it open.
+    m_secondBankOpen |= gpu()->vram2MBGateOpen();
     checkVramBreakpoints(node);
 
     if (!m_hasFramebuffers) return;
@@ -449,23 +462,63 @@ void PCSX::GPULogger::clearFrameIfRequested() {
     fill.drawResolved(gpu());
 }
 
-void PCSX::GPULogger::startNewFrame() { m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE); }
+void PCSX::GPULogger::startNewFrame() {
+    m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+    m_secondBankOpen = false;
+    // By the time a frame's first command is logged, the decoder has already applied its state change. A
+    // log started or cleared mid-frame has no boundary yet, and starts from the state at its first command,
+    // that command's own change included.
+    m_environment = m_frameEnvironmentValid ? m_frameEnvironment : gpu()->drawEnvironment();
+}
 
 void PCSX::GPULogger::replay(GPU* gpu) {
     // The snapshot holds every row getVRAM() returned, which includes the 2MB bank.
     if (m_vram.data()) {
         const int rows = m_vram.size() / (1024 * sizeof(uint16_t));
         gpu->partialUpdateVRAM(0, 0, 1024, rows, m_vram.data<uint16_t>());
+        // The last pass may have left another texture page or drawing area behind, through an edit or a
+        // disabled node, and a sprite drawn before the frame sets its own would use it.
+        gpu->restoreDrawEnvironment(m_environment);
     }
+    // Each command draws in the field it was logged in, not in the one the GPU is in now.
+    const int8_t oldField = gpu->m_fieldOverride;
     for (auto& node : m_list) {
         if (!node.enabled) continue;
+        if (node.field >= 0) gpu->m_fieldOverride = node.field;
         if (node.overlay && !node.overlay->empty()) {
             node.executeEdited(gpu, *node.overlay);
         } else {
             node.execute(gpu);
         }
     }
+    gpu->m_fieldOverride = oldField;
     gpu->vblank(true);
+}
+
+bool PCSX::GPULogger::canSaveFrame() const {
+    return m_vram.data() && !m_list.empty() && !m_secondBankOpen;
+}
+
+bool PCSX::GPULogger::saveFrame(const std::filesystem::path& path) {
+    if (!canSaveFrame()) return false;
+    auto posix = new PosixFile(path, FileOps::TRUNCATE);
+    IO<File> file = posix;
+    if (file->failed()) return false;
+    GPUDumper out;
+    out.beginFrame(file, m_vram.data<uint16_t>(), m_environment,
+                   m_followEmulator ? g_emulator->m_cdrom->getCDRomID() : g_emulator->m_gpuDumpPlayer->gameID());
+    for (auto& node : m_list) {
+        if (!node.enabled) continue;
+        if (node.field >= 0) out.field(node.field);
+        if (node.overlay && !node.overlay->empty()) {
+            node.encodeEdited(out, *node.overlay);
+        } else {
+            node.encode(out);
+        }
+    }
+    // Data still buffered can fail to be written at the close.
+    const bool written = out.endFrame();
+    return (posix->closeChecked() == 0) && written;
 }
 
 void PCSX::GPULogger::highlight(GPU::Logged* node, bool only) {

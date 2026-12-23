@@ -22,9 +22,11 @@
 #include <stdint.h>
 
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "core/gpu.h"
+#include "gui/widgets/filedialog.h"
 #include "imgui.h"
 #include "support/eventbus.h"
 
@@ -34,7 +36,7 @@ namespace Widgets {
 
 class GPULogger {
   public:
-    GPULogger(bool& show);
+    GPULogger(bool& show, std::vector<std::string>& favorites);
     // replayAllowed: whether the GPU the logger records is stopped, so a replay will not be overwritten.
     void draw(PCSX::GPULogger* logger, const char* title, bool replayAllowed);
     // Called from inside the Output window, right after the frame image was drawn at pos with the given size.
@@ -56,6 +58,8 @@ class GPULogger {
     };
     void drawMenuBar();
     void drawLoggerOptions(PCSX::GPULogger* logger);
+    void drawSaveFrame(PCSX::GPULogger* logger, bool allowed);
+    void handleSaveDialog(PCSX::GPULogger* logger, bool allowed);
     void drawNodeButtons(NodeFlags& flags);
     void drawHighlightOptions(NodeFlags& flags);
     void drawVramBreakpoints(PCSX::GPULogger* logger);
@@ -102,6 +106,8 @@ class GPULogger {
     std::vector<OutlineLine> m_outlineLines;
     EventBus::Listener m_listener;
     GPU::Logged::DrawLogSettings m_settings;
+    FileDialog<FileDialogMode::Save> m_saveDialog;
+    std::string m_saveError;
 };
 
 }  // namespace Widgets
