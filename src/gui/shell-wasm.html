@@ -286,6 +286,21 @@
           document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'hidden') saveSettings();
           });
+          // A game played with a pad touches neither screen nor mouse, and the screen would go dark. The
+          // browser takes the lock back when the page is hidden, and may refuse it on a low battery.
+          if (navigator.wakeLock) {
+            var wakeLock = null, asked = false;
+            setInterval(() => {
+              var wanted = document.visibilityState === 'visible' && !!Module.ccall('pcsxIsRunning', 'number', [], []);
+              if (wakeLock && !wanted) wakeLock.release();
+              if (wakeLock || asked || !wanted) return;
+              asked = true;
+              navigator.wakeLock.request('screen').then((lock) => {
+                wakeLock = lock;
+                lock.addEventListener('release', () => { wakeLock = null; });
+              }).catch(() => {}).finally(() => { asked = false; });
+            }, 1000);
+          }
         }],
         totalDependencies: 0,
         monitorRunDependencies(left) {
