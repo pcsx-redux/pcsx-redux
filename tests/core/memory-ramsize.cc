@@ -360,6 +360,26 @@ TEST_F(MemoryBusError, PartialStoresMergeWithALuaDevice) {
     EXPECT_EQ(luaNumber("stored"), double(0x1122aabb));
 }
 
+// In data cache mode a cached load from RAM fills a scratchpad word, and a store doesn't. The word SWL
+// and SWR merge into isn't loaded by the guest, so it fills nothing. The dynarecs read it with read32Masked.
+TEST_F(MemoryBusError, PartialStoresLeaveTheScratchpadAlone) {
+    m_mem->write32(0xfffe0130, 0x1e980);
+    auto scratchpad = [this]() { return m_mem->read32(0x9f800010); };
+    m_mem->write32(0xa0020010, 0x11223344);
+    m_mem->write32(0x9f800010, 0xdeadbeef);
+    EXPECT_FALSE(storeTakesBusError(c_opSWL, 0x80020010, 1, 0xaabbccdd));
+    EXPECT_EQ(m_mem->read32(0xa0020010), 0x1122aabbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    EXPECT_FALSE(storeTakesBusError(c_opSWR, 0x80020010, 1, 0xaabbccdd));
+    EXPECT_EQ(m_mem->read32(0xa0020010), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    EXPECT_EQ(m_mem->read32Masked(0x80020010, 0), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    // LWL and LWR are loads.
+    EXPECT_EQ(m_mem->read32Masked(0x80020010, PCSX::Memory::leftByteMask(1)), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xbbccddbbu);
+}
+
 TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
     lua("function UnknownMemoryWrite(address, size, value) stores = (stores or 0) + 1 return true end");
     int stores = 0;

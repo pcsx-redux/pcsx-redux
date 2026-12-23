@@ -67,7 +67,9 @@ class Memory {
     // Returns whether any RAM address reads other memory than before.
     bool setLuts();
 
-    enum class ReadType { Data, Instr };
+    // Preserved is the emulator's read of the bytes SWL and SWR keep. It is a data read which, like the
+    // stores, leaves the scratchpad alone in data cache mode.
+    enum class ReadType { Data, Instr, Preserved };
 
     uint8_t read8(uint32_t address);
     uint16_t read16(uint32_t address);
