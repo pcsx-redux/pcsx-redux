@@ -1298,7 +1298,7 @@ void PCSX::WasmJit::tick() {
     m_ticks = 0;
     Bytes module;
     for (uint8_t b : {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}) module.u8(b);
-    const size_t count = m_queue.size();
+    const size_t count = std::min(m_queue.size(), c_batch);
     // One type per import, then the fragments' own.
     Bytes types;
     types.leb(ImportCount + 1);
@@ -1353,7 +1353,7 @@ void PCSX::WasmJit::tick() {
     module.section(3, functions);
     module.section(7, exports);
     module.section(10, bodies);
-    m_queue.clear();
+    m_queue.erase(m_queue.begin(), m_queue.begin() + count);
     const uint32_t helpers[ImportCount] = {m_layout.slowRead,    m_layout.slowWrite,   m_layout.setSP,
                                            m_layout.offsetSP,    m_layout.storeRA,     m_layout.loadRA,
                                            m_layout.potentialRA, m_layout.multLatency, m_layout.refill};

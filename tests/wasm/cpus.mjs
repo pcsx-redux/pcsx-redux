@@ -19,12 +19,15 @@ const quit = async (code, message) => {
 };
 page.onDeath = (why) => quit(1, why);
 
-// The states of one run by cycle count, and how large its function table got.
+// The states of one run by cycle count, and how many blocks ran as compiled code.
 async function run(cpu, exe) {
   await page.load([cpu, '-fastboot', '-dofile', '/setup.lua', '-loadexe', '/test.ps-exe', '-run'],
                   { '/setup.lua': setup, '/test.ps-exe': exe });
   let started = false, text = '';
-  for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+  // A timer, because a page that hangs never answers.
+  const timer = setTimeout(
+    () => quit(1, `Only ${text.split('\n').length - 1} of ${frames} frames after ${seconds} seconds with ${cpu}.`), seconds * 1000);
+  for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 500));
     if (!started) {
       started = await page.evaluate(`!!globalThis.emulatorStarted && (Module.ccall('pcsxRecordStates', null, ['number'], [${frames}]), true)`);
@@ -33,10 +36,10 @@ async function run(cpu, exe) {
     text = await page.evaluate(`Module.ccall('pcsxRecordedStates', 'string', [], [])`);
     const lines = text.split('\n').slice(0, -1);
     if (lines.length < frames) continue;
-    const table = await page.evaluate('wasmTable.length');
-    return { table, states: new Map(lines.map((line) => { const [cycle, ...rest] = line.split(' '); return [Number(cycle), rest]; })) };
+    const blocks = await page.evaluate(`Module.ccall('pcsxCompiledBlocksRun', 'number', [], [])`);
+    clearTimeout(timer);
+    return { blocks, states: new Map(lines.map((line) => { const [cycle, ...rest] = line.split(' '); return [Number(cycle), rest]; })) };
   }
-  await quit(1, `Only ${text.split('\n').length - 1} of ${frames} frames after ${seconds} seconds with ${cpu}.`);
 }
 
 for (let seed = first; seed <= last; seed++) {
@@ -54,7 +57,8 @@ for (let seed = first; seed <= last; seed++) {
     same++;
   }
   if (same < frames / 2) await quit(1, `Seed ${seed}: only ${same} frames to compare.`);
-  if (compiled.table <= interpreted.table) await quit(1, `Seed ${seed}: nothing was compiled.`);
-  console.log(`Seed ${seed}: ${same} frames, no difference, ${compiled.table - interpreted.table} pieces of code compiled.`);
+  if (interpreted.blocks) await quit(1, `Seed ${seed}: the interpreter ran compiled code.`);
+  if (!compiled.blocks) await quit(1, `Seed ${seed}: no compiled code ran.`);
+  console.log(`Seed ${seed}: ${same} frames, no difference, ${compiled.blocks} blocks ran compiled.`);
 }
 await quit(0, 'The CPUs agree.');

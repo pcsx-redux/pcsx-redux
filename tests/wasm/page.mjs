@@ -49,6 +49,10 @@ export async function startChrome(bundle) {
     '--screen-info={1600x1200}', '--window-size=1280,1024', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   chrome.once('error', (error) => { console.error(error); process.exit(1); });
+  // Until there is a page to report to, nothing waits longer than this for Chrome.
+  let lost = (why) => { console.error(why); chrome.kill(); process.exit(1); };
+  const startup = setTimeout(() => lost('Chrome did not start within 60 seconds.'), 60000);
+  chrome.once('exit', () => lost('Chrome exited.'));
 
   const browser = await new Promise((resolve) => {
     let text = '';
@@ -88,6 +92,7 @@ export async function startChrome(bundle) {
       return result.value;
     },
     async close() {
+      lost = () => {};
       const closed = new Promise((resolve) => chrome.once('exit', resolve));
       if (chrome.exitCode === null && chrome.kill()) await closed;
       server.close();
@@ -111,5 +116,9 @@ export async function startChrome(bundle) {
   };
   await send('Runtime.enable');
   await send('Page.enable');
+  clearTimeout(startup);
+  // Replies that were still due never come.
+  lost = (why) => self.onDeath(why);
+  socket.onclose = () => lost('Chrome closed the connection.');
   return self;
 }

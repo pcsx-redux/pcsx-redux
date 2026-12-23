@@ -109,6 +109,8 @@ class WasmJit {
     void tick();
     // The browser is done with a batch: its functions are in the table, or it could not compile it.
     void installed(uint32_t batch, bool worked);
+    // For tests: how many blocks fragments ran to their end.
+    static inline uint32_t s_blocksRun = 0;
     // For tests: notes a digest of the emulated machine if the page asked for it.
     static void recordState(const psxRegisters& regs);
 

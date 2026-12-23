@@ -2374,6 +2374,7 @@ void InterpretedCPU::execJitBlock() {
                 switch (static_cast<Jit::Result>(entry->fragment())) {
                     case Jit::Result::BlockEnd:
                         entry->misses = 0;
+                        Jit::s_blocksRun++;
                         InterceptBIOS<true>(m_regs.pc);
                         if (nothingDue()) continue;
                         branchTest();

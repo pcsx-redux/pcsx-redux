@@ -74,6 +74,7 @@ static std::string s_states;
 
 extern "C" EMSCRIPTEN_KEEPALIVE void pcsxRecordStates(unsigned count) { s_statesToRecord = count; }
 extern "C" EMSCRIPTEN_KEEPALIVE const char* pcsxRecordedStates() { return s_states.c_str(); }
+extern "C" EMSCRIPTEN_KEEPALIVE uint32_t pcsxCompiledBlocksRun() { return PCSX::WasmJit::s_blocksRun; }
 
 void PCSX::WasmJit::recordState(const psxRegisters& regs) {
     if (!s_statesToRecord) return;
