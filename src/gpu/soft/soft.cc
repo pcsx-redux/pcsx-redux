@@ -206,7 +206,7 @@ void PCSX::SoftGPU::SoftRenderer::fillArea(int16_t x0, int16_t y0, int16_t x1, i
 
     dx = x1 - x0;
     dy = y1 - y0;
-    // GP0(02h) is not exempt from the NTSC 480i row skip (see RasterState::skipParity).
+    // GP0(02h) is not exempt from the 480i row skip (see RasterState::skipParity).
     const int8_t skipParity = m_skipParity;
     auto rowSkipped = [skipParity](int y) { return ((y & 1) ^ skipParity) == 0; };
     if (dx & 1) {

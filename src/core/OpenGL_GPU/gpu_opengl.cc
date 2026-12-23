@@ -303,7 +303,7 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
         // GP1(09h) gate closed - the upper rows then mirror onto the lower
         // ones), 1023 when the full 2MB is reachable.
         uniform int u_vramMaskY = 511;
-        // NTSC 480i with GP0(E1h).10 clear: the VRAM row parity not to write, or -1.
+        // 480i with GP0(E1h).10 clear: the VRAM row parity not to write, or -1.
         uniform int u_skipParity = -1;
         // GP0(E6h). The mask bit is stored in alpha. With check-mask on, u_maskTex holds the
         // destination as it was before the batch.
@@ -1428,7 +1428,7 @@ void PCSX::OpenGL_GPU::write0(TPage *prim) {
 
 void PCSX::OpenGL_GPU::updateSkipParity() {
     int parity = -1;
-    if (!m_drawToDisplay && ((getStatusControl(8) & 0x2c) == 0x24) && !deinterlace()) {
+    if (!m_drawToDisplay && is480i() && !deinterlace()) {
         parity = readStatusFromBus() >> 31;
     }
     if (parity == m_skipParity) return;
