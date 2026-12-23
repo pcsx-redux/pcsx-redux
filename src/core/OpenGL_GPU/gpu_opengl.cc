@@ -700,8 +700,8 @@ bool PCSX::OpenGL_GPU::configure() {
               "field being displayed, which makes moving images comb. Timing is unchanged."));
 
         ImGui::Checkbox(_("Edit OpenGL GPU shaders"), &m_shaderEditor.m_show);
-        ImGui::End();
     }
+    ImGui::End();
 
     return changed;
 }

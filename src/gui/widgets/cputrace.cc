@@ -215,4 +215,5 @@ void PCSX::Widgets::CpuTrace::drawView(GUI* gui, const PCSX::CpuTrace& trace, Vi
     }
 
     ImGui::EndChild();
+    ImGui::PopFont();
 }

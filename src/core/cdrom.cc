@@ -80,7 +80,7 @@ class CDRomImpl final : public PCSX::CDRom {
         CdlReadToc = 30,
     };
 
-    std::string_view commandName(uint8_t command) {
+    std::string_view commandName(uint8_t command) override {
         if (command >= c_cdCmdEnumCount) {
             return "Unknown";
         } else {
@@ -154,6 +154,8 @@ class CDRomImpl final : public PCSX::CDRom {
         m_setLocPending = false;
         m_sectorReadSinceSeek = false;
         m_scexCountersReset = false;
+        m_unlock.reset();
+        m_lastCommand.clear();
         m_muted = false;
         m_adpcmMuted = false;
         m_mode = 0;
@@ -1008,6 +1010,12 @@ class CDRomImpl final : public PCSX::CDRom {
             events.record(PCSX::HWEvents::CDCommand, command | (m_commandFifo.payloadSize << 8), params[0], params[1],
                           params[2]);
         }
+        m_lastCommand = m_commandFifo;
+        if (PCSX::CDRomUnlock::handles(command)) {
+            m_unlock.command(command,
+                             {reinterpret_cast<const char *>(m_commandFifo.payload), m_commandFifo.payloadSize},
+                             isPAL() ? "(Europe)"sv : "of America"sv);
+        }
         // A scheduled lid close that is due takes effect before the command looks at the motor.
         isLidOpen();
         if (auto code = commandRejection(command)) {
@@ -1403,12 +1411,15 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 6.
     bool cdlReadN(const QueueElement &command, bool start) {
-        // A read sent while a SeekP is still running takes over: the seek never completes.
-        if (!m_commandExecuting.empty() && (m_commandExecuting.value == 22)) {
+        bool setLocPending = m_setLocPending;
+        // A read sent while a SeekL or a SeekP is still running takes over: the seek never completes, and the
+        // read goes to where it was going (SCPH-9002).
+        if (!m_commandExecuting.empty() && ((m_commandExecuting.value == 21) || (m_commandExecuting.value == 22)) &&
+            PCSX::g_emulator->m_cpu->isScheduled(PCSX::Schedule::CDRCOMMANDS)) {
             PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::CDRCOMMANDS);
             m_commandExecuting.clear();
+            setLocPending = true;
         }
-        bool setLocPending = m_setLocPending;
         m_setLocPending = false;
         // A ReadN resent before the seek has started, or during a seek to the same target, leaves
         // the read in flight. SCPH-9002: Setloc, ReadN and Nop resent every ~1.6 ms still reach
@@ -1553,6 +1564,7 @@ class CDRomImpl final : public PCSX::CDRom {
         maybeTriggerIRQ(Cause::Acknowledge, response);
         applyMode(0x20);
         m_wasLidOpened = true;
+        m_unlock.reset();
         maybeScheduleNextCommand();
         return false;
     }
@@ -1904,6 +1916,9 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     // Command 25.
+    static bool isPAL() {
+        return PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>() == PCSX::Emulator::PSX_TYPE_PAL;
+    }
     bool cdlTest(const QueueElement &command, bool start) {
         // Controller date and version, from the SCPH-9002 the rest of this file is measured on
         // (1 Feb 1999, vC3).
@@ -1930,10 +1945,14 @@ class CDRomImpl final : public PCSX::CDRom {
                 // the total grows with dwell time (01 after 100 ms, 03 after 1.5 s); the total is
                 // not modelled, so answer the shortest-dwell value. Copy-protection checks such as
                 // Yu-Gi-Oh! Forbidden Memories' read a nonzero success count here as a modchip.
+                // A modchip sends the license string all the time, so with one the success count
+                // comes back: an SCPH-9002 with a chip counted 1 to 3 during play.
+                const bool modchip = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
+                                         .get<PCSX::Emulator::DebugSettings::Modchip>();
                 const uint8_t count = isLidOpen() || !m_iso || m_iso->failed() ? 0 : 1;
                 QueueElement response;
                 response.pushPayloadData(count);
-                response.pushPayloadData(m_scexCountersReset ? 0 : count);
+                response.pushPayloadData(m_scexCountersReset && !modchip ? 0 : count);
                 maybeTriggerIRQ(Cause::Acknowledge, response);
                 break;
             }
@@ -1949,10 +1968,8 @@ class CDRomImpl final : public PCSX::CDRom {
             case 0x22: {
                 // Region string, plain text with no status byte. A SCPH-9002 answers "for Europe";
                 // follow the emulated video standard for the rest.
-                const bool pal =
-                    PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>() == PCSX::Emulator::PSX_TYPE_PAL;
                 QueueElement response;
-                response.pushPayloadData(pal ? std::string_view("for Europe") : std::string_view("for U/C"));
+                response.pushPayloadData(isPAL() ? std::string_view("for Europe") : std::string_view("for U/C"));
                 maybeTriggerIRQ(Cause::Acknowledge, response);
                 break;
             }
@@ -1988,6 +2005,13 @@ class CDRomImpl final : public PCSX::CDRom {
         return false;
     }
 
+    bool isMusicDisc() {
+        for (unsigned track = 1; track <= m_iso->getTN(); track++) {
+            if (m_iso->getTrackType(track) != PCSX::CDRIso::TrackType::CDDA) return false;
+        }
+        return true;
+    }
+
     // Command 26.
     bool cdlID(const QueueElement &command, bool start) {
         if (start) {
@@ -1998,7 +2022,19 @@ class CDRomImpl final : public PCSX::CDRom {
             schedule(jitter(590us, 10us));
             return true;
         } else {
-            // Adjust this response for various types of discs and situations.
+            // Every data disc is reported as licensed. An empty drive and a disc with only audio
+            // tracks end in an error: the status with bit 3 set, then 40 (SCPH-5501 and SCPH-9002)
+            // or 90 (a stock SCPH-5501).
+            const bool noDisc = !m_iso || m_iso->failed();
+            if (noDisc || isMusicDisc()) {
+                QueueElement error;
+                error.pushPayloadData(getStatus() | 0x08);
+                error.pushPayloadData(noDisc ? 0x40 : 0x90);
+                for (unsigned i = 0; i < 6; i++) error.pushPayloadData(0x00);
+                maybeTriggerIRQ(Cause::Error, error);
+                maybeScheduleNextCommand();
+                return false;
+            }
             QueueElement response;
             response.pushPayloadData(getStatus());
             response.pushPayloadData(0x00);

@@ -309,6 +309,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         if (!m_gprs[rs].isConst()) return m_uncachedBlock && m_gteQueue.count == 0;
         const uint32_t window = (MAX_BLOCK_SIZE + 8) * 4;
         const uint32_t address = m_gprs[rs].val + (int16_t)code;
+        // BIU_CONFIG decides how the loads after it compile (Memory::loadFillsScratchpad).
+        if (address == 0xfffe0130) return true;
         // The guest address catches code running across a mirror boundary, the host pointer a
         // store through a RAM mirror or another segment.
         const uint32_t addr = address & 0x1fffffff;

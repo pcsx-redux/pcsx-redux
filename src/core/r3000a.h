@@ -703,10 +703,15 @@ Formula One 2001
        of its two-word half when BIU_CONFIG.IBLKSZ (bit 8) is clear, and sets the valid bits of the
        words it fetched. A fill entered at word 0 with the tag matching and some words invalid is
        a full-line refill, as the nugget tests/cpu/icache suite measures; a tag-matching miss at words
-       1 to 3 refills from that word on, which is the same rule and is not measured on its own. */
+       1 to 3 refills from that word on, which is the same rule and is not measured on its own. Code in
+       the BIOS ROM is cached too, one word per fetch: a jump and its delay slot leave two valid words
+       (rom_is_cached in the same suite, SCPH-1000, 5501 and 7001). */
     static constexpr uint32_t c_iCachePageMask = 0x1ffff000;
     uint32_t *iCacheTag(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheAddr) + (addr & 0xff0) / 4; }
     uint32_t *iCacheLine(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheCode) + (addr & 0xff0) / 4; }
+
+    // The BIOS ROM through KUSEG or KSEG0. KSEG1 is not cached.
+    static bool isCachedROM(uint32_t pc) { return (pc & 0x7ff80000) == 0x1fc00000; }
 
     // Used by DMA into RAM, which drops the lines it overwrites. CPU stores do not get here.
     inline void flushICacheLine(uint32_t pc) {
@@ -720,8 +725,8 @@ Formula One 2001
     inline uint32_t readICache(uint32_t pc) {
         uint32_t pcBank = pc >> 24;
 
-        // cached - RAM
-        if (pcBank == 0x00 || pcBank == 0x80) {
+        const bool rom = isCachedROM(pc);
+        if (pcBank == 0x00 || pcBank == 0x80 || rom) {
             uint32_t *tagPtr = iCacheTag(pc);
             uint32_t *line = iCacheLine(pc);
             const uint32_t word = (pc >> 2) & 3;
@@ -732,7 +737,7 @@ Formula One 2001
             } else if (tag & (1 << word)) {
                 return SWAP_LE32(line[word]);
             }
-            const uint32_t last = (g_emulator->m_mem->getBIU() & 0x100) ? 3 : (word | 1);
+            const uint32_t last = rom ? word : (g_emulator->m_mem->getBIU() & 0x100) ? 3 : (word | 1);
             const uint32_t base = pc & ~0xf;
             for (uint32_t w = word; w <= last; w++) {
                 line[w] = SWAP_LE32(g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr));
