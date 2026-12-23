@@ -28,6 +28,7 @@
 #include <cstring>
 
 #include "cdrom/cdriso.h"
+#include "cdrom/iso9660-index.h"
 #include "cdrom/ppf.h"
 #include "core/cdrom.h"
 #include "core/psxemulator.h"
@@ -250,31 +251,6 @@ void PCSX::Widgets::IsoBrowser::drawFilesystemTree(const ISO9660LowLevel::DirEnt
     }
 }
 
-void PCSX::Widgets::IsoBrowser::collectFlatEntries(const ISO9660LowLevel::DirEntry& entry, const std::string& path,
-                                                   std::unordered_set<uint32_t>& visitedDirs) {
-    auto entries = m_reader->listAllEntriesFrom(entry);
-    for (auto& [dirEntry, xa] : entries) {
-        const auto& filename = dirEntry.get<ISO9660LowLevel::DirEntry_Filename>().value;
-        if (filename.size() == 1 && (filename[0] == '\0' || filename[0] == '\1')) continue;
-
-        bool isDir = (dirEntry.get<ISO9660LowLevel::DirEntry_Flags>().value & 2) != 0;
-        uint32_t lba = dirEntry.get<ISO9660LowLevel::DirEntry_LBA>();
-        uint32_t size = dirEntry.get<ISO9660LowLevel::DirEntry_Size>();
-        auto fullPath = path.empty() ? filename : path + "/" + filename;
-
-        // Form 2 files use 2324-byte data sectors; everything else logical uses 2048.
-        uint16_t xaAttribs = xa.get<ISO9660LowLevel::DirEntry_XA_Attribs>();
-        uint32_t sectorSize = (xaAttribs & 0x1000) ? 2324 : 2048;
-        uint32_t sectors = (size + sectorSize - 1) / sectorSize;
-        m_flatEntries.push_back(
-            {fullPath, lba, size, sectors, isDir ? FlatEntry::Directory : FlatEntry::File, dirEntry});
-        // Guard against malformed ISOs with directory cycles.
-        if (isDir && visitedDirs.insert(lba).second) {
-            collectFlatEntries(dirEntry, fullPath, visitedDirs);
-        }
-    }
-}
-
 PCSX::Coroutine<> PCSX::Widgets::IsoBrowser::scanAllGaps(std::shared_ptr<CDRIso> iso) {
     auto time = std::chrono::steady_clock::now();
     std::vector<FlatEntry> scanned;
@@ -448,9 +424,11 @@ void PCSX::Widgets::IsoBrowser::drawFilesystemFlat() {
         uint32_t rootSectors = (rootSize + 2047) / 2048;
         m_flatEntries.push_back({_("<Root Directory>"), rootLBA, rootSize, rootSectors, FlatEntry::System, {}});
 
-        std::unordered_set<uint32_t> visitedDirs;
-        visitedDirs.insert(rootLBA);
-        collectFlatEntries(m_reader->getRootDirEntry(), "", visitedDirs);
+        const ISO9660Index index(*m_reader);
+        for (const auto& entry : index.entries()) {
+            m_flatEntries.push_back({entry.path, entry.lba, entry.size, entry.sectors,
+                                     entry.isDirectory ? FlatEntry::Directory : FlatEntry::File, entry.dirEntry});
+        }
         std::sort(m_flatEntries.begin(), m_flatEntries.end(),
                   [](const FlatEntry& a, const FlatEntry& b) { return a.lba < b.lba; });
 

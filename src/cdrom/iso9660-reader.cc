@@ -19,6 +19,9 @@
 
 #include "cdrom/iso9660-reader.h"
 
+#include <algorithm>
+
+#include "cdrom/cdriso.h"
 #include "cdrom/file.h"
 #include "support/strings-helpers.h"
 #include "supportpsx/iso9660-lowlevel.h"
@@ -99,8 +102,15 @@ std::vector<PCSX::ISO9660Reader::FullDirEntry> PCSX::ISO9660Reader::listAllEntri
     if (m_failed) return {};
     if ((dirEntry.get<ISO9660LowLevel::DirEntry_Flags>().value & 2) == 0) return {};
 
-    IO<File> dir(new CDRIsoFile(m_iso, dirEntry.get<ISO9660LowLevel::DirEntry_LBA>(),
-                                dirEntry.get<ISO9660LowLevel::DirEntry_Size>()));
+    // A corrupt size would have this parse gigabytes of nothing: a directory ends with the disc.
+    const uint64_t lba = dirEntry.get<ISO9660LowLevel::DirEntry_LBA>();
+    uint64_t size = dirEntry.get<ISO9660LowLevel::DirEntry_Size>();
+    // 0 until the tracks are known.
+    if (const uint64_t discEnd = m_iso->getTD(0).toLBA(); discEnd != 0) {
+        if (lba >= discEnd) return {};
+        size = std::min(size, (discEnd - lba) * 2048);
+    }
+    IO<File> dir(new CDRIsoFile(m_iso, lba, size));
 
     std::vector<FullDirEntry> ret;
     while (!dir->eof()) {
