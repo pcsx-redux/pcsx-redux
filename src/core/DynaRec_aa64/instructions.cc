@@ -33,8 +33,13 @@ void DynaRecCPU::recSpecial(uint32_t code) {
     (*this.*func)(code);                      // Jump into the handler to recompile it
 }
 
-// The Dynarec doesn't currently handle overflow exceptions, so we treat ADD the same as ADDU
-void DynaRecCPU::recADD(uint32_t code) { recADDU(code); }
+void DynaRecCPU::recADD(uint32_t code) {
+    if (emitOverflowCheck(OverflowOp::Add, _Rs_, _Rt_)) recADDU(code);
+}
+
+void DynaRecCPU::recADDI(uint32_t code) {
+    if (emitOverflowCheck(OverflowOp::Add, _Rs_, _Rt_, _Imm_)) recADDIU(code);
+}
 
 void DynaRecCPU::recADDU(uint32_t code) {
     BAILZERO(_Rd_);
@@ -299,24 +304,16 @@ void DynaRecCPU::recCOP1or3(uint32_t code) {
 // do nothing here otherwise. On silicon SWCz stores an unspecified value.
 void DynaRecCPU::recLSCz(uint32_t code) { emitCopUnusableCheck((code >> 26) & 3); }
 
-// Raises a coprocessor unusable exception, and leaves the block, if SR.CUz is clear, or with userModeOnly, if
-// SR.CUz is clear and the CPU is in user mode (KUc set). Code emitted after this only runs with the
-// coprocessor usable.
-void DynaRecCPU::emitCopUnusableCheck(unsigned z, bool userModeOnly) {
-    Label usable;
-
-    flushRegs();
-    gen.Ldr(w4, MemOperand(contextPointer, COP0_OFFSET(12)));
-    if (userModeOnly) gen.Tbz(w4, 1, &usable);
-    gen.Tbnz(w4, 28 + z, &usable);
-
+// Raises an exception, and leaves the block. The guest registers have to be current already. This doesn't change
+// what the compiler knows, so it can be emitted behind a condition.
+void DynaRecCPU::emitExceptionExit(uint32_t cause) {
     // The load started by the previous instruction still lands
     if (m_firstInstruction && m_fullLoadDelayEmulation) {
         Label noDelayedLoad;
         const auto isActiveOffset = (uintptr_t)&m_runtimeLoadDelay.active - (uintptr_t)this;
         gen.Ldrb(w4, MemOperand(contextPointer, isActiveOffset));
         gen.Cbz(w4, &noDelayedLoad);
-        call(m_loadDelayHandler);
+        callFunc(m_loadDelayHandler);
         gen.L(noDelayedLoad);
     }
     const auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
@@ -328,17 +325,75 @@ void DynaRecCPU::emitCopUnusableCheck(unsigned z, bool userModeOnly) {
     emitGTEFlushQueue(true);
 
     loadThisPointer(arg1.X());
-    gen.Mov(arg2, (static_cast<uint32_t>(Exception::CoprocessorUnusable) << 2) | (z << 28));
+    gen.Mov(arg2, cause);
     gen.Mov(arg3, (int32_t)m_inDelaySlot);
     gen.Mov(w3, exceptionPC());
     gen.Str(w3, MemOperand(contextPointer, PC_OFFSET));
-    call(exceptionWrapper);
+    callFunc(exceptionWrapper);
     gen.Ldr(x0, MemOperand(contextPointer, CYCLE_OFFSET));
     gen.Add(x0, x0,
             (m_instructionCount + m_romInstructionCount * PCSX::Emulator::ROM_EXTRA_BIAS) * PCSX::Emulator::BIAS);
     gen.Str(x0, MemOperand(contextPointer, CYCLE_OFFSET));
     jmp((void*)m_returnFromBlock);
+}
 
+// Raises an overflow exception, and leaves the block, if rs + rt or rs - rt overflows as a signed operation. The
+// second operand is imm when there is one. The allocated registers are only written back on the way out, so the
+// code after this keeps them. Returns false if it always overflows, and then the destination isn't to be written.
+bool DynaRecCPU::emitOverflowCheck(OverflowOp op, int rs, int rt, std::optional<uint32_t> imm) {
+    constexpr uint32_t cause = static_cast<uint32_t>(Exception::ArithmeticOverflow) << 2;
+    const bool lhsConst = m_gprs[rs].isConst();
+    const bool rhsConst = imm.has_value() || m_gprs[rt].isConst();
+    const uint32_t rhs = imm.value_or(rhsConst ? m_gprs[rt].val : 0);
+
+    if (rhsConst && (rhs == 0)) return true;
+    if (lhsConst && (m_gprs[rs].val == 0) && (op == OverflowOp::Add)) return true;
+
+    if (lhsConst && rhsConst) {
+        const int64_t a = int32_t(m_gprs[rs].val);
+        const int64_t b = int32_t(rhs);
+        const int64_t result = op == OverflowOp::Add ? a + b : a - b;
+        if (result == int32_t(result)) return true;
+        syncRegisters(1, 31);
+        emitExceptionExit(cause);
+        m_pcWrittenBack = true;
+        m_stopCompiling = true;
+        m_linkedPC = std::nullopt;
+        return false;
+    }
+
+    if (lhsConst) {
+        allocateReg(rt);
+    } else if (rhsConst) {
+        allocateReg(rs);
+    } else {
+        alloc_rt_rs(m_regs.code);
+    }
+    Label noOverflow;
+    if (lhsConst) gen.Mov(w0, m_gprs[rs].val);
+    if (rhsConst) gen.Mov(w1, rhs);
+    const Register lhsReg = lhsConst ? w0 : m_gprs[rs].allocatedReg;
+    const Register rhsReg = rhsConst ? w1 : m_gprs[rt].allocatedReg;
+    op == OverflowOp::Add ? gen.Adds(w0, lhsReg, rhsReg) : gen.Subs(w0, lhsReg, rhsReg);
+    gen.bvc(noOverflow);
+    syncRegisters(1, 31);
+    emitExceptionExit(cause);
+    gen.L(noOverflow);
+    return true;
+}
+
+// Raises a coprocessor unusable exception, and leaves the block, if SR.CUz is clear, or with userModeOnly, if
+// SR.CUz is clear and the CPU is in user mode (KUc set). Code emitted after this only runs with the
+// coprocessor usable.
+void DynaRecCPU::emitCopUnusableCheck(unsigned z, bool userModeOnly) {
+    Label usable;
+
+    flushRegs();
+    gen.Ldr(w4, MemOperand(contextPointer, COP0_OFFSET(12)));
+    if (userModeOnly) gen.Tbz(w4, 1, &usable);
+    gen.Tbnz(w4, 28 + z, &usable);
+
+    emitExceptionExit((static_cast<uint32_t>(Exception::CoprocessorUnusable) << 2) | (z << 28));
     gen.L(usable);
 }
 
@@ -758,7 +813,7 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
 
     if (m_gprs[_Rs_].isConst()) {  // Store the address in first argument register
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerRead(addr);
+        const auto pointer = directRead(addr);
 
         if (pointer != nullptr && (_Rt_) != 0 && !PCSX::g_emulator->m_mem->loadFillsScratchpad(addr)) {
             allocateRegWithoutLoad(_Rt_);
@@ -838,10 +893,24 @@ void DynaRecCPU::recMTC0(uint32_t code) {
         }
     }
 
+    if (_Rd_ == 12 && !(m_gprs[_Rt_].isConst() && (m_gprs[_Rt_].val & 0x10000) == 0)) handleIsolation();
+
     // Writing to SR/Cause can sometimes forcefully fire an interrupt. So we need to emit extra code to check.
     if (_Rd_ == 12 || _Rd_ == 13) {
         testSoftwareInterrupt<true>();
     }
+}
+
+// Emitted after a write to SR that may set IsC. The spill is for both paths, as in testSoftwareInterrupt.
+void DynaRecCPU::handleIsolation() {
+    Label label;
+    prepareForCall();
+    gen.Ldr(w0, MemOperand(contextPointer, COP0_OFFSET(12)));
+    gen.Tst(w0, 0x10000);
+    gen.bz(label);
+    loadThisPointer(arg1.X());
+    call(dropDirectAccessWrapper);
+    gen.L(label);
 }
 
 // Checks if a write to SR/CAUSE forcibly triggered an interrupt
@@ -1099,7 +1168,7 @@ void DynaRecCPU::recRFE(uint32_t code) {
 void DynaRecCPU::recSB(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerWrite(addr, 8);
+        const auto pointer = directWrite(addr, 8);
 
         if (pointer != nullptr) {
             if (m_gprs[_Rt_].isConst()) {
@@ -1140,7 +1209,7 @@ void DynaRecCPU::recSB(uint32_t code) {
 void DynaRecCPU::recSH(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerWrite(addr, 16);
+        const auto pointer = directWrite(addr, 16);
         if (pointer != nullptr) {
             if (m_gprs[_Rt_].isConst()) {
                 store<16>(m_gprs[_Rt_].val & 0xFFFF, pointer);
@@ -1149,36 +1218,6 @@ void DynaRecCPU::recSH(uint32_t code) {
                 store<16>(m_gprs[_Rt_].allocatedReg, pointer);
             }
 
-            return;
-        }
-
-        else if (addr == 0x1f801070) {  // I_STAT
-            gen.Mov(x0, (uint64_t)&PCSX::g_emulator->m_mem->m_hard[0x1070]);
-            if (m_gprs[_Rt_].isConst()) {
-                gen.Ldrh(w1, MemOperand(x0));
-                gen.Mov(w2, m_gprs[_Rt_].val & 0xFFFF);
-                gen.And(w1, w1, w2);
-                gen.Strh(w1, MemOperand(x0));
-            } else {
-                allocateReg(_Rt_);
-                gen.Ldrh(w1, MemOperand(x0));
-                gen.And(w1, w1, m_gprs[_Rt_].allocatedReg);
-                gen.Strh(w1, MemOperand(x0));
-            }
-
-            return;
-        }
-
-        else if (addr >= 0x1f801c00 && addr < 0x1f801e00) {  // SPU registers
-            gen.Mov(arg1, addr);
-            if (m_gprs[_Rt_].isConst()) {
-                gen.Mov(arg2, m_gprs[_Rt_].val & 0xFFFF);
-            } else {
-                allocateReg(_Rt_);
-                gen.Mov(arg2, m_gprs[_Rt_].allocatedReg);
-            }
-
-            call(SPU_writeRegisterWrapper);
             return;
         }
 
@@ -1210,7 +1249,7 @@ void DynaRecCPU::recSH(uint32_t code) {
 void DynaRecCPU::recSW(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerWrite(addr, 32);
+        const auto pointer = directWrite(addr, 32);
         if (pointer != nullptr) {
             if (m_gprs[_Rt_].isConst()) {
                 store<32>(m_gprs[_Rt_].val, pointer);
@@ -1422,7 +1461,9 @@ void DynaRecCPU::recSRLV(uint32_t code) {
     }
 }
 
-void DynaRecCPU::recSUB(uint32_t code) { recSUBU(code); }
+void DynaRecCPU::recSUB(uint32_t code) {
+    if (emitOverflowCheck(OverflowOp::Sub, _Rs_, _Rt_)) recSUBU(code);
+}
 
 void DynaRecCPU::recSUBU(uint32_t code) {
     BAILZERO(_Rd_);

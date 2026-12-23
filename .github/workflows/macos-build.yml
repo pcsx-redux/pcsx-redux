@@ -33,7 +33,7 @@ jobs:
     - name: Build OpenPSK
       run: |
         apt update
-        apt install -y gcc-arm-none-eabi
+        apt install -y --no-install-recommends gcc-arm-none-eabi
         make -C src/pocketstation/openpsk
     - name: Upload OpenPSK for MacOS build job
       uses: actions/upload-artifact@v7

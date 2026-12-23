@@ -28,6 +28,7 @@ SOFTWARE.
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <array>
 #include <span>
 
@@ -165,12 +166,12 @@ class Encoder {
 };
 
 // Decoder for both SPU-ADPCM and XA-ADPCM, following the psx-spx documentation. Both formats share the
-// same decompression algorithm: each 4-bit (or 8-bit) value is sign-extended, left-shifted to 16 bits,
-// right-shifted by the header's shift value, and then the filter contribution computed from the two
-// previous output samples is added, using the integer coefficients below divided by 64 with rounding,
-// before the result is clamped to 16 bits. The decoder is stateful: the two previous output samples of
-// each channel are carried over from one call to the next, which is required to decode a stream of
-// blocks or sound groups properly. Call reset() before decoding a new, unrelated stream.
+// same principle: each 4-bit (or 8-bit) value is sign-extended, left-shifted to 16 bits, right-shifted
+// by the header's shift value, and then the filter contribution computed from the two previous output
+// samples is added, using the integer coefficients below, before the result is clamped to 16 bits. They
+// differ in how the contribution is rounded, and in the reserved filters and shifts. The decoder is stateful: the two
+// previous output samples of each channel are carried over from one call to the next, which is required to decode a
+// stream of blocks or sound groups properly. Call reset() before decoding a new, unrelated stream.
 class Decoder {
   public:
     // SPU block flag bits, found in the second byte of each 16-byte SPU block.
@@ -184,10 +185,39 @@ class Decoder {
     void reset();
 
     // Decode a single 16-byte SPU-ADPCM block into 28 16-bit samples. The first byte of the block is the
-    // header, with the shift in its lower 4 bits and the filter (0..4) in the upper bits. The second byte
+    // header, with the shift in its lower 4 bits and the filter in the upper ones. The second byte
     // contains the loop flags, which are returned through flagsOut if it is not null, and are otherwise
     // ignored by the decoder. The block always uses the history of channel 0.
     void decodeSPUBlock(const uint8_t* block, int16_t* output, uint8_t* flagsOut = nullptr);
+
+    // The 28 samples of an SPU block, the way the SPU rounds them. history[0] is the previous sample and
+    // history[1] the one before that; both are updated. Each feedback term keeps one guard bit and only
+    // their sum is rounded to a whole sample. Filters 5..15 have no feedback, like filter 0, and shifts
+    // 13..15 leave just -128 or 0. Measured on SCPH-1000, 1001, 5501 and 9002 (nugget
+    // tests/spu/adpcm-decode).
+    template <typename Sample>
+    static void decodeSPUSamples(const uint8_t* block, std::array<int32_t, 2>& history, Sample* output) {
+        for (unsigned group = 0; group < 7; group++) decodeSPUGroup(block, group, history, output + group * 4);
+    }
+
+    // The four samples in halfword `group`, 0 to 6, of the block's data.
+    template <typename Sample>
+    static void decodeSPUGroup(const uint8_t* block, unsigned group, std::array<int32_t, 2>& history, Sample* output) {
+        const unsigned shift = block[0] & 0x0f;
+        const unsigned rawFilter = block[0] >> 4;
+        const auto& filter = c_filters[rawFilter < c_filters.size() ? rawFilter : 0];
+        for (unsigned i = group * 4; i < group * 4 + 4; i++) {
+            // Byte 2 holds sample 0 in its low nibble, and sample 1 in its high nibble, and so on.
+            const int32_t nibble = (block[2 + i / 2] >> ((i & 1) * 4)) & 0x0f;
+            const int32_t expanded = static_cast<int16_t>(nibble << 12);
+            const int32_t residual = shift < 13 ? expanded >> shift : (expanded < 0 ? -128 : 0);
+            const int32_t feedback = ((history[0] * filter[0]) >> 5) + ((history[1] * filter[1]) >> 5);
+            const int32_t sample = std::clamp(residual + (feedback >> 1), -32768, 32767);
+            history[1] = history[0];
+            history[0] = sample;
+            *output++ = static_cast<Sample>(sample);
+        }
+    }
 
     // Decode a single 128-byte XA-ADPCM sound group. The bitsPerSample parameter must be 4 or 8, and the
     // channels parameter must be 1 or 2. Stereo output is interleaved, left first. The output buffer needs
@@ -209,10 +239,9 @@ class Decoder {
         {122, -60},
     }};
 
-    // Decodes one unit of 28 samples. The expanded values are the sign-extended nibbles or bytes, already
+    // Decodes one XA unit of 28 samples. The expanded values are the sign-extended nibbles or bytes, already
     // left-shifted to 16 bits. Output samples are written every outputStride int16_t.
-    void decodeUnit(uint8_t header, unsigned maxFilter, const int32_t* expanded, int16_t* output, unsigned outputStride,
-                    unsigned channel);
+    void decodeUnit(uint8_t header, const int32_t* expanded, int16_t* output, unsigned outputStride, unsigned channel);
     // Per-channel history: [channel][0] is the previous sample, [channel][1] the one before that.
     std::array<std::array<int32_t, 2>, 2> m_history = {};
 };

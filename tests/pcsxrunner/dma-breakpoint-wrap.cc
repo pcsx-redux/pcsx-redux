@@ -80,8 +80,7 @@ void observe(const PCSX::HWEvent&) {
     s_probe.largerThanRam = hitsAtZero(BPT::Write, [](PCSX::Debug* d) { d->checkDMA(2, 0x100000, 0x300000, true); });
 
     // The last mirror ends with the 8MB window, where a transfer stops, with 2MB or 8MB of RAM.
-    s_probe.mirrorStopsAt8MB =
-        hitsAtZero(BPT::Write, [](PCSX::Debug* d) { d->checkDMA(2, 0x7ffffc, 8, true); });
+    s_probe.mirrorStopsAt8MB = hitsAtZero(BPT::Write, [](PCSX::Debug* d) { d->checkDMA(2, 0x7ffffc, 8, true); });
 
     eight.value = true;
     s_probe.stopsAt8MB = hitsAtZero(BPT::Write, [](PCSX::Debug* d) { d->checkDMA(2, 0x7ffffc, 8, true); });

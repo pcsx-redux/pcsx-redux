@@ -20,22 +20,20 @@
 #include "spu/samplepitch.h"
 
 #include <algorithm>
+#include <array>
 
-#include "spu/adpcm.h"
+#include "supportpsx/adpcm.h"
 #include "supportpsx/rootkey.h"
 
 std::vector<int16_t> PCSX::SPU::decodeSample(const uint8_t* spuRam, const SPUSample::Extent& extent, size_t minPoints) {
     using SPUSample::c_blockSize;
     std::vector<int16_t> out;
     out.reserve(extent.blocks() * SPUSample::c_samplesPerBlock);
-    // decodeBlock reads the block in place without writing it, but takes a mutable pointer.
-    uint8_t* ram = const_cast<uint8_t*>(spuRam);
-    AdpcmDecoder decoder;
-    decoder.reset();
+    std::array<int32_t, 2> history = {};
     auto decodeRange = [&](uint32_t from) {
         for (uint32_t addr = from; addr + c_blockSize <= extent.end; addr += c_blockSize) {
-            decoder.decodeBlock(ram + addr);
-            while (!decoder.bufferExhausted()) out.push_back(int16_t(std::clamp(decoder.takeSample(), -32768, 32767)));
+            out.resize(out.size() + SPUSample::c_samplesPerBlock);
+            ADPCM::Decoder::decodeSPUSamples(spuRam + addr, history, out.data() + out.size() - SPUSample::c_samplesPerBlock);
         }
     };
     decodeRange(extent.start);

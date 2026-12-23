@@ -72,30 +72,26 @@ static_assert(denominator.data[0x7c] == 32768);
 namespace {
 constexpr int32_t kEnvelopeMax = 0x7fff;       // 15-bit envelope ceiling (32767)
 constexpr int kEnvelopeToLevelShift = 5;       // 15-bit level -> 10-bit volume factor
-constexpr int32_t kExponentialKnee = 0x6000;   // above here the exponential rise flattens...
-constexpr int kExponentialKneeRateStep = 8;    // ...by stepping to a slower rate-table entry
+constexpr int32_t kExponentialKnee = 0x6000;   // from here the exponential rise flattens, see pastKnee
 constexpr int kExponentialDecreaseShift = 15;  // Q15 scale for an exponential decrease
 constexpr int kCoarseRateScale = 4;            // decay/release rate -> fine rate-table index
 constexpr int kSustainLevelShift = 11;         // top four bits of the level...
 constexpr int32_t kSustainLevelMask = 0xf;     // ...compared against the 0..15 sustain level
-// The attack and sustain rates arrive from the register decode as a full 0..127 (attack is
-// (val & 0x7f00) >> 8, sustain is (val & 0x1fc0) >> 6), so the knee's rate-step lands past the
-// end of the 128-entry tables on the slowest rates. Saturate instead of reading off the end.
-constexpr int kMaxRateIndex = 127;
+constexpr int kRateCount = 128;
 // A rate field of all ones (step and shift bits together) never steps. That is 0x7f for
 // attack and sustain and 0x1f for release, tested on the register value before the knee.
 constexpr int kFrozenRate = 0x7f;
 constexpr int kFrozenCoarseRate = 0x1f;
 
-// A rate with a period of P samples steps on the samples where the low bits of a free-running
-// counter shared by all voices read P/2. Key-on does not reset it, so two voices on the same rate
-// step on the same samples whenever they were keyed on. On silicon the counter's phase against the
-// capture position (SPUSTAT bit 11) changes from one power-on to the next; this value puts a
-// 256-sample period's steps 49 samples after a bit 11 edge, as on one SCPH-1001 run.
-constexpr uint64_t kStepCounterPhase = 79;
+// An exponential rise goes on with a shift larger by 2 from the knee. Shifts 30 and 31 overflow
+// there and step like 16 and 17, far faster than below it (SCPH-1001, 5501, 7001).
+int pastKnee(int rateIndex) {
+    rateIndex += 2 << 2;
+    return rateIndex < kRateCount ? rateIndex : rateIndex - (16 << 2);
+}
+
 bool stepLands(int rateIndex, uint64_t sample) {
-    const uint64_t period = EnvelopeTables::denominator.data[rateIndex];
-    return ((sample + kStepCounterPhase) & (period - 1)) == (period >> 1);
+    return PCSX::SPU::StepCounter::lands(EnvelopeTables::denominator.data[rateIndex], sample);
 }
 }  // namespace
 
@@ -121,7 +117,7 @@ int PCSX::SPU::AdsrEnvelope::Attack(uint64_t sample) {
 
     // Past the knee the exponential attack curve flattens to a slower rate.
     if (exponential && envelopeVol >= kExponentialKnee) {
-        rateIndex = std::min(rateIndex + kExponentialKneeRateStep, kMaxRateIndex);
+        rateIndex = pastKnee(rateIndex);
     }
 
     if (stepLands(rateIndex, sample)) {
@@ -168,7 +164,7 @@ int PCSX::SPU::AdsrEnvelope::Sustain(uint64_t sample) {
     if (increase) {
         // Past the knee the exponential rise flattens to a slower rate.
         if (exponential && envelopeVol >= kExponentialKnee) {
-            rateIndex = std::min(rateIndex + kExponentialKneeRateStep, kMaxRateIndex);
+            rateIndex = pastKnee(rateIndex);
         }
 
         if (stepLands(rateIndex, sample)) {
@@ -219,10 +215,20 @@ void PCSX::SPU::AdsrEnvelope::keyOn() {
     m_adsrx.get<exEnvelopeVol>().value = 0;
 }
 
+void PCSX::SPU::AdsrEnvelope::kill() {
+    m_adsrx.get<exState>().value = ADSRState::Killed;
+    commit(0);
+}
+
+void PCSX::SPU::AdsrEnvelope::setLevel(int16_t level) {
+    auto &state = m_adsrx.get<exState>().value;
+    if (state == ADSRState::Killed) return;
+    if (state == ADSRState::Stopped) state = ADSRState::Release;
+    commit(level);
+}
+
 int PCSX::SPU::AdsrEnvelope::step(bool stopRequested, bool &channelOn, uint64_t sample) {
-    if (stopRequested) {
-        m_adsrx.get<exState>().value = ADSRState::Release;
-    }
+    if (stopRequested) keyOff();
 
     switch (m_adsrx.get<exState>().value) {
         case ADSRState::Attack:

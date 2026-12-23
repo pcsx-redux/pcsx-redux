@@ -823,7 +823,7 @@ Formula One 2001
         }
     }
     // A negative position means the end of the file.
-    void restorePCdrvFile(const std::filesystem::path &path, uint16_t fd, bool writable, ssize_t readPosition,
+    void restorePCdrvFile(const std::string &filename, uint16_t fd, bool writable, ssize_t readPosition,
                           ssize_t writePosition);
 };
 

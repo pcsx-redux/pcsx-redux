@@ -28,6 +28,9 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "core/gpu.h"
 #include "emitter.h"
@@ -37,15 +40,15 @@
 #include "spu/interface.h"
 #include "tracy/Tracy.hpp"
 
-#define HOST_REG_CACHE_OFFSET(x) ((uintptr_t) & m_hostRegisterCache[(x)] - (uintptr_t)this)
-#define GPR_OFFSET(x) ((uintptr_t) & m_regs.GPR.r[(x)] - (uintptr_t)this)
-#define COP0_OFFSET(x) ((uintptr_t) & m_regs.CP0.r[(x)] - (uintptr_t)this)
-#define PC_OFFSET ((uintptr_t) & m_regs.pc - (uintptr_t)this)
-#define LO_OFFSET ((uintptr_t) & m_regs.GPR.n.lo - (uintptr_t)this)
-#define HI_OFFSET ((uintptr_t) & m_regs.GPR.n.hi - (uintptr_t)this)
-#define CYCLE_OFFSET ((uintptr_t) & m_regs.cycle - (uintptr_t)this)
-#define MULDIV_READY_OFFSET ((uintptr_t) & m_regs.muldivReady - (uintptr_t)this)
-#define GTE_READY_OFFSET ((uintptr_t) & m_regs.gteReady - (uintptr_t)this)
+#define HOST_REG_CACHE_OFFSET(x) ((uintptr_t)&m_hostRegisterCache[(x)] - (uintptr_t)this)
+#define GPR_OFFSET(x) ((uintptr_t)&m_regs.GPR.r[(x)] - (uintptr_t)this)
+#define COP0_OFFSET(x) ((uintptr_t)&m_regs.CP0.r[(x)] - (uintptr_t)this)
+#define PC_OFFSET ((uintptr_t)&m_regs.pc - (uintptr_t)this)
+#define LO_OFFSET ((uintptr_t)&m_regs.GPR.n.lo - (uintptr_t)this)
+#define HI_OFFSET ((uintptr_t)&m_regs.GPR.n.hi - (uintptr_t)this)
+#define CYCLE_OFFSET ((uintptr_t)&m_regs.cycle - (uintptr_t)this)
+#define MULDIV_READY_OFFSET ((uintptr_t)&m_regs.muldivReady - (uintptr_t)this)
+#define GTE_READY_OFFSET ((uintptr_t)&m_regs.gteReady - (uintptr_t)this)
 
 #undef _PC_
 #undef _Op_
@@ -106,9 +109,6 @@ inline void swlWriteWrapper(uint32_t address, uint32_t value) {
 inline void swrWriteWrapper(uint32_t address, uint32_t value) {
     PCSX::g_emulator->m_mem->write32Masked(address & ~3, value, PCSX::Memory::rightByteMask(address));
 }
-inline void SPU_writeRegisterWrapper(uint32_t addr, uint16_t value) {
-    PCSX::g_emulator->m_spu->writeRegister(addr, value);
-}
 
 using DynarecCallback = void (*)();  // A function pointer to JIT-emitted code
 using namespace Xbyak;
@@ -124,6 +124,18 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     DynarecCallback* m_ramBlocks;   // Pointers to compiled RAM blocks (If nullptr then this block needs to be compiled)
     DynarecCallback* m_biosBlocks;  // Pointers to compiled BIOS blocks
     DynarecCallback* m_dummyBlocks;  // This is where invalid pages will point
+
+    // RAM code reached through KSEG1 runs uncached: the CPU fetches every word of it from memory. So its blocks
+    // are kept apart from those of KUSEG and KSEG0, with the words they were compiled from. Every entry goes
+    // through enterUncachedBlock, which compiles the block again if one of these words has changed.
+    struct UncachedBlock {
+        DynarecCallback code;
+        std::vector<std::pair<const uint32_t*, uint32_t>> words;
+    };
+    std::unordered_map<uint32_t, UncachedBlock> m_uncachedBlocks;
+    UncachedBlock* m_uncachedBlock = nullptr;  // The one being compiled, if any
+    DynarecCallback* m_uncachedEntries;        // The LUT page of all KSEG1 RAM, filled with m_enterUncachedBlock
+    DynarecCallback m_enterUncachedBlock;
 
     // Functions written in raw assembly
     DynarecCallback m_dispatcher;       // Pointer to our assembly dispatcher
@@ -254,10 +266,12 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     static bool usesArgumentRegisters(uint32_t addr, bool write) {
         return addr == 0x1f802094 || (!write && (addr == 0x1f80208c || addr == 0x1f802090));
     }
-    void syncArgumentRegisters();
+    void syncArgumentRegisters() { syncRegisters(4, 5); }
+    void syncRegisters(int first, int last);
     void handleKernelCall();
     void emitDispatcher();
     void uncompileAll();
+    void dropBlocks();  // The same as uncompileAll, with the emitted code for the RAM blocks
 
   public:
     DynaRecCPU() : R3000Acpu("Dynarec (x86-64)") {}
@@ -311,8 +325,12 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     virtual void invalidateCache() override final {
         memset(m_regs.iCacheAddr, 0xff, sizeof(m_regs.iCacheAddr));
         memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
-        m_invalidateBlocks();
+        dropBlocks();
     }
+
+    // The guest is about to invalidate i-cache lines with isolated stores. Drop the code compiled from
+    // memory, but leave the tags and words those stores and loads work on.
+    virtual void biuCacheFlush() override final { dropBlocks(); }
 
     virtual void SetPGXPMode(uint32_t pgxpMode) final {
         if (pgxpMode != 0) {
@@ -437,7 +455,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         emitMemberFunctionCall(func, object);
     }
 
-    // Memory::read32 with the guest address in arg2. The read type is a real argument, so it has to be loaded.
+    // A default argument doesn't reach a call through a member function pointer, so pass it.
     void callRead32() {
         static_assert(static_cast<int>(PCSX::Memory::ReadType::Data) == 0);
         gen.xor_(arg3, arg3);
@@ -451,13 +469,33 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         emitMemberFunctionCall(func, object);
     }
 
+    /* A load or store at a constant address compiles to a host memory access. With SR.IsC set it may
+       have to go to the i-cache instead, which Memory decides, so nothing compiled then does that, and
+       setting IsC drops the blocks compiled before if one of them did. */
+    bool m_directAccessCompiled = false;
+    const void* directAccess(const void* pointer) {
+        if (m_regs.CP0.n.Status & 0x10000) return nullptr;
+        if (pointer) m_directAccessCompiled = true;
+        return pointer;
+    }
+    const void* directRead(uint32_t addr) { return directAccess(PCSX::g_emulator->m_mem->pointerRead(addr)); }
+    const void* directWrite(uint32_t addr, int size) {
+        return directAccess(PCSX::g_emulator->m_mem->pointerWrite(addr, size));
+    }
+    static void dropDirectAccessWrapper(DynaRecCPU* that) {
+        if (that->m_directAccessCompiled) that->dropBlocks();
+    }
     static void exceptionWrapper(DynaRecCPU* that, int32_t e, int32_t bd) { that->exception(e, bd); }
     static void recErrorWrapper(DynaRecCPU* that) { that->error(); }
 
     static void signalShellReached(DynaRecCPU* that);
+    static DynarecCallback enterUncachedBlockWrapper(DynaRecCPU* that) { return that->enterUncachedBlock(); }
     static DynarecCallback recRecompileWrapper(DynaRecCPU* that, bool fullLoadDelayEmulation) {
         return that->recompile(that->m_regs.pc, fullLoadDelayEmulation);
     }
+
+    // Is this RAM through KSEG1?
+    inline bool isUncachedRam(uint32_t addr) { return m_recompilerLUT[addr >> 16] == m_uncachedEntries; }
 
     // Check if we're executing from valid memory
     inline bool isPcValid(uint32_t addr) { return m_recompilerLUT[addr >> 16] != m_dummyBlocks; }
@@ -492,7 +530,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         const uint32_t op = code >> 26;
         if (!((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return false;
         const unsigned rs = (code >> 21) & 0x1f;
-        if (!m_gprs[rs].isConst()) return false;
+        // Uncached code runs what it has just stored, from the third instruction after the store at the latest, so
+        // a block of it stops at a store that may hit the rest. Not with a GTE write in flight, which would land
+        // early.
+        if (!m_gprs[rs].isConst()) return m_uncachedBlock && m_gteQueue.count == 0;
         const uint32_t window = (MAX_BLOCK_SIZE + 8) * 4;
         const uint32_t address = m_gprs[rs].val + (int16_t)code;
         // BIU_CONFIG decides how the loads after it compile (Memory::loadFillsScratchpad).
@@ -500,6 +541,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         // The guest address catches code running across a mirror boundary, the host pointer a
         // store through a RAM mirror or another segment.
         const uint32_t addr = address & 0x1fffffff;
+        // RAM_SIZE: the rest of the block may read other memory at the same address.
+        if (addr == 0x1f801060) return true;
         const uint32_t next = m_pc & 0x1fffffff;
         if (addr >= next && addr - next < window) return true;
         auto& memory = PCSX::g_emulator->m_mem;
@@ -520,6 +563,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
 
     DynarecCallback* getBlockPointer(uint32_t pc);
+    DynarecCallback enterUncachedBlock();
     DynarecCallback recompile(uint32_t pc, bool fullLoadDelayEmulation, bool align = true);
     void error();
     void flushCache();
@@ -560,6 +604,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void recSpecial(uint32_t code);
 
     void recADD(uint32_t code);
+    void recADDI(uint32_t code);
     void recADDIU(uint32_t code);
     void recADDU(uint32_t code);
     void recAND(uint32_t code);
@@ -575,6 +620,9 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void recCOP1or3(uint32_t code);
     void recLSCz(uint32_t code);
     void emitCopUnusableCheck(unsigned z, bool userModeOnly = false);
+    void emitExceptionExit(uint32_t cause);
+    enum class OverflowOp { Add, Sub };
+    bool emitOverflowCheck(OverflowOp op, int rs, int rt, std::optional<uint32_t> imm = std::nullopt);
     void emitCu2Check() {
         if (m_cu2Checked) return;
         emitCopUnusableCheck(2);
@@ -680,6 +728,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
 
     template <bool readSR>
     void testSoftwareInterrupt();
+    void handleIsolation();
 
     // Prepare for a call to a C++ function and then actually emit it
     template <typename T>
@@ -701,7 +750,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     const recompilationFunc m_recBSC[64] = {
         &DynaRecCPU::recSpecial, &DynaRecCPU::recREGIMM,  &DynaRecCPU::recJ,       &DynaRecCPU::recJAL,      // 00
         &DynaRecCPU::recBEQ,     &DynaRecCPU::recBNE,     &DynaRecCPU::recBLEZ,    &DynaRecCPU::recBGTZ,     // 04
-        &DynaRecCPU::recADDIU,   &DynaRecCPU::recADDIU,   &DynaRecCPU::recSLTI,    &DynaRecCPU::recSLTIU,    // 08
+        &DynaRecCPU::recADDI,    &DynaRecCPU::recADDIU,   &DynaRecCPU::recSLTI,    &DynaRecCPU::recSLTIU,    // 08
         &DynaRecCPU::recANDI,    &DynaRecCPU::recORI,     &DynaRecCPU::recXORI,    &DynaRecCPU::recLUI,      // 0c
         &DynaRecCPU::recCOP0,    &DynaRecCPU::recCOP1or3, &DynaRecCPU::recCOP2,    &DynaRecCPU::recCOP1or3,  // 10
         &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 14
