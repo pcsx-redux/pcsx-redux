@@ -80,6 +80,7 @@
   <ItemGroup>
     <ClCompile Include="..\..\..\tests\supportpsx\adpcm-encvag.cc" />
     <ClCompile Include="..\..\..\tests\supportpsx\binloader.cc" />
+    <ClCompile Include="..\..\..\tests\supportpsx\ps1-packer-booty.cc" />
     <ClCompile Include="..\..\..\tests\supportpsx\ps1-packer-overlap.cc" />
     <ClCompile Include="..\..\..\tests\supportpsx\psyq-obj.cc" />
     <ClCompile Include="..\..\..\tests\support\ansi-sgr.cc" />
