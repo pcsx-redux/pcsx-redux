@@ -85,6 +85,8 @@ export async function startChrome(bundle) {
       next = { args, files };
       await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
     },
+    // A DevTools command, for what the methods here don't cover.
+    send,
     // The value of an expression in the page.
     async evaluate(expression) {
       const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true });
