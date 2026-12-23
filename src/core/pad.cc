@@ -35,9 +35,11 @@
 #include "core/system.h"
 #include "fmt/format.h"
 #include "gui/gui.h"
+#include "gui/widgets/filedialog.h"
 #include "imgui.h"
 #include "support/file.h"
 #include "support/imgui-helpers.h"
+#include "support/strings-helpers.h"
 
 class PadsImpl : public PCSX::Pads {
   public:
@@ -71,6 +73,9 @@ class PadsImpl : public PCSX::Pads {
     void rescanGamepads() override;
     int portForController(int controllerId) override;
     void map();
+    // Both work on the pad selected in the configuration window.
+    void saveBindings(PCSX::GUI* gui, std::filesystem::path path);
+    bool loadBindings(PCSX::GUI* gui, const std::filesystem::path& path);
 
     void setLua(PCSX::Lua L) override;
 
@@ -262,6 +267,9 @@ class PadsImpl : public PCSX::Pads {
 
     std::array<Pad, 2> m_pads;
     unsigned m_selectedPadForConfig = 0;
+    // Made when the window first opens: they need the emulator's settings, which the constructor can't reach.
+    std::optional<PCSX::Widgets::FileDialog<PCSX::Widgets::FileDialogMode::Save>> m_saveBindingsDialog;
+    std::optional<PCSX::Widgets::FileDialog<>> m_loadBindingsDialog;
 
     // A multitap, SCPH-1070. Slot A is the port's own pad, m_pads[port]; slots B to D are plain digital
     // pads that only the host fills, through hostSlotPads. See the psx-spx multitap page.
@@ -491,6 +499,37 @@ bool PCSX::Pads::migrateControllerBindings(json& pad) {
         if (!pad.contains(key) || !pad[key].is_number_integer()) continue;
         pad[key] = c_glfwToSdl[pad[key].get<int>()];
     }
+    return true;
+}
+
+static bool isBinding(const std::string& key) {
+    return PCSX::StringsHelpers::startsWith(key, "Keyboard_") || PCSX::StringsHelpers::startsWith(key, "Controller_");
+}
+
+static bool isBindingOrVersion(const std::string& key) {
+    return isBinding(key) || key == "KeyboardBindingsVersion" || key == "ControllerBindingsVersion";
+}
+
+json PCSX::Pads::getBindings(const json& pad) {
+    json ret = json::object();
+    for (auto& [key, value] : pad.items()) {
+        if (isBindingOrVersion(key)) ret[key] = value;
+    }
+    return ret;
+}
+
+bool PCSX::Pads::applyBindings(json& pad, const json& bindings) {
+    if (!bindings.is_object()) return false;
+    json cleaned = getBindings(bindings);
+    bool found = false;
+    for (auto& [key, value] : cleaned.items()) {
+        if (!value.is_number_integer()) return false;
+        found |= isBinding(key);
+    }
+    if (!found) return false;
+    migrateKeyboardBindings(cleaned);
+    migrateControllerBindings(cleaned);
+    pad.update(cleaned);
     return true;
 }
 
@@ -1293,6 +1332,12 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
         return false;
     }
 
+    if (!m_saveBindingsDialog) {
+        auto& favorites = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingOpenDialogFavorites>().value;
+        m_saveBindingsDialog.emplace(l_("Save bindings"), favorites);
+        m_loadBindingsDialog.emplace(l_("Load bindings"), favorites);
+    }
+
     ImGui::SetNextWindowPos(ImVec2(70, 90), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(350, 500), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(_("Pad configuration"), &m_showCfg)) {
@@ -1344,10 +1389,58 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
         changed = true;
         m_pads[m_selectedPadForConfig].setDefaults(m_selectedPadForConfig == 0);
     }
+    // The dialogs take a file name from the keyboard, which a button waiting for its key would grab.
+    ImGui::SameLine();
+    if (ImGui::Button(_("Save bindings..."))) {
+        m_pads[m_selectedPadForConfig].m_buttonToWait = -1;
+        m_saveBindingsDialog->openDialog();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(_("Load bindings..."))) {
+        m_pads[m_selectedPadForConfig].m_buttonToWait = -1;
+        m_loadBindingsDialog->openDialog();
+    }
 
     changed |= m_pads[m_selectedPadForConfig].configure();
     ImGui::End();
+
+    if (m_saveBindingsDialog->draw() && !m_saveBindingsDialog->selected().empty()) {
+        saveBindings(gui, m_saveBindingsDialog->selected()[0]);
+    }
+    if (m_loadBindingsDialog->draw() && !m_loadBindingsDialog->selected().empty()) {
+        changed |= loadBindings(gui, m_loadBindingsDialog->selected()[0]);
+    }
     return changed;
+}
+
+void PadsImpl::saveBindings(PCSX::GUI* gui, std::filesystem::path path) {
+    if (path.extension().empty()) path += ".json";
+    const auto text = PCSX::Pads::getBindings(m_pads[m_selectedPadForConfig].getCfg()).dump(4) + "\n";
+    auto* output = new PCSX::PosixFile(path, PCSX::FileOps::TRUNCATE);
+    PCSX::IO<PCSX::File> file(output);
+    // The text is still in a buffer after the write, so only closing tells whether it got to the disk.
+    if (file->failed() || (file->write(text.data(), text.size()) != text.size()) || (output->closeChecked() != 0)) {
+        gui->addNotice(_("Unable to write the bindings."), PCSX::GUI::NoticeKind::Error);
+    }
+}
+
+bool PadsImpl::loadBindings(PCSX::GUI* gui, const std::filesystem::path& path) {
+    auto& pad = m_pads[m_selectedPadForConfig];
+    json cfg = pad.getCfg();
+    bool success = false;
+    // The dialog lets a directory through. A larger file isn't one of ours, and would only be read to be refused.
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec) && std::filesystem::file_size(path, ec) <= 65536 && !ec) {
+        PCSX::IO<PCSX::File> file(new PCSX::PosixFile(path));
+        const auto text = file->readString(file->size());
+        success = PCSX::Pads::applyBindings(cfg, json::parse(text, nullptr, false));
+    }
+    if (success) {
+        pad.setCfg(cfg);
+    } else {
+        gui->addNotice(_("This isn't a pad bindings file."), PCSX::GUI::NoticeKind::Error);
+    }
+    return success;
 }
 
 // The common navigation keys get localized labels. The others are named after what the key types on the
