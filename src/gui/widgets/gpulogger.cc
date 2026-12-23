@@ -130,7 +130,12 @@ void PCSX::Widgets::GPULogger::draw(PCSX::GPULogger* logger, const char* title, 
     int n = 0;
 
     for (auto& logged : logger->m_list) {
+        // These act on the whole log, the commands the filter hides included.
+        if (flags.disableFromHere) logged.enabled = false;
+        if (flags.removeHighlight) logged.highlight = false;
         if (m_filterEnabled && !logged.isInside(m_filter.x, m_filter.y)) {
+            // A new highlight span replaces the whole selection, and only covers listed commands.
+            if (flags.setHighlightRange) logged.highlight = false;
             continue;
         }
         ImGui::PushID(n);
@@ -705,8 +710,6 @@ void PCSX::Widgets::GPULogger::drawOrigin(GPU::Logged& logged) {
 }
 
 void PCSX::Widgets::GPULogger::drawNode(PCSX::GPULogger* logger, GPU::Logged& logged, int n, NodeFlags& flags) {
-    if (flags.disableFromHere) logged.enabled = false;
-    if (flags.removeHighlight) logged.highlight = false;
     ImGui::BeginGroup();
     if (!m_replay) ImGui::BeginDisabled();
     ImGui::Checkbox("##enable", &logged.enabled);
