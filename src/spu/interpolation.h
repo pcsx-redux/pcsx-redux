@@ -70,6 +70,19 @@ class Interpolator {
         }
     }
 
+    // The fastest step is 3FFFh. An unmodulated voice saturates its pitch register there.
+    static constexpr int kMaxPitch = 0x3fff;
+    static constexpr int clampPitch(int pitch) { return pitch > kMaxPitch ? kMaxPitch : pitch; }
+
+    // The step of a pitch modulated voice, from its pitch register and the output of the voice
+    // below. The register is signed here and saturates only after the multiplication, which
+    // leaves 16 bits, and bit 0 of the modulator does not count. Matches silicon captures of a
+    // noise modulated voice at every pitch tried, 0000h to FFFFh (nugget tests/spu/pitch-mod).
+    static constexpr int modulatedPitch(uint16_t pitch, int modulator) {
+        const int factor = (modulator + 0x8000) & ~1;
+        return clampPitch(((static_cast<int16_t>(pitch) * factor) >> 15) & 0xffff);
+    }
+
     // Pitch stepping. The counter is 16.16 fixed point, so kUnity == one whole
     // source sample consumed; the voice pulls a new decoded sample for as long as
     // it owes one, emits at the current fractional position, then advances.
@@ -77,8 +90,9 @@ class Interpolator {
     bool owesSample() const { return m_spos >= kUnity; }
     void tookSample() { m_spos -= kUnity; }
     void advance() { m_spos += m_sinc; }
-    void setStep(int32_t step) { m_sinc = step ? step : 1; }
+    void setStep(int32_t step) { m_sinc = step; }
     int32_t step() const { return m_sinc; }
+    int32_t position() const { return m_spos; }
 
     // The noise generator substitutes its own level for the decoded sample. The
     // no/simple modes read their input from the current-sample slot, so it has to
@@ -96,8 +110,8 @@ class Interpolator {
     }
 
     // Store one freshly decoded sample `fa` into the interpolation window so a
-    // later getVal() can weight it. `unmuted` is the SPU-wide unmute control bit.
-    void storeVal(int fa, int interpolationType, bool unmuted);
+    // later getVal() can weight it.
+    void storeVal(int fa, int interpolationType);
 
     // Produce one resampled output sample at the current fractional pitch
     // position (gauss/cubic) / pitch increment (linear).
