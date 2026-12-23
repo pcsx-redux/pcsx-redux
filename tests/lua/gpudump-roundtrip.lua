@@ -190,6 +190,332 @@ local function checkOverlay(path)
     return found ~= nil and edited > 0 and b > 0 and c == 0 and after == count
 end
 
+-- A type edit draws a node as its sibling with the same fields, and setting the logged type back
+-- replays the frame as logged.
+local function checkRetype(path, everyNode)
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.rewind()
+    local busiest, busiestFrame = 0, 0
+    while player.step() do
+        local logged = player.getLoggedCount()
+        if logged > busiest then busiest, busiestFrame = logged, player.getFrame() end
+    end
+    -- The written dump's last frame holds the primitives; the one before it, the state restoration.
+    if everyNode then busiestFrame = player.getFrame() end
+    player.seek(busiestFrame)
+    local count = player.getLoggedCount()
+    player.replay()
+    local a = player.getVRAM()
+    local function diff()
+        player.replay()
+        return countDiffs(a, player.getVRAM())
+    end
+    local ok = true
+    local semiNodes, semiChanged = 0, 0
+    local flatNodes, flatChanged, gouraudNodes = 0, 0, 0
+    local rawNodes, rawChanged, rawUnmodulated = 0, 0, 0
+    for i = 0, count - 1 do
+        local name = player.getNodeName(i)
+        if name == 'Polygon' or name == 'Line' or name == 'Rectangle' then
+            -- Semi-transparency: exactly one of the two settings is the logged one and draws nothing new.
+            if player.setNodeSemiTransparent(i, true) then
+                semiNodes = semiNodes + 1
+                local on = diff()
+                player.setNodeSemiTransparent(i, false)
+                local off = diff()
+                if math.min(on, off) ~= 0 then
+                    print(string.format('%s: node %d semi-transparency on %d, off %d pixels', path, i, on, off))
+                    ok = false
+                end
+                if math.max(on, off) > 0 then
+                    semiChanged = semiChanged + 1
+                else
+                    print(string.format('%s: node %d (%s) draws the same either way', path, i, name))
+                end
+            end
+            player.clearNodeOverlay(i)
+            -- Shading: a flat node made Gouraud reads every vertex colour, and the reverse reads one.
+            if name ~= 'Rectangle' then
+                if player.setNodeColor(i, 1, 0xff0000) then
+                    gouraudNodes = gouraudNodes + 1
+                    player.clearNodeOverlay(i)
+                    if not player.setNodeGouraud(i, false) or player.setNodeColor(i, 1, 0xff0000) then
+                        print(string.format('%s: node %d made flat still takes a colour on vertex 1', path, i))
+                        ok = false
+                    end
+                elseif player.setNodeGouraud(i, true) then
+                    flatNodes = flatNodes + 1
+                    if not player.setNodeColor(i, 1, 0xff0000) then
+                        print(string.format('%s: node %d made Gouraud refuses a colour on vertex 1', path, i))
+                        ok = false
+                    elseif diff() > 0 then
+                        flatChanged = flatChanged + 1
+                    end
+                end
+                player.clearNodeOverlay(i)
+            end
+            -- Raw texture: the node stops reading its colour, so a colour edit stops drawing.
+            if player.setNodeRawTexture(i, false) then
+                rawNodes = rawNodes + 1
+                player.clearNodeOverlay(i)
+                if player.setNodeColor(i, 0, 0xff0000) then
+                    local tinted = diff()
+                    player.setNodeRawTexture(i, true)
+                    if player.setNodeColor(i, 0, 0xff0000) then
+                        print(string.format('%s: node %d made raw still takes a colour', path, i))
+                        ok = false
+                    end
+                    player.replay()
+                    local tintedRaw = player.getVRAM()
+                    player.clearNodeOverlay(i)
+                    player.setNodeRawTexture(i, true)
+                    player.replay()
+                    local raw = player.getVRAM()
+                    -- A raw texture is drawn with neutral colours, the logged ones and any edit alike.
+                    if countDiffs(tintedRaw, raw) ~= 0 then
+                        print(string.format('%s: node %d made raw still draws its colour edit', path, i))
+                        ok = false
+                    end
+                    local rawDiff = countDiffs(a, raw)
+                    if tinted > 0 and rawDiff ~= tinted then rawChanged = rawChanged + 1 end
+                    if rawDiff > 0 then rawUnmodulated = rawUnmodulated + 1 end
+                end
+                player.clearNodeOverlay(i)
+            end
+        end
+    end
+    local reverted = diff()
+    local after = player.getLoggedCount()
+    player.setLogging(false)
+    print(string.format(
+              '%s: retype frame %d: semi %d/%d nodes changed, Gouraud %d/%d flat nodes changed (%d already Gouraud), raw texture %d/%d changed (%d from logged), %d pixels after revert',
+              path, busiestFrame, semiChanged, semiNodes, flatChanged, flatNodes, gouraudNodes, rawChanged, rawNodes,
+              rawUnmodulated, reverted))
+    if everyNode and (semiChanged ~= semiNodes or flatChanged ~= flatNodes or rawChanged ~= rawNodes or
+        rawUnmodulated == 0) then
+        ok = false
+    end
+    return ok and semiChanged > 0 and (flatNodes == 0 or flatChanged > 0) and (rawNodes == 0 or rawChanged > 0) and
+               reverted == 0 and after == count
+end
+
+-- The shell draws one flat polygon, so the type edits also run on a hand-written dump holding a
+-- modulated textured quad, a Gouraud textured triangle, a Gouraud triangle, two lines, a rectangle, two
+-- raw textured rectangles and a quad on a second texture page.
+local function writeSyntheticDump(path)
+    local words = {}
+    local function packet(kind, data)
+        words[#words + 1] = kind * 0x1000000 + #data
+        for _, w in ipairs(data) do words[#words + 1] = w end
+    end
+    local function xy(x, y) return y * 0x10000 + x end
+    packet(0x01, { 0x00000000 })
+    -- 15-bit texture page at x 512; dither off.
+    packet(0x00, { 0xe1000108, 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023, 0xe5000000 })
+    packet(0x00, { 0x02404040, xy(0, 0), xy(256, 256) })
+    local texels = { 0xa0000000, xy(512, 0), xy(16, 16) }
+    -- Textured semi-transparency only blends texels with bit 15 set, so half of them carry it.
+    for i = 0, 127 do texels[#texels + 1] = ((i % 2 == 0) and 0xfc1f or 0x03ff) * 0x10001 end
+    packet(0x00, texels)
+    -- A second page at x 576, so the frame ends on another page than it starts from.
+    texels = { 0xa0000000, xy(576, 0), xy(16, 16) }
+    for i = 0, 127 do texels[#texels + 1] = ((i % 2 == 0) and 0x83e0 or 0x7c00) * 0x10001 end
+    packet(0x00, texels)
+    packet(0x05, {})
+    -- An empty first frame, so the frame under test does not hold the state restoration.
+    packet(0x02, {})
+    -- A sprite before any polygon draws from the page the frame starts with.
+    packet(0x00, { 0x65000000, xy(230, 80), 0x00000000, xy(16, 16) })
+    packet(0x00, {
+        0x2c808080, xy(10, 10), 0x00000000, xy(60, 10), 0x0108000f, xy(10, 60), 0x00000f00, xy(60, 60), 0x00000f0f,
+    })
+    packet(0x00, { 0x300000ff, xy(80, 10), 0x0000ff00, xy(130, 10), 0x00ff0000, xy(80, 60) })
+    packet(0x00, {
+        -- Unsaturated colours, so doubling them changes the drawing.
+        0x34000060, xy(140, 10), 0x00000000, 0x00006000, xy(200, 10), 0x0108000f, 0x00600000, xy(140, 60), 0x00000f00,
+    })
+    packet(0x00, { 0x4000ffff, xy(10, 80), xy(120, 90) })
+    packet(0x00, { 0x50ff00ff, xy(10, 100), 0x0000ffff, xy(120, 110) })
+    packet(0x00, { 0x60ff8000, xy(140, 80), xy(40, 30) })
+    packet(0x00, { 0x65000000, xy(200, 80), 0x00000000, xy(16, 16) })
+    packet(0x00, {
+        0x2c808080, xy(10, 130), 0x00000000, xy(60, 130), 0x0109000f, xy(10, 180), 0x00000f00, xy(60, 180), 0x00000f0f,
+    })
+    packet(0x02, {})
+    local f = io.open(path, 'wb')
+    f:write('PSXGPUDUMPv1r1\0\0')
+    local bytes = {}
+    for _, w in ipairs(words) do
+        bytes[#bytes + 1] = string.char(w % 256, math.floor(w / 256) % 256, math.floor(w / 65536) % 256,
+                                        math.floor(w / 16777216) % 256)
+    end
+    f:write(table.concat(bytes))
+    f:close()
+end
+
+-- A textured node drawn without its texture draws something else, doubling its colours changes it
+-- again, and its colour becomes editable.
+local function checkTextureOff(path)
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.rewind()
+    local busiest, busiestFrame = 0, 0
+    while player.step() do
+        local logged = player.getLoggedCount()
+        if logged > busiest then busiest, busiestFrame = logged, player.getFrame() end
+    end
+    -- The written dump's last frame holds the primitives; the one before it, the state restoration.
+    busiestFrame = player.getFrame()
+    player.seek(busiestFrame)
+    local count = player.getLoggedCount()
+    local played = player.getVRAM()
+    player.replay()
+    local a = player.getVRAM()
+    -- The frame ends on another texture page than it starts from, and replay starts from the first.
+    local replayed = countDiffs(played, a)
+    local nodes, changed, doubled, tinted, refused, inherited = 0, 0, 0, 0, 0, 0
+    for i = 0, count - 1 do
+        if player.setNodeTextured(i, false) then
+            nodes = nodes + 1
+            player.replay()
+            local off = player.getVRAM()
+            if countDiffs(a, off) > 0 then changed = changed + 1 end
+            player.setNodeDoubleColors(i, true)
+            player.replay()
+            if countDiffs(off, player.getVRAM()) > 0 then doubled = doubled + 1 end
+            player.setNodeDoubleColors(i, false)
+            if player.setNodeColor(i, 0, 0xff0000) then
+                player.replay()
+                local flatTinted = player.getVRAM()
+                if countDiffs(off, flatTinted) > 0 then tinted = tinted + 1 end
+                -- A flat node made Gouraud starts every vertex at its flat colour, raw or not. A flat node
+                -- refuses a colour on vertex 1.
+                if not player.setNodeColor(i, 1, 0xff0000) and player.setNodeRawTexture(i, true) and
+                    player.setNodeGouraud(i, true) then
+                    player.replay()
+                    if countDiffs(flatTinted, player.getVRAM()) == 0 then
+                        inherited = inherited + 1
+                    else
+                        print(string.format('%s: node %d made raw and Gouraud lost its flat colour', path, i))
+                    end
+                end
+            end
+            player.clearNodeOverlay(i)
+        elseif player.getNodeName(i) == 'Polygon' or player.getNodeName(i) == 'Rectangle' then
+            refused = refused + 1
+        end
+    end
+    player.replay()
+    local reverted = countDiffs(a, player.getVRAM())
+    player.setLogging(false)
+    print(string.format(
+              '%s: texture off frame %d: %d textured nodes, %d changed, %d changed again doubled, %d took a colour, %d untextured refused, %d flat made raw and Gouraud kept its colour, %d pixels after revert, %d pixels between the frame played and replayed',
+              path, busiestFrame, nodes, changed, doubled, tinted, refused, inherited, reverted, replayed))
+    return replayed == 0 and nodes > 0 and changed == nodes and doubled == nodes and tinted == nodes and refused > 0 and inherited > 0 and
+               reverted == 0
+end
+
+-- Replay starts a frame from the drawing state at its boundary, before its first command, so a disabled
+-- GP0(E1h) at the start of a frame leaves the page the frame started with.
+local function checkDisabledFirstCommand(path)
+    local words = {}
+    local function packet(kind, data)
+        words[#words + 1] = kind * 0x1000000 + #data
+        for _, w in ipairs(data) do words[#words + 1] = w end
+    end
+    local function xy(x, y) return y * 0x10000 + x end
+    packet(0x01, { 0x00000000 })
+    packet(0x00, { 0xe1000108, 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023, 0xe5000000 })
+    for page = 0, 1 do
+        local texels = { 0xa0000000, xy(512 + page * 64, 0), xy(16, 16) }
+        for i = 0, 127 do texels[#texels + 1] = (page == 0 and 0x7c1f or 0x03e0) * 0x10001 end
+        packet(0x00, texels)
+    end
+    packet(0x05, {})
+    packet(0x02, {})
+    packet(0x00, { 0xe1000109 })
+    packet(0x00, { 0x65000000, xy(20, 20), 0x00000000, xy(16, 16) })
+    packet(0x02, {})
+    local f = io.open(path, 'wb')
+    f:write('PSXGPUDUMPv1r1\0\0')
+    local bytes = {}
+    for _, w in ipairs(words) do
+        bytes[#bytes + 1] = string.char(w % 256, math.floor(w / 256) % 256, math.floor(w / 65536) % 256,
+                                        math.floor(w / 16777216) % 256)
+    end
+    f:write(table.concat(bytes))
+    f:close()
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.seek(2)
+    local played = player.getVRAM()
+    local name = player.getNodeName(0)
+    player.replay()
+    local replayed = countDiffs(played, player.getVRAM())
+    player.setNodeEnabled(0, false)
+    player.replay()
+    local disabled = countDiffs(played, player.getVRAM())
+    player.setNodeEnabled(0, true)
+    player.replay()
+    local enabled = countDiffs(played, player.getVRAM())
+    -- Commands run while logging is off are not logged, so turning it back on starts an empty log.
+    local logged = player.getLoggedCount()
+    player.setLogging(false)
+    player.setLogging(true)
+    local relogged = player.getLoggedCount()
+    player.setLogging(false)
+    os.remove(path)
+    print(string.format(
+              '%s: first node %s, %d pixels replayed, %d with it disabled, %d enabled again, %d then %d commands logged',
+              path, name, replayed, disabled, enabled, logged, relogged))
+    return name == 'Texture Page' and replayed == 0 and disabled == 256 and enabled == 0 and logged == 2 and
+               relogged == 0
+end
+
+-- GP1(00h) clears the texture page the command decoder keeps, so the replay of a frame that follows one starts
+-- from page 0, as its sprites were drawn, and not from the page set before the reset.
+local function checkReset(path)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    local area = { 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023 }
+    packet(0x00, area)
+    for _, page in ipairs({ { 0, 0x7c1f }, { 512, 0x03e0 } }) do
+        local texels = { 0xa0000000, xy(page[1], 0), xy(16, 16) }
+        for i = 0, 127 do texels[#texels + 1] = page[2] * 0x10001 end
+        packet(0x00, texels)
+    end
+    packet(0x05, {})
+    -- A 15-bit page at x 512, then the reset at the end of the frame.
+    packet(0x00, { 0xe1000108 })
+    packet(0x00, { 0x65000000, xy(20, 100), 0x00000000, xy(8, 8) })
+    packet(0x01, { 0x00000000 })
+    packet(0x00, area)
+    packet(0x02, {})
+    -- 4-bit texels through the palette at the top left of page 0: 0x7c1f holds 15, 1, 12 and 7, so the first
+    -- pixel of the sprite is palette entry 15.
+    packet(0x00, { 0x65000000, xy(200, 200), 0x00000000, xy(8, 8) })
+    packet(0x02, {})
+    save()
+    if not PCSX.GPU.DumpPlayer.load(path) then return false end
+    local player = PCSX.GPU.DumpPlayer
+    player.setLogging(true)
+    player.seek(2)
+    local played = player.getVRAM()
+    player.replay()
+    local replayed = countDiffs(played, player.getVRAM())
+    player.setLogging(false)
+    os.remove(path)
+    local function pixel(x, y) return ffi.cast('const uint16_t*', played.data)[y * 1024 + x] % 0x8000 end
+    local before, after = pixel(20, 100), pixel(200, 200)
+    print(string.format('%s: sprite before the reset %04x, after it %04x, %d pixels differ in the replay', path, before,
+                        after, replayed))
+    return before == 0x03e0 and after == 0x7c1f and replayed == 0
+end
+
 local tmp = os.tmpname()
 os.remove(tmp)
 local first, second = tmp .. '-1.gpd', tmp .. '-2.gpd'
@@ -217,6 +543,14 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkEmptyFrame(first) and ok
         ok = checkSeek(first) and ok
         ok = checkOverlay(first) and ok
+        ok = checkRetype(first) and ok
+        local synthetic = tmp .. '-3.gpd'
+        writeSyntheticDump(synthetic)
+        ok = checkRetype(synthetic, true) and ok
+        ok = checkTextureOff(synthetic) and ok
+        ok = checkDisabledFirstCommand(tmp .. '-4.gpd') and ok
+        ok = checkReset(tmp .. '-6.gpd') and ok
+        os.remove(synthetic)
         stage = 2
     elseif stage == 2 and vsyncs >= 150 then
         -- The player keeps its GPU while the emulated one runs on.
