@@ -156,6 +156,8 @@ jobs:
         run: node tests/wasm/boot.mjs dist
       - name: Check the picture on screens of several sizes
         run: node tests/wasm/size.mjs dist
+      - name: Tap to play
+        run: node tests/wasm/tap.mjs dist
       - name: Compare the interpreter with compiled code
         run: node tests/wasm/cpus.mjs dist
 
