@@ -376,11 +376,12 @@ class R3000Acpu {
     bool exception(Exception e, bool bd, bool cop0 = false) {
         return exception(static_cast<std::underlying_type<Exception>::type>(e) << 2, bd, cop0);
     }
-    bool exception(uint32_t code, bool bd, bool cop0 = false);
+    virtual bool exception(uint32_t code, bool bd, bool cop0 = false);
+    void slotException(uint32_t code, uint32_t branch, uint32_t next);
     static constexpr uint32_t c_causeBD = 0x80000000;
     static constexpr uint32_t c_causeBT = 0x40000000;
     uint32_t exceptionCE(Exception e) const;
-    bool branchTaken(uint32_t address) const;
+    bool targetsNextInstruction(uint32_t branch) const;
     void branchTest();
 
   private:
@@ -587,6 +588,13 @@ class R3000Acpu {
             m_regs.GPR.r[delayedLoad.index] = reg;
             delayedLoad.active = false;
         }
+    }
+    // Completes the loads still on their way to a register, between two instructions.
+    virtual void landDelayedLoads() {
+        m_currentDelayedLoad ^= 1;
+        flushCurrentDelayedLoad();
+        m_currentDelayedLoad ^= 1;
+        flushCurrentDelayedLoad();
     }
 
   protected:

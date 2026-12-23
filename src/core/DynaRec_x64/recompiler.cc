@@ -457,6 +457,8 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         m_nextIsDelaySlot = false;
         m_slotBranchPC = m_nestedSlotBranchPC.value_or(m_pc - 4);
         m_nestedSlotBranchPC = std::nullopt;
+        m_instructionPC = m_pc;
+        m_slotNextPC = m_pcWrittenBack ? std::nullopt : std::optional(m_pc + 4);
 
         // Fetch instruction. We make sure this function is called with a valid PC, otherwise it will crash
         uint32_t* ptr = memory->getPointer<uint32_t>(m_pc);
@@ -548,6 +550,8 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             m_nextIsDelaySlot = false;
             m_pcWrittenBack = false;
             m_slotBranchPC = slotPC - 4;
+            m_instructionPC = slotPC;
+            m_slotNextPC = firstTarget;
             const uint32_t code = m_regs.code = *slotPtr;
             m_pc = firstTarget;
             count++;
@@ -586,8 +590,11 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             m_pc = slotPC;
             m_inDelaySlot = false;
             m_nextIsDelaySlot = true;
-            m_pcWrittenBack = true;
-            m_stopCompiling = true;
+            // The second branch may leave the PC alone, so it has to be the ordinary one again. After a jump this
+            // path is dead, and ends here.
+            const uint32_t firstOp = *memory->getPointer<uint32_t>(slotPC - 4) >> 26;
+            m_stopCompiling = firstOp == 2 || firstOp == 3;
+            m_pcWrittenBack = false;
             m_linkedPC = std::nullopt;
         }
         if (!compileInstruction()) {
@@ -764,13 +771,13 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
             dependencyType = specialDependencyList[instruction & 0x3F];
             break;
         case 0x10: {  // COP0 instructions also need special handling
-            // We need to emulate the delay if the rs field is 4, ie the instruction is MTC0, and "index" is the source
-            return (rs == 4 && rt == index) ? LoadDelayDependencyType::DependencyInsideBlock
-                                            : LoadDelayDependencyType::NoDependency;
+            // MTC0 reads the register, and MFC0 to it cancels our pending load
+            return ((rs == 4 || rs == 0) && rt == index) ? LoadDelayDependencyType::DependencyInsideBlock
+                                                         : LoadDelayDependencyType::NoDependency;
         } break;
         case 0x12: {  // COP2 instructions too
-            // Check if the instruction is MFC2 or CFC2 with the source being $rt
-            const bool isMove = (instruction & 0x3F) == 0 && (rs == 4 || rs == 6);
+            // MTC2 and CTC2 read the register, and MFC2 or CFC2 to it cancels our pending load
+            const bool isMove = (instruction & 0x3F) == 0 && (rs == 0 || rs == 2 || rs == 4 || rs == 6);
             return (isMove && rt == index) ? LoadDelayDependencyType::DependencyInsideBlock
                                            : LoadDelayDependencyType::NoDependency;
             break;

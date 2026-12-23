@@ -239,9 +239,11 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // second branch owns it, and an exception there reports it in EPC.
     uint32_t m_slotBranchPC = 0;
     std::optional<uint32_t> m_nestedSlotBranchPC = std::nullopt;
-    // The PC to hand the exception handler: the excepting instruction, or the branch it is the delay slot of plus 4
-    // so that the handler's EPC = PC - 4 for BD lands on that branch.
-    uint32_t exceptionPC() const { return m_inDelaySlot ? m_slotBranchPC + 4 : m_pc - 4; }
+    uint32_t m_instructionPC = 0;  // Address of the instruction being compiled
+    // In a delay slot, where its branch goes. Without a value the branch wrote that to the guest PC.
+    std::optional<uint32_t> m_slotNextPC = std::nullopt;
+    uint32_t m_exceptionNextPC = 0;  // The same at run time, for exceptionWrapper
+    void emitExceptionCall(Exception e);
 
     template <LoadingMode mode = LoadingMode::Load>
     void reserveReg(int index);
@@ -484,7 +486,20 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     static void dropDirectAccessWrapper(DynaRecCPU* that) {
         if (that->m_directAccessCompiled) that->dropBlocks();
     }
-    static void exceptionWrapper(DynaRecCPU* that, int32_t e, int32_t bd) { that->exception(e, bd); }
+    // branch: 0, or the address of the branch whose delay slot raised the exception, with bit 0 set.
+    static void exceptionWrapper(DynaRecCPU* that, uint32_t code, uint32_t branch) {
+        if (branch) {
+            that->slotException(code, branch & ~1, that->m_exceptionNextPC);
+        } else {
+            that->exception(code, false);
+        }
+    }
+    // The only load in flight between two blocks is this one, m_delayedLoadInfo belongs to the compiler.
+    void landDelayedLoads() final {
+        if (!m_runtimeLoadDelay.active) return;
+        m_regs.GPR.r[m_runtimeLoadDelay.index] = m_runtimeLoadDelay.value;
+        m_runtimeLoadDelay.active = false;
+    }
     static void recErrorWrapper(DynaRecCPU* that) { that->error(); }
 
     static void signalShellReached(DynaRecCPU* that);

@@ -95,7 +95,7 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     // A BREAK that PCdrv handles takes no exception, so the branch stays pending.
     // Cause.BD and EPC follow the branch whose slot this is, taken or not, and that branch is not
     // always the previous word: a branch in a taken branch's slot owns the target as its slot.
-    bool exception(uint32_t code, bool bd, bool cop0 = false) {
+    bool exception(uint32_t code, bool bd, bool cop0 = false) override {
         bd = bd || m_inBranchSlot;
         bool taken = R3000Acpu::exception(code, bd, cop0);
         if (taken && bd) {
@@ -1295,6 +1295,7 @@ void InterpretedCPU::psxMFC0(uint32_t code) {
             mem->readHardwareRegister<PCSX::Memory::ISTAT>() & mem->readHardwareRegister<PCSX::Memory::IMASK>() & 0x7ff;
         value = (value & ~0x400) | (pending ? 0x400 : 0);
     }
+    maybeCancelDelayedLoad(_Rt_);
     delayedLoadRef<int32_t>(_Rt_) = (int)value;
 }
 
@@ -1335,6 +1336,7 @@ void InterpretedCPU::psxMFC2(uint32_t code) {
     // load delay = 1 latency
     if (!_Rt_) return;
     gteCheckStaleRead("MFC2", false, _Rd_);
+    maybeCancelDelayedLoad(_Rt_);
     delayedLoadRef(_Rt_) = PCSX::g_emulator->m_gte->MFC2(code);
 }
 
@@ -1344,6 +1346,7 @@ void InterpretedCPU::psxCFC2(uint32_t code) {
     // load delay = 1 latency
     if (!_Rt_) return;
     gteCheckStaleRead("CFC2", true, _Rd_);
+    maybeCancelDelayedLoad(_Rt_);
     delayedLoadRef(_Rt_) = PCSX::g_emulator->m_gte->CFC2(code);
 }
 

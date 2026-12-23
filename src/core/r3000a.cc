@@ -225,14 +225,29 @@ uint32_t PCSX::R3000Acpu::exceptionCE(Exception e) const {
     return opcode ? (*opcode << 2) & 0x30000000 : old;
 }
 
-// Whether the branch or jump at this address is taken with the registers as they are.
-bool PCSX::R3000Acpu::branchTaken(uint32_t address) const {
-    const auto* pointer = g_emulator->m_mem->getPointer<uint32_t>(address & 0xfffffffc);
+// An exception in recompiled code, on the instruction at PC, in the slot of a branch that goes on at next.
+void PCSX::R3000Acpu::slotException(uint32_t code, uint32_t branch, uint32_t next) {
+    const bool taken = (next != m_regs.pc + 4) || targetsNextInstruction(branch);
+    if (!exception(code, true)) {
+        m_regs.pc.raw() = next;  // PCdrv handled a BREAK
+        return;
+    }
+    m_regs.CP0.n.EPC = branch;
+    if (taken) m_regs.CP0.n.Cause |= c_causeBT;
+}
+
+// For a branch that goes on with the instruction after its slot: is it taken, with a target there? The registers
+// are the ones after the slot, which only matters when the slot, or a link, changed what such a branch compares.
+bool PCSX::R3000Acpu::targetsNextInstruction(uint32_t branch) const {
+    const auto* pointer = g_emulator->m_mem->getPointer<uint32_t>(branch);
     if (!pointer) return false;
     const uint32_t code = *pointer;
+    const uint32_t op = code >> 26;
+    if ((op == 0) || (op == 2) || (op == 3)) return true;  // JR, JALR, J and JAL
+    if ((code & 0xffff) != 1) return false;
     const int32_t rs = m_regs.GPR.r[(code >> 21) & 0x1f];
     const int32_t rt = m_regs.GPR.r[(code >> 16) & 0x1f];
-    switch (code >> 26) {
+    switch (op) {
         case 0x01:
             return ((code >> 16) & 1) ? rs >= 0 : rs < 0;
         case 0x04:
@@ -243,8 +258,8 @@ bool PCSX::R3000Acpu::branchTaken(uint32_t address) const {
             return rs <= 0;
         case 0x07:
             return rs > 0;
-        default:  // J, JAL, JR and JALR
-            return true;
+        default:  // BCzF always branches, BCzT never
+            return ((code >> 16) & 1) == 0;
     }
 }
 
@@ -261,10 +276,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
             uint32_t code = (memFile->readAt<uint32_t>(m_regs.pc) >> 6) & 0xfffff;
             auto& regs = m_regs.GPR.n;
             uint16_t fd = 0;
-            m_currentDelayedLoad ^= 1;
-            flushCurrentDelayedLoad();
-            m_currentDelayedLoad ^= 1;
-            flushCurrentDelayedLoad();
+            landDelayedLoads();
             switch (code) {
                 case 0x101: {  // PCinit
                     closeAllPCdrvFiles();
@@ -519,10 +531,9 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
     const uint32_t oldCause = m_regs.CP0.n.Cause;
     uint32_t cause = (code & 0x47c) | (oldCause & 0x300) | exceptionCE(static_cast<Exception>((code >> 2) & 0x1f));
 
-    // Set the EPC & PC
+    // Set the EPC & PC. BT is up to the caller, which knows the branch.
     if (bd) {
         cause |= c_causeBD;
-        if (branchTaken(m_regs.pc - 4)) cause |= c_causeBT;
         m_regs.CP0.n.EPC = m_regs.pc - 4;
     } else {
         m_regs.CP0.n.EPC = m_regs.pc;
@@ -664,6 +675,9 @@ void PCSX::R3000Acpu::branchTestEvents() {
             return;
         }
 
+        // A load that the last instruction started lands before the handler's first one.
+        landDelayedLoads();
+
         // A branch in the delay slot of a taken branch leaves its own jump pending here, and the next
         // instruction is that branch's delay slot. The interrupt is taken on that delay slot: EPC is the
         // branch with BD set, and the pending jump is dropped, since returning runs the branch again.
@@ -673,7 +687,7 @@ void PCSX::R3000Acpu::branchTestEvents() {
             pending.fromLink = false;
             m_nextIsDelaySlot = false;
             m_regs.pc.raw() = pending.branchPC + 4;
-            exception(0x400, true);
+            if (R3000Acpu::exception(0x400, true)) m_regs.CP0.n.Cause |= c_causeBT;
             return;
         }
         exception(0x400, 0);
