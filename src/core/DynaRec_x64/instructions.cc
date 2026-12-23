@@ -1421,7 +1421,8 @@ void DynaRecCPU::recMFC0(uint32_t code) {
 void DynaRecCPU::recMTC0(uint32_t code) {
     if (m_gprs[_Rt_].isConst()) {
         if (_Rd_ == 13) {
-            gen.mov(dword[contextPointer + COP0_OFFSET(_Rd_)], m_gprs[_Rt_].val & ~0xFC00);
+            gen.and_(dword[contextPointer + COP0_OFFSET(_Rd_)], ~0x300);  // Only the software interrupt bits
+            gen.or_(dword[contextPointer + COP0_OFFSET(_Rd_)], m_gprs[_Rt_].val & 0x300);
         } else if (_Rd_ == 12) {
             gen.mov(dword[contextPointer + COP0_OFFSET(_Rd_)], m_gprs[_Rt_].val & PCSX::c_cop0StatusWritableMask);
         } else if (_Rd_ != 6 && _Rd_ != 14 && _Rd_ != 15) {  // Don't write to JUMPDEST, EPC or PRID
@@ -1433,8 +1434,9 @@ void DynaRecCPU::recMTC0(uint32_t code) {
         allocateReg(_Rt_);
         if (_Rd_ == 13) {
             gen.mov(eax, m_gprs[_Rt_].allocatedReg);
-            gen.and_(eax, ~0xFC00);
-            gen.mov(dword[contextPointer + COP0_OFFSET(_Rd_)], eax);
+            gen.and_(eax, 0x300);  // Only the software interrupt bits
+            gen.and_(dword[contextPointer + COP0_OFFSET(_Rd_)], ~0x300);
+            gen.or_(dword[contextPointer + COP0_OFFSET(_Rd_)], eax);
         } else if (_Rd_ == 12) {
             gen.mov(eax, m_gprs[_Rt_].allocatedReg);
             gen.and_(eax, PCSX::c_cop0StatusWritableMask);
@@ -1504,8 +1506,8 @@ void DynaRecCPU::testSoftwareInterrupt() {
     gen.jz(label);         // Skip to the end if not
 
     // Fire the interrupt if it was triggered
-    // This object in arg1. Exception code is already in arg2 from before (will be masked by exception handler)
     loadThisPointer(arg1.cvt64());
+    gen.moveImm(arg2, static_cast<uint32_t>(Exception::Interrupt) << 2);
     // The interrupt is taken before the next instruction in execution order, which is the PC written back above, and
     // BD is clear: in a delay slot, the slot completes first and EPC is the branch target.
     gen.moveImm(arg3, 0);
@@ -1597,12 +1599,15 @@ void DynaRecCPU::recREGIMM(uint32_t code) {
 
     m_nextIsDelaySlot = true;
 
-    if (link) {
+    // $ra can be the register to test, and it is its value from before the link that counts.
+    const auto linkRA = [&]() {
+        if (!link) return;
         maybeCancelDelayedLoad(31);
         markConst(31, m_pc + 4);
-    }
+    };
 
     if (target == m_pc + 4) {
+        linkRA();
         return;
     }
 
@@ -1627,6 +1632,7 @@ void DynaRecCPU::recREGIMM(uint32_t code) {
             }
         }
 
+        linkRA();
         return;
     }
 
@@ -1646,6 +1652,7 @@ void DynaRecCPU::recREGIMM(uint32_t code) {
     }
 
     gen.mov(dword[contextPointer + PC_OFFSET], eax);
+    linkRA();
 }
 
 void DynaRecCPU::recBEQ(uint32_t code) {
@@ -1951,6 +1958,7 @@ void DynaRecCPU::recException(Exception e) {
     m_pcWrittenBack = true;
     m_stopCompiling = true;
     m_linkedPC = std::nullopt;  // The exception replaces the PC that a branch before us linked to
+    if (m_inDelaySlot) flushRegs();  // Cause.BT depends on what the branch compared
 
     loadThisPointer(arg1.cvt64());                                                  // Pointer to this object in arg1
     gen.moveImm(arg2, static_cast<std::underlying_type<Exception>::type>(e) << 2);  // Exception type in arg2

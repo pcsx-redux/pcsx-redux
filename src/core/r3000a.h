@@ -377,6 +377,10 @@ class R3000Acpu {
         return exception(static_cast<std::underlying_type<Exception>::type>(e) << 2, bd, cop0);
     }
     bool exception(uint32_t code, bool bd, bool cop0 = false);
+    static constexpr uint32_t c_causeBD = 0x80000000;
+    static constexpr uint32_t c_causeBT = 0x40000000;
+    uint32_t exceptionCE(Exception e) const;
+    bool branchTaken(uint32_t address) const;
     void branchTest();
 
   private:

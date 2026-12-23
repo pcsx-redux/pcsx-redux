@@ -213,6 +213,41 @@ std::optional<std::string> pcdrvBufferContents(std::string_view name) {
 
 void PCSX::R3000Acpu::psxShutdown() { Shutdown(); }
 
+// CE holds bits 27-26 of the opcode that raised the exception, or that an interrupt was taken on. A data bus
+// error leaves those of the next opcode. When the fetch itself faults there is none, and CE keeps its value.
+uint32_t PCSX::R3000Acpu::exceptionCE(Exception e) const {
+    const uint32_t old = m_regs.CP0.n.Cause & 0x30000000;
+    const uint32_t pc = m_regs.pc;
+    if (e == Exception::InstructionBusError) return old;
+    if ((e == Exception::LoadAddressError) && (m_regs.CP0.n.BadVAddr == pc)) return old;
+    const auto* opcode =
+        g_emulator->m_mem->getPointer<uint32_t>((e == Exception::DataBusError ? pc + 4 : pc) & 0xfffffffc);
+    return opcode ? (*opcode << 2) & 0x30000000 : old;
+}
+
+// Whether the branch or jump at this address is taken with the registers as they are.
+bool PCSX::R3000Acpu::branchTaken(uint32_t address) const {
+    const auto* pointer = g_emulator->m_mem->getPointer<uint32_t>(address & 0xfffffffc);
+    if (!pointer) return false;
+    const uint32_t code = *pointer;
+    const int32_t rs = m_regs.GPR.r[(code >> 21) & 0x1f];
+    const int32_t rt = m_regs.GPR.r[(code >> 16) & 0x1f];
+    switch (code >> 26) {
+        case 0x01:
+            return ((code >> 16) & 1) ? rs >= 0 : rs < 0;
+        case 0x04:
+            return rs == rt;
+        case 0x05:
+            return rs != rt;
+        case 0x06:
+            return rs <= 0;
+        case 0x07:
+            return rs > 0;
+        default:  // J, JAL, JR and JALR
+            return true;
+    }
+}
+
 bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
     auto& emuSettings = g_emulator->settings;
     auto& debugSettings = emuSettings.get<Emulator::SettingDebugSettings>();
@@ -480,9 +515,14 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
 
     m_inISR = true;
 
+    // Only BD, BT, CE and ExcCode change. The software interrupt bits stay (nugget tests/cpu/exception-state).
+    const uint32_t oldCause = m_regs.CP0.n.Cause;
+    uint32_t cause = (code & 0x47c) | (oldCause & 0x300) | exceptionCE(static_cast<Exception>((code >> 2) & 0x1f));
+
     // Set the EPC & PC
     if (bd) {
-        code |= 0x80000000;
+        cause |= c_causeBD;
+        if (branchTaken(m_regs.pc - 4)) cause |= c_causeBT;
         m_regs.CP0.n.EPC = m_regs.pc - 4;
     } else {
         m_regs.CP0.n.EPC = m_regs.pc;
@@ -496,8 +536,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
 
     if (cop0) m_regs.pc.raw() -= 0x40;
 
-    // Set the Cause
-    m_regs.CP0.n.Cause = code;
+    m_regs.CP0.n.Cause = cause;
     // Set the Status
     m_regs.CP0.n.Status = (m_regs.CP0.n.Status & ~0x3f) | ((m_regs.CP0.n.Status & 0xf) << 2);
     return true;

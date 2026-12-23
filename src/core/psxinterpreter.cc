@@ -99,7 +99,9 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
         bd = bd || m_inBranchSlot;
         bool taken = R3000Acpu::exception(code, bd, cop0);
         if (taken && bd) {
-            m_delayedLoadInfo[m_currentDelayedLoad ^ 1].pcActive = false;
+            auto& branch = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
+            m_regs.CP0.n.Cause = (m_regs.CP0.n.Cause & ~c_causeBT) | (branch.pcActive ? c_causeBT : 0);
+            branch.pcActive = false;
             m_regs.CP0.n.EPC = m_slotBranchPC;
         }
         return taken;
@@ -1302,7 +1304,7 @@ void InterpretedCPU::psxTestSWInts() {
             m_pendingSWInt = true;
             return;
         }
-        exception(m_regs.CP0.n.Cause, false);
+        exception(Exception::Interrupt, false);
     }
 }
 
@@ -1315,7 +1317,7 @@ inline void InterpretedCPU::MTC0(int reg, uint32_t val) {
             break;
 
         case 13:  // Cause
-            m_regs.CP0.n.Cause = val & ~(0xfc00);
+            m_regs.CP0.n.Cause = (m_regs.CP0.n.Cause & ~0x300) | (val & 0x300);
             psxTestSWInts();
             break;
 
