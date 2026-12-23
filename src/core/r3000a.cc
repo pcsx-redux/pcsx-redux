@@ -255,7 +255,8 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     }
                     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
                     fd = m_availableFDs.front();
-                    auto file = m_pcdrvFiles.insert(fd, new PCdrvFile(basepath / filename, FileOps::TRUNCATE));
+                    auto file =
+                        m_pcdrvFiles.insert(fd, new PCdrvFile(basepath / pathFromBytes(filename), FileOps::TRUNCATE));
                     file->m_relativeFilename = filename;
                     if ((*file)->failed()) {
                         regs.v0 = -1;
@@ -299,7 +300,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     }
                     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
                     PCdrvFiles::iterator file;
-                    auto path = basepath / filename;
+                    auto path = basepath / pathFromBytes(filename);
                     fd = m_availableFDs.front();
                     if (regs.a2 == 0) {
                         file = m_pcdrvFiles.insert(fd, new PCdrvFile(path));
@@ -503,12 +504,12 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
     return true;
 }
 
-void PCSX::R3000Acpu::restorePCdrvFile(const std::filesystem::path& filename, uint16_t fd, bool writable,
-                                       ssize_t readPosition, ssize_t writePosition) {
+void PCSX::R3000Acpu::restorePCdrvFile(const std::string& filename, uint16_t fd, bool writable, ssize_t readPosition,
+                                       ssize_t writePosition) {
     auto& emuSettings = g_emulator->settings;
     auto& debugSettings = emuSettings.get<Emulator::SettingDebugSettings>();
     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
-    auto path = basepath / filename;
+    auto path = basepath / pathFromBytes(filename);
     PCdrvFile* file;
     if (writable) {
         // Neither truncate nor append: the guest's writes go where its write position says.
@@ -527,7 +528,7 @@ void PCSX::R3000Acpu::restorePCdrvFile(const std::filesystem::path& filename, ui
         delete file;
         return;
     }
-    file->m_relativeFilename = filename.string();
+    file->m_relativeFilename = filename;
     if (readPosition < 0) {
         (*file)->rSeek(0, SEEK_END);
     } else {
