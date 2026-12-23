@@ -748,6 +748,9 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {
     using namespace PCSX::SaveStates;
+    // Every field is optional for the parser, so a file cut between two of them reads fine. The main RAM is the
+    // first big one.
+    if (data.size() < 0x200000) return false;
     PCSX::Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
     try {
         state.deserialize(&slice, 0);
@@ -866,28 +869,31 @@ bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
     auto in = openMessage(file);
     if (in->failed()) return false;
     // The version string is in field 1. That comes first in what we write, but tools editing a state can put
-    // the fields in any order.
-    uint64_t pos = 0;
-    for (unsigned i = 0; i < c_maxFields; i++) {
-        char head[64];
-        const ssize_t n = in->readAt(head, sizeof(head), pos);
-        if (n <= 0) return false;
-        try {
-            Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(head), n);
-            const uint64_t tag = slice.getVarInt();
-            const uint64_t size = slice.getVarInt();
-            if (((tag & 7) != 2) || ((tag >> 3) == 0)) return false;
-            if (tag == ((1 << 3) | 2)) {
-                return std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
-            }
-            if (size > c_maxSize) return false;
-            pos += n - slice.bytesLeft() + size;
-            if (pos > c_maxSize) return false;
-        } catch (const Protobuf::OutOfBoundError&) {
-            return false;
-        } catch (const Protobuf::CorruptedWireFormat&) {
-            return false;
+    // the fields in any order. This only goes forward, since going back means inflating from the start again.
+    auto getVarInt = [&]() -> std::optional<uint64_t> {
+        uint64_t value = 0;
+        for (unsigned shift = 0; shift < 64; shift += 7) {
+            uint8_t byte;
+            if (in->read(&byte, 1) != 1) return std::nullopt;
+            value |= uint64_t(byte & 0x7f) << shift;
+            if ((byte & 0x80) == 0) return value;
         }
+        return std::nullopt;
+    };
+    uint64_t total = 0;
+    for (unsigned i = 0; i < c_maxFields; i++) {
+        const auto tag = getVarInt();
+        const auto size = getVarInt();
+        if (!tag || !size || ((*tag & 7) != 2) || ((*tag >> 3) == 0)) return false;
+        if (*tag == ((1 << 3) | 2)) {
+            char head[64];
+            const ssize_t n = in->read(head, std::min<uint64_t>(sizeof(head), *size));
+            return (n > 0) && std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
+        }
+        if (*size > c_maxSize) return false;
+        total += *size;
+        if (total > c_maxSize) return false;
+        in->rSeek(*size, SEEK_CUR);
     }
     return false;
 }
@@ -896,6 +902,7 @@ std::optional<std::string> PCSX::SaveStates::readFile(IO<File> file) {
     if (file->failed()) return std::nullopt;
     auto in = openMessage(file);
     if (in->failed()) return std::nullopt;
+    const bool compressed = in.isA<ZReader>();
     std::string data;
     constexpr size_t c_chunkSize = 1 << 16;
     while (!in->eof()) {
@@ -903,7 +910,10 @@ std::optional<std::string> PCSX::SaveStates::readFile(IO<File> file) {
         data.resize(got + c_chunkSize);
         const ssize_t n = in->read(data.data() + got, c_chunkSize);
         data.resize(got + std::max<ssize_t>(n, 0));
-        if (n == 0) break;
+        if (n == 0) {
+            if (compressed && !in->eof()) return std::nullopt;
+            break;
+        }
         // Reading right at the end of an uncompressed file is an error too.
         if ((n < 0) && !in->eof()) return std::nullopt;
     }

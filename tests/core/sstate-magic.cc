@@ -75,6 +75,9 @@ TEST(SaveStateMagic, FieldsCanBeInAnyOrder) {
     for (bool gzip : {true, false}) {
         EXPECT_TRUE(PCSX::SaveStates::looksLikeSaveState(wrap(memory + encodeHead("PCSX-Redux SaveState v5"), gzip)));
         EXPECT_FALSE(PCSX::SaveStates::looksLikeSaveState(wrap(memory, gzip)));
+        const std::string small("\x22\x01x", 3);
+        EXPECT_TRUE(PCSX::SaveStates::looksLikeSaveState(
+            wrap(memory + small + small + encodeHead("PCSX-Redux SaveState v5"), gzip)));
     }
 }
 
@@ -86,6 +89,15 @@ TEST(SaveStateFile, ReadsCompressedAndRawStates) {
 TEST(SaveStateFile, RejectsWhatCantBeRead) {
     EXPECT_FALSE(PCSX::SaveStates::readFile(new PCSX::PosixFile("does-not-exist.sstate")));
     EXPECT_FALSE(PCSX::SaveStates::readFile(wrap(std::string("\x1f\x8b") + std::string(1000, 'x'), false)));
+}
+
+TEST(SaveStateFile, RejectsTruncatedCompressedStates) {
+    std::string data = encodeHead("PCSX-Redux SaveState v5");
+    for (unsigned i = 0; i < 300000; i++) data += char((i * 2654435761u) >> 24);
+    auto file = wrap(data, true);
+    const std::string gzipped = file->readString(file->size());
+    EXPECT_TRUE(PCSX::SaveStates::readFile(wrap(gzipped, false)) == data);
+    EXPECT_FALSE(PCSX::SaveStates::readFile(wrap(gzipped.substr(0, gzipped.size() / 2), false)));
 }
 
 TEST(SaveStateMagic, OtherGzipIsNotRecognised) {
