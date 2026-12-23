@@ -304,14 +304,13 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
     const auto opcode = instruction >> 26;
     enum : uint8_t { NoDep, DepIfRs, DepIfRt, DepIfRsOrRt };
 
-    // TODO: Handle SWL/SWR delay slots properly
     static constexpr uint8_t mainDependencyList[64] = {
         NoDep,   DepIfRs, NoDep,   NoDep,   DepIfRsOrRt, DepIfRsOrRt, DepIfRs, DepIfRs,  // 0x0-0x7
         DepIfRs, DepIfRs, DepIfRs, DepIfRs, DepIfRs,     DepIfRs,     DepIfRs, NoDep,    // 0x8-0xF
         NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,   NoDep,    // 0x10-0x17
         NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,   NoDep,    // 0x18-0x1F
         DepIfRs, DepIfRs, DepIfRs, DepIfRs, DepIfRs,     DepIfRs,     DepIfRs, NoDep,    // 0x20-0x27
-        DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       DepIfRs, NoDep,    // 0x28-0x2F
+        NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,   NoDep,    // 0x28-0x2F
         DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       NoDep,   NoDep,    // 0x30-0x37
         DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       NoDep,   NoDep,    // 0x38-0x3F
     };
@@ -319,11 +318,11 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
     static constexpr uint8_t specialDependencyList[64] = {
         DepIfRsOrRt, NoDep,       DepIfRt,     DepIfRt,
         DepIfRsOrRt, NoDep,       DepIfRsOrRt, DepIfRsOrRt,  // 0x0-0x7
-        NoDep,       NoDep,       NoDep,       NoDep,
+        DepIfRs,     DepIfRs,     NoDep,       NoDep,
         NoDep,       NoDep,       NoDep,       NoDep,  // 0x8-0xF
         NoDep,       DepIfRs,     NoDep,       DepIfRs,
         NoDep,       NoDep,       NoDep,       NoDep,  // 0x10-0x17
-        NoDep,       NoDep,       NoDep,       NoDep,
+        DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt,
         NoDep,       NoDep,       NoDep,       NoDep,  // 0x18-0x1F
         DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt,
         DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt,  // 0x20-0x27
@@ -361,6 +360,11 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
         case 0x26:  // LWR
             // A load into the same register in the delay slot cancels our pending load, so we emulate the delay and
             // let the next load cancel it. LWL/LWR merge with the pending value instead, which never lands on its own.
+        case 0x28:  // SB
+        case 0x29:  // SH
+        case 0x2a:  // SWL
+        case 0x2b:  // SW
+        case 0x2e:  // SWR
             dependencyType = DepIfRsOrRt;
             break;
         default:

@@ -662,21 +662,31 @@ void DynaRecCPU::recLWR(uint32_t code) { recompileUnalignedLoad<false>(code); }
 
 void DynaRecCPU::recMFC0(uint32_t code) {
     BAILZERO(_Rt_);
+
+    const auto loadDelayDependency = getLoadDelayDependencyType(_Rt_);
+    gen.Ldr(w0, MemOperand(contextPointer, COP0_OFFSET(_Rd_)));
+    if (_Rd_ == 13) {
+        // Cause bit 10 follows I_STAT & I_MASK, both ways, with no latch.
+        gen.Mov(x1, (uint64_t)&PCSX::g_emulator->m_mem->m_hard[0x1070]);
+        gen.Ldr(w2, MemOperand(x1));
+        gen.Ldr(w3, MemOperand(x1, 4));
+        gen.And(w2, w2, w3);
+        gen.Tst(w2, 0x7ff);
+        gen.Cset(w1, ne);
+        gen.And(w0, w0, ~0x400);
+        gen.Orr(w0, w0, Operand(w1, LSL, 10));
+    }
+
+    if (loadDelayDependency != LoadDelayDependencyType::NoDependency) {
+        storeDelayedLoad(_Rt_, loadDelayDependency);
+        return;
+    }
+
+    // If we won't emulate the load delay, make sure to cancel any pending loads that might trample the value
     maybeCancelDelayedLoad(_Rt_);
     allocateRegWithoutLoad(_Rt_);
     m_gprs[_Rt_].setWriteback(true);
-    gen.Ldr(m_gprs[_Rt_].allocatedReg, MemOperand(contextPointer, COP0_OFFSET(_Rd_)));
-    if (_Rd_ == 13) {
-        // Cause bit 10 follows I_STAT & I_MASK, both ways, with no latch.
-        gen.Mov(x0, (uint64_t)&PCSX::g_emulator->m_mem->m_hard[0x1070]);
-        gen.Ldr(w1, MemOperand(x0));
-        gen.Ldr(w2, MemOperand(x0, 4));
-        gen.And(w1, w1, w2);
-        gen.Tst(w1, 0x7ff);
-        gen.Cset(w1, ne);
-        gen.And(m_gprs[_Rt_].allocatedReg, m_gprs[_Rt_].allocatedReg, ~0x400);
-        gen.Orr(m_gprs[_Rt_].allocatedReg, m_gprs[_Rt_].allocatedReg, Operand(w1, LSL, 10));
-    }
+    gen.Mov(m_gprs[_Rt_].allocatedReg, w0);
 }
 
 // TODO: Constant propagation for MFLO/HI, read the result from register if possible instead of reading memory again

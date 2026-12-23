@@ -786,19 +786,7 @@ void DynaRecCPU::recompileLoadWithDelay(uint32_t code, LoadDelayDependencyType t
                 break;
         }
 
-        if (type == LoadDelayDependencyType::DependencyAcrossBlocks) {
-            const auto delayedLoadValueOffset = (uintptr_t)&m_runtimeLoadDelay.value - (uintptr_t)this;
-            const auto isActiveOffset = (uintptr_t)&m_runtimeLoadDelay.active - (uintptr_t)this;
-            const auto indexOffset = (uintptr_t)&m_runtimeLoadDelay.index - (uintptr_t)this;
-            gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-            gen.mov(Xbyak::util::byte[contextPointer + isActiveOffset], 1);
-            gen.mov(dword[contextPointer + indexOffset], _Rt_);
-        } else {
-            auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad];
-            const auto delayedLoadValueOffset = (uintptr_t)&delayedLoad.value - (uintptr_t)this;
-            delayedLoad.index = _Rt_;
-            gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-        }
+        storeDelayedLoad(_Rt_, type);
     }
 }
 
@@ -958,20 +946,7 @@ void DynaRecCPU::recompileUnalignedLoad(uint32_t code) {
         return;
     }
 
-    m_delayedLoadInfo[m_currentDelayedLoad].active = true;
-    if (loadDelayDependency == LoadDelayDependencyType::DependencyAcrossBlocks) {
-        const auto delayedLoadValueOffset = (uintptr_t)&m_runtimeLoadDelay.value - (uintptr_t)this;
-        const auto isActiveOffset = (uintptr_t)&m_runtimeLoadDelay.active - (uintptr_t)this;
-        const auto indexOffset = (uintptr_t)&m_runtimeLoadDelay.index - (uintptr_t)this;
-        gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-        gen.mov(Xbyak::util::byte[contextPointer + isActiveOffset], 1);
-        gen.mov(dword[contextPointer + indexOffset], _Rt_);
-    } else {
-        auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad];
-        const auto delayedLoadValueOffset = (uintptr_t)&delayedLoad.value - (uintptr_t)this;
-        delayedLoad.index = _Rt_;
-        gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-    }
+    storeDelayedLoad(_Rt_, loadDelayDependency);
 }
 
 void DynaRecCPU::recLWL(uint32_t code) { recompileUnalignedLoad<true>(code); }
@@ -1414,23 +1389,32 @@ void DynaRecCPU::recBCz(uint32_t code) {
 
 void DynaRecCPU::recMFC0(uint32_t code) {
     BAILZERO(_Rt_);
-    maybeCancelDelayedLoad(_Rt_);
-    allocateRegWithoutLoad(_Rt_);
-    m_gprs[_Rt_].setWriteback(true);
 
-    gen.mov(m_gprs[_Rt_].allocatedReg, dword[contextPointer + COP0_OFFSET(_Rd_)]);
+    const auto loadDelayDependency = getLoadDelayDependencyType(_Rt_);
+    gen.mov(eax, dword[contextPointer + COP0_OFFSET(_Rd_)]);
     if (_Rd_ == 13) {
         // Cause bit 10 follows I_STAT & I_MASK, both ways, with no latch.
-        gen.mov(rax, (uint64_t)&PCSX::g_emulator->m_mem->m_hard[0x1070]);
-        gen.mov(ecx, dword[rax]);
-        gen.and_(ecx, dword[rax + 4]);
-        gen.and_(ecx, 0x7ff);
+        gen.mov(rcx, (uint64_t)&PCSX::g_emulator->m_mem->m_hard[0x1070]);
+        gen.mov(edx, dword[rcx]);
+        gen.and_(edx, dword[rcx + 4]);
+        gen.and_(edx, 0x7ff);
         gen.setnz(cl);
         gen.movzx(ecx, cl);
         gen.shl(ecx, 10);
-        gen.and_(m_gprs[_Rt_].allocatedReg, ~0x400);
-        gen.or_(m_gprs[_Rt_].allocatedReg, ecx);
+        gen.and_(eax, ~0x400);
+        gen.or_(eax, ecx);
     }
+
+    if (loadDelayDependency != LoadDelayDependencyType::NoDependency) {
+        storeDelayedLoad(_Rt_, loadDelayDependency);
+        return;
+    }
+
+    // If we won't emulate the load delay, make sure to cancel any pending loads that might trample the value
+    maybeCancelDelayedLoad(_Rt_);
+    allocateRegWithoutLoad(_Rt_);
+    m_gprs[_Rt_].setWriteback(true);
+    gen.mov(m_gprs[_Rt_].allocatedReg, eax);
 }
 
 // TODO: Handle all COP0 register writes properly. Don't treat read-only field as writeable!

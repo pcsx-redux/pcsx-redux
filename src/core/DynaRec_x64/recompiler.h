@@ -594,6 +594,29 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
             m_delayedLoadInfo[other].active = false;
         }
     }
+
+    // Park the value currently in eax as a load delayed by one instruction, targeting guest register "index".
+    // Either processDelayedLoad picks it back up next instruction, or the load delay handler does at the start of
+    // the next block.
+    void storeDelayedLoad(unsigned index, LoadDelayDependencyType type) {
+        m_delayedLoadInfo[m_currentDelayedLoad].active = true;
+
+        if (type == LoadDelayDependencyType::DependencyAcrossBlocks) {
+            const auto valueOffset = (uintptr_t)&m_runtimeLoadDelay.value - (uintptr_t)this;
+            const auto isActiveOffset = (uintptr_t)&m_runtimeLoadDelay.active - (uintptr_t)this;
+            const auto indexOffset = (uintptr_t)&m_runtimeLoadDelay.index - (uintptr_t)this;
+
+            gen.mov(Xbyak::util::dword[contextPointer + valueOffset], Xbyak::util::eax);
+            gen.mov(Xbyak::util::byte[contextPointer + isActiveOffset], 1);
+            gen.mov(Xbyak::util::dword[contextPointer + indexOffset], index);
+        } else {
+            auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad];
+            const auto valueOffset = (uintptr_t)&delayedLoad.value - (uintptr_t)this;
+
+            delayedLoad.index = index;
+            gen.mov(Xbyak::util::dword[contextPointer + valueOffset], Xbyak::util::eax);
+        }
+    }
     LoadDelayDependencyType getLoadDelayDependencyType(int index);
 
     // Instruction definitions
