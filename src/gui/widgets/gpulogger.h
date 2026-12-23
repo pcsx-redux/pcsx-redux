@@ -89,6 +89,8 @@ class GPULogger {
     // The two frames of the overdraw history being compared, by frame number. Unset while ~0.
     uint64_t m_compareA = ~uint64_t(0);
     uint64_t m_compareB = ~uint64_t(0);
+    // The history they were picked in.
+    unsigned m_compareGeneration = 0;
     unsigned m_beginHighlight = 0;
     unsigned m_endHighlight = std::numeric_limits<unsigned>::max();
     union {

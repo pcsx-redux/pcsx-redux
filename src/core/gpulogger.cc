@@ -297,12 +297,10 @@ void PCSX::GPULogger::setFrame(uint64_t frame) {
         published = true;
     }
     // Keep the published frames for the comparisons. Going backwards starts them over.
-    if (m_overdrawStats) {
-        if (frame <= m_frameCounter) m_overdrawHistory.clear();
-        if (published && frame == m_frameCounter + 1) {
-            if (m_overdrawHistory.size() >= c_overdrawHistorySize) m_overdrawHistory.pop_front();
-            m_overdrawHistory.push_back({m_frameCounter, m_writtenOverdraw, m_readOverdraw});
-        }
+    if (frame <= m_frameCounter) clearOverdrawHistory();
+    if (published && frame == m_frameCounter + 1) {
+        if (m_overdrawHistory.size() >= c_overdrawHistorySize) m_overdrawHistory.pop_front();
+        m_overdrawHistory.push_back({m_frameCounter, m_writtenOverdraw, m_readOverdraw});
     }
     m_overdrawDirty = false;
     m_frameCounter = frame;
@@ -538,8 +536,19 @@ void PCSX::GPULogger::clearFrameIfRequested() {
     fill.drawResolved(gpu());
 }
 
+void PCSX::GPULogger::uploadSplit() {
+    if (m_enabled) m_uploadVram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+}
+
+void PCSX::GPULogger::uploadEnded(bool logged) {
+    if (!logged && m_startedInUpload && m_vram.data()) m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+    m_uploadVram.reset();
+    m_startedInUpload = false;
+}
+
 void PCSX::GPULogger::startNewFrame() {
-    m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+    m_startedInUpload = m_uploadVram.data() != nullptr;
+    m_vram = m_startedInUpload ? m_uploadVram : gpu()->getVRAM(GPU::Ownership::ACQUIRE);
     m_secondBankOpen = false;
     // By the time a frame's first command is logged, the decoder has already applied its state change. A
     // log started or cleared mid-frame has no boundary yet, and starts from the state at its first command,
@@ -548,6 +557,9 @@ void PCSX::GPULogger::startNewFrame() {
 }
 
 void PCSX::GPULogger::replay(GPU* gpu) {
+    // The commands leave the drawing environment and the display mode of the frame behind. The GPU goes on with
+    // the ones it has now.
+    const auto live = gpu->drawEnvironment();
     // The snapshot holds every row getVRAM() returned, which includes the 2MB bank.
     if (m_vram.data()) {
         const int rows = m_vram.size() / (1024 * sizeof(uint16_t));
@@ -555,12 +567,15 @@ void PCSX::GPULogger::replay(GPU* gpu) {
         // The last pass may have left another texture page or drawing area behind, through an edit or a
         // disabled node, and a sprite drawn before the frame sets its own would use it.
         gpu->restoreDrawEnvironment(m_environment);
+        gpu->setReplayDisplayMode(m_environment.displayMode());
     }
     // Each command draws in the field it was logged in, not in the one the GPU is in now.
     const int8_t oldField = gpu->m_fieldOverride;
     for (auto& node : m_list) {
         if (!node.enabled) continue;
         if (node.field >= 0) gpu->m_fieldOverride = node.field;
+        if (dynamic_cast<GPU::CtrlDisplayMode*>(&node)) gpu->setReplayDisplayMode(node.value);
+        if (dynamic_cast<GPU::CtrlReset*>(&node)) gpu->setReplayDisplayMode(0x08000000);
         if (node.overlay && !node.overlay->empty()) {
             node.executeEdited(gpu, *node.overlay);
         } else {
@@ -568,6 +583,8 @@ void PCSX::GPULogger::replay(GPU* gpu) {
         }
     }
     gpu->m_fieldOverride = oldField;
+    gpu->restoreDrawEnvironment(live);
+    gpu->setReplayDisplayMode(live.displayMode());
     gpu->vblank(true);
 }
 

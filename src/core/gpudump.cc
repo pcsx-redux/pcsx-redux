@@ -281,8 +281,9 @@ bool PCSX::GPUDumpPlayer::load(IO<File> file) {
 void PCSX::GPUDumpPlayer::rewind() {
     if (!m_gpu) return;
     m_frame = 0;
-    m_logger.clearFrameLog();
-    m_logger.setFrame(0);
+    // The state restoration is not part of the first frame, which starts from the VRAM it leaves.
+    const bool logging = m_logger.isLogging();
+    m_logger.setLogging(false);
     m_reader.rewind();
     m_gpu->writeStatus(0x00000000);
     m_gpu->clearVRAM();
@@ -303,6 +304,9 @@ void PCSX::GPUDumpPlayer::rewind() {
         }
         execute(packet);
     }
+    m_logger.setLogging(logging);
+    m_logger.clearFrameLog();
+    m_logger.setFrame(0);
     m_traceStart = start;
 }
 

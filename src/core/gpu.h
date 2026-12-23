@@ -185,6 +185,8 @@ class GPU {
     bool hasPendingReadback() { return m_readFifo->size() != 0; }
     // The last word written for a given GP1 command.
     uint32_t getStatusControl(uint8_t cmd) const { return m_statusControl[cmd]; }
+    // The logger's replay sets the display mode its commands were sent in, which decides whether they skip rows.
+    void setReplayDisplayMode(uint32_t value) { m_statusControl[8] = value; }
     // The last GP0(E3h), GP0(E4h) and GP0(E5h) words, low 24 bits.
     uint32_t getDrawingStartRaw() const { return m_drawingStartRaw; }
     uint32_t getDrawingEndRaw() const { return m_drawingEndRaw; }
@@ -703,11 +705,7 @@ class GPU {
         }
         BlitRamVram(BlitRamVram &&) = delete;
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
-        void reset() override {
-            m_state = READ_COMMAND;
-            m_data.clear();
-            m_rowsLanded = 0;
-        }
+        void reset() override;
         // GP1(01h) during an unfinished upload: writes the partial row, then the upload ends.
         void flushHeldRow();
         bool isInside(unsigned x, unsigned y) override {

@@ -781,6 +781,19 @@ TEST_F(GPULoggerHitTest, ReplayFollowsTheDisplayMode) {
     }
 }
 
+// The overdraw history starts over when the frames go backwards, with the statistics on or off, so it never
+// holds the same frame number twice.
+TEST_F(GPULoggerHitTest, OverdrawHistoryRestartsWhenFramesGoBack) {
+    ASSERT_FALSE(logger()->m_overdrawStats);
+    logger()->setFrame(1);
+    logger()->setFrame(2);
+    const auto generation = logger()->getOverdrawGeneration();
+    logger()->setFrame(3);
+    EXPECT_EQ(logger()->getOverdrawGeneration(), generation);
+    logger()->setFrame(0);
+    EXPECT_NE(logger()->getOverdrawGeneration(), generation);
+}
+
 // Every GP0 and GP1 word is logged, including the ones the GPU does nothing with.
 TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
     logger()->clearFrameLog();

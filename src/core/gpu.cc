@@ -1441,6 +1441,13 @@ void PCSX::GPU::BlitRamVram::landRows(const uint16_t *src, size_t pixels) {
     for (; m_rowsLanded < rows; m_rowsLanded++) writeRow(m_gpu, m_rowsLanded, src, a.w);
 }
 
+void PCSX::GPU::BlitRamVram::reset() {
+    if (m_state == READ_PIXELS) m_gpu->m_logger->uploadEnded(false);
+    m_state = READ_COMMAND;
+    m_data.clear();
+    m_rowsLanded = 0;
+}
+
 void PCSX::GPU::BlitRamVram::flushHeldRow() {
     if (m_state != READ_PIXELS) return;
     const uint16_t *src = reinterpret_cast<const uint16_t *>(m_data.data());
@@ -1505,6 +1512,7 @@ void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, ui
                     data.acquire(std::move(m_data));
                     m_data.clear();
                 } else {
+                    if ((m_rowsLanded == 0) && (m_data.size() / 2 >= m_stride)) m_gpu->m_logger->uploadSplit();
                     landRows(reinterpret_cast<const uint16_t *>(m_data.data()), m_data.size() / 2);
                 }
             }
@@ -1514,6 +1522,7 @@ void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, ui
         m_state = READ_COMMAND;
         m_gpu->m_defaultProcessor.setActive();
         m_gpu->m_logger->addNode(*this, origin, origvalue, length);
+        m_gpu->m_logger->uploadEnded(true);
         landRows(data.data<uint16_t>(), size_t(m_stride) * decoded().h);
         m_rowsLanded = 0;
     }

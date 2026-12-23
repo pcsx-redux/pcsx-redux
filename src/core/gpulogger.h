@@ -94,6 +94,7 @@ class GPULogger {
         if (enabled && !m_enabled) clearFrameLog();
         m_enabled = enabled;
     }
+    bool isLogging() const { return m_enabled; }
     size_t loggedCount() const { return m_list.size(); }
     GPU::LoggedList& frameLog() { return m_list; }
     void clearFrameLog() {
@@ -102,6 +103,7 @@ class GPULogger {
         // or published by the next setFrame().
         m_pendingNewFrame = true;
         m_overdrawDirty = false;
+        m_vram.reset();
         // Commands since the last frame boundary have run, so the log restarts from the state at its next one.
         m_frameEnvironmentValid = false;
     }
@@ -155,6 +157,11 @@ class GPULogger {
             addNodeInternal(new T(data), origin, value, length, clipped, overdrawKindOf<T>());
         }
     }
+    // Called before the first row of a GP0(A0h) upload is written ahead of its last word. The upload is logged
+    // when that word arrives, so a frame starting before then starts from the VRAM as it is now.
+    void uploadSplit();
+    // Called when an upload ends. One cut short is not logged, so what it wrote is part of the starting VRAM.
+    void uploadEnded(bool logged);
     float getGuestFPS() const { return m_guestFPS; }
     const OverdrawStats& getWrittenOverdraw() const { return m_writtenOverdraw; }
     const OverdrawStats& getReadOverdraw() const { return m_readOverdraw; }
@@ -166,16 +173,20 @@ class GPULogger {
     // The statistics of the last frames, oldest first. It restarts when the frames go backwards, such as when
     // the dump player rewinds or seeks.
     const std::deque<OverdrawFrame>& getOverdrawHistory() const { return m_overdrawHistory; }
-    void clearOverdrawHistory() { m_overdrawHistory.clear(); }
+    void clearOverdrawHistory() {
+        m_overdrawHistory.clear();
+        m_overdrawGeneration++;
+    }
+    // Changes each time the history starts over, since frame numbers repeat after that.
+    unsigned getOverdrawGeneration() const { return m_overdrawGeneration; }
     // Reading the counts back stalls the GL pipeline once per frame, so it only runs when asked for.
     bool m_overdrawStats = false;
     void replay(GPU*);
     // Whether the log holds a frame that saveFrame() can write.
     bool canSaveFrame() const;
     // Writes the logged frame as a one-frame GPU dump: the state the frame started with, then the enabled nodes
-    // with their edits. It draws what replay() does, except for the rows skipped in 480i: a dump plays from the
-    // frame's own display mode and never deinterlaces, while replay follows the GPU's current mode and the
-    // Deinterlace setting. A dump holds 1MB of VRAM, so a frame that had the second bank open is refused.
+    // with their edits. It draws what replay() does, except that a dump never deinterlaces, while replay follows
+    // the Deinterlace setting. A dump holds 1MB of VRAM, so a frame that had the second bank open is refused.
     // Returns false if the frame cannot be saved, leaving an existing file alone, or if writing the file fails.
     bool saveFrame(const std::filesystem::path& path);
     void highlight(GPU::Logged* node, bool only = false);
@@ -262,8 +273,12 @@ class GPULogger {
     // Four counts per pixel, one per kind of command, in the order of OverdrawKind.
     std::vector<float> m_writtenOverdrawPixels, m_readOverdrawPixels;
     std::deque<OverdrawFrame> m_overdrawHistory;
+    unsigned m_overdrawGeneration = 0;
     GPU::LoggedList m_list;
     Slice m_vram;
+    // The VRAM before an upload still in progress, and whether the logged frame started from it.
+    Slice m_uploadVram;
+    bool m_startedInUpload = false;
     GPU::DrawEnvironment m_environment = {};
     // Read at each frame boundary, before the frame's first command changes it.
     GPU::DrawEnvironment m_frameEnvironment = {};

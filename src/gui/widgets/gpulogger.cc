@@ -546,8 +546,9 @@ void PCSX::Widgets::GPULogger::drawOverdrawHistory(PCSX::GPULogger* logger) {
     auto& history = logger->getOverdrawHistory();
     std::string label = fmt::format(f_("Overdraw per frame ({} frames)###OverdrawHistory"), history.size());
     if (!ImGui::TreeNode(label.c_str())) return;
-    if (ImGui::Button(_("Clear"))) {
-        logger->clearOverdrawHistory();
+    if (ImGui::Button(_("Clear"))) logger->clearOverdrawHistory();
+    if (m_compareGeneration != logger->getOverdrawGeneration()) {
+        m_compareGeneration = logger->getOverdrawGeneration();
         m_compareA = m_compareB = ~uint64_t(0);
     }
     ImGui::SameLine();

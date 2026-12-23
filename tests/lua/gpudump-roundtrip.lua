@@ -59,10 +59,17 @@ local function checkLogger(path)
     PCSX.GPU.DumpPlayer.step()
     PCSX.GPU.DumpPlayer.step()
     local again = PCSX.GPU.DumpPlayer.getLoggedCount()
+    -- The second frame logged on its own.
     PCSX.GPU.DumpPlayer.setLogging(false)
-    print(string.format('%s: player logger %d then %d commands, %d after a rewind', path, first, second, again))
-    -- The first list also holds the restore sequence that rewind() plays before the first frame.
-    return first > 0 and second > 0 and second < first and second == again
+    PCSX.GPU.DumpPlayer.rewind()
+    PCSX.GPU.DumpPlayer.step()
+    PCSX.GPU.DumpPlayer.setLogging(true)
+    PCSX.GPU.DumpPlayer.step()
+    local alone = PCSX.GPU.DumpPlayer.getLoggedCount()
+    PCSX.GPU.DumpPlayer.setLogging(false)
+    print(string.format('%s: player logger %d then %d commands, %d after a rewind, %d alone', path, first, second,
+                        again, alone))
+    return first > 0 and second > 0 and second == alone and second == again
 end
 
 -- A frame that sends no commands shows an empty list, not the previous frame's commands. Two VSync
@@ -138,13 +145,9 @@ local function checkOverlay(path)
     if not PCSX.GPU.DumpPlayer.load(path) then return false end
     local player = PCSX.GPU.DumpPlayer
     player.setLogging(true)
-    player.rewind()
-    local busiest, busiestFrame = 0, 0
-    while player.step() do
-        local logged = player.getLoggedCount()
-        if logged > busiest then busiest, busiestFrame = logged, player.getFrame() end
-    end
-    player.seek(busiestFrame)
+    -- The first frame draws the background of the shell, which shows every edit.
+    local frame = 1
+    player.seek(frame)
     local count = player.getLoggedCount()
     player.replay()
     local a = player.getVRAM()
@@ -157,7 +160,7 @@ local function checkOverlay(path)
     local seen = {}
     for name, n in pairs(names) do seen[#seen + 1] = string.format('%s x%d', name, n) end
     table.sort(seen)
-    print(string.format('%s: overlay frame %d nodes: %s', path, busiestFrame, table.concat(seen, ', ')))
+    print(string.format('%s: overlay frame %d nodes: %s', path, frame, table.concat(seen, ', ')))
     local edited, b, c = 0, -1, -1
     if found then
         -- Pure blue, against the shell's white-on-grey drawing.
@@ -196,15 +199,10 @@ local function checkRetype(path, everyNode)
     if not PCSX.GPU.DumpPlayer.load(path) then return false end
     local player = PCSX.GPU.DumpPlayer
     player.setLogging(true)
-    player.rewind()
-    local busiest, busiestFrame = 0, 0
-    while player.step() do
-        local logged = player.getLoggedCount()
-        if logged > busiest then busiest, busiestFrame = logged, player.getFrame() end
-    end
-    -- The written dump's last frame holds the primitives; the one before it, the state restoration.
-    if everyNode then busiestFrame = player.getFrame() end
-    player.seek(busiestFrame)
+    -- The first frame of the shell draws its background, which shows every edit. The written dump's last frame
+    -- holds the primitives.
+    local frame = everyNode and player.getFrameCount() or 1
+    player.seek(frame)
     local count = player.getLoggedCount()
     player.replay()
     local a = player.getVRAM()
@@ -291,7 +289,7 @@ local function checkRetype(path, everyNode)
     player.setLogging(false)
     print(string.format(
               '%s: retype frame %d: semi %d/%d nodes changed, Gouraud %d/%d flat nodes changed (%d already Gouraud), raw texture %d/%d changed (%d from logged), %d pixels after revert',
-              path, busiestFrame, semiChanged, semiNodes, flatChanged, flatNodes, gouraudNodes, rawChanged, rawNodes,
+              path, frame, semiChanged, semiNodes, flatChanged, flatNodes, gouraudNodes, rawChanged, rawNodes,
               rawUnmodulated, reverted))
     if everyNode and (semiChanged ~= semiNodes or flatChanged ~= flatNodes or rawChanged ~= rawNodes or
         rawUnmodulated == 0) then
@@ -588,9 +586,7 @@ local function checkSaveFrame(path, setup)
     edit('untextured, doubled', function(i)
         return player.setNodeTextured(i, false) and player.setNodeDoubleColors(i, true)
     end)
-    -- Not on the shell's frame, which sets the display mode: with that node disabled, replay keeps the mode
-    -- the GPU has now, and the saved frame the one it started with.
-    for parity = 0, setup and 1 or -1 do
+    for parity = 0, 1 do
         local disabled = {}
         for i = parity, count - 1, 2 do
             player.setNodeEnabled(i, false)
@@ -606,13 +602,12 @@ local function checkSaveFrame(path, setup)
             if n == 1 then first = readDisplaySetup(s.file) end
             player.step()
             diffs = countDiffs(s.vram, player.getVRAM())
-            -- The state restoration is logged in the same frame, ahead of the saved commands.
             local expected = {}
             for i, name in ipairs(names) do
                 if not (s.disabled and s.disabled[i - 1]) then expected[#expected + 1] = name end
             end
-            local offset = player.getLoggedCount() - #expected
-            for i, name in ipairs(expected) do same = same and player.getNodeName(offset + i - 1) == name end
+            same = player.getLoggedCount() == #expected
+            for i, name in ipairs(expected) do same = same and player.getNodeName(i - 1) == name end
             same = same and not player.step()
         end
         if diffs ~= 0 or not same then
