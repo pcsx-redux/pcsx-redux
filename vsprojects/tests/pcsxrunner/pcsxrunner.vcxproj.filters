@@ -357,6 +357,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-cdrom-flags.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-load-delay.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-pad.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

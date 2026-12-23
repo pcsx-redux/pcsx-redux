@@ -594,6 +594,10 @@ class R3000Acpu {
         m_currentDelayedLoad ^= 1;
         flushCurrentDelayedLoad();
     }
+    // A save state holds the load in flight the way the interpreter keeps it. Called before a state is taken from
+    // this CPU, and after one was put into it.
+    virtual void exportDelayedLoad() {}
+    virtual void importDelayedLoad() {}
 
   protected:
     R3000Acpu(const std::string &name) : m_name(name) {}

@@ -439,6 +439,7 @@ void fillThumbnail(PCSX::SaveStates::Thumbnail& thumbnail) {
 }  // namespace
 
 std::string PCSX::SaveStates::save() {
+    g_emulator->m_cpu->exportDelayedLoad();
     SaveState state = constructSaveState();
     SaveStateWrapper wrapper(state);
 
@@ -478,6 +479,7 @@ std::string PCSX::SaveStates::save() {
 }
 
 void PCSX::SaveStates::capture(SaveState& state) {
+    g_emulator->m_cpu->exportDelayedLoad();
     SaveStateWrapper wrapper(state);
 
     state.get<SaveStateInfoField>().get<VersionString>().value = "PCSX-Redux SaveState v4";
@@ -530,6 +532,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_cpu->invalidateCache();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
+    g_emulator->m_cpu->importDelayedLoad();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
@@ -772,6 +775,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_allocTracker->reset();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
+    g_emulator->m_cpu->importDelayedLoad();
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
     if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();
