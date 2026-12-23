@@ -30,6 +30,7 @@
 #include "core/sio.h"
 #include "gui/widgets/filedialog.h"
 #include "imgui.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -38,8 +39,13 @@ namespace Widgets {
 
 class MemcardManager {
   public:
-    MemcardManager(bool& show, std::vector<std::string>& favorites)
+    typedef Setting<int, TYPESTRING("IconSize"), 32> IconSize;
+    typedef Setting<bool, TYPESTRING("PocketstationIcons"), false> PocketstationIcons;
+    typedef Settings<IconSize, PocketstationIcons> ViewSettings;
+
+    MemcardManager(bool& show, ViewSettings& view, std::vector<std::string>& favorites)
         : m_show(show),
+          m_view(view),
           m_importMemoryCardDialog(l_("Import Memory Card file"), favorites),
           m_exportMemoryCardDialog(l_("Export Memory Card file"), favorites),
           m_pocketstationBiosDialog(l_("Select Pocketstation BIOS"), favorites) {}
@@ -52,11 +58,13 @@ class MemcardManager {
     void initTextures();
 
   private:
-    int m_iconSize = 32;  // The width and length of the icon images
-    bool m_drawPocketstationIcons = false;
+    ViewSettings& m_view;
+    int& m_iconSize = m_view.get<IconSize>().value;  // The width and length of the icon images
+    bool& m_drawPocketstationIcons = m_view.get<PocketstationIcons>().value;
     std::vector<std::pair<std::string, std::unique_ptr<uint8_t[]>>> m_undo;
 
     GLuint m_iconTextures[15] = {0};
+    bool m_texturesArePocketstation = false;
 
     clip::image getIconRGBA8888(const SIO::McdBlock& block);
 

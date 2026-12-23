@@ -26,6 +26,7 @@
 #include "gui/widgets/zoomable-image.h"
 #include "imgui.h"
 #include "support/eventbus.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -35,7 +36,22 @@ namespace Widgets {
 
 class RAMViewer : public ZoomableImage {
   public:
-    RAMViewer(bool &show);
+    typedef Setting<bool, TYPESTRING("Hex"), true> Hex;
+    typedef Setting<bool, TYPESTRING("Greyscale"), true> Greyscale;
+    typedef Setting<bool, TYPESTRING("Grid"), true> Grid;
+    typedef Setting<bool, TYPESTRING("Reads"), true> Reads;
+    typedef Setting<bool, TYPESTRING("Writes"), true> Writes;
+    typedef Setting<bool, TYPESTRING("Execution"), true> Execution;
+    typedef SettingColor<TYPESTRING("ReadColor"), 0x00ff00bf> ReadColor;
+    typedef SettingColor<TYPESTRING("WriteColor"), 0xff0000bf> WriteColor;
+    typedef SettingColor<TYPESTRING("ExecColor"), 0x4d80ffbf> ExecColor;
+    typedef SettingColor<TYPESTRING("GridColor"), 0x808080cc> GridColor;
+    typedef SettingFloat<TYPESTRING("DecayHalfLife"), 1000, 1> DecayHalfLife;
+    typedef Settings<Hex, Greyscale, Grid, Reads, Writes, Execution, ReadColor, WriteColor, ExecColor, GridColor,
+                     DecayHalfLife>
+        ViewSettings;
+
+    RAMViewer(bool &show, ViewSettings &view);
     void draw(GUI *gui);
     void focusOn(uint32_t address, uint32_t size);
 
@@ -91,25 +107,30 @@ class RAMViewer : public ZoomableImage {
     int m_locShowHex;
     int m_locShowGreyscale;
 
+    ViewSettings &m_view;
+
     // Hex display
-    bool m_showHex = true;
+    bool &m_showHex = m_view.get<Hex>().value;
 
     // Greyscale base
-    bool m_showGreyscale = true;
+    bool &m_showGreyscale = m_view.get<Greyscale>().value;
 
     // Channel colors
-    ImVec4 m_readColor = ImVec4{0.0f, 1.0f, 0.0f, 0.75f};
-    ImVec4 m_writeColor = ImVec4{1.0f, 0.0f, 0.0f, 0.75f};
-    ImVec4 m_execColor = ImVec4{0.3f, 0.5f, 1.0f, 0.75f};
+    ReadColor::type &m_readColor = m_view.get<ReadColor>().value;
+    WriteColor::type &m_writeColor = m_view.get<WriteColor>().value;
+    ExecColor::type &m_execColor = m_view.get<ExecColor>().value;
 
     // Channel visibility
-    bool m_showRead = true;
-    bool m_showWrite = true;
-    bool m_showExec = true;
+    bool &m_showRead = m_view.get<Reads>().value;
+    bool &m_showWrite = m_view.get<Writes>().value;
+    bool &m_showExec = m_view.get<Execution>().value;
 
     // Grid
-    bool m_drawGrid = true;
-    ImVec4 m_gridColor = ImVec4{0.5f, 0.5f, 0.5f, 0.8f};
+    bool &m_drawGrid = m_view.get<Grid>().value;
+    GridColor::type &m_gridColor = m_view.get<GridColor>().value;
+
+    // In milliseconds
+    float &m_decayHalfLife = m_view.get<DecayHalfLife>().value;
 
     ShaderEditor m_editor = {"ram-viewer"};
 

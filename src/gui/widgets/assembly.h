@@ -33,6 +33,7 @@
 #include "core/system.h"
 #include "gui/widgets/filedialog.h"
 #include "support/eventbus.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -43,8 +44,22 @@ namespace Widgets {
 
 class Assembly : private Disasm {
   public:
-    Assembly(bool& show, std::vector<std::string>& favorites)
-        : m_show(show), m_listener(g_system->m_eventBus), m_symbolsFileDialog(l_("Load Symbols"), favorites) {
+    typedef Setting<bool, TYPESTRING("FollowPC"), false> FollowPC;
+    typedef Setting<bool, TYPESTRING("PseudoFilling"), true> PseudoFilling;
+    typedef Setting<bool, TYPESTRING("Pseudo"), true> Pseudo;
+    typedef Setting<bool, TYPESTRING("DelaySlotNotch"), true> DelaySlotNotch;
+    typedef Setting<bool, TYPESTRING("JumpArrows"), false> JumpArrows;
+    typedef Setting<int, TYPESTRING("Columns"), 4> Columns;
+    typedef Setting<int, TYPESTRING("Region"), 0> Region;
+    typedef Setting<bool, TYPESTRING("Symbols"), false> Symbols;
+    typedef Settings<FollowPC, PseudoFilling, Pseudo, DelaySlotNotch, JumpArrows, Columns, Region, Symbols>
+        ViewSettings;
+
+    Assembly(bool& show, ViewSettings& view, std::vector<std::string>& favorites)
+        : m_show(show),
+          m_listener(g_system->m_eventBus),
+          m_view(view),
+          m_symbolsFileDialog(l_("Load Symbols"), favorites) {
         m_listener.listen<Events::GUI::JumpToPC>([this](const auto& event) {
             m_jumpToPC = event.pc;
             m_show = true;
@@ -57,13 +72,14 @@ class Assembly : private Disasm {
 
   private:
     EventBus::Listener m_listener;
-    bool m_followPC = false;
-    bool m_pseudoFilling = true;
-    bool m_pseudo = true;
-    bool m_delaySlotNotch = true;
-    bool m_displayArrowForJumps = false;
-    int m_numColumns = 4;
-    int m_region = 0;  // index into c_regions: which physical block the view shows
+    ViewSettings& m_view;
+    bool& m_followPC = m_view.get<FollowPC>().value;
+    bool& m_pseudoFilling = m_view.get<PseudoFilling>().value;
+    bool& m_pseudo = m_view.get<Pseudo>().value;
+    bool& m_delaySlotNotch = m_view.get<DelaySlotNotch>().value;
+    bool& m_displayArrowForJumps = m_view.get<JumpArrows>().value;
+    int& m_numColumns = m_view.get<Columns>().value;
+    int& m_region = m_view.get<Region>().value;  // index into c_regions: which physical block the view shows
     char m_jumpAddressString[20];
     uint32_t m_previousPC = 0;
     FileDialog<> m_symbolsFileDialog;
@@ -119,7 +135,7 @@ class Assembly : private Disasm {
     void addMemoryEditorContext(uint32_t addr, int size);
     void addMemoryEditorSubMenu(uint32_t addr, int size);
 
-    bool m_showSymbols = false;
+    bool& m_showSymbols = m_view.get<Symbols>().value;
 
     // Range selection, in byte offsets into the region it was made in.
     int m_selectionRegion = -1;

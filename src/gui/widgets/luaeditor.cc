@@ -37,7 +37,7 @@
 #include "lua/luawrapper.h"
 #include "support/file.h"
 
-PCSX::Widgets::LuaEditor::LuaEditor(bool& show) : m_show(show) {
+PCSX::Widgets::LuaEditor::LuaEditor(bool& show, ViewSettings& view) : m_show(show), m_view(view) {
     m_text.setCompleter(
         [](std::string_view code, std::string_view text) { return completeLua(*g_emulator->m_lua, code, text); });
     std::ifstream in("pcsx.lua", std::ifstream::in);

@@ -27,6 +27,7 @@
 #include "gui/widgets/shader-editor.h"
 #include "gui/widgets/zoomable-image.h"
 #include "imgui.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -37,7 +38,19 @@ namespace Widgets {
 
 class CDRomViewer : public ZoomableImage {
   public:
-    CDRomViewer(bool &show);
+    typedef Setting<bool, TYPESTRING("Polar"), false> Polar;
+    typedef Setting<bool, TYPESTRING("Data"), true> Data;
+    typedef Setting<bool, TYPESTRING("Audio"), true> Audio;
+    typedef Setting<bool, TYPESTRING("Seeks"), true> Seeks;
+    typedef SettingColor<TYPESTRING("DataColor"), 0x00ff4dd9> DataColor;
+    typedef SettingColor<TYPESTRING("AudioColor"), 0xffb300d9> AudioColor;
+    typedef SettingColor<TYPESTRING("SeekColor"), 0x4d80ffd9> SeekColor;
+    typedef SettingFloat<TYPESTRING("DecayHalfLife"), 5000, 1> DecayHalfLife;
+    typedef Setting<bool, TYPESTRING("DriveStatus"), true> DriveStatus;
+    typedef Settings<Polar, Data, Audio, Seeks, DataColor, AudioColor, SeekColor, DecayHalfLife, DriveStatus>
+        ViewSettings;
+
+    CDRomViewer(bool &show, ViewSettings &view);
     void draw(GUI *gui);
 
     ImVec2 defaultViewSize() const override;
@@ -79,20 +92,25 @@ class CDRomViewer : public ZoomableImage {
     int m_locAudioRing;
     int m_locSeekRing;
 
+    ViewSettings &m_view;
+
     // Channel colors: data=green, audio=amber, seek=blue
-    ImVec4 m_dataColor = ImVec4{0.0f, 1.0f, 0.3f, 0.85f};
-    ImVec4 m_audioColor = ImVec4{1.0f, 0.7f, 0.0f, 0.85f};
-    ImVec4 m_seekColor = ImVec4{0.3f, 0.5f, 1.0f, 0.85f};
+    DataColor::type &m_dataColor = m_view.get<DataColor>().value;
+    AudioColor::type &m_audioColor = m_view.get<AudioColor>().value;
+    SeekColor::type &m_seekColor = m_view.get<SeekColor>().value;
 
     // Channel visibility
-    bool m_showData = true;
-    bool m_showAudio = true;
-    bool m_showSeek = true;
+    bool &m_showData = m_view.get<Data>().value;
+    bool &m_showAudio = m_view.get<Audio>().value;
+    bool &m_showSeek = m_view.get<Seeks>().value;
 
     // false = square raster (LBA row-major), true = polar disc (area-law radius)
-    bool m_polarMode = false;
+    bool &m_polarMode = m_view.get<Polar>().value;
 
-    bool m_showDriveStatus = true;
+    // In milliseconds
+    float &m_decayHalfLife = m_view.get<DecayHalfLife>().value;
+
+    bool &m_showDriveStatus = m_view.get<DriveStatus>().value;
 
     // The files of the mounted disc, to name the one under the head.
     ISO9660Index m_index;

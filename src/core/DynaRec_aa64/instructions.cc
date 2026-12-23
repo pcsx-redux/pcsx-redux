@@ -18,6 +18,8 @@
  ***************************************************************************/
 
 #include "recompiler.h"
+
+#include "core/debug.h"
 #if defined(DYNAREC_AA64)
 #define BAILZERO(x) \
     if (!(x)) {     \
@@ -715,7 +717,32 @@ void DynaRecCPU::recompileUnalignedLoad(uint32_t code) {
 void DynaRecCPU::recLWL(uint32_t code) { recompileUnalignedLoad<true>(code); }
 void DynaRecCPU::recLWR(uint32_t code) { recompileUnalignedLoad<false>(code); }
 
+void DynaRecCPU::cop0BreakpointWrapper(uint32_t code, uint32_t pc, uint32_t value) {
+    PCSX::g_emulator->m_debug->checkCop0(code, pc, value);
+}
+
+// When a COP0 breakpoint covers this move, run the breakpoints before it, with the guest registers and
+// the PC written back for the invoker to see, and end the block after the move, so that a pause stops
+// right there. Adding a COP0 breakpoint invalidates the compiled blocks, so the moves get recompiled.
+void DynaRecCPU::emitCop0BreakpointCheck(uint32_t code) {
+    if (!PCSX::g_emulator->m_debug->hasCop0Breakpoint(_Rd_, _Rs_ == 4)) return;
+    flushRegs();
+    if (!m_pcWrittenBack) {
+        gen.Mov(w3, m_pc);
+        gen.Str(w3, MemOperand(contextPointer, PC_OFFSET));
+        m_pcWrittenBack = true;
+    }
+    m_stopCompiling = true;
+    m_linkedPC = std::nullopt;  // Return to the dispatcher, which checks for a pause
+
+    gen.Ldr(arg3, MemOperand(contextPointer, GPR_OFFSET(_Rt_)));
+    gen.Mov(arg1, code);
+    gen.Mov(arg2, m_pc - 4);
+    call(cop0BreakpointWrapper);
+}
+
 void DynaRecCPU::recMFC0(uint32_t code) {
+    emitCop0BreakpointCheck(code);
     BAILZERO(_Rt_);
     maybeCancelDelayedLoad(_Rt_);
     allocateRegWithoutLoad(_Rt_);
@@ -865,6 +892,7 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
 
 // TODO: Handle all COP0 register writes properly. Don't treat read-only field as writeable!
 void DynaRecCPU::recMTC0(uint32_t code) {
+    emitCop0BreakpointCheck(code);
     if (m_gprs[_Rt_].isConst()) {
         if (_Rd_ == 13) {
             gen.Mov(w0, m_gprs[_Rt_].val & ~0xFC00);

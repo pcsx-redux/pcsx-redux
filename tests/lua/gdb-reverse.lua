@@ -143,6 +143,44 @@ function TestGdbReverse:test_reverse_continue()
     lu.assertEquals(command('z0,' .. string.format('%08x', CODE + 4) .. ',4'), 'OK')
 end
 
+-- A breakpoint on a register stops replays where it stopped the forward run: after the instruction.
+function TestGdbReverse:test_reverse_continue_register_write()
+    local N = 4
+    local bp = PCSX.addBreakpoint(9, 'GprWrite', 1, 'test')
+    local hits = {}
+    for i = 1, N do
+        lu.assertEquals(command('c'), 'T05')
+        lu.assertEquals(PCSX.getRegisters().pc, CODE + 8)
+        hits[i] = command('g')
+    end
+    for i = N - 1, 1, -1 do
+        lu.assertEquals(command('bc'), 'T05')
+        lu.assertEquals(command('g'), hits[i], 'reverse continue back to hit ' .. i)
+    end
+    bp:remove()
+end
+
+-- A snapshot is taken right after a delay slot, whose write only the replay from it can see.
+function TestGdbReverse:test_reverse_continue_register_write_at_snapshot()
+    PCSX.Assembler.New():parse([[
+        nop
+        nop
+        b     -3
+        addiu $t1, $t1, 3
+    ]]):compileToMemory(PCSX.getMemPtr(), CODE, 0x80000000)
+    PCSX.invalidateCache()
+    local bp = PCSX.addBreakpoint(9, 'GprWrite', 1, 'test')
+    lu.assertEquals(command('c'), 'T05')
+    lu.assertEquals(PCSX.getRegisters().pc, CODE)
+    local hit = command('g')
+    PCSX.createRewindState()
+    lu.assertEquals(command('s'), 'T05')
+    lu.assertEquals(command('s'), 'T05')
+    lu.assertEquals(command('bc'), 'T05')
+    lu.assertEquals(command('g'), hit)
+    bp:remove()
+end
+
 function TestGdbReverse:test_reverse_continue_drops_cop0_break()
     local bp = string.format('%08x', CODE + 4)
     lu.assertEquals(command('Z0,' .. bp .. ',4'), 'OK')

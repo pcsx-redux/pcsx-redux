@@ -254,11 +254,12 @@ void PCSX::Widgets::ShaderEditor::setLuaCompleter() {
         [](std::string_view code, std::string_view text) { return completeLua(*g_emulator->m_lua, code, text); });
 }
 
-PCSX::Widgets::ShaderEditor::ShaderEditor(const std::string &base)
+PCSX::Widgets::ShaderEditor::ShaderEditor(const std::string &base, ViewSettings *view)
     : m_baseFilename(base),
       m_defaultVS(c_defaultVertexShader),
       m_defaultPS(c_defaultPixelShader),
       m_defaultL(c_defaultLuaInvoker),
+      m_view(view ? *view : m_ownView),
       m_index(++s_index) {
     setLuaCompleter();
     setDefaults();
