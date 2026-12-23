@@ -129,6 +129,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\gpu-texel16-semi.lua = ..\tests\lua\gpu-texel16-semi.lua
 		..\tests\lua\gpu-vrange-zero.lua = ..\tests\lua\gpu-vrange-zero.lua
 		..\tests\lua\gpudump-deinterlace.lua = ..\tests\lua\gpudump-deinterlace.lua
+		..\tests\lua\gpudump-field.lua = ..\tests\lua\gpudump-field.lua
 		..\tests\lua\gpudump-roundtrip.lua = ..\tests\lua\gpudump-roundtrip.lua
 		..\tests\lua\gte-cop2-load-delay.lua = ..\tests\lua\gte-cop2-load-delay.lua
 		..\tests\lua\gte-mvmva-after-mtc2.lua = ..\tests\lua\gte-mvmva-after-mtc2.lua
