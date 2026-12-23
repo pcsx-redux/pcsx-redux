@@ -18,6 +18,7 @@ const quit = async (code, message) => {
   process.exit(code);
 };
 page.onDeath = (why) => quit(1, why);
+process.once('uncaughtException', (error) => quit(1, error.stack ?? String(error)));
 
 // The states of one run by cycle count, and how many blocks ran as compiled code while they were recorded.
 async function run(cpu, exe) {

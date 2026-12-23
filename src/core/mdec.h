@@ -37,11 +37,11 @@ class MDEC {
     uint32_t read0();
     uint32_t read1();
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    // How many blocks of that DMA1 land in the window in full. The first one that does not stops it.
-    uint32_t dma1Blocks(uint32_t madr, uint32_t bcr) const;
-    // Where the DMA1 that just started ended, if it is done moving. Otherwise the address given, until it is.
-    uint32_t dma1End(uint32_t madr) const;
+    // Whether a DMA0 still has words the MDEC has no room for.
+    bool dma0Waits() const { return m_state.dma0.active; }
+    // Takes care of MADR, BCR and the bus error by itself, as the words go out. Returns false, having done
+    // nothing, for a CHCR that isn't an MDEC out transfer.
+    bool dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dmaStopped(unsigned channel);
     void scheduledCallback0();
     void scheduledCallback1();
@@ -129,11 +129,9 @@ class MDEC {
             uint32_t left;
             uint32_t words;
             uint32_t finishing;  // All moved, and the time that takes is running.
-            uint32_t stopped;    // At the end of the RAM window.
+            uint32_t unused;     // Save states hold this structure as it is.
         } dma1;
     } m_state = {};
-    // Where in a macroblock the last DMA1 started. HW::dmaExec asks about that transfer right after it.
-    uint32_t m_dma1Start = 0;
 
     // The quant tables and the MDEC(3) matrix. The decoder that reads them is shared with tools/mdec.
     MDECDecoder::Tables m_tables;

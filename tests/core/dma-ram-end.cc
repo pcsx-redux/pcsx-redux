@@ -29,6 +29,7 @@
 
 #include "core/arguments.h"
 #include "core/commandline.h"
+#include "core/debug.h"
 #include "core/gpu.h"
 #include "core/mdec-decoder.h"
 #include "core/mdec.h"
@@ -727,6 +728,87 @@ TEST_F(MDECRamEnd, Picture24bppTakenInTwoTransfers) {
         }
         EXPECT_EQ(words, c.words);
     }
+}
+
+// MADR steps over the neighbour of each 8x8 block, so where the words go decides if a block fits, not their count.
+TEST_F(MDECRamEnd, FirstBlockEndsPastTheWindow) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, 0x7fff80, (1 << 16) | 32, 0x01000200);
+    EXPECT_TRUE(error());
+    EXPECT_EQ(m_hw->read32(0x1f801090), 0x7fff80u);
+    EXPECT_EQ(m_hw->read32(0x1f801094), (1u << 16) | 32);
+}
+
+TEST_F(MDECRamEnd, SecondBlockEndsPastTheWindow) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, 0x7fff08, c_outBcr, 0x01000200);
+    EXPECT_TRUE(error());
+    EXPECT_EQ(m_hw->read32(0x1f801090), 0x7fff18u);
+    EXPECT_EQ(m_hw->read32(0x1f801094), (15u << 16) | 32);
+}
+
+// 736 words from the middle of a macroblock move MADR by 706, which is all there is room for.
+TEST_F(MDECRamEnd, Picture24bppEndsWithTheWindow) {
+    setUpMdec();
+    dmaIn(0x30000020, c_stream);
+    dma(1, 0x40000, (1 << 16) | 32, 0x01000200);
+    dma(1, c_window - 706 * 4, (23 << 16) | 32, 0x01000200);
+    EXPECT_FALSE(error());
+    EXPECT_EQ(m_hw->read32(0x1f801090), c_window);
+    EXPECT_EQ(m_hw->read32(0x1f801094), 32u);
+}
+
+// A DMA1 that waits for a picture leaves its registers alone, also when CHCR is written again.
+TEST_F(MDECRamEnd, WaitingDMA1StartedAgain) {
+    setUpMdec();
+    memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    m_hw->write32(0x1f801098, 0x01000200);
+    EXPECT_EQ(m_hw->read32(0x1f801090), c_picture);
+    EXPECT_EQ(m_hw->read32(0x1f801094), c_outBcr);
+    dmaIn(0x38000020, c_stream);
+    EXPECT_FALSE(error());
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), m_ref[i]) << i;
+    EXPECT_EQ(m_hw->read32(0x1f801094), 32u);
+}
+
+// The same for a DMA0 that waits because the MDEC doesn't ask for input.
+TEST_F(MDECRamEnd, WaitingDMA0StartedAgain) {
+    setUpMdec();
+    memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+    m_hw->write32(0x1f801824, 0x20000000);
+    dmaIn(0x38000020, c_stream);
+    m_hw->write32(0x1f801088, 0x01000201);
+    EXPECT_FALSE(error());
+    m_hw->write32(0x1f801824, 0x60000000);
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), m_ref[i]) << i;
+}
+
+// Breakpoints see the words that are written, not the neighbour's lines between them.
+TEST_F(MDECRamEnd, BreakpointsOnTheWordsDMA1Writes) {
+    using PCSX::Debug;
+    setUpMdec();
+    m_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>().get<PCSX::Emulator::DebugSettings::Debug>().value =
+        true;
+    unsigned written = 0, skipped = 0;
+    auto count = [](unsigned &hits) {
+        return [&hits](const Debug::Breakpoint *, uint32_t, unsigned, const char *) {
+            hits++;
+            return true;
+        };
+    };
+    m_emulator->m_debug->addBreakpoint(0x80000000 + c_picture + 0x80, Debug::BreakpointType::Write, 4, "test",
+                                       count(written));
+    m_emulator->m_debug->addBreakpoint(0x80000000 + c_picture + 0x10, Debug::BreakpointType::Write, 4, "test",
+                                       count(skipped));
+    dma(1, c_picture, (1 << 16) | 32, 0x01000200);
+    EXPECT_EQ(written, 0u);
+    dmaIn(0x38000020, c_stream);
+    EXPECT_EQ(written, 1u);
+    EXPECT_EQ(skipped, 0u);
 }
 
 TEST_F(MDECRamEnd, BlockCountZeroRunsOutOfTheWindow) {

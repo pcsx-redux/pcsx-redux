@@ -60,6 +60,10 @@ class CDRom {
     void defaultFirstSectorPlayed() {
         if (m_status == Status::PlayingCDDA) m_firstSectorPlayed = true;
     }
+    // Save states don't have m_pastSector, which only the drive status window reads.
+    void headRestored() {
+        m_pastSector = m_sectorReadSinceSeek || ((m_status == Status::PlayingCDDA) && m_firstSectorPlayed);
+    }
     // Save states without skipCommands: a pending jump is a single command's.
     void defaultSkipCommands() {
         m_skipCommands = 1;
