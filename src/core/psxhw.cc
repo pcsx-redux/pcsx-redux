@@ -730,11 +730,9 @@ void PCSX::HW::write32(uint32_t add, uint32_t value) {
         case 0x1f8010d0:
             g_emulator->m_mem->setMADR<5>(value);
             return;
-#if 0
-        case 0x1f8010d8:
-            dmaExec<5>(value);  // DMA5 chcr (PIO DMA)
+        case 0x1f8010d8:  // DMA5 chcr (PIO DMA), which moves nothing
+            g_emulator->m_mem->setCHCR<5>(value & c_chcrMask);
             return;
-#endif
         case 0x1f8010e0:
             g_emulator->m_mem->setMADR<6>(value);
             return;

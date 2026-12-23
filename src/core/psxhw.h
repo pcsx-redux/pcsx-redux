@@ -39,6 +39,8 @@ class HW {
     void write32(uint32_t add, uint32_t value);
 
   private:
+    // The CHCR bits that DMA0 to DMA5 keep (SCPH-1001, 5501, 7001).
+    static constexpr uint32_t c_chcrMask = 0x71770703;
     void clearDelaySizeBit30(uint32_t hwadd);
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
@@ -53,6 +55,8 @@ class HW {
         if constexpr (n == 6) {
             // Only bits 24, 28 and 30 of DMA6 CHCR are writable; bit 1 (step backwards) always reads 1.
             chcr = (chcr & 0x51000000) | 0x00000002;
+        } else {
+            chcr &= c_chcrMask;
         }
         mem->setCHCR<n>(chcr);
         if (!(chcr & 0x01000000)) dmaBusyCleared(n);

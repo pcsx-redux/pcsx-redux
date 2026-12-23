@@ -50,6 +50,13 @@ static uint32_t dmaAddress(uint32_t addr) {
 }
 static uint32_t dmaStep(uint32_t chcr) { return (chcr & 2) ? uint32_t(-4) : 4u; }
 
+// DMA reads need 1F801014h bits 24-27 at 2 or more, which libspu sets. With the 0 the BIOS leaves there, the
+// strobe is too short: a block starts with FFFFh, everything else comes one halfword late, and the last one is
+// lost (SCPH-1001, 5501, 7001). The FFFFh a console puts in the middle now and then is left out.
+static bool spuReadsLate() {
+    return (PCSX::g_emulator->m_mem->readHardwareRegister<0x1014>() & 0x2f000000) == 0x20000000;
+}
+
 // Moves `words` words at madr between RAM and the FIFO. False if they run out of the window.
 static bool dma4Block(uint32_t chcr, uint32_t madr, uint32_t words) {
     auto &mem = PCSX::g_emulator->m_mem;
@@ -60,6 +67,8 @@ static bool dma4Block(uint32_t chcr, uint32_t madr, uint32_t words) {
                                        spu->getTransferAddr(), words * 4, madr);
     uint32_t i = 0;
     uint16_t last = 0;
+    const bool late = !toSpu && spuReadsLate();
+    uint16_t before = 0xffff;
     for (; i < words; i++) {
         const uint32_t addr = madr + i * step;
         if (!mem->dmaReaches(addr)) break;
@@ -73,6 +82,12 @@ static bool dma4Block(uint32_t chcr, uint32_t madr, uint32_t words) {
                 last = p[1];
             } else {
                 p[0] = p[1] = last;
+            }
+            if (late) {
+                const uint16_t next = p[1];
+                p[1] = p[0];
+                p[0] = before;
+                before = next;
             }
             mem->msanDmaWrite(addr, 4);
             PCSX::g_emulator->m_cpu->Clear(addr, 1);
@@ -232,10 +247,11 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
     if ((chcr & 0x00000600) == 0) return dma4Sync0(chcr);
     // Blocks and chopping together never finish. SCPH-1001 and 5501 lock up, 7001 goes on without it.
     if ((chcr & 0x00000700) == 0x00000300) return true;
-    // Sync 1 that is forced (bit 28), steps backwards (bit 1), that the SPU is not asking for yet, or with
-    // blocks its FIFO has no room for.
+    // Sync 1 that is forced (bit 28), steps backwards (bit 1), that the SPU is not asking for yet, with
+    // blocks its FIFO has no room for, or that reads with too short a strobe.
     if ((chcr & 0x00000600) == 0x00000200 &&
-        ((chcr & 0x10000002) || !spuRequests(chcr) || (bcr & 0xffff) > c_spuFifoWords)) {
+        ((chcr & 0x10000002) || !spuRequests(chcr) || (bcr & 0xffff) > c_spuFifoWords ||
+         (!(chcr & 1) && spuReadsLate()))) {
         return dma4Sync1(chcr);
     }
     auto &mem = PCSX::g_emulator->m_mem;
