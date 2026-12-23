@@ -57,7 +57,7 @@ class GPUDump {
     float m_zoom = 1.0f;
     std::string m_error;
     bool m_showLogger = false;
-    GPULogger m_logger{m_showLogger};
+    GPULogger m_logger;
 };
 
 }  // namespace Widgets
