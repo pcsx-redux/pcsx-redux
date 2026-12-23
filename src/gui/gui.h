@@ -643,6 +643,10 @@ class GUI final : public UI {
     std::vector<std::pair<std::filesystem::path, std::string>> getNamedSaveStates();
     std::string buildSaveStateFilename(int i);
     std::string buildSaveStateFilename(std::string name);
+    // The one save state that all the games share.
+    std::string buildGlobalSaveStateFilename();
+    // Adds PCSX.GUI.SaveStates, with the PCSX.GUI table on the top of the stack.
+    void setLuaSaveStates(Lua L);
     bool saveStateExists(std::filesystem::path filename);
     void saveScreenShot();
     bool reportGLErrors() { return m_reportGLErrors; }

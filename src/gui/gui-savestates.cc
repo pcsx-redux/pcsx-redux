@@ -17,6 +17,7 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <algorithm>
 #include <filesystem>
 #include <sstream>
 #include <string>
@@ -86,6 +87,64 @@ std::string PCSX::GUI::buildSaveStateFilename(int i) {
 
 std::string PCSX::GUI::buildSaveStateFilename(std::string saveStateName) {
     return fmt::format("{}{}{}", getSaveStatePrefix(true), saveStateName, getSaveStatePostfix());
+}
+
+std::string PCSX::GUI::buildGlobalSaveStateFilename() { return fmt::format(f_("global{}"), getSaveStatePostfix()); }
+
+void PCSX::GUI::setLuaSaveStates(Lua L) {
+    static constexpr int c_global = -1;
+    // The file of the state the script asks for: a slot of the menu, SaveStates.GLOBAL, or a name.
+    static constexpr auto getFilename = [](GUI* gui, Lua L, bool create) -> std::filesystem::path {
+        if (L.type(1) == LUA_TNUMBER) {
+            const auto slot = L.tonumber(1);
+            if (slot == c_global) return gui->buildGlobalSaveStateFilename();
+            if (slot >= 0 && slot <= 9 && slot == int(slot)) return gui->buildSaveStateFilename(int(slot));
+        } else if (L.type(1) == LUA_TSTRING) {
+            const auto name = L.tostring(1);
+            using Named = Widgets::NamedSaveStates;
+            const bool valid =
+                std::all_of(name.begin(), name.end(), [](char c) { return Named::TextFilters::isValid(c); });
+            if (!name.empty() && name.size() < Named::NAMED_SAVE_STATE_LENGTH_MAX && valid) {
+                if (create) return Named::createSaveStatePath(gui, name);
+                return gui->getSaveStateDir() / gui->getSaveStatePrefix(false) / (name + getSaveStatePostfix());
+            }
+        }
+        return {};
+    };
+    auto declare = [this, L](const char* name, bool (GUI::*function)(std::filesystem::path)) mutable {
+        L.declareFunc(
+            name,
+            [this, function](Lua L) -> int {
+                const auto filename = getFilename(this, L, function == &GUI::saveSaveState);
+                if (filename.empty()) {
+                    return L.error("A save state is a slot from 0 to 9, SaveStates.GLOBAL, or a name fit for a file");
+                }
+                L.push((this->*function)(filename));
+                return 1;
+            },
+            -1);
+    };
+    L.getfieldtable("SaveStates");
+    L.push(lua_Number(c_global));
+    L.setfield("GLOBAL");
+    declare("save", &GUI::saveSaveState);
+    declare("load", &GUI::loadSaveState);
+    declare("delete", &GUI::deleteSaveState);
+    declare("exists", &GUI::saveStateExists);
+    L.declareFunc(
+        "names",
+        [this](Lua L) -> int {
+            L.newtable();
+            int index = 1;
+            for (const auto& [path, name] : getNamedSaveStates()) {
+                L.push(lua_Number(index++));
+                L.push(name);
+                L.settable();
+            }
+            return 1;
+        },
+        -1);
+    L.pop();
 }
 
 bool PCSX::GUI::saveSaveState(std::filesystem::path filename) {

@@ -68,7 +68,7 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
                 SaveStates::ProtoFile::dumpSchema(schema);
             }
 
-            const auto globalSaveStateName = fmt::format(f_("global{}"), getSaveStatePostfix());
+            const auto globalSaveStateName = buildGlobalSaveStateFilename();
 
             if (ImGui::BeginMenu(_("Save state slots"))) {
                 if (ImGui::MenuItem(_("Quick-save slot"), "F1")) {
