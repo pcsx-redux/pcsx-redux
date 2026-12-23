@@ -26,3 +26,11 @@ TEST(GPUDump, RoundTrip) {
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
+
+// The 480i row skip on playback: none in a dump without field packets, the recorded field's rows otherwise.
+TEST(GPUDump, InterlaceField) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/gpudump-field.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}

@@ -261,7 +261,10 @@ class CDRom {
     uint8_t m_lastLocP[8] = {0};
     uint8_t m_lastLocL[8] = {0};
 
+    // The parameter and result FIFOs hold 16 bytes, but count to 32: past the end they wrap around, and their
+    // full and empty flags follow the count.
     struct QueueElement {
+        static constexpr uint8_t c_payloadWrap = 32;
         uint8_t payload[16];
         uint8_t value;
         bool valueRead = false;
@@ -286,7 +289,8 @@ class CDRom {
         }
         void setValue(Cause cause) { setValue(static_cast<uint8_t>(cause)); }
         void pushPayloadData(uint8_t value) {
-            if (payloadSize < sizeof(payload)) payload[payloadSize++] = value;
+            payload[payloadSize % sizeof(payload)] = value;
+            payloadSize = (payloadSize + 1) % c_payloadWrap;
         }
         void pushPayloadData(std::string_view values) {
             for (auto value : values) {
@@ -295,12 +299,13 @@ class CDRom {
         }
         uint8_t getValue() const { return valueRead ? 0 : value; }
         uint8_t readPayloadByte() {
-            while (payloadIndex >= 16) payloadIndex -= 16;
+            const uint8_t index = payloadIndex % sizeof(payload);
             uint8_t r = 0;
-            if (payloadIndex < payloadSize) {
-                r = payload[payloadIndex];
+            if (index < payloadSize) {
+                r = payload[index];
             }
-            if (++payloadIndex == payloadSize) hitMax = true;
+            payloadIndex = (payloadIndex + 1) % c_payloadWrap;
+            if (payloadIndex == payloadSize) hitMax = true;
             return r;
         }
     };

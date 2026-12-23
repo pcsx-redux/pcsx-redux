@@ -29,7 +29,7 @@
 namespace PCSX {
 
 class HW {
-  public:
+   public:
     void reset();
     uint8_t read8(uint32_t add);
     uint16_t read16(uint32_t add);
@@ -39,9 +39,16 @@ class HW {
     void write32(uint32_t add, uint32_t value);
 
   private:
+    uint32_t readGPUPort(uint32_t hwadd);
+    void writeGPUPort(uint32_t add, uint32_t rawvalue);
+    bool cdromAutoIncrement();
+    uint32_t readWideCDRom(uint32_t add, unsigned size);
+    void writeWideCDRom(uint32_t add, uint32_t value, unsigned size);
     void clearDelaySizeBit30(uint32_t hwadd);
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    bool dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
+    void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
+    uint32_t dma1BlocksInWindow(uint32_t madr, uint32_t bcr);
+    uint32_t dma1End(uint32_t madr);
     bool dma2(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma3(uint32_t madr, uint32_t bcr, uint32_t chcr);
 
@@ -78,13 +85,13 @@ class HW {
                 madr &= 0x7ffffc;
             }
             uint32_t bcr = mem->template getBCR<n>();
-            // A block size of 0 is 10000h words; only DMA2 moves them here, the others move nothing.
-            const uint32_t blockSize = (n == 2) ? Memory::dmaCount(bcr & 0xffff) : (bcr & 0xffff);
+            // A block size of 0 is 10000h words; only DMA0 and DMA2 move them here, the others move nothing.
+            const uint32_t blockSize = ((n == 0) || (n == 2)) ? Memory::dmaCount(bcr & 0xffff) : (bcr & 0xffff);
             uint32_t mode = (chcr & 0x00000600) >> 9;
             if constexpr (n == 0) {
                 dma0(madr, bcr, chcr);
             } else if constexpr (n == 1) {
-                if (dma1(madr, bcr, chcr)) return;
+                dma1(madr, bcr, chcr);
             } else if constexpr (n == 2) {
                 if (dma2(madr, bcr, chcr)) return;
             } else if constexpr (n == 3) {
@@ -160,12 +167,14 @@ class HW {
                 const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
                 if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
                     uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;
+                    if constexpr (n == 1) moved = dma1BlocksInWindow(start, bcr);
                     mem->template setMADR<n>(start + moved * blockBytes);
                     mem->template setBCR<n>(((blocks - moved) << 16) | (bcr & 0xffff));
                     mem->dmaInterruptError();
                     return;
                 }
             }
+            if constexpr (n == 1) madr = dma1End(madr);
             mem->template setMADR<n>(madr);
             if (mode == 0) {
                 mem->template setBCR<n>(bcr & 0xffff0000);
