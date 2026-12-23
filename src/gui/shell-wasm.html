@@ -43,7 +43,9 @@
       #status { color:#8b9299; min-height:1.6em; }
       progress { width:100%; height:.4rem; }
       .frame { border:1px solid #2c3136; background:#000; }
-      canvas.emscripten { display:block; margin:0 auto; border:0; max-width:100%; }
+      /* On a display with a pixel ratio other than 1, SDL sets both sizes in the element's style. The
+         height has to follow the width when there is less room than that. */
+      canvas.emscripten { display:block; margin:0 auto; border:0; max-width:100%; height:auto !important; }
       details { margin-top:1rem; color:#8b9299; }
       code { color:#b9bfc6; overflow-wrap:anywhere; }
       textarea { width:100%; box-sizing:border-box; background:#0f1113; color:#b9bfc6; border:1px solid #2c3136;

@@ -154,6 +154,8 @@ jobs:
           path: dist
       - name: Boot the bundle in Chrome
         run: node tests/wasm/boot.mjs dist
+      - name: Check the picture on screens of several sizes
+        run: node tests/wasm/size.mjs dist
       - name: Compare the interpreter with compiled code
         run: node tests/wasm/cpus.mjs dist
 
