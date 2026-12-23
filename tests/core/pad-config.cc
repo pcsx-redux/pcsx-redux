@@ -221,3 +221,42 @@ TEST(PadConfig, LeavesSdlButtonsAlone) {
     EXPECT_FALSE(PCSX::Pads::migrateControllerBindings(stamped));
     EXPECT_EQ(stamped, before);
 }
+
+TEST(PadConfig, BindingsMoveBetweenPads) {
+    auto from = nlohmann::json::parse(c_glfwPads)[0];
+    PCSX::Pads::migrateKeyboardBindings(from);
+    PCSX::Pads::migrateControllerBindings(from);
+    from["Keyboard_PadCross"] = SDL_SCANCODE_M;
+    auto to = nlohmann::json::parse(c_glfwPads)[1];
+    PCSX::Pads::migrateKeyboardBindings(to);
+    PCSX::Pads::migrateControllerBindings(to);
+    to["MouseSensitivityX"] = 2.0;
+
+    const auto file = PCSX::Pads::getBindings(from);
+    EXPECT_EQ(file.count("Connected"), 0);
+    EXPECT_EQ(file.count("ID"), 0);
+    EXPECT_TRUE(PCSX::Pads::applyBindings(to, file));
+    EXPECT_EQ(PCSX::Pads::getBindings(to), file);
+    // What isn't a binding stays.
+    EXPECT_EQ(to["Connected"], false);
+    EXPECT_EQ(to["MouseSensitivityX"], 2.0);
+}
+
+TEST(PadConfig, BindingsOfAGlfwBuildAreMigrated) {
+    const auto old = nlohmann::json::parse(c_glfwPads)[0];
+    auto pad = nlohmann::json::object();
+    EXPECT_TRUE(PCSX::Pads::applyBindings(pad, old));
+    EXPECT_EQ(pad["Keyboard_PadL1"], SDL_SCANCODE_Q);
+    expectSdlControllerDefaults(pad);
+}
+
+TEST(PadConfig, OtherFilesAreRefused) {
+    const auto before = PCSX::Pads::getBindings(nlohmann::json::parse(c_glfwPads)[0]);
+    auto pad = before;
+    EXPECT_FALSE(PCSX::Pads::applyBindings(pad, nlohmann::json::parse("not json", nullptr, false)));
+    EXPECT_FALSE(PCSX::Pads::applyBindings(pad, nlohmann::json::array()));
+    EXPECT_FALSE(PCSX::Pads::applyBindings(pad, {{"name", "something else"}}));
+    EXPECT_FALSE(PCSX::Pads::applyBindings(pad, {{"KeyboardBindingsVersion", 1}}));
+    EXPECT_FALSE(PCSX::Pads::applyBindings(pad, {{"Keyboard_PadUp", "W"}, {"Keyboard_PadDown", 22}}));
+    EXPECT_EQ(pad, before);
+}

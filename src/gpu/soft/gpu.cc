@@ -342,9 +342,8 @@ bool PCSX::SoftGPU::impl::configure() {
 
         ImGui::Checkbox(_("Disable textures for polygons"), &m_disableTexturesInPolygons);
         ImGui::Checkbox(_("Disable textures for sprites"), &m_disableTexturesInRectangles);
-
-        ImGui::End();
     }
+    ImGui::End();
 
     return changed;
 }

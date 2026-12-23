@@ -532,7 +532,8 @@ unsigned PCSX::CDRIso::readSectors(uint32_t lba, void *buffer_, unsigned count) 
             m_ppf.maybePatchSector(ptr, time);
             if (ret < 0) return actual;
         } else {
-            if (!readCDDA(IEC60908b::MSF(lba++), ptr)) return actual;
+            // Unlike the data one above, this takes an absolute position.
+            if (!readCDDA(IEC60908b::MSF(lba++ + 150), ptr)) return actual;
         }
         actual++;
     }

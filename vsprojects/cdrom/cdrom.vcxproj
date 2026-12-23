@@ -159,6 +159,7 @@
     <ClCompile Include="..\..\src\cdrom\cdriso-toc.cc" />
     <ClCompile Include="..\..\src\cdrom\cdriso.cc" />
     <ClCompile Include="..\..\src\cdrom\file.cc" />
+    <ClCompile Include="..\..\src\cdrom\iso9660-index.cc" />
     <ClCompile Include="..\..\src\cdrom\iso9660-reader.cc" />
     <ClCompile Include="..\..\src\cdrom\ppf.cc" />
     <ClCompile Include="..\..\third_party\cueparser\cueparser.c" />
@@ -169,6 +170,7 @@
     <ClInclude Include="..\..\src\cdrom\cdriso.h" />
     <ClInclude Include="..\..\src\cdrom\file.h" />
     <ClInclude Include="..\..\src\cdrom\iso9660-highlevel.h" />
+    <ClInclude Include="..\..\src\cdrom\iso9660-index.h" />
     <ClInclude Include="..\..\src\cdrom\iso9660-reader.h" />
     <ClInclude Include="..\..\src\cdrom\ppf.h" />
     <ClInclude Include="..\..\third_party\cueparser\cueparser.h" />

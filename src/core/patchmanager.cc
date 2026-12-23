@@ -25,9 +25,7 @@
 
 int PCSX::PatchManager::registerPatch(uint32_t address, Patch::Type type) {
     int index = (int)m_patches.size();
-    uint32_t org0 = g_emulator->m_mem->read32(address);
-    uint32_t org1 = (type == Patch::Type::Return) ? g_emulator->m_mem->read32(address + 4) : 0;
-    Patch patch = Patch(address, type, org0, org1);
+    Patch patch = Patch(address, type);
     doPatch(patch);
     m_patches.push_back(patch);
     std::sort(m_patches.begin(), m_patches.end(), [](Patch const& a, Patch const& b) { return a.addr < b.addr; });
@@ -37,12 +35,16 @@ int PCSX::PatchManager::registerPatch(uint32_t address, Patch::Type type) {
 void PCSX::PatchManager::doPatch(Patch& patch) {
     switch (patch.type) {
         case PatchManager::Patch::Type::Return:
+            // Read the original code each time, as the game can load something else while a patch is inactive.
+            patch.org0 = g_emulator->m_mem->read32(patch.addr);
+            patch.org1 = g_emulator->m_mem->read32(patch.addr + 4);
             g_emulator->m_mem->write32(patch.addr, 0x03e00008);
             g_emulator->m_mem->write32(patch.addr + 4, 0);
             g_emulator->m_cpu->invalidateCache();
             break;
 
         case PatchManager::Patch::Type::NOP:
+            patch.org0 = g_emulator->m_mem->read32(patch.addr);
             g_emulator->m_mem->write32(patch.addr, 0);
             g_emulator->m_cpu->invalidateCache();
             break;
@@ -75,15 +77,17 @@ void PCSX::PatchManager::undoPatch(Patch& patch) {
 int PCSX::PatchManager::findPatch(uint32_t address) const {
     int idx = 0;
     for (const Patch& patch : m_patches) {
-        if (patch.addr == address) {
+        // The same word is visible in several segments
+        if (((patch.addr ^ address) & 0x1fffffff) == 0) {
             return idx;
         }
+        idx++;
     }
     return -1;
 }
 
 void PCSX::PatchManager::deletePatch(uint32_t index) {
-    undoPatch(m_patches[index]);
+    if (m_patches[index].active) undoPatch(m_patches[index]);
     m_patches.erase(m_patches.begin() + index);
 }
 

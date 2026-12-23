@@ -95,6 +95,7 @@
     <ClCompile Include="..\..\..\tests\supportpsx\xa.cc" />
     <ClCompile Include="..\..\..\tests\support\binpath.cc" />
     <ClCompile Include="..\..\..\tests\support\binstruct.cc" />
+    <ClCompile Include="..\..\..\tests\support\changelog.cc" />
     <ClCompile Include="..\..\..\tests\support\circular.cc" />
     <ClCompile Include="..\..\..\tests\support\eventbus.cc" />
     <ClCompile Include="..\..\..\tests\support\gnu-c++-demangler.cc" />

@@ -162,6 +162,8 @@ class Emulator {
         // Interpreter only: logs an MFC2, CFC2 or SWC2 that reads a GTE register before a write
         // to it has landed, and pauses when the debugger is on.
         typedef Setting<bool, TYPESTRING("GTEStaleReads"), false> GTEStaleReads;
+        // The drive answers the SCEx counters of Test 05h the way it does with a modchip fitted.
+        typedef Setting<bool, TYPESTRING("Modchip"), false> Modchip;
         // Logs accesses to the expansion port with nothing plugged in, and pauses when the debugger is on.
         typedef Setting<bool, TYPESTRING("EmptyExpansion"), false> EmptyExpansion;
         typedef Settings<Debug, Trace, KernelLog, FirstChanceException, SkipISR, LoggingCDROM, LoggingHWCDROM,
@@ -170,7 +172,7 @@ class Emulator {
                          KernelCallA0_80_9f, KernelCallA0_a0_bf, KernelCallB0_00_1f, KernelCallB0_20_3f,
                          KernelCallB0_40_5f, KernelCallC0_00_1f, DemangledSymbols, PCdrv, PCdrvBase, PCdrvNet,
                          PCdrvNetAllow, SIO1Server, SIO1ServerPort, SIO1Client, SIO1ClientHost, SIO1ClientPort,
-                         SIO1ModeSetting, GTEStaleReads, EmptyExpansion>
+                         SIO1ModeSetting, GTEStaleReads, Modchip, EmptyExpansion>
             type;
     };
     typedef SettingNested<TYPESTRING("Debug"), DebugSettings::type> SettingDebugSettings;
@@ -328,6 +330,8 @@ class Emulator {
     // snapshot.
     // Called from R3000Acpu::branchTest(), where m_regs.pc is the real next pc.
     void dispatchVSync();
+    // Whether the next branchTest() has a vsync to dispatch or a rewind snapshot to take.
+    bool hasWorkForBranchTest() const { return m_vsyncPending || m_rewindCapturePending; }
     // Frame step: while paused, runs until the next vsync, and pauses there. Any other pause
     // before that vsync, such as a breakpoint, cancels it.
     void frameStep();
