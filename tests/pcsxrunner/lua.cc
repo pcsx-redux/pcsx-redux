@@ -149,7 +149,11 @@ TEST(LuaRewind, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.rewind"), 0); }
 TEST(LuaFrameStep, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.framestep"), 0); }
 TEST(LuaFrameStep, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.framestep"), 0); }
 TEST(LuaHttpRequest, Interpreter) {
-    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", "18197", "-exec", "require 'tests.lua.http-request'"), 0);
+    auto port = freePort(18197);
+    auto global = testPortGlobal(port);
+    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", port.c_str(), "-exec", global.c_str(), "-exec",
+                        "require 'tests.lua.http-request'"),
+              0);
 }
 // A startup script starts a request that never gets an answer and has no timeout, then fails. The failed startup must
 // cancel it, or the join of the uv thread waits on the transfer forever.

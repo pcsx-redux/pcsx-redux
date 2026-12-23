@@ -443,9 +443,7 @@ void PCSX::Widgets::CDRomViewer::drawDriveStatus() {
     // Once a sector has been read or played, the position is the one after it. During the seek of a read or a
     // play, it is already where the seek ends.
     auto head = cdrom->m_currentPosition;
-    const bool pastSector = (cdrom->m_sectorReadSinceSeek || (cdrom->m_status == CDRom::Status::PlayingCDDA)) &&
-                            (head != cdrom->m_seekPosition) && (head.toLBA() != 0);
-    if (pastSector) head = IEC60908b::MSF(head.toLBA() - 1);
+    if (cdrom->m_pastSector && (head.toLBA() != 0)) head = IEC60908b::MSF(head.toLBA() - 1);
     row(_("Head"),
         fmt::format("{}{}", position(head), cdrom->m_status == CDRom::Status::Seeking ? _(" (seeking)") : ""));
     const uint32_t sector = head.toLBA() - 150;

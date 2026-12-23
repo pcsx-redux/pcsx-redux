@@ -191,6 +191,8 @@ class CDRom {
     bool m_invalidLocL = false;
     // Set once a data sector has been read since the last seek; m_currentPosition is then one past it.
     bool m_sectorReadSinceSeek = false;
+    // The same for data and audio, and whether or not the drive has stopped since. For the drive status window.
+    bool m_pastSector = false;
     bool m_scexCountersReset = false;
     CDRomUnlock m_unlock;
     bool m_dataRequested = false;
