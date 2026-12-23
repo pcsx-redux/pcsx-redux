@@ -146,13 +146,14 @@ bool loadTables(const std::string &path, Tables &t, std::string &err) {
             return false;
         }
     }
-    if (loadArray(j, "scale", tmp, 64, INT16_MIN, INT16_MAX, err)) {
+    // The 16-bit entries can be written signed or unsigned.
+    if (loadArray(j, "scale", tmp, 64, INT16_MIN, UINT16_MAX, err)) {
         for (int i = 0; i < 64; i++) t.scale[i] = static_cast<int16_t>(tmp[i]);
         t.scaleFromFile = true;
     } else if (!err.empty()) {
         return false;
     }
-    if (loadArray(j, "forward", tmp, 64, INT16_MIN, INT16_MAX, err)) {
+    if (loadArray(j, "forward", tmp, 64, INT16_MIN, UINT16_MAX, err)) {
         for (int i = 0; i < 64; i++) t.forward[i] = static_cast<int16_t>(tmp[i]);
         t.forwardFromFile = true;
     } else if (!err.empty()) {

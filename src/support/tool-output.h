@@ -29,6 +29,8 @@ SOFTWARE.
 #include <stddef.h>
 #include <stdint.h>
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "fmt/format.h"
@@ -38,15 +40,17 @@ namespace PCSX {
 namespace ToolOutput {
 
 // Writes a whole output file of one of the command line tools. Returns false, after
-// saying why, if it can't be opened or if any of it didn't reach the disk.
+// saying why, if it can't be opened or if any of it wasn't written. Doesn't seek, so the
+// output can be a pipe.
 inline bool write(const std::string& name, const void* data, size_t size) {
-    IO<PosixFile> out(new PosixFile(name, FileOps::TRUNCATE));
-    if (out->failed()) {
+    std::ofstream out(std::filesystem::path(std::u8string(name.begin(), name.end())), std::ios::out | std::ios::binary);
+    if (!out) {
         fmt::print("Unable to open output file: {}\n", name);
         return false;
     }
-    const bool written = out->write(data, size) == static_cast<ssize_t>(size);
-    if ((out->closeChecked() != 0) || !written) {
+    out.write(static_cast<const char*>(data), size);
+    out.close();
+    if (!out) {
         fmt::print("Unable to write output file: {}\n", name);
         return false;
     }
