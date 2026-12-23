@@ -450,6 +450,8 @@ PCSX::OpenGL::Status PCSX::Widgets::ShaderEditor::compile(GUI *gui,
         L.setfenv();
         // and evaluate it
         L.pcall();
+        // What it returned would be saved below in place of its environment.
+        while (L.gettop() > top + 3) L.pop();
         bool gotGLerror = false;
         auto errors = gui->getGLerrors();
         for (const auto &error : errors) {
