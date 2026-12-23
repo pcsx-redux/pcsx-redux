@@ -659,69 +659,15 @@ static void shiftLeft(uint32_t instr, uint32_t rdVal, uint32_t rtVal, uint32_t s
 
 void PGXP_CPU_SLL(uint32_t instr, uint32_t rdVal, uint32_t rtVal) { shiftLeft(instr, rdVal, rtVal, sa(instr)); }
 
-// Rd = Rt >> sh, logical
-static void shiftRight(uint32_t instr, uint32_t rdVal, uint32_t rtVal, uint32_t sh) {
+// Rd = Rt >> sh
+static void shiftRight(uint32_t instr, uint32_t rdVal, uint32_t rtVal, uint32_t sh, bool arithmetic) {
     PGXP_value ret;
     Validate(&g_CPU_reg[rt(instr)], rtVal);
 
-    ret = g_CPU_reg[rt(instr)];
-
-    double x = g_CPU_reg[rt(instr)].x, y = f16Unsign(g_CPU_reg[rt(instr)].y);
-
-    psx_value iX;
-    iX.d = rtVal;
-    psx_value iY;
-    iY.d = rtVal;
-
-    iX.sd = (iX.sd << 16) >> 16;  // remove Y
-    iY.sw.l = iX.sw.h;            // overwrite x with sign(x)
-
-    // Shift test values
-    psx_value dX;
-    dX.sd = iX.sd >> sh;
-    psx_value dY;
-    dY.d = iY.d >> sh;
-
-    if (dX.sw.l != iX.sw.h)
-        x = x / (1 << sh);
-    else
-        x = dX.sw.l;  // only sign bits left
-
-    if (dY.sw.l != iX.sw.h) {
-        if (sh == 16) {
-            x = y;
-        } else if (sh < 16) {
-            x += y * (1 << (16 - sh));
-            if (g_CPU_reg[rt(instr)].x < 0) x += 1 << (16 - sh);
-        } else {
-            x += y / (1 << (sh - 16));
-        }
-    }
-
-    if ((dY.sw.h == 0) || (dY.sw.h == -1))
-        y = dY.sw.h;
-    else
-        y = y / (1 << sh);
-
-    x = f16Sign(x);
-    y = f16Sign(y);
-
-    ret.x = x;
-    ret.y = y;
-
-    ret.value = rdVal;
-    g_CPU_reg[rd(instr)] = ret;
-}
-
-void PGXP_CPU_SRL(uint32_t instr, uint32_t rdVal, uint32_t rtVal) { shiftRight(instr, rdVal, rtVal, sa(instr)); }
-
-// Rd = Rt >> sh, arithmetic
-static void shiftRightArithmetic(uint32_t instr, uint32_t rdVal, uint32_t rtVal, uint32_t sh) {
-    PGXP_value ret;
-    Validate(&g_CPU_reg[rt(instr)], rtVal);
     ret = g_CPU_reg[rt(instr)];
 
     double x = g_CPU_reg[rt(instr)].x, y = g_CPU_reg[rt(instr)].y;
+    if (!arithmetic) y = f16Unsign(y);
 
     psx_value iX;
     iX.d = rtVal;
@@ -735,7 +681,11 @@ static void shiftRightArithmetic(uint32_t instr, uint32_t rdVal, uint32_t rtVal,
     psx_value dX;
     dX.sd = iX.sd >> sh;
     psx_value dY;
-    dY.sd = iY.sd >> sh;
+    if (arithmetic) {
+        dY.sd = iY.sd >> sh;
+    } else {
+        dY.d = iY.d >> sh;
+    }
 
     if (dX.sw.l != iX.sw.h)
         x = x / (1 << sh);
@@ -768,9 +718,9 @@ static void shiftRightArithmetic(uint32_t instr, uint32_t rdVal, uint32_t rtVal,
     g_CPU_reg[rd(instr)] = ret;
 }
 
-void PGXP_CPU_SRA(uint32_t instr, uint32_t rdVal, uint32_t rtVal) {
-    shiftRightArithmetic(instr, rdVal, rtVal, sa(instr));
-}
+void PGXP_CPU_SRL(uint32_t instr, uint32_t rdVal, uint32_t rtVal) { shiftRight(instr, rdVal, rtVal, sa(instr), false); }
+
+void PGXP_CPU_SRA(uint32_t instr, uint32_t rdVal, uint32_t rtVal) { shiftRight(instr, rdVal, rtVal, sa(instr), true); }
 
 ////////////////////////////////////
 // Shift operations variable
@@ -782,12 +732,12 @@ void PGXP_CPU_SLLV(uint32_t instr, uint32_t rdVal, uint32_t rtVal, uint32_t rsVa
 
 void PGXP_CPU_SRLV(uint32_t instr, uint32_t rdVal, uint32_t rtVal, uint32_t rsVal) {
     Validate(&g_CPU_reg[rs(instr)], rsVal);
-    shiftRight(instr, rdVal, rtVal, rsVal & 0x1f);
+    shiftRight(instr, rdVal, rtVal, rsVal & 0x1f, false);
 }
 
 void PGXP_CPU_SRAV(uint32_t instr, uint32_t rdVal, uint32_t rtVal, uint32_t rsVal) {
     Validate(&g_CPU_reg[rs(instr)], rsVal);
-    shiftRightArithmetic(instr, rdVal, rtVal, rsVal & 0x1f);
+    shiftRight(instr, rdVal, rtVal, rsVal & 0x1f, true);
 }
 
 ////////////////////////////////////
