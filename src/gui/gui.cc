@@ -362,6 +362,7 @@ void PCSX::GUI::setLua(Lua L) {
         return 0;
     };
     L.getfieldtable("GUI");
+    setLuaSaveStates(L);
     L.getfieldtable("OffscreenShader");
     L.declareFunc(
         "setDefaults",
