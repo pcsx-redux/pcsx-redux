@@ -660,9 +660,12 @@ bool load(std::string_view data);
 // if the data does not parse as a save state, or if a load done right away
 // failed. A queued load that parsed fine is applied by the main loop.
 bool loadSafe(std::string &&data);
-// True when the file is a save state as written by the GUI: gzip-compressed, and
-// carrying the "PCSX-Redux SaveState v" version string near the start.
+// True when the file is a save state, compressed or not: what the GUI writes is, and what
+// PCSX.createSaveState() returns to Lua isn't.
 bool looksLikeSaveState(IO<File> file);
+// The contents of a save state file for load() or loadSafe(), decompressed if needed. Empty
+// if it can't be read. This doesn't check that it is a save state.
+std::optional<std::string> readFile(IO<File> file);
 
 // The picture of the screen a save state carries, as packed RGB bytes.
 struct Picture {
