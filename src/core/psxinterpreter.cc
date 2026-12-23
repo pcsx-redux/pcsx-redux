@@ -2233,7 +2233,6 @@ void InterpretedCPU::createJit() {
     l.loadValue = in(&load->value);
     l.loadMask = in(&load->mask);
     l.loadPCValue = in(&load->pcValue);
-    l.loadBranchPC = in(&load->branchPC);
     l.loadActive = in(&load->active);
     l.loadPCActive = in(&load->pcActive);
     l.loadFromLink = in(&load->fromLink);

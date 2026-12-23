@@ -49,7 +49,7 @@ class WasmJit {
         uint32_t readLUT, writeLUT, scratchpad;  // The LUTs and the scratchpad themselves
         uint32_t bios;
         uint32_t delayedLoads, delayedLoadSize, currentDelayedLoad;
-        uint32_t loadIndex, loadValue, loadMask, loadPCValue, loadBranchPC, loadActive, loadPCActive, loadFromLink;
+        uint32_t loadIndex, loadValue, loadMask, loadPCValue, loadActive, loadPCActive, loadFromLink;
         uint32_t nextIsDelaySlot, nextIsBranchSlot, nextSlotBranchPC;
         uint32_t slowValue;
         // Function pointers. The first two leave the machine between two instructions when the fragment
