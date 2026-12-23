@@ -22,6 +22,8 @@
 #include <cstdint>
 #include <string>
 
+#include "support/settings.h"
+
 namespace PCSX {
 struct psxRegisters;
 class GUI;
@@ -30,7 +32,10 @@ namespace Widgets {
 
 class Registers {
   public:
-    Registers(bool& show) : m_show(show) {}
+    typedef Setting<bool, TYPESTRING("ShowFixed")> ShowFixed;
+    typedef Settings<ShowFixed> ViewSettings;
+
+    Registers(bool& show, ViewSettings& view) : m_show(show), m_view(view) {}
     void draw(GUI* gui, psxRegisters* registers, const char* title);
 
     bool& m_show;
@@ -46,7 +51,8 @@ class Registers {
         return static_cast<float>(value) / static_cast<float>(1 << Fract);
     }
 
-    bool m_showFixed = false;
+    ViewSettings& m_view;
+    bool& m_showFixed = m_view.get<ShowFixed>().value;
 };
 
 }  // namespace Widgets

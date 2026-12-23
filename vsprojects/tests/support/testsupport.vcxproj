@@ -107,6 +107,7 @@
     <ClCompile Include="..\..\..\tests\support\tree.cc" />
     <ClCompile Include="..\..\..\tests\dct-pack.cc" />
     <ClCompile Include="..\..\..\tests\support\protobuf-fieldptr.cc" />
+    <ClCompile Include="..\..\..\tests\support\settings.cc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\fmt\fmt.vcxproj">

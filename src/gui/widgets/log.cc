@@ -52,7 +52,7 @@ void PCSX::Widgets::Log::deserialize(const json& j) {
     }
 }
 
-PCSX::Widgets::Log::Log(bool& show) : m_show(show) {
+PCSX::Widgets::Log::Log(bool& show, ViewSettings& view) : m_show(show), m_view(view) {
     for (auto logClass : magic_enum::enum_values<LogClass>()) {
         addClass(magic_enum::enum_integer(logClass), std::string{magic_enum::enum_name(logClass)});
     }

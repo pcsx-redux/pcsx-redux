@@ -239,6 +239,7 @@ bool PCSX::Widgets::MemcardManager::draw(GUI* gui, const char* title) {
     }
 
     ImGui::SliderInt(_("Icon size"), &m_iconSize, 16, 512);
+    m_iconSize = std::clamp(m_iconSize, 16, 512);
     if (ImGui::Checkbox(_("Draw Pocketstation icons"), &m_drawPocketstationIcons)) {
         glDeleteTextures(15, m_iconTextures);  // Recreate our textures to fit our new format
         initTextures();

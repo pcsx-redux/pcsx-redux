@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -378,7 +379,8 @@ void PCSX::Widgets::VRAMViewer::compileShader(GUI *gui) {
     m_attribLocationWrittenHighlight = glGetUniformLocation(m_shaderProgram, "u_writtenHighlight");
 }
 
-PCSX::Widgets::VRAMViewer::VRAMViewer(bool &show) : ZoomableImage(show), m_listener(g_system->m_eventBus) {
+PCSX::Widgets::VRAMViewer::VRAMViewer(bool &show, ViewSettings &view)
+    : ZoomableImage(show), m_view(view), m_listener(g_system->m_eventBus) {
     m_editor.setText(s_defaultVertexShader, s_defaultPixelShader, "");
     m_listener.listen<PCSX::Events::GUI::SelectClut>([this](auto event) {
         if (m_hasClut) {
@@ -510,7 +512,7 @@ void PCSX::Widgets::VRAMViewer::drawVRAM(GUI *gui, GLuint textureID) {
     if (io.MouseWheel != 0.0f) {
         if (io.KeyCtrl) {
             if (io.KeyShift) {
-                m_magnifyRadius += io.MouseWheel * 10.0f;
+                m_magnifyRadius += io.MouseWheel * 10.0f / m_DPI;
                 if (m_magnifyRadius <= 0.0f) m_magnifyRadius = 0.0f;
             } else {
                 m_magnifyAmount += io.MouseWheel;
@@ -570,12 +572,10 @@ void PCSX::Widgets::VRAMViewer::imguiCB(const ImDrawList *parentList, const ImDr
     } else {
         glUniform1f(m_attribLocationMagnifyAmount, m_magnifyAmount);
     }
-    glUniform1f(m_attribLocationMagnifyRadius, m_magnifyRadius);
+    glUniform1f(m_attribLocationMagnifyRadius, m_magnifyRadius * m_DPI);
     glUniform1i(m_attribLocationDrawGrid, m_drawGrid);
-    glUniform4f(m_attribLocationPixelGridColor, m_pixelGridColor.x, m_pixelGridColor.y, m_pixelGridColor.z,
-                m_pixelGridColor.w);
-    glUniform4f(m_attribLocationTPageGridColor, m_tpageGridColor.x, m_tpageGridColor.y, m_tpageGridColor.z,
-                m_tpageGridColor.w);
+    glUniform4fv(m_attribLocationPixelGridColor, 1, m_pixelGridColor.data());
+    glUniform4fv(m_attribLocationTPageGridColor, 1, m_tpageGridColor.data());
     glUniform1i(m_attribLocationMode, m_vramMode);
     glUniform1f(m_attribLocationMonitorDPI, m_monitorDPI);
     glUniform2f(m_attribLocationMonitorPosition, m_monitorPosition.x, m_monitorPosition.y);
@@ -584,7 +584,7 @@ void PCSX::Widgets::VRAMViewer::imguiCB(const ImDrawList *parentList, const ImDr
     glUniform2f(m_attribLocationMouseUV, m_mouseUV.x, m_mouseUV.y);
     glUniform2f(m_attribLocationOrigin, m_origin.x, m_origin.y);
     glUniformMatrix4fv(m_attribLocationProjMtx, 1, GL_FALSE, &currentProjection[0][0]);
-    glUniform4f(m_attribLocationReadColor, m_readColor.x, m_readColor.y, m_readColor.z, m_readColor.w);
+    glUniform4fv(m_attribLocationReadColor, 1, m_readColor.data());
     glUniform1i(m_attribLocationReadHeatmap, 2);
     glUniform1i(m_attribLocationReadHighlight, 4);
     glUniform2f(m_attribLocationResolution, m_resolution.x, m_resolution.y);
@@ -595,7 +595,7 @@ void PCSX::Widgets::VRAMViewer::imguiCB(const ImDrawList *parentList, const ImDr
     glEnableVertexAttribArray(m_attribLocationVtxUV);
     glVertexAttribPointer(m_attribLocationVtxUV, 2, GL_FLOAT, GL_FALSE, sizeof(ImDrawVert),
                           (GLvoid *)offsetof(ImDrawVert, uv));
-    glUniform4f(m_attribLocationWrittenColor, m_writtenColor.x, m_writtenColor.y, m_writtenColor.z, m_writtenColor.w);
+    glUniform4fv(m_attribLocationWrittenColor, 1, m_writtenColor.data());
     glUniform1i(m_attribLocationWrittenHeatmap, 1);
     glUniform1i(m_attribLocationHeatmapMode, m_heatmapMode);
     glUniform1i(m_attribLocationWrittenHighlight, 3);
@@ -617,7 +617,7 @@ ImVec2 PCSX::Widgets::VRAMViewer::defaultViewSize() const { return {512.0f / RAT
 void PCSX::Widgets::VRAMViewer::resetView() {
     ZoomableImage::resetView();
     m_magnifyAmount = 5.0f;
-    m_magnifyRadius = 150.0f * m_DPI;
+    m_magnifyRadius = 150.0f;
 }
 
 void PCSX::Widgets::VRAMViewer::draw(GUI *gui, unsigned int VRAMTexture) {
@@ -625,11 +625,18 @@ void PCSX::Widgets::VRAMViewer::draw(GUI *gui, unsigned int VRAMTexture) {
     bool openWrittenColorPicker = false;
     bool openPixelGridColorPicker = false;
     bool openTPageGridColorPicker = false;
+    // The mode indexes RATIOS, and the settings file can hold anything.
+    m_vramMode = std::clamp(m_vramMode, VRAM_4BITS, VRAM_24BITS);
+    m_24shift = std::clamp(m_24shift, 0, 2);
+    m_heatmapMode = std::clamp(m_heatmapMode, 0, 2);
+    if (std::fabs(m_magnifyAmount) <= 1.0f) m_magnifyAmount = 5.0f;
+    m_magnifyRadius = std::max(m_magnifyRadius, 0.0f);
     auto flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_MenuBar;
     if (ImGui::Begin(m_title().c_str(), &m_show, flags)) {
         m_DPI = ImGui::GetWindowDpiScale();
         if (!m_firstShown) {
-            resetView();
+            // Not our own resetView(), which would also reset the saved magnifier options.
+            ZoomableImage::resetView();
             m_firstShown = true;
         }
         if (ImGui::BeginMenuBar()) {
@@ -706,7 +713,7 @@ void PCSX::Widgets::VRAMViewer::draw(GUI *gui, unsigned int VRAMTexture) {
     }
     if (ImGui::BeginPopupModal(_("Read Highlight Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##ReadColorPicker", (float *)&m_readColor,
+            "##ReadColorPicker", m_readColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) {
             ImGui::CloseCurrentPopup();
@@ -718,7 +725,7 @@ void PCSX::Widgets::VRAMViewer::draw(GUI *gui, unsigned int VRAMTexture) {
     }
     if (ImGui::BeginPopupModal(_("Written Highlight Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##WrittenColorPicker", (float *)&m_writtenColor,
+            "##WrittenColorPicker", m_writtenColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) {
             ImGui::CloseCurrentPopup();
@@ -730,7 +737,7 @@ void PCSX::Widgets::VRAMViewer::draw(GUI *gui, unsigned int VRAMTexture) {
     }
     if (ImGui::BeginPopupModal(_("Pixel Grid Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##PixelGridColorPicker", (float *)&m_pixelGridColor,
+            "##PixelGridColorPicker", m_pixelGridColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) {
             ImGui::CloseCurrentPopup();
@@ -742,7 +749,7 @@ void PCSX::Widgets::VRAMViewer::draw(GUI *gui, unsigned int VRAMTexture) {
     }
     if (ImGui::BeginPopupModal(_("TPage Grid Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##TPageGridColorPicker", (float *)&m_tpageGridColor,
+            "##TPageGridColorPicker", m_tpageGridColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) {
             ImGui::CloseCurrentPopup();

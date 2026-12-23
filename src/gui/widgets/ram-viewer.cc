@@ -17,6 +17,7 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 
 #include "GL/gl3w.h"
@@ -204,7 +205,8 @@ void main() {
 }
 )";
 
-PCSX::Widgets::RAMViewer::RAMViewer(bool &show) : ZoomableImage(show), m_listener(g_system->m_eventBus) {
+PCSX::Widgets::RAMViewer::RAMViewer(bool &show, ViewSettings &view)
+    : ZoomableImage(show), m_view(view), m_listener(g_system->m_eventBus) {
     m_editor.setText(s_defaultVertexShader, s_defaultPixelShader, "");
     m_cornerBR = {2048.0f, 1024.0f};
     m_listener.listen<PCSX::Events::GUI::RAMFocus>([this](auto event) {
@@ -337,16 +339,16 @@ void PCSX::Widgets::RAMViewer::imguiCB(const ImDrawList *parentList, const ImDra
     glUniform1i(m_locShowRead, m_showRead);
     glUniform1i(m_locShowWrite, m_showWrite);
     glUniform1i(m_locShowExec, m_showExec);
-    glUniform4f(m_locReadColor, m_readColor.x, m_readColor.y, m_readColor.z, m_readColor.w);
-    glUniform4f(m_locWriteColor, m_writeColor.x, m_writeColor.y, m_writeColor.z, m_writeColor.w);
-    glUniform4f(m_locExecColor, m_execColor.x, m_execColor.y, m_execColor.z, m_execColor.w);
+    glUniform4fv(m_locReadColor, 1, m_readColor.data());
+    glUniform4fv(m_locWriteColor, 1, m_writeColor.data());
+    glUniform4fv(m_locExecColor, 1, m_execColor.data());
 
     // Pixel scale: how many screen pixels per byte
     ImVec2 dimensions = (m_cornerBR - m_cornerTL) / m_DPI;
     ImVec2 pixelScale = dimensions / ImVec2(2048.0f, ramHeight);
     glUniform2f(m_locPixelScale, pixelScale.x, pixelScale.y);
     glUniform1i(m_locDrawGrid, m_drawGrid);
-    glUniform4f(m_locGridColor, m_gridColor.x, m_gridColor.y, m_gridColor.z, m_gridColor.w);
+    glUniform4fv(m_locGridColor, 1, m_gridColor.data());
     glUniform1i(m_locShowHex, m_showHex);
     glUniform1i(m_locShowGreyscale, m_showGreyscale);
 
@@ -515,12 +517,8 @@ void PCSX::Widgets::RAMViewer::draw(GUI *gui) {
                 ImGui::MenuItem(_("Select write color"), nullptr, &openWriteColorPicker);
                 ImGui::MenuItem(_("Select exec color"), nullptr, &openExecColorPicker);
                 ImGui::Separator();
-                auto *logger = g_emulator->m_ramLogger.get();
-                float halfLifeMs = logger->m_decayHalfLife / 33868.8f;
-                if (ImGui::SliderFloat(_("Decay half-life (ms)"), &halfLifeMs, 10.0f, 10000.0f, "%.0f",
-                                       ImGuiSliderFlags_Logarithmic)) {
-                    logger->m_decayHalfLife = halfLifeMs * 33868.8f;
-                }
+                ImGui::SliderFloat(_("Decay half-life (ms)"), &m_decayHalfLife, 10.0f, 10000.0f, "%.0f",
+                                   ImGuiSliderFlags_Logarithmic);
                 ImGui::EndMenu();
             }
             ImGui::Separator();
@@ -541,6 +539,8 @@ void PCSX::Widgets::RAMViewer::draw(GUI *gui) {
             }
             ImGui::EndMenuBar();
         }
+        m_decayHalfLife = std::clamp(m_decayHalfLife, 10.0f, 10000.0f);
+        g_emulator->m_ramLogger->m_decayHalfLife = m_decayHalfLife * 33868.8f;
         drawRAM(gui);
     }
 
@@ -548,7 +548,7 @@ void PCSX::Widgets::RAMViewer::draw(GUI *gui) {
     if (openReadColorPicker) ImGui::OpenPopup(_("Read Color Picker"));
     if (ImGui::BeginPopupModal(_("Read Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##ReadColorPicker", (float *)&m_readColor,
+            "##ReadColorPicker", m_readColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
@@ -556,7 +556,7 @@ void PCSX::Widgets::RAMViewer::draw(GUI *gui) {
     if (openWriteColorPicker) ImGui::OpenPopup(_("Write Color Picker"));
     if (ImGui::BeginPopupModal(_("Write Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##WriteColorPicker", (float *)&m_writeColor,
+            "##WriteColorPicker", m_writeColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
@@ -564,7 +564,7 @@ void PCSX::Widgets::RAMViewer::draw(GUI *gui) {
     if (openExecColorPicker) ImGui::OpenPopup(_("Exec Color Picker"));
     if (ImGui::BeginPopupModal(_("Exec Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##ExecColorPicker", (float *)&m_execColor,
+            "##ExecColorPicker", m_execColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
@@ -572,7 +572,7 @@ void PCSX::Widgets::RAMViewer::draw(GUI *gui) {
     if (openGridColorPicker) ImGui::OpenPopup(_("Grid Color Picker"));
     if (ImGui::BeginPopupModal(_("Grid Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##GridColorPicker", (float *)&m_gridColor,
+            "##GridColorPicker", m_gridColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();

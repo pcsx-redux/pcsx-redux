@@ -59,7 +59,8 @@ std::string peekString(uint32_t address) {
 
 }  // namespace
 
-PCSX::Widgets::ScopeProfiler::ScopeProfiler(bool& show) : m_show(show), m_listener(g_system->m_eventBus) {
+PCSX::Widgets::ScopeProfiler::ScopeProfiler(bool& show, ViewSettings& view)
+    : m_show(show), m_listener(g_system->m_eventBus), m_view(view) {
     m_listener.listen<PCSX::Events::GPU::VSync>([this](const auto& event) {
         if (m_frozen) return;
         drain();
