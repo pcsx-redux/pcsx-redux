@@ -1988,6 +1988,13 @@ class CDRomImpl final : public PCSX::CDRom {
         return false;
     }
 
+    bool isMusicDisc() {
+        for (unsigned track = 1; track <= m_iso->getTN(); track++) {
+            if (m_iso->getTrackType(track) != PCSX::CDRIso::TrackType::CDDA) return false;
+        }
+        return true;
+    }
+
     // Command 26.
     bool cdlID(const QueueElement &command, bool start) {
         if (start) {
@@ -1998,7 +2005,19 @@ class CDRomImpl final : public PCSX::CDRom {
             schedule(jitter(590us, 10us));
             return true;
         } else {
-            // Adjust this response for various types of discs and situations.
+            // Every data disc is reported as licensed. An empty drive and a disc with only audio
+            // tracks end in an error: the status with bit 3 set, then 40 (SCPH-5501 and SCPH-9002)
+            // or 90 (a stock SCPH-5501).
+            const bool noDisc = !m_iso || m_iso->failed();
+            if (noDisc || isMusicDisc()) {
+                QueueElement error;
+                error.pushPayloadData(getStatus() | 0x08);
+                error.pushPayloadData(noDisc ? 0x40 : 0x90);
+                for (unsigned i = 0; i < 6; i++) error.pushPayloadData(0x00);
+                maybeTriggerIRQ(Cause::Error, error);
+                maybeScheduleNextCommand();
+                return false;
+            }
             QueueElement response;
             response.pushPayloadData(getStatus());
             response.pushPayloadData(0x00);
