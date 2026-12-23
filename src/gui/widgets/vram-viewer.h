@@ -43,7 +43,7 @@ class VRAMViewer : public ZoomableImage {
         m_clutDestination = destination;
         destination->m_hasClut = true;
     }
-    void resetView();
+    void resetView() override;
     void focusOn(ImVec2 topLeft, ImVec2 bottomRight);
 
     ImVec2 defaultViewSize() const override;

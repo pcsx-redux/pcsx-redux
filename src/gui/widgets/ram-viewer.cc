@@ -390,7 +390,7 @@ void PCSX::Widgets::RAMViewer::drawRAM(GUI *gui) {
         compileShader(gui);
     }
 
-    m_resolution = ImGui::GetContentRegionAvail();
+    m_resolution = imageAreaSize();
     m_origin = ImGui::GetCursorScreenPos();
     m_mousePos = ImGui::GetIO().MousePos;
 
@@ -453,6 +453,7 @@ void PCSX::Widgets::RAMViewer::drawRAM(GUI *gui) {
     drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
     // Without sampler objects, the backend's filter mode survives the reset.
     drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_SetSamplerLinear, nullptr);
+    drawViewControls();
 
     const auto &io = ImGui::GetIO();
 

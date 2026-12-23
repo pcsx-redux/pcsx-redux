@@ -426,7 +426,7 @@ void PCSX::Widgets::VRAMViewer::drawVRAM(GUI *gui, GLuint textureID) {
         compileShader(gui);
     }
     m_textureID = textureID;
-    m_resolution = ImGui::GetContentRegionAvail();
+    m_resolution = imageAreaSize();
     m_origin = ImGui::GetCursorScreenPos();
     auto viewport = ImGui::GetWindowViewport();
     auto monitor = ImGui::GetViewportPlatformMonitor(viewport);
@@ -472,6 +472,7 @@ void PCSX::Widgets::VRAMViewer::drawVRAM(GUI *gui, GLuint textureID) {
     drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
     // Without sampler objects, the backend's filter mode survives the reset.
     drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_SetSamplerLinear, nullptr);
+    drawViewControls();
 
     const auto &io = ImGui::GetIO();
 

@@ -309,7 +309,7 @@ void PCSX::Widgets::CDRomViewer::drawDisc(GUI *gui) {
         compileShader(gui);
     }
 
-    m_resolution = ImGui::GetContentRegionAvail();
+    m_resolution = imageAreaSize();
     m_origin = ImGui::GetCursorScreenPos();
     m_mousePos = ImGui::GetIO().MousePos;
 
@@ -338,6 +338,7 @@ void PCSX::Widgets::CDRomViewer::drawDisc(GUI *gui) {
     drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
     // Without sampler objects, the backend's filter mode survives the reset.
     drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_SetSamplerLinear, nullptr);
+    drawViewControls();
 
     const auto &io = ImGui::GetIO();
     ImVec2 texSpan = texBR - texTL;
@@ -490,6 +491,7 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
     bool openSeekColorPicker = false;
 
     auto flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_MenuBar;
+    ImGui::SetNextWindowSize(ImVec2(640, 480), ImGuiCond_FirstUseEver);
     if (ImGui::Begin(_("CD-ROM Viewer"), &m_show, flags)) {
         m_DPI = ImGui::GetWindowDpiScale();
         if (!m_firstShown) {

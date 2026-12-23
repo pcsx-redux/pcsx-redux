@@ -32,7 +32,7 @@ class ZoomableImage {
     virtual ~ZoomableImage() = default;
 
     void zoom(float factor, ImVec2 centerUV);
-    void resetView();
+    virtual void resetView();
     void moveTo(ImVec2 pos);
 
     // Subclasses override to provide their natural dimensions
@@ -42,6 +42,13 @@ class ZoomableImage {
     // Call from the draw method after setting up the image. Handles scroll zoom and drag pan.
     // dimensions: current m_cornerBR - m_cornerTL
     void handlePanZoom(const ImGuiIO &io, ImVec2 dimensions);
+
+    // Size left for the image item: the available content region minus the
+    // scrollbars and zoom bar that drawViewControls places around it.
+    ImVec2 imageAreaSize() const;
+    // Call right after the image item: draws scrollbars along its right and bottom
+    // edges, which reflect and drive m_cornerTL / m_cornerBR, and a zoom bar below.
+    void drawViewControls();
 
     float m_DPI = 1.0f;
 
