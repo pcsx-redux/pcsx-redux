@@ -432,6 +432,23 @@ void recordSPUWrite(uint32_t hwadd, uint16_t value, uint32_t width) {
 
 }  // namespace
 
+void PCSX::HW::writeDPCR(uint32_t value) {
+    auto &mem = g_emulator->m_mem;
+    const bool otcWasEnabled = mem->isDMAEnabled<6>();
+    const bool spuWasEnabled = mem->isDMAEnabled<4>();
+    mem->writeHardwareRegister<0x10f0>(value);
+    // Enabling DMA6 or DMA4 starts a transfer already latched in its CHCR, or lets it go on
+    // (SCPH-1001, 5501, 7001). The other channels have not been measured.
+    if (!otcWasEnabled && mem->isDMAEnabled<6>() && mem->isDMABusy<6>()) dmaExec<6>(mem->getCHCR<6>());
+    if (!spuWasEnabled && mem->isDMAEnabled<4>() && mem->isDMABusy<4>()) {
+        if (g_emulator->m_spu->getDMAWaiting()) {
+            dma4Resume();
+        } else if (!g_emulator->m_cpu->isScheduled(Schedule::SPUDMA)) {
+            dmaExec<4>(mem->getCHCR<4>());
+        }
+    }
+}
+
 void PCSX::HW::write8(uint32_t add, uint32_t rawvalue) {
     uint8_t value = (uint8_t)rawvalue;
     uint32_t hwadd = add & 0x1fffffff;
@@ -509,6 +526,9 @@ void PCSX::HW::write8(uint32_t add, uint32_t rawvalue) {
             break;
         case 0x1f802089:
             g_emulator->m_mem->initMsan(value);
+            break;
+        case 0x1f8010f0:
+            writeDPCR(rawvalue);
             break;
         default:
             if ((hwadd >= 0x1f801c00) && (hwadd < 0x1f801e00)) {
@@ -613,6 +633,9 @@ void PCSX::HW::write16(uint32_t add, uint32_t rawvalue) {
             g_system->testQuit((int16_t)value);
             break;
 
+        case 0x1f8010f0:
+            writeDPCR(rawvalue);
+            break;
         default:
             if ((hwadd >= 0x1f801c00) && (hwadd < 0x1f801e00)) {
                 recordSPUWrite(hwadd, value, 16);
@@ -739,23 +762,9 @@ void PCSX::HW::write32(uint32_t add, uint32_t value) {
         case 0x1f8010e8:
             dmaExec<6>(value);  // DMA6 chcr (OT clear)
             return;
-        case 0x1f8010f0: {
-            auto &mem = g_emulator->m_mem;
-            const bool otcWasEnabled = mem->isDMAEnabled<6>();
-            const bool spuWasEnabled = mem->isDMAEnabled<4>();
-            mem->writeHardwareRegister<0x10f0>(value);
-            // Enabling DMA6 or DMA4 starts a transfer already latched in its CHCR, or lets it go on
-            // (SCPH-1001, 5501, 7001). The other channels have not been measured.
-            if (!otcWasEnabled && mem->isDMAEnabled<6>() && mem->isDMABusy<6>()) dmaExec<6>(mem->getCHCR<6>());
-            if (!spuWasEnabled && mem->isDMAEnabled<4>() && mem->isDMABusy<4>()) {
-                if (g_emulator->m_spu->getDMAWaiting()) {
-                    dma4Resume();
-                } else if (!g_emulator->m_cpu->isScheduled(Schedule::SPUDMA)) {
-                    dmaExec<4>(mem->getCHCR<4>());
-                }
-            }
+        case 0x1f8010f0:
+            writeDPCR(value);
             break;
-        }
         case 0x1f8010f4: {
             auto &mem = g_emulator->m_mem;
             uint32_t icr = mem->readHardwareRegister<Memory::DMA_ICR>();

@@ -42,6 +42,7 @@ class HW {
     // The CHCR bits that DMA0 to DMA5 keep (SCPH-1001, 5501, 7001).
     static constexpr uint32_t c_chcrMask = 0x71770703;
     void clearDelaySizeBit30(uint32_t hwadd);
+    void writeDPCR(uint32_t value);
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
     uint32_t dma1BlocksInWindow(uint32_t madr, uint32_t bcr);

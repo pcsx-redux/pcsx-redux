@@ -162,8 +162,8 @@ static int parse_xa_audio_sector(xa_decode_t *xdp, xa_subheader_t *subheadp, uns
             xdp->nbits = nbits;
             xdp->stereo = stereo;
             if (is_first_sector) {
-            ADPCM_InitDecode(&xdp->left);
-            ADPCM_InitDecode(&xdp->right);
+                ADPCM_InitDecode(&xdp->left);
+                ADPCM_InitDecode(&xdp->right);
             }
 
             // 18 groups of 28 samples per block; stereo pairs two blocks per frame.

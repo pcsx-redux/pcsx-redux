@@ -102,6 +102,11 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     auto &fifo = spu.get<SaveStates::SPUFifo>();
     fifo.count = Transfer::kFifoSize;
     for (unsigned i = 0; i < Transfer::kFifoSize; i++) fifo.value[i].value = m_fifo[i];
+    if ((m_ctrlShadow & ControlFlags::RAMTransferModeMask) == ControlFlags::TransferDMAWrite) {
+        // The FIFO takes nothing by hand in this mode: what a DMA write replaced goes there.
+        spu.get<SaveStates::SPUFifoCount>().value = m_replacedCount;
+        for (unsigned i = 0; i < Transfer::kFifoSize; i++) fifo.value[i].value = m_replaced[i];
+    }
     spu.get<SaveStates::SPUCtrlBefore>().value = m_ctrlBefore;
     spu.get<SaveStates::SPUCtrlCycle>().value = m_ctrlCycle;
     const bool owed = m_transferIrqCycle && PCSX::g_emulator->m_cpu->m_regs.cycle >= m_transferMatchCycle;
@@ -325,6 +330,11 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
                        ? std::min(m_transfer.left(PCSX::g_emulator->m_cpu->m_regs.cycle), m_fifoCount)
                        : 0;
     m_replacedCount = 0;
+    if ((m_ctrlShadow & ControlFlags::RAMTransferModeMask) == ControlFlags::TransferDMAWrite) {
+        std::copy(std::begin(m_fifo), std::end(m_fifo), m_replaced);
+        m_replacedCount = m_fifoCount;
+        m_fifoCount = 0;
+    }
     m_ctrlBefore = spu.get<SaveStates::SPUCtrlBefore>().value;
     m_ctrlCycle = spu.get<SaveStates::SPUCtrlCycle>().value;
     // An IRQ9 that is owed already shows at the end of this sample.

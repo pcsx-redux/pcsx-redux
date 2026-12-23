@@ -679,3 +679,24 @@ TEST_F(SPUTransfer, AnAddressWrittenInTheTailOfAWrite) {
     EXPECT_EQ(m_ram[c_area / 2 + 0x100 + there - 1], 0x443f);
     EXPECT_EQ(m_spu->getTransferAddr(), c_area + 0x200 + there * 2);
 }
+
+// A stop cuts a DMA write after a load where it would have cut it without.
+TEST_F(SPUTransfer, AStateInTheTailOfAWrite) {
+    address(c_area);
+    ctrl(0x20);
+    samples(2);
+    cycle() += dma(2, true);
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    m_spu->save(*state);
+    const uint64_t saved = cycle();
+    ctrl(0);
+    const unsigned left = landed();
+    const uint32_t end = m_spu->getTransferAddr();
+    EXPECT_LT(left, 40u);
+    cycle() = saved;
+    m_spu->load(*state);
+    EXPECT_EQ(landed(), 64u);
+    ctrl(0);
+    EXPECT_EQ(landed(), left);
+    EXPECT_EQ(m_spu->getTransferAddr(), end);
+}

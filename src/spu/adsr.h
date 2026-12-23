@@ -116,7 +116,7 @@ class AdsrEnvelope {
     // release has reached 0 is still in it. A killed one stays at 0.
     void setLevel(int16_t level);
 
-    // Current 0..0x400 volume factor (envelope_vol >> 5) mirror, as last produced
+    // Current volume factor (envelope_vol >> 5) mirror, -0x400 to 0x3ff, as last produced
     // by step(). Reported by the voice register / debugger, not used by the mixer.
     int currentLevel() const { return m_adsrx.get<exVolume>().value; }
 
@@ -150,7 +150,7 @@ class AdsrEnvelope {
     int Sustain(uint64_t sample);
     int Release(bool &channelOn, uint64_t sample);
 
-    // Store the freshly computed envelope state and return the 0..0x400 factor.
+    // Store the freshly computed envelope state and return the factor currentLevel() gives.
     int commit(int32_t envelopeVol);
 
     ADSRInfo m_adsr;     // active ADSR settings (legacy/debug; still serialized)

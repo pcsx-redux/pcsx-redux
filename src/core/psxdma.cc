@@ -69,13 +69,18 @@ static bool dma4Block(uint32_t chcr, uint32_t madr, uint32_t words) {
     uint16_t last = 0;
     const bool late = !toSpu && spuReadsLate();
     uint16_t before = 0xffff;
+    uint16_t fifo[c_spuFifoWords * 2];
+    uint32_t filled = 0;
     for (; i < words; i++) {
         const uint32_t addr = madr + i * step;
         if (!mem->dmaReaches(addr)) break;
         uint16_t *p = mem->getPointer<uint16_t>(addr);
         if (!p) continue;
         if (toSpu) {
-            if (i < c_spuFifoWords) spu->writeDMAMem(p, 2);
+            if (i < c_spuFifoWords) {
+                fifo[filled++] = p[0];
+                fifo[filled++] = p[1];
+            }
         } else {
             if (i < c_spuFifoWords) {
                 spu->readDMAMem(p, 2);
@@ -93,6 +98,7 @@ static bool dma4Block(uint32_t chcr, uint32_t madr, uint32_t words) {
             PCSX::g_emulator->m_cpu->Clear(addr, 1);
         }
     }
+    if (filled) spu->writeDMAMem(fifo, filled);
     if (i && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                      .get<PCSX::Emulator::DebugSettings::Debug>()) {
         // One that steps down covers its words ending at madr.
@@ -247,10 +253,10 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
     if ((chcr & 0x00000600) == 0) return dma4Sync0(chcr);
     // Blocks and chopping together never finish. SCPH-1001 and 5501 lock up, 7001 goes on without it.
     if ((chcr & 0x00000700) == 0x00000300) return true;
-    // Sync 1 that is forced (bit 28), steps backwards (bit 1), that the SPU is not asking for yet, with
+    // Sync 1 with any other bit set, as forced (28) or backwards (1), that the SPU is not asking for yet, with
     // blocks its FIFO has no room for, or that reads with too short a strobe.
     if ((chcr & 0x00000600) == 0x00000200 &&
-        ((chcr & 0x10000002) || !spuRequests(chcr) || (bcr & 0xffff) > c_spuFifoWords ||
+        ((chcr & ~1u) != 0x01000200 || !spuRequests(chcr) || (bcr & 0xffff) > c_spuFifoWords ||
          (!(chcr & 1) && spuReadsLate()))) {
         return dma4Sync1(chcr);
     }

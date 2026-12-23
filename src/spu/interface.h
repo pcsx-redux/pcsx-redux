@@ -247,7 +247,7 @@ class impl final : public SPUInterface {
         enum : uint16_t {
             SPUModeMask = 0x3f,        // 5-0 Current SPU Mode(same as SPUCNT.Bit5 - 0, but, applied a bit delayed)
             IRQFlag = 1 << 6,          // 6 IRQ9 Flag (0=No, 1=Interrupt Request)
-            DMARWRequest = 1 << 7,     // 7 Data Transfer DMA Read/Write Request seems to be same as SPUCNT.Bit5
+            DMARWRequest = 1 << 7,     // 7 Data Transfer DMA Read/Write Request (0=No, 1=Yes), bit 8 or bit 9
             DMAReadRequest = 1 << 8,   // 8 Data Transfer DMA Read Request (0=No, 1=Yes)
             DMAWriteRequest = 1 << 9,  // 9 Data Transfer DMA Write Request (0=No, 1=Yes)
             DMABusy = 1 << 10,         // 10 A transfer by hand is running (0=Ready, 1=Busy)
