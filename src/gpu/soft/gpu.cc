@@ -646,13 +646,16 @@ void PCSX::SoftGPU::impl::exec(Rect<size, textured, blend, modulation> *prim) {
             if constexpr (textured == Textured::Yes) {
                 switch (m_globalTextTP) {
                     case GPU::TexDepth::Tex4Bits:
-                        drawSprite<TexMode::Clut4>(x0, y0, w, h, prim->u, prim->v, prim->clutX(), prim->clutY());
+                        drawSprite<TexMode::Clut4>(x0, y0, w, h, prim->u, prim->v, prim->clutX(), prim->clutY(),
+                                                   prim->tpage.xflip, prim->tpage.yflip);
                         break;
                     case GPU::TexDepth::Tex8Bits:
-                        drawSprite<TexMode::Clut8>(x0, y0, w, h, prim->u, prim->v, prim->clutX(), prim->clutY());
+                        drawSprite<TexMode::Clut8>(x0, y0, w, h, prim->u, prim->v, prim->clutX(), prim->clutY(),
+                                                   prim->tpage.xflip, prim->tpage.yflip);
                         break;
                     case GPU::TexDepth::Tex16Bits:
-                        drawSprite<TexMode::Direct15>(x0, y0, w, h, prim->u, prim->v, 0, 0);
+                        drawSprite<TexMode::Direct15>(x0, y0, w, h, prim->u, prim->v, 0, 0, prim->tpage.xflip,
+                                                      prim->tpage.yflip);
                         break;
                 }
             }
@@ -795,6 +798,7 @@ void PCSX::SoftGPU::impl::write1(CtrlReset *) {
     m_queue.sync();
     // GP1(00h) clears GP0(E1h), DFE included, and GP1(08h).
     m_drawToDisplay = false;
+    m_statusDitherMode = m_useDither == 2;
     m_pushedSkipParity = s_skipParityUnknown;
     m_display.reset();
     m_softDisplay.Disabled = 1;

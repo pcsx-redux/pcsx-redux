@@ -140,7 +140,7 @@ class OpenGL_GPU final : public GPU {
     GLint m_blendFactorsLoc;
     GLint m_blendFactorsIfOpaqueLoc;
     GLint m_vramMaskYLoc;
-    GLint m_texpage2MBLoc;
+    GLint m_openBusLoc;
     // Set when the fitment or the GP1(09h) bank gate moves; the new sampling
     // mask is pushed from renderBatch(), which always runs with our context
     // current, rather than from the GP1 handler itself.
@@ -194,6 +194,7 @@ class OpenGL_GPU final : public GPU {
     void resolveMSAA(GLint x, GLint y, GLint w, GLint h);
     void blitFromResolved(GLint srcX, GLint srcY, GLint dstX, GLint dstY, GLint w, GLint h);
     void vramConfigChanged() override { m_vramConfigDirty = true; }
+    void flushBatch() override { renderBatch(); }
     void pushVRAMConfig();
     void clearVRAM(float r, float g, float b, float a = 0.0);
     void updateDrawArea();

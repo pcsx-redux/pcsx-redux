@@ -599,6 +599,10 @@ uint32_t PCSX::GPU::readStatus() {
     const uint32_t mode = m_statusControl[8];
     ret |= (mode & 0x40) << 10;
     ret |= (mode & 0x3f) << 17;
+    // Bit 14: GP1(08h) bit 7. Bit 15: GP0(E1h) bit 11, only while GP1(09h) bit 0 is set, whether the second
+    // megabyte is there or not. Both are 0 on a v0 GPU.
+    ret |= (mode & 0x80) << 7;
+    if (m_vram2MBGateOpen) ret |= (m_envRaw[1] & 0x800) << 4;
     ret |= (m_statusControl[3] & 1) << 23;
     ret |= m_dmaDirection << 29;
 
@@ -862,6 +866,13 @@ void PCSX::GPU::gpuInterrupt() {
     mem->dmaInterrupt<2>();
 }
 
+// The copies of GP0(E1h), GP0(E2h) and GP0(E5h) that primitives take when they are decoded.
+void PCSX::GPU::resetDrawState() {
+    m_lastTPage = TPage(m_envRaw[1]);
+    m_lastTWindow = TWindow(m_envRaw[2]);
+    m_lastOffset = DrawingOffset(m_envRaw[5]);
+}
+
 bool PCSX::GPU::vram2MBFitted() const { return g_emulator->settings.get<Emulator::Setting2MBVRAM>(); }
 
 unsigned PCSX::GPU::resolveVramY(unsigned y) const {
@@ -893,6 +904,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
     }
     if (m_dumper) m_dumper->gp1(value);
     m_statusControl[cmd] = value;
+    // GP1(11h..1Fh) act as GP1(10h), and so do GP1(50h), GP1(90h) and GP1(D0h).
+    if (((cmd & 0xf0) == 0x10) || ((cmd & 0x3f) == 0x10)) cmd = 0x10;
 
     switch (cmd) {
         case 0: {
@@ -928,6 +941,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
+            resetDrawState();
             // GPUREAD keeps its value across GP1(00h), but the next GP1(10h) answer keeps no high bits.
             m_readLatchPending = false;
             m_queryKeep = 0;
@@ -1003,6 +1017,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             CtrlVramSize ctrl(value);
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             drainRenderer();
+            flushBatch();
             m_vram2MBGateOpen = value & 1;
             vramConfigChanged();
         } break;
@@ -1334,28 +1349,29 @@ PCSX::GPU::FastFill::Rect PCSX::GPU::FastFill::decoded() const {
     return {x & 0x3f0, y, ((w & 0x3ff) + 0xf) & ~0xfu, h & 0x1ff};
 }
 
-unsigned PCSX::GPU::FastFill::rects(Rect out[2]) const {
+unsigned PCSX::GPU::FastFill::rects(Rect out[4]) const {
     // The row counter wraps at the addressable height: 512 rows with the bank gate closed,
     // 1024 with it open, where the soft fillArea still drops the upper bank unless 2MB is
     // fitted. Measured on retail SCPH-1000/1001/5501/7001 with the gate closed: a fill at
     // y=256 h=480 writes rows 256-511 then 0-223. The upper bank wraps the same way mod 1024.
     Rect r = decoded();
     if ((r.w == 0) || (r.h == 0)) return 0;  // Xsiz=0 or Ysiz=0: no fill
-    r.x %= 1024;
     r.y %= wrapHeight;
-    if (r.x + r.w > 1024) r.x = 0;
-    if (r.y + r.h <= wrapHeight) {
-        out[0] = r;
-        return 1;
+    // The columns wrap at 1024 (SCPH-5501 and 7001: a fill at X=3FFh goes on at X=0, on the same rows).
+    const unsigned columns = std::min(r.w, 1024 - r.x);
+    const unsigned rows = std::min(r.h, wrapHeight - r.y);
+    unsigned n = 0;
+    out[n++] = {r.x, r.y, columns, rows};
+    if (columns < r.w) out[n++] = {0, r.y, r.w - columns, rows};
+    if (rows < r.h) {
+        out[n++] = {r.x, 0, columns, r.h - rows};
+        if (columns < r.w) out[n++] = {0, 0, r.w - columns, r.h - rows};
     }
-    const unsigned first = wrapHeight - r.y;
-    out[0] = {r.x, r.y, r.w, first};
-    out[1] = {r.x, 0, r.w, r.h - first};
-    return 2;
+    return n;
 }
 
 bool PCSX::GPU::FastFill::draw(GPU *gpu) const {
-    Rect r[2];
+    Rect r[4];
     unsigned n = rects(r);
     if (n == 0) return false;
     FastFill part = *this;
@@ -1366,7 +1382,7 @@ bool PCSX::GPU::FastFill::draw(GPU *gpu) const {
         part.h = r[i].h;
         gpu->write0(&part);
     }
-    return (n > 1) || (r[0].x != decoded().x);
+    return n > 1;
 }
 
 void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {
@@ -2176,10 +2192,12 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::getVertices(AddTri &&ad
             unsigned tx = tpage.tx * 64;
             unsigned ty = tpage.ty * 256;
             unsigned shift = tpage.texDepth == TexDepth::Tex4Bits ? 2 : tpage.texDepth == TexDepth::Tex8Bits ? 1 : 0;
-            unsigned minU = u >> shift;
-            unsigned minV = v;
-            unsigned maxU = (u + w) >> shift;
-            unsigned maxV = v + h;
+            // The flips count down from U | 1 and from V.
+            unsigned firstU = tpage.xflip ? ((u | 1) + 1 - w) & 0xff : u;
+            unsigned minU = firstU >> shift;
+            unsigned minV = tpage.yflip ? (v + 1 - h) & 0xff : v;
+            unsigned maxU = (firstU + w) >> shift;
+            unsigned maxV = minV + h;
             add({int(minU + tx), int(minV + ty)}, {int(maxU + tx), int(minV + ty)}, {int(maxU + tx), int(maxV + ty)});
             add({int(maxU + tx), int(maxV + ty)}, {int(minU + tx), int(maxV + ty)}, {int(minU + tx), int(minV + ty)});
         }
@@ -2251,6 +2269,7 @@ void PCSX::GPU::getRestoreSequence(std::vector<uint32_t> &gp0, std::vector<uint3
     gp1.clear();
     gp1.push_back(0x00000000);
     for (unsigned cmd : {3, 8, 6, 7, 5, 4}) gp1.push_back(m_statusControl[cmd]);
+    if (m_vram2MBGateOpen) gp1.push_back(0x09000001);
     gp0.clear();
     for (unsigned cmd = 1; cmd <= 6; cmd++) gp0.push_back(m_envRaw[cmd]);
 }
