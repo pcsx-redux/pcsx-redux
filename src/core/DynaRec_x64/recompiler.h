@@ -563,17 +563,6 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         return targetPtr && nextPtr && targetPtr >= nextPtr && targetPtr - nextPtr < window;
     }
 
-    // A linking branch compiled with a moved base still links to its own address + 8.
-    void fixDelaySlotBranchLink(uint32_t code, uint32_t link) {
-        const uint32_t op = code >> 26;
-        if (op == 3 || (op == 1 && ((code >> 17) & 0xf) == 8)) {
-            markConst(31, link);
-        } else if (op == 0 && (code & 0x3f) == 0x09) {
-            const unsigned rd = (code >> 11) & 0x1f;
-            if (rd) markConst(rd, link);
-        }
-    }
-
     DynarecCallback* getBlockPointer(uint32_t pc);
     DynarecCallback enterUncachedBlock();
     DynarecCallback recompile(uint32_t pc, bool fullLoadDelayEmulation, bool align = true);

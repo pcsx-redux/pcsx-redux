@@ -560,7 +560,6 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             m_instructionCount = count;
             m_romInstructionCount = extra;
             (*this.*m_recBSC[code >> 26])(code);
-            fixDelaySlotBranchLink(code, slotPC + 8);
             if (!m_pcWrittenBack) {
                 gen.mov(dword[contextPointer + PC_OFFSET], firstTarget + 4);
                 m_pcWrittenBack = true;

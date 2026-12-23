@@ -612,7 +612,6 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
             m_instructionCount = count;
             m_romInstructionCount = extra;
             (*this.*m_recBSC[code >> 26])(code);
-            fixDelaySlotBranchLink(code, slotPC + 8);
             if (!m_pcWrittenBack) {
                 gen.Mov(w0, firstTarget + 4);
                 gen.Str(w0, MemOperand(contextPointer, PC_OFFSET));

@@ -82,7 +82,7 @@
 
 #define _JumpTarget_ ((_Target_ * 4) + (_PC_ & 0xf0000000))  // Calculates the target during a jump instruction
 // A relative branch adds its offset to the PC register. In the delay slot of a taken branch, the PC
-// register already holds the first branch's target, so that is the base.
+// register already holds the first branch's target, so that is the base, for the link address too.
 #define _BranchTarget_ ((int16_t)_Im_ * 4 + branchBase())
 
 class InterpretedCPU final : public PCSX::R3000Acpu {
@@ -793,7 +793,7 @@ void InterpretedCPU::psxMULTU(uint32_t code) {
     }
 #define RepZBranchLinki32(op)                                            \
     {                                                                    \
-        uint32_t ra = m_regs.pc + 4;                                     \
+        uint32_t ra = branchBase() + 4;                                  \
         markBranch();                                                    \
         if ((int32_t)_rRs_ op 0) {                                       \
             uint32_t sp = m_regs.GPR.n.sp;                               \
@@ -966,7 +966,7 @@ void InterpretedCPU::psxBNE(uint32_t code) { RepBranchi32(!=) }  // Branch if Rs
 void InterpretedCPU::psxJ(uint32_t code) { doBranch(_JumpTarget_, false); }
 void InterpretedCPU::psxJAL(uint32_t code) {
     maybeCancelDelayedLoad(31);
-    uint32_t ra = m_regs.pc + 4;
+    uint32_t ra = branchBase() + 4;
     m_regs.GPR.r[31] = ra;
     uint32_t target = _JumpTarget_;
     doBranch(target, true);
@@ -995,7 +995,7 @@ void InterpretedCPU::psxJALR(uint32_t code) {
     uint32_t temp = _rRs_;
     if (_Rd_) {
         maybeCancelDelayedLoad(_Rd_);
-        uint32_t ra = m_regs.pc + 4;
+        uint32_t ra = branchBase() + 4;
         _rRd_ = ra;
         if (_Rd_ == 31) {
             PCSX::g_emulator->m_callStacks->potentialRA(ra, m_regs.GPR.n.sp, temp);
