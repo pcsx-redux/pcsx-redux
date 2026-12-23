@@ -27,20 +27,21 @@ namespace PCSX {
 
 namespace SPU {
 
-// The CD decoder's path from XA samples to 44.1 kHz. It works at 132.3 kHz: a 37.8 kHz stream is
-// interpolated to 7/2 of its rate, an 18.9 kHz one to 7 times its rate, with the same filter. Each
-// 132.3 kHz step is clamped, goes through the de-emphasis filter when the coding info asks for it,
-// then through the ATV matrix, and is clamped again. A last filter keeps one output for three
-// steps. psx-spx's seven zigzag tables are the product of the two filters, which is right until a
-// step clamps.
+// The CD decoder's path from XA and CD-DA samples to the SPU. It works at 132.3 kHz: a 37.8 kHz stream
+// is interpolated to 7/2 of its rate, an 18.9 kHz one to 7 times its rate, with the same filter, and
+// CD-DA to 3 times its rate with a filter of its own. Each 132.3 kHz step is clamped, goes through the
+// de-emphasis filter when the coding info asks for it, then through the ATV matrix, and is clamped again.
+// A last filter keeps one output for three steps. psx-spx's seven zigzag tables are the product of the two
+// filters, which is right until a step clamps.
 //
 // Every shift drops bits as the consoles do. SCPH-5501, SCPH-7001 and SCPH-9002 give the same
 // samples as this, bit for bit, while a sector sent through the sound map plays, read back from
-// the SPU's CD capture ring. A console goes on with silence when the stream ends, so the last
-// samples ring for 14 or 15 outputs more. This stops with its last input.
+// the SPU's CD capture ring. So does CD-DA on a SCPH-9002, at fifteen ATV settings. A console goes on with
+// silence when the stream ends, so the last samples ring for 14 or 15 outputs more. This stops with its
+// last input.
 class XAResampler {
   public:
-    // The last 32 stream samples, of which the interpolator looks at 14.
+    // The last 32 stream samples, of which the interpolator looks at 14, or 16 for CD-DA.
     static constexpr unsigned kInputs = 32;
     // The last 64 steps, of which the output filter looks at 47.
     static constexpr unsigned kSteps = 64;
@@ -80,8 +81,8 @@ class XAResampler {
         for (; state.phase < 7; state.phase += halfRate ? 1 : 2) {
             const int32_t l = step(state.left, emphasis);
             const int32_t r = step(state.right, emphasis);
-            state.left.steps[state.stepPos % kSteps] = matrix(l * atv[0] + r * atv[3]);
-            state.right.steps[state.stepPos % kSteps] = matrix(r * atv[2] + l * atv[1]);
+            state.left.steps[state.stepPos % kSteps] = matrix(l, atv[0], r, atv[3]);
+            state.right.steps[state.stepPos % kSteps] = matrix(r, atv[2], l, atv[1]);
             state.stepPos++;
             if (++state.stepsTaken < 3) continue;
             state.stepsTaken = 0;
@@ -90,11 +91,35 @@ class XAResampler {
         state.phase -= 7;
     }
 
+    // One CD-DA sample in, one sample out, 15 or 16 samples behind. The outputs fall on the same one of the
+    // three steps as long as CD-DA plays, and on a console not on the same one in every run.
+    template <typename Output>
+    void pushCDDA(int16_t left, int16_t right, const uint8_t atv[4], Output&& output) {
+        state.left.inputs[state.inputPos % kInputs] = left;
+        state.right.inputs[state.inputPos % kInputs] = right;
+        state.inputPos++;
+        for (unsigned third = 0; third < 3; third++) {
+            const int32_t l = stepCDDA(state.left, third);
+            const int32_t r = stepCDDA(state.right, third);
+            state.left.steps[state.stepPos % kSteps] = matrix(l, atv[0], r, atv[3]);
+            state.right.steps[state.stepPos % kSteps] = matrix(r, atv[2], l, atv[1]);
+            state.stepPos++;
+            if (++state.stepsTaken < 3) continue;
+            state.stepsTaken = 0;
+            output(decimate(state.left), decimate(state.right));
+        }
+    }
+
   private:
     static int16_t clamp(int32_t v) { return std::clamp(v, int32_t(-0x8000), int32_t(0x7fff)); }
-    // The matrix keeps 17 bits: a sum above double volume wraps before the clamp.
-    static int16_t matrix(int32_t sum) { return clamp(int32_t(uint32_t(sum) << 8) >> 15); }
+    // The matrix drops two bits of each product and adds in 22 bits: a sum above double volume wraps
+    // before the clamp.
+    static int16_t matrix(int32_t a, uint8_t volumeA, int32_t b, uint8_t volumeB) {
+        const int32_t sum = ((a * volumeA) >> 2) + ((b * volumeB) >> 2);
+        return clamp(int32_t(uint32_t(sum) << 10) >> 15);
+    }
     int16_t step(Channel& channel, bool emphasis) const;
+    int16_t stepCDDA(const Channel& channel, unsigned third) const;
     int16_t decimate(const Channel& channel) const;
 };
 

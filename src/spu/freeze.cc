@@ -53,6 +53,8 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     spu.get<SaveStates::SPURam>().copyFrom(reinterpret_cast<uint8_t *>(spuMem));
     spu.get<SaveStates::SPUPorts>().copyFrom(reinterpret_cast<uint8_t *>(regArea));
     auto &xa = spu.get<SaveStates::XAField>();
+    // Still there when a loaded state is saved again before the next sector.
+    if (m_cdIsCDDA) xa.get<SaveStates::XAFrequency>().value = 44100;
     if (xapGlobal) {
         xa.get<SaveStates::XAFrequency>().value = xapGlobal->freq;
         xa.get<SaveStates::XANBits>().value = xapGlobal->nbits;
@@ -175,6 +177,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
 #endif
 
     xapGlobal = 0;
+    m_cdIsCDDA = spu.get<SaveStates::XAField>().get<SaveStates::XAFrequency>().value == 44100;
 
     spuIrq = spu.get<SaveStates::SPUIrq>().value;
     const auto &pSpuIrqIn = spu.get<SaveStates::SPUIrqPtr>().value;

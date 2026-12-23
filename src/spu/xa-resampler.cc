@@ -19,6 +19,8 @@
 
 #include "spu/xa-resampler.h"
 
+#include <cstdlib>
+
 // The interpolator, in 1/256 units: the oldest of 14 inputs first, one row per seventh of a sample
 // after the seventh of them.
 static const int32_t s_interpolate[7][14] = {
@@ -26,6 +28,11 @@ static const int32_t s_interpolate[7][14] = {
     {1, -2, 5, -11, 23, -48, 214, 71, -20, 7, -2, 0, 0, 0},  {0, -1, 4, -9, 21, -46, 173, 123, -36, 15, -6, 2, 0, 0},
     {0, 0, 2, -6, 15, -36, 123, 173, -46, 21, -9, 4, -1, 0}, {0, 0, 0, -2, 7, -20, 71, 214, -48, 23, -11, 5, -2, 1},
     {0, 1, -1, 2, -1, -4, 24, 242, -37, 19, -11, 5, -2, 1},
+};
+
+// The CD-DA interpolator, in 1/256 units: one half of a symmetric filter at 132.3 kHz, center first.
+static const int32_t s_interpolateCDDA[25] = {
+    232, 194, 101, 7, -44, -40, -6, 22, 24, 6, -12, -15, -5, 8, 10, 4, -4, -6, -2, 3, 5, 3, 0, -4, 0,
 };
 
 // The output filter, in 1/256 units: the first 24 of 47 symmetric coefficients.
@@ -46,6 +53,15 @@ int16_t PCSX::SPU::XAResampler::step(Channel& channel, bool emphasis) const {
     channel.emphasisIn = sample;
     channel.emphasisOut = clamp(filtered >> 5);
     return emphasis ? channel.emphasisOut : sample;
+}
+
+int16_t PCSX::SPU::XAResampler::stepCDDA(const Channel& channel, unsigned third) const {
+    int32_t sum = 0;
+    for (int i = 0; i < 16; i++) {
+        const int32_t coefficient = s_interpolateCDDA[std::abs(3 * (i - 8) + int(third))];
+        sum += (channel.inputs[(state.inputPos - 1 - i) % kInputs] * coefficient) >> 3;
+    }
+    return clamp(sum >> 5);
 }
 
 int16_t PCSX::SPU::XAResampler::decimate(const Channel& channel) const {

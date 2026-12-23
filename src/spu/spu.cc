@@ -1089,6 +1089,8 @@ bool PCSX::SPU::impl::openWith(bool startThread) {
     m_cdVolumeLeft = m_cdVolumeRight = kCdVolumeUnity;
     m_cdLeftWritten = m_cdRightWritten = false;
     m_cdQueue.clear();
+    xaResampler.silence();
+    m_cdIsCDDA = false;
     irqAddress = 0;
     spuStat &= ~StatusFlags::IRQFlag;
     forgetTransfer();

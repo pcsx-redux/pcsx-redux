@@ -686,6 +686,8 @@ class impl final : public SPUInterface {
     int iRightXAVol = 32767;
 
     XAResampler xaResampler;
+    // Whether the last sector it took was CD-DA.
+    bool m_cdIsCDDA = false;
     uint8_t xaAtv[4] = {0x80, 0, 0x80, 0};
 
     SDLAudio m_audioOut = {settings};
