@@ -46,7 +46,7 @@ namespace Widgets {
 
 class MemoryObserver {
   public:
-    enum class ScanValueType { Char, Uchar, Short, Ushort, Int, Uint };
+    enum class ScanValueType : uint8_t { Char, Uchar, Short, Ushort, Int, Uint };
 
     typedef Setting<bool, TYPESTRING("PlainHex"), false> PlainHex;
     typedef Setting<ScanValueType, TYPESTRING("ValueType"), ScanValueType::Short> ValueType;

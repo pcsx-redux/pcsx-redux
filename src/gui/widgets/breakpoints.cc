@@ -344,7 +344,7 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
                     case Debug::BreakpointType::Write:
                         // We can't rely on data in memory since the bp triggers before the instruction executes
                         // So we grab the value to be written directly from the instruction itself
-                        value = getValueAboutToWrite(*cpu);
+                        value = Debug::watchedPart(getValueAboutToWrite(*cpu), width, self->address(), self->width());
                         break;
                     case Debug::BreakpointType::Read:
                         value = getMemoryValue(self->address(), self->width(), false);

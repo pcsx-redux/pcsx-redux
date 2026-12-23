@@ -26,6 +26,7 @@
 
 #include "core/arguments.h"
 #include "core/commandline.h"
+#include "core/debug.h"
 #include "core/gpu.h"
 #include "core/patchmanager.h"
 #include "core/psxcounters.h"
@@ -154,6 +155,17 @@ TEST_F(DebuggerViews, FindsThePatchThroughEverySegment) {
     EXPECT_EQ(patches.findPatch(0x00010000), 0);
     EXPECT_EQ(patches.findPatch(0xa0010000), 0);
     EXPECT_EQ(patches.findPatch(0x80010004), -1);
+}
+
+TEST(WriteBreakpoint, ComparesTheBytesItWatches) {
+    const auto part = PCSX::Debug::watchedPart;
+    EXPECT_EQ(part(0x4433aabb, 4, 0x100002, 2), 0x4433);
+    EXPECT_EQ(part(0x4433aabb, 4, 0x100000, 2), 0xaabb);
+    EXPECT_EQ(part(0x4433aabb, 4, 0x100003, 1), 0x44);
+    EXPECT_EQ(part(0xaabb, 2, 0x100001, 1), 0xaa);
+    EXPECT_EQ(part(0x4433aabb, 4, 0x100000, 4), 0x4433aabb);
+    // A byte stored in a word that is watched.
+    EXPECT_EQ(part(0xbb, 1, 0x100000, 4), 0xbb);
 }
 
 TEST_F(DebuggerViews, PeekingAtACounterModeKeepsItsFlags) {
