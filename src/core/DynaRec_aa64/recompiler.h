@@ -132,7 +132,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     };
     std::unordered_map<uint32_t, UncachedBlock> m_uncachedBlocks;
     UncachedBlock* m_uncachedBlock = nullptr;  // The one being compiled, if any
-    DynarecCallback* m_uncachedEntries;        // The LUT page of all KSEG1 RAM, filled with m_enterUncachedBlock
+    DynarecCallback* m_uncachedEntries;        // The LUT page of KSEG1 RAM and cartridges, full of m_enterUncachedBlock
     DynarecCallback m_enterUncachedBlock;
 
     // Functions written in raw assembly
@@ -264,8 +264,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void syncArgumentRegisters();
     unsigned int m_allocatedRegisters = 0;  // how many registers have been allocated in this block?
 
-    // Is this RAM through KSEG1?
-    inline bool isUncachedRam(uint32_t addr) { return m_recompilerLUT[addr >> 16] == m_uncachedEntries; }
+    // Is this RAM through KSEG1, or a cartridge?
+    inline bool isUncached(uint32_t addr) { return m_recompilerLUT[addr >> 16] == m_uncachedEntries; }
 
     // Check if we're executing from valid memory
     inline bool isPcValid(uint32_t addr) { return m_recompilerLUT[addr >> 16] != m_dummyBlocks; }
@@ -411,7 +411,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
             // one table of invalid blocks, which has to stay that way.
             while (Size) {
                 const uint32_t run = std::min(Size, (0x10000 - (Addr & 0xffff)) / 4);
-                if (isPcValid(Addr)) std::fill_n(getBlockPointer(Addr), run, m_uncompiledBlock);
+                if (isPcValid(Addr) && !isUncached(Addr)) std::fill_n(getBlockPointer(Addr), run, m_uncompiledBlock);
                 Addr += run * 4;
                 Size -= run;
             }

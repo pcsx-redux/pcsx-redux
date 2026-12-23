@@ -59,6 +59,14 @@ bool DynaRecCPU::Init() {
         m_recompilerLUT[page + 0xA000] = m_uncachedEntries;
     }
 
+    // Cartridge ROM. Bank switches, flash commands and the setting change what is there, so its blocks compare their
+    // words like the ones in KSEG1 do.
+    for (int page = 0; page < 6; page++) {
+        m_recompilerLUT[page + 0x1F00] = m_uncachedEntries;
+        m_recompilerLUT[page + 0x9F00] = m_uncachedEntries;
+        m_recompilerLUT[page + 0xBF00] = m_uncachedEntries;
+    }
+
     for (int page = 0; page < 8; page++) {  // Map BIOS to recompiler LUT
         const auto pointer = &m_biosBlocks[page * 0x4000];
         m_recompilerLUT[page + 0x1FC0] = pointer;  // Map KUSEG, KSEG0 and KSEG1 BIOS respectively
@@ -137,9 +145,10 @@ void DynaRecCPU::signalShellReached(DynaRecCPU* that) {
 }
 
 void DynaRecCPU::error() {
+    const uint32_t pc = m_regs.pc;  // the reset changes it
     PCSX::g_system->hardReset();
     PCSX::g_system->pause();
-    PCSX::g_system->message("Unrecoverable error while running recompiler\nProgram counter: %08X\n", m_pc);
+    PCSX::g_system->message("Unrecoverable error while running recompiler\nProgram counter: %08X\n", pc);
 }
 
 void DynaRecCPU::uncompileAll() {
@@ -157,8 +166,8 @@ void DynaRecCPU::uncompileAll() {
 DynarecCallback DynaRecCPU::enterUncachedBlock() {
     const uint32_t pc = m_regs.pc & ~3;
     const auto block = m_uncachedBlocks.find(pc);
-    // RAM_SIZE can put other memory behind the same address.
-    if (block != m_uncachedBlocks.end() &&
+    // RAM_SIZE can put other memory behind the same address. There are no words when nothing was there to compile.
+    if (block != m_uncachedBlocks.end() && !block->second.words.empty() &&
         block->second.words.front().first == PCSX::g_emulator->m_mem->getPointer<uint32_t>(pc) &&
         std::ranges::all_of(block->second.words, [](const auto& word) { return *word.first == word.second; })) {
         return block->second.code;
@@ -394,7 +403,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         }
     }
 
-    m_uncachedBlock = isUncachedRam(m_pc) ? &m_uncachedBlocks[m_pc] : nullptr;
+    m_uncachedBlock = isUncached(m_pc) ? &m_uncachedBlocks[m_pc] : nullptr;
     if (m_uncachedBlock) m_uncachedBlock->words.clear();
     // Pointer to where we'll store the addr of the emitted code
     DynarecCallback* callback = m_uncachedBlock ? &m_uncachedBlock->code : getBlockPointer(m_pc);
@@ -614,7 +623,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         m_linkedPC = std::nullopt;
     }
     // Nor to or from uncached blocks, which have to be entered through the dispatcher.
-    if (m_uncachedBlock || (m_linkedPC && isUncachedRam(*m_linkedPC))) {
+    if (m_uncachedBlock || (m_linkedPC && isUncached(*m_linkedPC))) {
         m_linkedPC = std::nullopt;
     }
     if constexpr (ENABLE_PROFILER) {
