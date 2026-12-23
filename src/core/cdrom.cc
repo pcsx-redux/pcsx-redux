@@ -1403,12 +1403,15 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 6.
     bool cdlReadN(const QueueElement &command, bool start) {
-        // A read sent while a SeekP is still running takes over: the seek never completes.
-        if (!m_commandExecuting.empty() && (m_commandExecuting.value == 22)) {
+        bool setLocPending = m_setLocPending;
+        // A read sent while a SeekL or a SeekP is still running takes over: the seek never completes, and the
+        // read goes to where it was going (SCPH-9002).
+        if (!m_commandExecuting.empty() && ((m_commandExecuting.value == 21) || (m_commandExecuting.value == 22)) &&
+            PCSX::g_emulator->m_cpu->isScheduled(PCSX::Schedule::CDRCOMMANDS)) {
             PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::CDRCOMMANDS);
             m_commandExecuting.clear();
+            setLocPending = true;
         }
-        bool setLocPending = m_setLocPending;
         m_setLocPending = false;
         // A ReadN resent before the seek has started, or during a seek to the same target, leaves
         // the read in flight. SCPH-9002: Setloc, ReadN and Nop resent every ~1.6 ms still reach
