@@ -30,6 +30,7 @@
 #include <assert.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <ctime>
 #include <exception>
@@ -220,7 +221,9 @@ void PCSX::GUI::openDroppedFiles() {
     const std::string* toOpen = &m_droppedFiles.front();
     for (auto extension : {".toc", ".mds", ".cue"}) {
         for (const auto& file : m_droppedFiles) {
-            if (StringsHelpers::endsWith(file, extension)) toOpen = &file;
+            auto lowerCase = file;
+            for (auto& c : lowerCase) c = std::tolower(static_cast<unsigned char>(c));
+            if (StringsHelpers::endsWith(lowerCase, extension)) toOpen = &file;
         }
     }
     magicOpen(toOpen->c_str());

@@ -1432,8 +1432,10 @@ bool PadsImpl::loadBindings(PCSX::GUI* gui, const std::filesystem::path& path) {
     std::error_code ec;
     if (std::filesystem::is_regular_file(path, ec) && std::filesystem::file_size(path, ec) <= 65536 && !ec) {
         PCSX::IO<PCSX::File> file(new PCSX::PosixFile(path));
-        const auto text = file->readString(file->size());
-        success = PCSX::Pads::applyBindings(cfg, json::parse(text, nullptr, false));
+        if (!file->failed()) {
+            const auto text = file->readString(file->size());
+            success = PCSX::Pads::applyBindings(cfg, json::parse(text, nullptr, false));
+        }
     }
     if (success) {
         pad.setCfg(cfg);

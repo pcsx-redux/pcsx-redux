@@ -33,6 +33,8 @@ class LuaCompletionTest : public ::testing::Test {
             zoo.Fence.gate = zoo
             zookeeper = setmetatable({ own = 1 }, { __index = { walk = function() end, age = 40 } })
             trap = setmetatable({}, { __index = function() touched = true end })
+            words = { ['repeat'] = 1, reply = 2 }
+            shadow = setmetatable({ run = false }, { __index = { run = function() end, rest = function() end } })
             loop = {}
             setmetatable(loop, { __index = loop })
             settings = setmetatable({}, { keys = { Volume = {}, Vsync = {} }, __index = function() touched = true end })
@@ -76,11 +78,19 @@ TEST_F(LuaCompletionTest, Fields) {
     EXPECT_TRUE(complete("zoo.count.").candidates.empty());
     EXPECT_TRUE(complete("zoo.feed().co").candidates.empty());
     EXPECT_TRUE(complete("zoo[1].co").candidates.empty());
+    // A keyword is no field name after a dot.
+    EXPECT_EQ(complete("words.re").candidates, Names{"reply"});
+    for (const auto* code : {"zoo. cou", "zoo .cou", "zoo\n    .Fence . gate.cou"}) {
+        const auto spaced = complete(code);
+        EXPECT_EQ(spaced.word, "cou") << code;
+        EXPECT_EQ(spaced.candidates, Names{"count"}) << code;
+    }
 }
 
 TEST_F(LuaCompletionTest, Methods) {
     EXPECT_EQ(complete("zoo:").candidates, Names{"feed"});
     EXPECT_EQ(complete("zookeeper:").candidates, Names{"walk"});
+    EXPECT_EQ(complete("shadow:r").candidates, Names{"rest"});
     EXPECT_EQ(complete("zookeeper.").candidates, (Names{"age", "own", "walk"}));
 }
 
@@ -96,8 +106,8 @@ TEST_F(LuaCompletionTest, RunsNoneOfTheUsersCode) {
 }
 
 TEST_F(LuaCompletionTest, NothingInCommentsAndStrings) {
-    for (const auto* code :
-         {"-- zo", "x = 1 --[[ a\n zo", "s = 'zo", "s = \"a\\\" zo", "s = [==[ ]] zo", "s = [[\nzo"}) {
+    for (const auto* code : {"-- zo", "x = 1 --[[ a\n zo", "s = 'zo", "s = \"a\\\" zo", "s = [==[ ]] zo", "s = [[\nzo",
+                             "s = 'a\\z\n  zo"}) {
         EXPECT_TRUE(complete(code).candidates.empty()) << code;
     }
     for (const auto* code : {"-- a\nzo", "--[[ a ]] zo", "s = 'a' .. zo", "s = [==[ ]] ]==] zo", "s = 'unfinished\nzo",

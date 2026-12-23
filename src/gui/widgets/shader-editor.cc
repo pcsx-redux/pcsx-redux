@@ -472,6 +472,8 @@ PCSX::OpenGL::Status PCSX::Widgets::ShaderEditor::compile(GUI *gui,
 
             // and remember the newest Lua code
             L.settable();
+        } else {
+            m_displayError = true;
         }
     } catch (...) {
         m_displayError = true;

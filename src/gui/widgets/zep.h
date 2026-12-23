@@ -97,6 +97,7 @@ class ZepEditor final : public Zep::IZepComponent, public Zep::IZepReplProvider 
     std::optional<CompletionPopup> m_completion;
     long m_completionCursor = 0;
     long m_completionSize = 0;
+    const void* m_completionBuffer = nullptr;
     float m_completionWidth = 0.0f;
     // Characters went to the editor since the last updateCompletion().
     bool m_typed = false;

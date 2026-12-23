@@ -34,6 +34,8 @@ constexpr std::string_view c_keywords[] = {"and",      "break",  "do",   "else",
 
 bool isNameChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
+bool isSpace(char c) { return std::isspace(static_cast<unsigned char>(c)); }
+
 bool isName(std::string_view s) {
     return !s.empty() && !std::isdigit(static_cast<unsigned char>(s[0])) && std::all_of(s.begin(), s.end(), isNameChar);
 }
@@ -69,6 +71,10 @@ bool endsInText(std::string_view s) {
                 if (i >= s.size()) return true;
                 if (s[i] == '\\') {
                     i++;
+                    // \z skips the spaces after it, line ends included.
+                    if (s.substr(i, 1) == "z") {
+                        while (i + 1 < s.size() && isSpace(s[i + 1])) i++;
+                    }
                 } else if (s[i] == c || s[i] == '\n') {
                     break;
                 }
@@ -130,10 +136,15 @@ class Candidates {
     void addTable(lua_State* L, bool onlyFunctions) {
         lua_pushnil(L);
         while (lua_next(L, -2)) {
-            if (lua_type(L, -2) == LUA_TSTRING && (!onlyFunctions || lua_isfunction(L, -1))) {
+            if (lua_type(L, -2) == LUA_TSTRING) {
                 size_t size;
-                const char* name = lua_tolstring(L, -2, &size);
-                add({name, size});
+                const char* data = lua_tolstring(L, -2, &size);
+                const std::string_view name(data, size);
+                // A field hides the inherited one of the same name, and a keyword can't come after a dot.
+                const bool isNew = m_seen.emplace(name).second;
+                const bool isKeyword =
+                    std::find(std::begin(c_keywords), std::end(c_keywords), name) != std::end(c_keywords);
+                if (isNew && !isKeyword && (!onlyFunctions || lua_isfunction(L, -1))) add(name);
             }
             lua_pop(L, 1);
         }
@@ -157,6 +168,7 @@ class Candidates {
   private:
     const std::string_view m_word;
     std::set<std::string> m_names;
+    std::set<std::string> m_seen;
 };
 
 }  // namespace
@@ -172,22 +184,29 @@ PCSX::LuaCompletion PCSX::completeLua(Lua L_, std::string_view code, std::string
         while (pos > 0 && isNameChar(code[pos - 1])) pos--;
         return code.substr(pos, end - pos);
     };
+    // There can be spaces around a dot or a colon.
+    auto skipSpaces = [&]() {
+        while (pos > 0 && isSpace(code[pos - 1])) pos--;
+    };
     const auto word = previousName();
     ret.word = word;
     if (!word.empty() && !isName(word)) return ret;
     if (endsInText(code)) return ret;
 
     std::vector<std::string_view> path;
+    skipSpaces();
     const bool isMethod = pos > 0 && code[pos - 1] == ':';
     while (pos > 0 && (code[pos - 1] == '.' || code[pos - 1] == ':')) {
         // A concatenation: what is before it has nothing to do with the name.
         if (pos > 1 && code.substr(pos - 2, 2) == "..") break;
         ret.isField = true;
         pos--;
+        skipSpaces();
         const auto name = previousName();
         // The result of a call, an element of an array: there is no telling what these are.
         if (!isName(name)) return ret;
         path.insert(path.begin(), name);
+        skipSpaces();
     }
 
     Candidates candidates(word);

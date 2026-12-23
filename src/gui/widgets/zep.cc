@@ -267,6 +267,14 @@ void PCSX::Widgets::ZepEditor::updateCompletion() {
     const long cursor = window->GetBufferCursor().Index();
     const long size = window->GetBuffer().GetWorkingBuffer().size();
     const long moved = cursor - m_completionCursor;
+    if (m_completionBuffer != &window->GetBuffer()) {
+        m_completionBuffer = &window->GetBuffer();
+        m_completionCursor = cursor;
+        m_completionSize = size;
+        m_completion.reset();
+        m_typed = false;
+        return;
+    }
     if (moved != 0 || size != m_completionSize) {
         // Follows what is typed, and what is erased with the popup open. After anything else, the cursor is
         // elsewhere in the text.
