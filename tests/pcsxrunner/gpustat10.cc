@@ -61,7 +61,7 @@ TEST(GPUSTAT10, OpenGL) {
     EXPECT_EQ(runOpenGL("src/mips/tests/gpu/gpustat-texpage-bits/gpustat-texpage-bits.ps-exe"), 0);
 }
 
-// Every GP0(E1h)..(E6h) and GP1 bit GPUSTAT reads back.
+// The GP0(E1h) and GP0(E6h) bits GPUSTAT reads back.
 TEST(GPUSTAT10, OpenGLCommands) {
     if (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY")) GTEST_SKIP() << "no display";
     EXPECT_EQ(runOpenGL("src/mips/tests/gpu/command/gpu-command.ps-exe"), 0);

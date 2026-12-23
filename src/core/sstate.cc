@@ -999,10 +999,19 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
         m_statusControl[i] = getU32(control + i * 4);
     }
 
+    // Older builds kept GPUSTAT apart from these, and GP1(00h) and power-on did not write them: the display
+    // was off and the DMA direction 0 in GPUSTAT only. Their OpenGL renderer had a constant GPUSTAT that says
+    // nothing about either; it is the one with bit 13 clear.
+    const uint32_t status = gpu.get<GPUStatus>().value;
+    if (status & 0x2000) {
+        m_statusControl[3] = 0x03000000 | ((status >> 23) & 1);
+        m_statusControl[4] = 0x04000000 | ((status >> 29) & 3);
+    }
+
     // A v4 state only carries 1MB of VRAM. Restore it into the lower bank and leave
     // the upper one as clearVRAM() sets it on a fresh console of this fitment.
     const bool vram1MB = w->state.get<SaveStateInfoField>().get<Version>().value == 4;
-    restoreState(gpu.get<GPUStatus>().value, reinterpret_cast<const uint16_t*>(gpu.get<GPUVRam>().value),
+    restoreState(status, reinterpret_cast<const uint16_t*>(gpu.get<GPUVRam>().value),
                  vram1MB ? 512 : 1024, gpu.get<GPUEnvironment>().value);
     // A state saved before the default range was stored holds a GP1(07h) never written as zero, which
     // those builds read as the default range.
