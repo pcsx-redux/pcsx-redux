@@ -25,6 +25,7 @@ local SLOT, RECORD = 0xa0, 0x40
 local DONE = 0x70 -- where every case ends, in its slot
 local TARGET = 0x3c -- the word the instruction goes for, in its record
 local INITIAL, GTE = 0x8182c384, 0x5162f364 -- the target and a GTE register before the instruction
+local NEWBASE = 0x12345678 -- what 'baseload' loads into the base register right before the instruction
 
 local function word(address) return (address - BASE) / 4 end
 
@@ -50,7 +51,7 @@ local operands = {
 local addresses = { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 }, { 0, 1 }, { 0, 2 }, { 0, 3 }, { 1, 1 }, { 3, -1 }, { 2, -2 } }
 
 local cases = {}
-for _, around in ipairs { 'plain', 'load', 'blockload', 'slot', 'condslot' } do
+for _, around in ipairs { 'plain', 'load', 'blockload', 'baseload', 'gtewrite', 'slot', 'condslot' } do
     for _, known in ipairs { true, false } do
         for _, op in ipairs { 'lh', 'lhu', 'lw', 'lwc2', 'sh', 'sw', 'swc2' } do
             for _, rt in ipairs(operands[op]) do
@@ -82,6 +83,10 @@ local function buildCase(n, case)
         at = emit(at, 'lw $v1, 8($fp)')
     elseif case.around == 'blockload' then
         at = emit(at, 'b 1\nlw $v1, 8($fp)')
+    elseif case.around == 'baseload' then
+        at = emit(at, 'lw $t0, 0x38($fp)')
+    elseif case.around == 'gtewrite' then
+        at = emit(at, 'mtc2 $t1, $rgb')
     elseif case.around == 'slot' then
         at = emit(at, 'b 4')
     elseif case.around == 'condslot' then
@@ -108,7 +113,7 @@ local function buildCase(n, case)
     assert(emit(at, branch(at, slot + SLOT)) <= slot + SLOT)
     local r = word(record)
     for i = 0, RECORD / 4 - 1 do ram[r + i] = 0 end
-    ram[r], ram[r + 2], ram[r + TARGET / 4] = base, 0x3333, INITIAL
+    ram[r], ram[r + 2], ram[r + 14], ram[r + TARGET / 4] = base, 0x3333, NEWBASE, INITIAL
 end
 
 local function checkCase(n, case)
@@ -121,10 +126,10 @@ local function checkCase(n, case)
     local expected = {
         ['$v0'] = 0x1111,
         ['$v1'] = loads and 0x3333 or 0x2222,
-        ['$t0'] = record + TARGET + case.base,
+        ['$t0'] = case.around == 'baseload' and NEWBASE or record + TARGET + case.base,
         ['$t1'] = 0x44556677,
         ['$t6'] = trap and 0 or (inSlot and 2 or 1),
-        ['$rgb'] = GTE,
+        ['$rgb'] = case.around == 'gtewrite' and 0x44556677 or GTE,
         memory = INITIAL,
         traps = trap and 1 or 0,
         code = trap and (isStore and 5 or 4) or 0,
@@ -134,8 +139,9 @@ local function checkCase(n, case)
     }
     local high = address % 4 == 2
     if not trap and isStore then
-        -- A load right before the store hasn't landed when it reads the register.
-        local value = case.rt == '$v1' and 0x2222 or expected[case.rt]
+        -- A load or a GTE write right before the store hasn't landed when it reads the register.
+        local before = { ['$v1'] = 0x2222, ['$t0'] = record + TARGET + case.base, ['$rgb'] = GTE }
+        local value = before[case.rt] or expected[case.rt]
         if case.op ~= 'sh' then
             expected.memory = value
         elseif high then
