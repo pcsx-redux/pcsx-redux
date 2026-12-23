@@ -312,6 +312,18 @@ TEST(UvFile, TruncatedDownloadSizedToData) {
     EXPECT_EQ(file->size(), 10u);
 }
 
+// The announced length is not a size to allocate.
+TEST(UvFile, HugeContentLengthFailsTheDownload) {
+    // Long enough to come in several pieces, with progress reports in between.
+    const std::string body(1000000, 'x');
+    CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 4611686018427387904\r\n\r\n" + body});
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
+    ASSERT_TRUE(waitDownloaded(file.operator->()));
+    EXPECT_TRUE(file->failed());
+    EXPECT_EQ(file->size(), body.size());
+}
+
 // A redirect's own body does not size the file it leads to.
 TEST(UvFile, RedirectDownloadSizedToTarget) {
     std::string body302(300, 'r');
@@ -324,6 +336,58 @@ TEST(UvFile, RedirectDownloadSizedToTarget) {
     EXPECT_FALSE(file->failed());
     ASSERT_EQ(file->size(), 50u);
     EXPECT_EQ(file->readString(50), target);
+}
+
+// A seek lands where it was asked to, whatever part of the download has arrived.
+TEST(UvFile, SeekDuringDownload) {
+    std::string body(1000000, 'x');
+    body[500000] = 'y';
+    CannedServer server({"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n" + body}, std::chrono::milliseconds(300));
+    UvThreadOp::UvThread uvThread;
+    IO<UvFile> file(new UvFile(server.url(), UvFile::DOWNLOAD_URL));
+    EXPECT_EQ(file->rSeek(0, SEEK_SET), 0);
+    EXPECT_NE(file->cacheProgress(), 1.0f);
+    EXPECT_EQ(file->rSeek(500000, SEEK_SET), 500000);
+    EXPECT_EQ(file->getc(), 'y');
+    EXPECT_EQ(file->rSeek(0, SEEK_END), 1000000);
+    EXPECT_FALSE(file->failed());
+}
+
+// A connection closed before the timeout was lowered is held to the new one, and the next uv thread is back
+// to the default.
+TEST(UvFifo, LingerTimeoutCutsClosedConnectionsShort) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)), 0);
+    ASSERT_EQ(listen(listener, 4), 0);
+    socklen_t len = sizeof(addr);
+    ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len), 0);
+
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 2; i++) {
+        SCOPED_TRACE(i);
+        int peer = -1;
+        {
+            UvThreadOp::UvThread uvThread;
+            IO<UvFifo> fifo(new UvFifo("127.0.0.1", ntohs(addr.sin_port)));
+            peer = accept(listener, nullptr, nullptr);
+            ASSERT_GE(peer, 0);
+            while (fifo->isConnecting()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            fifo.reset();
+            // Once the other side is gone, the first of these gets a reset and the second one fails.
+            for (int j = 0; j < 2; j++) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                EXPECT_EQ(send(peer, "x", 1, MSG_NOSIGNAL), 1);
+            }
+            UvFifo::setLingerTimeout(1);
+        }
+        ::close(peer);
+    }
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+    ::close(listener);
 }
 
 // Asking for the size or eof of a download in progress leaves waitCache() usable afterwards.

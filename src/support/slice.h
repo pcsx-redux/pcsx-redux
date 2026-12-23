@@ -33,6 +33,7 @@ SOFTWARE.
 
 #include <algorithm>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -71,7 +72,10 @@ class Slice {
         return *this;
     }
     void concatenate(const Slice &other) {
-        auto newSize = size() + other.size();
+        if (other.size() > std::numeric_limits<uint32_t>::max() - size()) {
+            throw std::length_error("Slice would be larger than 4GB");
+        }
+        const uint32_t newSize = size() + other.size();
         if (m_data.index() == 0) {
             copy(other.data(), other.size());
         } else if (std::holds_alternative<Owned>(m_data)) {

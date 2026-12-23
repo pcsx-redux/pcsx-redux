@@ -95,6 +95,19 @@ function TestFile:test_readSliceWithoutSize()
     lu.assertEquals(tostring(slice), 'world')
 end
 
+-- A slice smaller than the read grows, and ends up no larger than what the file had.
+function TestFile:test_readIntoSmallSlice()
+    local f = helloFile()
+    local slice = Support.File.createEmptySlice()
+    lu.assertEquals(tonumber(f:read(slice, 1000000)), 11)
+    lu.assertEquals(tostring(slice), 'hello world')
+    slice = Support.File.createEmptySlice()
+    slice:resize(2)
+    lu.assertEquals(tonumber(f:readAt(slice, 100000, 6)), 5)
+    lu.assertEquals(tostring(slice), 'world')
+    lu.assertError(function() f:readAt(slice, 2 ^ 33, 0) end)
+end
+
 function TestFile:test_downloadAndWait()
     -- Nothing listens on port 1, so the download fails fast; the coroutine still has to come back with a file.
     local f = Support.File.open('http://127.0.0.1:1/', 'DOWNLOAD_URL_AND_WAIT')

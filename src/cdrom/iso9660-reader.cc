@@ -19,9 +19,15 @@
 
 #include "cdrom/iso9660-reader.h"
 
+#include <algorithm>
+
 #include "cdrom/file.h"
 #include "support/strings-helpers.h"
 #include "supportpsx/iso9660-lowlevel.h"
+
+// The records say how long a file is, and nothing holds them to what a disc can hold.
+static constexpr uint32_t c_maxFileSize = 100 * 60 * 75 * 2048;
+static constexpr uint32_t c_maxDirectorySize = 4 * 1024 * 1024;
 
 PCSX::ISO9660Reader::ISO9660Reader(std::shared_ptr<CDRIso> iso) : m_iso(iso) {
     unsigned pvdSector = 16;
@@ -37,8 +43,7 @@ PCSX::ISO9660Reader::ISO9660Reader(std::shared_ptr<CDRIso> iso) : m_iso(iso) {
         }
 
         uint8_t vd[7];
-        pvdFile->readAt(vd, 7, 0);
-        if ((vd[1] != 'C') || (vd[2] != 'D') || (vd[3] != '0') || (vd[4] != '0') || (vd[5] != '1') || (vd[6] != 1)) {
+        if ((pvdFile->readAt(vd, 7, 0) != 7) || (vd[1] != 'C') || (vd[2] != 'D') || (vd[3] != '0') || (vd[4] != '0') || (vd[5] != '1') || (vd[6] != 1)) {
             // Malformed descriptor set: even if we already have the PVD, the
             // set is broken so we can't trust m_vdEnd.
             m_failed = true;
@@ -66,6 +71,8 @@ PCSX::ISO9660Reader::ISO9660Reader(std::shared_ptr<CDRIso> iso) : m_iso(iso) {
 PCSX::File *PCSX::ISO9660Reader::open(const std::string_view &filename) {
     auto entry = findEntry(filename);
     if (!entry.has_value()) return new FailedFile();
+
+    if (entry.value().first.get<ISO9660LowLevel::DirEntry_Size>() > c_maxFileSize) return new FailedFile();
 
     return new CDRIsoFile(m_iso, entry.value().first.get<ISO9660LowLevel::DirEntry_LBA>(),
                           entry.value().first.get<ISO9660LowLevel::DirEntry_Size>());
@@ -99,13 +106,17 @@ std::vector<PCSX::ISO9660Reader::FullDirEntry> PCSX::ISO9660Reader::listAllEntri
     if (m_failed) return {};
     if ((dirEntry.get<ISO9660LowLevel::DirEntry_Flags>().value & 2) == 0) return {};
 
+    const uint32_t size = dirEntry.get<ISO9660LowLevel::DirEntry_Size>();
     IO<File> dir(new CDRIsoFile(m_iso, dirEntry.get<ISO9660LowLevel::DirEntry_LBA>(),
-                                dirEntry.get<ISO9660LowLevel::DirEntry_Size>()));
+                                std::min(size, c_maxDirectorySize)));
 
     std::vector<FullDirEntry> ret;
     while (!dir->eof()) {
-        uint8_t peek = dir->byte();
+        uint8_t peek;
+        if (dir->read(&peek, 1) != 1) break;
         if (peek == 0) continue;
+        // shorter than a record without a name
+        if (peek < 33) break;
         dir->rSeek(-1, SEEK_CUR);
         ISO9660LowLevel::DirEntry entry;
 

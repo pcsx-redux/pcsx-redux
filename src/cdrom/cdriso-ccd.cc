@@ -47,12 +47,19 @@ bool PCSX::CDRIso::parseccd(const char *isofileString) {
 
     while (fi->gets(linebuf, sizeof(linebuf))) {
         if (!strncmp(linebuf, "[TRACK", 6)) {
+            if (m_numtracks + 1 >= MAXTRACKS) {
+                PCSX::g_system->printf("too many tracks in ccd\n");
+                clearTracks();
+                return false;
+            }
             m_numtracks++;
+        } else if (m_numtracks == 0) {
+            continue;
         } else if (!strncmp(linebuf, "MODE=", 5)) {
-            sscanf(linebuf, "MODE=%d", &t);
+            if (sscanf(linebuf, "MODE=%u", &t) != 1) continue;
             m_ti[m_numtracks].type = ((t == 0) ? TrackType::CDDA : TrackType::DATA);
         } else if (!strncmp(linebuf, "INDEX 1=", 8)) {
-            sscanf(linebuf, "INDEX 1=%d", &t);
+            if (sscanf(linebuf, "INDEX 1=%u", &t) != 1) continue;
             m_ti[m_numtracks].start = IEC60908b::MSF(t + 150);
             m_ti[m_numtracks].start_offset = t * 2352;
 
