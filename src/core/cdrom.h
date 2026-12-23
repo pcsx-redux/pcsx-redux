@@ -24,6 +24,7 @@
 #include <string_view>
 
 #include "cdrom/cdriso.h"
+#include "core/cdrom-unlock.h"
 #include "core/decode_xa.h"
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
@@ -39,8 +40,9 @@ struct Access;
 }
 
 namespace Widgets {
+class CDRomViewer;
 class IsoBrowser;
-}
+}  // namespace Widgets
 
 class CDRom {
   public:
@@ -137,6 +139,7 @@ class CDRom {
     virtual void write3(uint8_t rt) = 0;
 
     virtual void dma(uint32_t madr, uint32_t bcr, uint32_t chcr) = 0;
+    virtual std::string_view commandName(uint8_t command) = 0;
 
     std::shared_ptr<CDRIso> getIso() const { return m_iso; }
 
@@ -189,6 +192,7 @@ class CDRom {
     // Set once a data sector has been read since the last seek; m_currentPosition is then one past it.
     bool m_sectorReadSinceSeek = false;
     bool m_scexCountersReset = false;
+    CDRomUnlock m_unlock;
     bool m_dataRequested = false;
     bool m_subheaderFilter = false;
     bool m_realtime = false;
@@ -302,9 +306,12 @@ class CDRom {
     QueueElement m_commandFifo;
     QueueElement m_commandExecuting;
     QueueElement m_responseFifo[2];
+    // For the drive status panel only: the last command started, refused ones included. Not saved.
+    QueueElement m_lastCommand;
     bool responseFifoFull() { return !m_responseFifo[0].valueEmpty() && !m_responseFifo[1].empty(); }
 
   private:
+    friend class Widgets::CDRomViewer;
     friend class Widgets::IsoBrowser;
     std::string m_cdromId;
     std::string m_cdromLabel;
