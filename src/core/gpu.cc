@@ -2201,12 +2201,12 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::getVertices(AddTri &&ad
             const unsigned firstU = tpage.xflip ? ((u | 1) + 1 - w) & 0xff : u;
             const unsigned firstV = tpage.yflip ? (v + 1 - h) & 0xff : v;
             // Both are 8 bits, so past 255 they go on from 0.
-            auto spans = [](unsigned first, unsigned size, auto &&f) {
-                if (size >= 256) {
+            auto spans = [](unsigned first, unsigned count, auto &&f) {
+                if (count >= 256) {
                     f(0u, 256u);
                 } else {
-                    f(first, std::min(first + size, 256u));
-                    if (first + size > 256) f(0u, first + size - 256);
+                    f(first, std::min(first + count, 256u));
+                    if (first + count > 256) f(0u, first + count - 256);
                 }
             };
             spans(firstV, h, [&](unsigned minV, unsigned maxV) {

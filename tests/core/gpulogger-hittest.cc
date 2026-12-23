@@ -577,12 +577,17 @@ TEST_F(GPULoggerHitTest, FlippedRectangleReadsBothEndsOfThePage) {
     logger()->clearFrameLog();
     gp0({0xe1003100});                            // X and Y flip, 15-bit texels, page at 0, 0
     gp0({0x75808080, xy(100, 100), 0x00000000});  // 8x8 from U = 0, V = 0
-    auto& list = logger()->frameLog();
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
     auto reads = [&](int x, int y) {
         bool found = false;
-        list.back().getVertices(
+        rect->getVertices(
             [&](auto a, auto b, auto c) {
-                found |= PCSX::GPU::Logged::isInsideTriangle(x, y, a.x(), a.y(), b.x(), b.y(), c.x(), c.y());
+                // Two triangles make a rectangle, so each has its bounds.
+                const auto [x0, x1] = std::minmax({int(a.x()), int(b.x()), int(c.x())});
+                const auto [y0, y1] = std::minmax({int(a.y()), int(b.y()), int(c.y())});
+                found |= (x >= x0) && (x < x1) && (y >= y0) && (y < y1);
             },
             PCSX::GPU::Logged::PixelOp::READ);
         return found;
