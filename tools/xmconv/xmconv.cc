@@ -23,6 +23,7 @@
 #include "fmt/format.h"
 #include "support/file.h"
 #include "support/tool-args.h"
+#include "support/tool-output.h"
 #include "supportpsx/xm-convert.h"
 
 int main(int argc, char** argv) {
@@ -73,15 +74,8 @@ Usage: {} input.xm|input.mod [-h] [-a amp] [-f] -o output.xmp -s output.smp
     PCSX::IO<PCSX::File> song(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     const auto print = [](std::string_view text) { fmt::print("{}", text); };
     if (!PCSX::XMConvert::convert(file, inputs[0], song, samples, {amplification, fit, print})) return -1;
-    auto store = [](PCSX::IO<PCSX::File> from, const std::string& path) {
-        PCSX::IO<PCSX::File> out(new PCSX::PosixFile(path.c_str(), PCSX::FileOps::TRUNCATE));
-        const auto slice = from.asA<PCSX::BufferFile>()->borrow();
-        const bool ok = !out->failed() && out->write(slice.data(), slice.size()) == ssize_t(slice.size()) &&
-                        out.asA<PCSX::PosixFile>()->closeChecked() == 0;
-        if (!ok) fmt::print("Unable to write file: {}\n", path);
-        return ok;
-    };
-    if (!store(samples, samplesFile.value()) || !store(song, output.value())) return -1;
+    if (!PCSX::ToolOutput::write(samplesFile.value(), samples.asA<PCSX::BufferFile>())) return -1;
+    if (!PCSX::ToolOutput::write(output.value(), song.asA<PCSX::BufferFile>())) return -1;
     fmt::print("All done, files {} and {} written out.\n", output.value(), samplesFile.value());
     return 0;
 }

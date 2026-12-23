@@ -33,6 +33,7 @@
 #include "support/file.h"
 #include "support/mem4g.h"
 #include "support/tool-args.h"
+#include "support/tool-output.h"
 #include "supportpsx/binloader.h"
 
 // The System 573 shell boots from the onboard flash or a PCMCIA flash card when
@@ -61,15 +62,7 @@ static void put32(std::vector<uint8_t>& data, size_t offset, uint32_t value) {
 }
 
 static bool writeFile(const std::string& name, const uint8_t* data, size_t size) {
-    PCSX::IO<PCSX::File> out = new PCSX::PosixFile(name.c_str(), PCSX::FileOps::TRUNCATE);
-    if (out->failed()) {
-        fmt::print("Unable to open output file: {}\n", name);
-        return false;
-    }
-    if (out->write(data, size) != static_cast<ssize_t>(size)) {
-        fmt::print("Unable to write output file: {}\n", name);
-        return false;
-    }
+    if (!PCSX::ToolOutput::write(name, data, size)) return false;
     fmt::print("File {} created.\n", name);
     return true;
 }
@@ -151,6 +144,10 @@ static bool loadExecutable(std::string_view input, Executable& out) {
     }
     if (!info.pc.has_value()) {
         fmt::print("File {} is invalid.\n", input);
+        return false;
+    }
+    if (memory->actualSize() == 0) {
+        fmt::print("File {} has nothing to load.\n", input);
         return false;
     }
 
