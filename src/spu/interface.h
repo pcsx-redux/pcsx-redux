@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
@@ -65,7 +66,7 @@ enum class SampleSource { Adpcm, Noise };
 
 // Two further per-voice flags were considered as axes and deliberately left as
 // runtime branches. Chan::Mute/Chan::Solo are the debugger's mute, not
-// something a game drives, and Chan::RVBActive gates a single call; each guards
+// something a game drives, and Chan::Reverb gates a single call; each guards
 // one statement, so templating them would double the instantiation matrix twice
 // over to remove a pair of well-predicted compares. Adding either is a code-size
 // decision, not a correctness one - the same call polys.cc records for its ABR
@@ -226,6 +227,11 @@ class impl final : public SPUInterface {
             Enable = 1 << 15                // 15 0=Off, 1=On
         };
     };
+    // IRQ9 needs both bits: clearing either one drops the flag, and no match raises it.
+    static constexpr bool irqEnabled(uint16_t ctrl) {
+        return (ctrl & (ControlFlags::Enable | ControlFlags::IRQEnable)) ==
+               (ControlFlags::Enable | ControlFlags::IRQEnable);
+    }
 
     struct StatusFlags {
         enum : uint16_t {
@@ -257,12 +263,13 @@ class impl final : public SPUInterface {
     void synthesizeChannel(int ch, SPUCHAN *voice, int32_t &capVoice1Index, int32_t &capVoice3Index, int n);
     template <FModRole Role, SampleSource Src>
     void synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1Index, int32_t &capVoice3Index, int n);
-    // Decodes the next ADPCM block for a voice, together with the IRQ check and the
-    // loop/stop flag handling that hang off the block boundary. Returns false when the
-    // voice has run past the end of its sample and must stop being synthesized.
-    bool decodeNextBlock(int ch, SPUCHAN *voice);
+    void readVoice(int ch, SPUCHAN *voice);
+    // The simpler interpolations hold one sample where the SPU's window has four.
+    int readAhead() const { return settings.get<Interpolation>() >= 2 ? 0 : 3; }
+    void checkVoiceIrq(SPUCHAN *voice);
+    void watchVoiceIrq(SPUCHAN *voice);
     void triggerIrq();
-    void walkSilentVoice(int ch, SPUCHAN *voice, int n);
+    void walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *modulator);
     void captureVoiceSilence(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int fromSample, int n);
     void captureVoiceSample(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int sample);
     void writeCaptureBufferCD(int numbSamples);
@@ -289,7 +296,7 @@ class impl final : public SPUInterface {
     uint64_t cycleToSample(uint64_t cycle) const;
     // The CPU cycle a sample is produced at; cycleToSample's inverse.
     uint64_t sampleToCycle(uint64_t sample) const;
-    // Installs a new 16.16 pitch step, clamping zero, and notifies the interpolator.
+    // Installs a new 16.16 pitch step and notifies the interpolator.
     void setPitchStep(SPUCHAN *voice, int32_t step);
     void VoiceChangeFrequency(SPUCHAN *voice);
     void FModChangeFrequency(SPUCHAN *voice, int factor);
@@ -366,6 +373,10 @@ class impl final : public SPUInterface {
     // SPUCNT as last written by the CPU, which is what a CPU read returns. The mixer's spuCtrl
     // may not have applied the write yet.
     uint16_t m_ctrlShadow = 0;
+    // The first sample that SPUCNT bit 15 = 0 reaches, while m_ctrlShadow has it at 0.
+    uint64_t m_offSample = 0;
+    void setEnabled(bool enabled, uint64_t cycle);
+    void SetEnvelope(int ch, uint16_t val, uint64_t cycle);
     // CTRL writes queued and not yet applied by the mixer. While any is, the mixer's SPUSTAT
     // bit 6 may predate an acknowledge the CPU has already written.
     std::atomic<uint32_t> m_ctrlWritesPending = 0;
@@ -377,9 +388,16 @@ class impl final : public SPUInterface {
 
     // Registers. Each has a CPU-side half (bookkeeping for reads, the ENVX walk) and a
     // mixer-side half (Apply), run when the queued write comes due.
+    void writeKeys(uint32_t reg, uint16_t val, uint64_t cycle);
+    void settleKeys(uint64_t cycle);
+    void settleWalks(uint64_t cycle);
+    void logKeys(uint32_t reg, uint16_t val, uint64_t cycle);
     void SoundOn(int start, int end, uint16_t val, uint64_t cycle);
     void SoundOnApply(int start, int end, uint16_t val);
     void SoundOff(int start, int end, uint16_t val, uint64_t cycle);
+    void latchKeys();
+    uint64_t lookAtKeys(uint64_t n);
+    bool keysIgnored(int ch, uint64_t cycle) const;
     void SoundOffApply(int start, int end, uint16_t val);
     void FModOn(int start, int end, uint16_t val, uint64_t cycle);
     void FModOnApply(int start, int end, uint16_t val);
@@ -527,9 +545,8 @@ class impl final : public SPUInterface {
     // Flags for faster testing of whether a new channel starts.
     uint32_t newChannelMask = 0;
 
-    // Per-voice envelope reconstruction state, owned by the CPU thread. Not
-    // serialized: it is rebuilt from the next key-on, and a savestate that resumed
-    // without it would only lose the walk cache, not correctness.
+    // Per-voice envelope reconstruction state, owned by the CPU thread. Save states
+    // carry it. Older ones do not have all of it, and it is rebuilt from the mixer's voice.
     //
     // The walk starts from the KEY ON write's cycle, stamped by SoundOn on the CPU
     // side. The mixer applies the same key-on at sampleAfter() of that cycle.
@@ -545,16 +562,18 @@ class impl final : public SPUInterface {
         int32_t cachedState = 0;
         int32_t cachedVol = 0;
         bool cachedOn = true;
-        // The ADPCM cursor, walked alongside the envelope so the walk knows the sample
-        // where an end block without repeat stops the voice. Offsets into SPU RAM.
+        // The readout, walked alongside the envelope so the walk knows the sample where an end block
+        // without repeat stops the voice (AdpcmDecoder). Offsets into SPU RAM.
         static constexpr uint32_t kNoLoop = UINT32_MAX;
-        static constexpr uint32_t kStopped = UINT32_MAX - 1;
-        uint32_t block = 0;           // next block to decode, or kStopped
-        uint32_t loop = kNoLoop;      // repeat address, or kNoLoop
+        uint32_t block = 0;           // the block being read
+        uint32_t loop = 0;            // repeat address
         bool ignoreLoop = false;      // the repeat address was written by the CPU
-        int left = 0;                 // samples left in the current block
+        int group = 0;                // halfwords of it already read
+        int queued = 0;               // samples read and not taken
+        int lead = 0;                 // output samples still to walk before the first step
         int32_t pos = 0;              // 16.16 pitch counter, same as Interpolator
         int32_t pitchStep = 0x10000;  // 16.16 pitch step
+        bool endsNext = false;        // AdpcmDecoder::endsNext()
         bool ended = false;           // an end block without repeat stopped the voice
         bool untracked = false;       // pitch-modulated since key-on, so the cursor is unknown
         // Where the cursor and the repeat address were at KEY ON, for a walk rebuilt from it.
@@ -562,8 +581,34 @@ class impl final : public SPUInterface {
         uint32_t keyOnLoop = kNoLoop;
     };
     EnvelopeCheckpoint m_envelopeCheckpoint[MAXCHAN];
-    void resetAdpcmWalk(int ch);
-    bool adpcmWalkReachedStop(EnvelopeCheckpoint &cp);
+
+    // KON and KOFF are plain registers that the SPU looks at once every two samples, and then
+    // forgets. A second write to the same half before that replaces the first, so a voice that was
+    // only in the first one is not keyed (SCPH-1001, 5501, 7001).
+    struct Keys {
+        std::array<uint16_t, 2> on = {}, off = {};  // voices 0 to 15, 16 to 23
+        uint16_t& half(uint32_t reg);
+    };
+    // Mixer side: what the next look finds.
+    Keys m_keys;
+    bool m_keysPending = false;
+    // CPU side: the same, kept from the ENVX walks until one of them, or a write, gets past the look
+    // (settleKeys). The repeat addresses are the ones the look will find.
+    struct KeySlot {
+        bool pending = false;
+        uint64_t cycle = 0;  // CPU cycle of the last write
+        Keys keys;
+        uint32_t loggedOn = 0, loggedOff = 0;
+        std::array<uint32_t, MAXCHAN> loop = {};
+    };
+    KeySlot m_keySlot;
+    bool keysLookedAt(uint64_t cycle) const;
+    void readRepeatAddresses();
+    void moveKeyOn(int ch, uint64_t cycle);
+    // The start address register, in bytes.
+    uint32_t startAddress(int ch) const { return (uint32_t(regArea[(ch * 0x10 + 6) >> 1]) << 3) & ~0xf; }
+    void resetReadoutWalk(int ch);
+    bool walkReadout(EnvelopeCheckpoint &cp);
 
     void (*cddavCallback)(uint16_t, uint16_t) = 0;
 

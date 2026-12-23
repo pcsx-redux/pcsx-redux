@@ -768,7 +768,7 @@ void DynaRecCPU::recompileLoadWithDelay(uint32_t code, LoadDelayDependencyType t
             callMemoryFunc(&PCSX::Memory::read16);
             break;
         case 32:
-            callMemoryFunc(&PCSX::Memory::read32);
+            callRead32();
             break;
     }
 
@@ -817,7 +817,7 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
 
     if (m_gprs[_Rs_].isConst()) {  // Store the address in arg2
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerRead(addr);
+        const auto pointer = directRead(addr);
 
         if (pointer != nullptr && (_Rt_) != 0) {
             allocateRegWithoutLoad(_Rt_);
@@ -842,7 +842,7 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
             callMemoryFunc(&PCSX::Memory::read16);
             break;
         case 32:
-            callMemoryFunc(&PCSX::Memory::read32);
+            callRead32();
             break;
     }
 
@@ -980,7 +980,7 @@ void DynaRecCPU::recLWR(uint32_t code) { recompileUnalignedLoad<false>(code); }
 void DynaRecCPU::recSB(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerWrite(addr, 8);
+        const auto pointer = directWrite(addr, 8);
 
         if (pointer != nullptr) {
             if (m_gprs[_Rt_].isConst()) {
@@ -1021,7 +1021,7 @@ void DynaRecCPU::recSB(uint32_t code) {
 void DynaRecCPU::recSH(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerWrite(addr, 16);
+        const auto pointer = directWrite(addr, 16);
         if (pointer != nullptr) {
             if (m_gprs[_Rt_].isConst()) {
                 store<16>(m_gprs[_Rt_].val & 0xFFFF, pointer);
@@ -1030,34 +1030,6 @@ void DynaRecCPU::recSH(uint32_t code) {
                 store<16>(m_gprs[_Rt_].allocatedReg.cvt16(), pointer);
             }
 
-            return;
-        }
-
-        else if (addr == 0x1f801070) {  // I_STAT
-            gen.mov(rax, (uint64_t)&PCSX::g_emulator->m_mem->m_hard[0x1070]);
-            if (m_gprs[_Rt_].isConst()) {
-                // Doing an AND directly seems to make Xbyak throw an exception due to the immediate being too big.
-                // Seems to be an xbyak bug? Affects Fromage, and potentially other titles.
-                gen.mov(cx, m_gprs[_Rt_].val & 0xFFFF);
-                gen.and_(word[rax], cx);
-            } else {
-                allocateReg(_Rt_);
-                gen.and_(word[rax], m_gprs[_Rt_].allocatedReg.cvt16());
-            }
-
-            return;
-        }
-
-        else if (addr >= 0x1f801c00 && addr < 0x1f801e00) {  // SPU registers
-            gen.mov(arg1, addr);
-            if (m_gprs[_Rt_].isConst()) {
-                gen.moveImm(arg2, m_gprs[_Rt_].val & 0xFFFF);
-            } else {
-                allocateReg(_Rt_);
-                gen.mov(arg2, m_gprs[_Rt_].allocatedReg);
-            }
-
-            call(SPU_writeRegisterWrapper);
             return;
         }
 
@@ -1089,7 +1061,7 @@ void DynaRecCPU::recSH(uint32_t code) {
 void DynaRecCPU::recSW(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
-        const auto pointer = PCSX::g_emulator->m_mem->pointerWrite(addr, 32);
+        const auto pointer = directWrite(addr, 32);
         if (pointer != nullptr) {
             if (m_gprs[_Rt_].isConst()) {
                 store<32>(m_gprs[_Rt_].val, pointer);
@@ -1488,6 +1460,8 @@ void DynaRecCPU::recMTC0(uint32_t code) {
         }
     }
 
+    if (_Rd_ == 12 && !(m_gprs[_Rt_].isConst() && (m_gprs[_Rt_].val & 0x10000) == 0)) handleIsolation();
+
     // Writing to SR/Cause can sometimes forcefully fire an interrupt. So we need to emit extra code to check.
     if (_Rd_ == 12 || _Rd_ == 13) {
         testSoftwareInterrupt<true>();
@@ -1505,6 +1479,17 @@ void DynaRecCPU::recRFE(uint32_t code) {
     gen.or_(eax, ecx);                                      // Merge the shifted bits into eax
     gen.mov(dword[contextPointer + COP0_OFFSET(12)], eax);  // Write eax back to SR
     testSoftwareInterrupt<false>();
+}
+
+// Emitted after a write to SR that may set IsC. The spill is for both paths, as in testSoftwareInterrupt.
+void DynaRecCPU::handleIsolation() {
+    Label label;
+    prepareForCall();
+    gen.test(dword[contextPointer + COP0_OFFSET(12)], 0x10000);
+    gen.jz(label);
+    loadThisPointer(arg1.cvt64());
+    call(dropDirectAccessWrapper);
+    gen.L(label);
 }
 
 // Checks if a write to SR/CAUSE forcibly triggered an interrupt

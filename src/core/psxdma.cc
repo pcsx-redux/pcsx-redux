@@ -37,9 +37,11 @@ void spuInterrupt() {
 static uint32_t spuWriteDMACycles(uint32_t blocks) { return blocks ? 150 + (blocks - 1) * 1109 : 1; }
 
 // The SPU asks for a sync-1 DMA4 block while SPUCNT's transfer mode is DMA write (2) for a
-// transfer into sound RAM, or DMA read (3) for one out of it.
+// transfer into sound RAM, or DMA read (3) for one out of it. It asks for none while it is off.
 static bool spuRequests(uint32_t chcr) {
-    const unsigned mode = (PCSX::g_emulator->m_spu->getCtrl() >> 4) & 3;
+    const uint16_t ctrl = PCSX::g_emulator->m_spu->getCtrl();
+    if (!(ctrl & 0x8000)) return false;
+    const unsigned mode = (ctrl >> 4) & 3;
     return (chcr & 1) ? mode == 2 : mode == 3;
 }
 

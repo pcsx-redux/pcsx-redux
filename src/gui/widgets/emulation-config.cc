@@ -133,7 +133,7 @@ interval to 0 to disable.)"));
 
         if (memChanged) {
             changed = true;
-            g_emulator->m_mem->setLuts();
+            if (g_emulator->m_mem->setLuts()) g_emulator->m_cpu->biuCacheFlush();
         }
 
         {
@@ -244,6 +244,11 @@ enabled. Requires the interpreter.)"));
 often it saw the license string. This makes the drive
 answer like one with a modchip, to test or debug such
 checks. All discs work either way.)"));
+        changed |= ImGui::Checkbox(_("Catch expansion port accesses"),
+                                   &debugSettings.get<Emulator::DebugSettings::EmptyExpansion>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Logs reads and writes to the expansion port while no
+cartridge is connected. Pauses when the debugger is
+enabled. The BIOS makes some at boot.)"));
     }
     ImGui::End();
 
