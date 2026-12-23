@@ -2198,13 +2198,24 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::getVertices(AddTri &&ad
             unsigned ty = tpage.ty * 256;
             unsigned shift = tpage.texDepth == TexDepth::Tex4Bits ? 2 : tpage.texDepth == TexDepth::Tex8Bits ? 1 : 0;
             // The flips count down from U | 1 and from V.
-            unsigned firstU = tpage.xflip ? ((u | 1) + 1 - w) & 0xff : u;
-            unsigned minU = firstU >> shift;
-            unsigned minV = tpage.yflip ? (v + 1 - h) & 0xff : v;
-            unsigned maxU = (firstU + w) >> shift;
-            unsigned maxV = minV + h;
-            add({int(minU + tx), int(minV + ty)}, {int(maxU + tx), int(minV + ty)}, {int(maxU + tx), int(maxV + ty)});
-            add({int(maxU + tx), int(maxV + ty)}, {int(minU + tx), int(maxV + ty)}, {int(minU + tx), int(minV + ty)});
+            const unsigned firstU = tpage.xflip ? ((u | 1) + 1 - w) & 0xff : u;
+            const unsigned firstV = tpage.yflip ? (v + 1 - h) & 0xff : v;
+            // Both are 8 bits, so past 255 they go on from 0.
+            auto spans = [](unsigned first, unsigned size, auto &&f) {
+                if (size >= 256) {
+                    f(0u, 256u);
+                } else {
+                    f(first, std::min(first + size, 256u));
+                    if (first + size > 256) f(0u, first + size - 256);
+                }
+            };
+            spans(firstV, h, [&](unsigned minV, unsigned maxV) {
+                spans(firstU, w, [&](unsigned minU, unsigned maxU) {
+                    const int x0 = (minU >> shift) + tx, x1 = (maxU >> shift) + tx, y0 = minV + ty, y1 = maxV + ty;
+                    add({x0, y0}, {x1, y0}, {x1, y1});
+                    add({x1, y1}, {x0, y1}, {x0, y0});
+                });
+            });
         }
     }
 }

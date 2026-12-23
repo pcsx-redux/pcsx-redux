@@ -602,3 +602,36 @@ TEST_F(DMARamEnd, BlockCountZeroRunsOutOfTheWindow) {
     EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x800000u);
     EXPECT_EQ(m_hw->read32(0x1f8010a4), (0xc000u << 16) | 16);
 }
+
+// The words of a macroblock go to their place in the picture, and only those count as written.
+TEST_F(MDECRamEnd, PartOfAMacroblockInitializesWhatItWrites) {
+    setUpMdec();
+    auto &mem = *m_emulator->m_mem;
+    mem.initMsan(true);
+    const uint32_t picture = mem.msanAlloc(256 * 4);
+    dmaIn(0x38000020, c_stream);
+    dma(1, picture, (1 << 16) | 32, 0x01000200);
+    for (uint32_t i = 0; i < 64; i++) {
+        const auto status = mem.msanGetStatus<4>(picture + i * 4);
+        EXPECT_EQ(status == PCSX::MsanStatus::OK, (i % 8) < 4) << "word " << i;
+    }
+}
+
+TEST_F(MDECRamEnd, BlockSizeZeroIsTheMaximum) {
+    setRam(false);
+    reset();
+    m_hw->write32(0x1f801820, 0x3800ffff);
+    dma(0, 0x1000, 1 << 16, 0x01000201);
+    EXPECT_EQ(m_hw->read32(0x1f801080), 0x1000u + 0x40000);
+    EXPECT_FALSE(error());
+}
+
+// SWL and SWR read the word they store into, and that must not take anything out of a FIFO.
+TEST_F(DMARamEnd, PartialStoresLeaveFIFOsAlone) {
+    setRam(false);
+    const uint32_t word = queueVramRead();
+    ASSERT_NE(word, 0u);
+    auto &mem = *m_emulator->m_mem;
+    for (uint32_t i = 0; i < 2 * c_words; i++) mem.read32Masked(0x1f801810, 0);
+    for (uint32_t i = 0; i < c_words; i++) EXPECT_EQ(mem.read32(0x1f801810), word) << "word " << i;
+}

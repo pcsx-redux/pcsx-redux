@@ -357,6 +357,7 @@ bool PCSX::MDEC::runDMA1() {
             break;
         }
         if (auto *p = mem->getPointer<uint32_t>(dma.address)) *p = SWAP_LE32(word);
+        mem->msanDmaWrite(dma.address, 4);
         dma.address += (to - from) * 4;
         if (!over && isColour()) from = s.outIndex ? to : 0;
         dma.left--;
@@ -496,7 +497,6 @@ void PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
 
     const uint32_t words = (bcr >> 16) * (bcr & 0xffff);
     const uint64_t bytes = uint64_t(words) * 4;
-    g_emulator->m_mem->msanDmaWrite(adr, bytes);
     if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
         g_emulator->m_debug->checkDMA(1, adr, bytes, true);
     }

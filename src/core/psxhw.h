@@ -147,12 +147,14 @@ class HW {
                 uint32_t blocSize = bcr >> 16;
                 if (blocSize == 0) blocSize = 0x10000;
                 uint32_t size = blocSize * (bcr & 0xffff);
+                // The MDEC takes a block size of 0 as 10000h words.
+                if ((n == 0) && ((bcr & 0xffff) == 0)) size = blocSize * 0x10000;
                 madr = madr + size * 4;
             }
             if constexpr ((n == 0) || (n == 1) || (n == 2) || (n == 4)) {
                 // A block that leaves the window stops the channel: MADR and BCR stay at that block.
                 const uint32_t start = mem->template getMADR<n>() & 0x7ffffc;
-                const uint64_t blockBytes = uint64_t(bcr & 0xffff) * 4;
+                const uint64_t blockBytes = uint64_t(((n == 0) && !(bcr & 0xffff)) ? 0x10000 : bcr & 0xffff) * 4;
                 const uint32_t blocks = (bcr >> 16) ? bcr >> 16 : 0x10000;
                 const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
                 if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
