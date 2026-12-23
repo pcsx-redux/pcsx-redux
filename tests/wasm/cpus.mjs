@@ -19,7 +19,7 @@ const quit = async (code, message) => {
 };
 page.onDeath = (why) => quit(1, why);
 
-// The states of one run by cycle count, and how many blocks ran as compiled code.
+// The states of one run by cycle count, and how many blocks ran as compiled code while they were recorded.
 async function run(cpu, exe) {
   await page.load([cpu, '-fastboot', '-dofile', '/setup.lua', '-loadexe', '/test.ps-exe', '-run'],
                   { '/setup.lua': setup, '/test.ps-exe': exe });

@@ -48,9 +48,22 @@ export async function startChrome(bundle) {
     // ImGui asserts on a window larger than the screen, which is 800x600 by default.
     '--screen-info={1600x1200}', '--window-size=1280,1024', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
-  chrome.once('error', (error) => { console.error(error); process.exit(1); });
+  const removeProfile = () => rm(profile, { recursive: true, force: true, maxRetries: 5 });
+  const fail = async (why) => {
+    lost = () => {};
+    console.error(why);
+    // Not there if it never started.
+    if (chrome.pid && chrome.exitCode === null && chrome.signalCode === null) {
+      const closed = new Promise((resolve) => chrome.once('exit', resolve));
+      chrome.kill('SIGKILL');
+      await closed;
+    }
+    await removeProfile();
+    process.exit(1);
+  };
+  chrome.once('error', fail);
   // Until there is a page to report to, nothing waits longer than this for Chrome.
-  let lost = (why) => { console.error(why); chrome.kill(); process.exit(1); };
+  let lost = fail;
   const startup = setTimeout(() => lost('Chrome did not start within 60 seconds.'), 60000);
   chrome.once('exit', () => lost('Chrome exited.'));
 
@@ -97,7 +110,7 @@ export async function startChrome(bundle) {
       if (chrome.exitCode === null && chrome.kill()) await closed;
       server.close();
       server.closeAllConnections();
-      await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+      await removeProfile();
     },
   };
   socket.onmessage = ({ data }) => {
