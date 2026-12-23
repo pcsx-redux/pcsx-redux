@@ -55,8 +55,13 @@ class VoiceVolume {
 
     // SPU thread: both sides at output sample `sample`, the SPU-wide index of it.
     void step(uint64_t sample) {
-        if (lands(m_left.mix, m_left.mixRaw, sample)) stepTrack(m_left.mix, m_left.mixRaw);
-        if (lands(m_right.mix, m_right.mixRaw, sample)) stepTrack(m_right.mix, m_right.mixRaw);
+        for (Side *side : {&m_left, &m_right}) {
+            if (ends(side->mix, side->mixRaw)) {
+                side->mix.level = 0;
+            } else if (lands(side->mix, side->mixRaw, sample)) {
+                stepTrack(side->mix, side->mixRaw);
+            }
+        }
     }
 
     // The same level as the register takes it, -0x4000..0x3fff.
@@ -125,6 +130,8 @@ class VoiceVolume {
     static bool lands(const Track &track, uint16_t raw, uint64_t sample) {
         return moves(raw) && StepCounter::lands(period(track, raw), sample);
     }
+    // Whether a decreasing sweep is at zero or past it.
+    static bool ends(const Track &track, uint16_t raw);
     // One step of a sweep.
     static void stepTrack(Track &track, uint16_t raw);
     // Every step after sample `from`, up to `to`.

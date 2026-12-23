@@ -33,7 +33,7 @@
 #include "supportpsx/spusample.h"
 
 namespace {
-// The ADSR step returns the full 15-bit (0..0x7fff) envelope volume; the
+// The ADSR step returns the full envelope volume, up to 0x7fff; the
 // enveloped sample is `sample * envelope >> 15`, exactly as the hardware applies
 // it (a signed arithmetic shift, SAR 15).
 constexpr int kAdsrEnvelopeShift = 15;

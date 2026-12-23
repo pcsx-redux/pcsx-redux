@@ -94,7 +94,7 @@ class AdsrEnvelope {
     // Key-on: reset the live envelope to the start of the Attack phase.
     void keyOn();
 
-    // Advance the envelope by one sample and return the full 15-bit (0..0x7fff)
+    // Advance the envelope by one sample and return the full 16-bit (up to 0x7fff)
     // envelope volume, which the mixer applies as `sample * envelope >> 15`
     // (hardware-accurate). stopRequested mirrors the voice's key-off/Stop flag and
     // forces the Release phase; channelOn is cleared once Release runs the envelope

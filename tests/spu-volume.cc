@@ -9,6 +9,8 @@
 
 #include <stdint.h>
 
+#include <vector>
+
 #include "gtest/gtest.h"
 #include "spu/volume.h"
 
@@ -68,5 +70,55 @@ TEST(SPUVoiceVolume, slowestExponentialSweepsOverflowPastTheKnee) {
         volume.applyLeft(static_cast<int16_t>(0xc000 | c.rate));
         for (int n = 0; n < c.samples; n++) volume.step(n);
         EXPECT_EQ(volume.leftLevel(), 0x7000 + c.rise) << c.rate;
+    }
+}
+
+// The levels a sweep goes through, as SCPH-1001, 5501 and 7001 do. A linear decrease may go past zero, and is
+// back there one sample later, whatever the rate.
+TEST(SPUVoiceVolume, sweepsGoThroughTheLevelsOfAConsole) {
+    static const struct {
+        int start;
+        uint16_t raw;
+        std::vector<int> levels;
+    } c_sweeps[] = {
+        {0x2222, 0xa000, {-7646, 0}},
+        {0x5ffe, 0xa000, {8190, -8194, 0}},
+        {0x0032, 0xa03a, {0x2c, 0x26, 0x20, 0x1a, 0x14, 0x0e, 0x08, 0x02, -4, 0}},
+        {-0x2222, 0xa03a, {0}},
+        {-0x2222, 0xb000, {5598, 0}},
+        {-0x8000, 0xb000, {-18432, -4096, 10240, 0}},
+        {-0x0032, 0xb042, {-45, -40, -35, -30, -25, -20, -15, -10, -5, 0}},
+        {-0x8000, 0xc003, {-30720, -28672, -26624, -24576, -16384, -8192, 0, 8192, 16384, 24576, 26624, 28672, 30720}},
+        {0, 0xd006, {-6144, -12288, -18432, -24576, -30720, -32256, -32768}},
+        {0x7ffe, 0xd000, {28670, 24574, 8190, -8194, -24578, -28674, -32768}},
+        {0x2222, 0xf000, {4369, 2184, 1092, 546, 273, 136, 68, 34, 17, 8, 4, 2, 1}},
+        {-0x2222, 0xe000, {0}},
+        // A rate of all ones never steps, and still ends past zero.
+        {-0x2222, 0xa07f, {0}},
+        {0x2222, 0xb07f, {0}},
+        {-0x2222, 0xe07f, {0}},
+    };
+    for (const auto& c : c_sweeps) {
+        SCOPED_TRACE(::testing::Message() << std::hex << c.raw << " from " << c.start);
+        PCSX::SPU::VoiceVolume volume, reader;
+        for (const int raw : {(c.start >> 1) & 0x7fff, int(c.raw)}) {
+            volume.applyLeft(static_cast<int16_t>(raw));
+            reader.setLeft(static_cast<int16_t>(raw), 0);
+        }
+        std::vector<int> seen;
+        std::vector<uint64_t> at;
+        int last = c.start;
+        for (uint64_t n = 1; n < 1000 && seen.size() < c.levels.size(); n++) {
+            volume.step(n);
+            EXPECT_EQ(static_cast<int16_t>(reader.currentLeft(n)), volume.leftLevel()) << n;
+            if (volume.leftLevel() == last) continue;
+            seen.push_back(last = volume.leftLevel());
+            at.push_back(n);
+        }
+        EXPECT_EQ(seen, c.levels);
+        const size_t count = seen.size();
+        if (count > 1 && seen[count - 1] == 0 && (seen[count - 2] < 0) != (c.start < 0)) {
+            EXPECT_EQ(at[count - 1], at[count - 2] + 1);
+        }
     }
 }

@@ -738,7 +738,7 @@ uint16_t PCSX::SPU::impl::readRegister(uint32_t reg) {
             case 12: {
                 const int ch = (r >> 4) - 0xc0;
 
-                // ENVX is the live envelope level and nothing else (0..7FFFh). A voice that
+                // ENVX is the live envelope level and nothing else (up to 7FFFh). A voice that
                 // has been keyed on but has not stepped its envelope yet reads 0, exactly
                 // like an idle one - software keys on and then spins on ENVX until it goes
                 // nonzero to synchronise with the SPU's own sample clock. The old "started

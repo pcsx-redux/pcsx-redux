@@ -29,6 +29,9 @@ constexpr int32_t kLevelMin = -0x8000;
 constexpr int32_t kLevelMax = 0x7fff;
 constexpr int32_t kExponentialKnee = 0x6000;
 constexpr int kMaxShift = 26;
+
+// The exponential rise is slower from here on, on either side of zero.
+bool isPastKnee(int32_t level) { return (level ^ (level >> 31)) >= kExponentialKnee; }
 }  // namespace
 
 // Fixed mode: bits 0-14 are the level/2, bit 14 the sign.
@@ -46,19 +49,28 @@ bool PCSX::SPU::VoiceVolume::moves(uint16_t raw) {
 // The sweep steps at the ADSR envelope's rate for the same shift, on the same counter: on silicon,
 // shift 12 adds +7 every other sample, shift 16 every 32nd sample, and shift 13 step 3 adds +4
 // every 4th sample. The exponential increase slows by 4 above 6000h like an ADSR exponential
-// attack. As there, no rate steps less often than every 32768 samples, and above the knee shifts
-// 30 and 31 overflow and step like 16 and 17.
+// attack, and below -6000h too. As there, no rate steps less often than every 32768 samples, and past
+// the knee shifts 30 and 31 overflow and step like 16 and 17.
 uint64_t PCSX::SPU::VoiceVolume::period(const Track &track, uint16_t raw) {
     int shift = (raw >> 2) & 31;
-    if ((raw & kSweepExponential) && !(raw & kSweepDecrease) && track.level >= kExponentialKnee) {
+    if ((raw & kSweepExponential) && !(raw & kSweepDecrease) && isPastKnee(track.level)) {
         shift += shift < 30 ? 2 : -14;
     }
     return shift > 11 ? uint64_t(1) << (std::min(shift, kMaxShift) - 11) : 1;
 }
 
+// A decrease ends at zero: what is on the other side of it goes to zero with the next sample, not the
+// next step, a rate of all ones included. So the last step of a linear one may go past zero for one
+// sample. In negative phase the sides are swapped, but an exponential decrease goes on from either there.
+bool PCSX::SPU::VoiceVolume::ends(const Track &track, uint16_t raw) {
+    if (!isSweep(raw) || !(raw & kSweepDecrease)) return false;
+    if (!(raw & kSweepNegative)) return track.level <= 0;
+    return !(raw & kSweepExponential) && track.level >= 0;
+}
+
 // Exponential decrease ignores the phase bit: the step is -(8-step)*level>>15, which parks a
-// negative level at -0FFFh where the scaled step rounds to zero. Below shift 12 only shift 4 was
-// checked on silicon (it saturates within 512 samples); the rest follow the ADSR rule.
+// negative level at -0FFFh where the scaled step rounds to zero. SCPH-1001, 5501 and 7001 go through
+// the same levels, step by step, in every mode at shifts 0 to 16 (nugget tests/spu/sweep-steps).
 void PCSX::SPU::VoiceVolume::stepTrack(Track &track, uint16_t raw) {
     const bool exponential = raw & kSweepExponential;
     const bool decrease = raw & kSweepDecrease;
@@ -66,22 +78,14 @@ void PCSX::SPU::VoiceVolume::stepTrack(Track &track, uint16_t raw) {
     int shift = (raw >> 2) & 31;
     const int step = raw & 3;
 
-    int32_t level = track.level;
-    if (exponential && !decrease && level >= kExponentialKnee) shift += 2;
+    const int32_t level = track.level;
+    if (exponential && !decrease && isPastKnee(level)) shift += 2;
     int32_t delta = (decrease != negative) ? -8 + step : 7 - step;
     if (exponential && decrease) delta = -8 + step;
     if (shift < 11) delta *= 1 << (11 - shift);
 
     if (exponential && decrease) delta = (delta * level) >> 15;
-    level += delta;
-    if (!decrease) {
-        level = std::clamp(level, kLevelMin, kLevelMax);
-    } else if (negative) {
-        level = std::clamp(level, kLevelMin, 0);
-    } else {
-        level = std::clamp(level, 0, kLevelMax);
-    }
-    track.level = level;
+    track.level = std::clamp(level + delta, kLevelMin, kLevelMax);
 }
 
 void PCSX::SPU::VoiceVolume::advanceReader(Side &side, uint64_t nowSample) {
@@ -100,8 +104,12 @@ void PCSX::SPU::VoiceVolume::advanceReader(Side &side, uint64_t nowSample) {
 // sample. A step that leaves the level unchanged means it is clamped or parked, and nothing later
 // can move it until the register is written again.
 void PCSX::SPU::VoiceVolume::advanceTrack(Track &track, uint16_t raw, uint64_t from, uint64_t to) {
-    if (!moves(raw)) return;
     while (true) {
+        if (ends(track, raw)) {
+            if (from < to) track.level = 0;
+            return;
+        }
+        if (!moves(raw)) return;
         from = StepCounter::next(period(track, raw), from);
         if (from > to) return;
         const int32_t before = track.level;

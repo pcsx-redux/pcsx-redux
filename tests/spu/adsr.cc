@@ -193,3 +193,106 @@ TEST(SPUAdsr, MidDecayStepsOnceAtSustain15) {
     EXPECT_EQ(changes(t), (std::vector<int>{0x3800, 0x7000, 0x7fff, 0x7fbf}));
     EXPECT_EQ(lastChange(t), c_peakSample + 1);
 }
+
+// A falling envelope may go past zero, and is there one sample later, whatever the rate. A rise is slower below
+// -6000h as it is above 6000h. ENVX of SCPH-1001, 5501 and 7001.
+TEST(SPUAdsr, LevelsPastZero) {
+    enum { Up, Down, UpExponential, DownExponential, Release };
+    static const struct {
+        int kind, rate, start;
+        std::vector<int> levels;
+    } c_arms[] = {
+        {Down, 0x0b, 0x2222, {0x1822, 0x0e22, 0x0422, -0x05de, 0}},
+        {Down, 0x3a, 0x0010, {0x000a, 0x0004, -2, 0}},
+        {Down, 0x29, -0x2222, {0}},
+        {DownExponential, 0x35, -0x8000, {0}},
+        {UpExponential, 0x03, -0x8000, {-30720, -28672, -26624, -24576, -16384, -8192, 0, 8192}},
+        {UpExponential, 0x34, -0x8000, {-32761, -32754, -32747}},
+        {Release, 0x38, 0x0012, {0x000a, 0x0002, -6, 0}},
+        {Release, 0x00, 0x2222, {0x2222 - 0x4000, 0}},
+        // A rate of all ones never steps, and still ends past zero.
+        {Down, 0x7f, -0x2222, {0}},
+        {DownExponential, 0x7f, -1, {0}},
+        {Release, 0x7f, -0x8000, {0}},
+    };
+    for (const auto& arm : c_arms) {
+        SCOPED_TRACE(::testing::Message() << "kind " << arm.kind << " rate " << arm.rate << " from " << arm.start);
+        AdsrEnvelope env;
+        program(env, 15, 0);
+        auto& ex = env.ex();
+        bool on = true;
+        uint64_t n = 1;
+        while (ex.get<PCSX::SPU::exState>().value != 2) env.step(false, on, n++);
+        env.setLevel(static_cast<int16_t>(arm.start));
+        ex.get<PCSX::SPU::exSustainIncrease>().value = 1;
+        // Held by the frozen rate, negative or not.
+        for (int i = 0; i < 20; i++) EXPECT_EQ(env.step(false, on, n++), arm.start);
+        ex.get<PCSX::SPU::exSustainModeExp>().value = arm.kind == UpExponential || arm.kind == DownExponential;
+        ex.get<PCSX::SPU::exSustainIncrease>().value = arm.kind == Up || arm.kind == UpExponential;
+        ex.get<PCSX::SPU::exSustainRate>().value = arm.rate;
+        ex.get<PCSX::SPU::exReleaseRate>().value = arm.rate >> 2;
+        std::vector<int> seen;
+        int last = arm.start;
+        uint64_t moved = 0;
+        for (int i = 0; i < 4000 && seen.size() < arm.levels.size(); i++, n++) {
+            const int level = env.step(arm.kind == Release, on, n);
+            if (level == last) continue;
+            if (level == 0 && last < 0 && arm.start > 0) {
+                EXPECT_EQ(n, moved + 1);
+            }
+            seen.push_back(last = level);
+            moved = n;
+        }
+        EXPECT_EQ(seen, arm.levels);
+        EXPECT_EQ(on, arm.kind != Release);
+    }
+}
+
+// Where a decay goes from a level written to ENVX, with a sustain that rises by 7 at once. The sustain level is
+// looked at on every sample, without the sign, and 7FFFh is never at it.
+TEST(SPUAdsr, DecayFromAWrittenLevel) {
+    static const struct {
+        int sustain, start;
+        std::vector<int> levels;
+    } c_arms[] = {
+        {15, 0x7ffe, {0x7fff}},
+        {15, 0x7800, {0x7807, 0x780e}},
+        {15, 0x7fff, {0x7ff7, 0x7ffe, 0x7fff}},
+        {15, -1, {0x0006, 0x000d}},
+        {14, 0x7800, {0x77f8, 0x77ff, 0x7806}},
+        {14, 0x77ff, {0x7806, 0x780d}},
+        {14, -0x0801, {-0x07fa, -0x07f3}},
+        {14, -0x0800, {0, 7, 14}},
+        {5, 0x3000, {0x2ffd, 0x3004}},
+        {5, 0x2fff, {0x3006, 0x300d}},
+        {5, -0x5001, {-0x4ffa, -0x4ff3}},
+        {5, -0x5000, {0, 7}},
+        {0, 0x0800, {0x07ff, 0x0806}},
+        {0, -0x2222, {0, 7}},
+        {0, -0x8000, {-0x7ff9, -0x7ff2}},
+    };
+    for (const auto& arm : c_arms) {
+        for (int phase = 0; phase < 16; phase++) {
+            SCOPED_TRACE(::testing::Message() << "sustain level " << arm.sustain << " from " << arm.start);
+            AdsrEnvelope env;
+            program(env, arm.sustain, 15);
+            auto& ex = env.ex();
+            ex.get<PCSX::SPU::exSustainIncrease>().value = 1;
+            ex.get<PCSX::SPU::exSustainRate>().value = 0x2c;
+            bool on = true;
+            uint64_t n = 160 + phase;
+            for (int i = 0; i <= c_peakSample; i++) env.step(false, on, n++);
+            // One sample more, for the attack to be over. That may take the decay's first step.
+            ex.get<PCSX::SPU::exSustainLevel>().value = 0;
+            env.step(false, on, n++);
+            ex.get<PCSX::SPU::exSustainLevel>().value = arm.sustain;
+            env.setLevel(static_cast<int16_t>(arm.start));
+            std::vector<int> seen;
+            for (int last = arm.start, i = 0; i < 100 && seen.size() < arm.levels.size(); i++) {
+                const int level = env.step(false, on, n++);
+                if (level != last) seen.push_back(last = level);
+            }
+            EXPECT_EQ(seen, arm.levels);
+        }
+    }
+}
