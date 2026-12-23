@@ -415,11 +415,15 @@ namespace ifd {
 		std::error_code ec;
 		Path = path;
 		IsDirectory = std::filesystem::is_directory(path, ec);
+		// Both are -1 when they can't be read, as for a dangling link.
 		Size = std::filesystem::file_size(path, ec);
-
+#ifdef _WIN32
+		struct _stat64 attr;
+		DateModified = _wstat64(path.c_str(), &attr) == 0 ? attr.st_mtime : -1;
+#else
 		struct stat attr;
-		stat(u8StringToString(path.u8string()).c_str(), &attr);
-		DateModified = attr.st_ctime;
+		DateModified = stat(path.c_str(), &attr) == 0 ? attr.st_mtime : -1;
+#endif
 
 		HasIconPreview = false;
 		IconPreview = nullptr;
@@ -1216,14 +1220,16 @@ namespace ifd {
 
 					// date
 					ImGui::TableSetColumnIndex(1);
-					auto tm = std::localtime(&entry.DateModified);
+					auto tm = entry.DateModified == -1 ? nullptr : std::localtime(&entry.DateModified);
 					if (tm != nullptr)
 						ImGui::Text("%d/%d/%d %02d:%02d", tm->tm_mon + 1, tm->tm_mday, 1900 + tm->tm_year, tm->tm_hour, tm->tm_min);
 					else ImGui::Text("---");
 
 					// size
 					ImGui::TableSetColumnIndex(2);
-					ImGui::Text("%.3f KiB", entry.Size / 1024.0f);
+					if (entry.IsDirectory) continue;
+					if (entry.Size == static_cast<size_t>(-1)) ImGui::TextUnformatted("---");
+					else ImGui::Text("%.3f KiB", entry.Size / 1024.0f);
 				}
 
 				ImGui::EndTable();
