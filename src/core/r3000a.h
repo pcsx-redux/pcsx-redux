@@ -537,6 +537,21 @@ class R3000Acpu {
     uint32_t m_gtePendingCount = 0;
     // Lands a write through GTE::MTC2 / GTE::CTC2.
     void gteCommit(const GTEPendingWrite &w);
+    void gteCommitOldest() {
+        gteCommit(m_gtePending[0]);
+        for (unsigned i = 1; i < m_gtePendingCount; i++) m_gtePending[i - 1] = m_gtePending[i];
+        m_gtePendingCount--;
+    }
+    // Runs after each instruction.
+    void gteTickWrites() {
+        for (unsigned i = 0; i < m_gtePendingCount; i++) m_gtePending[i].countdown--;
+        while (m_gtePendingCount && m_gtePending[0].countdown == 0) gteCommitOldest();
+    }
+    // Adds a write after the ones in flight.
+    void gteQueueWrite(const GTEPendingWrite &w) {
+        if (m_gtePendingCount == 3) gteCommitOldest();
+        m_gtePending[m_gtePendingCount++] = w;
+    }
     // Runs a GTE command with the writes in m_gtePending, which it empties. execute runs the
     // command itself on the registers as the command reads them.
     void gteRunCommand(uint32_t code, void (*execute)(R3000Acpu *cpu, uint32_t code));

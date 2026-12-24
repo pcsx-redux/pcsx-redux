@@ -136,6 +136,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\gte-mvmva-after-mtc2.lua = ..\tests\lua\gte-mvmva-after-mtc2.lua
 		..\tests\lua\gte-pending-write-savestate.lua = ..\tests\lua\gte-pending-write-savestate.lua
 		..\tests\lua\gte-stale-reads.lua = ..\tests\lua\gte-stale-reads.lua
+		..\tests\lua\gte-write-in-delay-slot.lua = ..\tests\lua\gte-write-in-delay-slot.lua
 		..\tests\lua\html.lua = ..\tests\lua\html.lua
 		..\tests\lua\http-request.lua = ..\tests\lua\http-request.lua
 		..\tests\lua\hwevents-cdrom.lua = ..\tests\lua\hwevents-cdrom.lua
