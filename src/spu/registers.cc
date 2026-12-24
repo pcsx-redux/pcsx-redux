@@ -186,7 +186,7 @@ bool PCSX::SPU::impl::walkReadout(EnvelopeCheckpoint& cp) {
         cp.endsNext = false;
         ended = true;
     }
-    while (wantsGroup()) {
+    const auto read = [&] {
         if (cp.group == AdpcmDecoder::kGroupsPerBlock) {
             cp.block = AdpcmDecoder::ends(flags()) ? cp.loop : (cp.block + 16) % sizeof(spuMem);
             cp.group = 0;
@@ -194,9 +194,12 @@ bool PCSX::SPU::impl::walkReadout(EnvelopeCheckpoint& cp) {
         if (cp.group == 0) latchLoopStart();
         cp.queued += AdpcmDecoder::kSamplesPerGroup;
         if (++cp.group == AdpcmDecoder::kGroupsPerBlock && AdpcmDecoder::silences(flags())) ended = true;
-    }
-    cp.queued -= cp.pos >> 16;
-    cp.pos = (cp.pos & 0xffff) + cp.pitchStep;
+    };
+    while (wantsGroup()) read();
+    const int taken = std::max(cp.pos >> 16, 0);
+    while (cp.queued < taken) read();
+    cp.queued -= taken;
+    cp.pos += cp.pitchStep - (taken << 16);
     cp.stepped[1] = cp.stepped[0];
     cp.stepped[0] = cp.pitchStep;
     return ended;

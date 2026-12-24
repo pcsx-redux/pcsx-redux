@@ -264,12 +264,15 @@ void PCSX::SPU::impl::readVoice(int ch, SPUCHAN *voice) {
         adpcm.setEndPending();
         voice->adsr.kill();
     }
-    while (adpcm.wantsGroup(readAhead())) {
-        if (!adpcm.readGroup(spuRamBase, ignoreLoop)) continue;
+    const auto read = [&] {
+        if (!adpcm.readGroup(spuRamBase, ignoreLoop)) return;
         if (AdpcmDecoder::ends(adpcm.flags())) adpcm.setEndPending();
         end();
-    }
+    };
+    while (adpcm.wantsGroup(readAhead())) read();
     while (voice->interp.owesSample()) {
+        // Two steps of a pitch that was raised can take more than one sample's reads leave.
+        if (adpcm.queued() == 0) read();
         voice->interp.storeVal(adpcm.takeSample(), settings.get<Interpolation>());
         voice->interp.tookSample();
     }

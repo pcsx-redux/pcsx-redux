@@ -393,7 +393,7 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.queued = in.get<SaveStates::ECPLeft>().value;
             cp.pos = in.get<SaveStates::ECPPos>().value;
             cp.pitchStep = in.get<SaveStates::ECPPitchStep>().value;
-            cp.stepped[0] = cp.stepped[1] = cp.pitchStep;
+            for (int j = 0; j < 2; j++) cp.stepped[j] = s_chan[i].interp.advanced(j, cp.pitchStep);
             cp.ended = in.get<SaveStates::ECPEnded>().value;
             cp.untracked = in.get<SaveStates::ECPUntracked>().value;
             cp.keyOnBlock = in.get<SaveStates::ECPKeyOnBlock>().value;
@@ -436,7 +436,7 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
         cp.ignoreLoop = s_chan[i].data.get<Chan::IgnoreLoop>().value;
         cp.pos = s_chan[i].interp.position();
         cp.pitchStep = m_pitchShadow[i] << 4;
-        cp.stepped[0] = cp.stepped[1] = cp.pitchStep;
+        for (int j = 0; j < 2; j++) cp.stepped[j] = s_chan[i].interp.advanced(j, cp.pitchStep);
         cp.keyOnBlock = cp.block;
         cp.keyOnLoop = cp.loop;
     }
