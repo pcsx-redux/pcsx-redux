@@ -172,6 +172,7 @@ size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSample>& sa
                         const std::map<SampleKey, int>* decimate = nullptr);
 std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart = 0, size_t loopEnd = 0);
 double highBandShare(tsf* sf2, const SampleKey& key, int factor);
+int findPreset(tsf* sf2, bool isDrum, int bank, int program);
 int32_t findLoopPointTick(const MidiFile& midi);
 void extractMidiMetadata(const MidiFile& midi, std::string& trackName, std::string& copyright);
 
@@ -719,12 +720,23 @@ inline void sf2RegionToSpuADSR(tsf_region* region, bool isDrum, uint16_t& adsrLo
                         (releaseRate & 0x1F));
 }
 
+// Drums live in SF2 bank 128 with the preset number selecting the kit; melodic channels
+// use the bank MSB (SF2/GM fonts don't use bank LSB). A bank or kit the font lacks falls
+// back to bank 0 or kit 0. Negative if that is missing too.
+inline int findPreset(tsf* sf2, bool isDrum, int bank, int program) {
+    int presetIndex = tsf_get_presetindex(sf2, isDrum ? 128 : bank, program);
+    if (presetIndex < 0) presetIndex = tsf_get_presetindex(sf2, isDrum ? 128 : 0, isDrum ? 0 : program);
+    return presetIndex;
+}
+
 inline std::vector<tsf_region*> findRegions(tsf* sf2, int presetIndex, int note, int velocity) {
     std::vector<tsf_region*> result;
     if (presetIndex < 0 || presetIndex >= sf2->presetNum) return result;
     tsf_preset* preset = &sf2->presets[presetIndex];
     for (int i = 0; i < preset->regionNum; i++) {
         tsf_region* r = &preset->regions[i];
+        // An empty sample plays nothing, and has nothing to encode.
+        if (r->offset >= r->end) continue;
         if (note >= r->lokey && note <= r->hikey && velocity >= r->lovel && velocity <= r->hivel) {
             result.push_back(r);
         }

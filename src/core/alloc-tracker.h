@@ -113,7 +113,6 @@ class AllocTracker {
         uint32_t captureRa = 0;
         uint64_t captureId = 0;
         std::vector<pcsx_AllocEntry> entries;
-        std::vector<const Debug::Breakpoint*> breakpoints;
     };
 
     // Reads the descriptor payload out of guest memory once and installs the
@@ -156,9 +155,12 @@ class AllocTracker {
     uint64_t m_serial = 0;
     size_t m_pendingCaptures = 0;
     uint64_t m_captureId = 0;
+    // The breakpoints are in the debugger's list too, where the user can remove
+    // them. These lists then lose them, where a pointer would dangle.
+    Debug::BreakpointUserListType m_entryBreakpoints;
     // In-flight return captures, so a capture whose return never arrives can
     // still be torn down on reset instead of staying armed forever.
-    std::map<uint64_t, const Debug::Breakpoint*> m_pendingBreakpoints;
+    std::map<uint64_t, Debug::BreakpointUserListType> m_pendingBreakpoints;
 
     // A capture whose return never arrives (longjmp, a tail-called allocator,
     // a descriptor pointing at the wrong address) leaves its one-shot armed

@@ -133,13 +133,13 @@ local function assertSamples(out, expected, what)
     for i = 1, #expected do lu.assertEquals(out[i - 1], expected[i], what .. ': sample ' .. (i - 1)) end
 end
 
--- Expected values below were computed from the psx-spx formula:
---   s = (sign_extend(nibble) << 12 >> shift) + ((old * pos[filter] + older * neg[filter] + 32) >> 6)
+-- Expected values below were computed from the arithmetic measured on the console:
+--   s = (sign_extend(nibble) << 12 >> shift) + (((old * pos[filter] >> 5) + (older * neg[filter] >> 5)) >> 1)
 --   pos = { 0, 60, 115, 98, 122 }, neg = { 0, 0, -52, -55, -60 }, then clamped to 16 bits.
 -- Worked by hand for filter 1, shift 0, nibbles 7, -8, 0:
 --   s0 = 7 * 4096 = 28672
---   s1 = -32768 + ((28672 * 60 + 32) >> 6) = -32768 + 26880 = -5888
---   s2 = 0 + ((-5888 * 60 + 32) >> 6) = floor(-353248 / 64) = -5520
+--   s1 = -32768 + ((28672 * 60 >> 5) >> 1) = -32768 + 26880 = -5888
+--   s2 = 0 + ((-5888 * 60 >> 5) >> 1) = -11040 >> 1 = -5520
 local handBlocks = {
     {
         filter = 0,
@@ -151,30 +151,30 @@ local handBlocks = {
         filter = 1,
         block = { 0x10, 0, 0x87 },
         expected = {
-            28672, -5888, -5520, -5175, -4852, -4549, -4265, -3998, -3748, -3514, -3294, -3088, -2895, -2714, -2544,
-            -2385, -2236, -2096, -1965, -1842, -1727, -1619, -1518, -1423, -1334, -1251, -1173, -1100,
+            28672, -5888, -5520, -5175, -4852, -4549, -4265, -3999, -3750, -3516, -3297, -3091, -2898, -2717, -2548,
+            -2389, -2240, -2100, -1969, -1846, -1731, -1623, -1522, -1427, -1338, -1255, -1177, -1104,
         },
     }, {
         filter = 2,
         block = { 0x22, 0, 0x87, 0x10 },
         expected = {
-            7168, 4688, 2600, 1887, 1278, 763, 333, -22, -310, -539, -717, -850, -945, -1007, -1042, -1054, -1047,
-            -1025, -991, -948, -898, -843, -785, -726, -667, -609, -552, -497,
+            7168, 4688, 2599, 1885, 1275, 759, 327, -30, -320, -551, -731, -867, -965, -1030, -1067, -1081, -1076,
+            -1056, -1024, -982, -933, -879, -822, -764, -706, -649, -593, -539,
         },
     }, {
         filter = 3,
         block = { 0x31, 0, 0x97, 0x00, 0x0f },
         expected = {
-            14336, 7616, -658, -7553, -13048, -13489, -9442, -2866, 3726, 8168, 9305, 7229, 3073, -1507, -4948, -6282,
-            -5367, -2820, 294, 2874, 4148, 3882, 2380, 308, -1574, -2675, -2743, -1901,
+            14336, 7616, -658, -7553, -13049, -13491, -9445, -2870, 3721, 8163, 9301, 7226, 3071, -1508, -4949, -6283,
+            -5368, -2821, 293, 2872, 4145, 3878, 2375, 303, -1578, -2677, -2744, -1902,
         },
     }, {
         -- Also exercises clamping on both ends.
         filter = 4,
         block = { 0x40, 0, 0x77, 0x88 },
         expected = {
-            28672, 32767, 2814, -32768, -32768, -31744, -29792, -27031, -23598, -19642, -15319, -10787, -6201, -1708,
-            2558, 6477, 9949, 12893, 15250, 16983, 18077, 18538, 18391, 17678, 16457, 14798, 12780, 10489,
+            28672, 32767, 2814, -32768, -32768, -31744, -29792, -27031, -23598, -19643, -15322, -10793, -6211, -1722,
+            2539, 6453, 9920, 12860, 15214, 16945, 18037, 18497, 18349, 17636, 16416, 14759, 12744, 10456,
         },
     },
 }
@@ -195,14 +195,14 @@ function TestAdpcm:test_decodeSPUHistoryAndFlags()
     local out = ffi.new('int16_t[28]')
     d:reset()
     d:decodeSPUBlock(makeBlock(handBlocks[2].block), out)
-    -- An all-zero filter 1 block continues decaying from the previous block's last sample, -1100.
+    -- An all-zero filter 1 block continues decaying from the previous block's last sample, -1104.
     local _, flags = d:decodeSPUBlock(makeBlock({ 0x10, 0x03 }), out)
     lu.assertEquals(flags, 3)
-    assertSamples(out, { -1031, -967, -907, -850, -797, -747 }, 'history carry')
-    -- Reserved shift 13 acts as shift 9: 7 * 4096 >> 9 = 56.
+    assertSamples(out, { -1035, -971, -911, -855, -802, -752 }, 'history carry')
+    -- Reserved shift 13 leaves only the sign: 0, or -128 for a negative nibble.
     d:reset()
-    d:decodeSPUBlock(makeBlock({ 0x0d, 0x06, 0x07 }), out)
-    assertSamples(out, { 56, 0 }, 'shift 13')
+    d:decodeSPUBlock(makeBlock({ 0x0d, 0x06, 0xf7 }), out)
+    assertSamples(out, { 0, -128, 0 }, 'shift 13')
     -- String input, and default output buffer.
     d:reset()
     local buf, f = d:decodeSPUBlock(string.char(0x10, 0x04, 0x87) .. string.rep('\0', 13))
@@ -228,11 +228,11 @@ local function measureError(reference, decoded, count, what)
 end
 
 -- Bounds measured with the current encoder and decoder, with some margin. See the printed values.
--- Measured: spu 277 / 52.89 dB, xa4 mono 279 / 48.74 dB, xa4 stereo 288 / 48.56 dB,
+-- Measured: spu 298 / 49.76 dB, xa4 mono 279 / 48.74 dB, xa4 stereo 288 / 48.56 dB,
 -- xa8 mono 19 / 67.14 dB, xa8 stereo 20 / 66.92 dB.
 -- A decoder layout mistake would bring the SNR down to about 0 dB.
 local roundTripBounds = {
-    spu = { maxErr = 400, snr = 50 },
+    spu = { maxErr = 400, snr = 47 },
     xa4mono = { maxErr = 400, snr = 45 },
     xa4stereo = { maxErr = 400, snr = 45 },
     xa8mono = { maxErr = 100, snr = 60 },

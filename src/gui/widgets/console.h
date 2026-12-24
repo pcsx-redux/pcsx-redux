@@ -21,9 +21,12 @@
 
 #include <functional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "imgui.h"
+#include "lua/completion.h"
 
 namespace PCSX {
 class GUI;
@@ -33,6 +36,9 @@ class Console {
   public:
     Console(bool& show) : m_show(show) {}
     void setCmdExec(std::function<void(const std::string&)> cmdExec) { m_cmdExec = cmdExec; }
+
+    // Tab completes the last name with this. It gets the text up to the cursor.
+    void setCompleter(std::function<LuaCompletion(std::string_view)> completer) { m_completer = std::move(completer); }
 
     void addLog(const std::string& str) { m_items.push_back(std::make_pair(LineType::NORMAL, str)); }
     void addLog(std::string&& str) { m_items.push_back(std::make_pair(LineType::NORMAL, std::move(str))); }
@@ -50,6 +56,7 @@ class Console {
     }
 
     int TextEditCallback(ImGuiInputTextCallbackData* data);
+    void complete(ImGuiInputTextCallbackData* data);
 
     std::string InputBuf;
     enum class LineType {
@@ -64,6 +71,7 @@ class Console {
     bool m_scrollToBottom = false;
     bool m_mono = true;
     std::function<void(const std::string&)> m_cmdExec;
+    std::function<LuaCompletion(std::string_view)> m_completer;
 };
 
 }  // namespace Widgets

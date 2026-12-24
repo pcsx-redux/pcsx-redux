@@ -40,10 +40,11 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
         unsigned int dontcare[6];
     } index_entry;
     char psar_sig[11];
-    unsigned int t, cd_length, cdimg_base;
+    unsigned int t, cd_length, last_end = 0;
     unsigned int offsettab[8], psisoimg_offs;
     const char *ext = NULL;
     int i, ret;
+    auto seek = [this](uint64_t to) { return m_cdHandle->rSeek(to, SEEK_SET) == ssize_t(to); };
 
     if (strlen(isofile) >= 4) ext = isofile + strlen(isofile) - 4;
     if (ext == NULL || (strcmp(ext, ".pbp") != 0 && strcmp(ext, ".PBP") != 0)) return false;
@@ -58,8 +59,7 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
         goto fail_io;
     }
 
-    ret = m_cdHandle->rSeek(pbp_hdr.psar_offs, SEEK_SET);
-    if (ret != 0) {
+    if (!seek(pbp_hdr.psar_offs)) {
         PCSX::g_system->printf("failed to seek to %x\n", pbp_hdr.psar_offs);
         goto fail_io;
     }
@@ -69,8 +69,7 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
     psar_sig[10] = 0;
     if (strcmp(psar_sig, "PSTITLEIMG") == 0) {
         // multidisk image?
-        ret = m_cdHandle->rSeek(pbp_hdr.psar_offs + 0x200, SEEK_SET);
-        if (ret != 0) {
+        if (!seek(pbp_hdr.psar_offs + 0x200)) {
             PCSX::g_system->printf("failed to seek to %x\n", pbp_hdr.psar_offs + 0x200);
             goto fail_io;
         }
@@ -93,8 +92,7 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
 
         psisoimg_offs += offsettab[m_cdrIsoMultidiskSelect];
 
-        ret = m_cdHandle->rSeek(psisoimg_offs, SEEK_SET);
-        if (ret != 0) {
+        if (!seek(psisoimg_offs)) {
             PCSX::g_system->printf("failed to seek to %x\n", psisoimg_offs);
             goto fail_io;
         }
@@ -109,8 +107,7 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
     }
 
     // seek to TOC
-    ret = m_cdHandle->rSeek(psisoimg_offs + 0x800, SEEK_SET);
-    if (ret != 0) {
+    if (!seek(psisoimg_offs + 0x800)) {
         PCSX::g_system->printf("failed to seek to %x\n", psisoimg_offs + 0x800);
         goto fail_io;
     }
@@ -119,13 +116,20 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
     m_cdHandle->rSeek(sizeof(toc_entry), SEEK_CUR);
     m_cdHandle->read(&toc_entry, sizeof(toc_entry));
     m_numtracks = IEC60908b::btoi(toc_entry.index1[0]);
+    if ((m_numtracks == 0) || (m_numtracks >= MAXTRACKS)) {
+        PCSX::g_system->printf("bad track count in pbp: %u\n", m_numtracks);
+        goto fail_io;
+    }
 
     m_cdHandle->read(&toc_entry, sizeof(toc_entry));
     cd_length = IEC60908b::btoi(toc_entry.index1[0]) * 60 * 75 + IEC60908b::btoi(toc_entry.index1[1]) * 75 +
                 IEC60908b::btoi(toc_entry.index1[2]);
 
     for (i = 1; i <= m_numtracks; i++) {
-        m_cdHandle->read(&toc_entry, sizeof(toc_entry));
+        if (m_cdHandle->read(&toc_entry, sizeof(toc_entry)) != sizeof(toc_entry)) {
+            PCSX::g_system->printf("failed to read toc entry #%d\n", i);
+            goto fail_io;
+        }
 
         m_ti[i].type = (toc_entry.type == 1) ? TrackType::CDDA : TrackType::DATA;
 
@@ -145,8 +149,7 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
     m_ti[m_numtracks].length = IEC60908b::MSF(t);
 
     // seek to ISO index
-    ret = m_cdHandle->rSeek(psisoimg_offs + 0x4000, SEEK_SET);
-    if (ret != 0) {
+    if (!seek(psisoimg_offs + 0x4000)) {
         PCSX::g_system->printf("failed to seek to ISO index\n");
         goto fail_io;
     }
@@ -162,7 +165,7 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
         (unsigned int *)malloc((m_compr_img->index_len + 1) * sizeof(m_compr_img->index_table[0]));
     if (m_compr_img->index_table == NULL) goto fail_io;
 
-    cdimg_base = psisoimg_offs + 0x100000;
+    m_compr_img->base = uint64_t(psisoimg_offs) + 0x100000;
     for (i = 0; i < m_compr_img->index_len; i++) {
         ret = m_cdHandle->read(&index_entry, sizeof(index_entry));
         if (ret != sizeof(index_entry)) {
@@ -172,9 +175,16 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
 
         if (index_entry.size == 0) break;
 
-        m_compr_img->index_table[i] = cdimg_base + index_entry.offset;
+        m_compr_img->index_table[i] = index_entry.offset;
+        last_end = index_entry.offset + index_entry.size;
     }
-    m_compr_img->index_table[i] = cdimg_base + index_entry.offset + index_entry.size;
+    if (i == 0) {
+        PCSX::g_system->printf("no blocks in pbp\n");
+        goto fail_index;
+    }
+    // The end of the last block, whose entry is one before the empty one that ended the loop.
+    m_compr_img->index_table[i] = last_end;
+    m_compr_img->index_len = i;
 
     return true;
 
@@ -186,5 +196,6 @@ fail_io:
         free(m_compr_img);
         m_compr_img = NULL;
     }
+    clearTracks();
     return false;
 }

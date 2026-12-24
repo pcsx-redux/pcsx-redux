@@ -40,8 +40,8 @@ let
     ({
       owner = "grumpycoders";
       repo = "zep";
-      rev = "1c107cbe1ed39e5d453cb5d9fb5811abfe644571";
-      hash = "sha256-n2N5/llbPAytHrXZLTjT7tA3q633Vz1i8yBj8WTlRmM=";
+      rev = "56b02d059b5e26c672d212d61e2e1e65469480e2";
+      hash = "sha256-iQcFyfBuPok0aLmeFhez6kue5Yx2xsKwDfMX8HQ00BE=";
     })
     ({
       owner = "pcsx-redux";
@@ -121,8 +121,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "nugget";
-      rev = "1a764df276c027187d55991fb4c4c7e266b1082b";
-      hash = "sha256-TUWdAziP2yPAGbfLqlGn9DwajSFMD3aVD7yvJ137MwY=";
+      rev = "33e8adeae0f242d16128e98df7cf5c353d398e63";
+      hash = "sha256-4Bx2spqQ0k1mFDB6oTPHUj1ZnUjIKtiI0vNdfZYP5xc=";
       dest = "src/mips";
     })
     ({
@@ -134,8 +134,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "pocketstation";
-      rev = "b9b813c5d89e18c8b91b71ded46678ed047a0326";
-      hash = "sha256-QuP3XTUrJjPzImZyFwvXOm5U2UQhBUTqcPRrs1hTo7w=";
+      rev = "a521a555a11b1122dbbf543b9e21e3dce2e122e2";
+      hash = "sha256-CCOIf+nrS0CYEYvvE5sqgLpMJjJMZHUTDvrIGxo91OU=";
       dest = "src/pocketstation";
     })
   ] ++ lib.optional stdenv.hostPlatform.isAarch {

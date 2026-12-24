@@ -27,38 +27,21 @@
 #include <memory>
 #include <string>
 
-#include "core/arguments.h"
-#include "core/commandline.h"
+#include "core/pio-cart.h"
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
 #include "core/psxmem.h"
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
+#include "tests/test-system.h"
 
 namespace {
 
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public PCSX::System {
+class TestSystem final : public PCSX::Tests::TestSystem {
   public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    PCSX::CommandLine m_commandLine;
-    PCSX::Arguments m_args;
+    void log(PCSX::LogClass, std::string&&) override { m_logs++; }
+    unsigned m_logs = 0;
 };
 
 constexpr uint32_t c_1MB = 0x100000;
@@ -358,6 +341,42 @@ TEST_F(MemoryBusError, PartialStoresMergeWithALuaDevice) {
     EXPECT_EQ(luaNumber("stored"), double(0x1122aabb));
 }
 
+// In data cache mode a cached load from RAM fills a scratchpad word, and a store doesn't. The word SWL
+// and SWR merge into isn't loaded by the guest, so it fills nothing. The dynarecs read it with read32Masked.
+TEST_F(MemoryBusError, PartialStoresLeaveTheScratchpadAlone) {
+    m_mem->write32(0xfffe0130, 0x1e980);
+    auto scratchpad = [this]() { return m_mem->read32(0x9f800010); };
+    m_mem->write32(0xa0020010, 0x11223344);
+    m_mem->write32(0x9f800010, 0xdeadbeef);
+    EXPECT_FALSE(storeTakesBusError(c_opSWL, 0x80020010, 1, 0xaabbccdd));
+    EXPECT_EQ(m_mem->read32(0xa0020010), 0x1122aabbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    EXPECT_FALSE(storeTakesBusError(c_opSWR, 0x80020010, 1, 0xaabbccdd));
+    EXPECT_EQ(m_mem->read32(0xa0020010), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    EXPECT_EQ(m_mem->read32Masked(0x80020010, 0), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    // LWL and LWR are loads.
+    EXPECT_EQ(m_mem->read32Masked(0x80020010, PCSX::Memory::leftByteMask(1)), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xbbccddbbu);
+}
+
+// The bytes SWL and SWR keep read as 0 from a FIFO, but the same low address bits are the i-cache when it is isolated,
+// and RAM in the msan range.
+TEST_F(MemoryBusError, PartialStoresOnlySkipRealFIFOs) {
+    m_mem->write32(0xfffe0130, 0x1e988);
+    auto& status = m_emulator->m_cpu->m_regs.CP0.n.Status;
+    status |= 0x10000;
+    m_mem->write32(0x9f801810, 0x11223344);
+    EXPECT_EQ(m_mem->read32Masked(0x9f801810, 0), 0x11223344u);
+    status &= ~0x10000;
+    m_mem->initMsan(true);
+    const uint32_t start = m_mem->msanAlloc(0x20000000);
+    ASSERT_EQ(start & 0xf0000000, 0x20000000u);
+    m_mem->write32(0x3f801810, 0x55667788);
+    EXPECT_EQ(m_mem->read32Masked(0x3f801810, 0), 0x55667788u);
+}
+
 TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
     lua("function UnknownMemoryWrite(address, size, value) stores = (stores or 0) + 1 return true end");
     int stores = 0;
@@ -432,4 +451,102 @@ TEST_F(MemoryBusError, BiosWindowBoundsMappedLoads) {
     m_mem->m_busErrorArmed = true;
     EXPECT_EQ(m_mem->read32(0xbfc10000), 0x1234u);
     EXPECT_FALSE(m_mem->m_busErrorTaken);
+}
+
+namespace {
+
+// The debugger is on and the i-cache enabled, as while a game runs: an unknown address logs and pauses.
+class MemoryExpansion : public MemoryBusError {
+  protected:
+    using DebugSettings = PCSX::Emulator::DebugSettings;
+    void SetUp() override {
+        MemoryBusError::SetUp();
+        m_mem->write32(0xfffe0130, 0x1e988);
+        debugSettings().get<DebugSettings::Debug>().value = true;
+        m_system.resume();
+    }
+    DebugSettings::type& debugSettings() { return m_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>(); }
+    void readAll(uint32_t address) {
+        EXPECT_EQ(m_mem->read8(address), 0xff) << std::hex << address;
+        EXPECT_EQ(m_mem->read16(address), 0xffff) << std::hex << address;
+        EXPECT_EQ(m_mem->read32(address), 0xffffffff) << std::hex << address;
+    }
+    void writeAll(uint32_t address) {
+        m_mem->write8(address, 0);
+        m_mem->write16(address, 0);
+        m_mem->write32(address, 0);
+    }
+    // Whether the accesses since the last call logged and paused. They do both or neither.
+    bool caught(unsigned accesses) {
+        const bool paused = !m_system.running();
+        EXPECT_EQ(m_system.m_logs, paused ? accesses : 0);
+        m_system.m_logs = 0;
+        m_system.resume();
+        return paused;
+    }
+};
+
+}  // namespace
+
+TEST_F(MemoryExpansion, EmptyWindowIsQuiet) {
+    for (uint32_t address : {0x1f000000u, 0x1f000004u, 0x1f000080u, 0x9f000080u, 0xbf000084u, 0x1f07fffcu}) {
+        readAll(address);
+        EXPECT_FALSE(caught(3)) << std::hex << address;
+        writeAll(address);
+        EXPECT_FALSE(caught(3)) << std::hex << address;
+        readAll(address);
+        EXPECT_FALSE(caught(3)) << std::hex << address;
+    }
+}
+
+// Running code from the empty port is a lost program, not a probe.
+TEST_F(MemoryExpansion, FetchesAreCaught) {
+    EXPECT_EQ(m_mem->read32(0x1f000080, PCSX::Memory::ReadType::Instr), 0xffffffff);
+    EXPECT_TRUE(caught(1));
+}
+
+TEST_F(MemoryExpansion, FollowsTheWindow) {
+    readAll(0x1f080000);
+    EXPECT_TRUE(caught(3));
+    writeAll(0x1f080000);
+    EXPECT_TRUE(caught(3));
+    auto& hw = *m_emulator->m_hw;
+    hw.write32(0x1f801008, 0x0014243f);
+    readAll(0x1f080000);
+    EXPECT_FALSE(caught(3));
+    hw.write32(0x1f801000, 0x1f400000);
+    readAll(0x1f000000);
+    EXPECT_TRUE(caught(3));
+    readAll(0x1f400000);
+    EXPECT_FALSE(caught(3));
+    // Before the BIOS sets the registers, the whole region.
+    hw.write32(0x1f801000, 0);
+    hw.write32(0x1f801008, 0);
+    readAll(0x1f7ffffc);
+    EXPECT_FALSE(caught(3));
+}
+
+TEST_F(MemoryExpansion, SettingCatchesAccesses) {
+    debugSettings().get<DebugSettings::EmptyExpansion>().value = true;
+    readAll(0x1f000080);
+    EXPECT_TRUE(caught(3));
+    writeAll(0x1f000080);
+    EXPECT_TRUE(caught(3));
+    // Without the debugger, it only logs.
+    debugSettings().get<DebugSettings::Debug>().value = false;
+    readAll(0x1f000080);
+    EXPECT_TRUE(m_system.running());
+    EXPECT_EQ(m_system.m_logs, 3);
+}
+
+// A cartridge register is 8 bits wide: wider reads put the byte at the lowest address first.
+TEST_F(MemoryExpansion, CartridgeRegisterWidths) {
+    m_emulator->settings.get<PCSX::Emulator::SettingPIOConnected>().value = true;
+    m_emulator->m_pioCart->setSwitch(true);
+    EXPECT_EQ(m_mem->read8(0x1f060000), 0xff);
+    EXPECT_EQ(m_mem->read8(0x1f060001), 0x00);
+    EXPECT_EQ(m_mem->read8(0x1f060002), 0xfe);
+    EXPECT_EQ(m_mem->read16(0x1f060000), 0x00ff);
+    EXPECT_EQ(m_mem->read16(0x1f060002), 0xfffe);
+    EXPECT_EQ(m_mem->read32(0x1f060000), 0xfffe00ff);
 }

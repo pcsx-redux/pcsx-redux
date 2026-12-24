@@ -20,7 +20,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- Relative, so it resolves next to the page: CI stages resources/pcsx-redux.ico there as favicon.ico. -->
     <link rel="icon" href="favicon.ico">
-    <title>pcsx-redux - ps1dev tools</title>
+    <title>PCSX-Redux in the browser - PlayStation (PS1) emulator and debugger</title>
+    <meta name="description" content="Run PS1 homebrew in your browser with PCSX-Redux, the PlayStation emulator and debugger. Load a PS-EXE or a disc image and press Start; a free BIOS is built in.">
+    <link rel="canonical" href="https://tools.psx.dev/redux/">
+    <meta property="og:title" content="PCSX-Redux in the browser - PlayStation (PS1) emulator and debugger">
+    <meta property="og:description" content="Run PS1 homebrew in your browser with PCSX-Redux, the PlayStation emulator and debugger. Load a PS-EXE or a disc image and press Start; a free BIOS is built in.">
+    <meta property="og:url" content="https://tools.psx.dev/redux/">
+    <meta property="og:image" content="https://pcsx-redux.consoledev.net/images/debugger-overview.png">
+    <meta name="twitter:card" content="summary_large_image">
     <style>
       :root { color-scheme: dark; }
       body { background:#15171a; color:#d6d9dd; margin:0;
@@ -29,7 +36,7 @@
       h1 { font-size:1.6rem; margin:0 0 .25rem; color:#fff; letter-spacing:.02em; }
       p.sub { margin:0 0 1.5rem; color:#8b9299; }
       p.note { margin:0 0 1.5rem; padding:.7rem .9rem; border-left:3px solid #c9a227; background:#1b1e22;
-               color:#b9bfc6; font-size:.9rem; }
+               color:#b9bfc6; font-size:.9rem; overflow-wrap:anywhere; }
       p.note.bad { border-left-color:#d0574b; }
       a { color:#7fb2e5; text-decoration:none; }
       a:hover { text-decoration:underline; }
@@ -42,9 +49,15 @@
       .hint { color:#6b7279; font-size:.85rem; }
       #status { color:#8b9299; min-height:1.6em; }
       progress { width:100%; height:.4rem; }
-      .frame { border:1px solid #2c3136; background:#000; }
-      canvas.emscripten { display:block; margin:0 auto; border:0; max-width:100%; }
+      .frame { position:relative; border:1px solid #2c3136; background:#000; }
+      .frame.waiting { aspect-ratio:8/5; }
+      #play { position:absolute; inset:0; width:100%; border:0; font-size:1.6rem; background:#0f1113e0; }
+      #play[hidden] { display:none; }
+      /* On a display with a pixel ratio other than 1, SDL sets both sizes in the element's style. The
+         height has to follow the width when there is less room than that. */
+      canvas.emscripten { display:block; margin:0 auto; border:0; max-width:100%; height:auto !important; }
       details { margin-top:1rem; color:#8b9299; }
+      code { color:#b9bfc6; overflow-wrap:anywhere; }
       textarea { width:100%; box-sizing:border-box; background:#0f1113; color:#b9bfc6; border:1px solid #2c3136;
                  font:12px/1.4 ui-monospace,monospace; }
       footer { margin-top:2rem; color:#6b7279; font-size:.9rem; }
@@ -78,15 +91,44 @@
 
       <div class="frame">
         <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex=-1></canvas>
+        <button type="button" id="play" hidden disabled>Loading...</button>
       </div>
 
       <details><summary>Log</summary>
         <textarea id="output" rows="10"></textarea>
       </details>
 
+      <details id="links"><summary>Links that load a program</summary>
+        <p>Parameters in this page's address name what to load, as URLs:</p>
+        <ul>
+          <li><code>exe=</code> an executable, <code>iso=</code> a disc image, or <code>cue=</code> a cue sheet
+            with its track files next to it.</li>
+          <li><code>pcdrv=</code> a zip to serve as the PCdrv directory.</li>
+          <li><code>bundle=</code> one zip with the program and its PCdrv files, used alone. <code>boot=</code> names
+            the file to boot in it, unless its root has only one candidate.</li>
+          <li><code>fastboot</code> skips the BIOS shell, <code>no-fastboot</code> goes through it, and
+            <code>8mb</code> emulates 8MB of main RAM. These take no value, or <code>=1</code> or <code>=true</code>;
+            <code>=0</code> and <code>=false</code> are the same as leaving them out. They change the emulator's own
+            settings, which this browser keeps for later visits.</li>
+          <li><code>fullscreen</code>, written the same way, waits for a tap on the picture, then starts the program
+            full-screen and with sound. Browsers allow neither without one.</li>
+        </ul>
+        <p>For example: <code>https://tools.psx.dev/redux/?exe=https://raw.githubusercontent.com/you/project/main/game.ps-exe&amp;fastboot</code></p>
+        <p>The file's host has to allow cross-origin reads. raw.githubusercontent.com, GitHub Pages and jsDelivr do;
+          GitHub release downloads do not.</p>
+      </details>
+
       <footer>
         Source and issues: <a href="https://github.com/pcsx-redux/pcsx-redux">github.com/pcsx-redux/pcsx-redux</a>.
-        The desktop build adds the dynarec, the GDB server and the web server.
+        The desktop build adds the GDB server and the web server.<br>
+        More on PS1 development:
+        <a href="https://learn.consoledev.net/">a book on programming it in C++</a>,
+        <a href="https://psx-spx.consoledev.net/dev/">the PlayStation hardware reference</a>,
+        <a href="https://pcsx-redux.consoledev.net/">the manual for this emulator</a>,
+        <a href="https://psxsplash.github.io/">psxsplash, a tool for making PS1 games</a>,
+        <a href="https://tools.psx.dev/">browser tools</a>,
+        <a href="https://tools.psx.dev/showcase/">games and demos to run here</a>,
+        and the <a href="https://www.psx.dev/">psx.dev community</a>.
       </footer>
     </main>
 
@@ -241,6 +283,14 @@
             latency.value = ms;
             Module.ccall('pcsxSetLatencyMargin', null, ['number'], [ms]);
           });
+          // Going full-screen changes the size of the canvas in steps, and SDL can end up with that of
+          // an earlier one, or of the screen before it was turned. It measures again on a resize.
+          var settle = () => setTimeout(() => {
+            if (document.fullscreenElement) window.dispatchEvent(new Event('resize'));
+            else Module.ccall('pcsxRestoreWindow', null, [], []);
+          }, 100);
+          document.addEventListener('fullscreenchange', settle);
+          document.addEventListener('fullscreenerror', settle);
           // Files picked or dropped while the runtime was still loading are opened now.
           window.pcsxReady = true;
           (window.pcsxPending || []).splice(0).forEach((list) => loadFiles(list));
@@ -251,6 +301,21 @@
           document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'hidden') saveSettings();
           });
+          // A game played with a pad touches neither screen nor mouse, and the screen would go dark. The
+          // browser takes the lock back when the page is hidden, and may refuse it on a low battery.
+          if (navigator.wakeLock) {
+            var wakeLock = null, asked = false;
+            setInterval(() => {
+              var wanted = document.visibilityState === 'visible' && !!Module.ccall('pcsxIsRunning', 'number', [], []);
+              if (wakeLock && !wanted) wakeLock.release();
+              if (wakeLock || asked || !wanted) return;
+              asked = true;
+              navigator.wakeLock.request('screen').then((lock) => {
+                wakeLock = lock;
+                lock.addEventListener('release', () => { wakeLock = null; });
+              }).catch(() => {}).finally(() => { asked = false; });
+            }, 1000);
+          }
         }],
         totalDependencies: 0,
         monitorRunDependencies(left) {
@@ -273,16 +338,103 @@
       // else the one .ps-exe, .exe or .cue at its root. URLs are relative to this page, and another
       // origin has to send Access-Control-Allow-Origin. Everything is fetched into /web before main()
       // runs, since main() refuses command line paths that do not exist yet.
+      // The flags below each stand for one fixed argument, and are the only other thing the address can
+      // add to the command line: the rest of it can run Lua code or change where files are written.
       (() => {
         var params = new URLSearchParams(location.search);
-        if (!['exe', 'iso', 'cue', 'pcdrv', 'bundle'].some((k) => params.get(k))) return;
+        var sources = ['exe', 'iso', 'cue', 'pcdrv', 'bundle'];
+        var flags = new Map([['fastboot', '-fastboot'], ['no-fastboot', '-no-fastboot'], ['8mb', '-8mb'], ['fullscreen', 'fullscreen']]);
+
+        // What the address holds is only ever shown through textContent.
+        var addNote = (id, text, bad) => {
+          var note = document.createElement('p');
+          note.className = bad ? 'note bad' : 'note';
+          note.id = id;
+          note.textContent = text;
+          document.getElementById('controls').before(note);
+        };
+
+        var names = Array.from(new Set(params.keys()));
+        var ignored = names.filter((k) => !sources.includes(k) && !flags.has(k) && !(k === 'boot' && params.get('bundle')));
+        if (ignored.length)
+          addNote('ignoredParams', 'Ignored, as this page has no use for them here: ' +
+                                   ignored.map((k) => JSON.stringify(k)).join(', ') + '.', true);
+        var refused = [], applied = [];
+        names.filter((k) => flags.has(k)).forEach((k) => {
+          var values = params.getAll(k);
+          var wrong = values.find((v) => !['', '1', 'true', '0', 'false'].includes(v));
+          if (wrong !== undefined) refused.push(k + '=' + JSON.stringify(wrong));
+          else if (!['0', 'false'].includes(values.pop())) applied.push(flags.get(k));
+        });
+        if (refused.length)
+          addNote('refusedFlags', 'Refused, and not applied: ' + refused.join(', ') +
+                                  '. A flag takes no value, or one of 1, true, 0 and false.', true);
+        if (applied.includes('-fastboot') && applied.includes('-no-fastboot')) {
+          applied = applied.filter((a) => !/fastboot$/.test(a));
+          addNote('conflictingFlags', 'fastboot and no-fastboot contradict each other, so neither is applied.', true);
+        }
+        // Not an argument: the page itself does this one, once the emulator is there to start.
+        var waitForTap = applied.includes('fullscreen');
+        applied = applied.filter((a) => a !== 'fullscreen');
+        var play = document.getElementById('play');
+        var showPlay = (shown) => {
+          play.hidden = !shown;
+          play.parentElement.classList.toggle('waiting', shown);
+          if (shown) play.parentElement.scrollIntoView({ block: 'center' });
+        };
+        if (waitForTap) {
+          showPlay(true);
+          Module.postRun.push(() => {
+            if (play.hidden) return;
+            play.textContent = '\u25b6 ' + (matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click') + ' to play';
+            play.disabled = false;
+            // The notes above have moved the picture since.
+            showPlay(true);
+            // The emulator's own menu and keys can start the program too.
+            var watch = setInterval(() => {
+              if (Module.ccall('pcsxIsRunning', 'number', [], [])) showPlay(false);
+              if (play.hidden) clearInterval(watch);
+            }, 500);
+          });
+          // SDL would take Enter and Space away from the button.
+          play.addEventListener('keydown', (e) => e.stopPropagation());
+          // A phone held upright would leave most of its screen empty. It can only be turned while
+          // full-screen, and a desktop refuses.
+          document.addEventListener('fullscreenchange', () => {
+            if (document.fullscreenElement && screen.orientation && screen.orientation.lock)
+              screen.orientation.lock('landscape').catch(() => {});
+          });
+          play.addEventListener('click', () => {
+            showPlay(false);
+            // Not everywhere: an iPhone has none, nor has a frame that wasn't given it.
+            if (document.fullscreenEnabled) Module.requestFullscreen(false, false);
+            Module.ccall('pcsxResume', null, [], []);
+          });
+        }
+        var flagsLine = applied.length ? 'Flags applied: ' + applied.join(' ') + '.' : '';
+
+        var given = sources.filter((k) => params.get(k));
+        if (!given.length) {
+          // Nothing to boot, so no -run either: the flags are there once emulation is started by hand.
+          if (applied.length) {
+            Module.arguments = applied;
+            addNote('bootFrom', flagsLine);
+          }
+          return;
+        }
         // emscripten takes this array as argv when the runtime script loads, well before preRun,
         // and with ASSERTIONS it then guards Module.arguments against being replaced or written.
         // main() is handed this same array, so the arguments are pushed into it once fetched.
-        var argv = Module.arguments = [];
+        // The flags are in it from the start, so they apply even if the program cannot be fetched.
+        var argv = Module.arguments = applied;
 
         var fetchBytes = (url) => {
-          var where = new URL(url, location.href).href;
+          var where;
+          try {
+            where = new URL(url, location.href).href;
+          } catch (e) {
+            return Promise.reject(new Error('Not a valid address: ' + url));
+          }
           var fail = (why) => { throw new Error('Could not load ' + where + ': ' + why); };
           return fetch(where).then(
             (r) => r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : fail('HTTP ' + r.status + ' ' + r.statusText),
@@ -331,7 +483,11 @@
           if (!/\.cue$/i.test(name)) return '/web/disc/' + name;
           var tracks = Array.from(new TextDecoder().decode(data).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim),
                                   (m) => m[1]);
-          return Promise.all(tracks.map((t) => fetchBytes(new URL(t, base).href).then((b) => write('/web/disc/' + t, b))))
+          var outside = tracks.find((t) => t.split(/[\\/]/).some((part) => part === '..' || part === ''));
+          if (outside) throw new Error('The cue sheet names a file outside its own directory: ' + outside);
+          // Track names are file names: a '#', a '%' or an 'https:' in one means nothing special.
+          var trackURL = (t) => new URL(t.split(/[\\/]/).map(encodeURIComponent).join('/'), base).href;
+          return Promise.all(tracks.map((t) => fetchBytes(trackURL(t)).then((b) => write('/web/disc/' + t, b))))
             .then(() => '/web/disc/' + name);
         });
         var isExe = (path) => /\.(ps-?exe|exe|elf|psx|cpe)$/i.test(path);
@@ -339,7 +495,6 @@
         var boot = () => {
           // An exe can boot with a disc in the drive, but a bundle brings its own boot file and
           // PCdrv directory, and there is one drive.
-          var given = ['exe', 'iso', 'cue', 'pcdrv', 'bundle'].filter((k) => params.get(k));
           if ((params.get('bundle') && given.length > 1) || (params.get('iso') && params.get('cue')))
             return Promise.reject(new Error('These cannot be combined: ' + given.join(', ') +
                                             '. A bundle= goes alone, and a page takes one iso= or cue=.'));
@@ -373,7 +528,7 @@
             tasks.push(unpack(params.get('pcdrv'), '/web/pcdrv').then(() => { pcdrvBase = '/web/pcdrv'; return []; }));
           }
           return Promise.all(tasks).then((lists) => {
-            var args = ['-run'].concat(...lists);
+            var args = (waitForTap ? [] : ['-run']).concat(...lists);
             if (pcdrvBase) args.push('-pcdrv', '-pcdrvbase', pcdrvBase);
             return args;
           });
@@ -381,17 +536,17 @@
 
         Module.preRun.push(() => {
           addRunDependency('web-boot');
-          boot().then((args) => {
+          Promise.resolve().then(boot).then((args) => {
             argv.push(...args);
-            console.log('Booting with ' + args.join(' '));
+            console.log('Booting with ' + argv.join(' '));
+            var from = given.map((k) => new URL(params.get(k), location.href).href).join(' and ');
+            addNote('bootFrom', 'Loaded from ' + from + '.' + (flagsLine && ' ' + flagsLine));
           }).catch((e) => {
             // The emulator still starts, with nothing loaded, so the file picker keeps working.
             console.error(e);
-            var note = document.createElement('p');
-            note.className = 'note bad';
-            note.id = 'bootError';
-            note.textContent = e.message;
-            document.getElementById('controls').before(note);
+            addNote('bootError', e.message, true);
+            showPlay(false);
+            if (flagsLine) addNote('bootFrom', flagsLine);
           }).finally(() => removeRunDependency('web-boot'));
         });
       })();

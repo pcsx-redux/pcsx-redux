@@ -30,16 +30,19 @@ namespace PCSX {
 struct SaveStateWrapper;
 
 class MDEC {
-  public:
+   public:
     void init();
     void write0(uint32_t data);
     void write1(uint32_t data);
     uint32_t read0();
     uint32_t read1();
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    // How many blocks of that DMA1 land in the window in full. The first one that does not stops it.
-    uint32_t dma1Blocks(uint32_t madr, uint32_t bcr) const;
+    // Whether a DMA0 still has words the MDEC has no room for.
+    bool dma0Waits() const { return m_state.dma0.active; }
+    // Takes care of MADR, BCR and the bus error by itself, as the words go out. Returns false, having done
+    // nothing, for a CHCR that isn't an MDEC out transfer.
+    bool dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
+    void dmaStopped(unsigned channel);
     void scheduledCallback0();
     void scheduledCallback1();
 
@@ -49,13 +52,11 @@ class MDEC {
     void serialize(SaveStateWrapper *);
     void deserialize(const SaveStateWrapper *);
 
-    // An uploaded quant table as the AAN decoder caches it (each entry times
-    // its prescale factor), and back. The factors are all non-zero, so the
-    // reverse is an exact division.
+    // The form old save states have quant tables in: each entry times a constant of its position, and back.
     static void iqtab_init(int *iqtab, const unsigned char *qt);
     static void qtab_fromIqtab(unsigned char *qt, const int *iqtab);
 
-  private:
+   private:
     /* memory speed is 1 byte per MDEC_BIAS psx clock
      * That mean (PCSX::g_emulator->m_psxClockSpeed / MDEC_BIAS) B/s
      * MDEC_BIAS = 2.0 => ~16MB/s
@@ -70,27 +71,69 @@ class MDEC {
      */
     static inline const float MDEC_BIAS = 2.0f;
 
-    struct _pending_dma1 {
-        uint32_t adr;
-        uint32_t bcr;
-        uint32_t chcr;
-    };
+    enum : uint32_t { None, Decode, Quant, Scale };
+    // The words of a macroblock at 24 bits, the largest there is.
+    static constexpr uint32_t c_macroblockMax = 192;
 
-    struct {
-        uint32_t reg0;
-        uint32_t reg1;
-        // Guest addresses in the run-length stream: what is decoded next, and the end of what DMA0 gave.
-        // Decoding can go on past the end, so rl can be ahead of rl_end.
-        uint32_t rl;
-        uint32_t rl_end;
-        // How much of block_buffer DMA1 already took, 0 when no macroblock is half sent.
-        uint32_t block_buffer_pos;
-        alignas(4) uint8_t block_buffer[16 * 16 * 3];
-        struct _pending_dma1 pending_dma1;
-    } mdec;
+    // All of it 32-bit words, so that a save state can hold it as it is.
+    struct State {
+        uint32_t command;  // The last one written: the status shows bits 25-28.
+        uint32_t kind;     // Which of the above the parameters are for.
+        uint32_t enables;  // Bits 29 and 30 of the last MDEC1 write.
+        // Parameter words still to come, and the low half of the status, which is that minus one, or
+        // bits 0-15 of a command that takes none.
+        uint32_t remaining;
+        uint32_t counter;
 
-    // The quant tables (raw and AAN-prescaled) and the MDEC(3) matrix. The
-    // decoder that reads them is shared with tools/mdec.
+        // The input is used 32 words at a time. What a short count leaves in place of the last ones is
+        // whatever was there before.
+        uint32_t fifo[32];
+        uint32_t fifoCount;
+        uint32_t fifoPos;   // In halfwords.
+        uint32_t draining;  // It is full, or has the last parameter, and the decoder is reading it.
+
+        // The block being read, a header and up to 63 codes.
+        uint32_t codes[64];
+        uint32_t codeCount;
+        uint32_t coefficient;
+        uint32_t block;    // 0 to 5 for Cr, Cb and Y1 to Y4. Always 0 in mono.
+        uint32_t waiting;  // This luma block is decoded, and there is no room for it yet.
+
+        int32_t chroma[2 * 64];
+        // Luma goes through two buffers in turn. The writing side starts over with each decode and the
+        // reading side only with a reset, so after an odd number of blocks they are not the same.
+        int32_t luma[2][64];
+        uint32_t writeBuffer;
+        uint32_t readBuffer;
+        uint32_t late;         // They are not: rows 2 to 8 are read a block later than the first.
+        uint32_t rowsPending;  // And these rows are still to be read.
+
+        // Room for a whole macroblock of an old save state, on top of what the chip holds.
+        uint32_t out[256];
+        uint32_t outPos;
+        uint32_t outCount;
+        uint32_t lastOut;
+        uint32_t outIndex;  // Words sent of the current macroblock.
+
+        struct {
+            uint32_t active;
+            uint32_t address;
+            uint32_t blocks;
+            uint32_t blockSize;
+            uint32_t inBlock;
+            uint32_t words;
+        } dma0;
+        struct {
+            uint32_t active;
+            uint32_t address;
+            uint32_t left;
+            uint32_t words;
+            uint32_t finishing;  // All moved, and the time that takes is running.
+            uint32_t unused;     // Save states hold this structure as it is.
+        } dma1;
+    } m_state = {};
+
+    // The quant tables and the MDEC(3) matrix. The decoder that reads them is shared with tools/mdec.
     MDECDecoder::Tables m_tables;
     // The hardware does NOT initialise the scale matrix: measured 2026-09-14 on
     // real consoles, a decode with no MDEC(3) upload returns flat mid-grey for
@@ -100,13 +143,32 @@ class MDEC {
     bool scaleTableUploaded = false;
     bool warnedNoScaleTable = false;
 
-    void yuv2rgb15(int *blk, unsigned short *image);
-    void yuv2rgb24(int *blk, uint8_t *image);
     void scaletable_init();
     void standardTables_init();
-    void nextMacroblock();
     void readStream(void *dest, uint32_t address, uint32_t words) const;
-    uint32_t dma1Word(uint32_t word) const;
+
+    bool isColour() const { return (m_state.command & 0x10000000) != 0; }
+    bool canAccept() const;
+    bool roomForLuma() const;
+    bool inputEnded() const { return (m_state.remaining == 0) && !m_state.draining; }
+    void startCommand(uint32_t command);
+    void acceptWord(uint32_t word);
+    void finishTable();
+    void readCode(uint16_t code);
+    void finishBlock();
+    void emitLuma();
+    void emitRows(unsigned buffer, unsigned first, unsigned rows);
+    uint32_t popWord();
+    void run();
+    bool runDMA0();
+    bool runDecoder();
+    bool runDMA1();
+    uint32_t macroblockWords() const;
+    uint32_t wordOffset(uint32_t word) const;
+    void sanitizeState();
+    // For save states from before the chip had more to it than two registers.
+    void restoreOldState(uint32_t reg0, uint32_t reg1, uint32_t rl, uint32_t rlEnd, uint32_t taken,
+                         const uint8_t *macroblock, uint32_t pendingAddress, uint32_t pendingBcr);
 };
 
 }  // namespace PCSX

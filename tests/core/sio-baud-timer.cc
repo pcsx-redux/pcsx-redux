@@ -29,25 +29,36 @@ TEST(SIOBaudTimer, OddSumAddsACycleToTheFirstPass) {
     for (unsigned i = 0; i < 10; i++) EXPECT_EQ(timer.value(1000 + i, 5, false), expected[i]) << i;
 }
 
-TEST(SIOBaudTimer, CarryOnFinishesTheCountInProgress) {
-    // From sum 5 to sum 8, at every point of both passes
-    for (unsigned at = 0; at < 5; at++) {
-        SIOBaudTimer before;
-        before.load(1000);
-        SIOBaudTimer after = before;
-        after.carryOn(1000 + at, 5, false);
-        const unsigned load = at < 3 ? 3 : 5;
-        for (unsigned i = at; i < load; i++) {
-            EXPECT_EQ(after.value(1000 + i, 8, false), before.value(1000 + i, 5, false)) << at << " " << i;
-        }
-        for (unsigned i = 0; i < 8; i++) {
-            EXPECT_EQ(after.value(1000 + load + i, 8, false), 4 - i % 4) << at << " " << i;
-        }
-        // Twice at the same cycle changes nothing
-        SIOBaudTimer again = after;
-        again.carryOn(1000 + at, 8, false);
-        for (unsigned i = at; i < 12; i++) {
-            EXPECT_EQ(again.value(1000 + i, 8, false), after.value(1000 + i, 8, false)) << at << " " << i;
+TEST(SIOBaudTimer, CarryOnFinishesTheCountAndKeepsTheOrder) {
+    // Against counting one cycle at a time, with the sum changing at every point of the first four
+    // loads. As measured on SCPH-1001 and SCPH-5501, the two loads go on taking turns, and the first
+    // one lasts a cycle more when the sum is odd as it runs out.
+    const unsigned sums[][2] = {{5, 8}, {8, 5}, {9, 5}, {8, 4}, {5, 5}};
+    for (const auto& s : sums) {
+        for (unsigned at = 0; at < 2 * s[0]; at++) {
+            SIOBaudTimer timer;
+            timer.load(1000);
+            unsigned sum = s[0], count = sum / 2;
+            bool first = true;
+            for (unsigned i = 0; i < 60; i++) {
+                if (i == at) {
+                    timer.carryOn(1000 + i, sum, false);
+                    sum = s[1];
+                    // Twice at the same cycle changes nothing
+                    timer.carryOn(1000 + i, sum, false);
+                    if (count == 0 && !(sum & 1)) {
+                        first = false;
+                        count = sum / 2;
+                    }
+                }
+                EXPECT_EQ(timer.value(1000 + i, sum, false), count) << s[0] << "->" << s[1] << " " << at << " " << i;
+                if (count > 1 || (count == 1 && first && (sum & 1))) {
+                    count--;
+                } else {
+                    first = !first;
+                    count = sum / 2;
+                }
+            }
         }
     }
 }

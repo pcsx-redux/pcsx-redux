@@ -167,6 +167,8 @@ class GPU {
     // Called before the bank gate changes. A backend rasterizing off-thread must finish the
     // primitives already queued, which were issued under the old gate.
     virtual void drainRenderer() {}
+    // Draws the primitives that are still batched, before a register they depend on changes.
+    virtual void flushBatch() {}
 
     // These set and clear the IRQ1 flag, which readStatus mirrors into GPUSTAT.24.
     void requestIRQ1() {
@@ -235,15 +237,12 @@ class GPU {
     virtual int initBackend(UI *) = 0;
     virtual int shutdown() = 0;
     uint32_t readData();
-    virtual uint32_t readStatusInternal() = 0;
     void writeData(uint32_t gdata);
     void directDMAWrite(const uint32_t *feed, int transferSize, uint32_t hwAddr);
     void directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr);
     void chainedDMAWrite(uint32_t hwAddr);
     void writeStatus(uint32_t gdata);
     virtual void setOpenGLContext() {}
-
-    virtual void restoreStatus(uint32_t status) = 0;
 
     virtual void vblank(bool fromGui = false) = 0;
     // Draws the current display into the GUI's offscreen target without stepping any
@@ -281,6 +280,11 @@ class GPU {
         m_statusControl[7] = kDefaultVerticalRange;
         m_statusControl[6] = kDefaultHorizontalRange;
         m_statusControl[5] = 0x05000000;
+        m_statusControl[3] = 0x03000001;
+        m_statusControl[4] = 0x04000000;
+        m_statusControl[8] = 0x08000000;
+        for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
+        resetDrawState();
     }
     virtual void clearVRAM() = 0;
     virtual GLuint getVRAMTexture() = 0;
@@ -541,8 +545,8 @@ class GPU {
         void cumulateStats(GPUStats *) override;
         void getVertices(AddTri &&, PixelOp) override;
         FastFill(GPU *parent) : Command(parent) {}
-        // Sends the fill to the GPU, split in two where it runs past the last addressable row,
-        // since the rows wrap to the top. Returns whether it was clipped or wrapped.
+        // Sends the fill to the GPU, split where it runs past the last column or the last addressable
+        // row, since both wrap. Returns whether it wrapped.
         bool draw(GPU *gpu) const;
         // Sends x, y, w, h to the GPU as they are, without the GP0(02h) decode or the wrap: for a
         // fill the emulator makes up itself, whose rectangle is already resolved.
@@ -550,7 +554,7 @@ class GPU {
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         void reset() override { m_state = READ_COLOR; }
         bool isInside(unsigned x, unsigned y) override {
-            Rect r[2];
+            Rect r[4];
             unsigned n = rects(r);
             for (unsigned i = 0; i < n; i++) {
                 if ((x >= r[i].x) && (y >= r[i].y) && (x < r[i].x + r[i].w) && (y < r[i].y + r[i].h)) return true;
@@ -563,9 +567,9 @@ class GPU {
         };
         // The rectangle the GPU decodes from the parameters as sent (x, y, w, h below).
         Rect decoded() const;
-        // The rectangles the fill writes: none when the decoded width or height is 0, one, or
-        // two where the rows run past wrapHeight.
-        unsigned rects(Rect out[2]) const;
+        // The rectangles the fill writes: none when the decoded width or height is 0, else one, and two or
+        // four where the columns run past 1024 or the rows past wrapHeight.
+        unsigned rects(Rect out[4]) const;
 
         uint32_t color;
         // The parameters as sent: the 16-bit halves of the second and third words. The copies
@@ -1273,6 +1277,7 @@ class GPU {
     Slice m_vramReadSlice;
 
     TPage m_lastTPage;
+    void resetDrawState();
     TWindow m_lastTWindow;
     DrawingOffset m_lastOffset;
 

@@ -79,6 +79,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="..\..\..\tests\supportpsx\adpcm-encvag.cc" />
+    <ClCompile Include="..\..\..\tests\supportpsx\binloader.cc" />
+    <ClCompile Include="..\..\..\tests\supportpsx\ps1-packer-booty.cc" />
+    <ClCompile Include="..\..\..\tests\supportpsx\iso9660-license.cc" />
     <ClCompile Include="..\..\..\tests\supportpsx\ps1-packer-overlap.cc" />
     <ClCompile Include="..\..\..\tests\supportpsx\psyq-obj.cc" />
     <ClCompile Include="..\..\..\tests\support\ansi-sgr.cc" />
@@ -92,6 +95,7 @@
     <ClCompile Include="..\..\..\tests\supportpsx\xa.cc" />
     <ClCompile Include="..\..\..\tests\support\binpath.cc" />
     <ClCompile Include="..\..\..\tests\support\binstruct.cc" />
+    <ClCompile Include="..\..\..\tests\support\changelog.cc" />
     <ClCompile Include="..\..\..\tests\support\circular.cc" />
     <ClCompile Include="..\..\..\tests\support\eventbus.cc" />
     <ClCompile Include="..\..\..\tests\support\gnu-c++-demangler.cc" />
@@ -128,6 +132,9 @@
     </ProjectReference>
     <ProjectReference Include="..\..\tracy\tracy.vcxproj">
       <Project>{95de2266-7ce9-44bd-9e7b-dca2b9586d01}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\zlib\zlib.vcxproj">
+      <Project>{3125e078-7261-48c4-803e-4b29ceeaa56b}</Project>
     </ProjectReference>
     <ProjectReference Include="..\memoryleakdetector\memoryleakdetector.vcxproj">
       <Project>{dd5acb0a-e326-4ea9-b5a8-c23d66c27650}</Project>

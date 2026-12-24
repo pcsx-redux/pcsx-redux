@@ -32,6 +32,7 @@ SOFTWARE.
 
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 #include "supportpsx/binloader.h"
 #include "supportpsx/n2e-d.h"
 #include "supportpsx/ps1-packer.h"
@@ -74,13 +75,6 @@ uint32_t writeUclDecomp(PCSX::LuaFFI::LuaFile* dest) {
     return sizeof(n2e_d::code);
 }
 
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
 uint32_t uclWrapper(const uint8_t* in, uint32_t size, uint8_t* out) {
     ucl_uint outSize;
     auto r = ucl_nrv2e_99_compress(in, size, out, &outSize, nullptr, 10, nullptr, nullptr);
@@ -103,8 +97,6 @@ uint32_t uclUnpackWrapper(const uint8_t* in, uint32_t inSize, uint8_t* out, uint
     if (r != UCL_E_OK) return 0;
     return outSize;
 }
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

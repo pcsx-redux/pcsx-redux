@@ -23,7 +23,11 @@
 #include <xbyak_util.h>
 #endif
 
+#include <algorithm>
+#include <functional>
+#include <iterator>
 #include <magic_enum/magic_enum_all.hpp>
+#include <utility>
 
 #include "core/debug.h"
 #include "core/psxemulator.h"
@@ -212,6 +216,7 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
 
             if (ImGui::Button(_("New scan"))) {
                 if (m_addressValuePairs.empty()) {
+                    m_undoResults.clear();
                     m_value = getValueAsSelectedType(m_value);
                     int64_t memValue = 0;
 
@@ -257,7 +262,9 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                         }
                     }
                 } else {
-                    m_addressValuePairs.clear();
+                    m_undoResults = std::exchange(m_addressValuePairs, {});
+                    m_undoScanType = m_scanType;
+                    m_undoValue = m_value;
                     m_scanType = ScanType::ExactValue;
                 }
             }
@@ -327,6 +334,10 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                 ImGui::EndDisabled();
             }
 
+            ImGui::BeginDisabled(!comparesToEarlierScan(m_scanType));
+            ImGui::Checkbox(_("Compare to first scan"), &m_compareToFirst);
+            ImGui::EndDisabled();
+
             ImGui::Separator();
             if (!m_addressValuePairs.empty() && ImGui::Button(_("Next"))) {
                 auto doesntMatchCriterion = [this, memData, memSize](const AddressValuePair& addressValuePair) {
@@ -335,6 +346,8 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                     const int64_t memValue = getValueAsType(
                         entryType, getMemValue(address, memData, memSize, memBase, getStrideFromValueType(entryType)));
                     const int64_t value = getValueAsType(entryType, m_value);
+                    const int64_t earlier =
+                        m_compareToFirst ? addressValuePair.firstValue : addressValuePair.scannedValue;
 
                     switch (m_scanType) {
                         case ScanType::ExactValue:
@@ -344,13 +357,13 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                         case ScanType::LessThan:
                             return memValue >= value;
                         case ScanType::Changed:
-                            return memValue == addressValuePair.scannedValue;
+                            return memValue == earlier;
                         case ScanType::Unchanged:
-                            return memValue != addressValuePair.scannedValue;
+                            return memValue != earlier;
                         case ScanType::Increased:
-                            return memValue <= addressValuePair.scannedValue;
+                            return memValue <= earlier;
                         case ScanType::Decreased:
-                            return memValue >= addressValuePair.scannedValue;
+                            return memValue >= earlier;
                         case ScanType::UnknownInitialValue:
                             return true;
                     }
@@ -358,7 +371,11 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                     return true;
                 };
 
-                std::erase_if(m_addressValuePairs, doesntMatchCriterion);
+                m_undoResults = std::exchange(m_addressValuePairs, {});
+                m_undoScanType = m_scanType;
+                m_undoValue = m_value;
+                std::copy_if(m_undoResults.begin(), m_undoResults.end(), std::back_inserter(m_addressValuePairs),
+                             std::not_fn(doesntMatchCriterion));
 
                 if (m_addressValuePairs.empty()) {
                     m_scanType = ScanType::ExactValue;
@@ -370,6 +387,11 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                                                                   getStrideFromValueType(entryType)));
                     }
                 }
+            }
+
+            if (!m_undoResults.empty()) {
+                if (!m_addressValuePairs.empty()) ImGui::SameLine();
+                if (ImGui::Button(_("Undo last scan"))) undoLastScan();
             }
 
             ImGui::Separator();
@@ -393,10 +415,11 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                 std::erase_if(m_addressValuePairs, [](const AddressValuePair& pair) { return pair.frozen; });
             }
 
-            if (ImGui::BeginTable(_("Found values"), 7, tableFlags)) {
+            if (ImGui::BeginTable(_("Found values"), 8, tableFlags)) {
                 ImGui::TableSetupColumn(_("Address"));
                 ImGui::TableSetupColumn(_("Current"));
                 ImGui::TableSetupColumn(_("Previous"));
+                ImGui::TableSetupColumn(_("First"));
                 ImGui::TableSetupColumn(_("Freeze"));
                 ImGui::TableSetupColumn(_("Access"));
                 ImGui::TableSetupColumn(_("Add breakpoint"));
@@ -414,7 +437,6 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                         const auto entryStride = getStrideFromValueType(entryType);
                         const auto memValue = getValueAsType(
                             entryType, getMemValue(currentAddress, memData, memSize, memBase, entryStride));
-                        const auto scannedValue = addressValuePair.scannedValue;
                         const bool displayAsFixedPoint = !m_hex && m_fixedPoint && entryStride > 1;
                         const bool as_uint = (entryType == ScanValueType::Uint);
                         const auto valueDisplayFormat = m_hex                 ? "%x"
@@ -424,30 +446,30 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                         ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
                         ImGui::Text("%x", currentAddress);
-                        ImGui::TableSetColumnIndex(1);
-                        if (displayAsFixedPoint) {
-                            ImGui::Text(valueDisplayFormat, memValue >> 12, memValue & 0xfff);
-                        } else {
-                            ImGui::Text(valueDisplayFormat, memValue);
-                        }
-                        ImGui::TableSetColumnIndex(2);
-                        if (displayAsFixedPoint) {
-                            ImGui::Text(valueDisplayFormat, scannedValue >> 12, scannedValue & 0xfff);
-                        } else {
-                            ImGui::Text(valueDisplayFormat, scannedValue);
-                        }
-                        ImGui::TableSetColumnIndex(3);
+                        auto showValue = [&](int column, int64_t value) {
+                            ImGui::TableSetColumnIndex(column);
+                            if (displayAsFixedPoint) {
+                                ImGui::Text(valueDisplayFormat, static_cast<int32_t>(value >> 12),
+                                            static_cast<int32_t>(value & 0xfff));
+                            } else {
+                                ImGui::Text(valueDisplayFormat, static_cast<int32_t>(value));
+                            }
+                        };
+                        showValue(1, memValue);
+                        showValue(2, addressValuePair.scannedValue);
+                        showValue(3, addressValuePair.firstValue);
+                        ImGui::TableSetColumnIndex(4);
                         auto CheckboxName = fmt::format(f_("##{}"), row);
                         if (ImGui::Checkbox(CheckboxName.c_str(), &addressValuePair.frozen)) {
                             addressValuePair.frozenValue = memValue;
                         }
-                        ImGui::TableSetColumnIndex(4);
+                        ImGui::TableSetColumnIndex(5);
                         auto showInMemEditorButtonName = fmt::format(f_("Show in memory editor##{}"), row);
                         if (ImGui::Button(showInMemEditorButtonName.c_str())) {
                             const uint32_t editorAddress = currentAddress - memBase;
                             g_system->m_eventBus->signal(PCSX::Events::GUI::JumpToMemory{editorAddress, entryStride});
                         }
-                        ImGui::TableSetColumnIndex(5);
+                        ImGui::TableSetColumnIndex(6);
                         auto addReadBreakpointButtonName = fmt::format(f_("Read##{}"), row);
                         if (ImGui::Button(addReadBreakpointButtonName.c_str())) {
                             g_emulator->m_debug->addBreakpoint(currentAddress, Debug::BreakpointType::Read, entryStride,
@@ -459,7 +481,7 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                             g_emulator->m_debug->addBreakpoint(currentAddress, Debug::BreakpointType::Write,
                                                                entryStride, _("Memory Observer"));
                         }
-                        ImGui::TableSetColumnIndex(6);
+                        ImGui::TableSetColumnIndex(7);
                         auto removeButtonName = fmt::format(f_("╳##{}"), row);
                         if (ImGui::Button(removeButtonName.c_str())) {
                             rowToRemove = row;
@@ -540,6 +562,21 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
     }
 
     ImGui::End();
+}
+
+void PCSX::Widgets::MemoryObserver::undoLastScan() {
+    // What is frozen now stays frozen, and an address that comes back isn't: the scan or the user
+    // released it, and its old value must not be written again. Both lists are sorted by address.
+    auto current = m_addressValuePairs.begin();
+    for (auto& pair : m_undoResults) {
+        while ((current != m_addressValuePairs.end()) && (current->address < pair.address)) ++current;
+        const bool listed = (current != m_addressValuePairs.end()) && (current->address == pair.address);
+        pair.frozen = listed && current->frozen;
+        if (pair.frozen) pair.frozenValue = current->frozenValue;
+    }
+    m_addressValuePairs = std::exchange(m_undoResults, {});
+    m_scanType = m_undoScanType;
+    m_value = m_undoValue;
 }
 
 uint8_t PCSX::Widgets::MemoryObserver::getStrideFromValueType(ScanValueType valueType) {

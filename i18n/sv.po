@@ -142,22 +142,22 @@ msgstr "Minnesallokeringsspårare"
 msgid "Allocator tracker return"
 msgstr "Retur från allokeringsspåraren"
 
-#: src/core/cdrom.cc:2200
+#: src/core/cdrom.cc:2202
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "CD-ROM-etikett: %.32s\n"
 
-#: src/core/cdrom.cc:2201
+#: src/core/cdrom.cc:2203
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "CD-ROM-ID: %.9s\n"
 
-#: src/core/cdrom.cc:2202
+#: src/core/cdrom.cc:2204
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "CD-ROM-EXE-namn: %.255s\n"
 
-#: src/core/cdrom.cc:2205
+#: src/core/cdrom.cc:2207
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
@@ -233,7 +233,7 @@ msgstr "Stega ut (ingen anropsstack)"
 msgid "Breakpoint triggered: PC=0x%08x - Cause: %s %s\n"
 msgstr "Brytpunkt utlöst: PC=0x%08x – orsak: %s %s\n"
 
-#: src/core/debug.cc:526 src/gui/widgets/assembly.cc:543
+#: src/core/debug.cc:552 src/gui/widgets/assembly.cc:543
 #: src/gui/widgets/assembly.cc:625
 msgid "Step Out"
 msgstr "Stega ut"
@@ -310,77 +310,77 @@ msgstr ""
 msgid "GDB client"
 msgstr "GDB-klient"
 
-#: src/core/gpu.cc:555 src/core/gpu.cc:1095 src/core/psxhw.h:97
+#: src/core/gpu.cc:554 src/core/gpu.cc:1110 src/core/psxhw.h:98
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr "GPU-DMA gick in i användbart men oinitierat MSan-minne: %8.8lx\n"
 
-#: src/core/gpu.cc:560 src/core/gpu.cc:1100 src/core/psxhw.h:102
+#: src/core/gpu.cc:559 src/core/gpu.cc:1115 src/core/psxhw.h:103
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr "GPU-DMA hamnade i otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/gpu.cc:1724
+#: src/core/gpu.cc:1739
 msgid "Color"
 msgstr "Färg"
 
-#: src/core/gpu.cc:1739 src/core/gpulogger.cc:591
+#: src/core/gpu.cc:1754 src/core/gpulogger.cc:591
 msgid "100% Back + 100% Front"
 msgstr "100 % bakgrund + 100 % förgrund"
 
-#: src/core/gpu.cc:1739 src/core/gpulogger.cc:594
+#: src/core/gpu.cc:1754 src/core/gpulogger.cc:594
 msgid "100% Back - 100% Front"
 msgstr "100 % bakgrund − 100 % förgrund"
 
-#: src/core/gpu.cc:1739 src/core/gpulogger.cc:588
+#: src/core/gpu.cc:1754 src/core/gpulogger.cc:588
 msgid "50% Back + 50% Front"
 msgstr "50 % bakgrund + 50 % förgrund"
 
-#: src/core/gpu.cc:1740 src/core/gpulogger.cc:597
+#: src/core/gpu.cc:1755 src/core/gpulogger.cc:597
 msgid "100% Back + 25% Front"
 msgstr "100 % bakgrund + 25 % förgrund"
 
-#: src/core/gpu.cc:1742
+#: src/core/gpu.cc:1757
 msgid "Blending"
 msgstr "Blandning"
 
-#: src/core/gpu.cc:1751 src/core/gpu.cc:1852
+#: src/core/gpu.cc:1766 src/core/gpu.cc:1867
 msgid "Shading: Flat"
 msgstr "Skuggning: platt"
 
-#: src/core/gpu.cc:1754 src/core/gpu.cc:1855
+#: src/core/gpu.cc:1769 src/core/gpu.cc:1870
 msgid "Shading: Gouraud"
 msgstr "Skuggning: Gouraud"
 
-#: src/core/gpu.cc:1758
+#: src/core/gpu.cc:1773
 msgid "Textured"
 msgstr "Texturerad"
 
-#: src/core/gpu.cc:1761 src/core/gpu.cc:1858 src/core/gpu.cc:1912
+#: src/core/gpu.cc:1776 src/core/gpu.cc:1873 src/core/gpu.cc:1927
 msgid "Semi-transparency blending"
 msgstr "Blandning med halvtransparens"
 
-#: src/core/gpu.cc:1778 src/core/gpu.cc:1837 src/core/gpu.cc:1894
+#: src/core/gpu.cc:1793 src/core/gpu.cc:1852 src/core/gpu.cc:1909
 #, c-format
 msgid "Vertex %i"
 msgstr "Hörnpunkt %i"
 
-#: src/core/gpu.cc:1802 src/core/gpu.cc:1883 src/core/gpu.cc:1925
+#: src/core/gpu.cc:1817 src/core/gpu.cc:1898 src/core/gpu.cc:1940
 #, c++-format
 msgid "Go to primitive##{}"
 msgstr "Gå till primitiven##{}"
 
-#: src/core/gpu.cc:1810 src/core/gpu.cc:1935
+#: src/core/gpu.cc:1825 src/core/gpu.cc:1950
 #, c++-format
 msgid "Go to texture##{}"
 msgstr "Gå till textur##{}"
 
-#: src/core/gpu.cc:1821 src/core/gpu.cc:1946
+#: src/core/gpu.cc:1836 src/core/gpu.cc:1961
 #, c++-format
 msgid "Go to CLUT##{}"
 msgstr "Gå till färgtabell##{}"
 
-#: src/core/gpu.cc:1864
+#: src/core/gpu.cc:1879
 #, c-format
 msgid "Line %i"
 msgstr "Rad %i"
@@ -585,7 +585,7 @@ msgstr "Det gick inte att stänga rapportfilen %s\n"
 msgid "Guest command struct at %8.8lx is not in mapped memory\n"
 msgstr "Gästkommandostrukturen vid %8.8lx finns inte i det mappade minnet\n"
 
-#: src/core/mdec.cc:136
+#: src/core/mdec.cc:175
 msgid ""
 "MDEC decode issued with no scale table uploaded. Real hardware has no "
 "default here and will decode this to flat grey; send MDEC(3) before "
@@ -881,12 +881,12 @@ msgstr "Okänd 8-bitarsläsning i EXP1/PIO: %8.8lx\n"
 msgid "Unknown 8-bit write in EXP1/PIO: %8.8lx\n"
 msgstr "Okänd 8-bitarskrivning i EXP1/PIO: %8.8lx\n"
 
-#: src/core/psxhw.cc:366
+#: src/core/psxhw.cc:385
 #, c-format
 msgid "Called msanGetChainPtr with invalid header pointer %8.8lx\n"
 msgstr "msanGetChainPtr anropades med ogiltig pekare till rubriken %8.8lx\n"
 
-#: src/core/psxhw.cc:816
+#: src/core/psxhw.cc:839
 #, c-format
 msgid "Called msanSetChainPtr with invalid header pointer %8.8lx\n"
 msgstr "msanSetChainPtr anropades med ogiltig pekare till rubriken %8.8lx\n"
@@ -1199,7 +1199,7 @@ msgstr ""
 msgid "Failed to create the shared display memory block\n"
 msgstr "Det gick inte att skapa det delade bildskärmsminnesblocket\n"
 
-#: src/core/sio.cc:577
+#: src/core/sio.cc:593
 msgid "Wrong block number"
 msgstr "Fel blocknummer"
 
@@ -1231,7 +1231,7 @@ msgstr ""
 "SIO1 TCP-sessionen stängs eftersom anslutningen är instabil.\n"
 "Starta om SIO1-servern eller klienten och försök igen."
 
-#: src/core/sstate.cc:111
+#: src/core/sstate.cc:112
 #, c-format
 msgid "The save state carries a different BIOS: %s replaces %s.\n"
 msgstr ""
@@ -1530,7 +1530,7 @@ msgstr "Sparlägen"
 msgid "Quick-save slot"
 msgstr "Snabbsparplats"
 
-#: src/gui/gui-menubar.cc:79 src/gui/gui-menubar.cc:100
+#: src/gui/gui-menubar.cc:79 src/gui/gui-menubar.cc:101
 #, c++-format
 msgid "Slot {}"
 msgstr "Plats {}"
@@ -1551,173 +1551,173 @@ msgstr "Läs in från tillståndsplatser"
 msgid "Quick-load slot"
 msgstr "Snabbinläsningsplats"
 
-#: src/gui/gui-menubar.cc:121
+#: src/gui/gui-menubar.cc:124
 msgid "Load global state"
 msgstr "Läs in globalt tillstånd"
 
-#: src/gui/gui-menubar.cc:125
+#: src/gui/gui-menubar.cc:129
 msgid "Open LID"
 msgstr "Öppna skivluckan"
 
-#: src/gui/gui-menubar.cc:128
+#: src/gui/gui-menubar.cc:132
 msgid "Close LID"
 msgstr "Stäng skivluckan"
 
-#: src/gui/gui-menubar.cc:131
+#: src/gui/gui-menubar.cc:135
 msgid "Open and close LID"
 msgstr "Öppna och stäng skivluckan"
 
-#: src/gui/gui-menubar.cc:135
+#: src/gui/gui-menubar.cc:139
 msgid "Reset settings..."
 msgstr "Återställ inställningarna…"
 
-#: src/gui/gui-menubar.cc:139
+#: src/gui/gui-menubar.cc:143
 msgid "Reboot"
 msgstr "Starta om"
 
-#: src/gui/gui-menubar.cc:142
+#: src/gui/gui-menubar.cc:146
 msgid "Quit"
 msgstr "Avsluta"
 
-#: src/gui/gui-menubar.cc:148 src/gui/gui-menubar.cc:225
+#: src/gui/gui-menubar.cc:152 src/gui/gui-menubar.cc:229
 msgid "Emulation"
 msgstr "Emulering"
 
-#: src/gui/gui-menubar.cc:149
+#: src/gui/gui-menubar.cc:153
 msgid "Start emulation"
 msgstr "Starta emulering"
 
-#: src/gui/gui-menubar.cc:152
+#: src/gui/gui-menubar.cc:156
 msgid "Pause emulation"
 msgstr "Pausa emuleringen"
 
-#: src/gui/gui-menubar.cc:155
+#: src/gui/gui-menubar.cc:159
 #, fuzzy
 msgid "Frame step"
 msgstr "Bildruta %llu"
 
-#: src/gui/gui-menubar.cc:158
+#: src/gui/gui-menubar.cc:162
 msgid "Soft Reset"
 msgstr "Mjuk omstart"
 
-#: src/gui/gui-menubar.cc:161
+#: src/gui/gui-menubar.cc:165
 msgid "Hard Reset"
 msgstr "Hård omstart"
 
-#: src/gui/gui-menubar.cc:164 src/gui/widgets/gpudump.cc:138
+#: src/gui/gui-menubar.cc:168 src/gui/widgets/gpudump.cc:138
 msgid "Rewind"
 msgstr "Spola tillbaka"
 
-#: src/gui/gui-menubar.cc:167
+#: src/gui/gui-menubar.cc:171
 msgid "Take Screenshot"
 msgstr "Ta skärmbild"
 
-#: src/gui/gui-menubar.cc:173 src/gui/widgets/cdrom-viewer.cc:374
+#: src/gui/gui-menubar.cc:177 src/gui/widgets/cdrom-viewer.cc:374
 #: src/gui/widgets/ram-viewer.cc:512 src/gui/widgets/vram-viewer.cc:684
 msgid "Configuration"
 msgstr "Konfiguration"
 
-#: src/gui/gui-menubar.cc:174
+#: src/gui/gui-menubar.cc:178
 msgid "Fullscreen"
 msgstr "Helskärm"
 
-#: src/gui/gui-menubar.cc:178
+#: src/gui/gui-menubar.cc:182
 msgid "Full window render"
 msgstr "Rendera över hela fönstret"
 
-#: src/gui/gui-menubar.cc:184
+#: src/gui/gui-menubar.cc:188
 msgid "Shader presets"
 msgstr "Förinställningar för skuggprogram"
 
-#: src/gui/gui-menubar.cc:185
+#: src/gui/gui-menubar.cc:189
 msgid "Default shader"
 msgstr "Standardskuggprogram"
 
-#: src/gui/gui-menubar.cc:188
+#: src/gui/gui-menubar.cc:192
 msgid "CRT-lottes shader"
 msgstr "CRT-Lottes-skuggprogram"
 
-#: src/gui/gui-menubar.cc:215
+#: src/gui/gui-menubar.cc:219
 msgid "Configure Shaders"
 msgstr "Konfigurera skuggprogram"
 
-#: src/gui/gui-menubar.cc:220
+#: src/gui/gui-menubar.cc:224
 msgid "Controls"
 msgstr "Kontroller"
 
-#: src/gui/gui-menubar.cc:221
+#: src/gui/gui-menubar.cc:225
 msgid "Manage Memory Cards"
 msgstr "Hantera minneskort"
 
-#: src/gui/gui-menubar.cc:226 src/gui/gui-menubar.cc:318
+#: src/gui/gui-menubar.cc:230 src/gui/gui-menubar.cc:322
 msgid "GPU"
 msgstr "GPU"
 
-#: src/gui/gui-menubar.cc:227 src/gui/gui-menubar.cc:335
+#: src/gui/gui-menubar.cc:231 src/gui/gui-menubar.cc:339
 msgid "SPU"
 msgstr "SPU"
 
-#: src/gui/gui-menubar.cc:228
+#: src/gui/gui-menubar.cc:232
 msgid "PIO Cartridge"
 msgstr "PIO-kassett"
 
-#: src/gui/gui-menubar.cc:229 src/gui/gui.cc:1502
+#: src/gui/gui-menubar.cc:233 src/gui/gui.cc:1502
 msgid "Network"
 msgstr "Nätverk"
 
-#: src/gui/gui-menubar.cc:231
+#: src/gui/gui-menubar.cc:235
 msgid "UI"
 msgstr "Användargränssnitt"
 
-#: src/gui/gui-menubar.cc:232 src/gui/widgets/isobrowser.cc:634
+#: src/gui/gui-menubar.cc:236 src/gui/widgets/isobrowser.cc:634
 msgid "System"
 msgstr "System"
 
-#: src/gui/gui-menubar.cc:236 src/gui/widgets/assembly.cc:537
+#: src/gui/gui-menubar.cc:240 src/gui/widgets/assembly.cc:537
 msgid "Debug"
 msgstr "Felsökning"
 
-#: src/gui/gui-menubar.cc:237
+#: src/gui/gui-menubar.cc:241
 msgid "Show Logs"
 msgstr "Visa loggar"
 
-#: src/gui/gui-menubar.cc:239
+#: src/gui/gui-menubar.cc:243
 msgid "Show Lua Console"
 msgstr "Visa Lua-konsolen"
 
-#: src/gui/gui-menubar.cc:240
+#: src/gui/gui-menubar.cc:244
 msgid "Show Lua Inspector"
 msgstr "Visa Lua-inspektören"
 
-#: src/gui/gui-menubar.cc:241
+#: src/gui/gui-menubar.cc:245
 msgid "Show Lua editor"
 msgstr "Visa Lua-redigeraren"
 
-#: src/gui/gui-menubar.cc:246
+#: src/gui/gui-menubar.cc:250
 msgid "Enable PCdrv"
 msgstr "Aktivera PCdrv"
 
-#: src/gui/gui-menubar.cc:253
+#: src/gui/gui-menubar.cc:257
 msgid "PCdrv base directory"
 msgstr "Baskatalog för PCdrv"
 
-#: src/gui/gui-menubar.cc:264
+#: src/gui/gui-menubar.cc:268
 msgid "CPU"
 msgstr "CPU"
 
-#: src/gui/gui-menubar.cc:265
+#: src/gui/gui-menubar.cc:269
 msgid "Show Registers"
 msgstr "Visa register"
 
-#: src/gui/gui-menubar.cc:266
+#: src/gui/gui-menubar.cc:270
 msgid "Show Assembly"
 msgstr "Visa assemblerkod"
 
-#: src/gui/gui-menubar.cc:268 src/gui/gui-menubar.cc:270
+#: src/gui/gui-menubar.cc:272 src/gui/gui-menubar.cc:274
 msgid "Show DynaRec Disassembly"
 msgstr "Visa DynaRec-assemblerkod"
 
-#: src/gui/gui-menubar.cc:272
+#: src/gui/gui-menubar.cc:276
 msgid ""
 "DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling "
 "[Dynarec CPU]\n"
@@ -1727,249 +1727,249 @@ msgstr ""
 "Aktivera [Dynarec CPU] under Konfiguration → Emulering, starta om PCSX-Redux "
 "och försök sedan igen."
 
-#: src/gui/gui-menubar.cc:275
+#: src/gui/gui-menubar.cc:279
 msgid "Show CPU Trace"
 msgstr "Visa CPU-spårningen"
 
-#: src/gui/gui-menubar.cc:276
+#: src/gui/gui-menubar.cc:280
 msgid "Show Hardware Events"
 msgstr "Visa maskinvaruhändelser"
 
-#: src/gui/gui-menubar.cc:277
+#: src/gui/gui-menubar.cc:281
 msgid "Show Breakpoints"
 msgstr "Visa brytpunkter"
 
-#: src/gui/gui-menubar.cc:278
+#: src/gui/gui-menubar.cc:282
 msgid "Show Callstacks"
 msgstr "Visa anropsstackar"
 
-#: src/gui/gui-menubar.cc:279
+#: src/gui/gui-menubar.cc:283
 msgid "Show Profiler"
 msgstr "Visa profileraren"
 
-#: src/gui/gui-menubar.cc:280
+#: src/gui/gui-menubar.cc:284
 msgid "Memory Editors"
 msgstr "Minnesredigerare"
 
-#: src/gui/gui-menubar.cc:292
+#: src/gui/gui-menubar.cc:296
 msgid "Show Memory Observer"
 msgstr "Visa minnesobservatör"
 
-#: src/gui/gui-menubar.cc:293
+#: src/gui/gui-menubar.cc:297
 msgid "Show RAM viewer"
 msgstr "Visa RAM-visaren"
 
-#: src/gui/gui-menubar.cc:294
+#: src/gui/gui-menubar.cc:298
 msgid "Show MSAN Viewer"
 msgstr "Visa MSAN-visaren"
 
-#: src/gui/gui-menubar.cc:295
+#: src/gui/gui-menubar.cc:299
 msgid "Show Typed Debugger"
 msgstr "Visa typad felsökare"
 
-#: src/gui/gui-menubar.cc:296
+#: src/gui/gui-menubar.cc:300
 msgid "Show Patches"
 msgstr "Visa minneskorrigeringar"
 
-#: src/gui/gui-menubar.cc:297
+#: src/gui/gui-menubar.cc:301
 msgid "Show Interrupts Scaler"
 msgstr "Visa avbrottsskalare"
 
-#: src/gui/gui-menubar.cc:298
+#: src/gui/gui-menubar.cc:302
 msgid "Show Free Camera"
 msgstr "Visa frikamera"
 
-#: src/gui/gui-menubar.cc:299
+#: src/gui/gui-menubar.cc:303
 msgid "First Chance Exceptions"
 msgstr "Undantag vid första chansen"
 
-#: src/gui/gui-menubar.cc:319
+#: src/gui/gui-menubar.cc:323
 msgid "VRAM viewers"
 msgstr "VRAM-visare"
 
-#: src/gui/gui-menubar.cc:320
+#: src/gui/gui-menubar.cc:324
 msgid "Show main VRAM viewer"
 msgstr "Visa huvudvisaren för VRAM"
 
-#: src/gui/gui-menubar.cc:321
+#: src/gui/gui-menubar.cc:325
 msgid "Show CLUT VRAM viewer"
 msgstr "Visa CLUT-visaren för VRAM"
 
-#: src/gui/gui-menubar.cc:324
+#: src/gui/gui-menubar.cc:328
 msgid "Show VRAM viewer #"
 msgstr "Visa VRAM-visaren #"
 
-#: src/gui/gui-menubar.cc:330
+#: src/gui/gui-menubar.cc:334
 msgid "Show GPU logger"
 msgstr "Visa GPU-loggaren"
 
-#: src/gui/gui-menubar.cc:331
+#: src/gui/gui-menubar.cc:335
 msgid "Show GPU dump recorder / player"
 msgstr "Visa verktyg för inspelning och uppspelning av GPU-dumpar"
 
-#: src/gui/gui-menubar.cc:332
+#: src/gui/gui-menubar.cc:336
 msgid "Show GPU debug"
 msgstr "Visa GPU-felsökningsinformation"
 
-#: src/gui/gui-menubar.cc:336
+#: src/gui/gui-menubar.cc:340
 msgid "Show SPU debug"
 msgstr "Visa SPU-felsökning"
 
-#: src/gui/gui-menubar.cc:337
+#: src/gui/gui-menubar.cc:341
 msgid "Show SPU voice scopes"
 msgstr "Visa SPU-rösternas oscilloskop"
 
-#: src/gui/gui-menubar.cc:338
+#: src/gui/gui-menubar.cc:342
 msgid "Show SPU logger"
 msgstr "Visa SPU-loggaren"
 
-#: src/gui/gui-menubar.cc:339
+#: src/gui/gui-menubar.cc:343
 msgid "Show SPU samples"
 msgstr "Visa SPU-samplingar"
 
-#: src/gui/gui-menubar.cc:342
+#: src/gui/gui-menubar.cc:346
 msgid "Show Network"
 msgstr "Visa nätverk"
 
-#: src/gui/gui-menubar.cc:343
+#: src/gui/gui-menubar.cc:347
 msgid "CD-Rom"
 msgstr "CD-ROM"
 
-#: src/gui/gui-menubar.cc:344
+#: src/gui/gui-menubar.cc:348
 msgid "Show Iso Browser"
 msgstr "Visa ISO-bläddraren"
 
-#: src/gui/gui-menubar.cc:345
+#: src/gui/gui-menubar.cc:349
 msgid "Show CD-ROM viewer"
 msgstr "Visa CD-ROM-visaren"
 
-#: src/gui/gui-menubar.cc:348
+#: src/gui/gui-menubar.cc:352
 msgid "Misc hardware"
 msgstr "Övrig maskinvara"
 
-#: src/gui/gui-menubar.cc:349
+#: src/gui/gui-menubar.cc:353
 msgid "Show HW Registers"
 msgstr "Visa maskinvaruregister"
 
-#: src/gui/gui-menubar.cc:350
+#: src/gui/gui-menubar.cc:354
 msgid "Show SIO1 debug"
 msgstr "Visa SIO1-felsökning"
 
-#: src/gui/gui-menubar.cc:353
+#: src/gui/gui-menubar.cc:357
 msgid "Show PSYQo heap viewer"
 msgstr "Visa PSYQo-visaren för heapminnet"
 
-#: src/gui/gui-menubar.cc:354
+#: src/gui/gui-menubar.cc:358
 msgid "Show PSYQo scope profiler"
 msgstr "Visa PSYQo-profileraren för kodavsnitt"
 
-#: src/gui/gui-menubar.cc:355
+#: src/gui/gui-menubar.cc:359
 msgid "Show PocketStation LCD"
 msgstr "Visa PocketStation-skärmen"
 
-#: src/gui/gui-menubar.cc:356
+#: src/gui/gui-menubar.cc:360
 msgid "Show allocator tracker"
 msgstr "Visa allokeringsspåraren"
 
-#: src/gui/gui-menubar.cc:358
+#: src/gui/gui-menubar.cc:362
 msgid "Kernel"
 msgstr "Kärna"
 
-#: src/gui/gui-menubar.cc:359
+#: src/gui/gui-menubar.cc:363
 msgid "Kernel Events"
 msgstr "Kärnhändelser"
 
-#: src/gui/gui-menubar.cc:360
+#: src/gui/gui-menubar.cc:364
 msgid "Kernel Handlers"
 msgstr "Kärnhanterare"
 
-#: src/gui/gui-menubar.cc:361 src/gui/gui.cc:1417
+#: src/gui/gui-menubar.cc:365 src/gui/gui.cc:1417
 msgid "Kernel Calls"
 msgstr "Kärnanrop"
 
-#: src/gui/gui-menubar.cc:364
+#: src/gui/gui-menubar.cc:368
 msgid "Rendering"
 msgstr "Rendering"
 
-#: src/gui/gui-menubar.cc:365
+#: src/gui/gui-menubar.cc:369
 msgid "Show Output Shader Editor"
 msgstr "Visa redigeraren för utdata-skuggprogram"
 
-#: src/gui/gui-menubar.cc:366
+#: src/gui/gui-menubar.cc:370
 msgid "Show Offscreen Shader Editor"
 msgstr "Visa redigeraren för skuggprogram för rendering utanför skärmen"
 
-#: src/gui/gui-menubar.cc:367
+#: src/gui/gui-menubar.cc:371
 msgid "Reset shaders"
 msgstr "Återställ skuggprogram"
 
-#: src/gui/gui-menubar.cc:375
+#: src/gui/gui-menubar.cc:379
 msgid "Dalos"
 msgstr "Dalos"
 
-#: src/gui/gui-menubar.cc:376
+#: src/gui/gui-menubar.cc:380
 msgid "Show Canvas"
 msgstr "Visa Canvas"
 
-#: src/gui/gui-menubar.cc:380
+#: src/gui/gui-menubar.cc:384
 msgid "Help"
 msgstr "Hjälp"
 
-#: src/gui/gui-menubar.cc:381
+#: src/gui/gui-menubar.cc:385
 msgid "Show ImGui Demo"
 msgstr "Visa ImGui-demonstration"
 
-#: src/gui/gui-menubar.cc:382
+#: src/gui/gui-menubar.cc:386
 msgid "Show ImPlot Demo"
 msgstr "Visa ImPlot-demonstration"
 
-#: src/gui/gui-menubar.cc:384
+#: src/gui/gui-menubar.cc:388
 msgid "Show UvFile information"
 msgstr "Visa UvFile-information"
 
-#: src/gui/gui-menubar.cc:386 src/gui/gui.cc:1471
+#: src/gui/gui-menubar.cc:390 src/gui/gui.cc:1471
 msgid "About"
 msgstr "Om"
 
-#: src/gui/gui-menubar.cc:391
+#: src/gui/gui-menubar.cc:395
 #, c-format
 msgid "CPU: %s"
 msgstr "CPU: %s"
 
-#: src/gui/gui-menubar.cc:393 src/gui/widgets/isobrowser.cc:688
+#: src/gui/gui-menubar.cc:397 src/gui/widgets/isobrowser.cc:688
 #, c-format
 msgid "GAME ID: %s"
 msgstr "SPEL-ID: %s"
 
-#: src/gui/gui-menubar.cc:396
+#: src/gui/gui-menubar.cc:400
 #, c-format
 msgid "%.2f FPS (%.2f ms)"
 msgstr "%.2f bildrutor/s (%.2f ms)"
 
-#: src/gui/gui-menubar.cc:398
+#: src/gui/gui-menubar.cc:402
 #, c-format
 msgid "%.2f guest FPS"
 msgstr "%.2f FPS för gästsystemet"
 
-#: src/gui/gui-menubar.cc:401
+#: src/gui/gui-menubar.cc:405
 #, c-format
 msgid "%.2f ms audio buffer (%i frames)"
 msgstr "Ljudbuffert: %.2f ms (%i ljudramar)"
 
-#: src/gui/gui-menubar.cc:403
+#: src/gui/gui-menubar.cc:407
 msgctxt "Audio status"
 msgid "Idle"
 msgstr "Inaktiv"
 
-#: src/gui/gui-menubar.cc:407
+#: src/gui/gui-menubar.cc:411
 msgid "Turbo"
 msgstr "Turbo"
 
-#: src/gui/gui-menubar.cc:417 src/gui/gui-menubar.cc:420
+#: src/gui/gui-menubar.cc:421 src/gui/gui-menubar.cc:424
 msgid "Reset settings"
 msgstr "Återställ inställningarna"
 
-#: src/gui/gui-menubar.cc:422
+#: src/gui/gui-menubar.cc:426
 msgid ""
 "This will restore every setting to its default value, including the window "
 "layout, the input bindings, the paths to the BIOS and the memory cards, and "
@@ -1987,13 +1987,13 @@ msgstr ""
 "\n"
 "Emulatorn startas om för att slutföra åtgärden."
 
-#: src/gui/gui-menubar.cc:427
+#: src/gui/gui-menubar.cc:431
 msgid "Reset and reboot"
 msgstr "Återställ och starta om"
 
-#: src/gui/gui-menubar.cc:432 src/gui/widgets/assembly.cc:1133
+#: src/gui/gui-menubar.cc:436 src/gui/widgets/assembly.cc:1133
 #: src/gui/widgets/dalos.cc:630 src/gui/widgets/gpudump.cc:101
-#: src/gui/widgets/sio1.cc:202 src/gui/widgets/updater.cc:134
+#: src/gui/widgets/sio1.cc:202 src/gui/widgets/updater.cc:133
 msgid "Cancel"
 msgstr "Avbryt"
 
@@ -2217,45 +2217,45 @@ msgstr "Handkontroll ansluten: {}"
 msgid "Controller disconnected: {}"
 msgstr "Handkontroll frånkopplad: {}"
 
-#: src/gui/gui.cc:1843
+#: src/gui/gui.cc:1850
 #, c++-format
 msgid "State saved to {}"
 msgstr "Tillståndet sparades i {}"
 
-#: src/gui/gui.cc:1845
+#: src/gui/gui.cc:1852
 #, c++-format
 msgid "Failed to save state to {}"
 msgstr "Det gick inte att spara tillstånd till {}"
 
-#: src/gui/gui.cc:1856 src/gui/gui.cc:1878
+#: src/gui/gui.cc:1863 src/gui/gui.cc:1885
 #, c++-format
 msgid "Failed to load state from {}"
 msgstr "Det gick inte att läsa in tillstånd från {}"
 
-#: src/gui/gui.cc:1881
+#: src/gui/gui.cc:1888
 #, c++-format
 msgid "State loaded from {}"
 msgstr "Tillstånd inläst från {}"
 
-#: src/gui/gui.cc:2144
+#: src/gui/gui.cc:2151
 #, c++-format
 msgid "Screenshot saved to {}\n"
 msgstr "Skärmbilden sparades i {}\n"
 
-#: src/gui/gui.cc:2146
+#: src/gui/gui.cc:2153
 #, c++-format
 msgid "Screenshot saved to {}"
 msgstr "Skärmbilden sparades i {}"
 
-#: src/gui/gui.cc:2148
+#: src/gui/gui.cc:2155
 msgid "Failed to save screenshot"
 msgstr "Det gick inte att spara skärmbilden"
 
-#: src/gui/gui.h:298
+#: src/gui/gui.h:299
 msgid "Ok"
 msgstr "OK"
 
-#: src/gui/gui.h:576
+#: src/gui/gui.h:578
 msgid "Notification"
 msgstr "Avisering"
 
@@ -4944,30 +4944,30 @@ msgctxt "Search increment"
 msgid "Step"
 msgstr "Steg"
 
-#: src/gui/widgets/named_savestates.cc:81
+#: src/gui/widgets/named_savestates.cc:82
 msgid "Filename:"
 msgstr "Filnamn:"
 
 #. Ensure that we don't add invalid characters to the filename
 #. This also filters on pasted text
-#: src/gui/widgets/named_savestates.cc:91
+#: src/gui/widgets/named_savestates.cc:92
 msgid "Enter the name of your save state here"
 msgstr "Ange namnet på sparläget här"
 
-#: src/gui/widgets/named_savestates.cc:117
+#: src/gui/widgets/named_savestates.cc:118
 msgid "Create save"
 msgstr "Skapa sparat tillstånd"
 
 #. The save state exists
-#: src/gui/widgets/named_savestates.cc:123
+#: src/gui/widgets/named_savestates.cc:124
 msgid "Overwrite save"
 msgstr "Skriv över sparat tillstånd"
 
-#: src/gui/widgets/named_savestates.cc:127
+#: src/gui/widgets/named_savestates.cc:128
 msgid "Load save"
 msgstr "Läs in sparat tillstånd"
 
-#: src/gui/widgets/named_savestates.cc:133
+#: src/gui/widgets/named_savestates.cc:134
 msgid "Delete save"
 msgstr "Ta bort sparat tillstånd"
 
@@ -6021,7 +6021,7 @@ msgctxt "Update dialog button"
 msgid "Update"
 msgstr "Uppdatera"
 
-#: src/gui/widgets/updater.cc:105 src/gui/widgets/updater.cc:111
+#: src/gui/widgets/updater.cc:104 src/gui/widgets/updater.cc:110
 msgid ""
 "An error has occured while downloading\n"
 "and/or applying the update."
@@ -6029,12 +6029,12 @@ msgstr ""
 "Ett fel uppstod vid hämtning\n"
 "och/eller installation av uppdateringen."
 
-#: src/gui/widgets/updater.cc:118
+#: src/gui/widgets/updater.cc:117
 msgctxt "Update dialog button"
 msgid "Download"
 msgstr "Ladda ner"
 
-#: src/gui/widgets/updater.cc:128
+#: src/gui/widgets/updater.cc:127
 msgid "An error has occured while downloading the update."
 msgstr "Ett fel uppstod när uppdateringen skulle hämtas."
 
