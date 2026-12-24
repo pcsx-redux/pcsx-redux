@@ -132,9 +132,15 @@ local function writeAt(self, data, size, pos)
                                  string.len(data), size)
 end
 
-local function writeMoveSlice(self, slice) C.writeFileMoveSlice(self._wrapper, slice._wrapper) end
+local function writeMoveSlice(self, slice)
+    Support.File._emptyPBSlices(slice)
+    C.writeFileMoveSlice(self._wrapper, slice._wrapper)
+end
 
-local function writeAtMoveSlice(self, slice, pos) C.writeFileAtMoveSlice(self._wrapper, slice._wrapper, pos) end
+local function writeAtMoveSlice(self, slice, pos)
+    Support.File._emptyPBSlices(slice)
+    C.writeFileAtMoveSlice(self._wrapper, slice._wrapper, pos)
+end
 
 local function rSeek(self, pos, wheel)
     if wheel == nil then wheel = 'SEEK_SET' end

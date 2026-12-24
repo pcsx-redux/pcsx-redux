@@ -271,3 +271,24 @@ function TestFile:test_pbSliceKeepsSlice()
         return slice, Support.sliceToPBSlice(slice)
     end)
 end
+
+function TestFile:test_pbSliceIsEmptyAfterItsMemoryMoved()
+    local f = Support.File.buffer()
+    for _, move in ipairs({
+        function(slice) slice:resize(100000) end, function(slice) slice.size = 3 end,
+        function(slice) f:writeMoveSlice(slice) end, function(slice) f:writeAtMoveSlice(slice, 0) end,
+    }) do
+        local slice, other = helloFile():readAtToSlice(11, 0), helloFile():readAtToSlice(11, 0)
+        local first, second = Support.sliceToPBSlice(slice), Support.sliceToPBSlice(slice)
+        local kept = Support.sliceToPBSlice(other)
+        lu.assertEquals(#first, 11)
+        move(slice)
+        lu.assertEquals(#first, 0)
+        lu.assertEquals(#second, 0)
+        lu.assertEquals(#kept, 11)
+    end
+    -- One made after it sees the new memory.
+    local slice = helloFile():readAtToSlice(11, 0)
+    slice:resize(5)
+    lu.assertEquals(#Support.sliceToPBSlice(slice), 5)
+end
