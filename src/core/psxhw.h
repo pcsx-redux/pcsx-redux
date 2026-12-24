@@ -72,22 +72,30 @@ class HW {
                 return;
             }
         }
+        // The same for a DMA2 burst: once it has begun, neither bit 28 nor bit 29 does anything to it.
+        if constexpr (n == 2) {
+            if (wasBusy && ((chcr & 0x01000600) == 0x01000000) && g_emulator->m_cpu->isScheduled(Schedule::GPUDMA)) {
+                return;
+            }
+        }
         if ((chcr & 0x01000000) && mem->template isDMAEnabled<n>()) {
             uint32_t madr = mem->template getMADR<n>();
             auto &events = *g_emulator->m_hwEvents;
             if (events.armed(HWEvents::Source::DMA)) [[unlikely]] {
                 events.record(HWEvents::DMAStart, n, madr, mem->template getBCR<n>(), written);
             }
+            uint32_t mode = (chcr & 0x00000600) >> 9;
             bool usingMsan = g_emulator->m_mem->msanInitialized();
+            // DMA2 blocks and DMA6 see bit 23 of the address, and stop on it (nugget tests/dma/edges).
+            const uint32_t mask = ((n == 6) || ((n == 2) && (mode == 1))) ? 0xfffffc : 0x7ffffc;
             if (usingMsan && PCSX::Memory::inMsanRange(madr)) {
                 madr &= 0xfffffffc;
             } else {
-                madr &= 0x7ffffc;
+                madr &= mask;
             }
             uint32_t bcr = mem->template getBCR<n>();
             // A block size of 0 is 10000h words; only DMA0 and DMA2 move them here, the others move nothing.
             const uint32_t blockSize = ((n == 0) || (n == 2)) ? Memory::dmaCount(bcr & 0xffff) : (bcr & 0xffff);
-            uint32_t mode = (chcr & 0x00000600) >> 9;
             if constexpr (n == 0) {
                 dma0(madr, bcr, chcr);
             } else if constexpr (n == 1) {
@@ -162,12 +170,12 @@ class HW {
             }
             if constexpr ((n == 0) || (n == 1) || (n == 2) || (n == 4)) {
                 // A block that leaves the window stops the channel: MADR and BCR stay at that block.
-                const uint32_t start = mem->template getMADR<n>() & 0x7ffffc;
+                const uint32_t start = mem->template getMADR<n>() & mask;
                 const uint64_t blockBytes = uint64_t(blockSize) * 4;
                 const uint32_t blocks = Memory::dmaCount(bcr >> 16);
                 const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
                 if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
-                    const uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;
+                    const uint32_t moved = start < Memory::c_dmaWindow ? (Memory::c_dmaWindow - start) / blockBytes : 0;
                     mem->template setMADR<n>(start + moved * blockBytes);
                     mem->template setBCR<n>(((blocks - moved) << 16) | (bcr & 0xffff));
                     mem->dmaInterruptError();

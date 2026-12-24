@@ -21,6 +21,7 @@
 // past 2MB a transfer goes on into the mirror, so at address 0, and the end of the 8MB window stops the
 // channel with a bus error, with MADR and BCR left at the block that did not fit. No channel touches the
 // part of the host buffer a 2MB machine lacks, or memory past the buffer.
+// At the end, DMA2 without a request from the GPU.
 
 #include <cstdint>
 #include <cstring>
@@ -853,4 +854,176 @@ TEST_F(DMARamEnd, PartialStoresLeaveFIFOsAlone) {
     for (uint32_t i = 0; i < 2 * c_words; i++) mem.read32Masked(0x1f801810, 0);
     EXPECT_TRUE(m_emulator->m_gpu->hasPendingReadback());
     for (uint32_t i = 0; i < c_words; i++) EXPECT_EQ(mem.read32(0x1f801810), word) << "word " << i;
+}
+
+// What DMA2 does without a DREQ, which is GP1(04h)=0, and with CHCR bits 28 and 29 (nugget tests/dma/edges,
+// SCPH-1000, 5501 and 7001). The words are GP0(E1h), read back as GPUSTAT bits 0-10.
+class DMA2Request : public DMARamEnd {
+   protected:
+    static constexpr uint32_t c_list = 0x1000;
+    static constexpr uint32_t c_nodes = 4;
+
+    void SetUp() override {
+        DMARamEnd::SetUp();
+        setRam(false);
+        m_emulator->m_gpu->writeStatus(0);
+        request(0);
+        gp0(0xe1000000);
+    }
+    void gp0(uint32_t value) { m_emulator->m_gpu->writeData(value); }
+    void request(unsigned direction) { m_emulator->m_gpu->writeStatus(0x04000000 | direction); }
+    uint32_t seen() { return m_emulator->m_gpu->readStatus() & 0x7ff; }
+    uint32_t madr() { return m_hw->read32(0x1f8010a0); }
+    uint32_t bcr() { return m_hw->read32(0x1f8010a4); }
+    uint32_t chcr() { return m_hw->read32(0x1f8010a8); }
+    uint32_t dicr() { return m_hw->read32(0x1f8010f4); }
+    void setChcr(uint32_t value) { m_hw->write32(0x1f8010a8, value); }
+    // Runs the event that ends the transfer, if one is due.
+    bool finish() {
+        auto &cpu = m_emulator->m_cpu;
+        if (!cpu->isScheduled(PCSX::Schedule::GPUDMA)) return false;
+        cpu->unschedule(PCSX::Schedule::GPUDMA);
+        m_emulator->m_gpu->gpuInterrupt();
+        return true;
+    }
+    static uint32_t node(uint32_t n) { return c_list + n * 16; }
+    // Node n sends GP0(E1h) with n + 1.
+    void startList(uint32_t value) {
+        for (uint32_t n = 0; n < c_nodes; n++) {
+            setWram32(node(n), 0x01000000 | (n == c_nodes - 1 ? 0xffffff : node(n + 1)));
+            setWram32(node(n) + 4, 0xe1000001 + n);
+        }
+        dma(2, c_list, 0, value);
+    }
+    // Word n is GP0(E1h) with n + 1.
+    void startWords(uint32_t words, uint32_t bcrValue, uint32_t value) {
+        for (uint32_t n = 0; n < words; n++) setWram32(c_list + n * 4, 0xe1000001 + n);
+        dma(2, c_list, bcrValue, value);
+    }
+};
+
+TEST_F(DMA2Request, AListWaitsAtItsFirstHeader) {
+    startList(0x01000401);
+    EXPECT_FALSE(finish());
+    EXPECT_EQ(seen(), 0u);
+    EXPECT_EQ(madr(), c_list);
+    EXPECT_EQ(chcr(), 0x01000401u);
+    request(2);
+    EXPECT_EQ(seen(), c_nodes);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(madr(), 0xffffffu);
+    EXPECT_EQ(chcr(), 0x00000401u);
+}
+
+TEST_F(DMA2Request, Bit28SendsOneNode) {
+    m_hw->write32(0x1f8010f4, 0x00840004);  // an interrupt for each
+    startList(0x11000401);
+    for (uint32_t n = 1; n < c_nodes; n++) {
+        EXPECT_FALSE(finish());
+        EXPECT_EQ(seen(), n);
+        EXPECT_EQ(madr(), node(n));
+        EXPECT_EQ(chcr(), 0x01000401u);
+        EXPECT_EQ(dicr(), 0x84840004u);
+        m_hw->write32(0x1f8010f4, 0x7f840004);
+        setChcr(0x11000401);
+    }
+    EXPECT_EQ(dicr(), 0x00840004u);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(seen(), c_nodes);
+    EXPECT_EQ(chcr(), 0x00000401u);
+    EXPECT_EQ(dicr(), 0x84840004u);
+}
+
+TEST_F(DMA2Request, Bits28And29SendTheWholeList) {
+    startList(0x31000401);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(seen(), c_nodes);
+    EXPECT_EQ(madr(), 0xffffffu);
+    EXPECT_EQ(chcr(), 0x20000401u);
+}
+
+TEST_F(DMA2Request, AForcedListWithARequestRunsThrough) {
+    request(2);
+    startList(0x11000401);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(seen(), c_nodes);
+    EXPECT_EQ(chcr(), 0x00000401u);
+}
+
+TEST_F(DMA2Request, AStoppedListStartsAfresh) {
+    startList(0x01000401);
+    setChcr(0x00000401);
+    request(2);
+    EXPECT_EQ(seen(), 0u);
+    startList(0x01000401);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(seen(), c_nodes);
+}
+
+TEST_F(DMA2Request, Bits28And29SendEveryBlock) {
+    startWords(16, (4 << 16) | 4, 0x31000201);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(seen(), 16u);
+    EXPECT_EQ(madr(), c_list + 64);
+    EXPECT_EQ(bcr(), 4u);
+    EXPECT_EQ(chcr(), 0x20000201u);
+}
+
+TEST_F(DMA2Request, ABurstWaitsForTheRequest) {
+    startWords(16, 16, 0x01000001);
+    EXPECT_FALSE(finish());
+    EXPECT_EQ(seen(), 0u);
+    EXPECT_EQ(chcr(), 0x01000001u);
+    request(2);
+    EXPECT_EQ(seen(), 16u);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(madr(), c_list);
+    EXPECT_EQ(bcr(), 16u);
+    EXPECT_EQ(chcr(), 0x00000001u);
+}
+
+TEST_F(DMA2Request, Bit29HoldsAForcedBurst) {
+    startWords(16, 16, 0x31620101);
+    EXPECT_FALSE(finish());
+    EXPECT_EQ(seen(), 0u);
+    EXPECT_EQ(madr(), c_list);
+    EXPECT_EQ(chcr(), 0x31620101u);
+    setChcr(0x11620101);
+    EXPECT_EQ(chcr(), 0x01620101u);
+    EXPECT_EQ(seen(), 16u);
+    // Too late to hold it, and no second transfer.
+    gp0(0xe1000000);
+    setChcr(0x21620101);
+    EXPECT_EQ(seen(), 0u);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(madr(), c_list + 64);
+    EXPECT_EQ(bcr(), 0u);
+}
+
+TEST_F(DMA2Request, Bit29AloneDoesNothing) {
+    request(2);
+    startWords(16, 16, 0x21000001);
+    EXPECT_EQ(seen(), 16u);
+    EXPECT_TRUE(finish());
+    gp0(0xe1000000);
+    startWords(16, (4 << 16) | 4, 0x21000201);
+    EXPECT_EQ(seen(), 16u);
+    EXPECT_TRUE(finish());
+}
+
+TEST_F(DMARamEnd, NothingMovesPastTheWindow) {
+    setRam(false);
+    m_emulator->m_gpu->writeStatus(0x04000002);
+    setWram32(0x10, 0xe1000001);
+    dma(2, 0x800010, (1 << 16) | 1, 0x01000201);
+    EXPECT_EQ(m_emulator->m_gpu->readStatus() & 0x7ff, 0u);
+    EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x800010u);
+    EXPECT_EQ(m_hw->read32(0x1f8010a4), (1u << 16) | 1u);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0x8000u);
+    m_hw->write32(0x1f8010f4, 0);
+    dma(6, 0x800010, 4, 0x11000002);
+    EXPECT_EQ(wram32(0x10), 0xe1000001u);
+    EXPECT_EQ(wram32(0x0c), 0u);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0x8000u);
+    EXPECT_EQ(m_hw->read32(0x1f8010e8) & 0x01000000, 0u);
 }

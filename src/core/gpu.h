@@ -240,7 +240,7 @@ class GPU {
     void writeData(uint32_t gdata);
     void directDMAWrite(const uint32_t *feed, int transferSize, uint32_t hwAddr);
     void directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr);
-    void chainedDMAWrite(uint32_t hwAddr);
+    uint32_t chainedDMAWrite(uint32_t hwAddr, bool oneNode = false);
     void writeStatus(uint32_t gdata);
     virtual void setOpenGLContext() {}
 
@@ -1325,12 +1325,17 @@ class GPU {
     uint64_t m_copyBusyUntil = 0;
 
   public:
-    // CHCR bit 24 was cleared: a sync-1 DMA2 waiting between blocks is over.
+    // CHCR bit 24 was cleared: a DMA2 waiting for the GPU's request is over.
     void dmaStopped() { m_dma2Waiting = false; }
 
   private:
-    // Sync-1 DMA2 from the MADR/BCR and CHCR the registers hold now. True while the channel waits.
+    // DMA2 in the three sync modes, from the MADR/BCR and CHCR the registers hold now. They write the
+    // registers back themselves, and return true for dma() to say so.
+    bool dmaBurst(uint32_t chcr);
     bool dmaSync1(uint32_t chcr);
+    bool dmaList(uint32_t chcr);
+    static uint32_t dmaPhysical(uint32_t addr);
+    void dmaWord(uint32_t addr, bool toGpu, bool noRequest);
 
     // Writes GPUSTAT.31 to the dump ahead of GP0 traffic, in 480i.
     void dumpField();
