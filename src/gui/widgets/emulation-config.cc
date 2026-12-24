@@ -257,8 +257,8 @@ display with GP1(05h). The console may still be reading
 the list at that point, and drop or garble polygons,
 while the emulator has already read all of it. It also
 pauses programs which wait for the list to be done and
-reuse it before the flip. Requires the debugger and the
-interpreter.)"));
+reuse it before the flip, as the intro of a retail BIOS
+does. Requires the debugger and the interpreter.)"));
     }
     ImGui::End();
 
