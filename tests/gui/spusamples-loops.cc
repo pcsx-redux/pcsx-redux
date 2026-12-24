@@ -71,6 +71,7 @@ class SPUSamplesLoops : public ::testing::Test {
         m_logger = m_emulator->m_spuLogger.get();
         m_logger->clear();
         m_logger->setEnabled(true);
+        write(0x0daa, 0xc000);  // SPUCNT, on and unmuted
         write(0x0c04, 0x1000);  // voice 0 pitch, 44100 Hz
         write(0x0c08, 0x00ff);  // fastest attack, so the voice is audible at once
         write(0x0c0a, 0x0000);
