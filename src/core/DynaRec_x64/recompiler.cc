@@ -59,6 +59,14 @@ bool DynaRecCPU::Init() {
         m_recompilerLUT[page + 0xA000] = m_uncachedEntries;
     }
 
+    // Cartridge ROM. Bank switches, flash commands and the setting change what is there, so its blocks compare their
+    // words like the ones in KSEG1 do.
+    for (int page = 0; page < 6; page++) {
+        m_recompilerLUT[page + 0x1F00] = m_uncachedEntries;
+        m_recompilerLUT[page + 0x9F00] = m_uncachedEntries;
+        m_recompilerLUT[page + 0xBF00] = m_uncachedEntries;
+    }
+
     for (int page = 0; page < 8; page++) {  // Map BIOS to recompiler LUT
         const auto pointer = &m_biosBlocks[page * 0x4000];
         m_recompilerLUT[page + 0x1FC0] = pointer;  // Map KUSEG, KSEG0 and KSEG1 BIOS respectively
@@ -137,9 +145,10 @@ void DynaRecCPU::signalShellReached(DynaRecCPU* that) {
 }
 
 void DynaRecCPU::error() {
+    const uint32_t pc = m_regs.pc;  // the reset changes it
     PCSX::g_system->hardReset();
     PCSX::g_system->pause();
-    PCSX::g_system->message("Unrecoverable error while running recompiler\nProgram counter: %08X\n", m_pc);
+    PCSX::g_system->message("Unrecoverable error while running recompiler\nProgram counter: %08X\n", pc);
 }
 
 void DynaRecCPU::uncompileAll() {
@@ -157,8 +166,8 @@ void DynaRecCPU::uncompileAll() {
 DynarecCallback DynaRecCPU::enterUncachedBlock() {
     const uint32_t pc = m_regs.pc & ~3;
     const auto block = m_uncachedBlocks.find(pc);
-    // RAM_SIZE can put other memory behind the same address.
-    if (block != m_uncachedBlocks.end() &&
+    // RAM_SIZE can put other memory behind the same address. There are no words when nothing was there to compile.
+    if (block != m_uncachedBlocks.end() && !block->second.words.empty() &&
         block->second.words.front().first == PCSX::g_emulator->m_mem->getPointer<uint32_t>(pc) &&
         std::ranges::all_of(block->second.words, [](const auto& word) { return *word.first == word.second; })) {
         return block->second.code;
@@ -394,7 +403,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         }
     }
 
-    m_uncachedBlock = isUncachedRam(m_pc) ? &m_uncachedBlocks[m_pc] : nullptr;
+    m_uncachedBlock = isUncached(m_pc) ? &m_uncachedBlocks[m_pc] : nullptr;
     if (m_uncachedBlock) m_uncachedBlock->words.clear();
     // Pointer to where we'll store the addr of the emitted code
     DynarecCallback* callback = m_uncachedBlock ? &m_uncachedBlock->code : getBlockPointer(m_pc);
@@ -457,6 +466,8 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         m_nextIsDelaySlot = false;
         m_slotBranchPC = m_nestedSlotBranchPC.value_or(m_pc - 4);
         m_nestedSlotBranchPC = std::nullopt;
+        m_instructionPC = m_pc;
+        m_slotNextPC = m_pcWrittenBack ? std::nullopt : std::optional(m_pc + 4);
 
         // Fetch instruction. We make sure this function is called with a valid PC, otherwise it will crash
         uint32_t* ptr = memory->getPointer<uint32_t>(m_pc);
@@ -529,6 +540,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         uint32_t* targetPtr = slotPtr ? memory->getPointer<uint32_t>(*slotBranchTarget) : nullptr;
         if (slotPtr && targetPtr && isBranch(*slotPtr)) {
             const uint32_t firstTarget = *slotBranchTarget;
+            const bool alwaysTaken = m_linkedPC.has_value();
             const uint32_t slotPC = m_pc;
             const auto savedLoads0 = m_delayedLoadInfo[0];
             const auto savedLoads1 = m_delayedLoadInfo[1];
@@ -548,6 +560,8 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             m_nextIsDelaySlot = false;
             m_pcWrittenBack = false;
             m_slotBranchPC = slotPC - 4;
+            m_instructionPC = slotPC;
+            m_slotNextPC = firstTarget;
             const uint32_t code = m_regs.code = *slotPtr;
             m_pc = firstTarget;
             count++;
@@ -556,7 +570,6 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             m_instructionCount = count;
             m_romInstructionCount = extra;
             (*this.*m_recBSC[code >> 26])(code);
-            fixDelaySlotBranchLink(code, slotPC + 8);
             if (!m_pcWrittenBack) {
                 gen.mov(dword[contextPointer + PC_OFFSET], firstTarget + 4);
                 m_pcWrittenBack = true;
@@ -586,9 +599,11 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             m_pc = slotPC;
             m_inDelaySlot = false;
             m_nextIsDelaySlot = true;
-            m_pcWrittenBack = true;
-            m_stopCompiling = true;
+            // The second branch may leave the PC alone, so it has to be the ordinary one again.
+            m_stopCompiling = false;
+            m_pcWrittenBack = false;
             m_linkedPC = std::nullopt;
+            if (alwaysTaken) break;  // Nothing gets here, and there may be no more code in memory
         }
         if (!compileInstruction()) {
             return m_invalidBlock;
@@ -608,7 +623,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         m_linkedPC = std::nullopt;
     }
     // Nor to or from uncached blocks, which have to be entered through the dispatcher.
-    if (m_uncachedBlock || (m_linkedPC && isUncachedRam(*m_linkedPC))) {
+    if (m_uncachedBlock || (m_linkedPC && isUncached(*m_linkedPC))) {
         m_linkedPC = std::nullopt;
     }
     if constexpr (ENABLE_PROFILER) {
@@ -728,14 +743,13 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
     const auto opcode = instruction >> 26;
     enum : uint8_t { NoDep, DepIfRs, DepIfRt, DepIfRsOrRt };
 
-    // TODO: Handle SWL/SWR delay slots properly
     static constexpr uint8_t mainDependencyList[64] = {
         NoDep,   DepIfRs, NoDep,   NoDep,   DepIfRsOrRt, DepIfRsOrRt, DepIfRs, DepIfRs,  // 0x0-0x7
         DepIfRs, DepIfRs, DepIfRs, DepIfRs, DepIfRs,     DepIfRs,     DepIfRs, NoDep,    // 0x8-0xF
         NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,   NoDep,    // 0x10-0x17
         NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,   NoDep,    // 0x18-0x1F
         DepIfRs, DepIfRs, DepIfRs, DepIfRs, DepIfRs,     DepIfRs,     DepIfRs, NoDep,    // 0x20-0x27
-        DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       DepIfRs, NoDep,    // 0x28-0x2F
+        NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,   NoDep,    // 0x28-0x2F
         DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       NoDep,   NoDep,    // 0x30-0x37
         DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       NoDep,   NoDep,    // 0x38-0x3F
     };
@@ -743,11 +757,11 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
     static constexpr uint8_t specialDependencyList[64] = {
         DepIfRsOrRt, NoDep,       DepIfRt,     DepIfRt,
         DepIfRsOrRt, NoDep,       DepIfRsOrRt, DepIfRsOrRt,  // 0x0-0x7
-        NoDep,       NoDep,       NoDep,       NoDep,
+        DepIfRs,     DepIfRs,     NoDep,       NoDep,
         NoDep,       NoDep,       NoDep,       NoDep,  // 0x8-0xF
         NoDep,       DepIfRs,     NoDep,       DepIfRs,
         NoDep,       NoDep,       NoDep,       NoDep,  // 0x10-0x17
-        NoDep,       NoDep,       NoDep,       NoDep,
+        DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt,
         NoDep,       NoDep,       NoDep,       NoDep,  // 0x18-0x1F
         DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt,
         DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt,  // 0x20-0x27
@@ -765,13 +779,13 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
             dependencyType = specialDependencyList[instruction & 0x3F];
             break;
         case 0x10: {  // COP0 instructions also need special handling
-            // We need to emulate the delay if the rs field is 4, ie the instruction is MTC0, and "index" is the source
-            return (rs == 4 && rt == index) ? LoadDelayDependencyType::DependencyInsideBlock
-                                            : LoadDelayDependencyType::NoDependency;
+            // MTC0 reads the register, and MFC0 to it cancels our pending load
+            return ((rs == 4 || rs == 0) && rt == index) ? LoadDelayDependencyType::DependencyInsideBlock
+                                                         : LoadDelayDependencyType::NoDependency;
         } break;
         case 0x12: {  // COP2 instructions too
-            // Check if the instruction is MFC2 or CFC2 with the source being $rt
-            const bool isMove = (instruction & 0x3F) == 0 && (rs == 4 || rs == 6);
+            // MTC2 and CTC2 read the register, and MFC2 or CFC2 to it cancels our pending load
+            const bool isMove = (instruction & 0x3F) == 0 && (rs == 0 || rs == 2 || rs == 4 || rs == 6);
             return (isMove && rt == index) ? LoadDelayDependencyType::DependencyInsideBlock
                                            : LoadDelayDependencyType::NoDependency;
             break;
@@ -785,6 +799,11 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
         case 0x26:  // LWR
             // A load into the same register in the delay slot cancels our pending load, so we emulate the delay and
             // let the next load cancel it. LWL/LWR merge with the pending value instead, which never lands on its own.
+        case 0x28:  // SB
+        case 0x29:  // SH
+        case 0x2a:  // SWL
+        case 0x2b:  // SW
+        case 0x2e:  // SWR
             dependencyType = DepIfRsOrRt;
             break;
         default:

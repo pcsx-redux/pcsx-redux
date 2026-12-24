@@ -84,7 +84,7 @@
 
 #define _JumpTarget_ ((_Target_ * 4) + (_PC_ & 0xf0000000))  // Calculates the target during a jump instruction
 // A relative branch adds its offset to the PC register. In the delay slot of a taken branch, the PC
-// register already holds the first branch's target, so that is the base.
+// register already holds the first branch's target, so that is the base, for the link address too.
 #define _BranchTarget_ ((int16_t)_Im_ * 4 + branchBase())
 
 class InterpretedCPU final : public PCSX::R3000Acpu {
@@ -97,11 +97,13 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     // A BREAK that PCdrv handles takes no exception, so the branch stays pending.
     // Cause.BD and EPC follow the branch whose slot this is, taken or not, and that branch is not
     // always the previous word: a branch in a taken branch's slot owns the target as its slot.
-    bool exception(uint32_t code, bool bd, bool cop0 = false) {
+    bool exception(uint32_t code, bool bd, bool cop0 = false) override {
         bd = bd || m_inBranchSlot;
         bool taken = R3000Acpu::exception(code, bd, cop0);
         if (taken && bd) {
-            m_delayedLoadInfo[m_currentDelayedLoad ^ 1].pcActive = false;
+            auto& branch = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
+            m_regs.CP0.n.Cause = (m_regs.CP0.n.Cause & ~c_causeBT) | (branch.pcActive ? c_causeBT : 0);
+            branch.pcActive = false;
             m_regs.CP0.n.EPC = m_slotBranchPC;
         }
         return taken;
@@ -807,7 +809,7 @@ void InterpretedCPU::psxMULTU(uint32_t code) {
     }
 #define RepZBranchLinki32(op)                                            \
     {                                                                    \
-        uint32_t ra = m_regs.pc + 4;                                     \
+        uint32_t ra = branchBase() + 4;                                  \
         markBranch();                                                    \
         if ((int32_t)_rRs_ op 0) {                                       \
             uint32_t sp = m_regs.GPR.n.sp;                               \
@@ -980,7 +982,7 @@ void InterpretedCPU::psxBNE(uint32_t code) { RepBranchi32(!=) }  // Branch if Rs
 void InterpretedCPU::psxJ(uint32_t code) { doBranch(_JumpTarget_, false); }
 void InterpretedCPU::psxJAL(uint32_t code) {
     maybeCancelDelayedLoad(31);
-    uint32_t ra = m_regs.pc + 4;
+    uint32_t ra = branchBase() + 4;
     m_regs.GPR.r[31] = ra;
     uint32_t target = _JumpTarget_;
     doBranch(target, true);
@@ -1009,7 +1011,7 @@ void InterpretedCPU::psxJALR(uint32_t code) {
     uint32_t temp = _rRs_;
     if (_Rd_) {
         maybeCancelDelayedLoad(_Rd_);
-        uint32_t ra = m_regs.pc + 4;
+        uint32_t ra = branchBase() + 4;
         _rRd_ = ra;
         if (_Rd_ == 31) {
             PCSX::g_emulator->m_callStacks->potentialRA(ra, m_regs.GPR.n.sp, temp);
@@ -1309,6 +1311,7 @@ void InterpretedCPU::psxMFC0(uint32_t code) {
             mem->readHardwareRegister<PCSX::Memory::ISTAT>() & mem->readHardwareRegister<PCSX::Memory::IMASK>() & 0x7ff;
         value = (value & ~0x400) | (pending ? 0x400 : 0);
     }
+    maybeCancelDelayedLoad(_Rt_);
     delayedLoadRef<int32_t>(_Rt_) = (int)value;
 }
 
@@ -1318,7 +1321,7 @@ void InterpretedCPU::psxTestSWInts() {
             m_pendingSWInt = true;
             return;
         }
-        exception(m_regs.CP0.n.Cause, false);
+        exception(Exception::Interrupt, false);
     }
 }
 
@@ -1331,7 +1334,7 @@ inline void InterpretedCPU::MTC0(int reg, uint32_t val) {
             break;
 
         case 13:  // Cause
-            m_regs.CP0.n.Cause = val & ~(0xfc00);
+            m_regs.CP0.n.Cause = (m_regs.CP0.n.Cause & ~0x300) | (val & 0x300);
             psxTestSWInts();
             break;
 
@@ -1349,6 +1352,7 @@ void InterpretedCPU::psxMFC2(uint32_t code) {
     // load delay = 1 latency
     if (!_Rt_) return;
     gteCheckStaleRead("MFC2", false, _Rd_);
+    maybeCancelDelayedLoad(_Rt_);
     delayedLoadRef(_Rt_) = PCSX::g_emulator->m_gte->MFC2(code);
 }
 
@@ -1358,6 +1362,7 @@ void InterpretedCPU::psxCFC2(uint32_t code) {
     // load delay = 1 latency
     if (!_Rt_) return;
     gteCheckStaleRead("CFC2", true, _Rd_);
+    maybeCancelDelayedLoad(_Rt_);
     delayedLoadRef(_Rt_) = PCSX::g_emulator->m_gte->CFC2(code);
 }
 
@@ -2230,7 +2235,6 @@ void InterpretedCPU::createJit() {
     l.loadValue = in(&load->value);
     l.loadMask = in(&load->mask);
     l.loadPCValue = in(&load->pcValue);
-    l.loadBranchPC = in(&load->branchPC);
     l.loadActive = in(&load->active);
     l.loadPCActive = in(&load->pcActive);
     l.loadFromLink = in(&load->fromLink);

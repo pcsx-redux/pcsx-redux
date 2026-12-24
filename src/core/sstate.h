@@ -109,10 +109,12 @@ typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("next_slot_branch_pc"), 
 // Set by every save made since the i-cache keeps one tag per line. Without it, icache_addr holds the
 // older per-word addresses and is converted on load.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("icache_line_tags"), 27> ICacheLineTags;
+// Set by every save made since the recompilers keep their load in flight in delay_slot_info_1 and 2 too.
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("has_load_in_flight"), 28> HasLoadInFlight;
 typedef Protobuf::Message<TYPESTRING("Registers"), GPR, CP0, CP2D, CP2C, PC, Code, Cycle, ScheduleMask, ICacheAddr,
                           ICacheCode, NextIsDelaySlot, DelaySlotInfo1, DelaySlotInfo2, CurrentDelayedLoad,
                           ScheduleTargetsField, InISR, MulDivReady, GteReady, GtePending1, GtePending2, GtePending3,
-                          GtePendingCount, NextIsBranchSlot, NextSlotBranchPC, ICacheLineTags>
+                          GtePendingCount, NextIsBranchSlot, NextSlotBranchPC, ICacheLineTags, HasLoadInFlight>
     Registers;
 typedef Protobuf::MessageField<Registers, TYPESTRING("registers"), 4> RegistersField;
 
@@ -661,9 +663,12 @@ bool load(std::string_view data);
 // if the data does not parse as a save state, or if a load done right away
 // failed. A queued load that parsed fine is applied by the main loop.
 bool loadSafe(std::string &&data);
-// True when the file is a save state as written by the GUI: gzip-compressed, and
-// carrying the "PCSX-Redux SaveState v" version string near the start.
+// True when the file is a save state, compressed or not: what the GUI writes is, and what
+// PCSX.createSaveState() returns to Lua isn't.
 bool looksLikeSaveState(IO<File> file);
+// The contents of a save state file for load() or loadSafe(), decompressed if needed. Empty
+// if it can't be read. This doesn't check that it is a save state.
+std::optional<std::string> readFile(IO<File> file);
 
 // The picture of the screen a save state carries, as packed RGB bytes.
 struct Picture {

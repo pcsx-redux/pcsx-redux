@@ -587,9 +587,6 @@ class Compiler {
             local(LocalGet, Target);
             mem(Store32, m.delayedLoads + m.loadPCValue);
             local(LocalGet, Base);
-            branchAddress();
-            mem(Store32, m.delayedLoads + m.loadBranchPC);
-            local(LocalGet, Base);
             c32(1);
             mem(Store8, m.delayedLoads + m.loadPCActive);
             local(LocalGet, Base);

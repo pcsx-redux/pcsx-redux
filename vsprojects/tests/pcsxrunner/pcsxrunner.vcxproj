@@ -267,6 +267,7 @@
   <ItemGroup>
     <ClCompile Include="..\..\..\tests\pcsxrunner\alloc-tracker.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\basic.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\cart-code.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\cdrom.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\cop0.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\copbranch.cc" />
@@ -393,6 +394,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\archive.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\multitap.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-cdrom-flags.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-load-delay.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-pad.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\stack-bounds.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\strict-cdrom.cc" />

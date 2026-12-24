@@ -210,6 +210,7 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             NextIsBranchSlot{g_emulator->m_cpu->m_nextIsBranchSlot},
             NextSlotBranchPC{g_emulator->m_cpu->m_nextSlotBranchPC},
             ICacheLineTags{},
+            HasLoadInFlight{},
         },
         GPU{},
         SPU{},
@@ -456,9 +457,21 @@ void fillThumbnail(PCSX::SaveStates::Thumbnail& thumbnail) {
     }
 }
 
+// The CPU's own fields come back at the end: a state can be taken in the middle of a block, which still reads them.
+struct LoadInFlightExport {
+    LoadInFlightExport() { PCSX::g_emulator->m_cpu->exportDelayedLoad(); }
+    ~LoadInFlightExport() { PCSX::g_emulator->m_cpu->m_delayedLoadInfo = m_saved; }
+    LoadInFlightExport(const LoadInFlightExport&) = delete;
+    LoadInFlightExport& operator=(const LoadInFlightExport&) = delete;
+
+  private:
+    decltype(PCSX::R3000Acpu::m_delayedLoadInfo) m_saved = PCSX::g_emulator->m_cpu->m_delayedLoadInfo;
+};
+
 }  // namespace
 
 std::string PCSX::SaveStates::save() {
+    LoadInFlightExport loadInFlight;
     SaveState state = constructSaveState();
     SaveStateWrapper wrapper(state);
 
@@ -470,6 +483,7 @@ std::string PCSX::SaveStates::save() {
     state.get<MemoryField>().get<BIUWritten>().value = g_emulator->m_mem->getBIUWritten();
     state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
+    state.get<RegistersField>().get<HasLoadInFlight>().value = true;
     state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value = true;
     state.get<CDRomField>().get<CDHasSkipCommands>().value = true;
     fillThumbnail(state.get<ThumbnailField>());
@@ -498,6 +512,7 @@ std::string PCSX::SaveStates::save() {
 }
 
 void PCSX::SaveStates::capture(SaveState& state) {
+    LoadInFlightExport loadInFlight;
     SaveStateWrapper wrapper(state);
 
     state.get<SaveStateInfoField>().get<VersionString>().value = "PCSX-Redux SaveState v4";
@@ -511,6 +526,7 @@ void PCSX::SaveStates::capture(SaveState& state) {
     state.get<MemoryField>().get<BIUWritten>().value = g_emulator->m_mem->getBIUWritten();
     state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
+    state.get<RegistersField>().get<HasLoadInFlight>().value = true;
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
 
@@ -550,6 +566,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_cpu->invalidateCache();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
+    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
@@ -761,6 +778,9 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {
     using namespace PCSX::SaveStates;
+    // Every field is optional for the parser, so a file cut between two of them reads fine. The main RAM is the
+    // first big one.
+    if (data.size() < 0x200000) return false;
     PCSX::Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
     try {
         state.deserialize(&slice, 0);
@@ -786,6 +806,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
     Access::boundIndices();
+    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
     if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();
@@ -856,19 +877,80 @@ bool PCSX::SaveStates::load(std::string_view data) {
     return true;
 }
 
-bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
+namespace {
+
+// What reads the message of a save state file. The message only holds submessages, so it can't start with the
+// bytes of a gzip or zlib header. The file has to be seekable.
+PCSX::IO<PCSX::File> openMessage(PCSX::IO<PCSX::File> file) {
     uint8_t magic[2];
-    if (file->failed() || file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return false;
-    if (magic[0] != 0x1f || magic[1] != 0x8b) return false;
+    if (file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return file;
     file->rSeek(0, SEEK_SET);
+    const bool gzip = (magic[0] == 0x1f) && (magic[1] == 0x8b);
+    const bool zlib = ((magic[0] & 0x8f) == 0x08) && ((((magic[0] << 8) | magic[1]) % 31) == 0);
+    if (!gzip && !zlib) return file;
     // Through IO so that releasing it ends the inflate stream; the input file stays open.
-    IO<File> z(new ZReader(file));
-    if (z->failed()) return false;
-    // The SaveStateInfo message is field 1, so its version string sits in the first few bytes.
-    char head[64];
-    ssize_t n = z->read(head, sizeof(head));
-    if (n <= 0) return false;
-    return std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
+    return new PCSX::ZReader(file);
+}
+
+}  // namespace
+
+bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
+    constexpr unsigned c_maxFields = 64;
+    constexpr uint64_t c_maxSize = 64 * 1024 * 1024;
+
+    if (file->failed()) return false;
+    auto in = openMessage(file);
+    if (in->failed()) return false;
+    // The version string is in field 1. That comes first in what we write, but tools editing a state can put
+    // the fields in any order. This only goes forward, since going back means inflating from the start again.
+    auto getVarInt = [&]() -> std::optional<uint64_t> {
+        uint64_t value = 0;
+        for (unsigned shift = 0; shift < 64; shift += 7) {
+            uint8_t byte;
+            if (in->read(&byte, 1) != 1) return std::nullopt;
+            value |= uint64_t(byte & 0x7f) << shift;
+            if ((byte & 0x80) == 0) return value;
+        }
+        return std::nullopt;
+    };
+    uint64_t total = 0;
+    for (unsigned i = 0; i < c_maxFields; i++) {
+        const auto tag = getVarInt();
+        const auto size = getVarInt();
+        if (!tag || !size || ((*tag & 7) != 2) || ((*tag >> 3) == 0)) return false;
+        if (*tag == ((1 << 3) | 2)) {
+            char head[64];
+            const ssize_t n = in->read(head, std::min<uint64_t>(sizeof(head), *size));
+            return (n > 0) && std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
+        }
+        if (*size > c_maxSize) return false;
+        total += *size;
+        if (total > c_maxSize) return false;
+        in->rSeek(*size, SEEK_CUR);
+    }
+    return false;
+}
+
+std::optional<std::string> PCSX::SaveStates::readFile(IO<File> file) {
+    if (file->failed()) return std::nullopt;
+    auto in = openMessage(file);
+    if (in->failed()) return std::nullopt;
+    const bool compressed = in.isA<ZReader>();
+    std::string data;
+    constexpr size_t c_chunkSize = 1 << 16;
+    while (!in->eof()) {
+        const size_t got = data.size();
+        data.resize(got + c_chunkSize);
+        const ssize_t n = in->read(data.data() + got, c_chunkSize);
+        data.resize(got + std::max<ssize_t>(n, 0));
+        if (n == 0) {
+            if (compressed && !in->eof()) return std::nullopt;
+            break;
+        }
+        // Reading right at the end of an uncompressed file is an error too.
+        if ((n < 0) && !in->eof()) return std::nullopt;
+    }
+    return data;
 }
 
 std::optional<PCSX::SaveStates::Picture> PCSX::SaveStates::readThumbnail(IO<File> file) {
@@ -877,11 +959,8 @@ std::optional<PCSX::SaveStates::Picture> PCSX::SaveStates::readThumbnail(IO<File
     constexpr uint32_t c_maxDimension = 1024;
 
     if (file->failed()) return std::nullopt;
-    uint8_t magic[2];
-    if (file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return std::nullopt;
-    file->rSeek(0, SEEK_SET);
-    IO<File> in = file;
-    if ((magic[0] == 0x1f) && (magic[1] == 0x8b)) in.setFile(new ZReader(file));
+    auto in = openMessage(file);
+    if (in->failed()) return std::nullopt;
 
     std::string data;
     auto readUpTo = [&](size_t size) {

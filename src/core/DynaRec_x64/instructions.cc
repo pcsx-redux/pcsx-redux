@@ -793,19 +793,7 @@ void DynaRecCPU::recompileLoadWithDelay(uint32_t code, LoadDelayDependencyType t
                 break;
         }
 
-        if (type == LoadDelayDependencyType::DependencyAcrossBlocks) {
-            const auto delayedLoadValueOffset = (uintptr_t)&m_runtimeLoadDelay.value - (uintptr_t)this;
-            const auto isActiveOffset = (uintptr_t)&m_runtimeLoadDelay.active - (uintptr_t)this;
-            const auto indexOffset = (uintptr_t)&m_runtimeLoadDelay.index - (uintptr_t)this;
-            gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-            gen.mov(Xbyak::util::byte[contextPointer + isActiveOffset], 1);
-            gen.mov(dword[contextPointer + indexOffset], _Rt_);
-        } else {
-            auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad];
-            const auto delayedLoadValueOffset = (uintptr_t)&delayedLoad.value - (uintptr_t)this;
-            delayedLoad.index = _Rt_;
-            gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-        }
+        storeDelayedLoad(_Rt_, type);
     }
 }
 
@@ -965,20 +953,7 @@ void DynaRecCPU::recompileUnalignedLoad(uint32_t code) {
         return;
     }
 
-    m_delayedLoadInfo[m_currentDelayedLoad].active = true;
-    if (loadDelayDependency == LoadDelayDependencyType::DependencyAcrossBlocks) {
-        const auto delayedLoadValueOffset = (uintptr_t)&m_runtimeLoadDelay.value - (uintptr_t)this;
-        const auto isActiveOffset = (uintptr_t)&m_runtimeLoadDelay.active - (uintptr_t)this;
-        const auto indexOffset = (uintptr_t)&m_runtimeLoadDelay.index - (uintptr_t)this;
-        gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-        gen.mov(Xbyak::util::byte[contextPointer + isActiveOffset], 1);
-        gen.mov(dword[contextPointer + indexOffset], _Rt_);
-    } else {
-        auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad];
-        const auto delayedLoadValueOffset = (uintptr_t)&delayedLoad.value - (uintptr_t)this;
-        delayedLoad.index = _Rt_;
-        gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-    }
+    storeDelayedLoad(_Rt_, loadDelayDependency);
 }
 
 void DynaRecCPU::recLWL(uint32_t code) { recompileUnalignedLoad<true>(code); }
@@ -1370,11 +1345,7 @@ void DynaRecCPU::emitExceptionExit(uint32_t cause) {
     }
     emitGTEFlushQueue(true);
 
-    loadThisPointer(arg1.cvt64());
-    gen.moveImm(arg2, cause);
-    gen.moveImm(arg3, (int32_t)m_inDelaySlot);
-    gen.mov(dword[contextPointer + PC_OFFSET], exceptionPC());
-    gen.callFunc(exceptionWrapper);
+    emitExceptionCall(cause);
     if constexpr (ENABLE_PROFILER) {
         endProfiling();
     }
@@ -1476,30 +1447,39 @@ void DynaRecCPU::recBCz(uint32_t code) {
 
 void DynaRecCPU::recMFC0(uint32_t code) {
     BAILZERO(_Rt_);
-    maybeCancelDelayedLoad(_Rt_);
-    allocateRegWithoutLoad(_Rt_);
-    m_gprs[_Rt_].setWriteback(true);
 
-    gen.mov(m_gprs[_Rt_].allocatedReg, dword[contextPointer + COP0_OFFSET(_Rd_)]);
+    maybeCancelDelayedLoad(_Rt_);
+    const auto loadDelayDependency = getLoadDelayDependencyType(_Rt_);
+    gen.mov(eax, dword[contextPointer + COP0_OFFSET(_Rd_)]);
     if (_Rd_ == 13) {
         // Cause bit 10 follows I_STAT & I_MASK, both ways, with no latch.
-        gen.mov(rax, (uint64_t)&PCSX::g_emulator->m_mem->m_hard[0x1070]);
-        gen.mov(ecx, dword[rax]);
-        gen.and_(ecx, dword[rax + 4]);
-        gen.and_(ecx, 0x7ff);
+        gen.mov(rcx, (uint64_t)&PCSX::g_emulator->m_mem->m_hard[0x1070]);
+        gen.mov(edx, dword[rcx]);
+        gen.and_(edx, dword[rcx + 4]);
+        gen.and_(edx, 0x7ff);
         gen.setnz(cl);
         gen.movzx(ecx, cl);
         gen.shl(ecx, 10);
-        gen.and_(m_gprs[_Rt_].allocatedReg, ~0x400);
-        gen.or_(m_gprs[_Rt_].allocatedReg, ecx);
+        gen.and_(eax, ~0x400);
+        gen.or_(eax, ecx);
     }
+
+    if (loadDelayDependency != LoadDelayDependencyType::NoDependency) {
+        storeDelayedLoad(_Rt_, loadDelayDependency);
+        return;
+    }
+
+    allocateRegWithoutLoad(_Rt_);
+    m_gprs[_Rt_].setWriteback(true);
+    gen.mov(m_gprs[_Rt_].allocatedReg, eax);
 }
 
 // TODO: Handle all COP0 register writes properly. Don't treat read-only field as writeable!
 void DynaRecCPU::recMTC0(uint32_t code) {
     if (m_gprs[_Rt_].isConst()) {
         if (_Rd_ == 13) {
-            gen.mov(dword[contextPointer + COP0_OFFSET(_Rd_)], m_gprs[_Rt_].val & ~0xFC00);
+            gen.and_(dword[contextPointer + COP0_OFFSET(_Rd_)], ~0x300);  // Only the software interrupt bits
+            gen.or_(dword[contextPointer + COP0_OFFSET(_Rd_)], m_gprs[_Rt_].val & 0x300);
         } else if (_Rd_ == 12) {
             gen.mov(dword[contextPointer + COP0_OFFSET(_Rd_)], m_gprs[_Rt_].val & PCSX::c_cop0StatusWritableMask);
         } else if (_Rd_ != 6 && _Rd_ != 14 && _Rd_ != 15) {  // Don't write to JUMPDEST, EPC or PRID
@@ -1511,8 +1491,9 @@ void DynaRecCPU::recMTC0(uint32_t code) {
         allocateReg(_Rt_);
         if (_Rd_ == 13) {
             gen.mov(eax, m_gprs[_Rt_].allocatedReg);
-            gen.and_(eax, ~0xFC00);
-            gen.mov(dword[contextPointer + COP0_OFFSET(_Rd_)], eax);
+            gen.and_(eax, 0x300);  // Only the software interrupt bits
+            gen.and_(dword[contextPointer + COP0_OFFSET(_Rd_)], ~0x300);
+            gen.or_(dword[contextPointer + COP0_OFFSET(_Rd_)], eax);
         } else if (_Rd_ == 12) {
             gen.mov(eax, m_gprs[_Rt_].allocatedReg);
             gen.and_(eax, PCSX::c_cop0StatusWritableMask);
@@ -1582,8 +1563,8 @@ void DynaRecCPU::testSoftwareInterrupt() {
     gen.jz(label);         // Skip to the end if not
 
     // Fire the interrupt if it was triggered
-    // This object in arg1. Exception code is already in arg2 from before (will be masked by exception handler)
     loadThisPointer(arg1.cvt64());
+    gen.moveImm(arg2, static_cast<uint32_t>(Exception::Interrupt) << 2);
     // The interrupt is taken before the next instruction in execution order, which is the PC written back above, and
     // BD is clear: in a delay slot, the slot completes first and EPC is the branch target.
     gen.moveImm(arg3, 0);
@@ -1675,12 +1656,15 @@ void DynaRecCPU::recREGIMM(uint32_t code) {
 
     m_nextIsDelaySlot = true;
 
-    if (link) {
+    // $ra can be the register to test, and it is its value from before the link that counts.
+    const auto linkRA = [&]() {
+        if (!link) return;
         maybeCancelDelayedLoad(31);
         markConst(31, m_pc + 4);
-    }
+    };
 
     if (target == m_pc + 4) {
+        linkRA();
         return;
     }
 
@@ -1705,6 +1689,7 @@ void DynaRecCPU::recREGIMM(uint32_t code) {
             }
         }
 
+        linkRA();
         return;
     }
 
@@ -1724,6 +1709,7 @@ void DynaRecCPU::recREGIMM(uint32_t code) {
     }
 
     gen.mov(dword[contextPointer + PC_OFFSET], eax);
+    linkRA();
 }
 
 void DynaRecCPU::recBEQ(uint32_t code) {
@@ -2029,13 +2015,27 @@ void DynaRecCPU::recException(Exception e) {
     m_pcWrittenBack = true;
     m_stopCompiling = true;
     m_linkedPC = std::nullopt;  // The exception replaces the PC that a branch before us linked to
+    if (m_inDelaySlot) flushRegs();  // targetsNextInstruction may look at what the branch compared
+    prepareForCall();
+    emitExceptionCall(static_cast<uint32_t>(e) << 2);
+}
 
-    loadThisPointer(arg1.cvt64());                                                  // Pointer to this object in arg1
-    gen.moveImm(arg2, static_cast<std::underlying_type<Exception>::type>(e) << 2);  // Exception type in arg2
-    gen.moveImm(arg3, (int32_t)m_inDelaySlot);                  // Store whether we're in a delay slot in arg3
-    gen.mov(dword[contextPointer + PC_OFFSET], exceptionPC());  // PC for exception handler to use
-
-    call(exceptionWrapper);  // Call the exception wrapper
+// Raises an exception on the instruction being compiled. Clobbers eax, and leaves what the compiler knows alone.
+void DynaRecCPU::emitExceptionCall(uint32_t cause) {
+    if (m_inDelaySlot) {
+        const auto nextOffset = (uintptr_t)&m_exceptionNextPC - (uintptr_t)this;
+        if (m_slotNextPC) {
+            gen.mov(dword[contextPointer + nextOffset], *m_slotNextPC);
+        } else {
+            gen.mov(eax, dword[contextPointer + PC_OFFSET]);
+            gen.mov(dword[contextPointer + nextOffset], eax);
+        }
+    }
+    loadThisPointer(arg1.cvt64());
+    gen.moveImm(arg2, cause);
+    gen.moveImm(arg3, m_inDelaySlot ? m_slotBranchPC | 1 : 0);
+    gen.mov(dword[contextPointer + PC_OFFSET], m_instructionPC);
+    gen.callFunc(exceptionWrapper);
 }
 
 void DynaRecCPU::recSYSCALL(uint32_t code) { recException(Exception::Syscall); }
