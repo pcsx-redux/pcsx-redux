@@ -539,6 +539,13 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     // A hard reset clears VRAM, but while paused nothing presents it, so the last frame would linger.
     m_listener.listen<Events::ExecutionFlow::Reset>([this](const auto& event) {
         if (event.hard) m_presentAfterHardReset = true;
+        // The samples of the previous game would otherwise stay listed. A disc swapped while a game runs
+        // is still that game, so another disc only counts once the machine restarts on it.
+        const auto disc = g_emulator->m_cdrom->getIso()->getIsoPath();
+        if (event.hard || !m_exeToLoad.empty() || (m_startedDisc && *m_startedDisc != disc)) {
+            m_spuSamplesWidget.clear(g_emulator->m_spuLogger.get());
+        }
+        m_startedDisc = disc;
     });
     m_listener.listen<Events::ExecutionFlow::SaveStateBiosMismatch>([this](const auto& event) {
         addNotice(
@@ -547,6 +554,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     });
     m_listener.listen<Events::ExecutionFlow::Run>([this](const auto& event) {
         m_enableSplashScreen = false;
+        if (!m_startedDisc) m_startedDisc = g_emulator->m_cdrom->getIso()->getIsoPath();
 
 #ifdef __EMSCRIPTEN__
         // In a browser the swap interval picks the main loop's scheduler: 0 is setTimeout(0),
@@ -1455,6 +1463,8 @@ void PCSX::GUI::endFrame() {
     if (m_spuLoggerWidget.m_show) m_spuLoggerWidget.draw(g_emulator->m_spuLogger.get(), _("SPU Logger"));
     if (m_spuSamplesWidget.m_show) {
         m_spuSamplesWidget.draw(g_emulator->m_spuLogger.get(), g_emulator->m_spu->getSpuRam(), _("SPU Samples"));
+    } else {
+        m_spuSamplesWidget.stopPreview();
     }
     if (m_heapViewer.m_show) m_heapViewer.draw(g_emulator->m_mem.get(), _("PSYQo Heap Viewer"));
     if (m_scopeProfiler.m_show) m_scopeProfiler.draw(_("PSYQo Scope Profiler"), this);

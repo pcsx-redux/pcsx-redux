@@ -230,3 +230,39 @@ TEST(SPUOverlay, RecordedSizesFilterKeyOns) {
     // A record with no replacement does not count.
     EXPECT_FALSE(overlay->mayReplace(64));
 }
+
+// Listening to a replacement plays it at the note the original has at pitch 1000h, as the voices do.
+TEST(SPUOverlay, PreviewRateMatchesTheVoice) {
+    auto a = ramp("0000000000000001", 100);
+    a.sampleRate = 22050;
+    a.rootKey = 67;
+    auto overlay = pack({a});
+    ASSERT_NE(overlay, nullptr);
+    PCSX::SPU::Overlay::Entry entry = *overlay->find(1, 16);
+    EXPECT_NEAR(entry.previewRate(), 22050 * std::exp2(-7.0 / 12.0), 0.01);
+    entry.originalNote = 72.0;
+    EXPECT_NEAR(entry.previewRate(), 22050 * std::exp2(5.0 / 12.0), 0.01);
+}
+
+TEST(SPUSamplePitch, SilentSamples) {
+    std::vector<uint8_t> ram(0x4000);
+    auto silent = [&]() { return PCSX::SPU::isSilentSample(ram.data(), PCSX::SPUSample::walk(ram.data(), 0x1000)); };
+    auto fill = [&](int blocks, uint8_t header, uint8_t endFlags, uint8_t data) {
+        for (int i = 0; i < blocks; i++) {
+            uint8_t* b = ram.data() + 0x1000 + i * 16;
+            std::fill(b, b + 16, data);
+            b[0] = header;
+            b[1] = i == blocks - 1 ? endFlags : 0;
+        }
+    };
+    fill(1, 0x07, 0x07, 0x07);  // libspu's parking block
+    EXPECT_TRUE(silent());
+    fill(3, 0x40, 0x01, 0x00);  // zeros under any filter
+    EXPECT_TRUE(silent());
+    fill(1, 0x00, 0x07, 0x07);  // the same block at full volume is a wave
+    EXPECT_FALSE(silent());
+    fill(2, 0x07, 0x03, 0x07);  // quiet, but not a block looping on itself
+    EXPECT_FALSE(silent());
+    fill(1, 0x07, 0x01, 0x07);  // nor is a one-shot
+    EXPECT_FALSE(silent());
+}

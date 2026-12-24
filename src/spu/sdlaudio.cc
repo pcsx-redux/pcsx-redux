@@ -439,8 +439,31 @@ void PCSX::SPU::SDLAudio::Sound::setGain(float gain) {
     if (m_stream) SDL_SetAudioStreamGain(m_stream, gain);
 }
 
-void PCSX::SPU::SDLAudio::Sound::spuCallback(SDL_AudioStream* stream, int additionalBytes) {
+void PCSX::SPU::SDLAudio::Sound::callback(SDL_AudioStream* stream, int additionalBytes) {
     if (!m_feeding.load()) return;
+    if (m_pcm.empty()) {
+        feedSPU(stream, additionalBytes);
+    } else {
+        feedLoop(stream, additionalBytes);
+    }
+}
+
+void PCSX::SPU::SDLAudio::Sound::feedLoop(SDL_AudioStream* stream, int needed) {
+    // A little bit ahead of what SDL asks for, so that a loop of a few samples isn't queued one
+    // round at a time.
+    needed = std::max(needed, 4096);
+    std::vector<uint8_t> out;
+    out.reserve(needed);
+    while (out.size() < size_t(needed)) {
+        const size_t count = std::min(size_t(needed) - out.size(), m_pcmLoopEnd - m_pcmPosition);
+        out.insert(out.end(), m_pcm.begin() + m_pcmPosition, m_pcm.begin() + m_pcmPosition + count);
+        m_pcmPosition += count;
+        if (m_pcmPosition == m_pcmLoopEnd) m_pcmPosition = m_pcmLoopStart;
+    }
+    SDL_PutAudioStreamData(stream, out.data(), int(out.size()));
+}
+
+void PCSX::SPU::SDLAudio::Sound::feedSPU(SDL_AudioStream* stream, int additionalBytes) {
     // Decode a little bit ahead of what SDL asks for, in batches of blocks.
     constexpr unsigned kBatchBlocks = 32;
     std::array<int16_t, 28 * kBatchBlocks> buffer;
@@ -633,6 +656,17 @@ std::shared_ptr<PCSX::SPU::SDLAudio::Sound> PCSX::SPU::SDLAudio::playSound(const
             }
             srcSpec.channels = descriptor.channels;
             srcSpec.freq = descriptor.rate;
+            if (descriptor.loopEnd != 0) {
+                if (descriptor.loopStart >= descriptor.loopEnd || descriptor.loopEnd > size / frameSize) {
+                    error = "pcm loop is empty or out of the data";
+                    return nullptr;
+                }
+                sound->m_pcm.assign(data, data + size);
+                sound->m_pcmLoopStart = descriptor.loopStart * frameSize;
+                sound->m_pcmLoopEnd = descriptor.loopEnd * frameSize;
+                sound->m_feeding.store(true);
+                break;
+            }
             streamData = data;
             streamSize = size;
             break;
@@ -649,7 +683,12 @@ std::shared_ptr<PCSX::SPU::SDLAudio::Sound> PCSX::SPU::SDLAudio::playSound(const
             srcSpec.format = SDL_AUDIO_S16;
             srcSpec.channels = 1;
             srcSpec.freq = descriptor.rate;
+            if ((descriptor.loopStart % 16) != 0 || descriptor.loopStart >= size) {
+                error = "spu loop start must be the offset of a block of the data";
+                return nullptr;
+            }
             sound->m_spuData.assign(data, data + size);
+            sound->m_spuLoopStart = descriptor.loopStart;
             sound->m_decoder.reset();
             sound->m_feeding.store(true);
             break;
@@ -706,7 +745,7 @@ std::shared_ptr<PCSX::SPU::SDLAudio::Sound> PCSX::SPU::SDLAudio::playSound(const
         }
     } else {
         auto trampoline = [](void* userdata, SDL_AudioStream* stream, int additional, int /*total*/) {
-            static_cast<Sound*>(userdata)->spuCallback(stream, additional);
+            static_cast<Sound*>(userdata)->callback(stream, additional);
         };
         if (!SDL_SetAudioStreamGetCallback(stream, trampoline, sound.get())) {
             error = std::string("unable to set SDL audio stream callback: ") + SDL_GetError();

@@ -24,6 +24,7 @@
 
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
+#include "core/spulogger.h"
 #include "spu/externals.h"
 #include "spu/interface.h"
 #include "spu/registers.h"
@@ -153,6 +154,7 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
 }
 
 void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
+    PCSX::g_emulator->m_spuLogger->interrupt();
     // Processing is stopped while the state is restored.
     const bool running = m_mixerRunning;
     if (running) RemoveThread();
@@ -344,6 +346,10 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
                                   sampleToCycle(sampleAfter(PCSX::g_emulator->m_cpu->m_regs.cycle)));
     lookForIrq(PCSX::g_emulator->m_cpu->m_regs.cycle);
     armEvents();
+    for (unsigned i = 0; i < MAXCHAN; i++) {
+        publishVoicePosition(i);
+        publishVoiceStart(i);
+    }
 
     // Start sound processing again.
     if (running) SetupThread();

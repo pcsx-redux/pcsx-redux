@@ -77,6 +77,11 @@ class SDLAudio {
         int xaFile = -1;
         int xaChannel = -1;
         float gain = 1.0f;
+        // SPU: byte offset of the block an end-and-repeat block goes to while no block has carried
+        // the loop-start flag. PCM: with a loopEnd, the frames from loopStart up to it play over and
+        // over once reached, until the sound is stopped.
+        size_t loopStart = 0;
+        size_t loopEnd = 0;
     };
 
     class Sound {
@@ -90,12 +95,14 @@ class SDLAudio {
         friend class SDLAudio;
         Sound() = default;
         void detach();
-        void spuCallback(SDL_AudioStream* stream, int additionalBytes);
+        void callback(SDL_AudioStream* stream, int additionalBytes);
+        void feedSPU(SDL_AudioStream* stream, int needed);
+        void feedLoop(SDL_AudioStream* stream, int needed);
 
         SDLAudio* m_owner = nullptr;
         SDL_AudioStream* m_stream = nullptr;
         float m_gain = 1.0f;
-        // True while the SPU refill callback still has data to produce.
+        // True while the refill callback still has data to produce.
         std::atomic<bool> m_feeding = false;
         // SPU decoding state. Once the stream is bound, this is only touched from the SDL audio thread,
         // by the stream callback, until the stream is destroyed.
@@ -103,6 +110,11 @@ class SDLAudio {
         size_t m_spuPosition = 0;
         size_t m_spuLoopStart = 0;
         ADPCM::Decoder m_decoder;
+        // Looping PCM state, in bytes, with the same ownership.
+        std::vector<uint8_t> m_pcm;
+        size_t m_pcmPosition = 0;
+        size_t m_pcmLoopStart = 0;
+        size_t m_pcmLoopEnd = 0;
     };
 
     // Starts playing the given data. The data is copied or decoded before this returns, so the caller

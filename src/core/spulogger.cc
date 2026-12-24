@@ -41,6 +41,11 @@ void PCSX::SPULogger::logInternal(Kind kind, uint32_t address, uint32_t length, 
     ev.loop = loop;
 
     if (m_count == c_capacity) {
+        const Event& dropped = m_events[m_head];
+        if (m_gap && m_seen - m_count == m_resumedAt) m_registersAtStart = m_registersAtResume;
+        if (dropped.kind == Kind::RegWrite && dropped.address / 2 < m_registersAtStart.size()) {
+            m_registersAtStart[dropped.address / 2] = uint16_t(dropped.value);
+        }
         m_events[m_head] = ev;
         m_head = (m_head + 1) % c_capacity;
     } else {
@@ -56,6 +61,8 @@ void PCSX::SPULogger::clear() {
     m_seen = 0;
     m_clears++;
     m_baselineValid = false;
+    m_registersAtStart.fill(0);
+    m_interrupted = false;
     m_gap = false;
 }
 
@@ -63,13 +70,21 @@ void PCSX::SPULogger::setEnabled(bool enabled) { m_enabled = enabled; }
 
 void PCSX::SPULogger::captureBaseline(const uint16_t *registers) {
     std::copy(registers, registers + m_baseline.size(), m_baseline.begin());
+    m_registersAtStart = m_baseline;
     m_baselineValid = true;
+}
+
+void PCSX::SPULogger::resume(const uint16_t *registers) {
+    std::copy(registers, registers + m_registersAtResume.size(), m_registersAtResume.begin());
+    m_resumedAt = m_seen;
+    m_interrupted = false;
+    m_gap = true;
 }
 
 std::string PCSX::SPULogger::exportSPD(std::vector<uint8_t> &out, SPD::Options options) {
     if (!m_baselineValid) return "no register writes captured since the last clear";
     if (m_seen != m_count) return "the log has dropped its oldest events; clear it and capture a shorter span";
-    if (m_gap) return "the logger was paused during the capture; clear it and capture again";
+    if (m_gap) return "the logger was paused, or a state loaded, during the capture; clear it and capture again";
 
     std::vector<SPD::RegWrite> writes;
     for (size_t i = 0; i < m_count; i++) {

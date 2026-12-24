@@ -135,6 +135,9 @@ class AdpcmDecoder {
     uint8_t *block() const { return m_block; }
     void setBlock(uint8_t *p) { m_block = p; }
     int group() const { return m_group; }
+    // How many samples of block() the voice has taken. While the last ones of the block before it are still in the
+    // ring, none.
+    int position() const { return std::max(0, m_group * kSamplesPerGroup - m_queued); }
     void setStart(uint8_t *p) { m_start = p; }
     void setCurr(uint8_t *p) { m_curr = p; }
     void setLoop(uint8_t *p) { m_loop = p; }
