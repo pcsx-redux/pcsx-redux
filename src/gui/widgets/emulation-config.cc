@@ -238,6 +238,12 @@ can slow down emulation to a noticeable extent.)"));
 too soon after a write to it, which on the console
 returns the old value. Pauses when the debugger is
 enabled. Requires the interpreter.)"));
+        changed |= ImGui::Checkbox(_("Modchip in the CD-ROM drive"),
+                                   &debugSettings.get<Emulator::DebugSettings::Modchip>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Some games look for a modchip by asking the drive how
+often it saw the license string. This makes the drive
+answer like one with a modchip, to test or debug such
+checks. All discs work either way.)"));
         changed |= ImGui::Checkbox(_("Catch expansion port accesses"),
                                    &debugSettings.get<Emulator::DebugSettings::EmptyExpansion>().value);
         ImGuiHelpers::ShowHelpMarker(_(R"(Logs reads and writes to the expansion port while no

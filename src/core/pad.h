@@ -54,6 +54,11 @@ class Pads {
     // Rewrites controller bindings saved by the GLFW builds as SDL gamepad buttons.
     // Returns true if the pad's config was migrated.
     static bool migrateControllerBindings(json& pad);
+    // The part of a pad's config that says which key or button does what.
+    static json getBindings(const json& pad);
+    // Copies the bindings of a file into a pad's config, and keeps the config's own where the file has none.
+    // Returns false, with the config untouched, if the file holds no bindings or one that isn't a number.
+    static bool applyBindings(json& pad, const json& bindings);
     virtual void setDefaults() = 0;
     virtual bool configure(PCSX::GUI* gui) = 0;
 

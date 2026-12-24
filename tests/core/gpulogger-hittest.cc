@@ -556,3 +556,32 @@ TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
     ASSERT_NE(nop, nullptr);
     EXPECT_EQ(nop->raw, 0x03123456u);
 }
+
+// U and V are 8 bits: a flipped rectangle counts down through 0, and reads from both ends of its page.
+TEST_F(GPULoggerHitTest, FlippedRectangleReadsBothEndsOfThePage) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0xe1003100});                            // X and Y flip, 15-bit texels, page at 0, 0
+    gp0({0x75808080, xy(100, 100), 0x00000000});  // 8x8 from U = 0, V = 0
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
+    auto reads = [&](int x, int y) {
+        bool found = false;
+        rect->getVertices(
+            [&](auto a, auto b, auto c) {
+                // Two triangles make a rectangle, so each has its bounds.
+                const auto [x0, x1] = std::minmax({int(a.x()), int(b.x()), int(c.x())});
+                const auto [y0, y1] = std::minmax({int(a.y()), int(b.y()), int(c.y())});
+                found |= (x >= x0) && (x < x1) && (y >= y0) && (y < y1);
+            },
+            PCSX::GPU::Logged::PixelOp::READ);
+        return found;
+    };
+    // U goes 1, 0, 255 to 250, and V goes 0, 255 to 249.
+    for (int y : {0, 249, 255}) {
+        for (int x : {0, 1, 250, 255}) EXPECT_TRUE(reads(x, y)) << x << ", " << y;
+        for (int x : {2, 249, 256}) EXPECT_FALSE(reads(x, y)) << x << ", " << y;
+    }
+    for (int y : {1, 248, 256}) EXPECT_FALSE(reads(0, y)) << y;
+}

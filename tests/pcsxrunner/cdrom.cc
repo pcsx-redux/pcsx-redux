@@ -44,6 +44,20 @@ CDROM_TEST(Playback, playback)
 CDROM_TEST(Race, race)
 CDROM_TEST(Errors, errors)
 
+TEST(cdrom, GetIDInterpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/cdrom-getid.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}
+
+TEST(cdrom, GetIDDynarec) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-dofile",
+                        "tests/lua/cdrom-getid.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}
+
 // Boots the test disc through OpenBIOS's shell and kernel loader, with no -loadexe. Passes once
 // the disc's boot executable is in RAM and the CPU is running inside it, fails after 6000 frames.
 TEST(cdrom, OpenBIOSBootsDiscInterpreter) {

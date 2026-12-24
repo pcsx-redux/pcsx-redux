@@ -511,5 +511,6 @@ TEST_F(MemoryExpansion, CartridgeRegisterWidths) {
     EXPECT_EQ(m_mem->read8(0x1f060001), 0x00);
     EXPECT_EQ(m_mem->read8(0x1f060002), 0xfe);
     EXPECT_EQ(m_mem->read16(0x1f060000), 0x00ff);
+    EXPECT_EQ(m_mem->read16(0x1f060002), 0xfffe);
     EXPECT_EQ(m_mem->read32(0x1f060000), 0xfffe00ff);
 }

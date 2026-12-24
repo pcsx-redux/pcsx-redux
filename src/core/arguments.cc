@@ -37,7 +37,12 @@ PCSX::Arguments::Arguments(const PCSX::CommandLine& args) {
     if (args.has("testmode")) m_testModeEnabled = true;
     if (args.has("portable")) m_portable = true;
     auto portablePath = args.value("portable");
-    if (portablePath.has_value()) m_portablePath = portablePath.value();
+    if (portablePath.has_value() && !portablePath->empty()) {
+        // Absolute, as names from the settings are relative to it: prefixing one twice has to be harmless.
+        std::error_code ec;
+        auto absolutePath = std::filesystem::absolute(portablePath.value(), ec);
+        m_portablePath = ec ? std::string(portablePath.value()) : absolutePath.string();
+    }
     if (std::filesystem::exists("pcsx.json")) m_portable = true;
     if (std::filesystem::exists(std::filesystem::path("vsprojects") / "pcsx-redux.sln")) m_portable = true;
     if (std::filesystem::exists(std::filesystem::path("..") / "pcsx-redux.sln")) m_portable = true;

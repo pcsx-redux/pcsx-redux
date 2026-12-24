@@ -118,7 +118,10 @@ void PCSX::Widgets::AllocTrackerViewer::draw(const char* title) {
         if (ImGui::BeginCombo("Arena", arenas[m_selectedArena].name.c_str())) {
             for (size_t i = 0; i < arenas.size(); i++) {
                 bool selected = (i == m_selectedArena);
+                // The guest picks the name
+                ImGui::PushID(int(i));
                 if (ImGui::Selectable(arenas[i].name.c_str(), selected)) m_selectedArena = i;
+                ImGui::PopID();
                 if (selected) ImGui::SetItemDefaultFocus();
             }
             ImGui::EndCombo();

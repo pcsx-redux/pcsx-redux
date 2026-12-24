@@ -259,9 +259,9 @@ void PCSX::Widgets::Registers::draw(PCSX::GUI* gui, PCSX::psxRegisters* register
             ImGui::Text("sz3 : %i", sz3.z);
             auto rgb0 = registers->CP2D.n.rgb0;
             ImGui::Text("rgb0: {%i, %i, %i, %i}", rgb0.r, rgb0.g, rgb0.b, rgb0.c);
-            auto rgb1 = registers->CP2D.n.rgb0;
+            auto rgb1 = registers->CP2D.n.rgb1;
             ImGui::Text("rgb1: {%i, %i, %i, %i}", rgb1.r, rgb1.g, rgb1.b, rgb1.c);
-            auto rgb2 = registers->CP2D.n.rgb0;
+            auto rgb2 = registers->CP2D.n.rgb2;
             ImGui::Text("rgb2: {%i, %i, %i, %i}", rgb2.r, rgb2.g, rgb2.b, rgb2.c);
             if (m_showFixed) {
                 ImGui::Text("mac0: % 3.5f", fixedToFloat(registers->CP2D.n.mac0));

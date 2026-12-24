@@ -192,6 +192,7 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             NextIsBranchSlot{g_emulator->m_cpu->m_nextIsBranchSlot},
             NextSlotBranchPC{g_emulator->m_cpu->m_nextSlotBranchPC},
             ICacheLineTags{},
+            HasLoadInFlight{},
         },
         GPU{},
         SPU{},
@@ -378,6 +379,8 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDSkipCommands{cd->m_skipCommands},
             CDSkipCommandCycle{cd->m_skipCommandCycle},
             CDHasSkipCommands{},
+            CDUnlockStep{cd->m_unlock.m_step},
+            CDUnlocked{cd->m_unlock.m_unlocked},
         },
         PocketStationSlot{},
         PocketStationSlot{},
@@ -436,9 +439,21 @@ void fillThumbnail(PCSX::SaveStates::Thumbnail& thumbnail) {
     }
 }
 
+// The CPU's own fields come back at the end: a state can be taken in the middle of a block, which still reads them.
+struct LoadInFlightExport {
+    LoadInFlightExport() { PCSX::g_emulator->m_cpu->exportDelayedLoad(); }
+    ~LoadInFlightExport() { PCSX::g_emulator->m_cpu->m_delayedLoadInfo = m_saved; }
+    LoadInFlightExport(const LoadInFlightExport&) = delete;
+    LoadInFlightExport& operator=(const LoadInFlightExport&) = delete;
+
+  private:
+    decltype(PCSX::R3000Acpu::m_delayedLoadInfo) m_saved = PCSX::g_emulator->m_cpu->m_delayedLoadInfo;
+};
+
 }  // namespace
 
 std::string PCSX::SaveStates::save() {
+    LoadInFlightExport loadInFlight;
     SaveState state = constructSaveState();
     SaveStateWrapper wrapper(state);
 
@@ -450,6 +465,7 @@ std::string PCSX::SaveStates::save() {
     state.get<MemoryField>().get<BIUWritten>().value = g_emulator->m_mem->getBIUWritten();
     state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
+    state.get<RegistersField>().get<HasLoadInFlight>().value = true;
     state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value = true;
     state.get<CDRomField>().get<CDHasSkipCommands>().value = true;
     fillThumbnail(state.get<ThumbnailField>());
@@ -478,6 +494,7 @@ std::string PCSX::SaveStates::save() {
 }
 
 void PCSX::SaveStates::capture(SaveState& state) {
+    LoadInFlightExport loadInFlight;
     SaveStateWrapper wrapper(state);
 
     state.get<SaveStateInfoField>().get<VersionString>().value = "PCSX-Redux SaveState v4";
@@ -491,6 +508,7 @@ void PCSX::SaveStates::capture(SaveState& state) {
     state.get<MemoryField>().get<BIUWritten>().value = g_emulator->m_mem->getBIUWritten();
     state.get<MemoryField>().get<HasBIUWritten>().value = true;
     state.get<RegistersField>().get<ICacheLineTags>().value = true;
+    state.get<RegistersField>().get<HasLoadInFlight>().value = true;
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
 
@@ -589,6 +607,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_cpu->invalidateCache();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
+    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
@@ -664,31 +683,23 @@ void PCSX::MDEC::serialize(SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& mdecSave = w->state.get<MDECField>();
 
-    mdecSave.get<MDECReg0>().value = mdec.reg0;
-    mdecSave.get<MDECReg1>().value = mdec.reg1;
-    // Both relative to 1MB, modulo 2^32.
-    mdecSave.get<MDECRl>().value = mdec.rl - 0x100000;
-    mdecSave.get<MDECRlEnd>().value = mdec.rl_end - 0x100000;
-    mdecSave.get<MDECBlockBufferPos>().value = mdec.block_buffer_pos;
-    mdecSave.get<MDECBlockBuffer>().copyFrom(mdec.block_buffer);
-    mdecSave.get<MDECDMAADR>().value = mdec.pending_dma1.adr;
-    mdecSave.get<MDECDMABCR>().value = mdec.pending_dma1.bcr;
-    mdecSave.get<MDECDMACHCR>().value = mdec.pending_dma1.chcr;
+    static_assert(sizeof(m_state) == 2560);
+    uint8_t chip[sizeof(m_state)];
+    memcpy(chip, &m_state, sizeof(chip));
+    mdecSave.get<MDECChipVersion>().value = 1;
+    mdecSave.get<MDECChip>().copyFrom(chip);
     for (unsigned i = 0; i < 64; i++) {
-        mdecSave.get<MDECIQY>().value[i].value = m_tables.iqY[i];
-        mdecSave.get<MDECIQUV>().value[i].value = m_tables.iqUV[i];
         mdecSave.get<MDECQTY>().value[i].value = m_tables.qtY[i];
         mdecSave.get<MDECQTUV>().value[i].value = m_tables.qtUV[i];
         mdecSave.get<MDECScaleTable>().value[i].value = m_tables.scale[i];
     }
     // Only deserialisation counts elements, and deserialize() reads a zero count as a state from
     // before these fields existed. Say they are full, or an in-memory capture restores as one.
-    mdecSave.get<MDECIQY>().count = 64;
-    mdecSave.get<MDECIQUV>().count = 64;
+    mdecSave.get<MDECIQY>().count = 0;
+    mdecSave.get<MDECIQUV>().count = 0;
     mdecSave.get<MDECQTY>().count = 64;
     mdecSave.get<MDECQTUV>().count = 64;
     mdecSave.get<MDECScaleTable>().count = 64;
-    mdecSave.get<MDECCustomScale>().value = m_tables.customScale ? 1 : 0;
 }
 
 void PCSX::Counters::serialize(SaveStateWrapper* w) {
@@ -755,6 +766,9 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {
     using namespace PCSX::SaveStates;
+    // Every field is optional for the parser, so a file cut between two of them reads fine. The main RAM is the
+    // first big one.
+    if (data.size() < 0x200000) return false;
     PCSX::Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
     try {
         state.deserialize(&slice, 0);
@@ -779,6 +793,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_allocTracker->reset();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
+    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
     if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();
@@ -796,19 +811,80 @@ bool PCSX::SaveStates::load(std::string_view data) {
     return true;
 }
 
-bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
+namespace {
+
+// What reads the message of a save state file. The message only holds submessages, so it can't start with the
+// bytes of a gzip or zlib header. The file has to be seekable.
+PCSX::IO<PCSX::File> openMessage(PCSX::IO<PCSX::File> file) {
     uint8_t magic[2];
-    if (file->failed() || file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return false;
-    if (magic[0] != 0x1f || magic[1] != 0x8b) return false;
+    if (file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return file;
     file->rSeek(0, SEEK_SET);
+    const bool gzip = (magic[0] == 0x1f) && (magic[1] == 0x8b);
+    const bool zlib = ((magic[0] & 0x8f) == 0x08) && ((((magic[0] << 8) | magic[1]) % 31) == 0);
+    if (!gzip && !zlib) return file;
     // Through IO so that releasing it ends the inflate stream; the input file stays open.
-    IO<File> z(new ZReader(file));
-    if (z->failed()) return false;
-    // The SaveStateInfo message is field 1, so its version string sits in the first few bytes.
-    char head[64];
-    ssize_t n = z->read(head, sizeof(head));
-    if (n <= 0) return false;
-    return std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
+    return new PCSX::ZReader(file);
+}
+
+}  // namespace
+
+bool PCSX::SaveStates::looksLikeSaveState(IO<File> file) {
+    constexpr unsigned c_maxFields = 64;
+    constexpr uint64_t c_maxSize = 64 * 1024 * 1024;
+
+    if (file->failed()) return false;
+    auto in = openMessage(file);
+    if (in->failed()) return false;
+    // The version string is in field 1. That comes first in what we write, but tools editing a state can put
+    // the fields in any order. This only goes forward, since going back means inflating from the start again.
+    auto getVarInt = [&]() -> std::optional<uint64_t> {
+        uint64_t value = 0;
+        for (unsigned shift = 0; shift < 64; shift += 7) {
+            uint8_t byte;
+            if (in->read(&byte, 1) != 1) return std::nullopt;
+            value |= uint64_t(byte & 0x7f) << shift;
+            if ((byte & 0x80) == 0) return value;
+        }
+        return std::nullopt;
+    };
+    uint64_t total = 0;
+    for (unsigned i = 0; i < c_maxFields; i++) {
+        const auto tag = getVarInt();
+        const auto size = getVarInt();
+        if (!tag || !size || ((*tag & 7) != 2) || ((*tag >> 3) == 0)) return false;
+        if (*tag == ((1 << 3) | 2)) {
+            char head[64];
+            const ssize_t n = in->read(head, std::min<uint64_t>(sizeof(head), *size));
+            return (n > 0) && std::string_view(head, n).find("PCSX-Redux SaveState v") != std::string_view::npos;
+        }
+        if (*size > c_maxSize) return false;
+        total += *size;
+        if (total > c_maxSize) return false;
+        in->rSeek(*size, SEEK_CUR);
+    }
+    return false;
+}
+
+std::optional<std::string> PCSX::SaveStates::readFile(IO<File> file) {
+    if (file->failed()) return std::nullopt;
+    auto in = openMessage(file);
+    if (in->failed()) return std::nullopt;
+    const bool compressed = in.isA<ZReader>();
+    std::string data;
+    constexpr size_t c_chunkSize = 1 << 16;
+    while (!in->eof()) {
+        const size_t got = data.size();
+        data.resize(got + c_chunkSize);
+        const ssize_t n = in->read(data.data() + got, c_chunkSize);
+        data.resize(got + std::max<ssize_t>(n, 0));
+        if (n == 0) {
+            if (compressed && !in->eof()) return std::nullopt;
+            break;
+        }
+        // Reading right at the end of an uncompressed file is an error too.
+        if ((n < 0) && !in->eof()) return std::nullopt;
+    }
+    return data;
 }
 
 std::optional<PCSX::SaveStates::Picture> PCSX::SaveStates::readThumbnail(IO<File> file) {
@@ -817,11 +893,8 @@ std::optional<PCSX::SaveStates::Picture> PCSX::SaveStates::readThumbnail(IO<File
     constexpr uint32_t c_maxDimension = 1024;
 
     if (file->failed()) return std::nullopt;
-    uint8_t magic[2];
-    if (file->readAt(magic, sizeof(magic), 0) != ssize_t(sizeof(magic))) return std::nullopt;
-    file->rSeek(0, SEEK_SET);
-    IO<File> in = file;
-    if ((magic[0] == 0x1f) && (magic[1] == 0x8b)) in.setFile(new ZReader(file));
+    auto in = openMessage(file);
+    if (in->failed()) return std::nullopt;
 
     std::string data;
     auto readUpTo = [&](size_t size) {
@@ -948,18 +1021,26 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     using namespace SaveStates;
     reset();
     auto& gpu = w->state.get<GPUField>();
-    restoreStatus(gpu.get<GPUStatus>().value);
     const auto control = gpu.get<GPUControl>().value;
 
     for (unsigned i = 0; i < 256; i++) {
         m_statusControl[i] = getU32(control + i * 4);
     }
 
+    // Older builds kept GPUSTAT apart from these, and GP1(00h) and power-on did not write them: the display
+    // was off and the DMA direction 0 in GPUSTAT only. Their OpenGL renderer had a constant GPUSTAT that says
+    // nothing about either; it is the one with bit 13 clear.
+    const uint32_t status = gpu.get<GPUStatus>().value;
+    if (status & 0x2000) {
+        m_statusControl[3] = 0x03000000 | ((status >> 23) & 1);
+        m_statusControl[4] = 0x04000000 | ((status >> 29) & 3);
+    }
+
     // A v4 state only carries 1MB of VRAM. Restore it into the lower bank and leave
     // the upper one as clearVRAM() sets it on a fresh console of this fitment.
     const bool vram1MB = w->state.get<SaveStateInfoField>().get<Version>().value == 4;
-    restoreState(gpu.get<GPUStatus>().value, reinterpret_cast<const uint16_t*>(gpu.get<GPUVRam>().value),
-                 vram1MB ? 512 : 1024, gpu.get<GPUEnvironment>().value);
+    restoreState(status, reinterpret_cast<const uint16_t*>(gpu.get<GPUVRam>().value), vram1MB ? 512 : 1024,
+                 gpu.get<GPUEnvironment>().value);
     // A state saved before the default range was stored holds a GP1(07h) never written as zero, which
     // those builds read as the default range.
     const bool legacyBeam = !(w->state.get<CountersField>().get<CountersBeam>().value & 1);
@@ -997,7 +1078,6 @@ void PCSX::GPU::snapshot(Snapshot& s) {
 
 void PCSX::GPU::restore(const Snapshot& s) {
     reset();
-    restoreStatus(s.status);
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = s.control[i];
     restoreState(s.status, s.vram.data(), 1024, s.env);
     m_dataRet = s.dataRet;
@@ -1035,13 +1115,6 @@ void PCSX::GPU::restoreState(uint32_t status, const uint16_t* vram, unsigned vra
     m_replayingGP1 = false;
 
     restoreEnvironment(env, status);
-    // The GP1 and environment replays above rebuild the status word from commands, which loses
-    // whatever was set since by other paths (the texpage of the last textured primitive, the
-    // interlace field). The saved word is what the cpu read; that is what it has to read again,
-    // except for the bits readStatus() sets live (IRQ1, DMA request, ready for a command,
-    // ready-for-VRAM): those stay as the replay derived them.
-    constexpr uint32_t derived = 0x1f000000;
-    restoreStatus((status & ~derived) | (readStatusInternal() & derived));
     // The replayed GP1(00h)/GP1(02h) above clear the IRQ1 flag; put back the saved one.
     m_irq1Flag = status & 0x01000000;
 }
@@ -1050,17 +1123,20 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& mdecSave = w->state.get<MDECField>();
 
-    mdec.reg0 = mdecSave.get<MDECReg0>().value;
-    mdec.reg1 = mdecSave.get<MDECReg1>().value;
-    mdec.rl = (mdecSave.get<MDECRl>().value + 0x100000) & ~1;
-    mdec.rl_end = (mdecSave.get<MDECRlEnd>().value + 0x100000) & ~1;
-    // Older states hold part of a host pointer here, which says nothing about the position.
-    const uint32_t pos = mdecSave.get<MDECBlockBufferPos>().value;
-    mdec.block_buffer_pos = pos < sizeof(mdec.block_buffer) ? pos & ~3 : 0;
-    mdecSave.get<MDECBlockBuffer>().copyTo(mdec.block_buffer);
-    mdec.pending_dma1.adr = mdecSave.get<MDECDMAADR>().value;
-    mdec.pending_dma1.bcr = mdecSave.get<MDECDMABCR>().value;
-    mdec.pending_dma1.chcr = mdecSave.get<MDECDMACHCR>().value;
+    if (mdecSave.get<MDECChipVersion>().value == 1) {
+        uint8_t chip[sizeof(m_state)];
+        mdecSave.get<MDECChip>().copyTo(chip);
+        memcpy(&m_state, chip, sizeof(chip));
+        sanitizeState();
+    } else {
+        alignas(4) uint8_t macroblock[768];
+        mdecSave.get<MDECBlockBuffer>().copyTo(macroblock);
+        const uint32_t taken = mdecSave.get<MDECBlockBufferPos>().value;
+        restoreOldState(mdecSave.get<MDECReg0>().value, mdecSave.get<MDECReg1>().value,
+                        (mdecSave.get<MDECRl>().value + 0x100000) & ~1,
+                        (mdecSave.get<MDECRlEnd>().value + 0x100000) & ~1, taken < sizeof(macroblock) ? taken : 0,
+                        macroblock, mdecSave.get<MDECDMAADR>().value, mdecSave.get<MDECDMABCR>().value);
+    }
     // Fields 12-15 were added without a version bump. A state from before them
     // deserialises zero elements into the repeated fields, which would otherwise
     // leave all-zero quant tables and a zero scale matrix. Those emulators always
@@ -1070,13 +1146,14 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
     const bool oldState = mdecSave.get<MDECQTY>().count == 0 || mdecSave.get<MDECQTUV>().count == 0 ||
                           mdecSave.get<MDECScaleTable>().count == 0;
     if (oldState) standardTables_init();
-    for (unsigned i = 0; i < 64; i++) {
-        m_tables.iqY[i] = mdecSave.get<MDECIQY>().value[i].value;
-        m_tables.iqUV[i] = mdecSave.get<MDECIQUV>().value[i].value;
-    }
     if (oldState) {
-        qtab_fromIqtab(m_tables.qtY, m_tables.iqY);
-        qtab_fromIqtab(m_tables.qtUV, m_tables.iqUV);
+        int iqY[64], iqUV[64];
+        for (unsigned i = 0; i < 64; i++) {
+            iqY[i] = mdecSave.get<MDECIQY>().value[i].value;
+            iqUV[i] = mdecSave.get<MDECIQUV>().value[i].value;
+        }
+        qtab_fromIqtab(m_tables.qtY, iqY);
+        qtab_fromIqtab(m_tables.qtUV, iqUV);
         return;
     }
     for (unsigned i = 0; i < 64; i++) {
@@ -1084,7 +1161,6 @@ void PCSX::MDEC::deserialize(const SaveStateWrapper* w) {
         m_tables.qtUV[i] = static_cast<uint8_t>(mdecSave.get<MDECQTUV>().value[i].value);
         m_tables.scale[i] = static_cast<int16_t>(mdecSave.get<MDECScaleTable>().value[i].value);
     }
-    m_tables.customScale = mdecSave.get<MDECCustomScale>().value != 0;
     // Not serialised: an all-zero matrix is what a console holds before MDEC(3).
     scaleTableUploaded =
         std::any_of(std::begin(m_tables.scale), std::end(m_tables.scale), [](int16_t v) { return v != 0; });

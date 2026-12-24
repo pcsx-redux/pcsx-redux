@@ -264,6 +264,7 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                 } else {
                     m_undoResults = std::exchange(m_addressValuePairs, {});
                     m_undoScanType = m_scanType;
+                    m_undoValue = m_value;
                     m_scanType = ScanType::ExactValue;
                 }
             }
@@ -372,6 +373,7 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
 
                 m_undoResults = std::exchange(m_addressValuePairs, {});
                 m_undoScanType = m_scanType;
+                m_undoValue = m_value;
                 std::copy_if(m_undoResults.begin(), m_undoResults.end(), std::back_inserter(m_addressValuePairs),
                              std::not_fn(doesntMatchCriterion));
 
@@ -573,6 +575,7 @@ void PCSX::Widgets::MemoryObserver::undoLastScan() {
     }
     m_addressValuePairs = std::exchange(m_undoResults, {});
     m_scanType = m_undoScanType;
+    m_value = m_undoValue;
 }
 
 uint8_t PCSX::Widgets::MemoryObserver::getStrideFromValueType(ScanValueType valueType) {

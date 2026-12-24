@@ -274,6 +274,8 @@ class GUI final : public UI {
     void setViewport();
     void setFullscreen(bool fullscreen);
     void setRawMouseMotion();
+    // How far the mouse moved this frame, without the window's edges getting in the way of a captured mouse.
+    ImVec2 getMouseMotion();
     bool addLog(LogClass logClass, const std::string &msg) {
         return m_log.addLog(magic_enum::enum_integer(logClass), msg);
     }
@@ -333,6 +335,14 @@ class GUI final : public UI {
 
   private:
     SDL_Window *m_window = nullptr;
+    ImVec2 m_capturedMotion;
+    bool m_captureChordHeld = false;
+    std::vector<std::string> m_droppedFiles;
+    bool m_dropping = false;
+    void openDroppedFiles();
+    bool m_screenSaverBlocked = false;
+    uint64_t m_screenSaverTime = 0;
+    void updateScreenSaver();
     SDL_GLContext m_glContext = nullptr;
     bool m_hasCoreProfile = false;
     int &m_windowPosX = settings.get<WindowPosX>().value;

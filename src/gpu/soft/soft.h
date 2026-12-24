@@ -42,6 +42,9 @@ struct SoftRenderer {
         m_globalTextAddrY = 0;
         m_globalTextTP = GPU::TexDepth::Tex4Bits;
         m_globalTextABR = GPU::BlendFunction::HalfBackAndHalfFront;
+        m_ditherMode = m_useDither == 2;
+        m_textureWindowMaskU = m_textureWindowMaskV = 0;
+        m_textureWindowOffU = m_textureWindowOffV = 0;
         m_drawX = m_drawY = 0;
         m_drawW = m_drawH = 0;
         m_checkMask = false;
@@ -136,7 +139,8 @@ struct SoftRenderer {
     // and walks an integer-aligned blit rectangle. Replaces the previous
     // drawPoly4T<Semi> dispatch from the textured-rect path.
     template <TexMode Tex>
-    void drawSprite(int16_t x, int16_t y, int16_t w, int16_t h, int16_t u, int16_t v, int16_t clX, int16_t clY);
+    void drawSprite(int16_t x, int16_t y, int16_t w, int16_t h, int16_t u, int16_t v, int16_t clX, int16_t clY,
+                    bool xflip, bool yflip);
 
     struct Point {
         int32_t x;
@@ -189,7 +193,6 @@ struct SoftRenderer {
     // the open-bus prefill on a 1MB fitment). Synced with m_vramHeight.
     int m_vramYMask = VRAM_Y_MASK;
     SoftDisplay m_softDisplay;
-    int32_t m_statusRet;
     bool m_disableTexturesInPolygons = false;
     bool m_disableTexturesInRectangles = false;
 
