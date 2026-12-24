@@ -41,7 +41,7 @@ class PatchManager {
     };
 
     int getNumPatches() const { return (int)m_patches.size(); }
-    Patch& getPatch(int index) { return m_patches[index]; }
+    const Patch& getPatch(int index) const { return m_patches[index]; }
 
     int registerPatch(uint32_t address, Patch::Type type);
     int findPatch(uint32_t address) const;
