@@ -341,6 +341,42 @@ TEST_F(MemoryBusError, PartialStoresMergeWithALuaDevice) {
     EXPECT_EQ(luaNumber("stored"), double(0x1122aabb));
 }
 
+// In data cache mode a cached load from RAM fills a scratchpad word, and a store doesn't. The word SWL
+// and SWR merge into isn't loaded by the guest, so it fills nothing. The dynarecs read it with read32Masked.
+TEST_F(MemoryBusError, PartialStoresLeaveTheScratchpadAlone) {
+    m_mem->write32(0xfffe0130, 0x1e980);
+    auto scratchpad = [this]() { return m_mem->read32(0x9f800010); };
+    m_mem->write32(0xa0020010, 0x11223344);
+    m_mem->write32(0x9f800010, 0xdeadbeef);
+    EXPECT_FALSE(storeTakesBusError(c_opSWL, 0x80020010, 1, 0xaabbccdd));
+    EXPECT_EQ(m_mem->read32(0xa0020010), 0x1122aabbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    EXPECT_FALSE(storeTakesBusError(c_opSWR, 0x80020010, 1, 0xaabbccdd));
+    EXPECT_EQ(m_mem->read32(0xa0020010), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    EXPECT_EQ(m_mem->read32Masked(0x80020010, 0), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    // LWL and LWR are loads.
+    EXPECT_EQ(m_mem->read32Masked(0x80020010, PCSX::Memory::leftByteMask(1)), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xbbccddbbu);
+}
+
+// The bytes SWL and SWR keep read as 0 from a FIFO, but the same low address bits are the i-cache when it is isolated,
+// and RAM in the msan range.
+TEST_F(MemoryBusError, PartialStoresOnlySkipRealFIFOs) {
+    m_mem->write32(0xfffe0130, 0x1e988);
+    auto& status = m_emulator->m_cpu->m_regs.CP0.n.Status;
+    status |= 0x10000;
+    m_mem->write32(0x9f801810, 0x11223344);
+    EXPECT_EQ(m_mem->read32Masked(0x9f801810, 0), 0x11223344u);
+    status &= ~0x10000;
+    m_mem->initMsan(true);
+    const uint32_t start = m_mem->msanAlloc(0x20000000);
+    ASSERT_EQ(start & 0xf0000000, 0x20000000u);
+    m_mem->write32(0x3f801810, 0x55667788);
+    EXPECT_EQ(m_mem->read32Masked(0x3f801810, 0), 0x55667788u);
+}
+
 TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
     lua("function UnknownMemoryWrite(address, size, value) stores = (stores or 0) + 1 return true end");
     int stores = 0;

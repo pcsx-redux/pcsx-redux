@@ -401,7 +401,7 @@ void PCSX::R3000Acpu::logA0KernelCall(uint32_t call) {
             break;
         }
         case 0x32: {
-            g_system->log(LogClass::KERNEL, "\"%s\", 0x%08x)", n.a0, n.a1);
+            g_system->log(LogClass::KERNEL, "0x%08x:\"%s\", 0x%08x)", n.a0, s0, n.a1);
             break;
         }
         case 0x33: {

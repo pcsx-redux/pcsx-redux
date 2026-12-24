@@ -335,6 +335,8 @@ class R3000Acpu {
         clean = true;
         return RunSliceResult::Unsupported;
     }
+    // True inside RunUntil and RunSlice, which run guest code at the caller's request, not in real time.
+    bool isRunningOnDemand() const { return m_inRunUntil; }
     // Asks the running RunSlice to end at its next clean boundary. A no-op outside one.
     void stopSlice() {
         if (m_inRunSlice) m_stopSlice = true;

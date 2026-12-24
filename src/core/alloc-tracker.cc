@@ -74,20 +74,13 @@ void PCSX::AllocTracker::reset() {
     // debugger is still alive. Do not move it back up: a destroyed unique_ptr
     // is not guaranteed to read as null, so the check below cannot catch that.
     bool debuggerAlive = g_emulator && g_emulator->m_debug;
-    for (auto& arena : m_arenas) {
-        if (debuggerAlive) {
-            for (auto* bp : arena.breakpoints) {
-                g_emulator->m_debug->removeBreakpoint(bp);
-            }
-        }
-        arena.breakpoints.clear();
-    }
+    if (debuggerAlive) g_emulator->m_debug->removeBreakpoints(m_entryBreakpoints);
     // A pending capture's one-shot normally deletes itself by returning false,
     // but one whose return never arrives stays armed. Nothing else removes it,
     // so track them by id and tear them down here explicitly.
     if (debuggerAlive) {
         for (auto& pending : m_pendingBreakpoints) {
-            if (pending.second) g_emulator->m_debug->removeBreakpoint(pending.second);
+            g_emulator->m_debug->removeBreakpoints(pending.second);
         }
     }
     m_pendingBreakpoints.clear();
@@ -166,7 +159,7 @@ void PCSX::AllocTracker::installBreakpoints(size_t arenaIndex) {
                 // Keep the breakpoint, and never pause: this is an observer.
                 return true;
             });
-        arena.breakpoints.push_back(bp);
+        m_entryBreakpoints.push_back(bp);
     }
 }
 
@@ -178,8 +171,11 @@ void PCSX::AllocTracker::onEntry(size_t arenaIndex, const pcsx_AllocEntry& entry
         // The allocator's own calls run on a stack below the frame it was
         // entered with. An entry above that frame, or level with it but from a
         // different return address (a tail call keeps ra), means the call we
-        // are waiting on was abandoned and its return will never fire.
-        bool abandoned = regs.sp > arena.captureSp || (regs.sp == arena.captureSp && regs.ra != arena.captureRa);
+        // are waiting on was abandoned and its return will never fire. Neither
+        // will one whose breakpoint the user removed.
+        auto pending = m_pendingBreakpoints.find(arena.captureId);
+        bool abandoned = pending == m_pendingBreakpoints.end() || pending->second.empty() ||
+                         regs.sp > arena.captureSp || (regs.sp == arena.captureSp && regs.ra != arena.captureRa);
         if (!abandoned) return;
         dropCapture(arenaIndex);
     }
@@ -245,7 +241,6 @@ void PCSX::AllocTracker::captureReturn(size_t arenaIndex, const pcsx_AllocEntry&
     arena.captureSp = sp;
     arena.captureRa = ra;
     arena.captureId = id;
-    m_pendingBreakpoints[id] = nullptr;
 
     auto* bp = g_emulator->m_debug->addBreakpoint(
         ra, Debug::BreakpointType::Exec, 4, _("Allocator tracker return"),
@@ -257,24 +252,22 @@ void PCSX::AllocTracker::captureReturn(size_t arenaIndex, const pcsx_AllocEntry&
             if (g_emulator->m_cpu->m_regs.GPR.n.sp != sp) return true;
             m_pendingCaptures--;
             if (arenaIndex < m_arenas.size() && m_arenas[arenaIndex].depth > 0) m_arenas[arenaIndex].depth--;
-            // Forget the id before returning false, or reset() will try to
-            // remove a breakpoint the debugger is about to delete.
+            // The list has to be empty when it goes: its breakpoints point back
+            // at it.
+            m_pendingBreakpoints[id].clear();
             m_pendingBreakpoints.erase(id);
             onReturn(arenaIndex, entry, requestedSize, oldPointer, g_emulator->m_cpu->m_regs.GPR.n.v0, ra);
             // One-shot: the invoker returning false deletes the breakpoint.
             return false;
         });
-    auto it = m_pendingBreakpoints.find(id);
-    // The invoker can fire before this assignment only if the guest ran in
-    // between, which it cannot: addBreakpoint does not execute anything.
-    if (it != m_pendingBreakpoints.end()) it->second = bp;
+    m_pendingBreakpoints[id].push_back(bp);
 }
 
 void PCSX::AllocTracker::dropCapture(size_t arenaIndex) {
     auto& arena = m_arenas[arenaIndex];
     auto it = m_pendingBreakpoints.find(arena.captureId);
     if (it != m_pendingBreakpoints.end()) {
-        if (it->second) g_emulator->m_debug->removeBreakpoint(it->second);
+        g_emulator->m_debug->removeBreakpoints(it->second);
         m_pendingBreakpoints.erase(it);
         if (m_pendingCaptures > 0) m_pendingCaptures--;
     }

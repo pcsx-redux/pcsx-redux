@@ -145,6 +145,8 @@ bool PCSX::PPF::load(std::filesystem::path iso) {
     }
 
     auto patchDataPosition = ppf->rTell();
+    // cut short in its headers
+    if (patchDataPosition > ppf->size()) return false;
     auto patchDataLen = ppf->size() - patchDataPosition;
     // probing for a file_id.diz
     if (version != 0) {
@@ -178,7 +180,8 @@ bool PCSX::PPF::load(std::filesystem::path iso) {
         uint32_t pos = version == 2 ? patches->read<uint64_t>() : patches->read<uint32_t>();
         uint32_t len = patches->read<uint8_t>();
         uint8_t data[256];
-        patches->read(data, len);
+        // cut short in the middle of a record
+        if (patches->read(data, len) != ssize_t(len)) break;
         if (hasUndo) patches->skip(len);
 
         uint32_t lba = pos / 2352;
@@ -243,7 +246,7 @@ void PCSX::PPF::calculatePatch(const uint8_t* in, const uint8_t* out, IEC60908b:
 void PCSX::PPF::injectPatch(std::string_view data, uint32_t offset, IEC60908b::MSF msf) {
     uint32_t end = offset + data.size();
     if (end > 2352) {
-        auto sub = data.substr(0, 2352 - data.size());
+        auto sub = data.substr(0, 2352 - offset);
         injectPatch(sub, offset, msf++);
         injectPatch(data.substr(sub.size()), 0, msf);
         return;

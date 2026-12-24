@@ -49,9 +49,8 @@ class HW {
     void clearDelaySizeBit30(uint32_t hwadd);
     void writeDPCR(uint32_t value);
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
-    uint32_t dma1BlocksInWindow(uint32_t madr, uint32_t bcr);
-    uint32_t dma1End(uint32_t madr);
+    bool dma0Waits() const;
+    bool dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
     bool dma2(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma3(uint32_t madr, uint32_t bcr, uint32_t chcr);
 
@@ -59,6 +58,7 @@ class HW {
     void dmaExec(uint32_t chcr) {
         auto &mem = g_emulator->m_mem;
         uint32_t written = chcr;
+        const bool wasBusy = mem->template getCHCR<n>() & 0x01000000;
         if constexpr (n == 6) {
             // Only bits 24, 28 and 30 of DMA6 CHCR are writable; bit 1 (step backwards) always reads 1.
             chcr = (chcr & 0x51000000) | 0x00000002;
@@ -67,6 +67,16 @@ class HW {
         }
         mem->setCHCR<n>(chcr);
         if (!(chcr & 0x01000000)) dmaBusyCleared(n);
+        // The words are moved at once here, and the channel stays busy until its event, or a DMA0 until the MDEC has
+        // taken them all. BCR has counted down to 0 by then, which isn't the 10000h blocks it would be for a new
+        // transfer.
+        if constexpr (n <= 2) {
+            constexpr Schedule c_events[] = {Schedule::MDECINDMA, Schedule::MDECOUTDMA, Schedule::GPUDMA};
+            if (wasBusy && ((chcr & 0x01000600) == 0x01000200) && ((mem->template getBCR<n>() >> 16) == 0) &&
+                (g_emulator->m_cpu->isScheduled(c_events[n]) || ((n == 0) && dma0Waits()))) {
+                return;
+            }
+        }
         if ((chcr & 0x01000000) && mem->template isDMAEnabled<n>()) {
             uint32_t madr = mem->template getMADR<n>();
             auto &events = *g_emulator->m_hwEvents;
@@ -80,11 +90,14 @@ class HW {
                 madr &= 0x7ffffc;
             }
             uint32_t bcr = mem->template getBCR<n>();
+            // A block size of 0 is 10000h words; only DMA0 and DMA2 move them here, the others move nothing.
+            const uint32_t blockSize = ((n == 0) || (n == 2)) ? Memory::dmaCount(bcr & 0xffff) : (bcr & 0xffff);
             uint32_t mode = (chcr & 0x00000600) >> 9;
             if constexpr (n == 0) {
                 dma0(madr, bcr, chcr);
             } else if constexpr (n == 1) {
-                dma1(madr, bcr, chcr);
+                // It sets MADR and BCR as its words go out, which may be later.
+                if (dma1(madr, bcr, chcr)) return;
             } else if constexpr (n == 2) {
                 if (dma2(madr, bcr, chcr)) return;
             } else if constexpr (n == 3) {
@@ -149,29 +162,23 @@ class HW {
                     mem->dmaInterruptError();
                 }
             } else {
-                uint32_t blocSize = bcr >> 16;
-                if (blocSize == 0) blocSize = 0x10000;
-                uint32_t size = blocSize * (bcr & 0xffff);
-                // The MDEC takes a block size of 0 as 10000h words.
-                if ((n == 0) && ((bcr & 0xffff) == 0)) size = blocSize * 0x10000;
+                uint32_t size = Memory::dmaCount(bcr >> 16) * blockSize;
                 madr = madr + size * 4;
             }
             if constexpr ((n == 0) || (n == 1) || (n == 2) || (n == 4)) {
                 // A block that leaves the window stops the channel: MADR and BCR stay at that block.
                 const uint32_t start = mem->template getMADR<n>() & 0x7ffffc;
-                const uint64_t blockBytes = uint64_t(((n == 0) && !(bcr & 0xffff)) ? 0x10000 : bcr & 0xffff) * 4;
-                const uint32_t blocks = (bcr >> 16) ? bcr >> 16 : 0x10000;
+                const uint64_t blockBytes = uint64_t(blockSize) * 4;
+                const uint32_t blocks = Memory::dmaCount(bcr >> 16);
                 const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
                 if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
-                    uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;
-                    if constexpr (n == 1) moved = dma1BlocksInWindow(start, bcr);
+                    const uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;
                     mem->template setMADR<n>(start + moved * blockBytes);
                     mem->template setBCR<n>(((blocks - moved) << 16) | (bcr & 0xffff));
                     mem->dmaInterruptError();
                     return;
                 }
             }
-            if constexpr (n == 1) madr = dma1End(madr);
             mem->template setMADR<n>(madr);
             if (mode == 0) {
                 mem->template setBCR<n>(bcr & 0xffff0000);

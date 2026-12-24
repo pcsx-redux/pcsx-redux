@@ -387,7 +387,7 @@ bool PCSX::Debug::triggerBP(Breakpoint* bp, uint32_t address, unsigned width, co
     if (bp) {
         name = bp->name();
         keepBP = bp->trigger(address, width, cause);
-        if (keepBP) m_lastBP = bp;
+        if (keepBP && !bp->m_dead) m_lastBP = bp;
     } else {
         g_system->pause();
     }
@@ -491,8 +491,25 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
         auto it = torun.begin();
         auto bp = &*it;
         torun.erase(it);
-        if (!triggerBP(bp, address, width, cause)) delete bp;
+        bp->m_running++;
+        const bool keepBP = triggerBP(bp, address, width, cause);
+        bp->m_running--;
+        if (!keepBP || bp->m_dead) removeBreakpoint(bp);
     }
+}
+
+void PCSX::Debug::removeBreakpoint(const Breakpoint* bp_) {
+    auto bp = const_cast<Breakpoint*>(bp_);
+    if (m_lastBP == bp) m_lastBP = nullptr;
+    if (!bp->m_running) {
+        delete bp;
+        return;
+    }
+    // Out of every list, so nothing finds, triggers or removes it again.
+    bp->m_dead = true;
+    bp->BreakpointTreeType::Node::unlink();
+    bp->BreakpointUserListType::Node::unlink();
+    bp->BreakpointTemporaryListType::Node::unlink();
 }
 
 std::string PCSX::Debug::generateFlowIDC() {
