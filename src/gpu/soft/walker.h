@@ -201,7 +201,7 @@ class GouraudWalker {
 // Flat counterpart to GouraudWalker. The line dispatcher hands both
 // walkers the raw GP0 command-color words; the gouraud walker needs the
 // full 24-bit BGR888 to interpolate per channel, while the flat walker
-// only needs the converted BGR555. Doing the BGR888 -> BGR555 conversion
+// converts it once and keeps it for dithering. Doing the conversion
 // here keeps `LineColorWalker<Shading> walker(rgb0, rgb1, steps)` a
 // single uniform entry point for both shading modes; rgb1 / steps are
 // unused on the flat path.

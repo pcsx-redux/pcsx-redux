@@ -1362,12 +1362,17 @@ void PCSX::OpenGL_GPU::drawPixel(int x, int y, uint32_t color, uint16_t flags) {
 // Lines are stepped here, pixel by pixel, the same way as the soft renderer: a Bresenham walk whose
 // initial error term is 3 * dy - dx for x-major lines and 2 * dx - dy for y-major ones, and a colour
 // interpolated per step along the major axis. Each pixel is emitted as a 1x1 quad of constant colour.
-// As in the soft renderer, the first colour goes to the left end (or the top end of a vertical line),
-// whichever vertex that is.
+// As in the soft renderer, a line is drawn from its left end (or the top end of a vertical line), and the
+// colours go with their vertices.
 void PCSX::OpenGL_GPU::drawLine(int x0, int y0, uint32_t color0, int x1, int y1, uint32_t color1, uint16_t flags) {
     if (x0 == x1 && y0 == y1) {
         drawPixel(x0, y0, color0, flags);
         return;
+    }
+    if ((x1 < x0) || ((x1 == x0) && (y1 < y0))) {
+        std::swap(x0, x1);
+        std::swap(y0, y1);
+        std::swap(color0, color1);
     }
 
     auto lerp = [color0, color1](int step, int steps) -> uint32_t {
@@ -1397,10 +1402,6 @@ void PCSX::OpenGL_GPU::drawLine(int x0, int y0, uint32_t color0, int x1, int y1,
         return;
     }
 
-    if (x1 < x0) {
-        std::swap(x0, x1);
-        std::swap(y0, y1);
-    }
     const int dx = x1 - x0;
     const int dy = y1 - y0;
     const int ady = std::abs(dy);
