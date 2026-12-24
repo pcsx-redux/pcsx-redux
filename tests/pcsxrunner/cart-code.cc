@@ -71,7 +71,7 @@ std::vector<uint8_t> loopAndCalls() {
 // Calls a function twice. The second time there is nothing behind the second bank, at 1f040000, any more: its code
 // reads as an opcode that doesn't exist, and the exception handler exits with 0. The one at 1f03fff8 starts in the
 // first bank and runs into the second. The one at 1f040400 takes the second bank away by itself, so already the first
-// call must not return.
+// call must not return. In the other two, an exception before the first call returns exits with 1.
 std::vector<uint8_t> bankChange(uint32_t function) {
     const bool isGoneAtOnce = function == 0xbf040400;
     std::vector<uint8_t> rom(0x40000, 0xff);
@@ -82,9 +82,9 @@ std::vector<uint8_t> bankChange(uint32_t function) {
               0x3c093c1a,                              // lui   $t1, 0x3c1a
               0x35291f80,                              // ori   $t1, 0x1f80
               0xad090080,                              // sw    $t1, 0x80($t0)    lui $k0, 0x1f80
-              0x3c09a740,                              // lui   $t1, 0xa740
+              0x3c09a753,                              // lui   $t1, 0xa753
               0x35292082,                              // ori   $t1, 0x2082
-              0xad090084,                              // sw    $t1, 0x84($t0)    sh  $zero, 0x2082($k0)
+              0xad090084,                              // sw    $t1, 0x84($t0)    sh  $s3, 0x2082($k0)
               0x3c091000,                              // lui   $t1, 0x1000
               0x3529ffff,                              // ori   $t1, 0xffff
               0xad090088,                              // sw    $t1, 0x88($t0)    b   .
@@ -94,8 +94,10 @@ std::vector<uint8_t> bankChange(uint32_t function) {
               0x24090044,                              // li    $t1, 0x44
               0x3c100000 | (function >> 16),           // lui   $s0, function
               0x36100000 | (function & 0xffff),        // ori   $s0, function
+              0x24130000 | (isGoneAtOnce ? 0u : 1u),   // li    $s3, 0 or 1
               0x0200f809,                              // jalr  $s0
               0x00000000,                              // nop
+              0x24130000,                              // li    $s3, 0
               isGoneAtOnce ? 0x10000004 : 0x3c0a1f06,  // b to the exit with 1, or lui $t2, 0x1f06
               0x24090001,                              // li    $t1, 1
               0xa1490001,                              // sb    $t1, 1($t2)
@@ -111,6 +113,35 @@ std::vector<uint8_t> bankChange(uint32_t function) {
     put32(rom, 0, {0x03e00008, 0x00000000});  // jr $ra; nop
     // lui $t2, 0x1f06; li $t1, 1; sb $t1, 1($t2); nop; jr $ra; nop
     put32(rom, 0x400, {0x3c0a1f06, 0x24090001, 0xa1490001, 0x00000000, 0x03e00008, 0x00000000});
+    return rom;
+}
+
+// Reads the second bank from the first one, twice, by the same code. It is gone the second time.
+std::vector<uint8_t> bankRead() {
+    std::vector<uint8_t> rom(0x40000, 0xff);
+    put32(rom, 0, {0x12345678});
+    put32(rom, 0x100,
+          {
+              0x0fc00140,  // jal   0x1f000500
+              0x00000000,  // nop
+              0x3c081234,  // lui   $t0, 0x1234
+              0x35085678,  // ori   $t0, 0x5678
+              0x00488026,  // xor   $s0, $v0, $t0
+              0x3c0a1f06,  // lui   $t2, 0x1f06
+              0x24090001,  // li    $t1, 1
+              0xa1490001,  // sb    $t1, 1($t2)
+              0x0fc00140,  // jal   0x1f000500
+              0x00000000,  // nop
+              0x00401027,  // nor   $v0, $v0, $zero
+              0x02028025,  // or    $s0, $s0, $v0
+              0x0010482b,  // sltu  $t1, $zero, $s0
+              0x3c081f80,  // lui   $t0, 0x1f80
+              0xa5092082,  // sh    $t1, 0x2082($t0)
+              0x1000ffff,  // b     .
+              0x00000000,  // nop
+          });
+    put32(rom, 0x500,
+          {0x3c081f04, 0x8d020000, 0x03e00008, 0x00000000});  // lui $t0, 0x1f04; lw $v0, 0($t0); jr $ra; nop
     return rom;
 }
 
@@ -156,6 +187,13 @@ TEST(CartCode, IntoAnotherBankInterpreter) {
 }
 TEST(CartCode, IntoAnotherBankDynarec) {
     EXPECT_EQ(runCart("pcsx-redux-cart-into-dynarec", "-dynarec", bankChange(0xbf03fff8)), 0);
+}
+
+TEST(CartCode, ReadsAnotherBankInterpreter) {
+    EXPECT_EQ(runCart("pcsx-redux-cart-read-interpreter", "-interpreter", bankRead()), 0);
+}
+TEST(CartCode, ReadsAnotherBankDynarec) {
+    EXPECT_EQ(runCart("pcsx-redux-cart-read-dynarec", "-dynarec", bankRead()), 0);
 }
 
 TEST(CartCode, ChangesItsOwnBankInterpreter) {
