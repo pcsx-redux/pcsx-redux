@@ -135,6 +135,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\openbios-fallback.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\fetch-faults.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\odd-opcodes.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

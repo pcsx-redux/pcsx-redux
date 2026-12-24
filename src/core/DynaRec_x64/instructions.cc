@@ -1680,11 +1680,11 @@ void DynaRecCPU::recJR(uint32_t code) {
     m_pcWrittenBack = true;
 
     if (m_gprs[_Rs_].isConst()) {
-        gen.mov(dword[contextPointer + PC_OFFSET], m_gprs[_Rs_].val & ~3);  // force align jump address
-        m_linkedPC = m_gprs[_Rs_].val;
+        gen.mov(dword[contextPointer + PC_OFFSET], m_gprs[_Rs_].val);
+        // The dispatcher raises the exception for an address that is not aligned
+        if (!(m_gprs[_Rs_].val & 3)) m_linkedPC = m_gprs[_Rs_].val;
     } else {
         allocateReg(_Rs_);
-        // PC will get force aligned in the dispatcher since it discards the 2 lower bits
         gen.mov(dword[contextPointer + PC_OFFSET], m_gprs[_Rs_].allocatedReg);
     }
 }

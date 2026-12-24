@@ -518,7 +518,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         m_runtimeLoadDelay.index = load.index;
         m_runtimeLoadDelay.value = (m_regs.GPR.r[load.index] & load.mask) | load.value;
     }
-    static void recErrorWrapper(DynaRecCPU* that) { that->error(); }
+    static bool invalidBlockWrapper(DynaRecCPU* that) { return that->invalidBlock(); }
 
     static void signalShellReached(DynaRecCPU* that);
     static DynarecCallback enterUncachedBlockWrapper(DynaRecCPU* that) { return that->enterUncachedBlock(); }
@@ -549,7 +549,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         if (op == 2 || op == 3) return (pc & 0xf0000000) | ((code & 0x03ffffff) << 2);
         if (op == 0 && (code & 0x3e) == 0x08) {
             const unsigned rs = (code >> 21) & 0x1f;
-            if (m_gprs[rs].isConst()) return m_gprs[rs].val & ~3;
+            if (m_gprs[rs].isConst()) return m_gprs[rs].val;
         }
         return std::nullopt;
     }
@@ -588,11 +588,11 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     DynarecCallback* getBlockPointer(uint32_t pc);
     DynarecCallback enterUncachedBlock();
     DynarecCallback recompile(uint32_t pc, bool fullLoadDelayEmulation, bool align = true);
-    void error();
+    bool invalidBlock();
     void flushCache();
     void handleLinking();
     void handleShellReached();
-    void emitBlockLookup();
+    void emitBlockLookup(Xbyak::Label& misaligned);
 
     std::string m_symbols;
     RecompilerProfiler<10000000> m_profiler;

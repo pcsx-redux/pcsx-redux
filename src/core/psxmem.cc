@@ -511,6 +511,9 @@ uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
         const uint32_t offset = address & 0xffff;
         if ((readType == ReadType::Data) && loadFillsScratchpad(address)) [[unlikely]] fillScratchpad(address);
         return SWAP_LEu32(*(uint32_t *)(pointer + offset));
+    } else if ((readType == ReadType::Instr) && fetchFaults(address)) {
+        g_emulator->m_cpu->fetchFaulted(address);
+        return 0xffffffff;
     } else if (takeBusError(address, false)) [[unlikely]] {
         return busErrorRead(address, 4);
     } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
@@ -1005,6 +1008,23 @@ bool PCSX::Memory::decodesBusError(uint32_t address) const {
     }
     if (physical >= 0x1fc00000) return pastWindow(physical - 0x1fc00000, readHardwareRegister<0x1010>());
     return false;
+}
+
+/* As measured on SCPH-1000, 1001, 5501, 7001 and 9002 (nugget tests/cpu/fetch-map). A fetch faults where a load does,
+   and in the scratchpad through KUSEG and KSEG0 too. I/O registers and the bases of the expansion regions answer it.
+   The gaps between regions, 512MB to 2GB, and KSEG2 were each tried at one address or more. 1FB00000h faults on a
+   console too, but here the DTL-H2000's SRAM is there. */
+bool PCSX::Memory::fetchFaults(uint32_t address) const {
+    const uint32_t segment = address >> 29;
+    const uint32_t physical = address & 0x1fffffff;
+    if (m_readLUT[address >> 16]) return false;
+    bool faults = (segment != 0) && (segment != 4) && (segment != 5);
+    faults = faults || ((physical >= 0x01000000) && (physical < 0x1f000000));
+    faults = faults || ((physical >= 0x1f804000) && (physical < 0x1fa00000));
+    faults = faults || decodesBusError(address);
+    // The scratchpad isn't unknown memory
+    const bool scratchpad = (physical >= 0x1f800000) && (physical < 0x1f801000);
+    return scratchpad || (faults && !luaHandlesUnknown(false));
 }
 
 bool PCSX::Memory::inEmptyExpansion(uint32_t address) const {

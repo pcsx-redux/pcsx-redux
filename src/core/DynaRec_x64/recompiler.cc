@@ -52,8 +52,10 @@ bool DynaRecCPU::Init() {
 
     // For every 64KB page of memory, we can have 64*1024/4 unique blocks = 0x4000
     // Hence the multiplications below
-    for (int page = 0; page < ramPages; page++) {          // Map RAM to the recompiler LUT
-        const auto pointer = &m_ramBlocks[page * 0x4000];  // Get a pointer to the page of RAM blocks
+    // Map RAM and its mirrors to the recompiler LUT
+    for (int page = 0; page < 0x80; page++) {
+        // Get a pointer to the page of RAM blocks
+        const auto pointer = &m_ramBlocks[(page % ramPages) * 0x4000];
         m_recompilerLUT[page + 0x0000] = pointer;          // Map KUSEG, KSEG0 and KSEG1 RAM respectively
         m_recompilerLUT[page + 0x8000] = pointer;
         m_recompilerLUT[page + 0xA000] = m_uncachedEntries;
@@ -144,11 +146,16 @@ void DynaRecCPU::signalShellReached(DynaRecCPU* that) {
     }
 }
 
-void DynaRecCPU::error() {
+// There are no blocks for the PC, or it is not word aligned. Raises the exception a console raises there, and returns
+// true to go on in the handler. Otherwise it is code we can't compile, in I/O registers, an expansion region other than
+// a cartridge's ROM, or MSAN memory.
+bool DynaRecCPU::invalidBlock() {
     const uint32_t pc = m_regs.pc;  // the reset changes it
+    if (failedFetch()) return true;
     PCSX::g_system->hardReset();
     PCSX::g_system->pause();
     PCSX::g_system->message("Unrecoverable error while running recompiler\nProgram counter: %08X\n", pc);
+    return false;
 }
 
 void DynaRecCPU::uncompileAll() {
@@ -188,11 +195,14 @@ void DynaRecCPU::flushCache() {
     uncompileAll();    // Mark all blocks as uncompiled
 }
 
-void DynaRecCPU::emitBlockLookup() {
+// Goes to the label if the PC is not word aligned.
+void DynaRecCPU::emitBlockLookup(Xbyak::Label& misaligned) {
     const auto lutOffset = (size_t)m_recompilerLUT - (size_t)this;
 
     gen.mov(ecx, dword[contextPointer + PC_OFFSET]);  // ecx = pc
     gen.mov(edx, ecx);                                // edx = pc
+    gen.test(cl, 3);
+    gen.jnz(misaligned, Xbyak::CodeGenerator::T_NEAR);
     gen.shr(ecx, 16);                                 // ecx = pc >> 16
     gen.and_(edx, 0xfffc);                            // edx = index into the recompiler LUT page, multiplied by 4
 
@@ -208,7 +218,7 @@ void DynaRecCPU::emitBlockLookup() {
 }
 
 void DynaRecCPU::emitDispatcher() {
-    Xbyak::Label done;
+    Xbyak::Label done, misaligned;
 
     gen.align(16);
     m_dispatcher = gen.getCurr<DynarecCallback>();
@@ -228,7 +238,7 @@ void DynaRecCPU::emitDispatcher() {
         gen.sub(rsp, 32);
     }
 
-    emitBlockLookup();  // Look up block
+    emitBlockLookup(misaligned);  // Look up block
 
     // Code to be executed after each block
     // Blocks will jmp to here
@@ -243,7 +253,7 @@ void DynaRecCPU::emitDispatcher() {
     gen.mov(runningPointer, (uintptr_t)PCSX::g_system->quittingPtr());  // Load pointer to "quitting" variable
     gen.test(Xbyak::util::byte[runningPointer], 1);                     // Check if PCSX::g_system->running is true
     gen.jnz(done);                                                      // If it is, return
-    emitBlockLookup();                                                  // Otherwise, look up next block
+    emitBlockLookup(misaligned);                                        // Otherwise, look up next block
 
     gen.align(16);
     // Code for exiting JIT context
@@ -281,12 +291,16 @@ void DynaRecCPU::emitDispatcher() {
     gen.callFunc(enterUncachedBlockWrapper);  // Returns pointer to the block's code
     gen.jmp(rax);
 
-    // Code for when the block we've jumped to is invalid. Throws an error and exits
+    // Code for when the block we've jumped to is invalid. Goes on in the exception handler, or throws an error and
+    // exits
     gen.align(16);
     m_invalidBlock = gen.getCurr<DynarecCallback>();
+    gen.L(misaligned);
 
-    loadThisPointer(arg1.cvt64());  // Throw recompiler error
-    gen.callFunc(recErrorWrapper);
+    loadThisPointer(arg1.cvt64());
+    gen.callFunc(invalidBlockWrapper);
+    gen.test(al, al);
+    gen.jnz((void*)m_returnFromBlock);
     gen.jmp(done);  // Exit
 
     // Code that will invalidate all RAM blocks when FlushCache is called
@@ -375,8 +389,8 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
     m_gteQueue.count = 0;
     auto& memory = PCSX::g_emulator->m_mem;
 
-    // If we somehow ended up compiling a block at an invalid PC, throw an error.
-    if (!isPcValid(m_pc)) return m_invalidBlock;
+    // Nothing to compile there. RAM_SIZE can leave holes in the RAM pages.
+    if (!isPcValid(m_pc) || !memory->getPointer<uint32_t>(m_pc)) return m_invalidBlock;
 
     const auto startingPC = m_pc;
     unsigned count = 0;  // How many instructions have we compiled?
@@ -430,11 +444,15 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         gen.L(noPendingWrites);
     }
 
-    const auto shouldContinue = [this, &count]() {
+    const auto shouldContinue = [this, &count, &memory]() {
         if (m_nextIsDelaySlot) {
             return true;
         }
         if (m_stopCompiling) {
+            return false;
+        }
+        // The next instruction isn't there. The dispatcher raises the exception once the PC is at it.
+        if (!memory->getPointer<uint32_t>(m_pc)) {
             return false;
         }
         if (count >= MAX_BLOCK_SIZE && !m_delayedLoadInfo[0].active && !m_delayedLoadInfo[1].active) {
@@ -461,7 +479,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
     // Target of the branch whose delay slot is compiled next, when it is known at compile time.
     std::optional<uint32_t> slotBranchTarget;
 
-    const auto compileInstruction = [this, &count, &memory, &extra, &slotBranchTarget]() -> bool {
+    const auto compileInstruction = [this, &count, &memory, &extra, &slotBranchTarget]() {
         m_inDelaySlot = m_nextIsDelaySlot;
         m_nextIsDelaySlot = false;
         m_slotBranchPC = m_nestedSlotBranchPC.value_or(m_pc - 4);
@@ -469,9 +487,25 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         m_instructionPC = m_pc;
         m_slotNextPC = m_pcWrittenBack ? std::nullopt : std::optional(m_pc + 4);
 
-        // Fetch instruction. We make sure this function is called with a valid PC, otherwise it will crash
-        uint32_t* ptr = memory->getPointer<uint32_t>(m_pc);
-        if (!ptr) return false;
+        // Fetch instruction
+        uint32_t* ptr = (m_pc & 3) ? nullptr : memory->getPointer<uint32_t>(m_pc);
+        if (!ptr) {
+            // Only a delay slot: the block starts at an instruction, and ends before any other that isn't there.
+            // Cause.CE comes from the branch, which is what ran last.
+            const uint32_t branch = *memory->getPointer<uint32_t>(m_slotBranchPC);
+            const auto codeOffset = (uintptr_t)&m_regs.code - (uintptr_t)this;
+            gen.mov(dword[contextPointer + codeOffset], branch);
+            if (m_pc & 3) {
+                const auto badVAddrOffset = (uintptr_t)&m_regs.CP0.n.BadVAddr - (uintptr_t)this;
+                gen.mov(dword[contextPointer + badVAddrOffset], m_pc);
+                recException(Exception::LoadAddressError);
+            } else {
+                // An open bus reads as a reserved opcode
+                recException(memory->fetchFaults(m_pc) ? Exception::InstructionBusError
+                                                       : Exception::ReservedInstruction);
+            }
+            return;
+        }
         uint32_t code = m_regs.code = *ptr;
         if (m_uncachedBlock) m_uncachedBlock->words.emplace_back(ptr, code);
         m_pc += 4;  // Increment recompiler PC
@@ -489,7 +523,6 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             m_stopCompiling = true;
             m_linkedPC = std::nullopt;
         }
-        return true;
     };
 
     const auto resolveInitialLoadDelay = [this]() {
@@ -507,9 +540,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
     };
 
     // For the first instruction in the block: Check if there's a pending load as well
-    if (!compileInstruction()) {
-        return m_invalidBlock;
-    }
+    compileInstruction();
     resolveInitialLoadDelay();
     processDelayedLoad();
     tickGTEWrites();
@@ -537,8 +568,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         // an ordinary branch with its delay slot after it.
         uint32_t* slotPtr =
             m_nextIsDelaySlot && m_pcWrittenBack && slotBranchTarget ? memory->getPointer<uint32_t>(m_pc) : nullptr;
-        uint32_t* targetPtr = slotPtr ? memory->getPointer<uint32_t>(*slotBranchTarget) : nullptr;
-        if (slotPtr && targetPtr && isBranch(*slotPtr)) {
+        if (slotPtr && isBranch(*slotPtr)) {
             const uint32_t firstTarget = *slotBranchTarget;
             const bool alwaysTaken = m_linkedPC.has_value();
             const uint32_t slotPC = m_pc;
@@ -579,9 +609,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             // Its delay slot is the instruction at the first branch's target.
             m_nextIsDelaySlot = true;
             m_nestedSlotBranchPC = slotPC;
-            if (!compileInstruction()) {
-                return m_invalidBlock;
-            }
+            compileInstruction();
             processDelayedLoad();
             tickGTEWrites();
             m_pcWrittenBack = true;
@@ -605,12 +633,13 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             m_linkedPC = std::nullopt;
             if (alwaysTaken) break;  // Nothing gets here, and there may be no more code in memory
         }
-        if (!compileInstruction()) {
-            return m_invalidBlock;
-        }
+        compileInstruction();
         processDelayedLoad();
         tickGTEWrites();
     }
+
+    // A load in the last instruction before the end of a region has no next one to wait for.
+    if (!m_stopCompiling && (m_delayedLoadInfo[0].active || m_delayedLoadInfo[1].active)) processDelayedLoad();
 
     emitGTEFlushQueue(false);
     flushRegs();
@@ -672,7 +701,8 @@ void DynaRecCPU::handleKernelCall() {
 // Otherwise, handle linking blocks
 void DynaRecCPU::handleLinking() {
     // Don't link unless the next PC is valid, and there's over 1MB of free space in the code cache
-    if (isPcValid(m_linkedPC.value()) && gen.getRemainingSize() > 0x100000) {
+    if (isPcValid(m_linkedPC.value()) && PCSX::g_emulator->m_mem->getPointer<uint32_t>(m_linkedPC.value()) &&
+        gen.getRemainingSize() > 0x100000) {
         const auto nextPC = m_linkedPC.value();
         const auto nextBlockPointer = getBlockPointer(nextPC);
         const auto nextBlockOffset = (size_t)nextBlockPointer - (size_t)this;

@@ -288,7 +288,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         if (op == 2 || op == 3) return (pc & 0xf0000000) | ((code & 0x03ffffff) << 2);
         if (op == 0 && (code & 0x3e) == 0x08) {
             const unsigned rs = (code >> 21) & 0x1f;
-            if (m_gprs[rs].isConst()) return m_gprs[rs].val & ~3;
+            if (m_gprs[rs].isConst()) return m_gprs[rs].val;
         }
         return std::nullopt;
     }
@@ -329,13 +329,13 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     DynarecCallback recompile(DynarecCallback* callback, uint32_t pc, bool align = true,
                               bool fullLoadDelayEmulation = false);
     LoadDelayDependencyType getLoadDelayDependencyType(int index);
-    void error();
+    bool invalidBlock();
     void flushCache();
     void handleLinking();
     void handleShellReached();
     void handleKernelCall();
     void emitDispatcher();
-    void emitBlockLookup();
+    void emitBlockLookup(vixl::aarch64::Label& misaligned);
     void uncompileAll();
 
     // Class Wrapper Functions
@@ -388,7 +388,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
     static void recClearWrapper(DynaRecCPU* that, uint32_t address) { that->Clear(address, 1); }
     static void recBranchTestWrapper(DynaRecCPU* that) { that->branchTest(); }
-    static void recErrorWrapper(DynaRecCPU* that) { that->error(); }
+    static bool invalidBlockWrapper(DynaRecCPU* that) { return that->invalidBlock(); }
 
     static void signalShellReached(DynaRecCPU* that);
     static DynarecCallback enterUncachedBlockWrapper(DynaRecCPU* that) { return that->enterUncachedBlock(); }

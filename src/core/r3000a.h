@@ -509,6 +509,10 @@ class R3000Acpu {
         m_regs.scheduleMask = 0;
         m_gtePendingCount = 0;
     }
+    static constexpr uint32_t c_noFetch = 1;
+    uint32_t m_faultedFetch = c_noFetch;  // address of the last fetch that raised a bus error, see fetchFaulted
+    uint32_t m_codeBeforeFault = 0;       // the opcode that ran before it, whose bits 26-27 are in Cause.CE
+
     bool m_inISR = false;
     bool m_inRunUntil = false;
     bool m_inRunSlice = false;
@@ -774,7 +778,10 @@ Formula One 2001
             const uint32_t last = rom ? word : (g_emulator->m_mem->getBIU() & 0x100) ? 3 : (word | 1);
             const uint32_t base = pc & ~0xf;
             for (uint32_t w = word; w <= last; w++) {
-                line[w] = SWAP_LE32(g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr));
+                const uint32_t opcode = g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr);
+                if (m_faultedFetch == pc) [[unlikely]]
+                    return opcode;  // the line keeps what it has
+                line[w] = SWAP_LE32(opcode);
                 tag |= 1 << w;
             }
             *tagPtr = SWAP_LE32(tag);
@@ -784,6 +791,24 @@ Formula One 2001
         // default
         return g_emulator->m_mem->read32(pc, Memory::ReadType::Instr);
     }
+    // The memory map calls this for a fetch that raises a bus error, which then reads a reserved opcode. That way the
+    // interpreter only has to ask when it runs one.
+    void fetchFaulted(uint32_t address) {
+        m_faultedFetch = address;
+        m_codeBeforeFault = m_regs.code;
+    }
+
+    // The PC is not word aligned: raises the address error of its fetch.
+    void misalignedFetch(bool bd) {
+        const uint32_t pc = m_regs.pc;
+        landDelayedLoads();
+        g_system->log(LogClass::CPU, _("Jump to unaligned address 0x%08x\n"), pc);
+        m_regs.CP0.n.BadVAddr = pc;
+        exception(Exception::LoadAddressError, bd);
+    }
+    // For the recompilers, when there is nothing to compile at the PC. Raises the exception of running it, or returns
+    // false if it is code after all.
+    bool failedFetch();
 
     /* A load or store isolated by COP0 SR.IsC with BIU_CONFIG.IS1 set reaches the i-cache instead
        of memory. With BIU_CONFIG.TAG (bit 2) set it reaches the line's tag: a store of any width sets

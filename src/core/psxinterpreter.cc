@@ -1004,19 +1004,7 @@ void InterpretedCPU::psxJAL(uint32_t code) {
  * Register jump                                          *
  * Format:  OP rs, rd                                     *
  *********************************************************/
-void InterpretedCPU::psxJR(uint32_t code) {
-    // if the jump is unaligned, throw an exception and return
-    if (_rRs_ & 3) {
-        m_regs.pc.raw() -= 4;
-        PCSX::g_system->log(PCSX::LogClass::CPU, _("Attempted unaligned JR to 0x%08x from 0x%08x, firing exception!\n"),
-                            _rRs_, m_regs.pc);
-        m_regs.CP0.n.BadVAddr = _rRs_;
-        exception(Exception::LoadAddressError, m_inDelaySlot);
-        return;
-    }
-
-    doBranch(_rRs_, false);
-}
+void InterpretedCPU::psxJR(uint32_t code) { doBranch(_rRs_, false); }
 
 void InterpretedCPU::psxJALR(uint32_t code) {
     uint32_t temp = _rRs_;
@@ -1027,17 +1015,6 @@ void InterpretedCPU::psxJALR(uint32_t code) {
         if (_Rd_ == 31) {
             PCSX::g_emulator->m_callStacks->potentialRA(ra, m_regs.GPR.n.sp, temp);
         }
-    }
-
-    // if the address is unaligned, throw an exception and return
-    if (temp & 3) {
-        // TODO: is Rd modified in this case?
-        m_regs.pc.raw() -= 4;
-        PCSX::g_system->log(PCSX::LogClass::CPU,
-                            _("Attempted unaligned JALR to 0x%08x from 0x%08x, firing exception!\n"), temp, m_regs.pc);
-        m_regs.CP0.n.BadVAddr = temp;
-        exception(Exception::LoadAddressError, m_inDelaySlot);
-        return;
     }
 
     doBranch(temp, true);
@@ -1382,6 +1359,13 @@ void InterpretedCPU::psxCFC2(uint32_t code) {
  *********************************************************/
 void InterpretedCPU::psxNULL(uint32_t code) {
     m_regs.pc.raw() -= 4;
+    if (m_faultedFetch == m_regs.pc) [[unlikely]] {
+        m_faultedFetch = c_noFetch;
+        m_regs.code = m_codeBeforeFault;
+        PCSX::g_system->log(PCSX::LogClass::CPU, _("Instruction bus error from 0x%08x\n"), m_regs.pc);
+        exception(Exception::InstructionBusError, m_inDelaySlot);
+        return;
+    }
     PCSX::g_system->log(PCSX::LogClass::CPU, _("Encountered reserved opcode from 0x%08x, firing an exception\n"),
                         m_regs.pc);
     exception(Exception::ReservedInstruction, m_inDelaySlot);
@@ -2119,13 +2103,11 @@ inline bool InterpretedCPU::execBlock() {
         m_inBranchSlot = m_nextIsBranchSlot;
         m_slotBranchPC = m_nextSlotBranchPC;
         m_nextIsBranchSlot = false;
-        // TODO: throw an exception here if pc is out of range
         const uint32_t pc = m_regs.pc;
-        // TODO: throw an exception here if we don't have a pointer
         const bool userFetchError = (pc & 0x80000000) && (m_regs.CP0.n.Status & 2);
         uint32_t code = userFetchError ? 0 : readICache(pc);
 
-        m_regs.code = code;
+        if (!userFetchError) m_regs.code = code;
 
         if constexpr (trace) {
             PCSX::g_emulator->m_cpuTrace->capture(pc, code);
@@ -2183,6 +2165,18 @@ inline bool InterpretedCPU::execBlock() {
                no scheduled interrupts, and in particular no Counters::update() -> SPU
                waitForGoal(), which is a real-time sleep. RunUntil() wants the cpu alone. */
             if constexpr (!detached) branchTest();
+            // JR and JALR take any address. The error is that of the fetch, once the jump and its slot are done. If
+            // the slot had a branch too, the fetch is for that one's slot.
+            if (m_regs.pc & 3) [[unlikely]] {
+                m_slotBranchPC = m_nextSlotBranchPC;
+                const bool inSlot = m_nextIsBranchSlot;
+                m_nextIsBranchSlot = false;
+                m_nextIsDelaySlot = false;
+                fromLink = false;
+                m_inBranchSlot = inSlot;
+                misalignedFetch(inSlot);
+                m_inBranchSlot = false;
+            }
         }
         if constexpr (debug) {
             uint32_t newPC = m_regs.pc;
