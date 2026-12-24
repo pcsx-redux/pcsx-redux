@@ -2102,12 +2102,8 @@ PCSX::R3000Acpu::RunSliceResult InterpretedCPU::RunSlice(uint64_t cycleBudget, b
     return result;
 }
 
-void InterpretedCPU::Clear(uint32_t Addr, uint32_t Size) {
-    for (auto i = 0; i < Size; i += 4) {
-        flushICacheLine(Addr);
-        Addr += 16;
-    }
-}
+// Called for the RAM a DMA writes to. DMA does not touch the i-cache, so the old code keeps running until a flush.
+void InterpretedCPU::Clear(uint32_t Addr, uint32_t Size) {}
 
 void InterpretedCPU::Shutdown() {}
 // interpreter execution
