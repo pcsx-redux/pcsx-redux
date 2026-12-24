@@ -40,7 +40,7 @@ struct OverlapCase {
 
 // The value a copied pixel has to have. The copy reads the uploaded value, unless one of the pixels it wrote before
 // landed there.
-static int expectedPixel(const OverlapCase &c, int row, int column) {
+static int expectedPixel(const OverlapCase& c, int row, int column) {
     const int fromRow = row - c.dy, fromColumn = column - c.dx;
     if (fromRow >= 0 && fromRow < c_height && fromColumn >= 0 && fromColumn < c_width) {
         const bool before = (fromRow < row) || ((fromRow == row) && (fromColumn / 128 < column / 128));
@@ -49,23 +49,30 @@ static int expectedPixel(const OverlapCase &c, int row, int column) {
     return (row * 1000 + column + 1) | (c.mask ? 0x8000 : 0);
 }
 
-static void checkCopy(const OverlapCase &c, bool opengl) {
-    SCOPED_TRACE(fmt::format("x={} dx={} dy={} mask={}", c.x, c.dx, c.dy, c.mask));
-    auto path = std::filesystem::path(testing::TempDir()) / (opengl ? "copy-overlap-gl.txt" : "copy-overlap-soft.txt");
-    std::filesystem::remove(path);
-    const auto call =
-        fmt::format("copyOverlap([==[{}]==], {}, {}, {}, {})", path.generic_string(), c.x, c.dx, c.dy, c.mask);
-    int ret;
+static std::filesystem::path outputPath(bool opengl) {
+    return std::filesystem::path(testing::TempDir()) / (opengl ? "copy-overlap-gl.txt" : "copy-overlap-soft.txt");
+}
+
+static int runLua(const std::string& call, bool opengl) {
+    std::filesystem::remove(outputPath(opengl));
     if (opengl) {
         MainInvoker invoker("-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter", "-openglgpu",
                             "-dofile", "tests/lua/gpu-vram-copy-overlap.lua", "-exec", call.c_str());
-        ret = invoker.invoke();
+        return invoker.invoke();
     } else {
-        MainInvoker invoker("-no-ui", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter", "-softgpu",
-                            "-dofile", "tests/lua/gpu-vram-copy-overlap.lua", "-exec", call.c_str());
-        ret = invoker.invoke();
+        MainInvoker invoker("-no-ui", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                            "-softgpu", "-dofile", "tests/lua/gpu-vram-copy-overlap.lua", "-exec", call.c_str());
+        return invoker.invoke();
     }
-    ASSERT_EQ(ret, 0);
+}
+
+static void checkCopy(const OverlapCase& c, bool opengl) {
+    SCOPED_TRACE(fmt::format("x={} dx={} dy={} mask={}", c.x, c.dx, c.dy, c.mask));
+    const auto path = outputPath(opengl);
+    ASSERT_EQ(
+        runLua(fmt::format("copyOverlap([==[{}]==], {}, {}, {}, {})", path.generic_string(), c.x, c.dx, c.dy, c.mask),
+               opengl),
+        0);
     std::ifstream file(path);
     for (int row = 0; row < c_height; row++) {
         int wrong = 0;
@@ -78,6 +85,20 @@ static void checkCopy(const OverlapCase &c, bool opengl) {
         }
         EXPECT_EQ(wrong, 0) << "row " << row << ", first at column " << first;
     }
+}
+
+// A sprite drawn right after a copy into its texture page shows the copy.
+static void checkTexture(bool opengl) {
+    const auto path = outputPath(opengl);
+    ASSERT_EQ(runLua(fmt::format("textureFromCopy([==[{}]==])", path.generic_string()), opengl), 0);
+    std::ifstream file(path);
+    int wrong = 0;
+    for (int i = 1; i <= 256; i++) {
+        int value = -1;
+        ASSERT_TRUE(file >> value) << "pixel " << i;
+        if (value != i) wrong++;
+    }
+    EXPECT_EQ(wrong, 0);
 }
 
 static const std::vector<OverlapCase> c_cases = {
@@ -95,14 +116,21 @@ static const std::vector<OverlapCase> c_cases = {
 };
 
 TEST(VRAMCopyOverlap, Soft) {
-    for (const auto &c : c_cases) checkCopy(c, false);
+    for (const auto& c : c_cases) checkCopy(c, false);
 }
+
+TEST(VRAMCopyOverlap, SoftTexture) { checkTexture(false); }
 
 // The OpenGL renderer needs a GL context, so this runs with the GUI and only on Linux, where CI runs the suite under
 // xvfb. Without a display it is skipped.
 #if defined(__linux__)
 TEST(VRAMCopyOverlap, OpenGL) {
     if (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY")) GTEST_SKIP() << "no display";
-    for (const auto &c : c_cases) checkCopy(c, true);
+    for (const auto& c : c_cases) checkCopy(c, true);
+}
+
+TEST(VRAMCopyOverlap, OpenGLTexture) {
+    if (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY")) GTEST_SKIP() << "no display";
+    checkTexture(true);
 }
 #endif

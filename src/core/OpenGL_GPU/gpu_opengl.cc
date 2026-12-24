@@ -1595,6 +1595,7 @@ void PCSX::OpenGL_GPU::write0(BlitVramVram *prim) {
         return;
     }
 
+    m_syncVRAM = true;  // The copy may be a texture, and any copy empties the texture cache.
     if (srcX == destX && srcY0 == destY0) {
         OpenGL::enableScissor();
         return;

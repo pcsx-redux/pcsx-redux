@@ -37,3 +37,19 @@ function copyOverlap(path, x, dx, dy, mask)
     gpu.dump(path, x + dx, Y + dy, WIDTH, HEIGHT)
     PCSX.quit(0)
 end
+
+-- textureFromCopy(path) draws a sprite from the texture page at 640, 0, copies
+-- 16x16 pixels with the values 1 to 256 into that page and draws the sprite
+-- again. It writes the second sprite to path and quits with 0.
+function textureFromCopy(path)
+    gpu.start()
+    local words = { 0xa0000000, xy(0, 256), xy(16, 16) }
+    for i = 1, 256, 2 do words[#words + 1] = xy(i, i + 1) end
+    gpu.send(gpu.GP0, words)
+    gpu.send(gpu.GP0, { 0xe100050a, 0xe3000000, 0xe407ffff, 0xe5000000 })
+    gpu.send(gpu.GP0, { 0x65000000, xy(0, 0), 0, xy(16, 16) })
+    gpu.send(gpu.GP0, { 0x80000000, xy(0, 256), xy(640, 0), xy(16, 16) })
+    gpu.send(gpu.GP0, { 0x65000000, xy(100, 0), 0, xy(16, 16) })
+    gpu.dump(path, 100, 0, 16, 16)
+    PCSX.quit(0)
+end
