@@ -497,7 +497,12 @@ typedef Protobuf::Message<TYPESTRING("Calls"), Calls, LowSP, HighSP, PresumedRA,
 
 typedef Protobuf::RepeatedVariableField<CallStack, TYPESTRING("CallStacks"), 1> CallStacksMessageField;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("currentSP"), 2> CallStacksCurrentSP;
-typedef Protobuf::Message<TYPESTRING("CallStacks"), CallStacksMessageField, CallStacksCurrentSP> CallStacks;
+// Whether every call is known. States without has_complete infer it from there being any call stack.
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("complete"), 3> CallStacksComplete;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("has_complete"), 4> HasCallStacksComplete;
+typedef Protobuf::Message<TYPESTRING("CallStacks"), CallStacksMessageField, CallStacksCurrentSP, CallStacksComplete,
+                          HasCallStacksComplete>
+    CallStacks;
 typedef Protobuf::MessageField<CallStacks, TYPESTRING("callstacks"), 14> CallStacksField;
 
 typedef Protobuf::FieldPtr<Protobuf::FixedBytes<16>, TYPESTRING("payload"), 1> CDQueuePayload;

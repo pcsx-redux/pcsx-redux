@@ -133,8 +133,14 @@ const menu = await page.evaluate(`(() => {
   return { x: x + width / 2, y: y + height / 2 };
 })()`);
 const tapMenu = async () => { await touch('touchStart', [{ ...menu, id: 1 }]); await touch('touchEnd', []); };
-await tapMenu();
+// With a finger on a button, which stays there.
+const up = { ...await at('up'), id: 2 };
+await touch('touchStart', [up]);
+await reads('up', ['up']);
+await touch('touchStart', [up, { ...menu, id: 1 }]);
 await until('no touch buttons over the menu', async () => !(await shown()));
+await reads('up hidden by the menu', []);
+await touch('touchEnd', []);
 await tapMenu();
 await until('touch buttons without the menu', shown);
 await page.evaluate('document.exitFullscreen()');

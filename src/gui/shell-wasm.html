@@ -446,7 +446,9 @@
             !Array.from(navigator.getGamepads ? navigator.getGamepads() : []).some((g) => g && g.connected);
           // Over the picture they would be over the emulator's menu too, so then only the way out of it stays.
           var under = !document.fullscreenElement && matchMedia('(orientation: portrait)').matches;
-          pad.classList.toggle('shut', !under && !!Module.ccall('pcsxIsMenuShown', 'number', [], []));
+          var shut = !under && !!Module.ccall('pcsxIsMenuShown', 'number', [], []);
+          if (shut && !pad.classList.contains('shut')) press(0);
+          pad.classList.toggle('shut', shut);
           if (shown === !pad.hidden) return;
           pad.hidden = !shown;
           if (shown) look();
