@@ -1,0 +1,161 @@
+--   Copyright (C) 2026 PCSX-Redux authors
+--
+--   This program is free software; you can redistribute it and/or modify
+--   it under the terms of the GNU General Public License as published by
+--   the Free Software Foundation; either version 2 of the License, or
+--   (at your option) any later version.
+--
+--   This program is distributed in the hope that it will be useful,
+--   but WITHOUT ANY WARRANTY; without even the implied warranty of
+--   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+--   GNU General Public License for more details.
+--
+--   You should have received a copy of the GNU General Public License
+--   along with this program; if not, write to the
+--   Free Software Foundation, Inc.,
+--   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+-- A state taken between the write of a byte to SIO0 and the read of its answer keeps the answer, and
+-- one taken before the transmitter is enabled keeps the byte to send.
+local lu = require 'luaunit'
+local ffi = require 'ffi'
+local pb = require 'pb'
+local protoc = require 'protoc'
+
+local schema = protoc.new()
+assert(schema:load(PCSX.getSaveStateProtoSchema(), 'savestate.proto'))
+pb.option('int64_as_string')
+
+TestSStateSIOFifo = {}
+
+local CODE = 0x80100000
+local DATA, CTRL = 0x1f801040, 0x1f80104a
+local SELECT, TX_ENABLE, RESET = 2, 1, 0x40
+
+local function run(code, ...)
+    PCSX.Assembler.New():parse(code .. '\n jr $ra\n nop\n'):compileToMemory(PCSX.getMemPtr(), CODE, 0x80000000)
+    local r = PCSX.callGuest { pc = CODE, args = { ... } }
+    lu.assertEquals(r.status, 'returned')
+    return r.v0
+end
+
+local function control(value) run('sh $a1, 0($a0)', CTRL, value) end
+local function send(value) run('sb $a1, 0($a0)', DATA, value) end
+local function receive() return run('lbu $v0, 0($a0)', DATA) end
+
+local function exchange(value)
+    send(value)
+    return receive()
+end
+
+-- A digital pad with nothing pressed answers 41h 5Ah FFh FFh. Stops with 41h received and not read.
+local function startPoll()
+    control(RESET)
+    control(SELECT + TX_ENABLE)
+    exchange(0x01)
+    send(0x42)
+end
+
+local function assertRestOfPoll()
+    lu.assertEquals(receive(), 0x41)
+    lu.assertEquals(exchange(0), 0x5a)
+    lu.assertEquals(exchange(0), 0xff)
+    lu.assertEquals(exchange(0), 0xff)
+end
+
+local function decode(slice) return pb.decode('SaveState', tostring(slice)) end
+
+local function load(state)
+    local s = pb.encode('SaveState', state)
+    local slice = Support.File.createEmptySlice()
+    slice:resize(#s)
+    ffi.copy(slice.mutable, s, #s)
+    lu.assertTrue(PCSX.loadSaveState(slice))
+end
+
+local saved
+
+function TestSStateSIOFifo:setUp()
+    if PCSX.settings.emulator.Dynarec then lu.skip('callGuest needs the interpreter') end
+    local pad = PCSX.settings.pads[1]
+    saved = { type = pad.DeviceType, connected = pad.Connected }
+    pad.DeviceType = 'Digital'
+    pad.Connected = true
+    PCSX.SIO0.slots[1].pads[1].map()
+end
+
+function TestSStateSIOFifo:tearDown()
+    if not saved then return end
+    control(RESET)
+    PCSX.settings.pads[1].DeviceType = saved.type
+    PCSX.settings.pads[1].Connected = saved.connected
+    PCSX.SIO0.slots[1].pads[1].map()
+    saved = nil
+end
+
+function TestSStateSIOFifo:test_save_state()
+    startPoll()
+    local state = PCSX.createSaveState()
+    assertRestOfPoll()
+    lu.assertTrue(PCSX.loadSaveState(state))
+    assertRestOfPoll()
+end
+
+-- What is in the FIFO when the snapshot comes back has to go.
+function TestSStateSIOFifo:test_rewind()
+    while PCSX.getRewindStateCount() > 0 do PCSX.rewindState() end
+    startPoll()
+    PCSX.createRewindState()
+    assertRestOfPoll()
+    send(0)
+    send(0)
+    lu.assertTrue(PCSX.rewindState())
+    assertRestOfPoll()
+end
+
+function TestSStateSIOFifo:test_order()
+    control(RESET)
+    control(SELECT + TX_ENABLE)
+    exchange(0x01)
+    send(0x42)
+    send(0)
+    send(0)
+    local state = PCSX.createSaveState()
+    control(RESET)
+    lu.assertTrue(PCSX.loadSaveState(state))
+    lu.assertEquals({ receive(), receive(), receive() }, { 0x41, 0x5a, 0xff })
+    lu.assertEquals(exchange(0), 0xff)
+end
+
+function TestSStateSIOFifo:test_state_without_the_fields()
+    startPoll()
+    local state = decode(PCSX.createSaveState())
+    state.sio.rx_fifo = nil
+    state.sio.rx_fifo_count = nil
+    state.sio.data_reg = nil
+    load(state)
+    lu.assertEquals(receive(), 0xff)
+    lu.assertEquals(exchange(0), 0x5a)
+end
+
+function TestSStateSIOFifo:test_count_out_of_range()
+    startPoll()
+    local state = decode(PCSX.createSaveState())
+    state.sio.rx_fifo = '\1\2\3\4\5\6\7\8'
+    state.sio.rx_fifo_count = 200
+    load(state)
+    for i = 1, 8 do lu.assertEquals(receive(), i) end
+    lu.assertEquals(receive(), 0xff)
+end
+
+function TestSStateSIOFifo:test_byte_waiting_to_be_sent()
+    control(RESET)
+    control(SELECT + TX_ENABLE)
+    exchange(0x01)
+    control(SELECT)
+    send(0x42)
+    local state = PCSX.createSaveState()
+    send(0x99)
+    lu.assertTrue(PCSX.loadSaveState(state))
+    control(SELECT + TX_ENABLE)
+    assertRestOfPoll()
+end
