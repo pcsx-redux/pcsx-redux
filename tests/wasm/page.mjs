@@ -10,7 +10,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'applic
 
 export async function startChrome(bundle) {
   // What the next page load starts the emulator with: its command line, unless the address says that,
-  // and files by path, which are also on the server.
+  // files by path, which are also on the server, and a script to run once the emulator is there.
   let next = { args: [], files: {} };
 
   const server = createServer(async (request, response) => {
@@ -27,7 +27,7 @@ export async function startChrome(bundle) {
         const inject = `${next.args ? `Module.arguments = ${JSON.stringify(next.args)};` : ''}
           Module.preRun.push(() => { for (const [file, contents] of ${JSON.stringify(files)})
             FS.writeFile(file, Uint8Array.from(atob(contents), (c) => c.charCodeAt(0))); });
-          Module.postRun.push(() => { globalThis.emulatorStarted = true; });`;
+          Module.postRun.push(() => { ${next.script ?? ''}; globalThis.emulatorStarted = true; });`;
         data = html.slice(0, at) + '<script>' + inject + '</script>' + html.slice(at);
       }
       response.writeHead(200, {
@@ -95,8 +95,8 @@ export async function startChrome(bundle) {
     // Called with each line the page logs, and with what went wrong if the page or the emulator died.
     onLine: () => {},
     onDeath: () => {},
-    async load(args, files, query = '') {
-      next = { args, files };
+    async load(args, files, query = '', script = '') {
+      next = { args, files, script };
       await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/${query}` });
     },
     // A DevTools command, for what the methods here don't cover.
