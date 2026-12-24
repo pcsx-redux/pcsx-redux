@@ -892,7 +892,8 @@ declare(disJAL) {
 
 /*********************************************************
  * Register jump                                          *
- * Format:  OP rs, rd                                     *
+ * Format:  OP rs                                         *
+ *          OP rd, rs                                     *
  *********************************************************/
 declare(disJR) {
     if (delaySlotNext) *delaySlotNext = true;
@@ -902,8 +903,8 @@ declare(disJR) {
 declare(disJALR) {
     if (delaySlotNext) *delaySlotNext = true;
     dOpCode("jalr");
-    GPR(_Rs_);
     if (_Rd_ != 31) GPR(_Rd_);
+    GPR(_Rs_);
 }
 
 /*********************************************************
