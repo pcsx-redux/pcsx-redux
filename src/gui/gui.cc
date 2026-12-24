@@ -30,15 +30,16 @@
 #include <assert.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <ctime>
 #include <exception>
 #include <fstream>
 #include <iomanip>
 #include <magic_enum/magic_enum_all.hpp>
-#include <numbers>
 #include <type_traits>
 #include <unordered_set>
+#include <utility>
 
 #include "clip/clip.h"
 #include "core/callstacks.h"
@@ -54,7 +55,6 @@
 #include "core/ramlogger.h"
 #include "core/screenshot.h"
 #include "core/sio1.h"
-#include "core/sstate.h"
 #include "fmt/chrono.h"
 #include "gui/gui-platform.h"
 #include "gui/gui.h"
@@ -78,67 +78,12 @@
 #include "lua/luawrapper.h"
 #include "spu/interface.h"
 #include "spu/overlay.h"
-#include "support/bezier.h"
+#include "support/imgui-helpers.h"
 #include "support/mem4g.h"
-#include "support/uvfile.h"
-#include "support/zfile.h"
+#include "support/strings-helpers.h"
 #include "supportpsx/binloader.h"
 #include "thorvg/inc/thorvg.h"
 #include "tracy/Tracy.hpp"
-
-unsigned PCSX::GUI::MarkDown::m_id = 0;
-
-PCSX::GUI::MarkDown::MarkDown(GUI* gui) : m_gui(gui) {}
-
-PCSX::GUI::MarkDown::MarkDown(GUI* gui, std::map<std::string_view, std::function<void()>>&& customURLs)
-    : m_customURLs(std::move(customURLs)), m_gui(gui) {}
-
-int PCSX::GUI::MarkDown::print(const std::string_view text) {
-    const char* ptr = text.data();
-    const char* end = ptr + text.size();
-    return imgui_md::print(ptr, end);
-}
-
-void PCSX::GUI::MarkDown::open_url() const {
-    if (m_href.starts_with("http")) {
-        openUrl(m_href);
-        return;
-    }
-    auto i = m_customURLs.find(m_href);
-    if (i != m_customURLs.end()) i->second();
-}
-
-bool PCSX::GUI::MarkDown::get_image(image_info& nfo) const { return false; }
-
-void PCSX::GUI::MarkDown::BLOCK_CODE(const MD_BLOCK_CODE_DETAIL* d, bool e) {
-    imgui_md::BLOCK_CODE(d, e);
-    if (e) {
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 5.0f);
-        auto color = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
-        ImGui::PushStyleColor(ImGuiCol_Text, color);
-        ImGui::PushID(m_id++);
-        ImGui::BeginChild("pre", ImVec2(-FLT_MIN, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-        m_gui->useMonoFont();
-    } else {
-        ImGui::PopFont();
-        ImGui::EndChild();
-        ImGui::PopID();
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar();
-    }
-}
-
-void PCSX::GUI::MarkDown::SPAN_CODE(bool e) {
-    imgui_md::SPAN_CODE(e);
-    if (e) {
-        auto color = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
-        ImGui::PushStyleColor(ImGuiCol_Text, color);
-        m_gui->useMonoFont();
-    } else {
-        ImGui::PopFont();
-        ImGui::PopStyleColor();
-    }
-}
 
 #ifdef _WIN32
 extern "C" {
@@ -190,7 +135,10 @@ PCSX::GUI::GUI(std::vector<std::string>& favorites)
 
 using json = nlohmann::json;
 
-static std::function<void(const char*)> s_imguiUserErrorFunctor = nullptr;
+static PCSX::GUI::ImguiUserErrorHandler s_imguiUserErrorFunctor = nullptr;
+PCSX::GUI::ImguiUserErrorHandler PCSX::GUI::setImguiUserErrorHandler(ImguiUserErrorHandler&& handler) {
+    return std::exchange(s_imguiUserErrorFunctor, std::move(handler));
+}
 static void thrower(const char* msg) { throw std::runtime_error(msg); }
 extern "C" void pcsxStaticImguiUserError(const char* msg) {
     if (s_imguiUserErrorFunctor) {
@@ -205,8 +153,8 @@ extern "C" void pcsxStaticImguiAssert(int exp, const char* msg) {
 }
 
 static SDL_Window* getSDLWindowFromImGuiViewport(ImGuiViewport* viewport) {
-    // imgui_impl_sdl3 stores the SDL_Window* directly in PlatformHandle.
-    return static_cast<SDL_Window*>(viewport->PlatformHandle);
+    // imgui_impl_sdl3 stores the window's ID in PlatformHandle, not its pointer.
+    return SDL_GetWindowFromID(static_cast<SDL_WindowID>(reinterpret_cast<intptr_t>(viewport->PlatformHandle)));
 }
 
 PCSX::GUI* PCSX::g_gui = nullptr;
@@ -236,6 +184,8 @@ void pcsxThorVGLog(bool error, const char* tag, const char* file, int line, cons
 void PCSX::GUI::setFullscreen(bool fullscreen) {
     m_fullscreen = fullscreen;
     if (fullscreen) {
+        // At startup, the window manager may still be placing the window.
+        SDL_SyncWindow(m_window);
         // Snapshot windowed pos/size before the transition so we can restore them.
         SDL_GetWindowPosition(m_window, &m_windowPosX, &m_windowPosY);
         SDL_GetWindowSize(m_window, &m_windowSizeX, &m_windowSizeY);
@@ -250,12 +200,52 @@ void PCSX::GUI::setFullscreen(bool fullscreen) {
     }
 }
 
+void PCSX::GUI::resetWindowSize() { SDL_SetWindowSize(m_window, WindowSizeX().value, WindowSizeY().value); }
+
 void PCSX::GUI::centreWindow() {
     // Centre once sized, as resizing keeps the top-left corner. Read the result back so that
     // setFullscreen() restores this position instead of the unset 0, 0.
     SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     SDL_SyncWindow(m_window);
     SDL_GetWindowPosition(m_window, &m_windowPosX, &m_windowPosY);
+}
+
+ImVec2 PCSX::GUI::getMouseMotion() {
+    // While the mouse is captured, SDL still keeps its position inside the window, so the difference between
+    // two positions stops at the edges.
+    return SDL_GetWindowRelativeMouseMode(m_window) ? m_capturedMotion : ImGui::GetIO().MouseDelta;
+}
+
+void PCSX::GUI::openDroppedFiles() {
+    if (m_droppedFiles.empty()) return;
+    // One file is opened. Of several, that is the sheet that names the others. A .ccd isn't one: Redux finds it
+    // from the .img.
+    const std::string* toOpen = &m_droppedFiles.front();
+    for (auto extension : {".toc", ".mds", ".cue"}) {
+        for (const auto& file : m_droppedFiles) {
+            auto lowerCase = file;
+            for (auto& c : lowerCase) c = std::tolower(static_cast<unsigned char>(c));
+            if (StringsHelpers::endsWith(lowerCase, extension)) toOpen = &file;
+        }
+    }
+    magicOpen(toOpen->c_str());
+    m_droppedFiles.clear();
+}
+
+void PCSX::GUI::updateScreenSaver() {
+    // Blocking it can take a round trip to the desktop, so not at each step of a debugging session.
+    constexpr uint64_t c_settleTime = 1000;
+    const auto now = SDL_GetTicks();
+    if (g_system->running() == m_screenSaverBlocked) {
+        m_screenSaverTime = now;
+    } else if (now - m_screenSaverTime > c_settleTime) {
+        m_screenSaverBlocked = !m_screenSaverBlocked;
+        if (m_screenSaverBlocked) {
+            SDL_DisableScreenSaver();
+        } else {
+            SDL_EnableScreenSaver();
+        }
+    }
 }
 
 void PCSX::GUI::setRawMouseMotion() {
@@ -265,24 +255,6 @@ void PCSX::GUI::setRawMouseMotion() {
 }
 
 void LoadImguiBindings(lua_State* lState);
-
-ImFont* PCSX::GUI::loadFont(const PCSX::u8string& name, int size, ImGuiIO& io, bool combine) {
-    decltype(s_imguiUserErrorFunctor) backup = [](const char*) {};
-    std::swap(backup, s_imguiUserErrorFunctor);
-    ImFontConfig cfg;
-    cfg.MergeMode = combine;
-    cfg.Flags |= ImFontFlags_NoLoadError;
-    ImFont* ret = nullptr;
-    std::filesystem::path path = name;
-    g_system->findResource(
-        [&ret, fonts = io.Fonts, size, &cfg](const std::filesystem::path& filename) mutable {
-            ret = fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(filename.u8string().c_str()), size, &cfg);
-            return ret != nullptr;
-        },
-        path, "fonts", std::filesystem::path("third_party") / "noto");
-    std::swap(backup, s_imguiUserErrorFunctor);
-    return ret;
-}
 
 void PCSX::GUI::glErrorCallback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
                                 const GLchar* message) {
@@ -527,6 +499,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
         m_imguiUserError = msg;
     };
     bool luaStdout = g_system->getArgs().isLuaStdoutEnabled();
+    m_luaConsole.setCompleter([](std::string_view code) { return completeLua(*g_emulator->m_lua, code); });
     m_luaConsole.setCmdExec([this, luaStdout](const std::string& cmd) {
         ScopedOnlyLog scopedOnlyLog(this);
         try {
@@ -550,9 +523,13 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
         }
     });
 
+    // SDL asks X11 compositors to step aside for every window, not only a fullscreen one.
+    SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         throw std::runtime_error(std::string("Failed to initialize SDL: ") + SDL_GetError());
     }
+    // It also blocks the screensaver from the start. updateScreenSaver() does it only while a game runs.
+    SDL_EnableScreenSaver();
 
     m_listener.listen<Events::Quitting>([this](const auto& event) { saveCfg(); });
     m_listener.listen<Events::ExecutionFlow::Pause>([this](const auto& event) {
@@ -589,7 +566,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     m_hasCoreProfile = true;
 
     // SDL_WINDOW_HIGH_PIXEL_DENSITY makes window-coords vs pixel-coords meaningful
-    // on macOS Retina + Windows per-monitor DPI; required for the changeScale path.
+    // on macOS Retina + Windows per-monitor DPI; required for the Fonts::setScale path.
     const SDL_WindowFlags windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     m_window = SDL_CreateWindow(settings.get<WindowTitle>().c_str(), 1280, 800, windowFlags);
     if (m_window) {
@@ -714,6 +691,14 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
             if (windowSizeY <= 0 || g_system->getArgs().isUIResetRequested()) {
                 windowSizeY.reset();
             }
+#ifdef __EMSCRIPTEN__
+            // The window can't be resized in a page, but older versions saved the size of the screen
+            // when the page was left while full-screen.
+            windowSizeX.reset();
+            windowSizeY.reset();
+            // Full screen needs a tap or a key. Asking for it here fails, and keeps SDL from asking again.
+            settings.get<Fullscreen>().reset();
+#endif
             if (g_system->getArgs().isUIResetRequested()) {
                 settings.get<WindowPosX>().reset();
                 settings.get<WindowPosY>().reset();
@@ -771,7 +756,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     m_onChangedViewportOldCallback = platform_io.Platform_OnChangedViewport;
     platform_io.Platform_OnChangedViewport = [](ImGuiViewport* viewport) {
         if (g_gui->m_onChangedViewportOldCallback) g_gui->m_onChangedViewportOldCallback(viewport);
-        g_gui->changeScale(viewport->DpiScale);
+        g_gui->m_fonts.setScale(viewport->DpiScale);
     };
     m_destroyWindowOldCallback = platform_io.Platform_DestroyWindow;
     platform_io.Platform_DestroyWindow = [](ImGuiViewport* viewport) {
@@ -804,9 +789,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     // it seems to be anyway on some drivers, so let's kill it there.
     glDisable(GL_DEPTH_TEST);
     // offscreen stuff
-    glGenFramebuffers(1, &m_offscreenFrameBuffer);
-    glGenTextures(2, m_offscreenTextures);
-    glGenRenderbuffers(1, &m_offscreenDepthBuffer);
+    m_offscreenBuffers.init();
 
     m_mainVRAMviewer.setMain();
     m_mainVRAMviewer.setTitle(l_("Main VRAM Viewer"));
@@ -879,7 +862,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     });
 
     startFrame();
-    m_currentTexture ^= 1;
+    m_offscreenBuffers.swap();
     flip();
 }
 
@@ -917,7 +900,7 @@ void PCSX::GUI::saveCfg() {
         json j;
 
         const SDL_WindowFlags flags = SDL_GetWindowFlags(m_window);
-        if (m_fullscreen || (flags & SDL_WINDOW_MINIMIZED)) {
+        if (m_fullscreen || (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN))) {
             m_windowPosX = settings.get<WindowPosX>();
             m_windowPosY = settings.get<WindowPosY>();
             m_windowSizeX = settings.get<WindowSizeX>();
@@ -936,7 +919,23 @@ void PCSX::GUI::saveCfg() {
         j["loggers"] = m_log.serialize();
         j["pads"] = PCSX::g_emulator->m_pads->getCfg();
         cfg << std::setw(2) << j << std::endl;
+        if (!cfg) {
+            g_system->log(LogClass::UI, "Couldn't write %s, the settings aren't saved\n", cfgTmpPath.string());
+            return;
+        }
     }
+#ifndef __EMSCRIPTEN__
+    // Renaming can't leave half a file behind. A symbolic link or a read-only file goes through the copy below.
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(cfgPath, ec);
+    const bool exists = std::filesystem::exists(status);
+    const bool writable = (status.permissions() & std::filesystem::perms::owner_write) != std::filesystem::perms::none;
+    if (!exists || (std::filesystem::is_regular_file(status) && writable)) {
+        if (exists) std::filesystem::permissions(cfgTmpPath, status.permissions(), ec);
+        std::filesystem::rename(cfgTmpPath, cfgPath, ec);
+        if (!ec) return;
+    }
+#endif
     if (std::filesystem::copy_file(cfgTmpPath, cfgPath, std::filesystem::copy_options::overwrite_existing)) {
         std::filesystem::remove(cfgTmpPath);
     }
@@ -997,6 +996,7 @@ void PCSX::GUI::startFrame() {
         ImGui_ImplSDL3_ProcessEvent(&pendingWheel);
         hasPendingWheel = false;
     };
+    m_capturedMotion = {};
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_MOUSE_WHEEL) {
             if (hasPendingWheel &&
@@ -1036,14 +1036,23 @@ void PCSX::GUI::startFrame() {
                 // with different DPI. This is the case GLFW didn't fire and is the
                 // recurring high-DPI bug we're fixing in this phase.
                 if (event.window.windowID == SDL_GetWindowID(m_window)) {
-                    changeScale(SDL_GetWindowDisplayScale(m_window));
+                    m_fonts.setScale(SDL_GetWindowDisplayScale(m_window));
                     m_setupScreenSize = true;
                 }
                 break;
+            case SDL_EVENT_MOUSE_MOTION:
+                m_capturedMotion.x += event.motion.xrel;
+                m_capturedMotion.y += event.motion.yrel;
+                break;
+            case SDL_EVENT_DROP_BEGIN:
+                m_droppedFiles.clear();
+                m_dropping = true;
+                break;
             case SDL_EVENT_DROP_FILE:
-                // SDL hands us a UTF-8 path that's owned by SDL and freed when
-                // the event is consumed; magicOpen copies what it needs.
-                if (event.drop.data) magicOpen(event.drop.data);
+                if (event.drop.data) m_droppedFiles.emplace_back(event.drop.data);
+                break;
+            case SDL_EVENT_DROP_COMPLETE:
+                m_dropping = false;
                 break;
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP: {
@@ -1074,6 +1083,9 @@ void PCSX::GUI::startFrame() {
         }
     }
     flushWheel();
+    // The web page's file picker sends a single file, with nothing around it.
+    if (!m_dropping) openDroppedFiles();
+    updateScreenSaver();
 
     if (m_setupScreenSize) {
         const float renderRatio = settings.get<WidescreenRatio>() ? 9.0f / 16.0f : 3.0f / 4.0f;
@@ -1087,73 +1099,18 @@ void PCSX::GUI::startFrame() {
         m_renderSize = m_fullWindowRender ? ImVec2(w, h) : m_outputWindowSize;
         ImGuiHelpers::normalizeDimensions(m_renderSize, renderRatio);
 
-        // Reset texture and framebuffer storage
-        glBindTexture(GL_TEXTURE_2D, m_offscreenTextures[0]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_renderSize.x, m_renderSize.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
-        glBindTexture(GL_TEXTURE_2D, m_offscreenTextures[1]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_renderSize.x, m_renderSize.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
-
+        m_offscreenBuffers.resize(m_renderSize);
         if (m_clearTextures || m_enableSplashScreen) {
             m_clearTextures = false;
-            std::unique_ptr<uint32_t[]> splashImageData = getSplashScreen(m_renderSize.x, m_renderSize.y);
-
-            // Upload to both textures
-            for (int i = 0; i < 2; i++) {
-                glBindTexture(GL_TEXTURE_2D, m_offscreenTextures[i]);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_renderSize.x, m_renderSize.y, GL_RGBA, GL_UNSIGNED_BYTE,
-                                splashImageData.get());
-            }
+            m_offscreenBuffers.fill(getSplashScreen(m_renderSize.x, m_renderSize.y).get());
         }
-
-        glBindRenderbuffer(GL_RENDERBUFFER, m_offscreenDepthBuffer);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_renderSize.x, m_renderSize.y);
         m_setupScreenSize = false;
     }
 
     auto& io = ImGui::GetIO();
 
-    if (m_reloadFonts) {
-        m_reloadFonts = false;
-        auto scales = m_allScales;
-        if (scales.empty()) scales.emplace(1.0f);
-
-        // ImGui v1.92 retired ImGui_ImplOpenGL3_{Destroy,Create}FontsTexture and
-        // ImFontAtlas::Build() in favour of the dynamic-texture protocol; the
-        // backend pulls fresh glyphs from the atlas as it grows. We still
-        // rebuild the per-scale font map below so each pinned scale has a
-        // matching ImFont with the right LegacySize ready for PushFont; actual
-        // per-size glyph data is allocated lazily inside ImFontBaked when those
-        // fonts are first rendered.
-        m_mainFonts.clear();
-        m_monoFonts.clear();
-
-        io.Fonts->Clear();
-        io.Fonts->AddFontDefault();
-        for (auto& scale : scales) {
-            m_mainFonts[scale] =
-                loadFont(MAKEU8("NotoSans-Regular.ttf"), settings.get<MainFontSize>().value * scale, io, false);
-            for (auto& e : g_system->getLocaleExtra()) {
-                loadFont(e, settings.get<MainFontSize>().value * scale, io, true);
-            }
-            // try loading the japanese font for memory card manager
-            m_hasJapanese =
-                loadFont(MAKEU8("NotoSansCJKjp-Regular.otf"), settings.get<MainFontSize>().value * scale, io, true);
-            m_monoFonts[scale] =
-                loadFont(MAKEU8("NotoMono-Regular.ttf"), settings.get<MonoFontSize>().value * scale, io, false);
-            // NotoMono has no U+2713 (cester's pass mark) and no CJK; merge them in from the japanese font.
-            loadFont(MAKEU8("NotoSansCJKjp-Regular.otf"), settings.get<MonoFontSize>().value * scale, io, true);
-        }
-        // Pick the font matching the current DPI scale as the default; in
-        // v1.92 ImGui draws frames at Style.FontSizeBase unless overridden by
-        // PushFont, so we have to push that size up to match or the default
-        // frame text would render at the smallest pinned scale.
-        ImFont* mainFont = getMainFont();
-        io.FontDefault = mainFont;
-        if (mainFont) ImGui::GetStyle().FontSizeBase = mainFont->LegacySize;
-    }
+    m_fonts.reloadIfNeeded(std::max(settings.get<MainFontSize>().value, 1),
+                           std::max(settings.get<MonoFontSize>().value, 1));
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -1163,26 +1120,25 @@ void PCSX::GUI::startFrame() {
         io.WantSaveIniSettings = false;
         saveCfg();
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, m_offscreenFrameBuffer);
-    GLenum DrawBuffers[1] = {GL_COLOR_ATTACHMENT0};
-
-    // this call seems to sometime fails when the window is minimized...?
-    glDrawBuffers(1, DrawBuffers);  // "1" is the size of DrawBuffers
+    m_offscreenBuffers.bind();
 
     // If kiosk mode is enabled, ignore hotkeys
     if (g_emulator->settings.get<Emulator::SettingKioskMode>().value) return;
 
     // Check hotkeys (TODO: Make configurable)
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    // Not when a text box or an editor has a use for the key.
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner)) {
         m_showMenu = !m_showMenu;
     }
     if (io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Enter)) setFullscreen(!m_fullscreen);
-        if (io.KeyCtrl && allowMouseCaptureToggle()) {
-            isRawMouseMotionEnabled() = !isRawMouseMotionEnabled();
-            setRawMouseMotion();
-        }
     }
+    const bool captureChord = io.KeyAlt && io.KeyCtrl;
+    if (captureChord && !m_captureChordHeld && allowMouseCaptureToggle()) {
+        isRawMouseMotionEnabled() = !isRawMouseMotionEnabled();
+        setRawMouseMotion();
+    }
+    m_captureChordHeld = captureChord;
 
     if (ImGui::IsKeyPressed(ImGuiKey_F1)) {  // Save to quick-save slot
         saveSaveState(buildSaveStateFilename(0));
@@ -1238,26 +1194,6 @@ void PCSX::GUI::startFrame() {
 }
 
 void PCSX::GUI::setViewport() { glViewport(0, 0, m_renderSize.x, m_renderSize.y); }
-
-void PCSX::GUI::flip() {
-    glBindFramebuffer(GL_FRAMEBUFFER, m_offscreenFrameBuffer);
-    glBindTexture(GL_TEXTURE_2D, m_offscreenTextures[m_currentTexture]);
-
-    glBindRenderbuffer(GL_RENDERBUFFER, m_offscreenDepthBuffer);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_offscreenDepthBuffer);
-    GLuint texture = m_offscreenTextures[m_currentTexture];
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-    GLenum DrawBuffers[1] = {GL_COLOR_ATTACHMENT0};
-
-    // this call seems to sometime fails when the window is minimized...?
-    glDrawBuffers(1, DrawBuffers);  // "1" is the size of DrawBuffers
-    assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-    glClearColor(0, 0, 0, 0);
-    GUIPlatform::clearDepth(0.0);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glDisable(GL_CULL_FACE);
-    m_currentTexture ^= 1;
-}
 
 void PCSX::GUI::endFrame() {
     constexpr float renderRatio = 3.0f / 4.0f;
@@ -1650,9 +1586,24 @@ void PCSX::GUI::announceConnectedControllers() {
     SDL_free(ids);
 }
 
+void PCSX::GUI::paceIdleFrame() {
+    if (m_idleSwapInterval <= 0) return;
+    const auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(m_window));
+    const float refreshRate = (mode && (mode->refresh_rate > 0.0f)) ? mode->refresh_rate : 60.0f;
+    const auto period = static_cast<uint64_t>(m_idleSwapInterval * 1000000000.0 / refreshRate);
+    const uint64_t elapsed = SDL_GetTicksNS() - m_lastIdleFrame;
+    // A swap that does wait can return a little early, and sleeping then could miss the next refresh.
+    if (elapsed < (period * 9 / 10)) SDL_DelayNS(period - elapsed);
+    m_lastIdleFrame = SDL_GetTicksNS();
+}
+
 void PCSX::GUI::update(bool vsync) {
     glDisable(GL_SCISSOR_TEST);
     endFrame();
+#ifndef __EMSCRIPTEN__
+    // A queued save state load also reads as not running, in the middle of the emulation.
+    if (!g_system->running() && !g_system->hasPendingSaveStateLoad()) paceIdleFrame();
+#endif
     // Pads init after GUI::init, so the first update() is when already-connected
     // controllers can be announced. Flush the ADDED events SDL queued at subsystem
     // init so startFrame doesn't notice them again.
@@ -1776,382 +1727,4 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
     // Iso loader is last because its detection is the most broken at the moment.
     g_emulator->m_cdrom->setIso(new CDRIso(path));
     g_emulator->m_cdrom->parseIso();
-}
-
-bool PCSX::GUI::getSaveStateExists(uint32_t slot) {
-    if (slot >= 10) {
-        return false;
-    }
-    auto saveFilename = buildSaveStateFilename(slot);
-    return saveStateExists(saveFilename);
-}
-
-std::string PCSX::GUI::getSaveStatePrefix(bool includeSeparator) {
-    // the ID of the game. Every savestate is marked with the ID of the game it's from.
-    const auto gameID = g_emulator->m_cdrom->getCDRomID();
-    // Check if the game has a non-NULL ID or a game hasn't been loaded. Some stuff like PS-X
-    // EXEs don't have proper IDs
-    if (!gameID.empty()) {
-        // For games with an ID of SLUS00213 for example, this will generate a state named
-        // SLUS00213.sstate
-        return fmt::format("{}{}", gameID, includeSeparator ? "_" : "");
-    } else {
-        // For games without IDs, identify them via filename
-        const auto& iso = g_emulator->m_cdrom->getIso()->getIsoPath().filename();
-        const auto lastFile = iso.empty() ? "BIOS" : iso.string();
-        return fmt::format("{}{}", lastFile, includeSeparator ? "_" : "");
-    }
-}
-
-std::string PCSX::GUI::getSaveStatePostfix() { return ".sstate"; }
-
-static std::filesystem::path resolveOutputDir(const std::filesystem::path& setting) {
-    std::filesystem::path dir = setting.empty() ? PCSX::g_system->getPersistentDir() : setting;
-    // Callers prepend this to relative names, so a relative result would get prefixed twice.
-    if (dir.is_relative()) {
-        std::error_code ec;
-        auto abs = std::filesystem::absolute(dir, ec);
-        if (!ec) dir = abs;
-    }
-    return dir;
-}
-
-std::filesystem::path PCSX::GUI::getSaveStateDir() {
-    return resolveOutputDir(g_emulator->settings.get<Emulator::SettingSaveStateDir>().value);
-}
-
-std::filesystem::path PCSX::GUI::getScreenshotDir() {
-    return resolveOutputDir(g_emulator->settings.get<Emulator::SettingScreenshotDir>().value);
-}
-
-std::string PCSX::GUI::buildSaveStateFilename(int i) {
-    return fmt::format("{}{}{}", getSaveStatePrefix(false), getSaveStatePostfix(), i);
-}
-
-std::string PCSX::GUI::buildSaveStateFilename(std::string saveStateName) {
-    return fmt::format("{}{}{}", getSaveStatePrefix(true), saveStateName, getSaveStatePostfix());
-}
-
-bool PCSX::GUI::saveSaveState(std::filesystem::path filename) {
-    if (filename.is_relative()) {
-        filename = getSaveStateDir() / filename;
-    }
-    // TODO: yeet this to libuv's threadpool.
-    IO<UvFile> file(new UvFile(filename, FileOps::TRUNCATE));
-    bool success = !file->failed();
-    if (success) {
-        ZWriter save(file, ZWriter::GZIP);
-        save.writeString(SaveStates::save());
-        save.close();
-    }
-    // The writes are queued; only the close reports whether they landed.
-    if (file->closeAndWait() != 0) success = false;
-    if (success) {
-        addNotice(fmt::format(f_("State saved to {}"), filename.filename().string()), NoticeKind::Info);
-    } else {
-        addNotice(fmt::format(f_("Failed to save state to {}"), filename.filename().string()), NoticeKind::Error);
-    }
-    return success;
-}
-
-bool PCSX::GUI::loadSaveState(std::filesystem::path filename) {
-    if (filename.is_relative()) {
-        filename = getSaveStateDir() / filename;
-    }
-    ZReader save(new PosixFile(filename));
-    if (save.failed()) {
-        addNotice(fmt::format(f_("Failed to load state from {}"), filename.filename().string()), NoticeKind::Error);
-        return false;
-    }
-    std::ostringstream os;
-    constexpr unsigned buff_size = 1 << 16;
-    char* buff = new char[buff_size];
-    bool error = false;
-
-    while (!save.eof()) {
-        auto cnt = save.read(buff, buff_size);
-        if (cnt == 0) break;
-        if (cnt < 0) {
-            error = true;
-            break;
-        }
-        os.write(buff, cnt);
-    }
-
-    save.close();
-    delete[] buff;
-
-    if (error || !SaveStates::loadSafe(os.str())) {
-        addNotice(fmt::format(f_("Failed to load state from {}"), filename.filename().string()), NoticeKind::Error);
-        return false;
-    }
-    addNotice(fmt::format(f_("State loaded from {}"), filename.filename().string()), NoticeKind::Info);
-    return true;
-}
-
-void PCSX::GUI::PassiveNotifier::draw() {
-    constexpr double c_duration = 3.0;
-    constexpr double c_fadeTime = 0.5;
-    constexpr size_t c_maxShown = 4;
-
-    const double now = ImGui::GetTime();
-    while (!m_shown.empty() && (now - m_shown.front().shownAt) >= c_duration) m_shown.pop_front();
-    while (!m_pending.empty() && (m_shown.size() < c_maxShown)) {
-        m_shown.push_back(std::move(m_pending.front()));
-        m_shown.back().shownAt = now;
-        m_pending.pop_front();
-    }
-    if (m_shown.empty()) return;
-
-    // The foreground draw list sits above every window, including the full window render, and isn't a window
-    // itself, so it can't grab focus or inputs.
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImDrawList* drawList = ImGui::GetForegroundDrawList(const_cast<ImGuiViewport*>(viewport));
-    const ImGuiStyle& style = ImGui::GetStyle();
-    ImFont* font = ImGui::GetFont();
-    const float fontSize = ImGui::GetFontSize();
-    const float wrapWidth = viewport->WorkSize.x * 0.8f;
-    const ImVec2 padding = style.WindowPadding;
-    const ImVec4 bgColor = style.Colors[ImGuiCol_PopupBg];
-    const ImVec4 textColor = style.Colors[ImGuiCol_Text];
-    // Indexed by NoticeKind: Info, Warning, Error.
-    static const ImVec4 c_barColors[] = {
-        ImVec4(0.26f, 0.59f, 0.98f, 1.0f),
-        ImVec4(0.95f, 0.70f, 0.15f, 1.0f),
-        ImVec4(0.90f, 0.25f, 0.25f, 1.0f),
-    };
-    const float barWidth = std::max(4.0f, fontSize * 0.25f);
-
-    // Newest at the bottom, older ones stacked above it.
-    float bottom = viewport->WorkPos.y + viewport->WorkSize.y - padding.y * 2.0f;
-    for (auto it = m_shown.rbegin(); it != m_shown.rend(); it++) {
-        const double remaining = c_duration - (now - it->shownAt);
-        const float alpha = remaining < c_fadeTime ? float(remaining / c_fadeTime) : 1.0f;
-        const char* text = it->message.c_str();
-        const ImVec2 textSize = font->CalcTextSizeA(fontSize, FLT_MAX, wrapWidth, text);
-        const ImVec2 boxSize = ImVec2(barWidth + textSize.x + padding.x * 2.0f, textSize.y + padding.y * 2.0f);
-        const ImVec2 boxMin =
-            ImVec2(viewport->WorkPos.x + (viewport->WorkSize.x - boxSize.x) / 2.0f, bottom - boxSize.y);
-        const ImVec2 boxMax = ImVec2(boxMin.x + boxSize.x, bottom);
-        drawList->AddRectFilled(
-            boxMin, boxMax, ImGui::ColorConvertFloat4ToU32(ImVec4(bgColor.x, bgColor.y, bgColor.z, bgColor.w * alpha)),
-            style.WindowRounding);
-        const ImVec4 barColor = c_barColors[static_cast<size_t>(it->kind)];
-        drawList->AddRectFilled(boxMin, ImVec2(boxMin.x + barWidth, boxMax.y),
-                                ImGui::ColorConvertFloat4ToU32(ImVec4(barColor.x, barColor.y, barColor.z, alpha)),
-                                style.WindowRounding, ImDrawFlags_RoundCornersLeft);
-        drawList->AddText(
-            font, fontSize, ImVec2(boxMin.x + barWidth + padding.x, boxMin.y + padding.y),
-            ImGui::ColorConvertFloat4ToU32(ImVec4(textColor.x, textColor.y, textColor.z, textColor.w * alpha)), text,
-            nullptr, wrapWidth);
-        bottom = boxMin.y - style.ItemSpacing.y;
-    }
-}
-
-bool PCSX::GUI::deleteSaveState(std::filesystem::path filename) {
-    if (filename.is_relative()) {
-        filename = getSaveStateDir() / filename;
-    }
-    std::error_code ec;
-    return std::filesystem::remove(filename, ec);
-}
-
-bool PCSX::GUI::saveSaveStateSlot(uint32_t slot) { return saveSaveState(buildSaveStateFilename(slot)); }
-
-bool PCSX::GUI::loadSaveStateSlot(uint32_t slot) { return loadSaveState(buildSaveStateFilename(slot)); }
-
-bool PCSX::GUI::deleteSaveStateSlot(uint32_t slot) { return deleteSaveState(buildSaveStateFilename(slot)); }
-
-bool PCSX::GUI::saveStateExists(std::filesystem::path filename) {
-    if (filename.is_relative()) {
-        filename = getSaveStateDir() / filename;
-    }
-    ZReader save(new PosixFile(filename));
-    return !save.failed();
-}
-
-std::vector<std::pair<std::filesystem::path, std::string>> PCSX::GUI::getNamedSaveStates() {
-    return m_namedSaveStates.getNamedSaveStates(this);
-}
-
-PCSX::GUI::TvgViewport* PCSX::GUI::getTvgViewport(unsigned viewportId) {
-    if (!m_tvgInitialized) return nullptr;
-    auto [it, inserted] = m_tvgViewports.try_emplace(viewportId);
-    auto& vp = it->second;
-    if (inserted) {
-        vp.root = tvg::Scene::gen();
-        vp.root->ref();
-        vp.transient = tvg::Scene::gen();
-        vp.transient->ref();
-    }
-    return &vp;
-}
-
-tvg::Scene* PCSX::GUI::getTvgViewportScene(unsigned viewportId) {
-    auto vp = getTvgViewport(viewportId);
-    return vp ? vp->root : nullptr;
-}
-
-void PCSX::GUI::renderTvgViewport(ImGuiViewport* viewport, SDL_Window* window) {
-    auto it = m_tvgViewports.find(viewport->ID);
-    if (it == m_tvgViewports.end()) return;
-    auto& vp = it->second;
-
-    int winWidth, winHeight, fbWidth, fbHeight;
-    SDL_GetWindowSize(window, &winWidth, &winHeight);
-    SDL_GetWindowSizeInPixels(window, &fbWidth, &fbHeight);
-    if ((winWidth <= 0) || (winHeight <= 0) || (fbWidth <= 0) || (fbHeight <= 0)) return;
-
-    auto glContext = SDL_GL_GetCurrentContext();
-    if (!vp.canvas) {
-        vp.canvas = tvg::GlCanvas::gen();
-        if (!vp.canvas) return;
-        vp.canvas->add(vp.root);
-        vp.canvas->add(vp.transient);
-    }
-    if ((vp.glContext != glContext) || (vp.width != fbWidth) || (vp.height != fbHeight)) {
-        if (vp.canvas->target(nullptr, nullptr, glContext, 0, fbWidth, fbHeight, tvg::ColorSpace::ABGR8888S) !=
-            tvg::Result::Success) {
-            return;
-        }
-        vp.glContext = glContext;
-        vp.width = fbWidth;
-        vp.height = fbHeight;
-    }
-
-    // Paints are expressed in ImGui coordinates, which are absolute when multi-viewports are enabled.
-    float scale = float(fbWidth) / float(winWidth);
-    tvg::Matrix m = {scale, 0.0f, -viewport->Pos.x * scale, 0.0f, scale, -viewport->Pos.y * scale, 0.0f, 0.0f, 1.0f};
-    vp.root->transform(m);
-    vp.transient->transform(m);
-
-    vp.canvas->update();
-    if (vp.canvas->draw(false) == tvg::Result::Success) vp.canvas->sync();
-}
-
-void PCSX::GUI::destroyTvgViewport(unsigned viewportId, SDL_Window* window) {
-    auto it = m_tvgViewports.find(viewportId);
-    if (it == m_tvgViewports.end()) return;
-    auto& vp = it->second;
-    if (vp.canvas) {
-        // The canvas releases its GL objects on destruction, so its context needs to be current.
-        auto previousWindow = SDL_GL_GetCurrentWindow();
-        auto previousContext = SDL_GL_GetCurrentContext();
-        bool switchContext = window && vp.glContext && (previousContext != vp.glContext);
-        if (switchContext) SDL_GL_MakeCurrent(window, static_cast<SDL_GLContext>(vp.glContext));
-        delete vp.canvas;
-        if (switchContext) SDL_GL_MakeCurrent(previousWindow, previousContext);
-    }
-    vp.root->unref();
-    vp.transient->unref();
-    m_tvgViewports.erase(it);
-}
-
-void PCSX::GUI::drawBezierArrow(float width, ImVec2 start, ImVec2 c1, ImVec2 c2, ImVec2 end, ImVec4 innerColor,
-                                ImVec4 outerColor) {
-    auto vp = getTvgViewport(ImGui::GetWindowViewport()->ID);
-    if (!vp) return;
-    float angle = Bezier::angle(start, c1, c2, end, 1.0f);
-
-    auto drawArrow = [&](float w, ImVec4 color, float headLength, float headNotch, float headWidth) {
-        uint8_t r = color.x * 255, g = color.y * 255, b = color.z * 255, a = color.w * 255;
-
-        // The butt of the arrow.
-        auto butt = tvg::Shape::gen();
-        butt->appendCircle(start.x, start.y, w / 2.0f, w / 2.0f);
-        butt->fill(r, g, b, a);
-        vp->transient->add(butt);
-
-        // The shaft of the arrow itself.
-        auto shaft = tvg::Shape::gen();
-        shaft->moveTo(start.x, start.y);
-        shaft->cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y);
-        shaft->strokeWidth(w);
-        shaft->strokeFill(r, g, b, a);
-        shaft->strokeCap(tvg::StrokeCap::Butt);
-        vp->transient->add(shaft);
-
-        // The arrowhead.
-        float bump = w / 1.5f;
-        auto head = tvg::Shape::gen();
-        head->moveTo(0.0f, 0.0f);
-        head->lineTo(-bump * headLength, bump * headWidth);
-        head->lineTo(-bump * headNotch, 0.0f);
-        head->lineTo(-bump * headLength, -bump * headWidth);
-        head->close();
-        head->strokeWidth(w);
-        head->strokeFill(r, g, b, a);
-        head->strokeCap(tvg::StrokeCap::Butt);
-        head->rotate(angle * 180.0f / std::numbers::pi_v<float>);
-        head->translate(end.x, end.y);
-        vp->transient->add(head);
-    };
-
-    drawArrow(width * 2.0f, outerColor, 2.0f, 1.6f, 1.0f);
-    drawArrow(width, innerColor, 3.55f, 2.85f, 1.65f);
-}
-
-ImFont* PCSX::GUI::findClosestFont(const std::map<float, ImFont*>& fonts) {
-    if (fonts.empty()) return ImGui::GetIO().Fonts[0].Fonts[0];
-    float scale = m_currentScale;
-    auto it = fonts.find(scale);
-    if (it != fonts.end()) return it->second;
-
-    m_reloadFonts = true;
-    float currentDistance = 9999.0f;
-    ImFont* currentFont = nullptr;
-    for (auto& font : fonts) {
-        float d = fabs(font.first - scale);
-        if (d < currentDistance) {
-            currentDistance = d;
-            currentFont = font.second;
-        }
-    }
-
-    return currentFont;
-}
-
-void PCSX::GUI::changeScale(float scale) {
-    if (scale <= 0.0f) return;
-    m_currentScale = scale;
-    // Track this scale so the font reload pass bakes glyphs pre-sized for it;
-    // if it's a previously-unseen scale, request a reload so the per-scale font
-    // map gets a matching entry. v1.92's dynamic font system also handles
-    // unbaked sizes lazily via PushFont(font, size), but the pre-baked path
-    // still avoids a same-frame atlas grow on viewport DPI flips.
-    if (m_allScales.insert(scale).second) {
-        m_reloadFonts = true;
-        return;
-    }
-    // Already-pinned scale: no font reload needed, but the default frame font
-    // and base size still have to track the new closest-scale match. v1.92
-    // draws default-context frames at Style.FontSizeBase, so we have to keep
-    // it in sync with the active main font's LegacySize on every DPI flip,
-    // not only the first one.
-    if (ImGui::GetCurrentContext()) {
-        ImFont* mainFont = getMainFont();
-        if (mainFont) {
-            ImGui::GetIO().FontDefault = mainFont;
-            ImGui::GetStyle().FontSizeBase = mainFont->LegacySize;
-        }
-    }
-}
-
-void PCSX::GUI::saveScreenShot() {
-    std::filesystem::path path =
-        getScreenshotDir() / (getSaveStatePrefix(true) + PCSX::ScreenShot::getDateString() + ".png");
-    auto screenshot = g_emulator->m_gpu->takeScreenShot();
-    clip::image img = PCSX::ScreenShot::convertScreenshotToImage(std::move(screenshot));
-    auto pathStr = path.u8string();
-    // The PNG writer takes UTF-8 on every platform.
-    std::string utf8Path(reinterpret_cast<const char*>(pathStr.c_str()), pathStr.size());
-    bool success = PCSX::ScreenShot::writeImagePNG(utf8Path, std::move(img));
-
-    if (success) {
-        auto successMsg = fmt::format(f_("Screenshot saved to {}\n"), utf8Path);
-        g_system->log(LogClass::UI, std::move(successMsg));
-        addNotice(fmt::format(f_("Screenshot saved to {}"), path.filename().string()), NoticeKind::Info);
-    } else {
-        addNotice(_("Failed to save screenshot"), NoticeKind::Error);
-    }
 }

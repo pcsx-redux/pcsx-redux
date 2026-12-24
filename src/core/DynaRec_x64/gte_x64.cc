@@ -386,29 +386,15 @@ void DynaRecCPU::recMFC2(uint32_t code) {
     emitGTEStall();
     if (!_Rt_) return;
 
+    maybeCancelDelayedLoad(_Rt_);
     const auto loadDelayDependency = getLoadDelayDependencyType(_Rt_);
     if (loadDelayDependency != LoadDelayDependencyType::NoDependency) {
         loadGTEDataRegister(eax, _Rd_);
 
-        if (loadDelayDependency == LoadDelayDependencyType::DependencyAcrossBlocks) {
-            const auto delayedLoadValueOffset = (uintptr_t)&m_runtimeLoadDelay.value - (uintptr_t)this;
-            const auto isActiveOffset = (uintptr_t)&m_runtimeLoadDelay.active - (uintptr_t)this;
-            const auto indexOffset = (uintptr_t)&m_runtimeLoadDelay.index - (uintptr_t)this;
-            gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-            gen.mov(Xbyak::util::byte[contextPointer + isActiveOffset], 1);
-            gen.mov(dword[contextPointer + indexOffset], _Rt_);
-        } else {
-            auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad];
-            const auto delayedLoadValueOffset = (uintptr_t)&delayedLoad.value - (uintptr_t)this;
-            delayedLoad.active = true;
-            delayedLoad.index = _Rt_;
-            gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-        }
+        storeDelayedLoad(_Rt_, loadDelayDependency);
         return;
     }
 
-    // If we won't emulate the load delay, make sure to cancel any pending loads that might trample the value
-    maybeCancelDelayedLoad(_Rt_);
     allocateRegWithoutLoad(_Rt_);
     m_gprs[_Rt_].setWriteback(true);
 
@@ -434,27 +420,13 @@ void DynaRecCPU::recCFC2(uint32_t code) {
     emitGTEStall();
     if (!_Rt_) return;
 
+    maybeCancelDelayedLoad(_Rt_);
     const auto loadDelayDependency = getLoadDelayDependencyType(_Rt_);
     if (loadDelayDependency != LoadDelayDependencyType::NoDependency) {
         gen.mov(eax, dword[contextPointer + COP2_CONTROL_OFFSET(_Rd_)]);
 
-        if (loadDelayDependency == LoadDelayDependencyType::DependencyAcrossBlocks) {
-            const auto delayedLoadValueOffset = (uintptr_t)&m_runtimeLoadDelay.value - (uintptr_t)this;
-            const auto isActiveOffset = (uintptr_t)&m_runtimeLoadDelay.active - (uintptr_t)this;
-            const auto indexOffset = (uintptr_t)&m_runtimeLoadDelay.index - (uintptr_t)this;
-            gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-            gen.mov(Xbyak::util::byte[contextPointer + isActiveOffset], 1);
-            gen.mov(dword[contextPointer + indexOffset], _Rt_);
-        } else {
-            auto& delayedLoad = m_delayedLoadInfo[m_currentDelayedLoad];
-            const auto delayedLoadValueOffset = (uintptr_t)&delayedLoad.value - (uintptr_t)this;
-            delayedLoad.active = true;
-            delayedLoad.index = _Rt_;
-            gen.mov(dword[contextPointer + delayedLoadValueOffset], eax);
-        }
+        storeDelayedLoad(_Rt_, loadDelayDependency);
     } else {
-        // If we won't emulate the load delay, make sure to cancel any pending loads that might trample the value
-        maybeCancelDelayedLoad(_Rt_);
         allocateRegWithoutLoad(_Rt_);
         m_gprs[_Rt_].setWriteback(true);
 
@@ -472,7 +444,7 @@ void DynaRecCPU::recLWC2(uint32_t code) {
         gen.moveAndAdd(arg2, m_gprs[_Rs_].allocatedReg, _Imm_);
     }
 
-    callMemoryFunc(&PCSX::Memory::read32);
+    callRead32();
     queueGTEWrite(false, _Rt_, false, 0, eax);
 }
 

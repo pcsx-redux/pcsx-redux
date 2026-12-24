@@ -28,15 +28,18 @@
 #include <cmath>
 #include <magic_enum/magic_enum_all.hpp>
 #include <optional>
+#include <utility>
 
 #include "core/psxemulator.h"
 #include "core/shmdisplay.h"
 #include "core/system.h"
 #include "fmt/format.h"
 #include "gui/gui.h"
+#include "gui/widgets/filedialog.h"
 #include "imgui.h"
 #include "support/file.h"
 #include "support/imgui-helpers.h"
+#include "support/strings-helpers.h"
 
 class PadsImpl : public PCSX::Pads {
   public:
@@ -70,6 +73,9 @@ class PadsImpl : public PCSX::Pads {
     void rescanGamepads() override;
     int portForController(int controllerId) override;
     void map();
+    // Both work on the pad selected in the configuration window.
+    void saveBindings(PCSX::GUI* gui, std::filesystem::path path);
+    bool loadBindings(PCSX::GUI* gui, const std::filesystem::path& path);
 
     void setLua(PCSX::Lua L) override;
 
@@ -253,8 +259,17 @@ class PadsImpl : public PCSX::Pads {
         uint8_t m_analogpar[8] = {0x73, 0x5a, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
     };
 
+    // By SDL scancode: the ImGui frame count when the key was last pressed.
+    std::array<int, SDL_SCANCODE_COUNT> m_keyPressFrame;
+    bool isKeyDown(int scancode);
+    void analogKeyReleased(int scancode);
+    int m_keyJustBound = SDL_SCANCODE_UNKNOWN;
+
     std::array<Pad, 2> m_pads;
     unsigned m_selectedPadForConfig = 0;
+    // Made when the window first opens: they need the emulator's settings, which the constructor can't reach.
+    std::optional<PCSX::Widgets::FileDialog<PCSX::Widgets::FileDialogMode::Save>> m_saveBindingsDialog;
+    std::optional<PCSX::Widgets::FileDialog<>> m_loadBindingsDialog;
 
     // A multitap, SCPH-1070. Slot A is the port's own pad, m_pads[port]; slots B to D are plain digital
     // pads that only the host fills, through hostSlotPads. See the psx-spx multitap page.
@@ -281,251 +296,6 @@ class PadsImpl : public PCSX::Pads {
 };
 
 static PadsImpl* s_pads = nullptr;
-
-static ImGuiKey SdlScancodeToImGuiKey(int scancode) {
-    switch (scancode) {
-        case SDL_SCANCODE_TAB:
-            return ImGuiKey_Tab;
-        case SDL_SCANCODE_LEFT:
-            return ImGuiKey_LeftArrow;
-        case SDL_SCANCODE_RIGHT:
-            return ImGuiKey_RightArrow;
-        case SDL_SCANCODE_UP:
-            return ImGuiKey_UpArrow;
-        case SDL_SCANCODE_DOWN:
-            return ImGuiKey_DownArrow;
-        case SDL_SCANCODE_PAGEUP:
-            return ImGuiKey_PageUp;
-        case SDL_SCANCODE_PAGEDOWN:
-            return ImGuiKey_PageDown;
-        case SDL_SCANCODE_HOME:
-            return ImGuiKey_Home;
-        case SDL_SCANCODE_END:
-            return ImGuiKey_End;
-        case SDL_SCANCODE_INSERT:
-            return ImGuiKey_Insert;
-        case SDL_SCANCODE_DELETE:
-            return ImGuiKey_Delete;
-        case SDL_SCANCODE_BACKSPACE:
-            return ImGuiKey_Backspace;
-        case SDL_SCANCODE_SPACE:
-            return ImGuiKey_Space;
-        case SDL_SCANCODE_RETURN:
-            return ImGuiKey_Enter;
-        case SDL_SCANCODE_ESCAPE:
-            return ImGuiKey_Escape;
-        case SDL_SCANCODE_APOSTROPHE:
-            return ImGuiKey_Apostrophe;
-        case SDL_SCANCODE_COMMA:
-            return ImGuiKey_Comma;
-        case SDL_SCANCODE_MINUS:
-            return ImGuiKey_Minus;
-        case SDL_SCANCODE_PERIOD:
-            return ImGuiKey_Period;
-        case SDL_SCANCODE_SLASH:
-            return ImGuiKey_Slash;
-        case SDL_SCANCODE_SEMICOLON:
-            return ImGuiKey_Semicolon;
-        case SDL_SCANCODE_EQUALS:
-            return ImGuiKey_Equal;
-        case SDL_SCANCODE_LEFTBRACKET:
-            return ImGuiKey_LeftBracket;
-        case SDL_SCANCODE_BACKSLASH:
-            return ImGuiKey_Backslash;
-        case SDL_SCANCODE_RIGHTBRACKET:
-            return ImGuiKey_RightBracket;
-        case SDL_SCANCODE_GRAVE:
-            return ImGuiKey_GraveAccent;
-        case SDL_SCANCODE_CAPSLOCK:
-            return ImGuiKey_CapsLock;
-        case SDL_SCANCODE_SCROLLLOCK:
-            return ImGuiKey_ScrollLock;
-        case SDL_SCANCODE_NUMLOCKCLEAR:
-            return ImGuiKey_NumLock;
-        case SDL_SCANCODE_PRINTSCREEN:
-            return ImGuiKey_PrintScreen;
-        case SDL_SCANCODE_PAUSE:
-            return ImGuiKey_Pause;
-        case SDL_SCANCODE_KP_0:
-            return ImGuiKey_Keypad0;
-        case SDL_SCANCODE_KP_1:
-            return ImGuiKey_Keypad1;
-        case SDL_SCANCODE_KP_2:
-            return ImGuiKey_Keypad2;
-        case SDL_SCANCODE_KP_3:
-            return ImGuiKey_Keypad3;
-        case SDL_SCANCODE_KP_4:
-            return ImGuiKey_Keypad4;
-        case SDL_SCANCODE_KP_5:
-            return ImGuiKey_Keypad5;
-        case SDL_SCANCODE_KP_6:
-            return ImGuiKey_Keypad6;
-        case SDL_SCANCODE_KP_7:
-            return ImGuiKey_Keypad7;
-        case SDL_SCANCODE_KP_8:
-            return ImGuiKey_Keypad8;
-        case SDL_SCANCODE_KP_9:
-            return ImGuiKey_Keypad9;
-        case SDL_SCANCODE_KP_PERIOD:
-            return ImGuiKey_KeypadDecimal;
-        case SDL_SCANCODE_KP_DIVIDE:
-            return ImGuiKey_KeypadDivide;
-        case SDL_SCANCODE_KP_MULTIPLY:
-            return ImGuiKey_KeypadMultiply;
-        case SDL_SCANCODE_KP_MINUS:
-            return ImGuiKey_KeypadSubtract;
-        case SDL_SCANCODE_KP_PLUS:
-            return ImGuiKey_KeypadAdd;
-        case SDL_SCANCODE_KP_ENTER:
-            return ImGuiKey_KeypadEnter;
-        case SDL_SCANCODE_KP_EQUALS:
-            return ImGuiKey_KeypadEqual;
-        case SDL_SCANCODE_LSHIFT:
-            return ImGuiKey_LeftShift;
-        case SDL_SCANCODE_LCTRL:
-            return ImGuiKey_LeftCtrl;
-        case SDL_SCANCODE_LALT:
-            return ImGuiKey_LeftAlt;
-        case SDL_SCANCODE_LGUI:
-            return ImGuiKey_LeftSuper;
-        case SDL_SCANCODE_RSHIFT:
-            return ImGuiKey_RightShift;
-        case SDL_SCANCODE_RCTRL:
-            return ImGuiKey_RightCtrl;
-        case SDL_SCANCODE_RALT:
-            return ImGuiKey_RightAlt;
-        case SDL_SCANCODE_RGUI:
-            return ImGuiKey_RightSuper;
-        case SDL_SCANCODE_MENU:
-            return ImGuiKey_Menu;
-        case SDL_SCANCODE_0:
-            return ImGuiKey_0;
-        case SDL_SCANCODE_1:
-            return ImGuiKey_1;
-        case SDL_SCANCODE_2:
-            return ImGuiKey_2;
-        case SDL_SCANCODE_3:
-            return ImGuiKey_3;
-        case SDL_SCANCODE_4:
-            return ImGuiKey_4;
-        case SDL_SCANCODE_5:
-            return ImGuiKey_5;
-        case SDL_SCANCODE_6:
-            return ImGuiKey_6;
-        case SDL_SCANCODE_7:
-            return ImGuiKey_7;
-        case SDL_SCANCODE_8:
-            return ImGuiKey_8;
-        case SDL_SCANCODE_9:
-            return ImGuiKey_9;
-        case SDL_SCANCODE_A:
-            return ImGuiKey_A;
-        case SDL_SCANCODE_B:
-            return ImGuiKey_B;
-        case SDL_SCANCODE_C:
-            return ImGuiKey_C;
-        case SDL_SCANCODE_D:
-            return ImGuiKey_D;
-        case SDL_SCANCODE_E:
-            return ImGuiKey_E;
-        case SDL_SCANCODE_F:
-            return ImGuiKey_F;
-        case SDL_SCANCODE_G:
-            return ImGuiKey_G;
-        case SDL_SCANCODE_H:
-            return ImGuiKey_H;
-        case SDL_SCANCODE_I:
-            return ImGuiKey_I;
-        case SDL_SCANCODE_J:
-            return ImGuiKey_J;
-        case SDL_SCANCODE_K:
-            return ImGuiKey_K;
-        case SDL_SCANCODE_L:
-            return ImGuiKey_L;
-        case SDL_SCANCODE_M:
-            return ImGuiKey_M;
-        case SDL_SCANCODE_N:
-            return ImGuiKey_N;
-        case SDL_SCANCODE_O:
-            return ImGuiKey_O;
-        case SDL_SCANCODE_P:
-            return ImGuiKey_P;
-        case SDL_SCANCODE_Q:
-            return ImGuiKey_Q;
-        case SDL_SCANCODE_R:
-            return ImGuiKey_R;
-        case SDL_SCANCODE_S:
-            return ImGuiKey_S;
-        case SDL_SCANCODE_T:
-            return ImGuiKey_T;
-        case SDL_SCANCODE_U:
-            return ImGuiKey_U;
-        case SDL_SCANCODE_V:
-            return ImGuiKey_V;
-        case SDL_SCANCODE_W:
-            return ImGuiKey_W;
-        case SDL_SCANCODE_X:
-            return ImGuiKey_X;
-        case SDL_SCANCODE_Y:
-            return ImGuiKey_Y;
-        case SDL_SCANCODE_Z:
-            return ImGuiKey_Z;
-        case SDL_SCANCODE_F1:
-            return ImGuiKey_F1;
-        case SDL_SCANCODE_F2:
-            return ImGuiKey_F2;
-        case SDL_SCANCODE_F3:
-            return ImGuiKey_F3;
-        case SDL_SCANCODE_F4:
-            return ImGuiKey_F4;
-        case SDL_SCANCODE_F5:
-            return ImGuiKey_F5;
-        case SDL_SCANCODE_F6:
-            return ImGuiKey_F6;
-        case SDL_SCANCODE_F7:
-            return ImGuiKey_F7;
-        case SDL_SCANCODE_F8:
-            return ImGuiKey_F8;
-        case SDL_SCANCODE_F9:
-            return ImGuiKey_F9;
-        case SDL_SCANCODE_F10:
-            return ImGuiKey_F10;
-        case SDL_SCANCODE_F11:
-            return ImGuiKey_F11;
-        case SDL_SCANCODE_F12:
-            return ImGuiKey_F12;
-        case SDL_SCANCODE_F13:
-            return ImGuiKey_F13;
-        case SDL_SCANCODE_F14:
-            return ImGuiKey_F14;
-        case SDL_SCANCODE_F15:
-            return ImGuiKey_F15;
-        case SDL_SCANCODE_F16:
-            return ImGuiKey_F16;
-        case SDL_SCANCODE_F17:
-            return ImGuiKey_F17;
-        case SDL_SCANCODE_F18:
-            return ImGuiKey_F18;
-        case SDL_SCANCODE_F19:
-            return ImGuiKey_F19;
-        case SDL_SCANCODE_F20:
-            return ImGuiKey_F20;
-        case SDL_SCANCODE_F21:
-            return ImGuiKey_F21;
-        case SDL_SCANCODE_F22:
-            return ImGuiKey_F22;
-        case SDL_SCANCODE_F23:
-            return ImGuiKey_F23;
-        case SDL_SCANCODE_F24:
-            return ImGuiKey_F24;
-        case SDL_SCANCODE_APPLICATION:
-            return ImGuiKey_Menu;
-        case SDL_SCANCODE_NONUSBACKSLASH:
-            return ImGuiKey_Oem102;
-        default:
-            return ImGuiKey_None;
-    }
-}
 
 // GLFW key code -> SDL scancode, for configs written by the GLFW builds. GLFW
 // keys are physical keys named after the US layout, same as SDL scancodes.
@@ -732,8 +502,41 @@ bool PCSX::Pads::migrateControllerBindings(json& pad) {
     return true;
 }
 
+static bool isBinding(const std::string& key) {
+    return PCSX::StringsHelpers::startsWith(key, "Keyboard_") || PCSX::StringsHelpers::startsWith(key, "Controller_");
+}
+
+static bool isBindingOrVersion(const std::string& key) {
+    return isBinding(key) || key == "KeyboardBindingsVersion" || key == "ControllerBindingsVersion";
+}
+
+json PCSX::Pads::getBindings(const json& pad) {
+    json ret = json::object();
+    for (auto& [key, value] : pad.items()) {
+        if (isBindingOrVersion(key)) ret[key] = value;
+    }
+    return ret;
+}
+
+bool PCSX::Pads::applyBindings(json& pad, const json& bindings) {
+    if (!bindings.is_object()) return false;
+    json cleaned = getBindings(bindings);
+    bool found = false;
+    for (auto& [key, value] : cleaned.items()) {
+        if (!value.is_number_integer()) return false;
+        found |= isBinding(key);
+    }
+    if (!found) return false;
+    migrateKeyboardBindings(cleaned);
+    migrateControllerBindings(cleaned);
+    pad.update(cleaned);
+    return true;
+}
+
 void PadsImpl::init() {
     s_pads = this;
+    // Without this, SDL drops the buttons and axes while another program has the focus.
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
         PCSX::g_system->log(PCSX::LogClass::UI, "SDL_InitSubSystem(SDL_INIT_GAMEPAD) failed: %s\n", SDL_GetError());
     }
@@ -757,13 +560,18 @@ void PadsImpl::shutdown() {
 }
 
 PadsImpl::PadsImpl() : m_listener(PCSX::g_system->m_eventBus) {
+    m_keyPressFrame.fill(-1);
     m_pads[0].m_port = 0;
     m_pads[1].m_port = 1;
     for (auto& tap : m_taps) {
         for (auto& slot : tap.slots) slot.m_settings.get<SettingConnected>() = true;
     }
     m_listener.listen<PCSX::Events::Keyboard>([this](const auto& event) {
-        if (m_showCfg) {
+        if (event.scancode <= SDL_SCANCODE_UNKNOWN || event.scancode >= SDL_SCANCODE_COUNT) return;
+        if (event.action == 1 && ImGui::GetCurrentContext()) m_keyPressFrame[event.scancode] = ImGui::GetFrameCount();
+        if (event.action == 0) analogKeyReleased(event.scancode);
+        if (m_showCfg && event.action == 1) {
+            if (m_pads[m_selectedPadForConfig].m_buttonToWait != -1) m_keyJustBound = event.scancode;
             m_pads[m_selectedPadForConfig].keyboardEvent(event);
         }
     });
@@ -1007,11 +815,7 @@ void PadsImpl::Pad::getButtons() {
         // own the keyboard (typing in the UI would otherwise hit in-game).
         if (ImGui::GetIO().WantTextInput) return 0xffff;
         uint16_t result = 0;
-        for (unsigned i = 0; i < 16; i++) {
-            auto key = SdlScancodeToImGuiKey(m_scancodes[i]);
-            if (key == ImGuiKey_None) continue;
-            result |= (ImGui::IsKeyDown(key)) << i;
-        }
+        for (unsigned i = 0; i < 16; i++) result |= s_pads->isKeyDown(m_scancodes[i]) << i;
         return result ^ 0xffff;  // Controls are inverted, so 0 = pressed
     };
 
@@ -1446,12 +1250,12 @@ uint8_t PadsImpl::Pad::read() {
             }
             const int leftClick = ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 0 : 1;
             const int rightClick = ImGui::IsMouseDown(ImGuiMouseButton_Right) ? 0 : 1;
-            const auto& io = ImGui::GetIO();
+            const ImVec2 motion = PCSX::g_gui ? PCSX::g_gui->getMouseMotion() : ImGui::GetIO().MouseDelta;
             const float scaleX = m_settings.get<SettingMouseSensitivityX>();
             const float scaleY = m_settings.get<SettingMouseSensitivityY>();
 
-            const float deltaX = io.MouseDelta.x * scaleX;
-            const float deltaY = io.MouseDelta.y * scaleY;
+            const float deltaX = motion.x * scaleX;
+            const float deltaY = motion.y * scaleY;
 
             // The top 4 bits are always set to 1, the low 2 bits seem to always be set to 0.
             // Left/right click are inverted in the response byte, ie 0 = pressed
@@ -1505,19 +1309,33 @@ uint8_t PadsImpl::Pad::read() {
     }
 }
 
-bool PadsImpl::configure(PCSX::GUI* gui) {
-    // Check for analog mode toggle key
+// Bindings are physical keys, so they're looked up by scancode. An ImGuiKey is the letter on the user's layout.
+bool PadsImpl::isKeyDown(int scancode) {
+    if (scancode <= SDL_SCANCODE_UNKNOWN || scancode >= SDL_SCANCODE_COUNT) return false;
+    if (SDL_GetKeyboardState(nullptr)[scancode]) return true;
+    // A key pressed and released between two frames still counts for the frame after it.
+    return m_keyPressFrame[scancode] >= 0 && ImGui::GetFrameCount() <= m_keyPressFrame[scancode] + 1;
+}
+
+void PadsImpl::analogKeyReleased(int scancode) {
+    if (scancode == std::exchange(m_keyJustBound, SDL_SCANCODE_UNKNOWN)) return;
+    if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) return;
     for (auto& pad : m_pads) {
-        if (pad.m_type != PadType::Analog) continue;
-        // Configs from before the SDL3 port hold GLFW key codes, which often have no ImGuiKey.
-        const ImGuiKey key = SdlScancodeToImGuiKey(pad.m_settings.get<Keyboard_AnalogMode>());
-        if ((key != ImGuiKey_None) && ImGui::IsKeyReleased(key)) {
+        if (pad.m_type == PadType::Analog && pad.m_settings.get<Keyboard_AnalogMode>() == scancode) {
             pad.m_analogMode = !pad.m_analogMode;
         }
     }
+}
 
+bool PadsImpl::configure(PCSX::GUI* gui) {
     if (!m_showCfg) {
         return false;
+    }
+
+    if (!m_saveBindingsDialog) {
+        auto& favorites = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingOpenDialogFavorites>().value;
+        m_saveBindingsDialog.emplace(l_("Save bindings"), favorites);
+        m_loadBindingsDialog.emplace(l_("Load bindings"), favorites);
     }
 
     ImGui::SetNextWindowPos(ImVec2(70, 90), ImGuiCond_FirstUseEver);
@@ -1532,7 +1350,7 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
         l_("Pad 2"),
     };
 
-    if (ImGui::Button(_("Rescan gamepads and re-read game controllers database"))) {
+    if (ImGui::Button(_("Rescan gamepads"))) {
         // Only the host side restarts. The emulated pads keep their protocol state,
         // so a game that set up its motors with 4Dh at boot keeps rumbling.
         for (auto& g : m_gamepads) {
@@ -1571,15 +1389,64 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
         changed = true;
         m_pads[m_selectedPadForConfig].setDefaults(m_selectedPadForConfig == 0);
     }
+    // The dialogs take a file name from the keyboard, which a button waiting for its key would grab.
+    ImGui::SameLine();
+    if (ImGui::Button(_("Save bindings..."))) {
+        m_pads[m_selectedPadForConfig].m_buttonToWait = -1;
+        m_saveBindingsDialog->openDialog();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(_("Load bindings..."))) {
+        m_pads[m_selectedPadForConfig].m_buttonToWait = -1;
+        m_loadBindingsDialog->openDialog();
+    }
 
     changed |= m_pads[m_selectedPadForConfig].configure();
     ImGui::End();
+
+    if (m_saveBindingsDialog->draw() && !m_saveBindingsDialog->selected().empty()) {
+        saveBindings(gui, m_saveBindingsDialog->selected()[0]);
+    }
+    if (m_loadBindingsDialog->draw() && !m_loadBindingsDialog->selected().empty()) {
+        changed |= loadBindings(gui, m_loadBindingsDialog->selected()[0]);
+    }
     return changed;
 }
 
-// SDL_GetScancodeName covers ASCII letters/digits but not the common navigation
-// keys; we provide friendlier localized labels for those, and fall back to
-// SDL_GetScancodeName for the rest.
+void PadsImpl::saveBindings(PCSX::GUI* gui, std::filesystem::path path) {
+    if (path.extension().empty()) path += ".json";
+    const auto text = PCSX::Pads::getBindings(m_pads[m_selectedPadForConfig].getCfg()).dump(4) + "\n";
+    auto* output = new PCSX::PosixFile(path, PCSX::FileOps::TRUNCATE);
+    PCSX::IO<PCSX::File> file(output);
+    // The text is still in a buffer after the write, so only closing tells whether it got to the disk.
+    if (file->failed() || (file->write(text.data(), text.size()) != text.size()) || (output->closeChecked() != 0)) {
+        gui->addNotice(_("Unable to write the bindings."), PCSX::GUI::NoticeKind::Error);
+    }
+}
+
+bool PadsImpl::loadBindings(PCSX::GUI* gui, const std::filesystem::path& path) {
+    auto& pad = m_pads[m_selectedPadForConfig];
+    json cfg = pad.getCfg();
+    bool success = false;
+    // The dialog lets a directory through. A larger file isn't one of ours, and would only be read to be refused.
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec) && std::filesystem::file_size(path, ec) <= 65536 && !ec) {
+        PCSX::IO<PCSX::File> file(new PCSX::PosixFile(path));
+        if (!file->failed()) {
+            const auto text = file->readString(file->size());
+            success = PCSX::Pads::applyBindings(cfg, json::parse(text, nullptr, false));
+        }
+    }
+    if (success) {
+        pad.setCfg(cfg);
+    } else {
+        gui->addNotice(_("This isn't a pad bindings file."), PCSX::GUI::NoticeKind::Error);
+    }
+    return success;
+}
+
+// The common navigation keys get localized labels. The others are named after what the key types on the
+// user's layout, or after its place on a US keyboard when that is empty or in a script the fonts lack.
 static std::string sdlScancodeToString(int scancode) {
     switch (scancode) {
         case SDL_SCANCODE_UP:
@@ -1602,13 +1469,16 @@ static std::string sdlScancodeToString(int scancode) {
             return _("Unbound");
     };
 
-    const char* keyName = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
+    const auto code = static_cast<SDL_Scancode>(scancode);
+    const SDL_Keycode key = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false);
+    const char* keyName = (key < 0x530 || (key & SDLK_SCANCODE_MASK)) ? SDL_GetKeyName(key) : nullptr;
+    if (!keyName || keyName[0] == '\0') keyName = SDL_GetScancodeName(code);
     if (!keyName || keyName[0] == '\0') {
         return fmt::format(f_("Unknown keyboard key {}"), scancode);
     }
 
     auto str = std::string(keyName);
-    str[0] = toupper(str[0]);
+    if ((str[0] >= 'a') && (str[0] <= 'z')) str[0] = toupper(str[0]);
     return fmt::format(f_("Keyboard {}"), str);
 }
 
@@ -1616,8 +1486,7 @@ void PadsImpl::Pad::keyboardEvent(const PCSX::Events::Keyboard& event) {
     if (m_buttonToWait == -1) {
         return;
     }
-    // Bindings are stored as SDL_Scancode values to match the runtime lookup
-    // path (SdlScancodeToImGuiKey) and the SDL_SCANCODE_* setting defaults.
+    // Bindings are stored as SDL_Scancode values, like the SDL_SCANCODE_* setting defaults.
     // event.key is an SDL_Keycode (layout-aware codepoint); event.scancode is
     // the layout-independent physical-key id we actually want.
     getButtonFromGUIIndex(m_buttonToWait) = event.scancode;

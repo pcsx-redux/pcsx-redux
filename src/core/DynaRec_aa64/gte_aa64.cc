@@ -316,6 +316,7 @@ void DynaRecCPU::recMFC2(uint32_t code) {
         return;
     }
 
+    maybeCancelDelayedLoad(_Rt_);
     const auto loadDelayDependency = getLoadDelayDependencyType(_Rt_);
     if (loadDelayDependency != LoadDelayDependencyType::NoDependency) {
         loadGTEDataRegister(w0, _Rd_);
@@ -323,8 +324,6 @@ void DynaRecCPU::recMFC2(uint32_t code) {
         return;
     }
 
-    // If we won't emulate the load delay, make sure to cancel any pending loads that might trample the value
-    maybeCancelDelayedLoad(_Rt_);
     allocateRegWithoutLoad(_Rt_);
     m_gprs[_Rt_].setWriteback(true);
 
@@ -349,6 +348,7 @@ void DynaRecCPU::recMFC2(uint32_t code) {
 void DynaRecCPU::recCFC2(uint32_t code) {
     if (!_Rt_) return;
 
+    maybeCancelDelayedLoad(_Rt_);
     const auto loadDelayDependency = getLoadDelayDependencyType(_Rt_);
     if (loadDelayDependency != LoadDelayDependencyType::NoDependency) {
         gen.Ldr(w0, MemOperand(contextPointer, COP2_CONTROL_OFFSET(_Rd_)));
@@ -356,8 +356,6 @@ void DynaRecCPU::recCFC2(uint32_t code) {
         return;
     }
 
-    // If we won't emulate the load delay, make sure to cancel any pending loads that might trample the value
-    maybeCancelDelayedLoad(_Rt_);
     allocateRegWithoutLoad(_Rt_);
     m_gprs[_Rt_].setWriteback(true);
     gen.Ldr(m_gprs[_Rt_].allocatedReg, MemOperand(contextPointer, COP2_CONTROL_OFFSET(_Rd_)));

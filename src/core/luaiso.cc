@@ -20,6 +20,7 @@
 #include "core/luaiso.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -29,9 +30,12 @@
 #include "cdrom/file.h"
 #include "cdrom/iso9660-reader.h"
 #include "core/cdrom.h"
+#include "core/system.h"
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 #include "support/strings-helpers.h"
+#include "support/uvfile.h"
 #include "supportpsx/iec-60908b.h"
 #include "supportpsx/iso9660-builder.h"
 
@@ -386,10 +390,40 @@ PCSX::ISO9660::DirTree* hlCreateFile(PCSX::ISO9660Builder* b, PCSX::ISO9660::Dir
     return b->createFile(parent, name, content->file);
 }
 
+// Takes either an output or the path of one to create at close(). Returns 0 and fills in the error for Lua when
+// the track can't be added.
+uint32_t isoBuilderAddAudioTrack(PCSX::ISO9660Builder* b, PCSX::LuaFFI::LuaFile* content, PCSX::LuaFFI::LuaFile* out,
+                                 const char* path, uint32_t pregap, const char** message) {
+    static thread_local std::string error;
+    try {
+        if (!path) return b->addAudioTrack(content->file, out->file, pregap);
+        PCSX::ISO9660Builder::AudioOutput output;
+        output.path = MAKEU8(path);
+        output.open = [filename = output.path]() -> PCSX::IO<PCSX::File> {
+            return new PCSX::UvFile(filename, PCSX::FileOps::TRUNCATE);
+        };
+        // Its writes are queued, and only closing it tells whether they went through.
+        output.finish = [](PCSX::IO<PCSX::File> file) { return file.asA<PCSX::UvFile>()->closeAndWait() == 0; };
+        return b->addAudioTrack(content->file, output, pregap);
+    } catch (const std::exception& e) {
+        error = e.what();
+        *message = error.c_str();
+        return 0;
+    }
+}
+// The Lua side only hands over track numbers it got from the function above.
+uint32_t isoBuilderAudioTrackLBA(PCSX::ISO9660Builder* b, uint32_t track) { return b->getAudioTrackLBA(track); }
+uint32_t isoBuilderAudioTrackSectors(PCSX::ISO9660Builder* b, uint32_t track) { return b->getAudioTrackSectors(track); }
+PCSX::ISO9660::DirTree* hlCreateAudioFile(PCSX::ISO9660Builder* b, PCSX::ISO9660::DirTree* parent, const char* name,
+                                          uint32_t track) {
+    return b->createAudioFile(parent, name, track);
+}
+
 const char* dirTreeGetName(PCSX::ISO9660::DirTree* node) { return node->getName().data(); }
 uint32_t dirTreeGetSize(PCSX::ISO9660::DirTree* node) { return node->getSize(); }
 uint32_t dirTreeGetLBA(PCSX::ISO9660::DirTree* node) { return node->getLBA(); }
 bool dirTreeIsDir(PCSX::ISO9660::DirTree* node) { return node->isDir(); }
+uint32_t dirTreeGetAudioTrack(PCSX::ISO9660::DirTree* node) { return node->getAudioTrack(); }
 bool dirTreeIsHidden(PCSX::ISO9660::DirTree* node) { return node->isHidden(); }
 void dirTreeSetHidden(PCSX::ISO9660::DirTree* node, bool val) { node->setHidden(val); }
 bool dirTreeShouldSkip(PCSX::ISO9660::DirTree* node) { return node->shouldSkip(); }
@@ -450,15 +484,6 @@ uint8_t dirTreeGetDateDay(PCSX::ISO9660::DirTree* node) {
 
 }  // namespace
 
-template <typename T, size_t S>
-static void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
-
 static void registerCDRomSymbols(PCSX::Lua L) {
     REGISTER(L, cdromSetIso);
     REGISTER(L, cdromEjectIso);
@@ -497,6 +522,7 @@ static void registerDirTreeSymbols(PCSX::Lua L) {
     REGISTER(L, dirTreeGetSize);
     REGISTER(L, dirTreeGetLBA);
     REGISTER(L, dirTreeIsDir);
+    REGISTER(L, dirTreeGetAudioTrack);
     REGISTER(L, dirTreeIsHidden);
     REGISTER(L, dirTreeSetHidden);
     REGISTER(L, dirTreeShouldSkip);
@@ -578,6 +604,10 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, hlCreateRoot);
     REGISTER(L, hlCreateDir);
     REGISTER(L, hlCreateFile);
+    REGISTER(L, hlCreateAudioFile);
+    REGISTER(L, isoBuilderAddAudioTrack);
+    REGISTER(L, isoBuilderAudioTrackLBA);
+    REGISTER(L, isoBuilderAudioTrackSectors);
     registerDirTreeSymbols(L);
 
     L.settable();

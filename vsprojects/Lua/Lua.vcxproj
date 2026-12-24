@@ -24,6 +24,7 @@
     <ClCompile Include="..\..\src\lua\glffi.cc" />
     <ClCompile Include="..\..\src\lua\luafile.cc" />
     <ClCompile Include="..\..\src\lua\luv-glue.cc" />
+    <ClCompile Include="..\..\src\lua\completion.cc" />
     <ClCompile Include="..\..\src\lua\luawrapper.cc" />
     <ClCompile Include="..\..\src\lua\sqliteffi.cc" />
     <ClCompile Include="..\..\src\lua\zlibffi.cc" />
@@ -35,7 +36,9 @@
     <ClInclude Include="..\..\src\lua\extra.h" />
     <ClInclude Include="..\..\src\lua\glffi.h" />
     <ClInclude Include="..\..\src\lua\luafile.h" />
+    <ClInclude Include="..\..\src\lua\completion.h" />
     <ClInclude Include="..\..\src\lua\luawrapper.h" />
+    <ClInclude Include="..\..\src\lua\register-symbol.h" />
     <ClInclude Include="..\..\src\lua\sqliteffi.h" />
     <ClInclude Include="..\..\src\lua\zlibffi.h" />
     <ClInclude Include="..\..\third_party\lua-protobuf\pb.h" />

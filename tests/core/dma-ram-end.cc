@@ -27,10 +27,9 @@
 #include <memory>
 #include <string>
 
-#include "core/arguments.h"
-#include "core/commandline.h"
 #include "core/gpu.h"
 #include "core/mdec-decoder.h"
+#include "core/mdec.h"
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
 #include "core/psxmem.h"
@@ -39,37 +38,17 @@
 #include "core/system.h"
 #include "gtest/gtest.h"
 #include "spu/interface.h"
+#include "tests/test-system.h"
 
 namespace {
 
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public PCSX::System {
-  public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    PCSX::CommandLine m_commandLine;
-    PCSX::Arguments m_args;
-};
+using PCSX::Tests::TestSystem;
 
 constexpr uint32_t c_words = 16;  // one block of 16 words: 16 bytes before the end, 48 after
 constexpr uint32_t c_tail = 0x10;
 
 class DMARamEnd : public ::testing::Test {
-  protected:
+   protected:
     void SetUp() override {
         m_oldSystem = PCSX::g_system;
         m_oldEmulator = PCSX::g_emulator;
@@ -80,7 +59,7 @@ class DMARamEnd : public ::testing::Test {
         ASSERT_NE(m_emulator->m_mem->init(), -1);
         ASSERT_TRUE(PCSX::R3000Acpu::psxInit());
         memset(&m_emulator->m_cpu->m_regs, 0, sizeof(m_emulator->m_cpu->m_regs));
-        m_spu = static_cast<PCSX::SPU::impl*>(m_emulator->m_spu.get());
+        m_spu = static_cast<PCSX::SPU::impl *>(m_emulator->m_spu.get());
         m_spu->init();
         ASSERT_TRUE(m_spu->openSynchronous());
         m_emulator->m_gpu = PCSX::GPU::getSoft();
@@ -210,11 +189,11 @@ class DMARamEnd : public ::testing::Test {
     }
 
     TestSystem m_system;
-    PCSX::System* m_oldSystem = nullptr;
-    PCSX::Emulator* m_oldEmulator = nullptr;
+    PCSX::System *m_oldSystem = nullptr;
+    PCSX::Emulator *m_oldEmulator = nullptr;
     std::unique_ptr<PCSX::Emulator> m_emulator;
-    PCSX::SPU::impl* m_spu = nullptr;
-    PCSX::HW* m_hw = nullptr;
+    PCSX::SPU::impl *m_spu = nullptr;
+    PCSX::HW *m_hw = nullptr;
 };
 
 }  // namespace
@@ -371,7 +350,7 @@ TEST_F(DMARamEnd, GpuBlockSizeZeroDoesNotDivide) {
 // Four macroblocks of flat blocks, each luma block its own grey, in 32 words with padding: 512 words of
 // 15bpp picture. The same stream as nugget's tests/dma/ram-edge.
 class MDECRamEnd : public DMARamEnd {
-  protected:
+   protected:
     static constexpr uint32_t c_stream = 0x10200;
     static constexpr uint32_t c_picture = 0x20000;
     static constexpr uint32_t c_pictureWords = 512;
@@ -403,6 +382,7 @@ class MDECRamEnd : public DMARamEnd {
     }
     void reset() {
         m_hw->write32(0x1f801824, 0x80000000);
+        m_hw->write32(0x1f801824, 0x60000000);
         m_hw->write32(0x1f8010f4, 0x7f000000);
     }
     void dmaIn(uint32_t command, uint32_t madr) {
@@ -467,18 +447,129 @@ TEST_F(MDECRamEnd, PictureStopsAtTheWindow) {
     }
 }
 
-// Pictures can be taken in pieces that are no whole number of macroblocks, with a save state in between.
+// Clearing CHCR while a transfer counts down to its interrupt: there is none, and the next one is not cut short.
+TEST_F(MDECRamEnd, StoppedTransfersDoNotComplete) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    auto pending = [this](PCSX::Schedule event) {
+        return (m_emulator->m_cpu->m_regs.scheduleMask & (1u << static_cast<unsigned>(event))) != 0;
+    };
+    ASSERT_TRUE(pending(PCSX::Schedule::MDECINDMA));
+    ASSERT_TRUE(pending(PCSX::Schedule::MDECOUTDMA));
+    m_hw->write32(0x1f801088, 0);
+    m_hw->write32(0x1f801098, 0);
+    EXPECT_FALSE(pending(PCSX::Schedule::MDECINDMA));
+    EXPECT_FALSE(pending(PCSX::Schedule::MDECOUTDMA));
+}
+
+// A reset is the MDEC's own. A DMA1 that waits for a picture gets the first one after it.
+TEST_F(MDECRamEnd, WaitingDMASurvivesAReset) {
+    setUpMdec();
+    memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    reset();
+    dmaIn(0x38000020, c_stream);
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), m_ref[i]) << i;
+}
+
+// Pictures can be taken in pieces that are no whole number of macroblocks, with a save state in between. The
+// next piece goes on from where MADR was left: 32 words into a macroblock that is the start of Y2.
 TEST_F(MDECRamEnd, SaveStateKeepsAHalfTakenMacroblock) {
     setUpMdec();
     dmaIn(0x38000020, c_stream);
     dma(1, 0x40000, (5 << 16) | 32, 0x01000200);
+    const uint32_t next = m_hw->read32(0x1f801090);
+    EXPECT_EQ(next, 0x40000u + 132 * 4);
     const std::string state = PCSX::SaveStates::save();
-    dma(1, 0x40000 + 160 * 4, (11 << 16) | 32, 0x01000200);
+    dma(1, next, (11 << 16) | 32, 0x01000200);
     for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
     ASSERT_TRUE(PCSX::SaveStates::load(state));
-    EXPECT_EQ(wram32(0x40000 + 160 * 4), 0u);
-    dma(1, 0x40000 + 160 * 4, (11 << 16) | 32, 0x01000200);
+    EXPECT_EQ(wram32(next), 0u);
+    dma(1, next, (11 << 16) | 32, 0x01000200);
     for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(0x40000 + 4 * i), m_ref[i]) << i;
+}
+
+// Save states used to hold two registers and a position in the stream in RAM, and DMA0 ended together with the
+// DMA1 that took the last of the picture.
+class MDECOldSaveState : public MDECRamEnd {
+   protected:
+    static constexpr uint32_t c_decode = 0x38000020;
+    static constexpr uint32_t c_macroblockBytes = 24;  // In the stream.
+
+    // Takes the first blocks of the picture and makes the state an older version would have saved then.
+    void takeAndSave(uint32_t blocks, bool ended, uint32_t streamPos, uint32_t taken, const uint32_t *macroblock) {
+        using namespace PCSX::SaveStates;
+        setUpMdec();
+        memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+        dmaIn(c_decode, c_stream);
+        dma(1, c_picture, (blocks << 16) | 32, 0x01000200);
+        if (ended) finish(PCSX::Schedule::MDECOUTDMA);
+        ASSERT_TRUE(busy(0));
+        cancel(PCSX::Schedule::MDECINDMA);
+        auto state = constructSaveState();
+        capture(state);
+        auto &mdec = state.get<MDECField>();
+        mdec.get<MDECChipVersion>().value = 0;
+        mdec.get<MDECReg0>().value = c_decode;
+        mdec.get<MDECReg1>().value = 0x30000000;
+        mdec.get<MDECRl>().value = c_stream + streamPos - 0x100000;
+        mdec.get<MDECRlEnd>().value = c_stream + 128 - 0x100000;
+        mdec.get<MDECBlockBufferPos>().value = taken;
+        uint8_t buffer[768] = {};
+        if (macroblock) memcpy(buffer, macroblock, 512);
+        mdec.get<MDECBlockBuffer>().copyFrom(buffer);
+        mdec.get<MDECDMAADR>().value = 0;
+        reset();
+        restore(state);
+    }
+    bool cancel(PCSX::Schedule event) {
+        const uint32_t mask = 1 << static_cast<unsigned>(event);
+        const bool scheduled = m_emulator->m_cpu->m_regs.scheduleMask & mask;
+        m_emulator->m_cpu->m_regs.scheduleMask &= ~mask;
+        return scheduled;
+    }
+    void finish(PCSX::Schedule event) {
+        ASSERT_TRUE(cancel(event));
+        if (event == PCSX::Schedule::MDECOUTDMA) {
+            m_emulator->m_mdec->scheduledCallback1();
+        } else {
+            m_emulator->m_mdec->scheduledCallback0();
+        }
+    }
+    bool busy(unsigned n) { return m_hw->read32(0x1f801088 + n * 0x10) & 0x01000000; }
+    void expectDone() {
+        finish(PCSX::Schedule::MDECOUTDMA);
+        finish(PCSX::Schedule::MDECINDMA);
+        EXPECT_FALSE(busy(0));
+        EXPECT_FALSE(busy(1));
+        EXPECT_EQ(m_hw->read32(0x1f801824) & 0xa0000000, 0x80000000u);
+        for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), m_ref[i]) << i;
+    }
+};
+
+TEST_F(MDECOldSaveState, BetweenTwoSlices) {
+    takeAndSave(8, true, 2 * c_macroblockBytes, 0, nullptr);
+    dma(1, c_picture + 256 * 4, (8 << 16) | 32, 0x01000200);
+    expectDone();
+}
+
+TEST_F(MDECOldSaveState, InsideAMacroblock) {
+    takeAndSave(5, true, 2 * c_macroblockBytes, 32 * 4, m_ref + 128);
+    dma(1, c_picture + 132 * 4, (11 << 16) | 32, 0x01000200);
+    expectDone();
+}
+
+TEST_F(MDECOldSaveState, DuringTheLastSlice) {
+    // The stream is padded, or it is not.
+    for (uint32_t streamPos : {4 * c_macroblockBytes, 128u}) {
+        SCOPED_TRACE(streamPos);
+        takeAndSave(16, false, streamPos, 0, nullptr);
+        ASSERT_TRUE(busy(1));
+        expectDone();
+        TearDown();
+        SetUp();
+    }
 }
 
 // A block count of zero is 10000h of them, which cannot fit.
@@ -489,4 +580,37 @@ TEST_F(DMARamEnd, BlockCountZeroRunsOutOfTheWindow) {
     EXPECT_NE(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
     EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x800000u);
     EXPECT_EQ(m_hw->read32(0x1f8010a4), (0xc000u << 16) | 16);
+}
+
+// The words of a macroblock go to their place in the picture, and only those count as written.
+TEST_F(MDECRamEnd, PartOfAMacroblockInitializesWhatItWrites) {
+    setUpMdec();
+    auto &mem = *m_emulator->m_mem;
+    mem.initMsan(true);
+    const uint32_t picture = mem.msanAlloc(256 * 4);
+    dmaIn(0x38000020, c_stream);
+    dma(1, picture, (1 << 16) | 32, 0x01000200);
+    for (uint32_t i = 0; i < 64; i++) {
+        const auto status = mem.msanGetStatus<4>(picture + i * 4);
+        EXPECT_EQ(status == PCSX::MsanStatus::OK, (i % 8) < 4) << "word " << i;
+    }
+}
+
+TEST_F(MDECRamEnd, BlockSizeZeroIsTheMaximum) {
+    setRam(false);
+    reset();
+    m_hw->write32(0x1f801820, 0x3800ffff);
+    dma(0, 0x1000, 1 << 16, 0x01000201);
+    EXPECT_EQ(m_hw->read32(0x1f801080), 0x1000u + 0x40000);
+    EXPECT_FALSE(error());
+}
+
+// SWL and SWR read the word they store into, and that must not take anything out of a FIFO.
+TEST_F(DMARamEnd, PartialStoresLeaveFIFOsAlone) {
+    setRam(false);
+    const uint32_t word = queueVramRead();
+    ASSERT_NE(word, 0u);
+    auto &mem = *m_emulator->m_mem;
+    for (uint32_t i = 0; i < 2 * c_words; i++) mem.read32Masked(0x1f801810, 0);
+    for (uint32_t i = 0; i < c_words; i++) EXPECT_EQ(mem.read32(0x1f801810), word) << "word " << i;
 }

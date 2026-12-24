@@ -30,16 +30,11 @@ class PatchManager {
     struct Patch {
         enum class Type : uint8_t { None, Return, NOP };
 
-        Patch(uint32_t addr, Type type, uint32_t org0, uint32_t org1) {
-            this->addr = addr;
-            this->org0 = org0;
-            this->org1 = org1;
-            this->type = type;
-        }
+        Patch(uint32_t addr, Type type) : addr(addr), type(type) {}
 
         uint32_t addr;
-        uint32_t org0;
-        uint32_t org1;
+        uint32_t org0 = 0;
+        uint32_t org1 = 0;
         bool active = true;
         Type type;
     };

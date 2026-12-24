@@ -56,8 +56,10 @@ bool PCSX::Widgets::UIConfig::draw(GUI* gui) {
                 g_system->activateLocale(currentLocale);
             }
         }
-        needFontReload |= ImGui::SliderInt(_("Main Font Size"), &gui->settings.get<GUI::MainFontSize>().value, 8, 48);
-        needFontReload |= ImGui::SliderInt(_("Mono Font Size"), &gui->settings.get<GUI::MonoFontSize>().value, 8, 48);
+        needFontReload |= ImGui::SliderInt(_("Main Font Size"), &gui->settings.get<GUI::MainFontSize>().value, 8, 48,
+                                           "%d", ImGuiSliderFlags_AlwaysClamp);
+        needFontReload |= ImGui::SliderInt(_("Mono Font Size"), &gui->settings.get<GUI::MonoFontSize>().value, 8, 48,
+                                           "%d", ImGuiSliderFlags_AlwaysClamp);
         bool ratioChanged =
             ImGui::Checkbox(_("Use Widescreen Aspect Ratio"), &gui->settings.get<GUI::WidescreenRatio>().value);
         ImGuiHelpers::ShowHelpMarker(_(R"(Sets the output screen ratio to 16:9 instead of 4:3.
@@ -72,7 +74,7 @@ which changes the rendering of the game accordingly,
 and requires the user to change the settings of
 their TV set to match the aspect ratio of the game.)"));
         changed |= needFontReload | ratioChanged;
-        if (needFontReload) gui->m_reloadFonts = true;
+        if (needFontReload) gui->m_fonts.requestReload();
         if (ratioChanged) gui->m_setupScreenSize = true;
     }
     ImGui::End();

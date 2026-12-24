@@ -57,6 +57,11 @@ enum ReadWrite { READWRITE };
 
 class File;
 
+// Makes a path out of bytes that come from outside: a cue sheet, a guest program, an old save state. They are
+// UTF-8 if they can be. If not, Windows takes them for the system's own code page, and the other systems, whose
+// file names are bytes, use them as they are.
+std::filesystem::path pathFromBytes(std::string_view bytes);
+
 template <class T>
 concept FileDerived = std::is_base_of<File, T>::value;
 

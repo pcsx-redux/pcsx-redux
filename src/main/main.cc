@@ -25,6 +25,7 @@
 #include <functional>
 #endif
 
+#include <algorithm>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -757,9 +758,38 @@ runner.init({
                 constexpr int c_maxFramesPerCallback = 8;
                 // Catching up runs several emulated frames in one callback, but only while the
                 // callback stays short: on a machine that cannot emulate a frame in a display
-                // frame, eight in a row held the page for hundreds of milliseconds.
-                constexpr double c_callbackBudgetMs = 12.0;
+                // frame, eight in a row held the page for hundreds of milliseconds. Short is most of
+                // a display frame, since a browser saving power or a 30 Hz display calls half as
+                // often and needs two frames from each call. One missed refresh doubles the gap between
+                // two calls, so it takes several long gaps in a row, none of them after a busy call, to
+                // believe in a slower display.
+                constexpr double c_minBudgetMs = 12.0;
+                constexpr double c_maxDisplayFrameMs = 50.0;
+                constexpr unsigned c_longGaps = 8;
+                static double s_displayFrameMs = 1000.0 / 60.0;
+                static double s_shortestLongGap = c_maxDisplayFrameMs;
+                static unsigned s_longGaps = 0;
+                static double s_lastStart = 0.0;
+                static double s_lastEnd = 0.0;
                 const double callbackStart = emscripten_get_now();
+                const double sinceLast = callbackStart - s_lastStart;
+                const bool longGap = sinceLast > s_displayFrameMs && sinceLast < c_maxDisplayFrameMs &&
+                                     (s_lastEnd - s_lastStart) < sinceLast / 2.0;
+                if (longGap) s_shortestLongGap = std::min(s_shortestLongGap, sinceLast);
+                if (longGap && ++s_longGaps == c_longGaps) {
+                    s_displayFrameMs = s_shortestLongGap;
+                } else if (sinceLast < s_displayFrameMs) {
+                    s_displayFrameMs = sinceLast;
+                }
+                if (!longGap || s_longGaps == c_longGaps) {
+                    s_shortestLongGap = c_maxDisplayFrameMs;
+                    s_longGaps = 0;
+                }
+                s_lastStart = callbackStart;
+                struct End {
+                    ~End() { s_lastEnd = emscripten_get_now(); }
+                } end;
+                const double budgetMs = std::max(c_minBudgetMs, s_displayFrameMs * 0.75);
                 for (int frame = 0; frame < c_maxFramesPerCallback; frame++) {
                     if (!system->running() || system->hasPendingSaveStateLoad()) {
                         s_aligned = false;
@@ -767,7 +797,7 @@ runner.init({
                         return;
                     }
                     const double now = emscripten_get_now();
-                    if (frame > 0 && now - callbackStart > c_callbackBudgetMs) return;
+                    if (frame > 0 && now - callbackStart > budgetMs) return;
                     const uint32_t played = emulator->m_spu->getCurrentFrames();
                     if (played != s_lastPlayed) {
                         s_lastPlayed = played;

@@ -75,11 +75,12 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
 
     auto createFile = [](CueFile *file, CueScheduler *scheduler, const char *filename) -> CueFile * {
         Context *context = reinterpret_cast<Context *>(scheduler->opaque);
+        const auto name = pathFromBytes(filename);
         // A FILE entry is relative to the cue sheet's directory; only fall back to the current directory.
-        UvFile *fi = new UvFile(context->filepath / filename);
+        UvFile *fi = new UvFile(context->filepath / name);
         if (fi->failed()) {
             delete fi;
-            fi = new UvFile(filename);
+            fi = new UvFile(name);
         }
         if (!fi->failed()) {
             if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {

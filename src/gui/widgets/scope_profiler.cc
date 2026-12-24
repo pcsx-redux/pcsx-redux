@@ -36,6 +36,8 @@ namespace {
 
 // How many vsyncs of history to keep.
 constexpr size_t c_history = 600;
+// A guest can fill its whole buffer between two vsyncs, so the scopes need their own limit.
+constexpr size_t c_maxEvents = 1 << 20;
 constexpr double c_cyclesPerUs = 33.8688;
 
 uint32_t peek32(uint32_t address) {
@@ -138,6 +140,7 @@ void PCSX::Widgets::ScopeProfiler::drain() {
         m_maxDepth = std::max(m_maxDepth, unsigned(event.depth));
         m_events.push_back(event);
     }
+    while (m_events.size() > c_maxEvents) m_events.pop_front();
 }
 
 const PCSX::Widgets::ScopeProfiler::Zone& PCSX::Widgets::ScopeProfiler::zone(uint32_t address) {
@@ -174,11 +177,13 @@ void PCSX::Widgets::ScopeProfiler::draw(const char* title, GUI* gui) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(200.0f);
     ImGui::SliderInt(_("VSyncs shown"), &m_window, 1, 60);
+    m_window = std::clamp(m_window, 1, 60);
     int available = int(m_vsyncs.size()) - 1;
     if (m_frozen && (available > m_window)) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(200.0f);
         ImGui::SliderInt(_("Back"), &m_scrollBack, 0, available - m_window);
+        m_scrollBack = std::clamp(m_scrollBack, 0, available - m_window);
     } else {
         m_scrollBack = 0;
     }

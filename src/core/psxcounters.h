@@ -171,6 +171,8 @@ class Counters {
     // The value a guest read of the counter would return right now, without
     // updating any counter state, so debugger views can call it.
     uint32_t peekCounter(uint32_t index);
+    // The mode register, with the flags a guest read would clear left alone.
+    uint32_t peekMode(uint32_t index) const { return m_rcnts[index].mode; }
 
     // Brings the scanline position up to date, then returns the current line. Only call from the
     // CPU side: it can raise the vblank IRQ.

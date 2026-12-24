@@ -112,7 +112,7 @@ class IsoBrowser {
         std::string path;
         uint32_t lba;
         uint32_t size;
-        uint32_t sectors;  // Actual sector span on disc, derived from XA form for Form 2 files.
+        uint32_t sectors;  // Sector span on disc.
         Type type;
         ISO9660LowLevel::DirEntry dirEntry;
 
@@ -130,8 +130,6 @@ class IsoBrowser {
     void drawFilesystemTree(const ISO9660LowLevel::DirEntry& entry, const std::string& path,
                             std::unordered_set<uint32_t>& visitedDirs);
     void drawFilesystemFlat();
-    void collectFlatEntries(const ISO9660LowLevel::DirEntry& entry, const std::string& path,
-                            std::unordered_set<uint32_t>& visitedDirs);
     Coroutine<> scanAllGaps(std::shared_ptr<CDRIso> iso);
 
     FileDialog<> m_openIsoFileDialog;
