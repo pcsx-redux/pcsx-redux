@@ -266,6 +266,7 @@ TEST(BinaryLoader, PSFLibrariesThatLoopEnd) {
     auto info = recordingInfo(spans);
     std::map<uint32_t, std::string> symbols;
     EXPECT_TRUE(PCSX::BinaryLoader::load(in, dest.asA<PCSX::File>(), info, symbols));
+    in.reset();  // Windows does not remove a file that is open.
     std::filesystem::remove(path);
     EXPECT_GT(spans.size(), 1u);
     EXPECT_LE(spans.size(), 64u);
