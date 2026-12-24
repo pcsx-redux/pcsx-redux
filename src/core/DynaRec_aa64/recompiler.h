@@ -479,6 +479,18 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     virtual const size_t getBufferSize() final { return gen.getSize(); }
 
   private:
+    // Between blocks, the load in flight is in m_runtimeLoadDelay, with nothing left to merge.
+    virtual std::optional<PendingLoad> takePendingLoad() final {
+        if (!m_runtimeLoadDelay.active) return std::nullopt;
+        m_runtimeLoadDelay.active = false;
+        return PendingLoad{uint32_t(m_runtimeLoadDelay.index), m_runtimeLoadDelay.value, 0};
+    }
+    virtual void setPendingLoad(const PendingLoad& load) final {
+        m_runtimeLoadDelay.index = load.index;
+        m_runtimeLoadDelay.value = (m_regs.GPR.r[load.index] & load.mask) | load.value;
+        m_runtimeLoadDelay.active = true;
+    }
+
     // Calculate the number of instructions between the current PC and the branch target
     // Returns a negative number for backwards jumps
     int64_t getPCOffset(const void* current, const void* target) {

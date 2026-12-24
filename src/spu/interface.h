@@ -178,6 +178,7 @@ class impl final : public SPUInterface {
         return period ? period : 1024;
     }
     void advanceTo(uint64_t cycle) override { publishHorizon(cycle); }
+    void settleAt(uint64_t cycle) override { catchUp(cycle); }
 
     // Embedding. A host that mixes on its own thread opens the SPU with openSynchronous()
     // instead of open(): the same state, but no mixer thread, and nothing goes to the audio

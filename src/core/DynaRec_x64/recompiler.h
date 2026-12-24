@@ -346,6 +346,18 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
 
   private:
+    // Between blocks, the load in flight is in m_runtimeLoadDelay, with nothing left to merge.
+    virtual std::optional<PendingLoad> takePendingLoad() final {
+        if (!m_runtimeLoadDelay.active) return std::nullopt;
+        m_runtimeLoadDelay.active = false;
+        return PendingLoad{uint32_t(m_runtimeLoadDelay.index), m_runtimeLoadDelay.value, 0};
+    }
+    virtual void setPendingLoad(const PendingLoad& load) final {
+        m_runtimeLoadDelay.index = load.index;
+        m_runtimeLoadDelay.value = (m_regs.GPR.r[load.index] & load.mask) | load.value;
+        m_runtimeLoadDelay.active = true;
+    }
+
     // Sets dest to "pointer"
     void loadAddress(Xbyak::Reg64 dest, void* pointer) { gen.mov(dest, (uintptr_t)pointer); }
 

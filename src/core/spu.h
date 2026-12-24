@@ -101,6 +101,9 @@ class SPUInterface {
     virtual void setLatencyMargin(int ms) = 0;
     // The CPU has reached `cycle`: the SPU may produce audio up to it.
     virtual void advanceTo(uint64_t cycle) = 0;
+    // Same, and returns once it has. From then until the next call that moves the SPU forward, its
+    // thread does nothing, and raises no interrupt in the cpu's registers.
+    virtual void settleAt(uint64_t cycle) = 0;
     virtual uint32_t getFrameCount() = 0;
     virtual void setLua(Lua L) = 0;
     // Writes the SPU mix to a 16-bit stereo WAV file, as it leaves the mixer and before the

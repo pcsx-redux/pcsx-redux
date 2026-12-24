@@ -152,6 +152,8 @@ uint64_t getProfilerFunctionInclusive(unsigned index, unsigned counter) {
     if ((index >= s_profilerFunctions.size()) || (counter >= PCSX::Profiler::CounterCount)) return 0;
     return s_profilerFunctions[index].inclusive[counter];
 }
+bool applyBackendSettings() { return PCSX::g_emulator->applyBackendSettings(); }
+bool isDynarec() { return PCSX::g_emulator->m_cpu->isDynarec(); }
 
 uint64_t getCpuTraceSize() { return PCSX::g_emulator->m_cpuTrace->size(); }
 void clearCpuTrace() { PCSX::g_emulator->m_cpuTrace->clear(); }
@@ -449,6 +451,8 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, getProfilerFunctionAddress);
     REGISTER(L, getProfilerFunctionSelf);
     REGISTER(L, getProfilerFunctionInclusive);
+    REGISTER(L, applyBackendSettings);
+    REGISTER(L, isDynarec);
     REGISTER(L, getCpuTraceSize);
     REGISTER(L, clearCpuTrace);
     REGISTER(L, getCpuTraceEnabled);
