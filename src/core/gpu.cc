@@ -692,8 +692,12 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
     auto busyWords = [](uint64_t words) -> uint32_t { return std::min<uint64_t>(words, Memory::c_dmaWindow / 4); };
 
     // A CHCR write that keeps bit 24 while the channel waits between blocks does not start a new
-    // transfer: the remaining blocks take its direction and step when DREQ resumes them.
-    if (m_dma2Waiting) return true;
+    // transfer: the remaining blocks take its direction and step when DREQ resumes them. Bit 28 forces
+    // the next one, as it does the first.
+    if (m_dma2Waiting) {
+        if ((chcr & 0x10000601) == 0x10000201) dmaSync1(chcr);
+        return true;
+    }
     // Sync-1 RAM to VRAM that is forced (bit 28), steps backwards (bit 1), or starts with
     // GP1(04h)=0 and so has no DREQ.
     if ((chcr & 0x00000601) == 0x00000201 && ((chcr & 0x10000002) || (m_dmaDirection == 0))) {
@@ -854,6 +858,9 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
             mem->setMADR<2>(madr);
             mem->setBCR<2>((blocks << 16) | (bcr & 0xffff));
             m_dma2Waiting = true;
+            // DICR bit n asks for the channel's interrupt after every block. Blocks that run without a
+            // pause here all end at the same cycle, so only a wait raises it before the last one.
+            if (moved && (mem->readHardwareRegister<Memory::DMA_ICR>() & (1 << 2))) mem->dmaSetFlag<2>();
             return true;
         }
         if (dmaBlockRequestLow()) {

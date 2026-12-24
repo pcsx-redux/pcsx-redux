@@ -168,6 +168,20 @@ class Memory {
 
     static inline bool inMsanRange(uint32_t addr) { return addr >= c_msanStart && addr < c_msanEnd; }
 
+    // Raises a channel's interrupt. Its enable bit alone sets the flag; the master enable, bit 23, only
+    // feeds bit 31 and the IRQ (SCPH-1000, 5501 and 7001, nugget tests/dma/edges).
+    template <unsigned n>
+    void dmaSetFlag() {
+        uint32_t icr = readHardwareRegister<DMA_ICR>();
+        if ((icr & (1 << (16 + n))) == 0) return;
+        const bool raise = (icr & 0x80800000) == 0x00800000;
+        icr |= 1 << (24 + n);
+        if (raise) icr |= 0x80000000;
+        writeHardwareRegister<DMA_ICR>(icr);
+        if (raise) setIRQ(8);
+    }
+
+    // The channel's transfer is over.
     template <unsigned n>
     void dmaInterrupt() {
         uint32_t icr = readHardwareRegister<DMA_ICR>();
@@ -175,18 +189,7 @@ class Memory {
         if (events.armed(HWEvents::Source::DMA)) [[unlikely]] {
             events.record(HWEvents::DMAComplete, n, icr);
         }
-        if ((icr & 0x00800000) == 0) return;
-        bool triggeredIRQ = false;
-        if (icr & (1 << (16 + n))) {
-            icr |= (1 << (24 + n));
-            triggeredIRQ = true;
-        }
-        if (triggeredIRQ) {
-            writeHardwareRegister<DMA_ICR>(icr | 0x80000000);
-            if ((icr & 0x80000000) == 0) {
-                setIRQ(8);
-            }
-        }
+        dmaSetFlag<n>();
     }
 
     // A bus error needs no enable bit, and sets bit 31 along with bit 15 (SCPH-1000, 1001, 5501 and 7001,
