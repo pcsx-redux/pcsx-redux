@@ -243,6 +243,9 @@
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\gpulogger-filter.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
