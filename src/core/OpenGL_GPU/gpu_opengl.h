@@ -107,7 +107,7 @@ class OpenGL_GPU final : public GPU {
     OpenGL::Texture m_vramTexture;
     OpenGL::Texture m_blankTexture;  // Black texture to display when the display is off
 
-    // We need non-MSAA copies of our texture & FBO when using multisampling
+    // Non-MSAA copies of our texture & FBO, for multisampling and for VRAM copies that overlap themselves
     OpenGL::Texture m_vramTextureNoMSAA;
     OpenGL::Framebuffer m_fboNoMSAA;
     Widgets::ShaderEditor m_shaderEditor = {"hw-renderer"};
