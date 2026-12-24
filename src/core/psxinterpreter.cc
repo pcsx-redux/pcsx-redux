@@ -17,6 +17,8 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <bit>
+
 #include "core/callprofiler.h"
 #include "core/callstacks.h"
 #include "core/cputrace.h"
@@ -210,6 +212,12 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     // The same from the current clock, for the fragments.
     int32_t m_jitLimit = 0;
     void updateJitLimit();
+    // Nothing but fragments ran since that was last worked out, so only the clock and the SPU's thread can have made
+    // something due. A fragment that writes to a device clears it.
+    bool m_jitClean = false;
+    bool onlyClockCounts() const {
+        return m_jitClean && m_regs.cycle < m_jitDue && !m_regs.spuInterrupt.load(std::memory_order_relaxed);
+    }
     // Fragments are what runs, or would if there were some.
     bool m_jitRuns = false;
     // Memory holds other code than the fragment that ran was compiled from.
@@ -2358,6 +2366,7 @@ int32_t InterpretedCPU::jitRead(uint32_t address, uint32_t width) {
         cpu.updateJitLimit();
         return int32_t(PCSX::WasmJit::Result::NotRun);
     }
+    cpu.m_jitClean = false;
     cpu.jitFinishInstruction();
     return int32_t(PCSX::WasmJit::Result::Stopped);
 }
@@ -2365,6 +2374,7 @@ int32_t InterpretedCPU::jitRead(uint32_t address, uint32_t width) {
 int32_t InterpretedCPU::jitWrite(uint32_t address, uint32_t width, uint32_t value) {
     auto& cpu = *static_cast<InterpretedCPU*>(PCSX::g_emulator->m_cpu.get());
     auto& mem = *PCSX::g_emulator->m_mem;
+    cpu.m_jitClean = false;
     {
         InstructionScope inInstruction(cpu.m_inInstruction);
         cpu.armBusError();
@@ -2429,6 +2439,7 @@ void InterpretedCPU::updateJitLimit() {
         if (m_regs.scheduleMask) m_jitDue = std::min(m_jitDue, m_regs.lowestTarget);
     }
     m_jitLimit = m_jitDue ? std::min<uint64_t>(m_jitDue - m_regs.cycle, 0x3fffffff) : 0;
+    m_jitClean = m_jitDue != 0;
 }
 
 // readICache for the start of a line, which most fetches that miss are.
@@ -2469,7 +2480,10 @@ uint32_t InterpretedCPU::jitCheckLine(uint32_t pc, uint32_t number, uint32_t wor
         }
         return 0;
     }
-    if (same == 0xf && (*tagNow & 0xf) == 0xf) cpu.iCacheKnown(pc) = number;
+    const uint32_t valid = *tagNow & 0xf;
+    if ((same & valid) == valid && (valid | (valid - 1)) == 0xf) {
+        cpu.iCacheKnown(pc) = PCSX::WasmJit::known(number, std::countr_zero(valid));
+    }
     return 1;
 }
 
@@ -2477,8 +2491,9 @@ uint32_t InterpretedCPU::jitCheckLine(uint32_t pc, uint32_t number, uint32_t wor
 // long as nothing is due in between.
 void InterpretedCPU::execJitBlock() {
     using Jit = PCSX::WasmJit;
+    m_jitClean = false;
     // An instruction can turn on what fragments leave out.
-    while (jitUsable()) {
+    while (m_jitClean || jitUsable()) {
         const uint32_t pc = m_regs.pc;
         if (atPlainInstruction()) {
             const uint32_t bank = pc >> 24;
@@ -2491,7 +2506,11 @@ void InterpretedCPU::execJitBlock() {
             }
             auto* entry = m_jit->entry(pc);
             if (entry && entry->state == Jit::c_ready) {
-                updateJitLimit();
+                if (onlyClockCounts()) {
+                    m_jitLimit = std::min<uint64_t>(m_jitDue - m_regs.cycle, 0x3fffffff);
+                } else {
+                    updateJitLimit();
+                }
                 m_jitCodeChanged = false;
                 uint32_t start = pc;
                 Jit::Result result;
@@ -2501,7 +2520,7 @@ void InterpretedCPU::execJitBlock() {
                     entry->misses = 0;
                     Jit::s_blocksRun++;
                     // On to the next one, as long as only the clock can make something due.
-                    if (m_regs.cycle >= m_jitDue || m_regs.spuInterrupt.load(std::memory_order_relaxed)) break;
+                    if (!onlyClockCounts()) break;
                     if (!Jit::plainTarget(m_regs.pc)) break;
                     auto* next = m_jit->entry(m_regs.pc);
                     if (!next || next->state != Jit::c_ready) break;
@@ -2515,8 +2534,11 @@ void InterpretedCPU::execJitBlock() {
                         Jit::s_blocksRun++;
                         [[fallthrough]];
                     case Jit::Result::BlockEnd:
-                        if (!Jit::plainTarget(m_regs.pc)) InterceptBIOS<true>(m_regs.pc);
-                        if (nothingDue()) continue;
+                        if (!Jit::plainTarget(m_regs.pc)) {
+                            InterceptBIOS<true>(m_regs.pc);
+                            m_jitClean = false;
+                        }
+                        if (onlyClockCounts() || nothingDue()) continue;
                         branchTest();
                         return;
                     case Jit::Result::Stopped:
@@ -2546,6 +2568,7 @@ void InterpretedCPU::execJitBlock() {
             }
             if (Jit::s_atOnce) Jit::s_interpreted[(*code >> 26) ? *code >> 26 : 64 + (*code & 0x3f)]++;
         }
+        m_jitClean = false;
         if (execBlock<false, false, true>()) {
             branchTest();
             return;

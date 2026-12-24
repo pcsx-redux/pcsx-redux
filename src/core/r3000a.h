@@ -712,8 +712,8 @@ Formula One 2001
        (rom_is_cached in the same suite, SCPH-1000, 5501 and 7001). */
     static constexpr uint32_t c_iCachePageMask = 0x1ffff000;
     uint32_t *iCacheTag(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheAddr) + (addr & 0xff0) / 4; }
-    // Which code each line holds, as numbered by whoever compiles code that has to know, or 0. Everything
-    // that changes a line while the guest runs sets it to 0.
+    // Which code each line holds, for whoever compiles code that has to know, see WasmJit::known(), or 0.
+    // Everything that changes a line while the guest runs sets it to 0.
     uint32_t& iCacheKnown(uint32_t addr) { return m_iCacheKnown[(addr >> 4) & 0xff]; }
     uint32_t *iCacheLine(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheCode) + (addr & 0xff0) / 4; }
 

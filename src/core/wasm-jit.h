@@ -111,6 +111,9 @@ class WasmJit {
     }
     // A number for the 16 bytes of code around pc, the same one for as long as they stay the same.
     uint32_t lineNumber(uint32_t pc, const uint32_t* code);
+    // What R3000Acpu::iCacheKnown() holds for a line that has these words from the given one on. That one is what a
+    // miss brings in, up to the end of the line.
+    static uint32_t known(uint32_t number, uint32_t firstWord) { return (number << 2) | firstWord; }
     const uint32_t* lineCode(uint32_t number) const { return m_lines[number].code; }
     // Counts a run of the interpreter from pc, and queues pc for compilation once it is hot. code is
     // the guest code at pc.

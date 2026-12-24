@@ -65,6 +65,7 @@ enum Op : uint8_t {
     GtS = 0x4a,
     LeS = 0x4c,
     GeS = 0x4e,
+    GeU = 0x4f,
     Eqz64 = 0x50,
     Ne64 = 0x52,
     LtU64 = 0x54,
@@ -155,6 +156,8 @@ enum Local : uint32_t {
     Spent,     // Cycles that aren't in m_regs.cycle yet, up to the current block
     Limit,     // The value of Spent that ends the fragment at the end of a block
     LastCode,  // The instruction before the current block, where there can be several
+    LoadsAt,   // See Run
+    StoresAt,
     LocalCount
 };
 
@@ -281,6 +284,15 @@ class Compiler {
         std::optional<uint32_t> target;  // Otherwise in the Target local
     };
     std::optional<Slot> m_slot;
+    // Loads, or stores, that are next to each other in memory, as those of a stack frame or a structure are. They
+    // go off the same register, which stays as it is up to the last one. The first looks the page up for all, and
+    // leaves where the lowest one is in LoadsAt or StoresAt.
+    struct Run {
+        uint32_t base;
+        int32_t lowest;
+        unsigned last;  // The last instruction of it
+    };
+    std::optional<Run> m_runs[2];
 
     static uint32_t rs(uint32_t c) { return (c >> 21) & 31; }
     static uint32_t rt(uint32_t c) { return (c >> 16) & 31; }
@@ -639,6 +651,7 @@ class Compiler {
         m_new = std::nullopt;
         m_previous = std::nullopt;
         m_gte = {};
+        m_runs[0] = m_runs[1] = std::nullopt;
         if (block().pending) m_previous = Pending{block().pending, Load1, std::nullopt};
         for (uint32_t r = 1; r < 34; r++) {
             if (!((block().loaded >> r) & 1)) continue;
@@ -914,14 +927,24 @@ class Compiler {
         }
         if (!start && (pc & 0xf)) return;
         const uint32_t line = m_jit.lineNumber(pc, memoryAt(pc & ~0xf));
-        load(Load32, m.iCacheKnown + ((pc >> 4) & 0xff) * 4);
-        c32(line);
-        op({Ne});
+        const uint32_t word = (pc >> 2) & 3;
+        if (word) {
+            // Any of the words up to this one will do as the first that is valid.
+            c32(WasmJit::known(line, word));
+            load(Load32, m.iCacheKnown + ((pc >> 4) & 0xff) * 4);
+            op({Sub});
+            c32(word + 1);
+            op({GeU});
+        } else {
+            load(Load32, m.iCacheKnown + ((pc >> 4) & 0xff) * 4);
+            c32(WasmJit::known(line, 0));
+            op({Ne});
+        }
         ifHint(false);
         op({If, c_void});
         c32(pc);
         c32(line);
-        c32(std::min(4 - ((pc >> 2) & 3), left));
+        c32(std::min(4 - word, left));
         call(CheckLine);
         op({Eqz});
         leaveIf();
@@ -1289,12 +1312,130 @@ class Compiler {
     }
     static constexpr uint8_t Drop = 0x1a;
 
+    static uint32_t accessWidth(uint32_t c) {
+        const uint32_t size = (c >> 26) & 3;
+        return size == 0 ? 1 : size == 1 ? 2 : 4;
+    }
+    static bool isPlainAccess(uint32_t c) {
+        const uint32_t o = c >> 26;
+        return o >= 0x20 && o < 0x2c && (o & 3) != 2;
+    }
+    // Looks for a run that starts with the current instruction, and does its lookup if there is one.
+    void startRun(uint32_t c) {
+        const bool store = (c >> 26) >= 0x28;
+        const uint32_t base = rs(c);
+        // A load into the register is about to land.
+        if (m_previous && m_previous->reg == base) return;
+        const auto& code = block().code;
+        const unsigned end = code.size() - (block().branches ? 2 : 0);
+        int32_t lowest = imm(c), highest = lowest + accessWidth(c);
+        uint32_t widest = 1;
+        unsigned last = m_count;
+        for (unsigned i = m_count; i < end; i++) {
+            if (isPlainAccess(code[i])) {
+                // Those may run a script.
+                if (likelyDevice(code[i])) break;
+                if ((code[i] >> 26 >= 0x28) == store && rs(code[i]) == base) {
+                    const uint32_t width = accessWidth(code[i]);
+                    const int32_t from = std::min(lowest, imm(code[i]));
+                    const int32_t to = std::max<int32_t>(highest, imm(code[i]) + width);
+                    const uint32_t wide = std::max(widest, width);
+                    // All are where they should be if the lowest one is, seen as the widest one.
+                    if (((imm(code[i]) - from) | (lowest - from)) & (wide - 1) || to - from > 0x100) break;
+                    lowest = from;
+                    highest = to;
+                    widest = wide;
+                    last = i;
+                }
+            }
+            if (base && destination(code[i]) == base) break;
+        }
+        if (last == m_count) return;
+        m_runs[store] = Run{base, lowest, last};
+        lookup(base, lowest, highest - lowest, widest, store, store ? StoresAt : LoadsAt);
+    }
+    // Leaves where so many bytes from an address on are in a local. The interpreter goes on if they aren't in plain
+    // memory, or not aligned.
+    void lookup(uint32_t base, int32_t offset, uint32_t bytes, uint32_t alignment, bool store, Local to) {
+        get(base);
+        c32(offset);
+        op({Add});
+        local(LocalTee, Addr);
+        c32(0xffff);
+        op({And});
+        local(LocalGet, Addr);
+        c32(16);
+        op({ShrU});
+        c32(2);
+        op({Shl});
+        mem(Load32, store ? m.writeLUT : m.readLUT);
+        local(LocalTee, Value);
+        op({Add});
+        local(LocalSet, to);
+        const auto badly = [&](uint32_t size) {
+            if (alignment > 1) {
+                local(LocalGet, Addr);
+                c32(alignment - 1);
+                op({And, Or});
+            }
+            if (bytes > alignment) {
+                local(LocalGet, Addr);
+                c32(size - 1);
+                op({And});
+                c32(size - bytes);
+                op({GtS, Or});
+            }
+        };
+        local(LocalGet, Value);
+        op({Eqz});
+        badly(0x10000);
+        ifHint(false);
+        op({If, c_void});
+        scratchpad();
+        op({Eqz});
+        badly(0x400);
+        leaveIf();
+        local(LocalGet, Addr);
+        c32(0x3ff);
+        op({And});
+        c32(m.scratchpad);
+        op({Add});
+        local(LocalSet, to);
+        op({End});
+    }
     void memory(uint32_t c) {
         const uint32_t op_ = c >> 26;
         const bool store = op_ >= 0x28;
-        const uint32_t width = (op_ & 3) == 0 ? 1 : (op_ & 3) == 1 ? 2 : 4;
+        const uint32_t width = accessWidth(c);
+        // In a delay slot the interpreter has to do those, as an exception there needs its state.
         const bool device = !m_slot && likelyDevice(c);
         if (device) tickGte();
+        const uint8_t type = store ? c_void : c_i32;
+        const auto access = [&](uint32_t base) {
+            if (store) {
+                get(rt(c));
+                mem(width == 1 ? Store8 : width == 2 ? Store16 : Store32, base);
+            } else {
+                static constexpr Op loads[] = {Load8S, Load16S, Load32, Load32, Load8U, Load16U};
+                mem(loads[op_ & 7], base);
+            }
+        };
+        if (!device) {
+            auto& run = m_runs[store];
+            if (run && m_count > run->last) run = std::nullopt;
+            if (!run) startRun(c);
+            if (run && run->base == rs(c)) {
+                local(LocalGet, store ? StoresAt : LoadsAt);
+                access(imm(c) - run->lowest);
+            } else {
+                lookup(rs(c), imm(c), width, width, store, Base);
+                local(LocalGet, Base);
+                access(0);
+            }
+            done(c, store, width);
+            return;
+        }
+        m_runs[0] = m_runs[1] = std::nullopt;
         get(rs(c));
         c32(imm(c));
         op({Add});
@@ -1307,17 +1448,7 @@ class Compiler {
         op({Shl});
         mem(Load32, store ? m.writeLUT : m.readLUT);
         local(LocalSet, Base);
-        const auto access = [&](uint32_t base) {
-            if (store) {
-                get(rt(c));
-                mem(width == 1 ? Store8 : width == 2 ? Store16 : Store32, base);
-            } else {
-                static constexpr Op loads[] = {Load8S, Load16S, Load32, Load32, Load8U, Load16U};
-                mem(loads[op_ & 7], base);
-            }
-        };
         const uint32_t before = m_cycles;
-        const uint8_t type = store ? c_void : c_i32;
         local(LocalGet, Base);
         c32(0);
         op({Ne});
@@ -1326,7 +1457,7 @@ class Compiler {
             c32(width - 1);
             op({And, Eqz, And});
         }
-        ifHint(!device);
+        ifHint(false);
         op({If, type});
         local(LocalGet, Base);
         local(LocalGet, Addr);
@@ -1347,17 +1478,15 @@ class Compiler {
         op({And});
         access(m.scratchpad);
         op({Else});
-        if (device) {
-            fetch();
-            m_cycles++;
-            slowAccess(c, store, width);
-            m_cycles = before;
-        } else {
-            // Not worth the code: the interpreter does it. In a delay slot that is the only way, as an
-            // exception there needs its state.
-            exitHere();
-        }
+        fetch();
+        m_cycles++;
+        slowAccess(c, store, width);
+        m_cycles = before;
         op({End, End});
+        done(c, store, width);
+    }
+    // After a load or a store, with what was loaded on the stack.
+    void done(uint32_t c, bool store, uint32_t width) {
         fetch();
         m_cycles++;
         if (!store) {
