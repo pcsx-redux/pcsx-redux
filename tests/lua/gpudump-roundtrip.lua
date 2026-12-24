@@ -799,6 +799,61 @@ local function checkReset(path)
     return before == 0x03e0 and after == 0x7c1f and replayed == 0
 end
 
+-- The sprite flips and the dither bit come from GP0(E1h) alone. With that command disabled, the replay draws
+-- without them, as the saved frame does.
+local function checkDisabledDrawMode(path)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    -- A 15-bit page at x 512, no flips, no dither.
+    packet(0x00, { 0xe1000108, 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023 })
+    -- Texels that all differ at u 0, one grey at u 16.
+    local texels = { 0xa0000000, xy(512, 0), xy(16, 16) }
+    for i = 0, 127 do texels[#texels + 1] = 0x84218001 + i * 0x00020002 end
+    packet(0x00, texels)
+    texels = { 0xa0000000, xy(528, 0), xy(16, 16) }
+    for _ = 0, 127 do texels[#texels + 1] = 0x52945294 end
+    packet(0x00, texels)
+    packet(0x05, {})
+    packet(0x02, {})
+    packet(0x00, { 0xe1003308 })
+    packet(0x00, { 0x65000000, xy(20, 20), 0x00000f0f, xy(16, 16) })
+    packet(0x00, { 0x3c404040, xy(100, 20), 0x00000010, 0x00606060, xy(115, 20), 0x0108001f, 0x00808080, xy(100, 35),
+                   0x00000f10, 0x00a0a0a0, xy(115, 35), 0x00000f1f })
+    packet(0x02, {})
+    save()
+    local player = PCSX.GPU.DumpPlayer
+    if not player.load(path) then return false end
+    player.setLogging(true)
+    player.seek(2)
+    local played = player.getVRAM()
+    player.replay()
+    local plain = countDiffs(played, player.getVRAM())
+    player.setNodeEnabled(0, false)
+    player.replay()
+    local replayed = player.getVRAM()
+    local file = path .. '-saved'
+    local saved = -1
+    if player.saveFrame(file) and player.load(file) then
+        player.step()
+        saved = countDiffs(replayed, player.getVRAM())
+    end
+    player.setLogging(false)
+    os.remove(file)
+    os.remove(path)
+    local function changed(x0, y0)
+        local a, b = ffi.cast('const uint16_t*', played.data), ffi.cast('const uint16_t*', replayed.data)
+        local n = 0
+        for y = y0, y0 + 15 do
+            for x = x0, x0 + 15 do if a[y * 1024 + x] ~= b[y * 1024 + x] then n = n + 1 end end
+        end
+        return n
+    end
+    local sprite, polygon = changed(20, 20), changed(100, 20)
+    print(string.format('%s: draw mode disabled, %d sprite and %d polygon pixels change, %d differ in the replay as ' ..
+                        'logged, %d in the saved frame', path, sprite, polygon, plain, saved))
+    return plain == 0 and sprite > 0 and polygon > 0 and saved == 0
+end
+
 local tmp = os.tmpname()
 os.remove(tmp)
 local first, second = tmp .. '-1.gpd', tmp .. '-2.gpd'
@@ -836,6 +891,7 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkFields(tmp .. '-7.gpd') and ok
         ok = checkFirstFrame(tmp .. '-8.gpd') and ok
         ok = checkSaveRefused(tmp .. '-5.gpd') and ok
+        ok = checkDisabledDrawMode(tmp .. '-9.gpd') and ok
         ok = checkSaveFrame(first) and ok
         ok = checkSaveFrame(synthetic, {}) and ok
         writeCommandsDump(synthetic)
