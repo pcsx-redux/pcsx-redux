@@ -74,6 +74,16 @@ class HW {
             constexpr Schedule c_events[] = {Schedule::MDECINDMA, Schedule::MDECOUTDMA, Schedule::GPUDMA};
             if (wasBusy && ((chcr & 0x01000600) == 0x01000200) && ((mem->template getBCR<n>() >> 16) == 0) &&
                 (g_emulator->m_cpu->isScheduled(c_events[n]) || ((n == 0) && dma0Waits()))) {
+                mem->setCHCR<n>(chcr & ~0x10000000);
+                return;
+            }
+        }
+        // The same for a DMA2 burst that has begun, and for a list whose end marker MADR already holds.
+        if constexpr (n == 2) {
+            const uint32_t mode = chcr & 0x01000600;
+            const bool ended = (mode == 0x01000400) && ((mem->getMADR<2>() & 0xff800000) == 0x00800000);
+            if (wasBusy && ((mode == 0x01000000) || ended) && g_emulator->m_cpu->isScheduled(Schedule::GPUDMA)) {
+                mem->setCHCR<n>(chcr & ~0x10000000);
                 return;
             }
         }
@@ -83,21 +93,24 @@ class HW {
             if (events.armed(HWEvents::Source::DMA)) [[unlikely]] {
                 events.record(HWEvents::DMAStart, n, madr, mem->template getBCR<n>(), written);
             }
-            // The others can wait for their device first, and count when they are done.
-            if constexpr ((n == 2) || (n == 3)) dmaServed(n);
+            // The others can wait for their device first, and count when they move something.
+            if constexpr (n == 3) dmaServed(n);
             if constexpr (n == 6) {
                 if (chcr & 0x10000000) dmaServed(n);
             }
+            uint32_t mode = (chcr & 0x00000600) >> 9;
             bool usingMsan = g_emulator->m_mem->msanInitialized();
+            // DMA2 blocks and DMA6 see bit 23 of the address, and stop on it (nugget tests/dma/edges). A DMA2
+            // burst reads MADR by itself.
+            const uint32_t mask = ((n == 6) || ((n == 2) && (mode == 1))) ? 0xfffffc : 0x7ffffc;
             if (usingMsan && PCSX::Memory::inMsanRange(madr)) {
                 madr &= 0xfffffffc;
             } else {
-                madr &= 0x7ffffc;
+                madr &= mask;
             }
             uint32_t bcr = mem->template getBCR<n>();
             // A block size of 0 is 10000h words; only DMA0 and DMA2 move them here, the others move nothing.
             const uint32_t blockSize = ((n == 0) || (n == 2)) ? Memory::dmaCount(bcr & 0xffff) : (bcr & 0xffff);
-            uint32_t mode = (chcr & 0x00000600) >> 9;
             if constexpr (n == 0) {
                 dma0(madr, bcr, chcr);
             } else if constexpr (n == 1) {
@@ -172,12 +185,12 @@ class HW {
             }
             if constexpr ((n == 0) || (n == 1) || (n == 2) || (n == 4)) {
                 // A block that leaves the window stops the channel: MADR and BCR stay at that block.
-                const uint32_t start = mem->template getMADR<n>() & 0x7ffffc;
+                const uint32_t start = mem->template getMADR<n>() & mask;
                 const uint64_t blockBytes = uint64_t(blockSize) * 4;
                 const uint32_t blocks = Memory::dmaCount(bcr >> 16);
                 const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
                 if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
-                    const uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;
+                    const uint32_t moved = start < Memory::c_dmaWindow ? (Memory::c_dmaWindow - start) / blockBytes : 0;
                     mem->template setMADR<n>(start + moved * blockBytes);
                     mem->template setBCR<n>(((blocks - moved) << 16) | (bcr & 0xffff));
                     mem->dmaInterruptError();

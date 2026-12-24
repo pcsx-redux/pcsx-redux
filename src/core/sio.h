@@ -122,6 +122,7 @@ class SIO {
     void setRxFifo(const uint8_t (&bytes)[c_rxFifoSize], size_t count) {
         m_rxFIFO.clear();
         for (size_t i = 0; i < std::min(count, c_rxFifoSize); i++) m_rxFIFO.push(bytes[i]);
+        updateFIFOStatus();
     }
 
     void acknowledge();
