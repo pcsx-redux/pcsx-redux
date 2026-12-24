@@ -224,6 +224,8 @@ class GPU {
     uint32_t s_usedAddr[3];
     bool CheckForEndlessLoop(uint32_t laddr);
     uint32_t gpuDmaChainSize(uint32_t addr);
+    static uint32_t dmaUploadCycles(uint64_t blocks, uint32_t blockSize);
+    static uint32_t dmaDownloadCycles(uint64_t blocks, uint32_t blockSize);
     virtual void resetBackend() = 0;
 
   public:
