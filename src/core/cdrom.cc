@@ -969,19 +969,41 @@ class CDRomImpl final : public PCSX::CDRom {
         maybeTriggerIRQ(Cause::Error, error);
     }
 
-    // Commands that need the disc fail with 80h while the shell is open. Measured on hardware
-    // for GetLocP and GetID; the other disc commands are not characterised yet.
-    static bool needsClosedLid(uint8_t command) { return (command == 0x11) || (command == 0x1a); }
+    bool hasDisc() { return m_iso && !m_iso->failed() && !isLidOpen(); }
+
+    // With the shell open or no disc in the drive, only these commands do anything: GetStat, Init,
+    // SetMode, GetParam, Test, GetID, Reset and ReadTOC. The others fail with 80h, once the
+    // number of parameters is right and whatever their values (SCPH-1000, 1001 and 5501, nugget
+    // tests/cdrom/no-disc). GetID fails that way with the shell open only.
+    static bool needsDisc(uint8_t command) {
+        switch (command) {
+            case CdlSync:
+            case CdlNop:
+            case CdlInit:
+            case CdlSetMode:
+            case CdlGetParam:
+            case 0x17:
+            case 0x18:
+            case CdlTest:
+            case CdlID:
+            case CdlReset:
+            case CdlReadToc:
+                return false;
+            default:
+                return true;
+        }
+    }
 
     // The error code a command is refused with before its handler runs, or 0 to run it: 40h for
-    // an opcode out of range, 20h for a wrong parameter count, 80h for a disc command with the
-    // shell open.
+    // an opcode out of range, 20h for a wrong parameter count, 80h for a disc command without a
+    // disc.
     uint8_t commandRejection(uint8_t command) {
         static constexpr unsigned c_commandMax = sizeof(c_commandsArgumentsCount) / sizeof(c_commandsArgumentsCount[0]);
         if (command >= c_commandMax) return 0x40;
         auto expectedCount = c_commandsArgumentsCount[command];
         if ((expectedCount >= 0) && (expectedCount != m_commandFifo.payloadSize)) return 0x20;
-        if (needsClosedLid(command) && isLidOpen()) return 0x80;
+        if (needsDisc(command) && !hasDisc()) return 0x80;
+        if ((command == CdlID) && isLidOpen()) return 0x80;
         return 0;
     }
 
@@ -1026,6 +1048,8 @@ class CDRomImpl final : public PCSX::CDRom {
         }
         // A scheduled lid close that is due takes effect before the command looks at the motor.
         isLidOpen();
+        // The image can be closed without the lid. An empty drive has its motor off.
+        if (!hasDisc()) m_motorOn = false;
         if (auto code = commandRejection(command)) {
             maybeEnqueueError(1, code);
             maybeScheduleNextCommand();
@@ -1117,8 +1141,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 2.
     bool cdlSetLoc(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         // What happens when issued during Read / Play?
         auto maybeMSF = getMSF(command.payload);
         QueueElement response;
@@ -1581,13 +1603,13 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     // Command 30. Re-reads the table of contents. SCPH-9002: completes about 760 ms
-    // after the acknowledge, with the motor still on.
+    // after the acknowledge, with the motor still on. Without a disc, within a millisecond.
     bool cdlReadTOC(const QueueElement &command, bool start) {
         if (start) {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
-            schedule(760ms);
+            schedule(hasDisc() ? 760ms : std::chrono::nanoseconds(600us));
             abandonStall();
             m_status = Status::Idle;
             m_readingState = ReadingState::None;
@@ -1645,7 +1667,9 @@ class CDRomImpl final : public PCSX::CDRom {
     // write: idle at the start 7-23 ms, after a short 1x read 54-68 ms, after a 1x read at
     // 10:02:00 456-583 ms, at double speed 355-551 ms, stopped 1.5-1.8 s. SCPH-9002 with a CD-R
     // is slower.
+    // Without a disc the motor stays off and INT2 comes within a millisecond (SCPH-1000, 1001, 5501).
     std::chrono::nanoseconds initDelay() {
+        if (!hasDisc()) return 600us;
         int32_t distance = int32_t(m_currentPosition.toLBA()) - 150;
         if (distance < 0) distance = -distance;
         std::chrono::nanoseconds delay = distance == 0 ? jitter(15ms, 50)
@@ -1697,8 +1721,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 11
     bool cdlMute(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         m_muted = true;
         QueueElement response;
         response.pushPayloadData(getStatus());
@@ -1709,8 +1731,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 12
     bool cdlDemute(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         m_muted = false;
         QueueElement response;
         response.pushPayloadData(getStatus());
@@ -1794,8 +1814,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 16.
     bool cdlGetLocL(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         if (m_invalidLocL) {
             maybeEnqueueError(1, 0x80);
         } else {
@@ -1809,8 +1827,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 17.
     bool cdlGetLocP(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         m_iso->getLocP(m_currentPosition, m_lastLocP);
         QueueElement response;
         response.pushPayloadData(std::string_view((char *)m_lastLocP, sizeof(m_lastLocP)));
@@ -1821,8 +1837,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 19.
     bool cdlGetTN(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         QueueElement response;
         response.pushPayloadData(getStatus());
         response.pushPayloadData(1);
@@ -1834,8 +1848,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 20.
     bool cdlGetTD(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         auto track = PCSX::IEC60908b::btoi(command.payload[0]);
         if (!isValidBCD(command.payload[0]) || (track > m_iso->getTN())) {
             maybeEnqueueError(1, 0x10);
