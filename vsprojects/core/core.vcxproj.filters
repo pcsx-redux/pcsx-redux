@@ -243,6 +243,9 @@
     <ClInclude Include="..\..\src\core\sio.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\core\bus-timing.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\core\r3000a.h">
       <Filter>Header Files</Filter>
     </ClInclude>

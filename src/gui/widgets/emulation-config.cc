@@ -104,6 +104,11 @@ for each primitive's measured drawing time, instead
 of the GPU finishing every draw at once. Some games
 need it, such as Hot Wheels Turbo Racing. It can
 change the timing of other games.)"));
+        changed |= ImGui::Checkbox(_("CPU bus timing"), &settings.get<Emulator::SettingBusTiming>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Models what instructions cost on hardware: i-cache
+misses, loads and stores, instead of a flat cost per
+instruction. Interpreter only. It can change the
+timing of games.)"));
         changed |= ImGui::Checkbox(_("2MB VRAM"), &settings.get<Emulator::Setting2MBVRAM>().value);
         ImGuiHelpers::ShowHelpMarker(_(R"(Emulates a console fitted with 2MB of VRAM
 instead of the stock 1MB, exposing the upper bank through

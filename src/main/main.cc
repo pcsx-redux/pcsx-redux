@@ -480,6 +480,13 @@ int pcsxMain(int argc, char **argv) {
             emuSettings.get<PCSX::Emulator::SettingGpuDrawTiming>() = false;
         }
 
+        if (args.has("bustiming")) {
+            emuSettings.get<PCSX::Emulator::SettingBusTiming>() = true;
+        }
+        if (args.has("no-bustiming")) {
+            emuSettings.get<PCSX::Emulator::SettingBusTiming>() = false;
+        }
+
         if (args.has("openglgpu")) {
             emuSettings.get<PCSX::Emulator::SettingHardwareRenderer>() = true;
         }

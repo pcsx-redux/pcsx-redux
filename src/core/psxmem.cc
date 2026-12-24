@@ -305,7 +305,7 @@ void PCSX::Memory::shutdown() {
 }
 
 uint8_t PCSX::Memory::read8(uint32_t address) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
         return 0;
     if (isolatedLoad(address)) [[unlikely]] {
@@ -368,7 +368,7 @@ uint8_t PCSX::Memory::read8(uint32_t address) {
 }
 
 uint16_t PCSX::Memory::read16(uint32_t address) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
         return 0;
     if (isolatedLoad(address)) [[unlikely]] {
@@ -475,7 +475,7 @@ void PCSX::Memory::fillScratchpad(uint32_t address) {
 }
 
 uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
-    if (readType == ReadType::Data) g_emulator->m_cpu->m_regs.cycle += 1;
+    if (readType == ReadType::Data) g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && (readType == ReadType::Data) && sandboxBlocks(address)) [[unlikely]]
         return 0;
     if ((readType == ReadType::Data) && isolatedLoad(address)) [[unlikely]] {
@@ -633,7 +633,7 @@ bool PCSX::Memory::sendWriteToLua(const uint32_t address, const size_t size, uin
 }
 
 void PCSX::Memory::write8(uint32_t address, uint32_t value) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocksByteStore(address, value)) [[unlikely]]
         return;
     if (isolatedStore(address)) [[unlikely]] {
@@ -684,7 +684,7 @@ void PCSX::Memory::write8(uint32_t address, uint32_t value) {
 }
 
 void PCSX::Memory::write16(uint32_t address, uint32_t value) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
         return;
     if (isolatedStore(address)) [[unlikely]] {
@@ -736,7 +736,7 @@ void PCSX::Memory::write16(uint32_t address, uint32_t value) {
 }
 
 void PCSX::Memory::write32(uint32_t address, uint32_t value) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
         return;
     if (isolatedStore(address)) [[unlikely]] {
@@ -812,7 +812,7 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
         return 0;
     }
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
             return 0;
         switch (msanGetStatus(address, byteMask)) {
@@ -837,7 +837,7 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
    counts nothing, and the store that follows counts the one forbidden access. */
 uint32_t PCSX::Memory::read32Preserved(uint32_t address) {
     if (m_sandbox && !sandboxAllowsData(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         return 0;
     }
     return read32Masked(address, 0);
@@ -845,7 +845,7 @@ uint32_t PCSX::Memory::read32Preserved(uint32_t address) {
 
 void PCSX::Memory::write32Masked(uint32_t address, uint32_t value, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
             return;
         if (!msanValidateWrite(address, byteMask)) {
