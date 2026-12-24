@@ -27,6 +27,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include "core/decode_xa.h"
 #include "core/spu.h"
@@ -46,11 +47,10 @@ namespace PCSX {
 
 namespace SPU {
 
-// Compile-time mode axes for the per-voice synthesis loop. Both are per-voice
-// mode flags set by register writes. They are resolved into template arguments
-// ONCE, at the top of each mixed chunk. The mixer splits its chunks at every
-// queued register write, so a write to either flag still takes effect at the
-// sample it was stamped with.
+// Compile-time mode axis for the per-voice synthesis loop: a per-voice mode set
+// by register writes. It is resolved into a template argument ONCE, at the top of
+// each mixed chunk. The mixer splits its chunks at every queued register write, so
+// a write to it still takes effect at the sample it was stamped with.
 //
 // FModRole - this voice's part in frequency modulation. The values match the
 //   Chan::FMod encoding, a bit set: setting the pitch-mod bit for voice N makes
@@ -59,20 +59,6 @@ namespace SPU {
 //   heard through its own volume. Hoisting this hoists the ROLE only; the
 //   modulation data itself (fmodInput[ns]) stays per-sample.
 enum class FModRole { None = 0, Target = 1, Source = 2, TargetAndSource = 3 };
-
-// SampleSource - where the pre-envelope sample comes from. Note that a Noise
-//   voice still runs the ADPCM decode loop: the decoded samples are discarded,
-//   but the cursor advance, the IRQ address check and the ENDX latch all hang
-//   off it.
-enum class SampleSource { Adpcm, Noise };
-
-// Two further per-voice flags were considered as axes and deliberately left as
-// runtime branches. Chan::Mute/Chan::Solo are the debugger's mute, not
-// something a game drives, and Chan::Reverb gates a single call; each guards
-// one statement, so templating them would double the instantiation matrix twice
-// over to remove a pair of well-predicted compares. Adding either is a code-size
-// decision, not a correctness one - the same call polys.cc records for its ABR
-// axis.
 
 class impl final : public SPUInterface {
   public:
@@ -267,12 +253,11 @@ class impl final : public SPUInterface {
     void MainThread();
     // Mixes n (1..NSSIZE) samples starting at m_mixPos and appends them to the output buffer.
     void mixChunk(int n);
-    // Reads the voice's two mode flags once and calls the matching
-    // synthesizeVoice instantiation. This is the only place the runtime flags
-    // are turned into compile-time axes.
-    void synthesizeChannel(int ch, SPUCHAN *voice, int32_t &capVoice1Index, int32_t &capVoice3Index, int n);
-    template <FModRole Role, SampleSource Src>
-    void synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1Index, int32_t &capVoice3Index, int n);
+    // Reads the voice's part in pitch modulation once, calls the matching
+    // synthesizeVoice instantiation, and mixVoice().
+    void synthesizeChannel(int ch, SPUCHAN* voice, int n);
+    template <FModRole Role>
+    bool synthesizeVoice(int ch, SPUCHAN* voice, int n);
     void readVoice(int ch, SPUCHAN *voice);
     // The simpler interpolations hold one sample where the SPU's window has four.
     int readAhead() const { return settings.get<Interpolation>() >= 2 ? 0 : 3; }
@@ -281,8 +266,8 @@ class impl final : public SPUInterface {
     void triggerIrq();
     int takeOwed(SPUCHAN *voice);
     void walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *modulator);
-    void captureVoiceSilence(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int fromSample, int n);
-    void captureVoiceSample(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int sample);
+    void mixVoice(int ch, SPUCHAN* voice, int n, bool silent);
+    void captureVoice(int ch, const int16_t* samples, int n);
     void writeCaptureBufferCD(int numbSamples);
     // Hands the mixed frames to the audio device. Blocks while the device ring is full; returns
     // false if the thread was asked to end while blocked.
@@ -302,10 +287,25 @@ class impl final : public SPUInterface {
     // polling. Both quantities are pure functions of elapsed samples, so evaluate
     // them against the reader's cycle on the CPU side instead. The mixer keeps
     // using its own live envelope.
-    uint16_t reconstructEnvelope(int ch, uint64_t cycle);
+    uint16_t reconstructEnvelope(int ch, uint64_t cycle) { return reconstructEnvelope(ch, cycle, shownSample(ch, cycle)); }
+    // With the step of sample `last` as the last one.
+    uint16_t reconstructEnvelope(int ch, uint64_t cycle, uint64_t last);
+    // Before something the voice reads changes: with all that the mixer has read by then.
+    void walkToMixer(int ch, uint64_t cycle) { reconstructEnvelope(ch, cycle, cycleToSample(cycle)); }
     // Samples elapsed at a CPU cycle, on the hardware 768 cycles/sample ratio.
     uint64_t cycleToSample(uint64_t cycle) const;
-    bool beforeTurn(uint32_t voice, uint64_t cycle) const;
+    // How many voices the SPU has come to at a cycle, in the sample it is in. It goes through them one after the
+    // other, 24 cycles each, from voice 0 on. The first one comes about 16 cycles after SPUSTAT changes, and the
+    // mute bit after the last (SCPH-1001 and 7001).
+    unsigned turnsTaken(uint64_t cycle) const { return turnsTakenAt(phaseOf(cycle)); }
+    static unsigned turnsTakenAt(unsigned phase) { return std::min<unsigned>((phase + 8) / 24, kAllTurns); }
+    unsigned phaseOf(uint64_t cycle) const { return cycle - sampleToCycle(cycleToSample(cycle)); }
+    // The last sample of which ENVX and VOLX show the voice's step. A step of the envelope or of a sweep
+    // shows from its turn on (SCPH-1001, 5501 and 7001).
+    uint64_t shownSample(uint32_t voice, uint64_t cycle) const {
+        const uint64_t sample = cycleToSample(cycle);
+        return sample && voice >= turnsTaken(cycle) ? sample - 1 : sample;
+    }
     // The CPU cycle a sample is produced at; cycleToSample's inverse.
     uint64_t sampleToCycle(uint64_t sample) const;
     // Installs a new 16.16 pitch step and notifies the interpolator.
@@ -331,8 +331,8 @@ class impl final : public SPUInterface {
         uint64_t sample;
         uint32_t reg;
         uint16_t value;
-        // The SPU had not come to this voice yet in the sample before.
-        bool beforeVoice;
+        // The cycle of the write in the sample before.
+        int16_t phase;
     };
     static constexpr size_t kEventQueueSize = 16384;
     static_assert((kEventQueueSize & (kEventQueueSize - 1)) == 0);
@@ -374,7 +374,8 @@ class impl final : public SPUInterface {
     void publishProgress();
     // The mixer-side half of a register write: everything the voices and the mix see.
     // writeRegister is the CPU-side half, which stamps and queues it.
-    void applyRegister(uint32_t reg, uint16_t val, bool beforeVoice = false);
+    void applyRegister(uint32_t reg, uint16_t val, int phase = kTooLate);
+    void applyReverbRegister(uint32_t r, uint16_t val);
     bool applyMixVolume(uint32_t r, uint16_t val);
     // CPU-side shadows of state the mixer owns, rebuilt from the mixer's state after a load.
     void rebuildShadows();
@@ -383,6 +384,89 @@ class impl final : public SPUInterface {
     uint16_t readCtrl();
     void decodeAdsrLow(AdsrEnvelope &adsr, uint16_t val);
     void decodeAdsrHigh(AdsrEnvelope &adsr, uint16_t val);
+
+    // What a voice reads and its envelope are heard this many samples later, and so is the noise. What is
+    // done with them then goes by the registers of that time: NON, EON, the volumes, the mute bit. A write
+    // to one of these counts from the voice's turn on, in the sample of the write or in the next, and the
+    // volumes take one more (SCPH-1001, 5501 and 7001; in the reverb input and the capture buffers alike).
+    static constexpr int kHeardAfter = 2;
+    // Main volume counts for the next sample, or for the one after it if the SPU has taken it already
+    // (SCPH-1001, on the digital output).
+    static constexpr int kMainHeardAfter = 1;
+    // The mix comes after the voices, first the right side and then the left. It takes main volume and the mute
+    // bit there, and MVOLX changes (SCPH-1001, 5501 and 7001).
+    static constexpr int kMixLeftCycle = 736;
+    static constexpr int kMixRightCycle = 704;
+    // The cycle the SPU takes a register of the reverb unit at, its output volume, or CD input volume.
+    static int takenCycle(uint32_t r);
+    static constexpr int kReverbStepCycle = 720;
+    // The last sample whose mix has been made at a cycle.
+    uint64_t mixedSample(uint64_t cycle, unsigned turn) const {
+        const uint64_t sample = cycleToSample(cycle);
+        return sample && phaseOf(cycle) < turn ? sample - 1 : sample;
+    }
+    struct Unheard {
+        static constexpr int32_t kNoOverlay = INT32_MIN;
+        // The oldest first.
+        int32_t sample[kHeardAfter] = {};
+        int32_t envelope[kHeardAfter] = {};
+        int32_t overlay[kHeardAfter] = {kNoOverlay, kNoOverlay};
+        // How many of these the envelope has stepped for, and the state it had before the last step.
+        int steps = 0;
+        int32_t state = 0;
+    };
+    Unheard m_unheard[MAXCHAN];
+    // What the voice above is modulated with (VxOUTX, 16 bits).
+    static int32_t output(int32_t sample, int32_t envelope);
+    int32_t unheardOutput(int ch, int i) const;
+    void redoSteps(int ch, bool before);
+    void rewriteEnvelope(int ch, uint16_t val, bool before);
+    void stopVoice(int ch);
+    // SPUCNT bit 15 is 0 in the sample before m_mixPos from the turn of this voice on. stopVoices() stops
+    // them up to `end`, which is where the bit came back.
+    unsigned m_stopFrom = MAXCHAN;
+    void stopVoices(unsigned end);
+    void switchVoices(uint16_t val, unsigned turns);
+    // NON as the voices above hear it, which is before anyone else does.
+    uint32_t m_noiseTaken = 0;
+    template <typename Decode>
+    void rewriteRates(int ch, bool before, Decode decode);
+    // Slots of the per-voice sample buffer in a save state, after those of the interpolator. 0 in the first
+    // for a state that has none of it.
+    static constexpr int kUnheardSlot = 51;
+    void saveUnheard(int ch, Protobuf::Int32* sb) const;
+    void loadUnheard(int ch, const Protobuf::Int32* sb);
+
+    // Mixer thread: writes that are not due yet.
+    struct LateWrite {
+        uint64_t sample;
+        uint32_t reg;
+        uint16_t value;
+        // Of an EON or NON write, the voices it is for. Of one to mBASE, how many addresses to go on. Of one to
+        // SPUCNT, what of it.
+        uint32_t voices;
+        enum : uint32_t { Send = 1, MixLeft = 2, MixRight = 4, ReverbWrites = 8 };
+    };
+    std::vector<LateWrite> m_late;
+    void applyLate(const LateWrite& write);
+    void applyLateWrites();
+    void flushLateWrites();
+    // The volume for what is heard at a sample.
+    static void stepVolume(VoiceVolume& volume, uint64_t sample) {
+        sample > kHeardAfter ? volume.step(sample - kHeardAfter) : volume.take();
+    }
+    uint64_t untilLateWrite(uint64_t n) const;
+    // SPUCNT bit 14, as the voices are heard: in the reverb input and in the mix.
+    bool m_sends = false;
+    bool m_mixesLeft = false;
+    bool m_mixesRight = false;
+    // Bit 7, as the reverb unit goes by it.
+    bool m_reverbWrites = false;
+
+    static constexpr unsigned kAllTurns = MAXCHAN + 1;
+    // For the phase of a write that is too late to look back: it comes after the turns of all voices, and counts
+    // in this sample for what is still to be made.
+    static constexpr int kTooLate = -1;
 
     RegisterEvent m_events[kEventQueueSize];
     std::atomic<uint64_t> m_eventsPushed = 0;   // written by the CPU thread only
@@ -404,8 +488,8 @@ class impl final : public SPUInterface {
     // SPUCNT as last written by the CPU, which is what a CPU read returns. The mixer's spuCtrl
     // may not have applied the write yet.
     uint16_t m_ctrlShadow = 0;
-    // The first sample that SPUCNT bit 15 = 0 reaches, while m_ctrlShadow has it at 0.
-    uint64_t m_offSample = 0;
+    // The first sample of each voice that SPUCNT bit 15 = 0 reaches, while m_ctrlShadow has it at 0.
+    uint64_t m_offSample[MAXCHAN] = {};
     void setEnabled(bool enabled, uint64_t cycle);
     void SetEnvelope(int ch, uint16_t val, uint64_t cycle);
     // CTRL writes queued and not yet applied by the mixer. While any is, the mixer's SPUSTAT
@@ -431,11 +515,9 @@ class impl final : public SPUInterface {
     bool keysIgnored(int ch, uint64_t cycle) const;
     void SoundOffApply(int start, int end, uint16_t val);
     void FModOn(int start, int end, uint16_t val, uint64_t cycle);
-    void FModOnApply(int start, int end, uint16_t val);
-    void NoiseOn(int start, int end, uint16_t val);
+    void FModOnApply(int start, int end, uint16_t val, unsigned turns);
     void SetPitch(int ch, uint16_t val, uint64_t cycle);
     void SetPitchApply(int ch, uint16_t val, bool beforeVoice);
-    void ReverbOn(int start, int end, uint16_t val);
 
     // XA.
     void FeedXA(xa_decode_t *xap);
@@ -626,7 +708,6 @@ class impl final : public SPUInterface {
         int lead = 0;                 // output samples still to walk before the first step
         int32_t pos = 0;              // 16.16 pitch counter, same as Interpolator
         int32_t pitchStep = 0x10000;  // 16.16 pitch step
-        int32_t stepped[2] = {};      // the last two steps taken, the last one first
         bool endsNext = false;        // AdpcmDecoder::endsNext()
         bool ended = false;           // an end block without repeat stopped the voice
         bool untracked = false;       // pitch-modulated since key-on, so the cursor is unknown
@@ -680,8 +761,13 @@ class impl final : public SPUInterface {
     int fmodInput[NSSIZE];
     // The shared noise level for each sample of the batch. The LFSR is one per SPU and
     // steps once per output sample, but voices are mixed channel-major, so MainThread
-    // steps it NSSIZE times up front and noise voices read their sample's level here.
-    int noiseLevel[NSSIZE];
+    // steps it NSSIZE times up front and noise voices read their sample's level here. The
+    // first ones are of the batch before, and not heard yet.
+    int noiseLevel[kHeardAfter + NSSIZE] = {};
+    // The same for the voice being mixed: its sample, its envelope, and its replacement's sample.
+    int32_t m_voiceSample[kHeardAfter + NSSIZE];
+    int32_t m_voiceEnvelope[kHeardAfter + NSSIZE];
+    int32_t m_voiceOverlay[kHeardAfter + NSSIZE];
     int16_t *pS;
 
     // XA

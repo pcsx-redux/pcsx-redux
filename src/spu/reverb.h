@@ -43,7 +43,6 @@ namespace SPU {
 class ReverbUnit {
   public:
     // SPUCTRL bit 7: reverb master enable (was impl::ControlFlags::ReverbMasterEnable).
-    static constexpr uint16_t kReverbMasterEnable = 1 << 7;
 
     // Reverb work state, written directly by the register handlers.
     REVERBInfo rvb;
@@ -63,8 +62,12 @@ class ReverbUnit {
         mixStart[(ns << 1) + 1] += right;
     }
     // Produce the left/right wet-out sample, in half units. `position` counts samples like key-on does.
-    int mixLeft(int ns, uint64_t position, uint16_t *spuMem, uint16_t spuCtrl);
+    int mixLeft(int ns, uint64_t position, uint16_t *spuMem, bool writeEnabled);
     int mixRight();
+    void nextAddress() {
+        rvb.CurrAddr++;
+        if (rvb.CurrAddr > 0x3ffff) rvb.CurrAddr = rvb.StartAddr;
+    }
 
     // SPU IRQ9 from the work area. The caller sets irqIndex to the halfword index of
     // the IRQ address (-1 for none) before mixLeft; every work-area access compares

@@ -116,6 +116,14 @@ class AdsrEnvelope {
     // release has reached 0 is still in it. A killed one stays at 0.
     void setLevel(int16_t level);
 
+    // Goes back to a state and level it had, to take a step again.
+    int32_t state() const { return m_adsrx.get<exState>().value; }
+    int32_t level() const { return m_adsrx.get<exEnvelopeVol>().value; }
+    void restore(int32_t state, int32_t level) {
+        m_adsrx.get<exState>().value = state;
+        commit(level);
+    }
+
     // Current volume factor (envelope_vol >> 5) mirror, -0x400 to 0x3ff, as last produced
     // by step(). Reported by the voice register / debugger, not used by the mixer.
     int currentLevel() const { return m_adsrx.get<exVolume>().value; }

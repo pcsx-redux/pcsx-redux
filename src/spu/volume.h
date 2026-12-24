@@ -45,6 +45,9 @@ namespace SPU {
 // shares this register format.
 class VoiceVolume {
   public:
+    // The register is looked at once per sample. A fixed level is taken then, and a sweep steps from the level there
+    // is: one written right after a fixed level goes on from the level before that (SCPH-5501 and 7001).
+
     // CPU thread: a left/right volume register write, at SPU sample `nowSample`.
     void setLeft(int16_t raw, uint64_t nowSample) { write(m_left, raw, nowSample); }
     void setRight(int16_t raw, uint64_t nowSample) { write(m_right, raw, nowSample); }
@@ -56,11 +59,20 @@ class VoiceVolume {
     // SPU thread: both sides at output sample `sample`, the SPU-wide index of it.
     void step(uint64_t sample) {
         for (Side *side : {&m_left, &m_right}) {
-            if (ends(side->mix, side->mixRaw)) {
+            if (!isSweep(side->mixRaw)) {
+                side->mix.level = decodeFixed(side->mixRaw);
+            } else if (ends(side->mix, side->mixRaw)) {
                 side->mix.level = 0;
             } else if (lands(side->mix, side->mixRaw, sample)) {
                 stepTrack(side->mix, side->mixRaw);
             }
+        }
+    }
+
+    // SPU thread: a fixed level counts now, before a write that comes a sample later.
+    void take() {
+        for (Side *side : {&m_left, &m_right}) {
+            if (!isSweep(side->mixRaw)) side->mix.level = decodeFixed(side->mixRaw);
         }
     }
 

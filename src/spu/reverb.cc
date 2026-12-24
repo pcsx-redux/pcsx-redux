@@ -124,7 +124,7 @@ void PCSX::SPU::ReverbUnit::reset() {
     resetFilterState();
 }
 
-int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, uint16_t spuCtrl) {
+int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, bool writeEnabled) {
     // This function is called at 44.1 kHz.
     // psx-spx: the unit spends "one 44100h cycle on left calculations, and the next on
     // right". A complete 22.05kHz iteration is therefore two 44.1kHz cycles, each half
@@ -133,7 +133,6 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, 
     // The unit keeps reading the work area and producing output even when the
     // master enable bit is clear. That bit only gates writes into the buffer.
     // Games that stream audio into the work area depend on this.
-    const bool writeEnabled = (spuCtrl & kReverbMasterEnable) != 0;
     firPushIn(finish(mixStart[ns << 1]), finish(mixStart[(ns << 1) + 1]));
     // Consoles take a voice keyed on into the left side on the same one of its samples every time:
     // the turns and the key-on service run off one clock (nugget tests/spu/reverb-core).
@@ -189,8 +188,7 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, 
     history[0] = out;
     if (!m_altLeftTick) {
         // Address advances once per COMPLETE 22.05kHz iteration, after both halves.
-        rvb.CurrAddr++;
-        if (rvb.CurrAddr > 0x3ffff) rvb.CurrAddr = rvb.StartAddr;
+        nextAddress();
     }
     // Emit the even (interpolating) polyphase on this channel's own compute cycle
     // and the centre-tap passthrough on the other one, which puts the wet output one

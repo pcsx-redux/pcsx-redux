@@ -41,6 +41,8 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     if (running) RemoveThread();
     // Without a mixer thread the writes that are due are still queued.
     applyDueEvents();
+    // The state has the registers as they are written.
+    flushLateWrites();
 
     // Capture buffer.
     spu.get<SaveStates::CBCDLeft>().copyFrom(reinterpret_cast<uint8_t *>(captureBuffer.CDCapLeft));
@@ -85,6 +87,7 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
         s_chan[i].volume.saveTo(data.get<Chan::LeftVolume>(), data.get<Chan::RightVolume>(),
                                 data.get<Chan::LeftVolRaw>(), data.get<Chan::RightVolRaw>());
         s_chan[i].interp.saveTo(data.get<Chan::SB>().value.data(), data.get<Chan::spos>(), data.get<Chan::sinc>());
+        saveUnheard(i, data.get<Chan::SB>().value.data());
     }
 
     spu.get<SaveStates::SPUAddr>().value = spuAddr;
@@ -152,12 +155,48 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     if (running) SetupThread();
 }
 
+// The noise is the same for all of them.
+void PCSX::SPU::impl::saveUnheard(int ch, Protobuf::Int32* sb) const {
+    const auto& unheard = m_unheard[ch];
+    sb[kUnheardSlot].value = unheard.steps + 1;
+    sb[kUnheardSlot + 1].value = unheard.state;
+    for (int i = 0; i < kHeardAfter; i++) {
+        sb[kUnheardSlot + 2 + i].value = unheard.sample[i];
+        sb[kUnheardSlot + 4 + i].value = unheard.envelope[i];
+        sb[kUnheardSlot + 6 + i].value = noiseLevel[i];
+    }
+}
+
+void PCSX::SPU::impl::loadUnheard(int ch, const Protobuf::Int32* sb) {
+    auto& unheard = m_unheard[ch];
+    unheard = {};
+    if (sb[kUnheardSlot].value) {
+        unheard.steps = std::clamp(sb[kUnheardSlot].value - 1, 0, kHeardAfter);
+        unheard.state = sb[kUnheardSlot + 1].value;
+        for (int i = 0; i < kHeardAfter; i++) {
+            unheard.sample[i] = static_cast<int16_t>(sb[kUnheardSlot + 2 + i].value);
+            unheard.envelope[i] = static_cast<int16_t>(sb[kUnheardSlot + 4 + i].value);
+            noiseLevel[i] = static_cast<int16_t>(sb[kUnheardSlot + 6 + i].value);
+        }
+        return;
+    }
+    // An older state: the voice as it is, for these samples too.
+    auto& voice = s_chan[ch];
+    for (int i = 0; i < kHeardAfter; i++) noiseLevel[i] = m_noise.getVal();
+    if (!voice.data.get<Chan::On>().value || voice.adpcm.startupDelayActive()) return;
+    for (int i = 0; i < kHeardAfter; i++) {
+        unheard.sample[i] = voice.interp.valueBefore(kHeardAfter - i, settings.get<Interpolation>());
+        unheard.envelope[i] = voice.adsr.level();
+    }
+}
+
 void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     // Processing is stopped while the state is restored.
     const bool running = m_mixerRunning;
     if (running) RemoveThread();
     // Writes still queued from before the load belong to the state being replaced.
     m_eventsApplied = m_eventsPushed.load();
+    m_late.clear();
     // So does its transfer: the replay of SPUCNT below must not finish it over the sound RAM of the state.
     forgetTransfer();
     // The CPU registers are already restored: restart the mixer clock at their cycle.
@@ -189,6 +228,9 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     // 0 is an address like any other.
     irqAddress = spuRamBase + pSpuIrqIn;
 
+    m_noise.loadFrom(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
+                     spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
+
     for (unsigned i = 0; i < MAXCHAN; i++) {
         const auto &channel = spu.get<SaveStates::Channels>().value[i];
         const auto &data = channel.get<SaveStates::Data>();
@@ -219,6 +261,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
                                   data.get<Chan::LeftVolRaw>(), data.get<Chan::RightVolRaw>());
         s_chan[i].interp.loadFrom(data.get<Chan::SB>().value.data(), data.get<Chan::spos>(), data.get<Chan::sinc>());
         s_chan[i].interp.loadedAdvanced(s_chan[i].adpcm.readouts(), settings.get<Interpolation>());
+        loadUnheard(i, data.get<Chan::SB>().value.data());
         // Older states hold the pitch saturated at 3FFFh. The register file has it as written.
         const uint16_t pitch = regArea[(i * 0x10 + 4) >> 1];
         auto &rawPitch = s_chan[i].data.get<Chan::RawPitch>().value;
@@ -258,9 +301,6 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     xaState.stepsTaken = std::min(spu.get<SaveStates::SPUXAStepsTaken>().value, 2u);
     cdFeedCycle = spu.get<SaveStates::SPUCDFeedCycle>().value;
 
-    m_noise.loadFrom(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
-                     spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
-
     // Repair some globals. The reverb unit is reset first so nothing from before the load
     // survives; the filter history comes from the state (zero, a reset filter, when
     // it predates them) and the register replay below rebuilds its configuration.
@@ -277,6 +317,18 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     const int interpolation = settings.get<Interpolation>();
     for (unsigned i = 0; i < MAXCHAN; i++) s_chan[i].interp.resetAfterLoad(interpolation);
 
+    m_noiseTaken = 0;
+    for (unsigned i = 0; i < MAXCHAN; i++) {
+        if (s_chan[i].data.get<Chan::Noise>().value) m_noiseTaken |= 1u << i;
+        // A voice modulates the one above it and no other, whatever the state says.
+        constexpr int target = static_cast<int>(FModRole::Target), source = static_cast<int>(FModRole::Source);
+        const auto modulated = [&](unsigned ch) {
+            return ch > 0 && ch < MAXCHAN && (s_chan[ch].data.get<Chan::FMod>().value & target);
+        };
+        s_chan[i].data.get<Chan::FMod>().value = (modulated(i) ? target : 0) | (modulated(i + 1) ? source : 0);
+    }
+
+    m_stopFrom = MAXCHAN;
     // The replays above were queued: apply them now, with the mixer stopped.
     drainEventsNow();
     m_mainVolume.resumeSweeps(static_cast<int16_t>(spu.get<SaveStates::SPUMainLevelL>().value),
@@ -288,14 +340,15 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     if (currAddr >= m_reverb.rvb.StartAddr && currAddr <= 0x3ffff) {
         m_reverb.rvb.CurrAddr = currAddr;
     }
-    // The sweeps the CPU side reads go on from here.
-    const uint64_t now = cycleToSample(PCSX::g_emulator->m_cpu->m_regs.cycle);
-    for (auto &voice : s_chan) {
-        voice.volume.currentLeft(now);
-        voice.volume.currentRight(now);
+    // The sweeps the CPU side reads go on from here. The mixer is behind with their steps, by those that are
+    // not heard yet.
+    const uint64_t stepped = m_mixPos - std::min<uint64_t>(m_mixPos, kHeardAfter + 1);
+    for (auto& voice : s_chan) {
+        voice.volume.currentLeft(stepped);
+        voice.volume.currentRight(stepped);
     }
-    m_mainVolume.currentLeft(now);
-    m_mainVolume.currentRight(now);
+    m_mainVolume.currentLeft(stepped);
+    m_mainVolume.currentRight(stepped);
     rebuildShadows();
     loadEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
     const uint32_t on = spu.get<SaveStates::SPUKeysOn>().value, off = spu.get<SaveStates::SPUKeysOff>().value;
@@ -398,7 +451,6 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.queued = in.get<SaveStates::ECPLeft>().value;
             cp.pos = in.get<SaveStates::ECPPos>().value;
             cp.pitchStep = in.get<SaveStates::ECPPitchStep>().value;
-            for (int j = 0; j < 2; j++) cp.stepped[j] = s_chan[i].interp.advanced(j, cp.pitchStep);
             cp.ended = in.get<SaveStates::ECPEnded>().value;
             cp.untracked = in.get<SaveStates::ECPUntracked>().value;
             cp.keyOnBlock = offset(in.get<SaveStates::ECPKeyOnBlock>().value, 0);
@@ -440,7 +492,6 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
         cp.ignoreLoop = s_chan[i].data.get<Chan::IgnoreLoop>().value;
         cp.pos = s_chan[i].interp.position();
         cp.pitchStep = m_pitchShadow[i] << 4;
-        for (int j = 0; j < 2; j++) cp.stepped[j] = s_chan[i].interp.advanced(j, cp.pitchStep);
         cp.keyOnBlock = cp.block;
         cp.keyOnLoop = cp.loop;
     }

@@ -104,6 +104,10 @@ void PCSX::SPU::VoiceVolume::advanceReader(Side &side, uint64_t nowSample) {
 // sample. A step that leaves the level unchanged means it is clamped or parked, and nothing later
 // can move it until the register is written again.
 void PCSX::SPU::VoiceVolume::advanceTrack(Track &track, uint16_t raw, uint64_t from, uint64_t to) {
+    if (!isSweep(raw)) {
+        if (from < to) track.level = decodeFixed(raw);
+        return;
+    }
     while (true) {
         if (ends(track, raw)) {
             if (from < to) track.level = 0;
@@ -121,13 +125,10 @@ void PCSX::SPU::VoiceVolume::advanceTrack(Track &track, uint16_t raw, uint64_t f
 void PCSX::SPU::VoiceVolume::write(Side &side, int16_t raw, uint64_t nowSample) {
     advanceReader(side, nowSample);
     side.raw = static_cast<uint16_t>(raw);
-    // A sweep starts from the current level.
-    if (!isSweep(side.raw)) side.reader.level = decodeFixed(side.raw);
 }
 
 void PCSX::SPU::VoiceVolume::apply(Side &side, int16_t raw) {
     side.mixRaw = static_cast<uint16_t>(raw);
-    if (!isSweep(side.mixRaw)) side.mix.level = decodeFixed(side.mixRaw);
 }
 
 uint16_t PCSX::SPU::VoiceVolume::readAt(Side &side, uint64_t nowSample) {
