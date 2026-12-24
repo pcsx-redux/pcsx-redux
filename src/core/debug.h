@@ -47,6 +47,7 @@ struct DebugReplay {
 class Debug {
   public:
     Debug();
+    ~Debug() { releaseGPUChains(); }
     static uint32_t normalizeAddress(uint32_t address);
     static bool isInKernel(uint32_t address, bool biosIsKernel = true);
     static inline std::function<const char*()> s_breakpoint_type_names[] = {
@@ -57,7 +58,23 @@ class Debug {
     // Checks breakpoints for, and logs, a DMA transfer of len bytes on channel c starting at address.
     void checkDMA(unsigned c, uint32_t address, uint64_t len, bool isWrite);
 
+    // The GPU linked lists sent since the last display flip, with the ProtectGPUChains setting. Here a list is read
+    // whole when its DMA starts. On a console the GPU reads it while it draws, so a write to it after that is a race.
+    bool protectsGPUChains() const;
+    // One node of a list: its header, and the words after it.
+    void protectChainNode(uint32_t address, uint32_t words);
+    // The program flipped the display, or reset the GPU.
+    void releaseGPUChains() { m_chainNodes.destroyAll(); }
+
   private:
+    struct ChainNode : public Intrusive::Tree<uint32_t, ChainNode>::Node {
+        // The program counter when the list was sent.
+        uint32_t sender = 0;
+    };
+    Intrusive::Tree<uint32_t, ChainNode> m_chainNodes;
+    // What the nodes are indexed by: the address without its segment and RAM mirror, or an MSAN address as it is.
+    static std::optional<uint32_t> chainKey(uint32_t address);
+    void checkChainNodes(uint32_t address, uint32_t width, const char* cause);
     void checkBP(uint32_t address, BreakpointType type, uint32_t width, const char* cause = "");
     void logDMAAccess(uint32_t address, uint32_t len, bool isWrite);
     void checkDMARange(unsigned c, uint32_t address, uint32_t len, bool isWrite);

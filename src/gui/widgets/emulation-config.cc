@@ -249,6 +249,16 @@ checks. All discs work either way.)"));
         ImGuiHelpers::ShowHelpMarker(_(R"(Logs reads and writes to the expansion port while no
 cartridge is connected. Pauses when the debugger is
 enabled. The BIOS makes some at boot.)"));
+        changed |= ImGui::Checkbox(_("Protect GPU linked lists until the flip"),
+                                   &debugSettings.get<Emulator::DebugSettings::ProtectGPUChains>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Pauses when the CPU or a DMA writes to a linked list
+that was sent to the GPU, until the program flips the
+display with GP1(05h). The console may still be reading
+the list at that point, and drop or garble polygons,
+while the emulator has already read all of it. It also
+pauses programs which wait for the list to be done and
+reuse it before the flip. Requires the debugger and the
+interpreter.)"));
     }
     ImGui::End();
 

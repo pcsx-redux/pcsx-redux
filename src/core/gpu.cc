@@ -916,6 +916,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_defaultProcessor.setActive();
             m_dmaDirection = 0;
             if (!m_detached && !m_replayingGP1) {
+                g_emulator->m_debug->releaseGPUChains();
                 m_resetHoldStatus = readStatusFromBus();
                 g_emulator->m_counters->gpuReset();
                 m_resetHoldUntil = g_emulator->m_cpu->m_regs.cycle + 2 * g_emulator->m_counters->cyclesPerLine();
@@ -994,6 +995,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             }
         } break;
         case 5: {
+            if (!m_detached && !m_replayingGP1) g_emulator->m_debug->releaseGPUChains();
             CtrlDisplayStart ctrl(value);
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -1131,6 +1133,7 @@ void PCSX::GPU::directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr)
 void PCSX::GPU::chainedDMAWrite(uint32_t hwAddr) {
     uint32_t addr = hwAddr;
     uint32_t DMACommandCounter = 0;
+    const bool protect = g_emulator->m_debug->protectsGPUChains();
     bool usingMsan = g_emulator->m_mem->msanInitialized();
 
     s_usedAddr[0] = s_usedAddr[1] = s_usedAddr[2] = 0xffffff;
@@ -1167,6 +1170,7 @@ void PCSX::GPU::chainedDMAWrite(uint32_t hwAddr) {
         // # 32-bit blocks to transfer
         uint32_t transferWords = header >> 24;
         if (m_dumper && transferWords) dumpField();
+        if (protect) g_emulator->m_debug->protectChainNode(addr, transferWords);
         g_emulator->m_mem->forEachDMARun(addr + 4, transferWords, [&](uint32_t *feed, uint32_t, uint32_t words) {
             if (m_dumper) m_dumper->gp0LE(feed, words);
             Buffer buf(feed, words);
