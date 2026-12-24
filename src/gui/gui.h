@@ -310,6 +310,8 @@ class GUI final : public UI {
     }
 
     void saveCfg();
+    // Back to the size the window has by default.
+    void resetWindowSize();
 
   private:
     void centreWindow();
