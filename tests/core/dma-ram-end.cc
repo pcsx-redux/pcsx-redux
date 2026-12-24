@@ -872,5 +872,6 @@ TEST_F(DMARamEnd, PartialStoresLeaveFIFOsAlone) {
     ASSERT_NE(word, 0u);
     auto &mem = *m_emulator->m_mem;
     for (uint32_t i = 0; i < 2 * c_words; i++) mem.read32Masked(0x1f801810, 0);
+    EXPECT_TRUE(m_emulator->m_gpu->hasPendingReadback());
     for (uint32_t i = 0; i < c_words; i++) EXPECT_EQ(mem.read32(0x1f801810), word) << "word " << i;
 }

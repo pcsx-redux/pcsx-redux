@@ -380,6 +380,22 @@ TEST_F(MemoryBusError, PartialStoresLeaveTheScratchpadAlone) {
     EXPECT_EQ(scratchpad(), 0xbbccddbbu);
 }
 
+// The bytes SWL and SWR keep read as 0 from a FIFO, but the same low address bits are the i-cache when it is isolated,
+// and RAM in the msan range.
+TEST_F(MemoryBusError, PartialStoresOnlySkipRealFIFOs) {
+    m_mem->write32(0xfffe0130, 0x1e988);
+    auto& status = m_emulator->m_cpu->m_regs.CP0.n.Status;
+    status |= 0x10000;
+    m_mem->write32(0x9f801810, 0x11223344);
+    EXPECT_EQ(m_mem->read32Masked(0x9f801810, 0), 0x11223344u);
+    status &= ~0x10000;
+    m_mem->initMsan(true);
+    const uint32_t start = m_mem->msanAlloc(0x20000000);
+    ASSERT_EQ(start & 0xf0000000, 0x20000000u);
+    m_mem->write32(0x3f801810, 0x55667788);
+    EXPECT_EQ(m_mem->read32Masked(0x3f801810, 0), 0x55667788u);
+}
+
 TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
     lua("function UnknownMemoryWrite(address, size, value) stores = (stores or 0) + 1 return true end");
     int stores = 0;

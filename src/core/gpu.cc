@@ -622,7 +622,7 @@ uint32_t PCSX::GPU::readStatus() {
     // Bit 25 is the DMA request, picked by the GP1(04h) direction. With 1 it means the GP0 FIFO is not
     // full, and Redux's FIFO never fills. With 2 it follows bit 28, so it is set whenever bit 28 is:
     // after a command, during an unfinished GP0(A0h), and after a DMA2 list (SCPH-1001,
-    // gpu-transfer-edges).
+    // gpu-transfer-edges). With 3 it is bit 27 (SCPH-1000 and 5501, gpustat-cmd-ready).
     switch ((ret >> 29) & 3) {
         case 1:
             ret |= GPUSTATUS_MODE;
@@ -630,6 +630,9 @@ uint32_t PCSX::GPU::readStatus() {
         case 2:
             ret &= ~GPUSTATUS_MODE;
             if (ret & GPUSTATUS_READYFORCOMMANDS) ret |= GPUSTATUS_MODE;
+            break;
+        case 3:
+            if (ret & GPUSTATUS_READYFORVRAM) ret |= GPUSTATUS_MODE;
             break;
     }
     return ret;
@@ -2214,7 +2217,9 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::getVertices(AddTri &&ad
             };
             spans(firstV, h, [&](unsigned minV, unsigned maxV) {
                 spans(firstU, w, [&](unsigned minU, unsigned maxU) {
-                    const int x0 = (minU >> shift) + tx, x1 = (maxU >> shift) + tx, y0 = minV + ty, y1 = maxV + ty;
+                    const unsigned roundUp = (1 << shift) - 1;
+                    const int x0 = (minU >> shift) + tx, x1 = ((maxU + roundUp) >> shift) + tx, y0 = minV + ty,
+                              y1 = maxV + ty;
                     add({x0, y0}, {x1, y0}, {x1, y1});
                     add({x1, y1}, {x0, y1}, {x0, y0});
                 });
