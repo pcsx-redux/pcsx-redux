@@ -67,14 +67,18 @@ class Debug {
     void releaseGPUChains() { m_chainNodes.destroyAll(); }
 
   private:
-    struct ChainNode : public Intrusive::Tree<uint32_t, ChainNode>::Node {
-        // The program counter when the list was sent.
+    struct ChainNodeInfo {
+        uint32_t header = 0;
+        // The instruction which sent the list.
         uint32_t sender = 0;
     };
+    struct ChainNode : public Intrusive::Tree<uint32_t, ChainNode>::Node, public ChainNodeInfo {};
     Intrusive::Tree<uint32_t, ChainNode> m_chainNodes;
     // What the nodes are indexed by: the address without its segment and RAM mirror, or an MSAN address as it is.
     static std::optional<uint32_t> chainKey(uint32_t address);
     void checkChainNodes(uint32_t address, uint32_t width, const char* cause);
+    // Takes out the nodes these bytes are in, and returns the first.
+    std::optional<ChainNodeInfo> removeChainNodes(uint32_t address, uint32_t width);
     void checkBP(uint32_t address, BreakpointType type, uint32_t width, const char* cause = "");
     void logDMAAccess(uint32_t address, uint32_t len, bool isWrite);
     void checkDMARange(unsigned c, uint32_t address, uint32_t len, bool isWrite);

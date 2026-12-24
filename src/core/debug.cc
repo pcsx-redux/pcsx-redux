@@ -479,6 +479,8 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
 
     if (m_replay) {
         noteReplayHit(normalizedAddress, type, width);
+        // A store that runs again takes its node out again, without a second report.
+        if ((type == BreakpointType::Write) && !m_chainNodes.empty()) removeChainNodes(address, width);
         return;
     }
 
@@ -516,16 +518,41 @@ void PCSX::Debug::protectChainNode(uint32_t address, uint32_t words) {
     const auto low = chainKey(address);
     if (!low) return;
     const uint32_t high = *low + words * 4 + 3;
-    const uint32_t pc = g_emulator->m_cpu->m_regs.pc;
-    // A list sent again before the flip.
-    for (auto it = m_chainNodes.find(*low, *low); it != m_chainNodes.end(); it++) {
-        if ((it->getLow() != *low) || (it->getHigh() != high)) continue;
-        it->sender = pc;
-        return;
+    // The store that started the DMA. The program counter is already on the next instruction.
+    const uint32_t sender = g_emulator->m_cpu->m_regs.pc - 4;
+    auto insert = [&](uint32_t low, uint32_t high) {
+        // A list sent again before the flip.
+        for (auto it = m_chainNodes.find(low, low); it != m_chainNodes.end(); it++) {
+            if ((it->getLow() != low) || (it->getHigh() != high)) continue;
+            it->header = address;
+            it->sender = sender;
+            return;
+        }
+        auto* node = new ChainNode();
+        node->header = address;
+        node->sender = sender;
+        m_chainNodes.insert(low, high, node);
+    };
+    const uint32_t ramSize = g_emulator->m_mem->ramSize();
+    // A node across the end of RAM goes on at its start.
+    if ((*low < ramSize) && (high >= ramSize)) {
+        insert(*low, ramSize - 1);
+        insert(0, high - ramSize);
+    } else {
+        insert(*low, high);
     }
-    auto* node = new ChainNode();
-    node->sender = pc;
-    m_chainNodes.insert(*low, high, node);
+}
+
+std::optional<PCSX::Debug::ChainNodeInfo> PCSX::Debug::removeChainNodes(uint32_t address, uint32_t width) {
+    const auto low = chainKey(address);
+    if (!low || (width == 0)) return std::nullopt;
+    const uint32_t high = *low + width - 1;
+    std::optional<ChainNodeInfo> first;
+    for (auto it = m_chainNodes.find(*low, high); it != m_chainNodes.end(); it = m_chainNodes.find(*low, high)) {
+        if (!first) first = ChainNodeInfo{it->header, it->sender};
+        delete &*it;
+    }
+    return first;
 }
 
 void PCSX::Debug::checkChainNodes(uint32_t address, uint32_t width, const char* cause) {
@@ -533,19 +560,12 @@ void PCSX::Debug::checkChainNodes(uint32_t address, uint32_t width, const char* 
         releaseGPUChains();
         return;
     }
-    const auto low = chainKey(address);
-    if (!low || (width == 0)) return;
-    const uint32_t high = *low + width - 1;
-    auto it = m_chainNodes.find(*low, high);
-    if (it == m_chainNodes.end()) return;
+    // Each node reports once: what overwrites one goes on with its next words.
+    const auto node = removeChainNodes(address, width);
+    if (!node) return;
     const auto message = fmt::format(f_("Write to a GPU linked list before the flip: {:08x}, in the node at {:08x}, "
                                         "sent from {:08x}{}{}"),
-                                     address, it->getLow(), it->sender, *cause ? ", " : "", cause);
-    // Each node reports once: what overwrites one goes on with its next words.
-    while (it != m_chainNodes.end()) {
-        delete &*it;
-        it = m_chainNodes.find(*low, high);
-    }
+                                     address, node->header, node->sender, *cause ? ", " : "", cause);
     triggerBP(nullptr, address, width, message.c_str());
 }
 

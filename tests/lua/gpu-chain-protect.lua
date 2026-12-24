@@ -186,14 +186,28 @@ end
 
 function TestGPUChainProtect:test_loading_a_state_releases()
     local co = coroutine.running()
-    start('sw $zero, 0($s1)\nj 0x100180\nnop')
+    -- Pauses at the first store, with the second node still protected.
+    local code = 'sw $zero, 0($s1)\nnop\nsw $zero, 0x10($s1)\nj 0x100180\nnop'
+    start(code)
     lu.assertEquals(runUntilPaused(co), BODY)
-    local state = PCSX.createSaveState()
-    start('sw $zero, 0x10($s1)\nj 0x100180\nnop')
+    lu.assertEquals(runUntilPaused(co), BODY + 8)
+    start(code)
     lu.assertEquals(runUntilPaused(co), BODY)
-    -- The store at 0($s1) runs with nothing protected.
-    start('nop\nj 0x100180\nnop')
+    PCSX.loadSaveState(PCSX.createSaveState())
     lu.assertNil(runUntilPaused(co))
-    PCSX.loadSaveState(state)
-    lu.assertNil(runUntilPaused(co))
+end
+
+function TestGPUChainProtect:test_node_across_the_end_of_ram()
+    local co = coroutine.running()
+    local size = PCSX.settings.emulator['8Megs'] and 0x800000 or 0x200000
+    local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
+    local last = size / 4 - 2
+    local saved = {ram[last], ram[last + 1], ram[0], ram[1]}
+    start('lui $s1, 0x8000\nsw $zero, 8($s1)\nsw $zero, 4($s1)\nj 0x100180\nnop')
+    -- The second node is replaced by one of three words, 8 bytes before the end: the last two are at 0 and 4.
+    ram[(DATA - 0x80000000) / 4] = bit.bor(0x01000000, size - 8)
+    ram[last] = 0x03ffffff
+    ram[last + 1], ram[0], ram[1] = 0, 0, 0
+    lu.assertEquals(runUntilPaused(co), BODY + 8)
+    ram[last], ram[last + 1], ram[0], ram[1] = saved[1], saved[2], saved[3], saved[4]
 end
