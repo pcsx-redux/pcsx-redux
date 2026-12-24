@@ -82,6 +82,8 @@ class Memory {
     uint32_t read32Masked(uint32_t address, uint32_t byteMask);
     uint32_t read32Preserved(uint32_t address);
     void write32Masked(uint32_t address, uint32_t value, uint32_t byteMask);
+    // FFFE0130h
+    void writeBIU(uint32_t value);
     // Bytes of the aligned word touched by LWL/SWL and LWR/SWR, for the unaligned address
     static constexpr uint32_t leftByteMask(uint32_t address) { return (2 << (address & 3)) - 1; }
     static constexpr uint32_t rightByteMask(uint32_t address) { return (0xf << (address & 3)) & 0xf; }

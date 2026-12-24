@@ -315,7 +315,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         // store through a RAM mirror or another segment.
         const uint32_t addr = address & 0x1fffffff;
         // RAM_SIZE: the rest of the block may read other memory at the same address.
-        if (addr == 0x1f801060) return true;
+        if ((addr & ~3) == 0x1f801060) return true;
         // The same for code in a cartridge, which can change banks or answer with something else after a write.
         if (isCartridge(addr) && isCartridge(m_pc)) return true;
         const uint32_t next = m_pc & 0x1fffffff;

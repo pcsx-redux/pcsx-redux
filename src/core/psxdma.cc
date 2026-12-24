@@ -22,12 +22,14 @@
 #include "core/debug.h"
 #include "core/gpu.h"
 #include "core/mdec.h"
+#include "core/psxhw.h"
 #include "core/spulogger.h"
 #include "spu/interface.h"
 
 void spuInterrupt() {
     auto &mem = PCSX::g_emulator->m_mem;
     mem->clearDMABusy<4>();
+    PCSX::g_emulator->m_hw->dmaServed(4);
     mem->dmaInterrupt<4>();
 }
 
