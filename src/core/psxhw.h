@@ -29,7 +29,7 @@
 namespace PCSX {
 
 class HW {
-   public:
+  public:
     void reset();
     uint8_t read8(uint32_t add);
     uint16_t read16(uint32_t add);
@@ -37,14 +37,19 @@ class HW {
     void write8(uint32_t add, uint32_t value);
     void write16(uint32_t add, uint32_t value);
     void write32(uint32_t add, uint32_t value);
+    // How much of the word on the bus the register at an address takes from a store narrower than that.
+    enum class StoreWidth { Bytes, Halfword, Word };
+    static StoreWidth storeWidth(uint32_t address);
+    // The channel had the bus, for 1F8010F8h.
+    void dmaServed(unsigned channel);
 
   private:
     uint32_t readGPUPort(uint32_t hwadd);
-    void writeGPUPort(uint32_t add, uint32_t rawvalue);
+    void writeSerial(uint32_t hwadd, uint32_t bus);
+    uint32_t readDMAArbitration();
     bool cdromAutoIncrement();
     uint32_t readWideCDRom(uint32_t add, unsigned size);
     void writeWideCDRom(uint32_t add, uint32_t value, unsigned size);
-    void clearDelaySizeBit30(uint32_t hwadd);
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
     bool dma0Waits() const;
     bool dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
@@ -53,7 +58,7 @@ class HW {
 
     template <unsigned n>
     void dmaExec(uint32_t chcr) {
-        auto &mem = g_emulator->m_mem;
+        auto& mem = g_emulator->m_mem;
         uint32_t written = chcr;
         const bool wasBusy = mem->template getCHCR<n>() & 0x01000000;
         if constexpr (n == 6) {
@@ -74,9 +79,14 @@ class HW {
         }
         if ((chcr & 0x01000000) && mem->template isDMAEnabled<n>()) {
             uint32_t madr = mem->template getMADR<n>();
-            auto &events = *g_emulator->m_hwEvents;
+            auto& events = *g_emulator->m_hwEvents;
             if (events.armed(HWEvents::Source::DMA)) [[unlikely]] {
                 events.record(HWEvents::DMAStart, n, madr, mem->template getBCR<n>(), written);
+            }
+            // The others can wait for their device first, and count when they are done.
+            if constexpr ((n == 2) || (n == 3)) dmaServed(n);
+            if constexpr (n == 6) {
+                if (chcr & 0x10000000) dmaServed(n);
             }
             bool usingMsan = g_emulator->m_mem->msanInitialized();
             if (usingMsan && PCSX::Memory::inMsanRange(madr)) {
@@ -141,7 +151,7 @@ class HW {
                     }
 
                     usedAddr[0] = madr;
-                    const uint32_t *header = mem->getPointer<uint32_t>(madr);
+                    const uint32_t* header = mem->getPointer<uint32_t>(madr);
                     if (!header) break;
                     uint32_t nextMadr = SWAP_LEu32(*header) & 0xffffff;
                     if (usingMsan && nextMadr == Memory::c_msanChainMarker) {
