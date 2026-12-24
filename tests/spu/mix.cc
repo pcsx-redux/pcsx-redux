@@ -1752,6 +1752,8 @@ TEST_F(SPUMix, APitchBeforeTheTurnMovesTheReads) {
     // Four blocks, no repeat.
     std::vector<uint16_t> blocks(4 * 8, 0x5555);
     for (int b = 0; b < 4; b++) blocks[b * 8] = b == 0 ? 0x0400 : b == 3 ? 0x0100 : 0;
+    // The reverb reads its area whatever SPUCNT says, and would raise the interrupt too.
+    write(H_SPUReverbAddr, 0xffff);
     constexpr uint32_t base = 0x0c00 + 15 * 0x10;
     // What the CPU sees after each sample.
     const auto play = [&](uint16_t from, uint16_t to, int at, uint32_t irq, bool before) {

@@ -160,6 +160,8 @@ jobs:
         run: node tests/wasm/tap.mjs dist
       - name: Keep the screen on while a program runs
         run: node tests/wasm/wake-lock.mjs dist
+      - name: Be a media player on Android
+        run: node tests/wasm/player.mjs dist
       - name: Compare the interpreter with compiled code
         run: node tests/wasm/cpus.mjs dist
 
