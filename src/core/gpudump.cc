@@ -271,6 +271,7 @@ bool PCSX::GPUDumpPlayer::load(IO<File> file) {
     m_logger.setOwner(m_gpu.get());
     // No UI: a detached GPU must not draw into the main window. Callers read its VRAM instead.
     m_gpu->init(nullptr);
+    m_gpu->setDither(g_emulator->settings.get<Emulator::SettingDither>());
     rewind();
     GPUDumpReader::Packet packet;
     while (m_reader.next(packet)) {
