@@ -332,6 +332,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-v4.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-gpustat.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\twomb-vram.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\unaligned.cc" />
     <ClCompile Include="..\..\..\tests\sstate-adpcm.cc" />
     <ClCompile Include="..\..\..\tests\sstate-cdrom.cc" />
     <ClCompile Include="..\..\..\tests\sstate-mdec.cc" />
