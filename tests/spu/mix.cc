@@ -1746,6 +1746,114 @@ TEST_F(SPUMix, APitchBeforeTheTurnCatchesUp) {
     }
 }
 
+// Right after a key-on there is nothing to go back to but silence, whatever the voice played before.
+TEST_F(SPUMix, APitchBeforeTheTurnAfterAKeyOn) {
+    constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+    upload(0x2000, {0x0700, 0x7777, 0x7777, 0x7777, 0x7777, 0x7777, 0x7777, 0x7777});
+    for (const int mode : {0, 1, 2, 3}) {
+        m_spu->setCfg(nlohmann::json{{"SPU", {{"Interp", mode}}}});
+        for (int at = 0; at < 12; at++) {
+            std::vector<int16_t> out[2];
+            for (const bool loud : {false, true}) {
+                playLevel(15);
+                // One that plays nothing but 0 has nothing to leave behind.
+                if (!loud) upload(0x1080, {0x0700, 0, 0, 0, 0, 0, 0, 0});
+                mix(200 + (m_sample & 1));
+                write(base + 6, 0x2000 >> 3);
+                write(H_SPUon1, 1 << 15);
+                mix(at);
+                write(base + 4, 0);
+                out[loud] = mix(30);
+                write(base + 4, 0x1000);
+            }
+            // The old note is heard until the SPU looks at the key-on, and the envelopes are a few steps apart.
+            for (size_t i = 2 * std::max(0, 4 - at); i < out[0].size(); i++) {
+                EXPECT_NEAR(out[0][i], out[1][i], 64) << mode << " " << at << " " << i;
+            }
+        }
+    }
+}
+
+// An older state has no steps to go back on, but the one the voice takes all the time.
+TEST_F(SPUMix, APitchAfterAnOlderState) {
+    using namespace PCSX::SPU;
+    std::vector<uint16_t> blocks(24 * 8, 0);
+    uint32_t noise = 1;
+    for (int b = 0; b < 24; b++) {
+        blocks[b * 8] = b == 0 ? 0x0400 : b == 23 ? 0x0300 : 0;
+        for (int h = 1; h < 8; h++) blocks[b * 8 + h] = (noise = noise * 1664525 + 1013904223) >> 16;
+    }
+    playLevel(15);
+    upload(0x1080, blocks);
+    write(0x0cf0, 0x3fff);
+    write(0x0cf4, 0x1000);
+    mix(100);
+    catchUp();
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    m_spu->save(*state);
+    std::vector<int16_t> out[2];
+    for (const bool older : {false, true}) {
+        auto& voice = state->get<PCSX::SaveStates::Channels>().value[15].get<PCSX::SaveStates::Data>();
+        for (unsigned i = 0; older && i < 2 + Interpolator::kSavedHistory; i++) {
+            voice.get<Chan::SB>().value[Interpolator::kSteppedSlot + i].value = 0;
+        }
+        m_spu->load(*state);
+        follow();
+        write(0x0cf4, 0x3800);
+        out[older] = mix(40);
+    }
+    EXPECT_EQ(out[0], out[1]);
+}
+
+// Values no SPU has saved do not take the mixer out of its buffers, nor out of sound RAM.
+TEST_F(SPUMix, ADamagedState) {
+    using namespace PCSX::SPU;
+    playLevel(15);
+    write(0x0cf4, 0x1000);
+    write(H_SPUon1, 1 << 15);
+    mix(3);
+    catchUp();
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    const auto damaged = [&](auto change) {
+        m_spu->save(*state);
+        change(state->get<PCSX::SaveStates::Channels>().value[15].get<PCSX::SaveStates::Data>());
+        m_spu->load(*state);
+        follow();
+        mix(300);
+        write(H_SPUon1, 1 << 15);
+        mix(300);
+        catchUp();
+    };
+    for (const int32_t value : {0x7fff0000, -0x7fff0000}) {
+        damaged([&](auto& voice) { voice.template get<Chan::spos>().value = value; });
+        damaged([&](auto& voice) { voice.template get<Chan::sinc>().value = value; });
+    }
+    for (const int32_t value : {-2, 0x80000, 0x7ffff}) {
+        damaged([&](auto& voice) { voice.template get<Chan::StartPtr>().value = value; });
+        damaged([&](auto& voice) { voice.template get<Chan::CurrPtr>().value = value; });
+        damaged([&](auto& voice) {
+            voice.template get<Chan::CurrPtr>().value = value;
+            voice.template get<Chan::SB>().value[AdpcmDecoder::kKeyOnAgeSlot].value = 4;
+        });
+        damaged([&](auto& voice) { voice.template get<Chan::SB>().value[AdpcmDecoder::kBlockSlot].value = value + 1; });
+    }
+    // A manual write that is still moving, in a mode for DMA.
+    write(H_SPUctrl, 0xc020);
+    damaged([&](auto&) {
+        const uint64_t now = m_emulator->m_cpu->m_regs.cycle;
+        state->get<PCSX::SaveStates::SPUTransferKind>().value = static_cast<uint32_t>(Transfer::Kind::Manual);
+        state->get<PCSX::SaveStates::SPUTransferStart>().value = now + 100;
+        state->get<PCSX::SaveStates::SPUTransferCount>().value = 32;
+        state->get<PCSX::SaveStates::SPUTransferBlock>().value = 0;
+        state->get<PCSX::SaveStates::SPUFifoCount>().value = 32;
+    });
+    write(H_SPUctrl, 0xc000);
+    // And it still plays.
+    playLevel(15);
+    mix(200);
+    EXPECT_GT(m_spu->readRegister(0x0cfc), 0x7000);
+}
+
 // It moves what the voice reads like one written after the turn in the sample before: ENDX, the end of the
 // sample and IRQ9 come when they come then.
 TEST_F(SPUMix, APitchBeforeTheTurnMovesTheReads) {
