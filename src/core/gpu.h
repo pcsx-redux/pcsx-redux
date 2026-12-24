@@ -165,15 +165,13 @@ class GPU {
     // Draws the primitives that are still batched, before a register they depend on changes.
     virtual void flushBatch() {}
 
-    // These set and clear the IRQ1 flag, which readStatus mirrors into GPUSTAT.24.
+    // These set and clear the IRQ1 flag, which readStatus mirrors into GPUSTAT.24. The interrupt is raised by
+    // the flag going up, and clearing the flag leaves I_STAT alone (nugget tests/gpu/irq).
     void requestIRQ1() {
+        if (!m_irq1Flag && !m_detached) g_emulator->m_mem->setIRQ(2);
         m_irq1Flag = true;
-        if (!m_detached) g_emulator->m_mem->setIRQ(2);
     }
-    void acknowledgeIRQ1() {
-        m_irq1Flag = false;
-        if (!m_detached) g_emulator->m_mem->clearIRQ(2);
-    }
+    void acknowledgeIRQ1() { m_irq1Flag = false; }
 
     // A detached GPU is an extra instance that is not wired to the emulated machine, such as the one
     // used to play back GPU dumps. It raises no interrupts, touches no emulator settings, and logs

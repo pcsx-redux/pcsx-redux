@@ -1349,14 +1349,14 @@ void PCSX::OpenGL_GPU::drawRectTextured(int x, int y, int w, int h, uint32_t col
     }
 }
 
-void PCSX::OpenGL_GPU::drawPixel(int x, int y, uint32_t color) {
+void PCSX::OpenGL_GPU::drawPixel(int x, int y, uint32_t color, uint16_t flags) {
     maybeRenderBatch<6>();
-    m_vertices[m_vertexCount++] = Vertex(x, y, color);
-    m_vertices[m_vertexCount++] = Vertex(x + 1, y, color);
-    m_vertices[m_vertexCount++] = Vertex(x + 1, y + 1, color);
-    m_vertices[m_vertexCount++] = Vertex(x + 1, y + 1, color);
-    m_vertices[m_vertexCount++] = Vertex(x, y + 1, color);
-    m_vertices[m_vertexCount++] = Vertex(x, y, color);
+    m_vertices[m_vertexCount++] = Vertex(x, y, color, flags);
+    m_vertices[m_vertexCount++] = Vertex(x + 1, y, color, flags);
+    m_vertices[m_vertexCount++] = Vertex(x + 1, y + 1, color, flags);
+    m_vertices[m_vertexCount++] = Vertex(x + 1, y + 1, color, flags);
+    m_vertices[m_vertexCount++] = Vertex(x, y + 1, color, flags);
+    m_vertices[m_vertexCount++] = Vertex(x, y, color, flags);
 }
 
 // Lines are stepped here, pixel by pixel, the same way as the soft renderer: a Bresenham walk whose
@@ -1364,9 +1364,9 @@ void PCSX::OpenGL_GPU::drawPixel(int x, int y, uint32_t color) {
 // interpolated per step along the major axis. Each pixel is emitted as a 1x1 quad of constant colour.
 // As in the soft renderer, the first colour goes to the left end (or the top end of a vertical line),
 // whichever vertex that is.
-void PCSX::OpenGL_GPU::drawLine(int x0, int y0, uint32_t color0, int x1, int y1, uint32_t color1) {
+void PCSX::OpenGL_GPU::drawLine(int x0, int y0, uint32_t color0, int x1, int y1, uint32_t color1, uint16_t flags) {
     if (x0 == x1 && y0 == y1) {
-        drawPixel(x0, y0, color0);
+        drawPixel(x0, y0, color0, flags);
         return;
     }
 
@@ -1389,9 +1389,9 @@ void PCSX::OpenGL_GPU::drawLine(int x0, int y0, uint32_t color0, int x1, int y1,
         for (int v = start; v <= end; v++) {
             const uint32_t color = lerp(v - start, steps);
             if (vertical) {
-                drawPixel(x0, v, color);
+                drawPixel(x0, v, color, flags);
             } else {
-                drawPixel(v, y0, color);
+                drawPixel(v, y0, color, flags);
             }
         }
         return;
@@ -1422,7 +1422,7 @@ void PCSX::OpenGL_GPU::drawLine(int x0, int y0, uint32_t color0, int x1, int y1,
 
     int x = x0;
     int y = y0;
-    drawPixel(x, y, color0);
+    drawPixel(x, y, color0, flags);
     for (int step = 1; step <= steps; step++) {
         if (d <= 0) {
             d += incMajor;
@@ -1439,7 +1439,7 @@ void PCSX::OpenGL_GPU::drawLine(int x0, int y0, uint32_t color0, int x1, int y1,
         } else {
             y += minorStep;
         }
-        drawPixel(x, y, lerp(step, steps));
+        drawPixel(x, y, lerp(step, steps), flags);
     }
 }
 
@@ -1680,12 +1680,10 @@ void PCSX::OpenGL_GPU::polyExec(Poly<shading, shape, textured, blend, modulation
         }
     }
 
-    // As in the soft renderer, only gouraud-shaded polygons are dithered, following GP0(E1h) bit 9
-    // and the dithering setting (0 = never, 1 = as the game asks, 2 = always).
-    uint16_t ditherFlag = 0;
-    if constexpr (shading == Shading::Gouraud) {
-        if (m_useDither == 2 || (m_useDither != 0 && (m_rectTexpage & 0x200))) ditherFlag = Vertex::c_ditherTexpage;
-    }
+    // Only polygons whose colour is computed are dithered: modulated textures, flat ones too, and gouraud
+    // shading without a texture (nugget tests/gpu/raster/dither-classes).
+    constexpr bool computed = textured == Textured::Yes ? modulation == Modulation::On : shading == Shading::Gouraud;
+    const uint16_t ditherFlag = computed && ditherEnabled() ? Vertex::c_ditherTexpage : 0;
 
     constexpr int n = shape == Shape::Quad ? 4 : 3;
     const int drawnCount = drawn.end - drawn.first;
@@ -1728,6 +1726,8 @@ void PCSX::OpenGL_GPU::lineExec(Line<shading, lineType, blend> *prim) {
         setTransparency<Transparency::Transparent>();
         setBlendingModeFromTexpage(m_rectTexpage);
     }
+    // Every line is dithered, flat ones too.
+    const uint16_t ditherFlag = ditherEnabled() ? Vertex::c_ditherTexpage : 0;
 
     for (unsigned i = 1; i < count; i++) {
         auto x0 = prim->x[i - 1];
@@ -1744,7 +1744,7 @@ void PCSX::OpenGL_GPU::lineExec(Line<shading, lineType, blend> *prim) {
             const int lx[2] = {x0 + dx, x1 + dx};
             const int ly[2] = {y0 + dy, y1 + dy};
             addCheckMaskBounds(lx, ly, 2);
-            drawLine(x0 + dx, y0 + dy, c0, x1 + dx, y1 + dy, c1);
+            drawLine(x0 + dx, y0 + dy, c0, x1 + dx, y1 + dy, c1, ditherFlag);
         });
     }
 }
