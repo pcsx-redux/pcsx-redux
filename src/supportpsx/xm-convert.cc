@@ -38,7 +38,6 @@ constexpr unsigned c_formatVersion = 1;
 constexpr unsigned c_headerSize = 64;
 constexpr unsigned c_instrumentSize = 208;
 constexpr unsigned c_sampleSize = 32;
-constexpr unsigned c_spuMemory = 512 * 1024 - 0x1010;
 constexpr unsigned c_maxVoices = 24;
 // The SPU pitch register saturates at 0x3fff, a little under 4 times 44100 Hz.
 constexpr double c_maxFrequency = 0x3fff * 44100.0 / 4096.0;
@@ -678,13 +677,15 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
         while ((frequency(s) / (1 << s.rateShift)) > c_maxFrequency && s.rateShift < 4) s.rateShift++;
     }
 
+    const unsigned allSpuMemory = Options().spuMemory;
+    const unsigned spuMemory = std::min(options.spuMemory, allSpuMemory);
     auto layoutAll = [&]() {
         unsigned total = 0;
         for (auto& s : samples) {
             if (s.pcm.empty()) continue;
             auto p = prepare(s);
             s.layout = PCSX::SPUSampleLayout::compute(p.pcm.size(), p.hasLoop, p.loopStart, p.loopLength, 0, true,
-                                                      c_spuMemory, true);
+                                                      allSpuMemory, true);
             s.encodedLoopStart = p.loopStart;
             s.encodedLoopLength = p.loopLength;
             total += s.layout.encodedLength;
@@ -692,7 +693,7 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
         return total;
     };
     unsigned total = layoutAll();
-    while (options.fit && total >= c_spuMemory) {
+    while (options.fit && total > spuMemory) {
         Sample* biggest = nullptr;
         for (auto& s : samples) {
             if (s.pcm.empty() || s.rateShift >= 4) continue;
@@ -730,12 +731,12 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
         }
         log("\n");
     }
-    if (spuOffset >= c_spuMemory) {
+    if (spuOffset > spuMemory) {
         log("Not enough SPU memory to store all samples; {} bytes required but only {} available.{}\n", spuOffset,
-            c_spuMemory, options.fit ? "" : " Try -f.");
+            spuMemory, options.fit ? "" : " Try -f.");
         return false;
     }
-    log("Used {} bytes of SPU memory, {} still available.\n", spuOffset, c_spuMemory - spuOffset);
+    log("Used {} bytes of SPU memory, {} still available.\n", spuOffset, spuMemory - spuOffset);
 
     // Song file.
     PCSX::IO<PCSX::File> out(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
