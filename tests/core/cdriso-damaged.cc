@@ -32,12 +32,11 @@
 #include "cdrom/file.h"
 #include "cdrom/iso9660-reader.h"
 #include "cdrom/ppf.h"
-#include "core/arguments.h"
-#include "core/commandline.h"
 #include "core/psxemulator.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
 #include "support/uvfile.h"
+#include "tests/test-system.h"
 
 #ifdef _WIN32
 #include <process.h>
@@ -47,29 +46,6 @@
 #endif
 
 namespace {
-
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public PCSX::System {
-  public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    PCSX::CommandLine m_commandLine;
-    PCSX::Arguments m_args;
-};
 
 class DiscImage : public ::testing::Test {
   protected:
@@ -118,7 +94,7 @@ class DiscImage : public ::testing::Test {
 
     // CDRIso reads through UvFile, which needs the uv thread.
     PCSX::UvThreadOp::UvThread m_uvThread;
-    TestSystem m_system;
+    PCSX::Tests::TestSystem m_system;
     PCSX::System* m_oldSystem = nullptr;
     PCSX::Emulator* m_oldEmulator = nullptr;
     std::unique_ptr<PCSX::Emulator> m_emulator;

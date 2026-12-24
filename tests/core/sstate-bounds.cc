@@ -25,9 +25,7 @@
 #include <memory>
 #include <string>
 
-#include "core/arguments.h"
 #include "core/cdrom.h"
-#include "core/commandline.h"
 #include "core/gpu.h"
 #include "core/pad.h"
 #include "core/psxemulator.h"
@@ -39,6 +37,7 @@
 #include "gtest/gtest.h"
 #include "spu/interface.h"
 #include "support/protobuf.h"
+#include "tests/test-system.h"
 
 namespace {
 
@@ -74,29 +73,6 @@ typedef Protobuf::Message<TYPESTRING("SaveState"), CPUField, SerialField, CDFiel
 
 constexpr uint32_t c_far = 0x40000000;
 constexpr uint32_t c_fifoSize = 2352;
-
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public System {
-  public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    CommandLine m_commandLine;
-    Arguments m_args;
-};
 
 class SaveStateBounds : public ::testing::Test {
   protected:
@@ -152,7 +128,7 @@ class SaveStateBounds : public ::testing::Test {
         ASSERT_EQ(current().get<SerialField>().get<CurrentCommand>().value, command);
     }
 
-    TestSystem m_system;
+    Tests::TestSystem m_system;
     System* m_oldSystem = nullptr;
     Emulator* m_oldEmulator = nullptr;
     std::unique_ptr<Emulator> m_emulator;

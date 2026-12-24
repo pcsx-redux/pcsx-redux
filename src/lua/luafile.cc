@@ -37,6 +37,7 @@
 #include "core/system.h"
 #include "lua-protobuf/pb.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 #include "support/ffmpeg-audio-file.h"
 #include "support/mem4g.h"
 #include "support/uvfile.h"
@@ -451,15 +452,6 @@ LuaFile* ffmpegAudioFile(LuaFile* file, PCSX::FFmpegAudioFile::Channels channels
 }
 
 }  // namespace
-
-template <typename T, size_t S>
-static void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 static void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

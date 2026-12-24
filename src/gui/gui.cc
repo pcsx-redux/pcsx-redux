@@ -200,6 +200,8 @@ void PCSX::GUI::setFullscreen(bool fullscreen) {
     }
 }
 
+void PCSX::GUI::resetWindowSize() { SDL_SetWindowSize(m_window, WindowSizeX().value, WindowSizeY().value); }
+
 void PCSX::GUI::centreWindow() {
     // Centre once sized, as resizing keeps the top-left corner. Read the result back so that
     // setFullscreen() restores this position instead of the unset 0, 0.
@@ -689,6 +691,14 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
             if (windowSizeY <= 0 || g_system->getArgs().isUIResetRequested()) {
                 windowSizeY.reset();
             }
+#ifdef __EMSCRIPTEN__
+            // The window can't be resized in a page, but older versions saved the size of the screen
+            // when the page was left while full-screen.
+            windowSizeX.reset();
+            windowSizeY.reset();
+            // Full screen needs a tap or a key. Asking for it here fails, and keeps SDL from asking again.
+            settings.get<Fullscreen>().reset();
+#endif
             if (g_system->getArgs().isUIResetRequested()) {
                 settings.get<WindowPosX>().reset();
                 settings.get<WindowPosY>().reset();
@@ -890,7 +900,7 @@ void PCSX::GUI::saveCfg() {
         json j;
 
         const SDL_WindowFlags flags = SDL_GetWindowFlags(m_window);
-        if (m_fullscreen || (flags & SDL_WINDOW_MINIMIZED)) {
+        if (m_fullscreen || (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN))) {
             m_windowPosX = settings.get<WindowPosX>();
             m_windowPosY = settings.get<WindowPosY>();
             m_windowSizeX = settings.get<WindowSizeX>();

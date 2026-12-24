@@ -24,40 +24,16 @@
 #include <memory>
 #include <string>
 
-#include "core/arguments.h"
-#include "core/commandline.h"
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
+#include "tests/test-system.h"
 
 namespace {
 
 using namespace PCSX;
-
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public System {
-  public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    CommandLine m_commandLine;
-    Arguments m_args;
-};
 
 class GuestValues : public ::testing::Test {
   protected:
@@ -82,7 +58,7 @@ class GuestValues : public ::testing::Test {
         g_system = m_oldSystem;
     }
 
-    TestSystem m_system;
+    Tests::TestSystem m_system;
     System* m_oldSystem = nullptr;
     Emulator* m_oldEmulator = nullptr;
     std::unique_ptr<Emulator> m_emulator;

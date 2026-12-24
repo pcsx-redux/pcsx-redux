@@ -25,6 +25,7 @@
 #include "imgui/imgui.h"
 #include "imgui_stdlib.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 
 namespace {
 
@@ -62,15 +63,6 @@ float imguiGetViewportDpiScale(unsigned id) {
 void imguiLogText(const char* text) { ImGui::LogText("%s", text); }
 void guiUseMainFont() { s_gui->useMainFont(); }
 void guiUseMonoFont() { s_gui->useMonoFont(); }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

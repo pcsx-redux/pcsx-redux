@@ -9,21 +9,22 @@ import { extname, join, normalize } from 'node:path';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 
 export async function startChrome(bundle) {
-  // What the next page load starts the emulator with: its command line, and files by path.
+  // What the next page load starts the emulator with: its command line, unless the address says that,
+  // and files by path, which are also on the server.
   let next = { args: [], files: {} };
 
   const server = createServer(async (request, response) => {
     const path = normalize(new URL(request.url, 'http://localhost').pathname);
     const name = path === '/' ? '/index.html' : path;
     try {
-      let data = await readFile(join(bundle, name));
+      let data = next.files[name] ?? await readFile(join(bundle, name));
       if (name === '/index.html') {
         // The arguments have to be there when the runtime script loads.
         const html = data.toString();
         const at = html.search(/<script[^>]*src="?pcsx-redux\.js/);
         if (at < 0) throw new Error('index.html does not load pcsx-redux.js');
         const files = Object.entries(next.files).map(([file, contents]) => [file, Buffer.from(contents).toString('base64')]);
-        const inject = `Module.arguments = ${JSON.stringify(next.args)};
+        const inject = `${next.args ? `Module.arguments = ${JSON.stringify(next.args)};` : ''}
           Module.preRun.push(() => { for (const [file, contents] of ${JSON.stringify(files)})
             FS.writeFile(file, Uint8Array.from(atob(contents), (c) => c.charCodeAt(0))); });
           Module.postRun.push(() => { globalThis.emulatorStarted = true; });`;
@@ -94,10 +95,12 @@ export async function startChrome(bundle) {
     // Called with each line the page logs, and with what went wrong if the page or the emulator died.
     onLine: () => {},
     onDeath: () => {},
-    async load(args, files) {
+    async load(args, files, query = '') {
       next = { args, files };
-      await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
+      await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/${query}` });
     },
+    // A DevTools command, for what the methods here don't cover.
+    send,
     // The value of an expression in the page.
     async evaluate(expression) {
       const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true });
