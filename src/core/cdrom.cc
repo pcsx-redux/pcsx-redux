@@ -799,6 +799,10 @@ class CDRomImpl final : public PCSX::CDRom {
                 bool bfwr = value & 0x40;
                 bool smen = value & 0x20;
                 if (bfrd) {
+                    // The request drops by itself at the end of the sector, so a write of the bit after that
+                    // is a new request, and the host gets the same sector again from its start (SCPH-9002).
+                    // While the request is still set, writing the bit again changes nothing.
+                    if (!m_dataRequested) m_dataFIFOIndex = 0;
                     m_dataRequested = true;
                     m_dataFIFOSize = m_dataFIFOPending;
                 } else {
