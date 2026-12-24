@@ -390,6 +390,7 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
                 }
                 if (fetch < AdpcmDecoder::kKeyOnStartReads && voice->adpcm.curr() != voice->adpcm.start()) {
                     voice->adpcm.setCurr(voice->adpcm.start());
+                    publishVoiceStart(ch);
                     startOverlay(voice);
                 }
                 const uint8_t *first = voice->adpcm.curr();
