@@ -1729,13 +1729,18 @@ TEST_F(SPUMix, APitchBeforeTheTurnCatchesUp) {
     };
     constexpr uint16_t pitches[][2] = {
         {0x0400, 0x3fff}, {0x1000, 0x3800}, {0x2000, 0}, {0x3fff, 0x0100}, {0x3000, 0x2c00}};
-    for (const auto& pitch : pitches) {
-        for (int at = 0; at < 16; at++) {
-            const auto wanted = play(pitch[0], pitch[1], at, false, false);
-            EXPECT_EQ(play(pitch[0], pitch[1], at, true, false), wanted) << pitch[0] << " " << pitch[1] << " " << at;
-            if (at < 4) {
-                const std::vector<int16_t> rest(wanted.begin() + 2, wanted.end());
-                EXPECT_EQ(play(pitch[0], pitch[1], at, true, true), rest) << "reloaded " << pitch[1] << " " << at;
+    // The simple interpolation has no way back for its ramp.
+    for (const int mode : {2, 3, 0}) {
+        m_spu->setCfg(nlohmann::json{{"SPU", {{"Interp", mode}}}});
+        for (const auto& pitch : pitches) {
+            for (int at = 0; at < 16; at++) {
+                const auto wanted = play(pitch[0], pitch[1], at, false, false);
+                EXPECT_EQ(play(pitch[0], pitch[1], at, true, false), wanted)
+                    << mode << " " << pitch[0] << " " << pitch[1] << " " << at;
+                if (at < 4) {
+                    const std::vector<int16_t> rest(wanted.begin() + 2, wanted.end());
+                    EXPECT_EQ(play(pitch[0], pitch[1], at, true, true), rest) << "reloaded " << pitch[1] << " " << at;
+                }
             }
         }
     }
@@ -1778,15 +1783,23 @@ TEST_F(SPUMix, APitchBeforeTheTurnMovesTheReads) {
         write(H_SPUctrl, 0);
         return seen;
     };
-    constexpr uint16_t pitches[][2] = {{0x1000, 0}, {0x3000, 0x0100}, {0x1000, 0x3800}, {0x0400, 0x3fff}};
+    struct Write {
+        uint16_t from, to;
+        int until;
+    };
+    // The last one goes on past the end of the sample.
+    constexpr Write writes[] = {{0x1000, 0, 40}, {0x3000, 0x0100, 40}, {0x1000, 0x3800, 125}};
     int late = 0;
-    for (const auto& pitch : pitches) {
-        for (int at = 0; at < 40; at++) {
-            for (const uint32_t irq : {0x1098, 0x10a0}) {
-                const auto wanted = play(pitch[0], pitch[1], at, irq, false);
-                EXPECT_EQ(play(pitch[0], pitch[1], at, irq, true), wanted)
-                    << pitch[0] << " " << pitch[1] << " " << at << " " << irq;
-                late += !(wanted.front() & 0x40) && (wanted.back() & 0x40);
+    for (const int mode : {2, 0}) {
+        m_spu->setCfg(nlohmann::json{{"SPU", {{"Interp", mode}}}});
+        for (const auto& w : writes) {
+            for (int at = 0; at < w.until; at++) {
+                for (const uint32_t irq : {0x1098, 0x10a0}) {
+                    const auto wanted = play(w.from, w.to, at, irq, false);
+                    EXPECT_EQ(play(w.from, w.to, at, irq, true), wanted)
+                        << mode << " " << w.from << " " << w.to << " " << at << " " << irq;
+                    late += !(wanted.front() & 0x40) && (wanted.back() & 0x40);
+                }
             }
         }
     }

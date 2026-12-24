@@ -250,11 +250,11 @@ uint64_t PCSX::SPU::impl::samplesWithoutIrq() const {
 // the sample before would have had with it, and returns the readAhead() that makes up for what it would not.
 int PCSX::SPU::impl::takeOwed(SPUCHAN *voice) {
     int owed = voice->interp.takenShort();
-    for (; owed > 0; owed--) {
+    for (; owed > 0 && voice->adpcm.queued() > 0; owed--) {
         voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>());
         voice->interp.tookSample();
     }
-    return readAhead() + owed;
+    return readAhead() + std::min(owed, 0);
 }
 
 // The part of an output sample that a voice always does, heard or not: read on in sound RAM and move the

@@ -158,11 +158,17 @@ void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType) {
 }
 
 void PCSX::SPU::Interpolator::loadedAdvanced(int count, int interpolationType) {
-    if (m_advanced[0] != kNotAdvanced || count == 0) return;
+    // The oldest of them do not say when the key-on was. A position that is not one step after a sample is
+    // the one the key-on set.
+    const int32_t before = m_spos - m_sinc;
+    if (m_advanced[0] != kNotAdvanced || count == 0 || before < 0 || before >= kUnity) return;
     m_advanced[0] = m_sinc;
     if (count > 1) m_advanced[1] = m_sinc;
-    if (interpolationType < 2) return;
-    for (int i = 0; i < 4; i++) m_history[(m_historyAt - 4 + i) % kHistory] = gaussWindow(m_state[0] + i);
+    for (int i = 0; i < 4; i++) {
+        m_history[(m_historyAt - 4 + i) % kHistory] = interpolationType >= 2   ? gaussWindow(m_state[0] + i)
+                                                      : interpolationType == 0 ? m_state[1]
+                                                                               : m_state[std::max(i, 1)];
+    }
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -217,13 +223,13 @@ int PCSX::SPU::Interpolator::getVal(int interpolationType) {
         //--------------------------------------------------//
         case 1:  // simple interpolation
         {
-            // Upsampling, or else downsampling. A position before the current sample has been heard already.
-            if (!back) {
-                if (m_sinc < 0x10000L)
-                    interpolateUp();
-                else
-                    interpolateDown();
-            }
+            // The current sample is the third from the newest. One before it is held as it was.
+            if (back) return m_history[(m_historyAt - 3 - back) % kHistory];
+            // Upsampling, or else downsampling.
+            if (m_sinc < 0x10000L)
+                interpolateUp();
+            else
+                interpolateDown();
             fa = m_state[1];
         } break;
         //--------------------------------------------------//
