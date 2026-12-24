@@ -20,8 +20,13 @@
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_scancode.h>
 
+#include <memory>
+#include <utility>
+
 #include "core/pad.h"
+#include "core/system.h"
 #include "gtest/gtest.h"
+#include "tests/test-system.h"
 
 // The "pads" section of the config attached to issue #2094, written by a GLFW build.
 static const char* c_glfwPads = R"json([
@@ -259,4 +264,29 @@ TEST(PadConfig, OtherFilesAreRefused) {
     EXPECT_FALSE(PCSX::Pads::applyBindings(pad, {{"KeyboardBindingsVersion", 1}}));
     EXPECT_FALSE(PCSX::Pads::applyBindings(pad, {{"Keyboard_PadUp", "W"}, {"Keyboard_PadDown", 22}}));
     EXPECT_EQ(pad, before);
+}
+
+TEST(PadConfig, MultitapSlotsAreKept) {
+    PCSX::Tests::TestSystem system;
+    auto* const old = std::exchange(PCSX::g_system, &system);
+    {
+        std::unique_ptr<PCSX::Pads> pads(PCSX::Pads::factory());
+        // From before the slots had settings: two pads, and nothing in the slots.
+        auto two = nlohmann::json::array({{{"Connected", true}, {"Multitap", true}}, nlohmann::json::object()});
+        pads->setCfg({{"pads", two}});
+        auto cfg = pads->getCfg();
+        ASSERT_EQ(cfg.size(), 8);
+        EXPECT_EQ(cfg[0]["Multitap"], true);
+        for (unsigned i = 1; i < 8; i++) EXPECT_EQ(cfg[i]["Connected"], false) << i;
+
+        for (unsigned i = 2; i < 8; i++) {
+            cfg[i]["Connected"] = true;
+            cfg[i]["Keyboard_PadCross"] = 100 + i;
+        }
+        pads->setDefaults();
+        EXPECT_EQ(pads->getCfg()[4]["Connected"], false);
+        pads->setCfg({{"pads", cfg}});
+        EXPECT_EQ(pads->getCfg(), cfg);
+    }
+    PCSX::g_system = old;
 }

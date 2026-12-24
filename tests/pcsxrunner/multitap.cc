@@ -80,3 +80,16 @@ TEST(Multitap, Req1Dynarec) {
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
+
+// Slots B to D with pads from the settings, and no host application. See tests/lua/multitap-slots.lua.
+TEST(Multitap, SlotsInterpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-luacov", "-dofile", "tests/lua/multitap-slots.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
+
+TEST(Multitap, SlotsDynarec) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-luacov",
+                        "-dofile", "tests/lua/multitap-slots.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}

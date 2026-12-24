@@ -80,7 +80,7 @@ class PadsImpl : public PCSX::Pads {
     void setLua(PCSX::Lua L) override;
 
     bool isPadConnected(int pad) override {
-        if (pad > m_pads.size()) {
+        if (pad < 1 || pad > m_pads.size()) {
             return false;
         } else {
             return m_pads[pad - 1].isControllerConnected();
@@ -222,7 +222,7 @@ class PadsImpl : public PCSX::Pads {
         // whatever the Connected setting says.
         bool m_hostConnected = false;
         PadData m_data;
-        // The port whose host mouse fields feed this pad, or -1 for multitap slots B to D.
+        // The port the pad is plugged into, and whose host mouse fields feed it, or -1 for multitap slots B to D.
         int m_port = -1;
 
         SDL_Gamepad* m_gamepad = nullptr;
@@ -271,8 +271,9 @@ class PadsImpl : public PCSX::Pads {
     std::optional<PCSX::Widgets::FileDialog<PCSX::Widgets::FileDialogMode::Save>> m_saveBindingsDialog;
     std::optional<PCSX::Widgets::FileDialog<>> m_loadBindingsDialog;
 
-    // A multitap, SCPH-1070. Slot A is the port's own pad, m_pads[port]; slots B to D are plain digital
-    // pads that only the host fills, through hostSlotPads. See the psx-spx multitap page.
+    // A multitap, SCPH-1070. Slot A is the port's own pad, m_pads[port]. Slots B to D are pads with settings of
+    // their own, and the host can fill them too, through hostSlotPads: one that isn't connected in the settings is
+    // then a plain digital pad. See the psx-spx multitap page.
     struct Multitap {
         std::array<Pad, 3> slots;
         // Set by the third byte of a read of slot A: the next access to address 1 is the long read.
@@ -290,6 +291,16 @@ class PadsImpl : public PCSX::Pads {
         bool slotAnswering = false;
     };
     std::array<Multitap, 2> m_taps;
+
+    // Every pad there can be, in the order of the settings: the two ports, then slots B to D of the tap on port 1,
+    // and those of the tap on port 2.
+    static constexpr unsigned c_portPads = 2;
+    static constexpr unsigned c_tapPads = 3;
+    static constexpr unsigned c_allPads = c_portPads + 2 * c_tapPads;
+    static constexpr unsigned portOf(unsigned pad) { return pad < c_portPads ? pad : (pad - c_portPads) / c_tapPads; }
+    // 0 for slot A or a pad right on the port, 1 to 3 for B to D.
+    static constexpr unsigned slotOf(unsigned pad) { return pad < c_portPads ? 0 : (pad - c_portPads) % c_tapPads + 1; }
+    Pad& padAt(unsigned pad) { return tapSlot(portOf(pad), slotOf(pad)); }
 
     Pad& tapSlot(int port, unsigned slot) { return slot == 0 ? m_pads[port] : m_taps[port].slots[slot - 1]; }
     uint8_t pollLong(Multitap& tap, int port, uint8_t value, uint32_t& padState);
@@ -548,7 +559,7 @@ void PadsImpl::init() {
 void PadsImpl::shutdown() {
     // Motors first: SDL_CloseGamepad on a rumbling pad leaves it buzzing on some
     // backends, and the handles are still live here.
-    for (auto& pad : m_pads) pad.lockRumble();
+    for (unsigned i = 0; i < c_allPads; i++) padAt(i).lockRumble();
     for (auto& g : m_gamepads) {
         if (g) {
             SDL_CloseGamepad(g);
@@ -563,16 +574,14 @@ PadsImpl::PadsImpl() : m_listener(PCSX::g_system->m_eventBus) {
     m_keyPressFrame.fill(-1);
     m_pads[0].m_port = 0;
     m_pads[1].m_port = 1;
-    for (auto& tap : m_taps) {
-        for (auto& slot : tap.slots) slot.m_settings.get<SettingConnected>() = true;
-    }
     m_listener.listen<PCSX::Events::Keyboard>([this](const auto& event) {
         if (event.scancode <= SDL_SCANCODE_UNKNOWN || event.scancode >= SDL_SCANCODE_COUNT) return;
         if (event.action == 1 && ImGui::GetCurrentContext()) m_keyPressFrame[event.scancode] = ImGui::GetFrameCount();
         if (event.action == 0) analogKeyReleased(event.scancode);
         if (m_showCfg && event.action == 1) {
-            if (m_pads[m_selectedPadForConfig].m_buttonToWait != -1) m_keyJustBound = event.scancode;
-            m_pads[m_selectedPadForConfig].keyboardEvent(event);
+            auto& pad = padAt(m_selectedPadForConfig);
+            if (pad.m_buttonToWait != -1) m_keyJustBound = event.scancode;
+            pad.keyboardEvent(event);
         }
     });
 }
@@ -708,16 +717,18 @@ void PadsImpl::rescanGamepads() {
 }
 
 int PadsImpl::portForController(int controllerId) {
-    for (int i = 0; i < 2; i++) {
-        SDL_Gamepad* g = m_pads[i].m_gamepad;
-        if (g && SDL_GetGamepadID(g) == static_cast<SDL_JoystickID>(controllerId)) return i + 1;
+    for (unsigned i = 0; i < c_allPads; i++) {
+        auto& pad = padAt(i);
+        // A slot's settings say nothing while it is empty.
+        if (i >= c_portPads && !pad.isControllerConnected()) continue;
+        SDL_Gamepad* g = pad.m_gamepad;
+        if (g && SDL_GetGamepadID(g) == static_cast<SDL_JoystickID>(controllerId)) return portOf(i) + 1;
     }
     return 0;
 }
 
 void PadsImpl::map() {
-    m_pads[0].map();
-    m_pads[1].map();
+    for (unsigned i = 0; i < c_allPads; i++) padAt(i).map();
 }
 
 void PadsImpl::Pad::map() {
@@ -976,10 +987,19 @@ bool PadsImpl::startPoll(Port port, uint8_t address, uint8_t& reply) {
     }
     for (unsigned slot = 1; slot < 4; slot++) {
         uint16_t buttons = 0xffff;
-        tap.connected[slot] = shmDisplay && shmDisplay->hostSlotPad(index, slot, buttons);
+        const bool host = shmDisplay && shmDisplay->hostSlotPad(index, slot, buttons);
         Pad& slotPad = tap.slots[slot - 1];
-        slotPad.m_data.buttonStatus = 0xffff;
+        slotPad.m_hostConnected = host;
         slotPad.m_data.hostButtons = buttons;
+        if (slotPad.isControllerConnected()) {
+            slotPad.m_activeType = slotPad.m_type;
+            slotPad.getButtons();
+            tap.connected[slot] = true;
+        } else {
+            slotPad.m_activeType = PadType::Digital;
+            slotPad.m_data.buttonStatus = 0xffff;
+            tap.connected[slot] = host;
+        }
     }
     tap.byte = 0;
     tap.command = 0;
@@ -1320,7 +1340,8 @@ bool PadsImpl::isKeyDown(int scancode) {
 void PadsImpl::analogKeyReleased(int scancode) {
     if (scancode == std::exchange(m_keyJustBound, SDL_SCANCODE_UNKNOWN)) return;
     if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) return;
-    for (auto& pad : m_pads) {
+    for (unsigned i = 0; i < c_allPads; i++) {
+        auto& pad = padAt(i);
         if (pad.m_type == PadType::Analog && pad.m_settings.get<Keyboard_AnalogMode>() == scancode) {
             pad.m_analogMode = !pad.m_analogMode;
         }
@@ -1345,9 +1366,9 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
         return false;
     }
 
-    static std::function<const char*()> const c_padNames[] = {
-        l_("Pad 1"),
-        l_("Pad 2"),
+    static std::function<const char*()> const c_padNames[c_allPads] = {
+        l_("Pad 1"),         l_("Pad 2"),         l_("Pad 1, slot B"), l_("Pad 1, slot C"),
+        l_("Pad 1, slot D"), l_("Pad 2, slot B"), l_("Pad 2, slot C"), l_("Pad 2, slot D"),
     };
 
     if (ImGui::Button(_("Rescan gamepads"))) {
@@ -1376,8 +1397,17 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
     changed |= ImGui::Checkbox(_("Allow mouse capture toggle"), &gui->allowMouseCaptureToggle());
     PCSX::ImGuiHelpers::ShowHelpMarker(_("When enabled, pressing CTRL+ALT will toggle raw mouse input."));
 
+    // The slots of a tap are only there while it is plugged in.
+    const auto isThere = [this](unsigned pad) {
+        return slotOf(pad) == 0 || hasMultitap(static_cast<Port>(portOf(pad)));
+    };
+    if (!isThere(m_selectedPadForConfig)) {
+        padAt(m_selectedPadForConfig).m_buttonToWait = -1;
+        m_selectedPadForConfig = portOf(m_selectedPadForConfig);
+    }
     if (ImGui::BeginCombo(_("Pad"), c_padNames[m_selectedPadForConfig]())) {
-        for (unsigned i = 0; i < 2; i++) {
+        for (const unsigned i : {0, 2, 3, 4, 1, 5, 6, 7}) {
+            if (!isThere(i)) continue;
             if (ImGui::Selectable(c_padNames[i](), m_selectedPadForConfig == i)) {
                 m_selectedPadForConfig = i;
             }
@@ -1387,21 +1417,21 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
 
     if (ImGui::Button(_("Set defaults"))) {
         changed = true;
-        m_pads[m_selectedPadForConfig].setDefaults(m_selectedPadForConfig == 0);
+        padAt(m_selectedPadForConfig).setDefaults(m_selectedPadForConfig == 0);
     }
     // The dialogs take a file name from the keyboard, which a button waiting for its key would grab.
     ImGui::SameLine();
     if (ImGui::Button(_("Save bindings..."))) {
-        m_pads[m_selectedPadForConfig].m_buttonToWait = -1;
+        padAt(m_selectedPadForConfig).m_buttonToWait = -1;
         m_saveBindingsDialog->openDialog();
     }
     ImGui::SameLine();
     if (ImGui::Button(_("Load bindings..."))) {
-        m_pads[m_selectedPadForConfig].m_buttonToWait = -1;
+        padAt(m_selectedPadForConfig).m_buttonToWait = -1;
         m_loadBindingsDialog->openDialog();
     }
 
-    changed |= m_pads[m_selectedPadForConfig].configure();
+    changed |= padAt(m_selectedPadForConfig).configure();
     ImGui::End();
 
     if (m_saveBindingsDialog->draw() && !m_saveBindingsDialog->selected().empty()) {
@@ -1415,7 +1445,7 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
 
 void PadsImpl::saveBindings(PCSX::GUI* gui, std::filesystem::path path) {
     if (path.extension().empty()) path += ".json";
-    const auto text = PCSX::Pads::getBindings(m_pads[m_selectedPadForConfig].getCfg()).dump(4) + "\n";
+    const auto text = PCSX::Pads::getBindings(padAt(m_selectedPadForConfig).getCfg()).dump(4) + "\n";
     auto* output = new PCSX::PosixFile(path, PCSX::FileOps::TRUNCATE);
     PCSX::IO<PCSX::File> file(output);
     // The text is still in a buffer after the write, so only closing tells whether it got to the disk.
@@ -1425,7 +1455,7 @@ void PadsImpl::saveBindings(PCSX::GUI* gui, std::filesystem::path path) {
 }
 
 bool PadsImpl::loadBindings(PCSX::GUI* gui, const std::filesystem::path& path) {
-    auto& pad = m_pads[m_selectedPadForConfig];
+    auto& pad = padAt(m_selectedPadForConfig);
     json cfg = pad.getCfg();
     bool success = false;
     // The dialog lets a directory through. A larger file isn't one of ours, and would only be read to be refused.
@@ -1572,10 +1602,12 @@ bool PadsImpl::Pad::configure() {
             }
             ImGui::EndCombo();
         }
-        if (ImGui::Checkbox(_("Multitap"), &m_settings.get<SettingMultitap>().value)) changed = true;
-        PCSX::ImGuiHelpers::ShowHelpMarker(
-            _("Plugs a multitap into this port, with this pad in its slot A. The other three slots only take "
-              "input from a host application, through the shared display memory."));
+        if (m_port >= 0) {
+            if (ImGui::Checkbox(_("Multitap"), &m_settings.get<SettingMultitap>().value)) changed = true;
+            PCSX::ImGuiHelpers::ShowHelpMarker(
+                _("Plugs a multitap into this port, with this pad in its slot A. The pads in the other three slots are "
+                  "then in the list above, not connected at first."));
+        }
     }
 
     auto& inputDevice = m_settings.get<SettingInputType>().value;
@@ -1736,9 +1768,8 @@ int& PadsImpl::Pad::getButtonFromGUIIndex(int buttonIndex) {
 }
 
 json PadsImpl::getCfg() {
-    json ret;
-    ret[0] = m_pads[0].getCfg();
-    ret[1] = m_pads[1].getCfg();
+    json ret = json::array();
+    for (unsigned i = 0; i < c_allPads; i++) ret.push_back(padAt(i).getCfg());
     return ret;
 }
 
@@ -1747,15 +1778,12 @@ json PadsImpl::Pad::getCfg() { return m_settings.serialize(); }
 void PadsImpl::setCfg(const json& j) {
     if (j.count("pads") && j["pads"].is_array()) {
         auto padsCfg = j["pads"];
-        if (padsCfg.size() >= 1) {
-            m_pads[0].setCfg(padsCfg[0]);
-        } else {
-            m_pads[0].setDefaults(true);
-        }
-        if (padsCfg.size() >= 2) {
-            m_pads[1].setCfg(padsCfg[1]);
-        } else {
-            m_pads[1].setDefaults(false);
+        for (unsigned i = 0; i < c_allPads; i++) {
+            if (i < padsCfg.size()) {
+                padAt(i).setCfg(padsCfg[i]);
+            } else {
+                padAt(i).setDefaults(i == 0);
+            }
         }
     } else {
         setDefaults();
@@ -1771,8 +1799,7 @@ void PadsImpl::Pad::setCfg(const json& j) {
 }
 
 void PadsImpl::setDefaults() {
-    m_pads[0].setDefaults(true);
-    m_pads[1].setDefaults(false);
+    for (unsigned i = 0; i < c_allPads; i++) padAt(i).setDefaults(i == 0);
 }
 
 void PadsImpl::Pad::setDefaults(bool firstController) {
@@ -1830,23 +1857,22 @@ void PadsImpl::setLua(PCSX::Lua L) {
     L.getfieldtable("pads");
     auto pushSettings = [this, L](unsigned pad) mutable {
         L.push(lua_Number(pad + 1));
-        m_pads[pad].m_settings.pushValue(L);
+        padAt(pad).m_settings.pushValue(L);
         L.settable();
     };
-    pushSettings(0);
-    pushSettings(1);
+    for (unsigned i = 0; i < c_allPads; i++) pushSettings(i);
     L.pop();
     L.pop();
 
     L.getfieldtable("SIO0");
     L.getfieldtable("slots");
 
-    // pads callbacks
+    // pads callbacks: slots[port].pads[1] is the pad on the port, and pads[2] to [4] are multitap slots B to D
 
     auto setCallbacks = [this, L](unsigned pad) mutable {
-        L.getfieldtable(pad + 1);
+        L.getfieldtable(portOf(pad) + 1);
         L.getfieldtable("pads");
-        L.getfieldtable(1);
+        L.getfieldtable(slotOf(pad) + 1);
 
         L.declareFunc(
             "getButton",
@@ -1858,9 +1884,9 @@ void PadsImpl::setLua(PCSX::Lua L) {
                 if (!L.isnumber(1)) {
                     return L.error("Invalid argument to getButton");
                 }
-                auto buttons = m_pads[pad].m_data.buttonStatus;
-                auto overrides = m_pads[pad].m_data.overrides;
-                auto hostButtons = m_pads[pad].m_data.hostButtons;
+                auto buttons = padAt(pad).m_data.buttonStatus;
+                auto overrides = padAt(pad).m_data.overrides;
+                auto hostButtons = padAt(pad).m_data.hostButtons;
                 unsigned button = L.checknumber(1);
                 L.push(((overrides & buttons & hostButtons) & (1 << button)) == 0);
                 return 1;
@@ -1876,7 +1902,7 @@ void PadsImpl::setLua(PCSX::Lua L) {
                 if (!L.isnumber(1)) {
                     return L.error("Invalid argument to setOverride");
                 }
-                auto& overrides = m_pads[pad].m_data.overrides;
+                auto& overrides = padAt(pad).m_data.overrides;
                 unsigned button = L.checknumber(1);
                 button = 1 << button;
                 overrides &= ~button;
@@ -1893,7 +1919,7 @@ void PadsImpl::setLua(PCSX::Lua L) {
                 if (!L.isnumber(1)) {
                     return L.error("Invalid argument to clearOverride");
                 }
-                auto& overrides = m_pads[pad].m_data.overrides;
+                auto& overrides = padAt(pad).m_data.overrides;
                 unsigned button = L.checknumber(1);
                 button = 1 << button;
                 overrides |= button;
@@ -1905,9 +1931,9 @@ void PadsImpl::setLua(PCSX::Lua L) {
             [this, pad](PCSX::Lua L) -> int {
                 int n = L.gettop();
                 if (n == 0) {
-                    m_pads[pad].m_analogMode = false;
+                    padAt(pad).m_analogMode = false;
                 } else {
-                    m_pads[pad].m_analogMode = L.toboolean();
+                    padAt(pad).m_analogMode = L.toboolean();
                 }
                 return 0;
             },
@@ -1915,7 +1941,7 @@ void PadsImpl::setLua(PCSX::Lua L) {
         L.declareFunc(
             "map",
             [this, pad](PCSX::Lua L) -> int {
-                m_pads[pad].map();
+                padAt(pad).map();
                 return 0;
             },
             -1);
@@ -1925,8 +1951,7 @@ void PadsImpl::setLua(PCSX::Lua L) {
         L.pop();
     };
 
-    setCallbacks(0);
-    setCallbacks(1);
+    for (unsigned i = 0; i < c_allPads; i++) setCallbacks(i);
 
     L.pop();
     L.pop();
