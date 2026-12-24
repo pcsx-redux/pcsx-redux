@@ -203,11 +203,21 @@ function TestGPUChainProtect:test_node_across_the_end_of_ram()
     local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
     local last = size / 4 - 2
     local saved = {ram[last], ram[last + 1], ram[0], ram[1]}
-    start('lui $s1, 0x8000\nsw $zero, 8($s1)\nsw $zero, 4($s1)\nj 0x100180\nnop')
+    start(string.format([[
+        lui $s1, 0x8000
+        sw  $zero, 8($s1)
+        sw  $zero, 4($s1)
+        lui $s1, 0x%x
+        sw  $zero, -4($s1)
+        j   0x100180
+        nop
+    ]], 0x8000 + size / 0x10000))
     -- The second node is replaced by one of three words, 8 bytes before the end: the last two are at 0 and 4.
     ram[(DATA - 0x80000000) / 4] = bit.bor(0x01000000, size - 8)
     ram[last] = 0x03ffffff
     ram[last + 1], ram[0], ram[1] = 0, 0, 0
     lu.assertEquals(runUntilPaused(co), BODY + 8)
+    -- The other part of the node was reported with it.
+    lu.assertNil(runUntilPaused(co))
     ram[last], ram[last + 1], ram[0], ram[1] = saved[1], saved[2], saved[3], saved[4]
 end

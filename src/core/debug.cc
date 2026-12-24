@@ -552,8 +552,17 @@ std::optional<PCSX::Debug::ChainNodeInfo> PCSX::Debug::removeChainNodes(uint32_t
     const uint32_t high = *low + width - 1;
     std::optional<ChainNodeInfo> first;
     for (auto it = m_chainNodes.find(*low, high); it != m_chainNodes.end(); it = m_chainNodes.find(*low, high)) {
-        if (!first) first = ChainNodeInfo{it->header, it->sender};
+        const ChainNodeInfo node = *it;
+        if (!first) first = node;
         delete &*it;
+        // The other part of a node across the end of RAM.
+        for (const uint32_t end : {0u, g_emulator->m_mem->ramSize() - 1}) {
+            for (auto part = m_chainNodes.find(end, end); part != m_chainNodes.end(); part++) {
+                if (part->header != node.header) continue;
+                delete &*part;
+                break;
+            }
+        }
     }
     return first;
 }
