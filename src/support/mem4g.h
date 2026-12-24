@@ -26,6 +26,9 @@ SOFTWARE.
 
 #pragma once
 
+#include <algorithm>
+#include <limits>
+
 #include "support/file.h"
 #include "support/hashtable.h"
 
@@ -39,17 +42,18 @@ class Mem4G : public File {
     ssize_t rTell() final override { return m_ptrR; }
     ssize_t wSeek(ssize_t pos, int wheel) final override;
     ssize_t wTell() final override { return m_ptrW; }
-    size_t size() final override { return c_size; }
+    // One byte short of the real size where size_t is 32 bits.
+    size_t size() final override { return std::min<uint64_t>(c_size, std::numeric_limits<size_t>::max()); }
     using File::isEquivalent;
     // Lives only in memory: no path names it.
     virtual std::optional<bool> isEquivalent(std::filesystem::path) final override { return false; }
     ssize_t read(void* dest, size_t size) final override {
-        auto ret = readAt(dest, size, m_ptrR);
+        auto ret = readAt(dest, std::min(size, this->size() - m_ptrR), m_ptrR);
         m_ptrR += ret;
         return ret;
     }
     ssize_t write(const void* dest, size_t size) final override {
-        auto ret = writeAt(dest, size, m_ptrW);
+        auto ret = writeAt(dest, std::min(size, this->size() - m_ptrW), m_ptrW);
         m_ptrW += ret;
         return ret;
     }
@@ -64,7 +68,7 @@ class Mem4G : public File {
     bool isEmpty() const { return m_lowestAddress == 0xffffffff; }
 
   private:
-    constexpr static size_t c_size = 0x100000000ULL;
+    constexpr static uint64_t c_size = 0x100000000ULL;
     constexpr static size_t c_blockSize = 64 * 1024;
     void closeInternal() final override;
     size_t m_ptrR = 0;
@@ -79,7 +83,7 @@ class Mem4G : public File {
         uint8_t data[c_blockSize];
     };
     Blocks m_blocks;
-    size_t cappedSize(size_t size, size_t ptr) const { return std::min(size, c_size - ptr); }
+    size_t cappedSize(size_t size, size_t ptr) const { return std::min<uint64_t>(size, c_size - ptr); }
 
     void readBlock(void* dest, size_t size, size_t ptr);
     void writeBlock(const void* src, size_t size, size_t ptr);

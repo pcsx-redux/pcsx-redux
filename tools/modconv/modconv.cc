@@ -31,6 +31,7 @@
 #include "support/binstruct.h"
 #include "support/file.h"
 #include "support/tool-args.h"
+#include "support/tool-output.h"
 #include "support/typestring-wrapper.h"
 #include "supportpsx/adpcm.h"
 #include "tools/modconv/layout.h"
@@ -149,7 +150,12 @@ closer than rounding, is rounded, and modconv says so.
         maxPatternID = std::max(maxPatternID, unsigned(modFile.get<PatternTable>()[i]));
     }
 
-    auto patternSlice = file->read(channels * (maxPatternID + 1) * 256);
+    const size_t patternsSize = channels * (maxPatternID + 1) * 256;
+    auto patternSlice = file->read(patternsSize);
+    if (patternSlice.size() != patternsSize) {
+        fmt::print("Truncated MOD file.\n");
+        return -1;
+    }
     std::vector<uint8_t> patternData(patternSlice.data<uint8_t>(), patternSlice.data<uint8_t>() + patternSlice.size());
 
     std::vector<bool> stretchRequested(32, false);
@@ -179,12 +185,19 @@ closer than rounding, is rounded, and modconv says so.
     fmt::print("Channels:  {}\n", channels);
     fmt::print("Positions: {}\n", modFile.get<Positions>().value);
     fmt::print("Patterns:  {}\n", maxPatternID + 1);
+    size_t samplesSize = 0;
+    for (unsigned i = 0; i < 31; i++) samplesSize += modFile.get<ModSamples>()[i].get<SampleLength>().value * 2;
+    const size_t samplesAvailable = file->size() - file->rTell();
+    if (samplesAvailable < samplesSize) {
+        fmt::print("Warning: the last {} bytes of the samples are missing, and replaced by silence.\n",
+                   samplesSize - samplesAvailable);
+    }
     fmt::print("Converting samples...\n");
 
-    PCSX::IO<PCSX::File> encodedSamples =
-        samplesFile.has_value()
-            ? static_cast<PCSX::File*>(new PCSX::PosixFile(samplesFile.value().c_str(), PCSX::FileOps::TRUNCATE))
-            : static_cast<PCSX::File*>(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
+    PCSX::IO<PCSX::File> encodedSamples(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
+    auto readSample = [&]() {
+        return int16_t(std::clamp<int64_t>(int64_t(file->read<int8_t>()) * amplification, -32768, 32767));
+    };
 
     constexpr uint8_t silentLoopBlock[16] = {0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
@@ -205,7 +218,7 @@ closer than rounding, is rounded, and modconv says so.
         encoder->reset();
         auto& sample = modFile.get<ModSamples>()[i];
         fmt::print("Sample {:2} [{:22}] - ", i + 1, sample.get<SampleName>().value);
-        auto length = sample.get<SampleLength>().value;
+        unsigned length = sample.get<SampleLength>().value;
         auto layout = PCSX::ModConv::computeLayout(length, sample.get<SampleLoopStart>().value,
                                                    sample.get<SampleLoopLength>().value);
         if (stretchRequested[i + 1] && layout.hasLoop && !layout.exact) {
@@ -242,7 +255,7 @@ closer than rounding, is rounded, and modconv says so.
             length *= 2;
             while (length >= 28) {
                 for (unsigned j = 0; j < 28; j++) {
-                    input[j] = int16_t(file->read<int8_t>()) * amplification;
+                    input[j] = readSample();
                 }
                 length -= 28;
                 encoder->processSPUBlock(input, spuBlock, PCSX::ADPCM::Encoder::BlockAttribute::OneShot);
@@ -252,7 +265,7 @@ closer than rounding, is rounded, and modconv says so.
             }
             if (length != 0) {
                 for (unsigned j = 0; j < length; j++) {
-                    input[j] = int16_t(file->read<int8_t>()) * amplification;
+                    input[j] = readSample();
                 }
                 for (unsigned j = length; j < 28; j++) {
                     input[j] = 0;
@@ -267,7 +280,7 @@ closer than rounding, is rounded, and modconv says so.
             fmt::print("Size {} -> {}\n", sample.get<SampleLength>().value * 2 - 2, encodedLength);
         } else {
             std::vector<int16_t> source(length * 2);
-            for (auto& s : source) s = int16_t(file->read<int8_t>()) * amplification;
+            for (auto& s : source) s = readSample();
             if (stretches[i + 1]) {
                 const auto& st = *stretches[i + 1];
                 unsigned newLoopStart;
@@ -355,15 +368,18 @@ closer than rounding, is rounded, and modconv says so.
         fmt::print("Used {} bytes of SPU memory, {} still available.\n", fullLength, spuMemory - fullLength);
     }
 
-    PCSX::IO<PCSX::File> out(new PCSX::PosixFile(output.value().c_str(), PCSX::FileOps::TRUNCATE));
+    PCSX::IO<PCSX::File> out(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     modFile.serialize(out);
     out->write(patternData.data(), patternData.size());
     if (!samplesFile.has_value()) {
         out->write(std::move(encodedSamples.asA<PCSX::BufferFile>()->borrow()));
     }
 
-    out->close();
-    encodedSamples->close();
+    if (!PCSX::ToolOutput::write(output.value(), out.asA<PCSX::BufferFile>())) return -1;
+    if (samplesFile.has_value() &&
+        !PCSX::ToolOutput::write(samplesFile.value(), encodedSamples.asA<PCSX::BufferFile>())) {
+        return -1;
+    }
     if (samplesFile.has_value()) {
         fmt::print("All done, files {} and {} written out.\n", output.value(), samplesFile.value());
     } else {

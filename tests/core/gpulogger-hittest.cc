@@ -585,3 +585,41 @@ TEST_F(GPULoggerHitTest, FlippedRectangleReadsBothEndsOfThePage) {
     }
     for (int y : {1, 248, 256}) EXPECT_FALSE(reads(0, y)) << y;
 }
+
+// Two texels of a 4-bit page are less than a word of VRAM, and still a read of it.
+TEST_F(GPULoggerHitTest, FlippedRectangleReadsPartOfAWord) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0xe1001000});                            // X flip, 4-bit texels, page at 0, 0
+    gp0({0x75808080, xy(100, 100), 0x00000000});  // 8x8 from U = 0, V = 0
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
+    auto reads = [&](int x) {
+        bool found = false;
+        rect->getVertices(
+            [&](auto a, auto b, auto c) {
+                const auto [x0, x1] = std::minmax({int(a.x()), int(b.x()), int(c.x())});
+                const auto [y0, y1] = std::minmax({int(a.y()), int(b.y()), int(c.y())});
+                found |= (x >= x0) && (x < x1) && (y0 <= 0) && (y1 > 0);
+            },
+            PCSX::GPU::Logged::PixelOp::READ);
+        return found;
+    };
+    // U goes 1, 0, 255 to 250.
+    for (int x : {0, 62, 63}) EXPECT_TRUE(reads(x)) << x;
+    for (int x : {1, 61, 64}) EXPECT_FALSE(reads(x)) << x;
+}
+
+TEST_F(GPULoggerHitTest, RectangleWithoutWidthReadsNothing) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0xe1001000});                                       // X flip, 4-bit texels, page at 0, 0
+    gp0({0x65808080, xy(100, 100), 0x00000001, 8u << 16});  // 0x8 from U = 1
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
+    int triangles = 0;
+    rect->getVertices([&](auto, auto, auto) { triangles++; }, PCSX::GPU::Logged::PixelOp::READ);
+    EXPECT_EQ(triangles, 0);
+}

@@ -104,6 +104,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxResume() {
     PCSX::g_system->resume();
 }
 
+// Stops it, and says why on the screen if there is something to say.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxPause(const char* why) {
+    PCSX::g_system->pause();
+    if (PCSX::g_gui && *why) PCSX::g_gui->addNotice(why, PCSX::NoticeKind::Info);
+}
+
 // Gives the window its size in the page back, after full screen. SDL takes the space the canvas has on
 // the page for it, which is less where the page is narrow, and the canvas then has another size.
 extern "C" EMSCRIPTEN_KEEPALIVE void pcsxRestoreWindow() {

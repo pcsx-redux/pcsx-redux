@@ -118,7 +118,7 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
                 File_schedule_read(file, scheduler, 0, 0, nullptr, cb);
             } else {
                 auto r = fi->readAt(buffer, amount, cursor);
-                File_schedule_read(file, scheduler, r < 0 ? 1 : 0, r, buffer, cb);
+                File_schedule_read(file, scheduler, r < 0 ? 1 : 0, r < 0 ? 0 : r, buffer, cb);
             }
         };
         file->write = [](CueFile *file, CueScheduler *scheduler, uint32_t amount, uint64_t cursor,
@@ -132,8 +132,8 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
     };
 
     CueFile cue;
-    CueParser parser;
-    CueDisc disc;
+    CueParser parser = {};
+    CueDisc disc = {};
     bool success = createFile(&cue, &scheduler, cuename.string().c_str());
     if (!success) {
         throw std::runtime_error("Couldn't open cue file twice...");

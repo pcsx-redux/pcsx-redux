@@ -95,6 +95,28 @@ function TestFile:test_readSliceWithoutSize()
     lu.assertEquals(tostring(slice), 'world')
 end
 
+-- A slice smaller than the read grows, and ends up no larger than what the file had.
+function TestFile:test_readIntoSmallSlice()
+    local f = helloFile()
+    local slice = Support.File.createEmptySlice()
+    lu.assertEquals(tonumber(f:read(slice, 1000000)), 11)
+    lu.assertEquals(tostring(slice), 'hello world')
+    slice = Support.File.createEmptySlice()
+    slice:resize(2)
+    lu.assertEquals(tonumber(f:readAt(slice, 100000, 6)), 5)
+    lu.assertEquals(tostring(slice), 'world')
+    lu.assertError(function() f:readAt(slice, 2 ^ 33, 0) end)
+    -- The file can be a view of the slice it is read into.
+    slice = helloFile():readAtToSlice(11, 0)
+    local view = Support.File.buffer(ffi.cast('uint8_t*', slice.data) + 6, 5, 'READ')
+    lu.assertEquals(tonumber(view:read(slice, 1000000)), 5)
+    lu.assertEquals(tostring(slice), 'world world')
+    -- An error from the file leaves the size alone.
+    slice = Support.File.createEmptySlice()
+    lu.assertError(function() Support.File.failedFile():read(slice, 1024) end)
+    lu.assertEquals(tonumber(slice.size), 0)
+end
+
 function TestFile:test_downloadAndWait()
     -- Nothing listens on port 1, so the download fails fast; the coroutine still has to come back with a file.
     local f = Support.File.open('http://127.0.0.1:1/', 'DOWNLOAD_URL_AND_WAIT')
@@ -210,4 +232,42 @@ function TestFile:test_close_lands_the_writes()
     os.remove(path)
     if not ok then error(err, 0) end
     lu.assertEquals(short, 0)
+end
+
+-- A pb.Slice points into the memory of what it was made from: it keeps it alive, but no longer than itself.
+local function checkPBSliceSource(make)
+    local sources = setmetatable({}, { __mode = 'v' })
+    local function create(i)
+        local source, slice = make()
+        sources[i] = source
+        return slice
+    end
+    local slice = create(1)
+    collectgarbage()
+    collectgarbage()
+    lu.assertNotNil(sources[1])
+    local f = Support.File.buffer()
+    f:write(slice)
+    lu.assertEquals(tostring(f:readAt(11, 0)), 'hello world')
+
+    for i = 2, 21 do create(i) end
+    for i = 1, 4 do collectgarbage() end
+    local alive = 0
+    for i = 2, 21 do if sources[i] ~= nil then alive = alive + 1 end end
+    -- The last one can still be on the stack.
+    lu.assertTrue(alive <= 1, alive .. ' sources were not released')
+end
+
+function TestFile:test_pbSliceKeepsLuaBuffer()
+    checkPBSliceSource(function()
+        local buf = helloFile():read(11)
+        return buf, buf.pbSlice
+    end)
+end
+
+function TestFile:test_pbSliceKeepsSlice()
+    checkPBSliceSource(function()
+        local slice = helloFile():readAtToSlice(11, 0)
+        return slice, Support.sliceToPBSlice(slice)
+    end)
 end

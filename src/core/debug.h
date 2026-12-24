@@ -138,6 +138,10 @@ class Debug {
         mutable std::string m_label;
         uint32_t m_base;
         mutable bool m_enabled = true;
+        // How many checkBP() calls are triggering it right now: more than one when its invoker causes another check.
+        unsigned m_running = 0;
+        // Removed while running: the outermost checkBP() deletes it.
+        bool m_dead = false;
 
         friend class Debug;
     };
@@ -207,13 +211,13 @@ class Debug {
     }
     const BreakpointTreeType& getTree() { return m_breakpoints; }
     const Breakpoint* lastBP() { return m_lastBP; }
-    void removeBreakpoint(const Breakpoint* bp) {
-        if (m_lastBP == bp) m_lastBP = nullptr;
-        delete const_cast<Breakpoint*>(bp);
+    // Can be called from the invoker of the breakpoint itself.
+    void removeBreakpoint(const Breakpoint* bp);
+    void removeBreakpoints(BreakpointUserListType& list) {
+        while (!list.empty()) removeBreakpoint(&*list.begin());
     }
     void removeAllBreakpoints() {
-        m_breakpoints.clear();
-        m_lastBP = nullptr;
+        while (!m_breakpoints.empty()) removeBreakpoint(&*m_breakpoints.begin());
     }
 
   private:

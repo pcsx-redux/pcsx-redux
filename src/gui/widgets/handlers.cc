@@ -19,11 +19,17 @@
 
 #include "gui/widgets/handlers.h"
 
+#include <algorithm>
+
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
 #include "core/system.h"
 #include "fmt/format.h"
 #include "imgui.h"
+
+// The guest can write any table size, and chains that loop. The BIOS has 4 priorities, with a few handlers each.
+static constexpr unsigned c_maxPriorities = 256;
+static constexpr unsigned c_maxHandlers = 256;
 
 void PCSX::Widgets::Handlers::draw(const uint32_t* psxMemory, const char* title) {
     if (!ImGui::Begin(title, &m_show)) {
@@ -34,7 +40,7 @@ void PCSX::Widgets::Handlers::draw(const uint32_t* psxMemory, const char* title)
     IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
 
     uint32_t arrayPointer = memFile->readAt<uint32_t>(0x100);
-    const unsigned count = memFile->readAt<uint32_t>(0x104) / 8;
+    const unsigned count = std::min(memFile->readAt<uint32_t>(0x104) / 8, c_maxPriorities);
 
     if (!arrayPointer) {
         ImGui::TextUnformatted(_("Invalid data at 0x100"));
@@ -56,7 +62,7 @@ void PCSX::Widgets::Handlers::draw(const uint32_t* psxMemory, const char* title)
             ImGui::TreePop();
             continue;
         }
-        while (infoAddr) {
+        for (unsigned i = 0; infoAddr && (i < c_maxHandlers); i++) {
             std::string buttonStr;
             ImGui::TextUnformatted(_("Handler data at"));
             ImGui::SameLine();
@@ -80,6 +86,7 @@ void PCSX::Widgets::Handlers::draw(const uint32_t* psxMemory, const char* title)
             }
             infoAddr = memFile->readAt<uint32_t>(infoAddr);
         }
+        if (infoAddr) ImGui::TextUnformatted("...");
         ImGui::TreePop();
     }
 
