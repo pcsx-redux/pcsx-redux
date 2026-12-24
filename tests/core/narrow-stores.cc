@@ -247,3 +247,18 @@ TEST_F(NarrowStores, DMAArbitrationState) {
     clearTable();
     EXPECT_EQ(mem().read32(0xbf8010f8) & 0xffffff, 0xe358d1u);
 }
+
+// Its turn comes when it moves something, not when it is started.
+TEST_F(NarrowStores, DMA2WaitingIsNotServed) {
+    mem().write32(0xbf8010f0, 0x0fedcba9);
+    const uint32_t before = mem().read32(0xbf8010f8);
+    mem().write32(0xbf801814, 0x04000000);
+    mem().write32(0xbf8010a0, 0x00100000);
+    mem().write32(0xbf8010a4, 0x00010004);
+    mem().write32(0xbf8010a8, 0x01000201);
+    EXPECT_EQ(mem().read32(0xbf8010f8), before);
+    mem().write32(0xbf801814, 0x04000002);
+    EXPECT_EQ((mem().read32(0xbf8010f8) >> 6) & 7, 0u);
+    EXPECT_NE(mem().read32(0xbf8010f8), before);
+    mem().write32(0xbf8010a8, 0);
+}

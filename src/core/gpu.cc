@@ -684,12 +684,28 @@ uint32_t PCSX::GPU::readStatusFromBus() {
     return ret;
 }
 
+// How long DMA2 takes to move blocks to and from VRAM (nugget's tests/gpu/dma-rates, up to 16 words per block). An
+// upload costs the same on all GPUs, and so does a download in small blocks. Larger ones wait for the GPU, here the v2
+// one. A v0 GPU needs up to 45% more for them.
+uint32_t PCSX::GPU::dmaUploadCycles(uint64_t blocks, uint32_t blockSize) {
+    const uint64_t cycles = (blocks * 1040 + blocks * blockSize * 105) / 100;
+    return std::clamp<uint64_t>(cycles, 1, INT32_MAX);
+}
+
+uint32_t PCSX::GPU::dmaDownloadCycles(uint64_t blocks, uint32_t blockSize) {
+    const int64_t words = blocks * blockSize;
+    const int64_t cycles = std::max<int64_t>(blocks * 810 + words * 104, words * 238 - int64_t(blocks) * 300) / 100;
+    return std::clamp<int64_t>(cycles, 1, INT32_MAX);
+}
+
 bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
     uint32_t *ptr;
     uint32_t bs;
     uint64_t size;
     // What a transfer that runs off the window can have moved, for the completion delay.
-    auto busyWords = [](uint64_t words) -> uint32_t { return std::min<uint64_t>(words, Memory::c_dmaWindow / 4); };
+    auto busyBlocks = [](uint64_t words, uint32_t bs) {
+        return (std::min<uint64_t>(words, Memory::c_dmaWindow / 4) + bs - 1) / bs;
+    };
 
     // With GP1(04h)=0 the GPU has no DREQ, and a transfer to it waits: before the burst, or before each
     // block or list node. CHCR bit 28 sends the next of these anyway. A CHCR write that keeps
@@ -720,7 +736,8 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                 break;
             }
             // BA blocks * BS words (word = 32-bits)
-            size = uint64_t(Memory::dmaCount(bcr >> 16)) * Memory::dmaCount(bcr & 0xffff);
+            bs = Memory::dmaCount(bcr & 0xffff);
+            size = uint64_t(Memory::dmaCount(bcr >> 16)) * bs;
             g_emulator->m_mem->forEachDMARun(madr, size, [this](uint32_t *p, uint32_t addr, uint32_t words) {
                 directDMARead(p, words, addr);
                 g_emulator->m_cpu->Clear(addr, words);
@@ -729,13 +746,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
                 g_emulator->m_debug->checkDMA(2, madr, size * 4, true);
             }
-#if 1
-            // already 32-bit word size ((size * 4) / 4)
-            scheduleGPUDMAIRQ(busyWords(size));
-#else
-            // Experimental burst dma transfer (0.333x max)
-            scheduleGPUDMAIRQ(busyWords(size) / 3);
-#endif
+            scheduleGPUDMAIRQ(dmaDownloadCycles(busyBlocks(size, bs), bs));
             return false;
 
         case 0x01000201:  // mem2vram
@@ -766,13 +777,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                 }
             }
 
-#if 0
-            // already 32-bit word size ((size * 4) / 4)
-            scheduleGPUDMAIRQ(busyWords(size));
-#else
-            // X-Files video interlace. Experimental delay depending of BS.
-            scheduleGPUDMAIRQ((7 * busyWords(size) + bs - 1) / bs);
-#endif
+            scheduleGPUDMAIRQ(dmaUploadCycles(busyBlocks(size, bs), bs));
             return false;
 
         case 0x00000401:  // Vampire Hunter D: title screen linked list update (see psxhw.c)
@@ -928,11 +933,12 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
         moved++;
         return true;
     };
+    auto cycles = [&]() { return toVram ? dmaUploadCycles(moved, bs) : dmaDownloadCycles(moved, bs); };
     auto stop = [&]() {
         mem->setMADR<2>(madr);
         mem->setBCR<2>((blocks << 16) | (bcr & 0xffff));
         mem->dmaInterruptError();
-        scheduleGPUDMAIRQ(7 * (moved ? moved : 1));
+        scheduleGPUDMAIRQ(cycles());
         return true;
     };
 
@@ -963,7 +969,7 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
     }
     mem->setMADR<2>(madr);
     mem->setBCR<2>(bcr & 0xffff);
-    scheduleGPUDMAIRQ(7 * (moved ? moved : 1));
+    scheduleGPUDMAIRQ(cycles());
     return true;
 }
 
