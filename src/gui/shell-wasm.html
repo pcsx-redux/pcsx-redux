@@ -38,6 +38,8 @@
       p.note { margin:0 0 1.5rem; padding:.7rem .9rem; border-left:3px solid #c9a227; background:#1b1e22;
                color:#b9bfc6; font-size:.9rem; overflow-wrap:anywhere; }
       p.note.bad { border-left-color:#d0574b; }
+      #measured { margin:0 0 1.5rem; padding:.7rem .9rem; border:1px solid #7fb2e5; color:#fff; font-size:1.3rem;
+                  white-space:pre-line; overflow-wrap:anywhere; }
       a { color:#7fb2e5; text-decoration:none; }
       a:hover { text-decoration:underline; }
       #controls { display:flex; flex-wrap:wrap; gap:.6rem 1.4rem; align-items:center; margin:0 0 1rem; }
@@ -112,6 +114,8 @@
             settings, which this browser keeps for later visits.</li>
           <li><code>fullscreen</code>, written the same way, waits for a tap on the picture, then starts the program
             full-screen and with sound. Browsers allow neither without one.</li>
+          <li><code>measure</code> does the same, and after half a minute stops the program and shows how fast it
+            ran. The numbers stay on the page.</li>
         </ul>
         <p>For example: <code>https://tools.psx.dev/redux/?exe=https://raw.githubusercontent.com/you/project/main/game.ps-exe&amp;fastboot</code></p>
         <p>The file's host has to allow cross-origin reads. raw.githubusercontent.com, GitHub Pages and jsDelivr do;
@@ -407,6 +411,77 @@
         navigator.mediaSession.setActionHandler('pause', () => { pause(''); follow(); });
       }
 
+      // For links with measure in them. Returns what to call once the program is loaded: that lets it run for ten
+      // seconds, measures twelve more, then stops it and shows how fast it ran.
+      function measureSpeed(program) {
+        var clock = 33868800, settle = 10, length = 12;
+        var calls = 0, busy = 0, longest = 0, began = null, start = null, last = 0, watch = null;
+        // Every frame starts with one of these, and nearly all of the emulator's work is in them.
+        var request = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (callback) => request((time) => {
+          var from = performance.now();
+          callback(time);
+          var took = performance.now() - from;
+          calls++;
+          busy += took;
+          longest = Math.max(longest, took);
+        });
+        var show = (now) => {
+          clearInterval(watch);
+          var time = now.time - start.time, picture = document.getElementById('canvas');
+          // Most browsers also say they are others, so the order counts.
+          var browser = ['FxiOS', 'CriOS', 'Edg\\w*', 'Firefox', 'Chrome', 'Version']
+            .map((name) => navigator.userAgent.match(new RegExp('(' + name + ')/(\\d+)'))).find((found) => found);
+          var names = { FxiOS: 'Firefox', CriOS: 'Chrome', Version: 'Safari' };
+          var measured = {
+            speed: (now.cycles - start.cycles) / clock / time, refreshes: calls / time,
+            busy: busy / time / 1000, average: busy / calls, longest,
+          };
+          var lines = [
+            'Speed: ' + (measured.speed * 100).toFixed(1) + '%',
+            'Busy: ' + (measured.busy * 100).toFixed(0) + '% of the time',
+            'Screen refreshes a second: ' + measured.refreshes.toFixed(1),
+            'Work for each: ' + measured.average.toFixed(1) + ' ms, at most ' + longest.toFixed(0) + ' ms',
+            'Drawn at ' + picture.width + 'x' + picture.height,
+          ];
+          if (!calls) lines = ['The emulator stopped.'];
+          if (browser) lines.push((names[browser[1]] || browser[1].replace(/^Edg.*/, 'Edge')) + ' ' + browser[2]);
+          Module.ccall('pcsxPause', null, ['string'], ['']);
+          var result = document.createElement('div');
+          result.id = 'measured';
+          result.textContent = [program].concat(lines).join('\n');
+          document.getElementById('controls').before(result);
+          var look = () => result.scrollIntoView({ block: 'center' });
+          look();
+          window.pcsxMeasured = measured;
+          document.removeEventListener('fullscreenchange', again);
+          if (!document.fullscreenElement) return;
+          document.addEventListener('fullscreenchange', () => setTimeout(look, 500), { once: true });
+          document.exitFullscreen();
+        };
+        var again = () => { began = start = null; };
+        // Starts over when the program was stopped or out of sight for a moment, or the machine was reset.
+        var look = () => {
+          if (!window.pcsxReady || document.visibilityState !== 'visible' || !Module.ccall('pcsxIsRunning', 'number', [], []))
+            return again();
+          var now = { time: performance.now() / 1000, cycles: Module.ccall('pcsxGetCycles', 'number', [], []) };
+          if (now.cycles < last) again();
+          last = now.cycles;
+          if (!began) began = now;
+          // On a slow machine ten seconds can still be the BIOS's logo.
+          if (!start && now.time - began.time >= settle && (now.cycles - began.cycles >= clock * settle / 2 || !calls)) {
+            start = now;
+            calls = busy = longest = 0;
+          } else if (start && now.time - start.time >= length) {
+            show(now);
+          }
+        };
+        return () => {
+          document.addEventListener('fullscreenchange', again);
+          watch = setInterval(look, 50);
+        };
+      }
+
       window.onerror = window.onunhandledrejection = () => {
         // TODO: do not warn on ok events like simulating an infinite loop or exitStatus
         setStatus('Exception thrown, see JavaScript console');
@@ -426,7 +501,7 @@
       (() => {
         var params = new URLSearchParams(location.search);
         var sources = ['exe', 'iso', 'cue', 'pcdrv', 'bundle'];
-        var flags = new Map([['fastboot', '-fastboot'], ['no-fastboot', '-no-fastboot'], ['8mb', '-8mb'], ['fullscreen', 'fullscreen']]);
+        var flags = new Map([['fastboot', '-fastboot'], ['no-fastboot', '-no-fastboot'], ['8mb', '-8mb'], ['fullscreen', 'fullscreen'], ['measure', 'measure']]);
 
         // What the address holds is only ever shown through textContent.
         var addNote = (id, text, bad) => {
@@ -456,9 +531,15 @@
           applied = applied.filter((a) => !/fastboot$/.test(a));
           addNote('conflictingFlags', 'fastboot and no-fastboot contradict each other, so neither is applied.', true);
         }
-        // Not an argument: the page itself does this one, once the emulator is there to start.
-        var waitForTap = applied.includes('fullscreen');
-        applied = applied.filter((a) => a !== 'fullscreen');
+        // Not arguments: the page itself does these, once the emulator is there to start.
+        var waitForTap = applied.includes('fullscreen') || applied.includes('measure');
+        var measure = null;
+        if (applied.includes('measure')) {
+          var program = ['bundle', 'exe', 'iso', 'cue'].map((k) => params.get(k)).find((v) => v);
+          if (program) measure = measureSpeed(program.split('/').pop());
+          else addNote('nothingToMeasure', 'There is no program in the address to measure.', true);
+        }
+        applied = applied.filter((a) => a !== 'fullscreen' && a !== 'measure');
         var play = document.getElementById('play');
         var showPlay = (shown) => {
           play.hidden = !shown;
@@ -622,6 +703,7 @@
           Promise.resolve().then(boot).then((args) => {
             argv.push(...args);
             console.log('Booting with ' + argv.join(' '));
+            if (measure) measure();
             var from = given.map((k) => new URL(params.get(k), location.href).href).join(' and ');
             addNote('bootFrom', 'Loaded from ' + from + '.' + (flagsLine && ' ' + flagsLine));
           }).catch((e) => {
