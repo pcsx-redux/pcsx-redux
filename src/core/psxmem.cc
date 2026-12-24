@@ -475,10 +475,11 @@ void PCSX::Memory::fillScratchpad(uint32_t address) {
 }
 
 uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
-    if (readType == ReadType::Data) g_emulator->m_cpu->m_regs.cycle += 1;
-    if (m_sandbox && (readType == ReadType::Data) && sandboxBlocks(address)) [[unlikely]]
+    const bool isData = readType != ReadType::Instr;
+    if (isData) g_emulator->m_cpu->m_regs.cycle += 1;
+    if (m_sandbox && isData && sandboxBlocks(address)) [[unlikely]]
         return 0;
-    if ((readType == ReadType::Data) && isolatedLoad(address)) [[unlikely]] {
+    if (isData && isolatedLoad(address)) [[unlikely]] {
         return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag);
     }
     const uint32_t page = address >> 16;
@@ -532,7 +533,7 @@ uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
         const uint32_t ret = L.tonumber();
         L.pop();
         return ret;
-    } else if ((readType == ReadType::Data) && inEmptyExpansion(address)) {
+    } else if (isData && inEmptyExpansion(address)) {
         emptyExpansionAccess(address, false);
     } else if (isiCacheEnabled()) {
         g_system->log(LogClass::CPU, _("32-bit read from unknown address: %8.8lx\n"), address);
@@ -809,11 +810,6 @@ static constexpr bool isFIFOPort(uint32_t address) {
 }
 
 uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
-    // Nothing of it is wanted: SWL and SWR ask for the bytes they keep, and the guest never made that read.
-    if ((byteMask == 0) && isFIFOPort(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
-        return 0;
-    }
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
         g_emulator->m_cpu->m_regs.cycle += 1;
         if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
@@ -832,7 +828,12 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
         g_system->testQuit(c_msanExitCode);
         return 0;
     }
-    return read32(address);
+    // Nothing of it is wanted: SWL and SWR ask for the bytes they keep, and the guest never made that read.
+    if ((byteMask == 0) && isFIFOPort(address) && !isolatedLoad(address)) [[unlikely]] {
+        g_emulator->m_cpu->m_regs.cycle += 1;
+        return 0;
+    }
+    return read32(address, byteMask == 0 ? ReadType::Preserved : ReadType::Data);
 }
 
 /* The word SWL and SWR read for the bytes they keep. That read is the emulator's, not the guest's:
@@ -1249,9 +1250,10 @@ void PCSX::Memory::initMsan(bool reset) {
 uint32_t PCSX::Memory::msanAlloc(uint32_t size) {
     // Allocate 1kB more than requested, to redzone the allocation.
     // This is to detect out-of-bounds accesses.
-    uint32_t actualSize = size + 1 * 1024;
+    // The size comes from the guest, so this has to hold for all 32 bits of it.
+    uint64_t actualSize = uint64_t(size) + 1 * 1024;
     // Then round up to the next 16-byte boundary.
-    actualSize = actualSize + 15 & ~15;
+    actualSize = (actualSize + 15) & ~uint64_t(15);
 
     // Check if we still have enough memory.
     if (m_msanPtr + actualSize > c_msanSize) {

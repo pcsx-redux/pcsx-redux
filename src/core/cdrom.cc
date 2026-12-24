@@ -153,6 +153,7 @@ class CDRomImpl final : public PCSX::CDRom {
         m_report = false;
         m_setLocPending = false;
         m_sectorReadSinceSeek = false;
+        m_pastSector = false;
         m_scexCountersReset = false;
         m_unlock.reset();
         m_lastCommand.clear();
@@ -228,6 +229,7 @@ class CDRomImpl final : public PCSX::CDRom {
             }
             m_currentPosition = m_seekPosition;
             m_sectorReadSinceSeek = false;
+            m_pastSector = false;
             scheduleRead(seekDelay + computeReadDelay());
             m_readingState = ReadingState::Reading;
             return;
@@ -315,6 +317,7 @@ class CDRomImpl final : public PCSX::CDRom {
                         m_dataFIFOSize = m_dataRequested ? size : 0;
                     }
                     m_currentPosition++;
+                    m_pastSector = true;
                     m_sectorReadSinceSeek = true;
                     if (debug) {
                         std::string msfFormat = fmt::format("{}", m_currentPosition);
@@ -1313,6 +1316,7 @@ class CDRomImpl final : public PCSX::CDRom {
             }
         }
         m_currentPosition++;
+        m_pastSector = true;
         if (!skipping) scheduleRead(computeReadDelay());
     }
 
@@ -1349,6 +1353,7 @@ class CDRomImpl final : public PCSX::CDRom {
                 const int32_t first = int32_t(m_iso->getTD(1).toLBA());
                 if (lba <= first) {
                     m_currentPosition = PCSX::IEC60908b::MSF(uint32_t(first));
+                    m_pastSector = false;
                     startPlaying();
                     scheduleRead(computeReadDelay());
                     return;
@@ -1358,6 +1363,7 @@ class CDRomImpl final : public PCSX::CDRom {
                 lba = std::min(lba + c_skipForwardJump * jumps, int32_t(m_iso->getTD(0).toLBA()));
             }
             m_currentPosition = PCSX::IEC60908b::MSF(uint32_t(lba));
+            m_pastSector = false;
             scheduleRead(computeReadDelay());
             return;
         }
@@ -1668,6 +1674,7 @@ class CDRomImpl final : public PCSX::CDRom {
             m_seekPosition.s = 2;
             m_invalidLocL = false;
             m_sectorReadSinceSeek = false;
+            m_pastSector = false;
             m_speed = Speed::Simple;
             m_status = Status::Idle;
             m_readingState = ReadingState::None;
@@ -1868,6 +1875,7 @@ class CDRomImpl final : public PCSX::CDRom {
             m_status = Status::Idle;
             m_currentPosition = m_seekPosition;
             m_sectorReadSinceSeek = false;
+            m_pastSector = false;
             unsigned track = m_iso->getTrack(m_seekPosition);
             if (m_iso->getTrackType(track) == PCSX::CDRIso::TrackType::CDDA) {
                 maybeEnqueueError(4, 4);
@@ -1908,6 +1916,7 @@ class CDRomImpl final : public PCSX::CDRom {
             m_status = Status::Idle;
             MSF fudge = m_seekPosition - MSF{m_seekPosition.toLBA() / 32768};
             m_currentPosition = fudge;
+            m_pastSector = false;
             if (m_iso->getTrack(m_seekPosition) == 0) {
                 maybeEnqueueError(4, 0x10);
             } else {

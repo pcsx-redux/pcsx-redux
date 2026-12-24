@@ -377,6 +377,11 @@ typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad2"), 82> SIOPad2;
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("baud_timer_start"), 83> SIOBaudTimerStart;
 typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("baud_timer_remaining"), 84> SIOBaudTimerRemaining;
 typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("baud_timer_first_running"), 85> SIOBaudTimerFirstRunning;
+// The bytes received and not read yet, oldest first. States without them load with an empty FIFO.
+typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("rx_fifo"), 86> SIORxFifo;
+typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("rx_fifo_count"), 87> SIORxFifoCount;
+// The byte written last: it is still to be sent while the transmitter is disabled.
+typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("data_reg"), 88> SIODataReg;
 
 typedef Protobuf::Message<
     TYPESTRING("SIO"), SIOBuffer, SIOStatusReg, SIOModeReg, SIOCtrlReg, SIOBaudReg, SIOBufferMaxIndex, SIOBufferIndex,
@@ -393,7 +398,7 @@ typedef Protobuf::Message<
     SIOMCD2CDirectoryFlag, SIOMCD2CChecksumIn, SIOMCD2CChecksumOut, SIOMCD2CCommandTicks, SIOMCD2CCurrentCommand,
     SIOMCD2CSector, SIOMCD2CDataOffset, SIOMCD2DTempBuffer, SIOMCD2DDirectoryFlag, SIOMCD2DChecksumIn,
     SIOMCD2DChecksumOut, SIOMCD2DCommandTicks, SIOMCD2DCurrentCommand, SIOMCD2DSector, SIOMCD2DDataOffset, SIOPad1,
-    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning>
+    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg>
     SIO;
 typedef Protobuf::MessageField<SIO, TYPESTRING("sio"), 7> SIOField;
 // skip id 8
@@ -649,6 +654,7 @@ SaveState constructSaveState();
 // rather than this whole schema.
 struct Access {
     static SaveState constructSaveState();
+    static void boundIndices();
 };
 
 std::string save();

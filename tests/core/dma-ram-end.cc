@@ -27,6 +27,7 @@
 #include <memory>
 #include <string>
 
+#include "core/debug.h"
 #include "core/gpu.h"
 #include "core/mdec-decoder.h"
 #include "core/mdec.h"
@@ -128,6 +129,7 @@ class DMARamEnd : public ::testing::Test {
         return m_emulator->m_gpu->getVRAM().data<uint16_t>()[y * 1024 + x];
     }
     void dma(unsigned n, uint32_t madr, uint32_t bcr, uint32_t chcr) {
+        m_hw->write32(0x1f801088 + n * 0x10, chcr & ~0x11000000);  // done with the last one
         m_hw->write32(0x1f801080 + n * 0x10, madr);
         m_hw->write32(0x1f801084 + n * 0x10, bcr);
         m_hw->write32(0x1f801088 + n * 0x10, chcr);
@@ -319,6 +321,23 @@ TEST_F(DMARamEnd, OtcStopsBelowZero) {
     EXPECT_NE(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
 }
 
+TEST_F(DMARamEnd, BusErrorRaisesBit31AndOneIrq) {
+    setRam(false);
+    m_hw->write32(0x1f8010f4, 0x7f000000);
+    m_hw->write32(0x1f801070, 0);
+    dma(6, 0x000008, 8, 0x11000002);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4), 0x80008000u);
+    EXPECT_EQ(m_hw->read32(0x1f801070) & 8, 8u);
+    // Bit 31 is still up, so a second error is not a second IRQ until DICR is written with bit 15 clear.
+    m_hw->write32(0x1f801070, 0);
+    dma(6, 0x000008, 8, 0x11000002);
+    EXPECT_EQ(m_hw->read32(0x1f801070) & 8, 0u);
+    m_hw->write32(0x1f8010f4, 0);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4), 0u);
+    dma(6, 0x000008, 8, 0x11000002);
+    EXPECT_EQ(m_hw->read32(0x1f801070) & 8, 8u);
+}
+
 TEST_F(DMARamEnd, OtcCountZeroIsTheMaximum) {
     setRam(false);
     dma(6, 0x100000, 0, 0x11000002);
@@ -340,10 +359,33 @@ TEST_F(DMARamEnd, OtcInsideRam) {
     EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
 }
 
-TEST_F(DMARamEnd, GpuBlockSizeZeroDoesNotDivide) {
+TEST_F(DMARamEnd, GpuBlockSizeZeroIsTheMaximum) {
     setRam(false);
-    m_emulator->m_gpu->writeStatus(0x04000002);
-    dma(2, 0x1000, 1u << 16, 0x01000201);
+    auto gpu = m_emulator->m_gpu.get();
+    gpu->writeStatus(0x04000002);
+    setWram32(0x100000 + 0x3fffc, 0x7fff7fff);
+    for (uint32_t w : {0xa0000000u, 0u, (256u << 16) | 512u}) gpu->writeData(w);
+    dma(2, 0x100000, 1u << 16, 0x01000201);
+    EXPECT_EQ(vram(511, 255), 0x7fff);
+    EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x140000u);
+    EXPECT_EQ(m_hw->read32(0x1f8010a4), 0u);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+}
+
+TEST_F(DMARamEnd, GpuBlockCountZeroIsTheMaximum) {
+    // Forced and forward, so the same count goes through the block by block path as well.
+    for (uint32_t chcr : {0x01000201u, 0x11000201u}) {
+        setRam(false);
+        auto gpu = m_emulator->m_gpu.get();
+        gpu->writeStatus(0x04000002);
+        const uint16_t mark = (chcr & 0x10000000) ? 0x1234 : 0x7fff;
+        setWram32(0x100000 + 0x3fffc, mark * 0x10001u);
+        for (uint32_t w : {0xa0000000u, 0u, (256u << 16) | 512u}) gpu->writeData(w);
+        dma(2, 0x100000, 1, chcr);
+        EXPECT_EQ(vram(511, 255), mark);
+        EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x140000u);
+        EXPECT_EQ(m_hw->read32(0x1f8010a4), 1u);
+    }
 }
 
 // Four macroblocks of flat blocks, each luma block its own grey, in 32 words with padding: 512 words of
@@ -571,6 +613,204 @@ TEST_F(MDECOldSaveState, DuringTheLastSlice) {
     }
 }
 
+// Where MADR goes, and how the rest of the picture is laid out from a new MADR, on SCPH-1000, 5501 and 7001.
+TEST_F(MDECRamEnd, PictureTakenInTwoTransfers) {
+    struct Case {
+        uint32_t bcr1, moved1, bcr2, moved2;
+        std::string lines;  // of the second one: which 8x8 block each 4-word line is from
+    };
+    const Case cases[] = {
+        {0x00010020, 4, 0x000f0020, 508, "1.1.1.1.1.1.1.1222222222222222245454545454545456"},
+        {0x00010004, 8, 0x00150018, 500, "010101010101012222222222222222454545454545454567"},
+        {0x00010004, 8, 0x007f0004, 504, "010101010101012222222222222222454545454545454567"},
+        {0x00040004, 32, 0x007c0004, 480, "010101012222222222222222454545454545454567676767"},
+        {0x00040004, 32, 0x000f0020, 452, "010101012222222222222222454545454545454567676767"},
+        {0x00010010, 32, 0x001f0010, 480, "010101012222222222222222454545454545454567676767"},
+        {0x00010020, 4, 0x00780004, 508, "1.1.1.1.1.1.1.1222222222222222245454545454545456"},
+    };
+    for (auto& c : cases) {
+        SCOPED_TRACE(testing::Message() << std::hex << c.bcr1 << " then " << c.bcr2);
+        setUpMdec();
+        memset(m_emulator->m_mem->m_wram + 0x40000, 0xa5, 0x2000);
+        dmaIn(0x38000020, c_stream);
+        dma(1, 0x40000, c.bcr1, 0x01000200);
+        EXPECT_EQ(m_hw->read32(0x1f801090), 0x40000u + c.moved1 * 4);
+        dma(1, 0x41000, c.bcr2, 0x01000200);
+        EXPECT_EQ(m_hw->read32(0x1f801090), 0x41000u + c.moved2 * 4);
+        std::string lines;
+        for (unsigned l = 0; l < c.lines.size(); l++) {
+            const uint32_t word = wram32(0x41000 + 16 * l);
+            // Blocks 2 and 3 are the same grey, so the first one that matches gets the line.
+            char from = '.';
+            for (unsigned b = 0; (from == '.') && (b < 10); b++) {
+                if (word == m_ref[(b / 4) * 128 + (b & 2) * 32 + (b & 1) * 4]) from = '0' + b;
+            }
+            lines += from;
+        }
+        EXPECT_EQ(lines, c.lines);
+        TearDown();
+        SetUp();
+    }
+}
+
+// The same in 24bpp, two words a letter, from 32 words before the second MADR. The corrections MADR gets can
+// take it below where it started. SCPH-1001, 5501 and 7001.
+TEST_F(MDECRamEnd, Picture24bppTakenInTwoTransfers) {
+    struct Case {
+        uint32_t bcr1, moved1, bcr2, moved2;
+        std::string words;
+    };
+    const Case cases[] = {
+        {0x00010020, 62, 0x00170020, 706,
+         "111...111...111.00111000111000111222333222333222333222333222333222333222333222333444555444555444"},
+        {0x00010004, 4, 0x001f0018, 726,
+         "................01110001110001110001110001110001110001110001112223332223332223332223332223332223"},
+        {0x00010004, 4, 0x00bf0004, 764,
+         "................01110001110001110001110001110001110001110001112223332223332223332223332223332223"},
+        {0x00030010, 6, 0x002d0010, 762,
+         "................111...111...111...111...111...111...111...11122233322233322233322233322233322233"},
+        {0x00010020, 62, 0x00b80004, 706,
+         "111...111...111.00111000111000111222333222333222333222333222333222333222333222333444555444555444"},
+        {0x00030020, 96, 0x00150020, 672,
+         "................22233322233322233322233322233322233322233322233344455544455544455544455544455544"},
+        {0x00020020, 34, 0x00160020, 734,
+         "................1...111...111...111...111...1112223332223332223332223332223332223332223332223334"},
+        {0x00010008, 14, 0x005f0008, 754,
+         "............111.00111000111000111000111000111000111000111222333222333222333222333222333222333222"},
+    };
+    setUpMdec();
+    dmaIn(0x30000020, c_stream);
+    dma(1, 0x40000, (24 << 16) | 32, 0x01000200);
+    EXPECT_EQ(m_hw->read32(0x1f801090), 0x40000u + 768 * 4);
+    uint32_t grey[8];
+    for (unsigned b = 0; b < 8; b++) grey[b] = wram32(0x40000 + 4 * ((b / 4) * 192 + (b & 2) * 48 + (b & 1) * 6));
+    for (auto& c : cases) {
+        SCOPED_TRACE(testing::Message() << std::hex << c.bcr1 << " then " << c.bcr2);
+        TearDown();
+        SetUp();
+        setUpMdec();
+        memset(m_emulator->m_mem->m_wram + 0x40000, 0xa5, 0x3000);
+        dmaIn(0x30000020, c_stream);
+        dma(1, 0x40000, c.bcr1, 0x01000200);
+        EXPECT_EQ(m_hw->read32(0x1f801090), 0x40000u + c.moved1 * 4);
+        dma(1, 0x41000, c.bcr2, 0x01000200);
+        EXPECT_EQ(m_hw->read32(0x1f801090), 0x41000u + c.moved2 * 4);
+        std::string words;
+        for (unsigned i = 0; i < c.words.size(); i++) {
+            const uint32_t word = wram32(0x41000 - 32 * 4 + 8 * i);
+            char from = '.';
+            for (unsigned b = 0; (from == '.') && (b < 8); b++) {
+                if (word == grey[b]) from = '0' + b;
+            }
+            words += from;
+        }
+        EXPECT_EQ(words, c.words);
+    }
+}
+
+// MADR steps over the neighbour of each 8x8 block, so where the words go decides if a block fits, not their count.
+TEST_F(MDECRamEnd, FirstBlockEndsPastTheWindow) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, 0x7fff80, (1 << 16) | 32, 0x01000200);
+    EXPECT_TRUE(error());
+    EXPECT_EQ(m_hw->read32(0x1f801090), 0x7fff80u);
+    EXPECT_EQ(m_hw->read32(0x1f801094), (1u << 16) | 32);
+}
+
+TEST_F(MDECRamEnd, SecondBlockEndsPastTheWindow) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, 0x7fff08, c_outBcr, 0x01000200);
+    EXPECT_TRUE(error());
+    EXPECT_EQ(m_hw->read32(0x1f801090), 0x7fff18u);
+    EXPECT_EQ(m_hw->read32(0x1f801094), (15u << 16) | 32);
+}
+
+// 736 words from the middle of a macroblock move MADR by 706, which is all there is room for.
+TEST_F(MDECRamEnd, Picture24bppEndsWithTheWindow) {
+    setUpMdec();
+    dmaIn(0x30000020, c_stream);
+    dma(1, 0x40000, (1 << 16) | 32, 0x01000200);
+    dma(1, c_window - 706 * 4, (23 << 16) | 32, 0x01000200);
+    EXPECT_FALSE(error());
+    EXPECT_EQ(m_hw->read32(0x1f801090), c_window);
+    EXPECT_EQ(m_hw->read32(0x1f801094), 32u);
+}
+
+// A DMA1 that waits for a picture leaves its registers alone, also when CHCR is written again.
+TEST_F(MDECRamEnd, WaitingDMA1StartedAgain) {
+    setUpMdec();
+    memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    m_hw->write32(0x1f801098, 0x01000200);
+    EXPECT_EQ(m_hw->read32(0x1f801090), c_picture);
+    EXPECT_EQ(m_hw->read32(0x1f801094), c_outBcr);
+    dmaIn(0x38000020, c_stream);
+    EXPECT_FALSE(error());
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), m_ref[i]) << i;
+    EXPECT_EQ(m_hw->read32(0x1f801094), 32u);
+}
+
+// The same for a DMA0 that waits because the MDEC doesn't ask for input.
+TEST_F(MDECRamEnd, WaitingDMA0StartedAgain) {
+    setUpMdec();
+    memset(m_emulator->m_mem->m_wram + c_picture, 0, c_pictureWords * 4);
+    m_hw->write32(0x1f801824, 0x20000000);
+    dmaIn(0x38000020, c_stream);
+    m_hw->write32(0x1f801088, 0x01000201);
+    EXPECT_FALSE(error());
+    m_hw->write32(0x1f801824, 0x60000000);
+    dma(1, c_picture, c_outBcr, 0x01000200);
+    for (unsigned i = 0; i < c_pictureWords; i++) ASSERT_EQ(wram32(c_picture + 4 * i), m_ref[i]) << i;
+}
+
+// Breakpoints see the words that are written, not the neighbour's lines between them.
+TEST_F(MDECRamEnd, BreakpointsOnTheWordsDMA1Writes) {
+    using PCSX::Debug;
+    setUpMdec();
+    m_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>().get<PCSX::Emulator::DebugSettings::Debug>().value =
+        true;
+    unsigned written = 0, skipped = 0;
+    auto count = [](unsigned &hits) {
+        return [&hits](const Debug::Breakpoint *, uint32_t, unsigned, const char *) {
+            hits++;
+            return true;
+        };
+    };
+    m_emulator->m_debug->addBreakpoint(0x80000000 + c_picture + 0x80, Debug::BreakpointType::Write, 4, "test",
+                                       count(written));
+    m_emulator->m_debug->addBreakpoint(0x80000000 + c_picture + 0x10, Debug::BreakpointType::Write, 4, "test",
+                                       count(skipped));
+    dma(1, c_picture, (1 << 16) | 32, 0x01000200);
+    EXPECT_EQ(written, 0u);
+    dmaIn(0x38000020, c_stream);
+    EXPECT_EQ(written, 1u);
+    EXPECT_EQ(skipped, 0u);
+    m_emulator->m_debug->removeAllBreakpoints();
+}
+
+TEST_F(MDECRamEnd, BlockCountZeroRunsOutOfTheWindow) {
+    setUpMdec();
+    dmaIn(0x38000020, c_stream);
+    dma(1, c_window - 0x1000, 32, 0x01000200);
+    EXPECT_TRUE(error());
+    EXPECT_EQ(m_hw->read32(0x1f801090), c_window);
+    EXPECT_EQ(m_hw->read32(0x1f801094), ((0x10000u - 0x20) << 16) | 32);
+}
+
+// The words are all moved when the first write returns, but the channel is still busy: nothing starts again.
+TEST_F(DMARamEnd, ChcrWrittenAgainWhileBusy) {
+    setRam(false);
+    m_emulator->m_gpu->writeStatus(0x04000002);
+    dma(2, 0x100000, (1 << 16) | 16, 0x01000201);
+    ASSERT_NE(m_hw->read32(0x1f8010a8) & 0x01000000, 0u);
+    m_hw->write32(0x1f8010a8, 0x01000201);
+    EXPECT_EQ(m_hw->read32(0x1f8010a0), 0x100040u);
+    EXPECT_EQ(m_hw->read32(0x1f8010a4), 16u);
+    EXPECT_EQ(m_hw->read32(0x1f8010f4) & 0x8000, 0u);
+}
+
 // A block count of zero is 10000h of them, which cannot fit.
 TEST_F(DMARamEnd, BlockCountZeroRunsOutOfTheWindow) {
     setRam(false);
@@ -611,5 +851,6 @@ TEST_F(DMARamEnd, PartialStoresLeaveFIFOsAlone) {
     ASSERT_NE(word, 0u);
     auto &mem = *m_emulator->m_mem;
     for (uint32_t i = 0; i < 2 * c_words; i++) mem.read32Masked(0x1f801810, 0);
+    EXPECT_TRUE(m_emulator->m_gpu->hasPendingReadback());
     for (uint32_t i = 0; i < c_words; i++) EXPECT_EQ(mem.read32(0x1f801810), word) << "word " << i;
 }

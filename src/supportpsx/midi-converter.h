@@ -735,6 +735,8 @@ inline std::vector<tsf_region*> findRegions(tsf* sf2, int presetIndex, int note,
     tsf_preset* preset = &sf2->presets[presetIndex];
     for (int i = 0; i < preset->regionNum; i++) {
         tsf_region* r = &preset->regions[i];
+        // An empty sample plays nothing, and has nothing to encode.
+        if (r->offset >= r->end) continue;
         if (note >= r->lokey && note <= r->hikey && velocity >= r->lovel && velocity <= r->hivel) {
             result.push_back(r);
         }

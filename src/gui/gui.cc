@@ -330,11 +330,11 @@ void PCSX::GUI::glErrorCallback(GLenum source, GLenum type, GLuint id, GLenum se
     std::string fullmessage =
         fmt::format("Got OpenGL callback from \"{}\", type \"{}\", severity {}: {}\n", sourceToString(source),
                     typeToString(type), severityToString(severity), message);
-    if (m_onlyLogGLErrors) {
+    if (m_onlyLogGLErrors && (type == GL_DEBUG_TYPE_ERROR)) {
         m_glErrors.push_back(std::move(fullmessage));
     } else {
 #ifdef _WIN32
-        if (IsDebuggerPresent()) __debugbreak();
+        if (!m_onlyLogGLErrors && IsDebuggerPresent()) __debugbreak();
 #endif
         g_system->log(LogClass::UI, std::move(fullmessage));
         if (type == GL_DEBUG_TYPE_ERROR) throw std::runtime_error("Got an OpenGL error");
@@ -1481,21 +1481,24 @@ void PCSX::GUI::endFrame() {
     auto L = *g_emulator->m_lua;
     L.getfield("DrawImguiFrame", LUA_GLOBALSINDEX);
     if (!L.isnil()) {
-        ScopedOnlyLog(this);
-        try {
-            L.pcall();
-            bool gotGLerror = false;
-            for (const auto& error : m_glErrors) {
+        ScopedOnlyLog scopedOnlyLog(this);
+        auto reportGLErrors = [this]() {
+            const auto errors = getGLerrors();
+            for (const auto& error : errors) {
                 m_luaConsole.addError(error);
                 if (g_system->getArgs().isLuaStdoutEnabled()) {
                     fputs(error.c_str(), stderr);
                     fputc('\n', stderr);
                 }
-                gotGLerror = true;
             }
-            m_glErrors.clear();
-            if (gotGLerror) throw("OpenGL error while running Lua code");
+            return !errors.empty();
+        };
+        try {
+            L.pcall();
+            if (reportGLErrors()) throw("OpenGL error while running Lua code");
         } catch (...) {
+            // Those that came before a Lua error, or the next shader callback gets them.
+            reportGLErrors();
             L.push("DrawImguiFrame");
             L.push();
             L.settable(LUA_GLOBALSINDEX);

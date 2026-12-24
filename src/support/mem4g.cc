@@ -27,12 +27,12 @@ SOFTWARE.
 #include "support/mem4g.h"
 
 ssize_t PCSX::Mem4G::rSeek(ssize_t pos, int wheel) {
-    m_ptrR = seekTarget(m_ptrR, c_size, pos, wheel, c_size);
+    m_ptrR = seekTarget(m_ptrR, size(), pos, wheel, size());
     return m_ptrR;
 }
 
 ssize_t PCSX::Mem4G::wSeek(ssize_t pos, int wheel) {
-    m_ptrW = seekTarget(m_ptrW, c_size, pos, wheel, c_size);
+    m_ptrW = seekTarget(m_ptrW, size(), pos, wheel, size());
     return m_ptrW;
 }
 

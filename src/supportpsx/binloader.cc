@@ -26,6 +26,8 @@ SOFTWARE.
 
 #include "supportpsx/binloader.h"
 
+#include <stdio.h>
+
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -41,6 +43,11 @@ SOFTWARE.
 namespace PCSX {
 
 namespace {
+
+// A file of a known format with a part missing. load() reports it and returns false.
+struct IncompleteBinary : public std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 
 void eraseSymbolsInSpan(uint32_t low, uint32_t high, std::map<uint32_t, std::string>& symbols) {
     for (auto s = symbols.begin(); s != symbols.end();) {
@@ -77,7 +84,12 @@ bool loadCPE(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
                 uint32_t addr = file->read<uint32_t>();
                 uint32_t size = file->read<uint32_t>();
                 checkSpan(info, addr, size);
-                dest->writeAt(file->read(size), addr);
+                auto data = file->read(size);
+                if (data.size() != size) {
+                    throw IncompleteBinary(
+                        fmt::format("the CPE record for 0x{:08x} holds {} of its {} bytes", addr, data.size(), size));
+                }
+                dest->writeAt(std::move(data), addr);
                 eraseSymbolsInSpan(addr, addr + size, symbols);
             } break;
             case 2: {
@@ -148,7 +160,13 @@ bool loadPSEXE(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<
     uint64_t size = file->read<uint32_t>();
     try {
         const size_t fileSize = file->size();
+        const uint64_t declared = size;
         size = fileSize > 2048 ? fileSize - 2048 : 0;
+        if (size < declared) {
+            const auto warning =
+                fmt::format("Warning: the PS-X EXE holds {} of the {} bytes its header declares.\n", size, declared);
+            fputs(warning.c_str(), stderr);
+        }
     } catch (const std::runtime_error&) {
     }
     file->read<uint32_t>();
@@ -178,8 +196,9 @@ bool loadPSEXE(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<
 // `seenExe` tracks whether any PS-EXE has been loaded yet across the whole recursive
 // load, so that a _lib's entry point survives the minipsf that sits on top of it.
 bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<uint32_t, std::string>& symbols,
-             bool& seenExe, bool seenRefresh = false, unsigned depth = 0) {
-    if (depth >= 10) return false;
+             bool& seenExe, unsigned& loads, bool seenRefresh = false, unsigned depth = 0) {
+    // A library can name itself, or others that lead back to it, any number of times.
+    if ((depth >= 10) || (++loads > 64)) return false;
     uint32_t magic = file->read<uint32_t>();
     if (magic != 0x1465350) return false;
     uint32_t R = file->read<uint32_t>();
@@ -188,7 +207,7 @@ bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
     file->rSeek(R, SEEK_CUR);
     IO<File> zpsexe(new SubFile(file, file->rTell(), N));
     file->rSeek(N, SEEK_CUR);
-    char tagtag[6];
+    char tagtag[6] = {};
     file->read(tagtag, 5);
     tagtag[5] = 0;
     std::string tagsStorage;
@@ -219,10 +238,24 @@ bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
         seenRefresh = true;
     }
 
+    // Checked before anything gets written.
+    for (unsigned num = 1;; num++) {
+        const std::string name = num == 1 ? "_lib" : fmt::format("_lib{}", num);
+        const auto lib = pairs.find(name);
+        if (lib == pairs.end()) {
+            if (num == 1) continue;
+            break;
+        }
+        IO<File> libFile(new PosixFile(file->filename().parent_path() / lib->second));
+        if (libFile->failed()) {
+            throw IncompleteBinary(fmt::format("the PSF library {} can't be opened", lib->second));
+        }
+    }
+
     if (pairs.find("_lib") != pairs.end()) {
         std::filesystem::path subFilePath(file->filename());
         IO<File> subFile(new PosixFile(subFilePath.parent_path() / pairs["_lib"]));
-        if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, seenRefresh, depth + 1);
+        if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, loads, seenRefresh, depth + 1);
     }
 
     IO<File> psexe(new ZReader(zpsexe));
@@ -236,7 +269,7 @@ bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
         if (pairs.find(libName) == pairs.end()) break;
         std::filesystem::path subFilePath(file->filename());
         IO<File> subFile(new PosixFile(subFilePath.parent_path() / pairs[libName]));
-        if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, seenRefresh, depth + 1);
+        if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, loads, seenRefresh, depth + 1);
     }
 
     return true;
@@ -250,6 +283,8 @@ bool loadELF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
     // Lazily, so that a section's data is only read once its span has been checked.
     if (!reader.load(stream, true)) return false;
     if (reader.get_class() != ELFCLASS32) return false;
+    // The sections of a relocatable file don't have an address yet.
+    if (reader.get_type() == ET_REL) return false;
 
     info.pc = static_cast<uint32_t>(reader.get_entry());
 
@@ -290,7 +325,9 @@ bool loadELF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
                 fmt::format("Section {} at 0x{:x} runs past the end of the address space", name, loadAddr));
         }
         checkSpan(info, loadAddr, size);
-        chunks.push_back({psec->get_data(), size, vaddr, loadAddr});
+        const char* data = psec->get_data();
+        if (size && !data) throw std::runtime_error(fmt::format("Section {} is not in the file", name));
+        chunks.push_back({data, size, vaddr, loadAddr});
     }
     // All of the sections are checked before the first one gets written.
     for (auto& chunk : chunks) {
@@ -347,7 +384,7 @@ bool loadELF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
 
 }  // namespace PCSX
 
-bool PCSX::BinaryLoader::load(IO<File> in, IO<File> dest, Info& info, std::map<uint32_t, std::string>& symbols) {
+bool PCSX::BinaryLoader::load(IO<File> in, IO<File> dest, Info& info, std::map<uint32_t, std::string>& symbols) try {
     // Nothing identifies a forced file, so at least require a header and a body, and refuse it
     // before libps.exe gets loaded underneath.
     if (info.forcePsExe && (in->failed() || in->size() <= 2048)) return false;
@@ -363,8 +400,14 @@ bool PCSX::BinaryLoader::load(IO<File> in, IO<File> dest, Info& info, std::map<u
     if (loadPSEXE(in, dest, info, symbols)) return true;
     in->rSeek(0, SEEK_SET);
     bool seenExe = false;
-    if (loadPSF(in, dest, info, symbols, seenExe)) return true;
+    unsigned loads = 0;
+    if (loadPSF(in, dest, info, symbols, seenExe, loads)) return true;
     in->rSeek(0, SEEK_SET);
     if (loadELF(in, dest, info, symbols)) return true;
+    return false;
+} catch (const IncompleteBinary& e) {
+    fputs(fmt::format("Incomplete file: {}.\n", e.what()).c_str(), stderr);
+    // What was loaded so far must not be started.
+    info.pc.reset();
     return false;
 }

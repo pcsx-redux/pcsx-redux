@@ -20,8 +20,11 @@
 
 #include "gui/widgets/typed_debugger.h"
 
+#include <algorithm>
+#include <charconv>
 #include <fstream>
 #include <magic_enum/magic_enum_all.hpp>
+#include <optional>
 #include <regex>
 #include <sstream>
 
@@ -33,16 +36,30 @@
 #include "imgui_stdlib.h"
 #include "mips-common/util/encoder.hh"
 
+// An array longer than this only shows its first elements.
+static constexpr uint32_t c_maxArrayElements = 65536;
+
+// Empty for anything but a number that fits: the imported files can have anything in there.
+static std::optional<uint32_t> parseNumber(std::string_view str, int base = 10) {
+    if ((base == 16) && (str.starts_with("0x") || str.starts_with("0X"))) str.remove_prefix(2);
+    uint32_t value;
+    const char* end = str.data() + str.size();
+    auto result = std::from_chars(str.data(), end, value, base);
+    if ((result.ec != std::errc()) || (result.ptr != end)) return std::nullopt;
+    return value;
+}
+
 void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportType importType) {
     std::istringstream file(std::string(fileContents), std::ios_base::in);
     std::string line;
     while (std::getline(file, line)) {
+        if (line.ends_with('\r')) line.pop_back();
         // For data types.
         std::string name;
         std::vector<FieldOrArgumentData> fields;
 
         // For functions.
-        uint32_t address;
+        std::optional<uint32_t> address;
         DebuggerFunction func;
 
         std::stringstream ss(line);
@@ -53,7 +70,7 @@ void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportT
                 switch (importType) {
                     case ImportType::DataTypes:
                         // @todo: implement robust typedef handling.
-                        if (s.front() == '_') {
+                        if (s.starts_with('_')) {
                             s.erase(0, 1);
                         }
                         name = s;
@@ -61,8 +78,7 @@ void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportT
                         continue;
                         break;
                     case ImportType::Functions:
-                        address = std::stoul(s, nullptr, 16);
-                        m_functionAddresses.push_back(address);
+                        address = parseNumber(s, 16);
                         ++linePartsCounter;
                         continue;
                         break;
@@ -87,7 +103,12 @@ void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportT
             if (std::regex_match(s, matches, dataRegex)) {
                 data.type = matches[1].str();
                 data.name = matches[2].str();
-                data.size = std::stoul(matches[3].str());
+                data.size = parseNumber(matches[3].str()).value_or(0);
+            } else if (importType == ImportType::DataTypes) {
+                continue;
+            } else {
+                // It still takes the place of an argument.
+                data.type = data.name = "?";
             }
 
             switch (importType) {
@@ -113,7 +134,10 @@ void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportT
                 m_typeNames.push_back(name);
                 break;
             case ImportType::Functions:
-                m_functions[address] = func;
+                // Without an address, the line isn't a function.
+                if (!address) break;
+                m_functionAddresses.push_back(*address);
+                m_functions[*address] = func;
                 break;
             default:
                 break;
@@ -144,18 +168,12 @@ PCSX::Widgets::TypedDebugger::TypedDebugger(bool& show, std::vector<std::string>
       m_importDataTypesFileDialog(l_("Import data types"), favorites),
       m_importFunctionsFileDialog(l_("Import functions"), favorites) {
     m_listener.listen<PCSX::Events::ExecutionFlow::Reset>([this](const auto& event) {
+        g_emulator->m_debug->removeBreakpoints(m_watchBreakpoints);
         m_displayedWatchData.clear();
-        for (const auto* bp : m_watchBreakpoints) {
-            g_emulator->m_debug->removeBreakpoint(bp);
-        }
-        m_watchBreakpoints.clear();
         m_disabledInstructions.clear();
 
         m_displayedFunctionData.clear();
-        for (const auto* bp : m_functionBreakpoints) {
-            g_emulator->m_debug->removeBreakpoint(bp);
-        }
-        m_functionBreakpoints.clear();
+        g_emulator->m_debug->removeBreakpoints(m_functionBreakpoints);
         m_disabledFunctions.clear();
     });
 
@@ -179,14 +197,20 @@ PCSX::Widgets::TypedDebugger::TypedDebugger(bool& show, std::vector<std::string>
     });
 }
 
-void PCSX::Widgets::TypedDebugger::populate(WatchTreeNode* node) {
+PCSX::Widgets::TypedDebugger::~TypedDebugger() {
+    if (!m_watchBreakpoints.empty()) g_emulator->m_debug->removeBreakpoints(m_watchBreakpoints);
+    if (!m_functionBreakpoints.empty()) g_emulator->m_debug->removeBreakpoints(m_functionBreakpoints);
+}
+
+void PCSX::Widgets::TypedDebugger::populate(WatchTreeNode* node, const std::vector<std::string>& parents) {
     const auto type = node->type;
 
     const std::regex arrayRegex(R"((.*)\[(\d+)\])");
     std::smatch matches;
     if (std::regex_match(type, matches, arrayRegex)) {
         const auto elementType = matches[1].str();
-        const auto numChildren = std::stoul(matches[2].str());
+        const auto numChildren = parseNumber(matches[2].str()).value_or(0);
+        if (numChildren == 0) return;
 
         size_t elementSize = 0;
         if (m_structs.contains(elementType)) {
@@ -197,19 +221,23 @@ void PCSX::Widgets::TypedDebugger::populate(WatchTreeNode* node) {
             elementSize = node->size / numChildren;
         }
 
-        for (size_t i = 0; i < numChildren; ++i) {
+        for (size_t i = 0; i < std::min(numChildren, c_maxArrayElements); ++i) {
             WatchTreeNode newNode{elementType, std::string(node->name + "[" + std::to_string(i) + "]"), elementSize};
             node->children.push_back(newNode);
-            populate(&node->children.back());
+            populate(&node->children.back(), parents);
         }
     } else if (m_structs.contains(type)) {
+        // A structure can't hold itself, but the imported file can say that it does.
+        if (std::find(parents.begin(), parents.end(), type) != parents.end()) return;
+        auto path = parents;
+        path.push_back(type);
         const size_t numChildren = m_structs[type].size();
 
         for (size_t i = 0; i < numChildren; ++i) {
             const auto& field = m_structs[type][i];
             WatchTreeNode newNode{field.type, field.name, field.size};
             node->children.push_back(newNode);
-            populate(&node->children.back());
+            populate(&node->children.back(), path);
         }
     }
 }
@@ -342,7 +370,7 @@ std::string_view PCSX::Widgets::TypedDebugger::getFunctionNameFromInstructionAdd
     if (m_instructionAddressToFunctionMap.contains(address)) {
         return m_instructionAddressToFunctionMap[address];
     } else {
-        for (size_t i = 0; i < m_functionAddresses.size() - 1; ++i) {
+        for (size_t i = 0; i + 1 < m_functionAddresses.size(); ++i) {
             if (address >= m_functionAddresses[i] && address < m_functionAddresses[i + 1]) {
                 const auto knownAddress = m_functionAddresses[i];
                 m_instructionAddressToFunctionMap[address] = m_functions[knownAddress].name;
@@ -700,7 +728,8 @@ Arrays and pointers are specified as for data types)"));
                 import(fileContents.str(), importType);
 
                 if (importType == ImportType::DataTypes) {
-                    // Refresh displayed Watch data.
+                    // Refresh displayed Watch data. The breakpoints are for the old sizes and children.
+                    g_emulator->m_debug->removeBreakpoints(m_watchBreakpoints);
                     for (auto& data : m_displayedWatchData) {
                         // Refresh size.
                         const std::regex arrayRegex(R"((.*)\[(\d+)\])");
@@ -709,7 +738,7 @@ Arrays and pointers are specified as for data types)"));
                         size_t numberOfElements = 1;
                         if (std::regex_match(type, matches, arrayRegex)) {
                             type = matches[1].str();
-                            numberOfElements = std::stoul(matches[2].str());
+                            numberOfElements = parseNumber(matches[2].str()).value_or(0);
                         }
 
                         data.node.size = type.back() == '*' ? 4 : 0;
@@ -731,10 +760,6 @@ Arrays and pointers are specified as for data types)"));
     ImGui::SameLine();
     showReimportButton(_("Reimport functions from updated file"), m_functionsFile, ImportType::Functions);
 
-    uint8_t* const memData = g_emulator->m_mem->m_wram;
-    const uint32_t memSize = 1024 * 1024 * (g_emulator->settings.get<PCSX::Emulator::Setting8MB>() ? 8 : 2);
-    constexpr uint32_t memBase = 0x80000000;
-
     const float TEXT_BASE_WIDTH = ImGui::CalcTextSize("A").x;
     const float TEXT_BASE_HEIGHT = ImGui::GetTextLineHeightWithSpacing();
 
@@ -753,12 +778,12 @@ Arrays and pointers are specified as for data types)"));
             unsigned int addressInputValue = 0;
             sscanf(addressInputBuffer.c_str(), "%X", &addressInputValue);
 
-            static const char* type = nullptr;
-            if (ImGui::BeginCombo("Type##combo", type)) {
+            static std::string type;
+            if (ImGui::BeginCombo("Type##combo", type.c_str())) {
                 for (const auto& typeName : m_typeNames) {
-                    bool isSelected = (type == typeName.c_str());
+                    bool isSelected = (type == typeName);
                     if (ImGui::Selectable(typeName.c_str(), isSelected)) {
-                        type = typeName.c_str();
+                        type = typeName;
                     }
                     if (isSelected) {
                         ImGui::SetItemDefaultFocus();
@@ -779,7 +804,7 @@ Arrays and pointers are specified as for data types)"));
             }
 
             ImGui::SameLine();
-            if (numberToCreate > 0 && ImGui::Button("Add") && m_structs.contains(type)) {
+            if (numberToCreate > 0 && ImGui::Button("Add") && !type.empty() && m_structs.contains(type)) {
                 WatchTreeNode rootNode;
                 const auto inputType = createArray ? fmt::format("{}[{}]", type, numberToCreate) : type;
                 rootNode.type = inputType;
@@ -793,28 +818,23 @@ Arrays and pointers are specified as for data types)"));
             }
             ImGui::SameLine();
             if (ImGui::Button(_("Clear"))) {
+                g_emulator->m_debug->removeBreakpoints(m_watchBreakpoints);
                 m_displayedWatchData.clear();
-                for (const auto* bp : m_watchBreakpoints) {
-                    g_emulator->m_debug->removeBreakpoint(bp);
-                }
-                m_watchBreakpoints.clear();
             }
             if (m_watchBreakpoints.size() > 0) {
                 ImGui::SameLine();
                 if (ImGui::Button(_("Clear breakpoints"))) {
-                    for (const auto* bp : m_watchBreakpoints) {
-                        g_emulator->m_debug->removeBreakpoint(bp);
-                    }
-                    m_watchBreakpoints.clear();
+                    g_emulator->m_debug->removeBreakpoints(m_watchBreakpoints);
                 }
             }
             if (m_disabledInstructions.size() > 0) {
                 ImGui::SameLine();
                 if (ImGui::Button(_("Restore disabled instructions"))) {
+                    IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
                     for (const auto& instruction : m_disabledInstructions) {
                         const auto instructionAddress = instruction.first;
                         const auto& instructions = instruction.second;
-                        memcpy(memData + instructionAddress - memBase, instructions.data(), 4);
+                        memFile->writeAt(instructions.data(), 4, instructionAddress);
                     }
                     m_disabledInstructions.clear();
                 }
@@ -849,19 +869,17 @@ Arrays and pointers are specified as for data types)"));
             if (m_functionBreakpoints.size() > 0) {
                 ImGui::SameLine();
                 if (ImGui::Button(_("Clear breakpoints"))) {
-                    for (const auto* bp : m_functionBreakpoints) {
-                        g_emulator->m_debug->removeBreakpoint(bp);
-                    }
-                    m_functionBreakpoints.clear();
+                    g_emulator->m_debug->removeBreakpoints(m_functionBreakpoints);
                 }
             }
             if (m_disabledFunctions.size() > 0) {
                 ImGui::SameLine();
                 if (ImGui::Button(_("Restore disabled functions"))) {
+                    IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
                     for (const auto& function : m_disabledFunctions) {
                         const auto functionAddress = function.first;
                         const auto& instructionsToRestore = function.second;
-                        memcpy(memData + functionAddress - memBase, instructionsToRestore.data(), 8);
+                        memFile->writeAt(instructionsToRestore.data(), 8, functionAddress);
                     }
                     m_disabledFunctions.clear();
                 }
@@ -945,12 +963,11 @@ Arrays and pointers are specified as for data types)"));
                         ImGui::Text("%s", m_functions[currentAddress].name.c_str());
                         ImGui::TableSetColumnIndex(2);
                         auto breakpointButtonName = fmt::format(f_("Add breakpoint##{}"), row);
-                        PCSX::Debug::BreakpointInvoker invoker = [this, memBase, memData, memSize, currentAddress](
+                        PCSX::Debug::BreakpointInvoker invoker = [this, currentAddress](
                                                                      const PCSX::Debug::Breakpoint* self,
                                                                      uint32_t address, unsigned width,
                                                                      const char* cause) {
-                            address += memBase;
-                            const auto& func = m_functions[address];
+                            const auto& func = m_functions[currentAddress];
 
                             FunctionBreakpointData bpData;
                             static uint32_t id = 0;
@@ -994,10 +1011,11 @@ Arrays and pointers are specified as for data types)"));
                             // Next, we handle arguments passed on the stack.
                             const auto sp = regs.sp;
                             auto stackArgAddress = sp + 0x10;
+                            IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
 
                             for (int i = 4; i < func.arguments.size(); ++i) {
                                 const auto& arg = func.arguments[i];
-                                uint32_t argValue = *(uint32_t*)(memData + stackArgAddress - memBase);
+                                uint32_t argValue = memFile->readAt<uint32_t>(stackArgAddress);
 
                                 if (arg.type.back() == '*') {
                                     WatchTreeNode argNode{arg.type, arg.name, arg.size};

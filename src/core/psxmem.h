@@ -67,7 +67,9 @@ class Memory {
     // Returns whether any RAM address reads other memory than before.
     bool setLuts();
 
-    enum class ReadType { Data, Instr };
+    // Preserved is the emulator's read of the bytes SWL and SWR keep. It is a data read which, like the
+    // stores, leaves the scratchpad alone in data cache mode.
+    enum class ReadType { Data, Instr, Preserved };
 
     uint8_t read8(uint32_t address);
     uint16_t read16(uint32_t address);
@@ -187,10 +189,12 @@ class Memory {
         }
     }
 
+    // A bus error needs no enable bit, and sets bit 31 along with bit 15 (SCPH-1000, 1001, 5501 and 7001,
+    // nugget tests/dma/ram-edge). The IRQ comes from bit 31 going up.
     void dmaInterruptError() {
         uint32_t icr = readHardwareRegister<DMA_ICR>();
-        writeHardwareRegister<DMA_ICR>(icr | 0x00008000);
-        setIRQ(8);
+        writeHardwareRegister<DMA_ICR>(icr | 0x80008000);
+        if ((icr & 0x80000000) == 0) setIRQ(8);
     }
 
     template <unsigned n>
@@ -545,6 +549,8 @@ class Memory {
     // DMA channels only reach the first 8MB, where the RAM window is. The first address past it stops
     // the channel with a bus error (nugget tests/dma/ram-edge, SCPH-1000, 1001, 5501 and 7001).
     static constexpr uint32_t c_dmaWindow = 0x00800000;
+    // A zero in BCR's block count or block size is 10000h.
+    static constexpr uint32_t dmaCount(uint32_t field) { return field ? field : 0x10000; }
     bool dmaReaches(uint32_t address) const {
         return (address < c_dmaWindow) || (msanInitialized() && inMsanRange(address));
     }

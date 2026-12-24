@@ -335,6 +335,8 @@ class R3000Acpu {
         clean = true;
         return RunSliceResult::Unsupported;
     }
+    // True inside RunUntil and RunSlice, which run guest code at the caller's request, not in real time.
+    bool isRunningOnDemand() const { return m_inRunUntil; }
     // Asks the running RunSlice to end at its next clean boundary. A no-op outside one.
     void stopSlice() {
         if (m_inRunSlice) m_stopSlice = true;
@@ -750,15 +752,6 @@ Formula One 2001
 
     // The BIOS ROM through KUSEG or KSEG0. KSEG1 is not cached.
     static bool isCachedROM(uint32_t pc) { return (pc & 0x7ff80000) == 0x1fc00000; }
-
-    // Used by DMA into RAM, which drops the lines it overwrites. CPU stores do not get here.
-    inline void flushICacheLine(uint32_t pc) {
-        uint32_t pcBank = pc >> 24;
-        if (pcBank == 0x00 || pcBank == 0x80) {
-            uint32_t *tag = iCacheTag(pc);
-            *tag = SWAP_LE32(SWAP_LE32(*tag) & ~0xf);
-        }
-    }
 
     inline uint32_t readICache(uint32_t pc) {
         uint32_t pcBank = pc >> 24;

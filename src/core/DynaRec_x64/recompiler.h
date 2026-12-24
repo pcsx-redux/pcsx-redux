@@ -130,7 +130,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // through enterUncachedBlock, which compiles the block again if one of these words has changed.
     struct UncachedBlock {
         DynarecCallback code;
-        std::vector<std::pair<const uint32_t*, uint32_t>> words;
+        std::vector<std::pair<uint32_t, uint32_t>> words;  // Address and opcode
     };
     std::unordered_map<uint32_t, UncachedBlock> m_uncachedBlocks;
     UncachedBlock* m_uncachedBlock = nullptr;  // The one being compiled, if any
@@ -480,7 +480,11 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         if (pointer) m_directAccessCompiled = true;
         return pointer;
     }
-    const void* directRead(uint32_t addr) { return directAccess(PCSX::g_emulator->m_mem->pointerRead(addr)); }
+    static bool isCartridge(uint32_t addr) { return ((addr & 0x1fffffff) - 0x1f000000) < 0x800000; }
+    // A cartridge changes banks or answers with something else after a write, and the blocks stay.
+    const void* directRead(uint32_t addr) {
+        return isCartridge(addr) ? nullptr : directAccess(PCSX::g_emulator->m_mem->pointerRead(addr));
+    }
     const void* directWrite(uint32_t addr, int size) {
         return directAccess(PCSX::g_emulator->m_mem->pointerWrite(addr, size));
     }
@@ -577,6 +581,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         const uint32_t addr = address & 0x1fffffff;
         // RAM_SIZE: the rest of the block may read other memory at the same address.
         if (addr == 0x1f801060) return true;
+        // The same for code in a cartridge, which can change banks or answer with something else after a write.
+        if (isCartridge(addr) && isCartridge(m_pc)) return true;
         const uint32_t next = m_pc & 0x1fffffff;
         if (addr >= next && addr - next < window) return true;
         auto& memory = PCSX::g_emulator->m_mem;
