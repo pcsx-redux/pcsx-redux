@@ -563,8 +563,18 @@ Usage: {} input.json [-h] -o output.bin
     };
 
     std::atomic<unsigned> currentWorkUnit = 0;
+    // Leaving early waits for the workers: they use the variables above.
+    struct Workers {
+        std::atomic<unsigned>& next;
+        const unsigned end;
+        std::vector<std::thread> threads;
+        ~Workers() {
+            next = end;
+            for (auto& thread : threads) thread.join();
+        }
+    } workers{currentWorkUnit, filesCount};
     for (unsigned i = 0; i < threadCount; i++) {
-        std::thread t([&]() {
+        workers.threads.emplace_back([&]() {
             while (1) {
                 std::atomic_thread_fence(std::memory_order_acq_rel);
                 unsigned workUnitIndex = currentWorkUnit.fetch_add(1);
@@ -697,7 +707,6 @@ Usage: {} input.json [-h] -o output.bin
                 workUnit.semaphore.release();
             }
         });
-        t.detach();
     }
 
     auto putSectorLBA = [](uint8_t sector[2352], uint32_t lba) {

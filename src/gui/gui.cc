@@ -1482,20 +1482,23 @@ void PCSX::GUI::endFrame() {
     L.getfield("DrawImguiFrame", LUA_GLOBALSINDEX);
     if (!L.isnil()) {
         ScopedOnlyLog scopedOnlyLog(this);
-        try {
-            L.pcall();
-            bool gotGLerror = false;
-            for (const auto& error : m_glErrors) {
+        auto reportGLErrors = [this]() {
+            const auto errors = getGLerrors();
+            for (const auto& error : errors) {
                 m_luaConsole.addError(error);
                 if (g_system->getArgs().isLuaStdoutEnabled()) {
                     fputs(error.c_str(), stderr);
                     fputc('\n', stderr);
                 }
-                gotGLerror = true;
             }
-            m_glErrors.clear();
-            if (gotGLerror) throw("OpenGL error while running Lua code");
+            return !errors.empty();
+        };
+        try {
+            L.pcall();
+            if (reportGLErrors()) throw("OpenGL error while running Lua code");
         } catch (...) {
+            // Those that came before a Lua error, or the next shader callback gets them.
+            reportGLErrors();
             L.push("DrawImguiFrame");
             L.push();
             L.settable(LUA_GLOBALSINDEX);

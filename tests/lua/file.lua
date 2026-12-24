@@ -106,6 +106,11 @@ function TestFile:test_readIntoSmallSlice()
     lu.assertEquals(tonumber(f:readAt(slice, 100000, 6)), 5)
     lu.assertEquals(tostring(slice), 'world')
     lu.assertError(function() f:readAt(slice, 2 ^ 33, 0) end)
+    -- The file can be a view of the slice it is read into.
+    slice = helloFile():readAtToSlice(11, 0)
+    local view = Support.File.buffer(ffi.cast('uint8_t*', slice.data) + 6, 5, 'READ')
+    lu.assertEquals(tonumber(view:read(slice, 1000000)), 5)
+    lu.assertEquals(tostring(slice), 'world world')
     -- An error from the file leaves the size alone.
     slice = Support.File.createEmptySlice()
     lu.assertError(function() Support.File.failedFile():read(slice, 1024) end)

@@ -238,20 +238,18 @@ uint64_t readIntoSlice(PCSX::Slice* slice, uint64_t size, Reader&& reader) {
     const uint32_t had = slice->size();
     if (size <= had) return reader(slice->mutableData());
     if (size > std::numeric_limits<uint32_t>::max()) throw std::length_error("Slice would be larger than 4GB");
-    slice->resize(size);
-    void* const data = slice->mutableData();
-    if (!data) {
-        slice->reset();
-        throw std::bad_alloc();
+    // Not into the slice itself: the file can be a view of its memory.
+    PCSX::Slice read;
+    read.resize(size);
+    void* const data = read.mutableData();
+    if (!data) throw std::bad_alloc();
+    const ssize_t got = reader(data);
+    if (got > ssize_t(had)) {
+        read.resize(got);
+        *slice = std::move(read);
+    } else if (got > 0) {
+        memcpy(slice->mutableData(), data, got);
     }
-    ssize_t got;
-    try {
-        got = reader(data);
-    } catch (...) {
-        slice->resize(had);
-        throw;
-    }
-    slice->resize(std::max<uint32_t>(had, got < 0 ? 0 : got));
     return got;
 }
 uint64_t readFileToExistingSlice(LuaFile* wrapper, PCSX::Slice* slice, uint64_t size) {
