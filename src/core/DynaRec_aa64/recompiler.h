@@ -184,6 +184,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         unsigned count;
     } m_gteQueue;
     uint32_t m_gteWriteValues[3];  // Values of the queued writes, captured at issue
+    // Writes in m_gtePending land while the first two instructions of a block run. When one of the two uses the GTE,
+    // they land one instruction at a time, otherwise all of them at the start. Instructions left to go.
+    unsigned m_gteEntryWindow;
+    static bool usesGTE(uint32_t code) {
+        if ((code >> 26) == 0x3a) return true;  // SWC2
+        // Commands, MFC2 and CFC2
+        return ((code >> 26) == 0x12) && ((code & 0x02000000) || (((code >> 21) & 0x1d) == 0));
+    }
 
     enum class LoadDelayDependencyType { NoDependency, DependencyInsideBlock, DependencyAcrossBlocks };
 
@@ -736,7 +744,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void tickGTEWrites();
     static void gteCommandWrapper(DynaRecCPU* that, uint32_t code);
     void drainGTEWrites();
-    static void drainGTEWritesWrapper(DynaRecCPU* that) { that->drainGTEWrites(); }
+    void emitGTEPendingCall(void (*func)(DynaRecCPU* that));
+    static void drainGTEPendingWrapper(DynaRecCPU* that) { that->drainGTEWrites(); }
+    static void tickGTEPendingWrapper(DynaRecCPU* that) { that->gteTickWrites(); }
+    void emitGTEAppendQueue();
+    // info is the register, with bit 5 set for control registers, and the countdown from bit 8 on.
+    static void appendGTEPendingWrapper(DynaRecCPU* that, uint32_t value, uint32_t info) {
+        that->gteQueueWrite({value, info & 31, (info & 32) != 0, info >> 8});
+    }
 
     template <int size, bool signExtend>
     void recompileLoad(uint32_t code);

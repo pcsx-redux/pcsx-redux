@@ -35,6 +35,16 @@ void DynaRecCPU::drainGTEWrites() {
     m_gtePendingCount = 0;
 }
 
+// Calls func if there are writes in m_gtePending.
+void DynaRecCPU::emitGTEPendingCall(void (*func)(DynaRecCPU* that)) {
+    Label none;
+    gen.Ldr(w4, MemOperand(contextPointer, GTE_PENDING_COUNT_OFFSET));
+    gen.Cbz(w4, &none);
+    loadThisPointer(arg1.X());
+    callFunc(func);
+    gen.L(none);
+}
+
 // Writes w0 to a GTE register the way GTE::MTC2 and GTE::CTC2 do. Clobbers w0 to w3.
 void DynaRecCPU::emitGTEWrite(bool ctrl, unsigned reg) {
     if (ctrl) {
@@ -122,6 +132,11 @@ void DynaRecCPU::queueGTEWrite(bool ctrl, unsigned reg, bool isConst, uint32_t v
 
 // Runs after each compiled instruction, like the interpreter's tick after each executed one.
 void DynaRecCPU::tickGTEWrites() {
+    if (m_gteEntryWindow) {
+        m_gteEntryWindow--;
+        prepareForCall();
+        emitGTEPendingCall(tickGTEPendingWrapper);
+    }
     auto& q = m_gteQueue;
     for (unsigned i = 0; i < q.count; i++) q.writes[i].countdown--;
     while (q.count && q.writes[0].countdown == 0) {
@@ -153,14 +168,32 @@ void DynaRecCPU::emitGTESpillQueue() {
     gen.Str(w0, MemOperand(contextPointer, GTE_PENDING_COUNT_OFFSET));
 }
 
+// Copies the writes in flight to m_gtePending, after what is in there.
+void DynaRecCPU::emitGTEAppendQueue() {
+    const auto& q = m_gteQueue;
+    for (unsigned i = 0; i < q.count; i++) {
+        const auto& w = q.writes[i];
+        if (w.isConst) {
+            gen.Mov(arg2, w.value);
+        } else {
+            gen.Ldr(arg2, MemOperand(contextPointer, GTE_WRITE_VALUE_OFFSET(w.slot)));
+        }
+        gen.Mov(arg3, w.reg | (w.ctrl ? 32 : 0) | (w.countdown << 8));
+        loadThisPointer(arg1.X());
+        callFunc(appendGTEPendingWrapper);
+    }
+}
+
 // Leaves the writes still in flight in m_gtePending for whatever runs next, or commits them all with commitAll,
-// up to two instructions early.
+// up to two instructions early. The guest registers have to be written back.
 void DynaRecCPU::emitGTEFlushQueue(bool commitAll) {
     const auto& q = m_gteQueue;
-    if (q.count == 0) return;
     if (commitAll) {
+        if (m_gteEntryWindow) emitGTEPendingCall(drainGTEPendingWrapper);
         for (unsigned i = 0; i < q.count; i++) emitGTECommit(q.writes[i]);
-    } else {
+    } else if (m_gteEntryWindow) {
+        emitGTEAppendQueue();  // There may be older ones
+    } else if (q.count) {
         emitGTESpillQueue();
     }
 }
@@ -173,13 +206,18 @@ void DynaRecCPU::recCOP2(uint32_t code) {
     emitCu2Check();
     const auto func = m_recGTE[code & 0x3f];  // Look up the opcode in our decoding LUT
     auto& q = m_gteQueue;
-    if ((code & 0x02000000) == 0 || q.count == 0 || func == &DynaRecCPU::recUnknown) {
+    if ((code & 0x02000000) == 0 || (q.count == 0 && !m_gteEntryWindow) || func == &DynaRecCPU::recUnknown) {
         (*this.*func)(code);  // Jump into the handler to recompile it
         return;
     }
 
     // A GTE command with writes in flight: hand them to m_gtePending and run the command through the shared model
-    emitGTESpillQueue();
+    if (m_gteEntryWindow) {
+        prepareForCall();
+        emitGTEAppendQueue();
+    } else {
+        emitGTESpillQueue();
+    }
     q.count = 0;
     loadThisPointer(arg1.X());
     gen.Mov(arg2, code);

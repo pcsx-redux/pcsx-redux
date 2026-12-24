@@ -188,6 +188,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     } m_gteQueue;
     uint32_t m_gteWriteValues[3];  // Values of the queued writes, captured at issue
     uint8_t m_gteWriteLive;        // Bit n set: the write in slot n is still in flight
+    // Writes in m_gtePending land while the first two instructions of a block run. When one of the two uses the GTE,
+    // they land one instruction at a time, otherwise all of them at the start. Instructions left to go.
+    unsigned m_gteEntryWindow;
+    static bool usesGTE(uint32_t code) {
+        if ((code >> 26) == 0x3a) return true;  // SWC2
+        // Commands, MFC2 and CFC2
+        return ((code >> 26) == 0x12) && ((code & 0x02000000) || (((code >> 21) & 0x1d) == 0));
+    }
 
     const int MAX_BLOCK_SIZE = 50;
 
@@ -713,7 +721,18 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void tickGTEWrites();
     static void gteCommandWrapper(DynaRecCPU* that, uint32_t code, uint32_t liveBits);
     void drainGTEWrites();
-    static void drainGTEWritesWrapper(DynaRecCPU* that) { that->drainGTEWrites(); }
+    void emitGTEPendingCall(void (*func)(DynaRecCPU* that, uint32_t cycles));
+    static void drainGTEPendingWrapper(DynaRecCPU* that, uint32_t) { that->drainGTEWrites(); }
+    static void tickGTEPendingWrapper(DynaRecCPU* that, uint32_t) { that->gteTickWrites(); }
+    void emitGTESpill(const GTEQueuedWrite& write, unsigned i);
+    void emitGTEAppendPending(const GTEQueuedWrite& write);
+    // info is the register, with bit 5 set for control registers, and the countdown from bit 8 on.
+    static void appendGTEPendingWrapper(DynaRecCPU* that, uint32_t value, uint32_t info) {
+        that->gteQueueWrite({value, info & 31, (info & 32) != 0, info >> 8});
+    }
+    static void stallGTEPendingWrapper(DynaRecCPU* that, uint32_t cycles) {
+        if (that->m_regs.cycle + cycles < that->m_regs.gteReady) that->drainGTEWrites();
+    }
     void emitMuldivStall();
     void emitMuldivNow();
     void emitMuldivStart(uint32_t latency);
