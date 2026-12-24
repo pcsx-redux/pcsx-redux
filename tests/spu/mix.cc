@@ -1676,9 +1676,133 @@ TEST_F(SPUMix, PitchZeroHoldsTheLastSampleHeard) {
             write(base + 4, 0);
             m_emulator->m_cpu->m_regs.cycle -= cycles;
             const auto after = mix(50);
-            const int held = cycles == 170 ? before[2 * 98] : before[2 * 99];
-            EXPECT_NE(before[2 * 98], before[2 * 99]);
-            for (int i = 0; i < 50; i++) EXPECT_EQ(after[2 * i], held) << pitch << " " << cycles << " " << i;
+            // after[0] is the sample of the write.
+            const int held = cycles == 170 ? before[2 * 99] : after[0];
+            EXPECT_NE(before[2 * 99], after[0]);
+            for (int i = 1; i < 50; i++) EXPECT_EQ(after[2 * i], held) << pitch << " " << cycles << " " << i;
         }
     }
+}
+
+// A pitch written before the voice's turn is the same as one written after its turn a sample earlier, but for the
+// sample in between, which is out already. Steps of up to 3FFFh take more than the four samples that are read at
+// a time, and going back takes samples the voice is past already. A state taken in between changes nothing.
+TEST_F(SPUMix, APitchBeforeTheTurnCatchesUp) {
+    std::vector<uint16_t> blocks(24 * 8, 0);
+    uint32_t noise = 1;
+    for (int b = 0; b < 24; b++) {
+        blocks[b * 8] = b == 0 ? 0x0400 : b == 23 ? 0x0300 : 0;
+        for (int h = 1; h < 8; h++) blocks[b * 8 + h] = (noise = noise * 1664525 + 1013904223) >> 16;
+    }
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+    const auto play = [&](uint16_t from, uint16_t to, int at, bool before, bool reload) {
+        mix(20 + (m_sample & 1));
+        upload(0x1080, blocks);
+        write(base + 0, 0x3fff);
+        write(base + 2, 0x3fff);
+        write(base + 4, from);
+        write(base + 6, 0x1080 >> 3);
+        write(base + 8, 0x000f);
+        write(base + 10, 0x1fc0);
+        write(H_SPUon1, 1 << 15);
+        mix(40 + at - (before ? 0 : 1));
+        const uint32_t cycles = before ? 170 : 700;
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(base + 4, to);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+        if (!before) mix(1);
+        if (reload) {
+            mix(1);
+            catchUp();
+            m_spu->save(*state);
+            // Another voice's worth of samples in between.
+            mix(100);
+            m_spu->load(*state);
+            follow();
+            // catchUp() has had the first sample.
+            return mix(59);
+        }
+        auto out = mix(61);
+        out.erase(out.begin(), out.begin() + 2);
+        return out;
+    };
+    constexpr uint16_t pitches[][2] = {
+        {0x0400, 0x3fff}, {0x1000, 0x3800}, {0x2000, 0}, {0x3fff, 0x0100}, {0x3000, 0x2c00}};
+    // The simple interpolation has no way back for its ramp.
+    for (const int mode : {2, 3, 0}) {
+        m_spu->setCfg(nlohmann::json{{"SPU", {{"Interp", mode}}}});
+        for (const auto& pitch : pitches) {
+            for (int at = 0; at < 16; at++) {
+                const auto wanted = play(pitch[0], pitch[1], at, false, false);
+                EXPECT_EQ(play(pitch[0], pitch[1], at, true, false), wanted)
+                    << mode << " " << pitch[0] << " " << pitch[1] << " " << at;
+                if (at < 4) {
+                    const std::vector<int16_t> rest(wanted.begin() + 2, wanted.end());
+                    EXPECT_EQ(play(pitch[0], pitch[1], at, true, true), rest) << "reloaded " << pitch[1] << " " << at;
+                }
+            }
+        }
+    }
+}
+
+// It moves what the voice reads like one written after the turn in the sample before: ENDX, the end of the
+// sample and IRQ9 come when they come then.
+TEST_F(SPUMix, APitchBeforeTheTurnMovesTheReads) {
+    // Four blocks, no repeat.
+    std::vector<uint16_t> blocks(4 * 8, 0x5555);
+    for (int b = 0; b < 4; b++) blocks[b * 8] = b == 0 ? 0x0400 : b == 3 ? 0x0100 : 0;
+    constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+    // What the CPU sees after each sample.
+    const auto play = [&](uint16_t from, uint16_t to, int at, uint32_t irq, bool before) {
+        mix(20 + (m_sample & 1));
+        write(H_SPUctrl, 0xc000);
+        upload(0x1080, blocks);
+        write(H_SPUirqAddr, irq >> 3);
+        write(base + 0, 0x3fff);
+        write(base + 4, from);
+        write(base + 6, 0x1080 >> 3);
+        write(base + 8, 0x000f);
+        write(base + 10, 0x1fc0);
+        write(H_SPUon1, 1 << 15);
+        mix(14);
+        write(H_SPUctrl, 0xc040);
+        mix(at + (before ? 1 : 0));
+        const uint32_t cycles = before ? 170 : 700;
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(base + 4, to);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+        if (!before) mix(1);
+        std::vector<uint32_t> seen;
+        for (int i = 0; i < 130; i++) {
+            mix(1);
+            seen.push_back((m_spu->readRegister(H_SPUstat) & 0x40) | (m_spu->readRegister(H_SPUMute1) >> 15) |
+                           uint32_t(m_spu->readRegister(base + 12)) << 16);
+        }
+        // Ends the voice, wherever it is.
+        write(H_SPUctrl, 0);
+        return seen;
+    };
+    struct Write {
+        uint16_t from, to;
+        int until;
+    };
+    // The last one goes on past the end of the sample.
+    constexpr Write writes[] = {{0x1000, 0, 40}, {0x3000, 0x0100, 40}, {0x1000, 0x3800, 125}};
+    int late = 0;
+    for (const int mode : {2, 0}) {
+        m_spu->setCfg(nlohmann::json{{"SPU", {{"Interp", mode}}}});
+        for (const auto& w : writes) {
+            for (int at = 0; at < w.until; at++) {
+                for (const uint32_t irq : {0x1098, 0x10a0}) {
+                    const auto wanted = play(w.from, w.to, at, irq, false);
+                    EXPECT_EQ(play(w.from, w.to, at, irq, true), wanted)
+                        << mode << " " << w.from << " " << w.to << " " << at << " " << irq;
+                    late += !(wanted.front() & 0x40) && (wanted.back() & 0x40);
+                }
+            }
+        }
+    }
+    // The interrupt came after the write in some.
+    EXPECT_GT(late, 20);
 }

@@ -285,6 +285,7 @@ class impl final : public SPUInterface {
     void checkVoiceIrq(SPUCHAN *voice);
     void watchVoiceIrq(SPUCHAN *voice);
     void triggerIrq();
+    int takeOwed(SPUCHAN *voice);
     void walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *modulator);
     void captureVoiceSilence(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int fromSample, int n);
     void captureVoiceSample(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int sample);

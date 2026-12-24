@@ -217,7 +217,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
         s_chan[i].volume.loadFrom(data.get<Chan::LeftVolume>(), data.get<Chan::RightVolume>(),
                                   data.get<Chan::LeftVolRaw>(), data.get<Chan::RightVolRaw>());
         s_chan[i].interp.loadFrom(data.get<Chan::SB>().value.data(), data.get<Chan::spos>(), data.get<Chan::sinc>());
-        if (s_chan[i].adpcm.readoutStarted()) s_chan[i].interp.loadedAdvanced();
+        s_chan[i].interp.loadedAdvanced(s_chan[i].adpcm.readouts(), settings.get<Interpolation>());
         // Older states hold the pitch saturated at 3FFFh. The register file has it as written.
         const uint16_t pitch = regArea[(i * 0x10 + 4) >> 1];
         auto &rawPitch = s_chan[i].data.get<Chan::RawPitch>().value;
@@ -399,7 +399,7 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.queued = in.get<SaveStates::ECPLeft>().value;
             cp.pos = in.get<SaveStates::ECPPos>().value;
             cp.pitchStep = in.get<SaveStates::ECPPitchStep>().value;
-            cp.stepped[0] = cp.stepped[1] = cp.pitchStep;
+            for (int j = 0; j < 2; j++) cp.stepped[j] = s_chan[i].interp.advanced(j, cp.pitchStep);
             cp.ended = in.get<SaveStates::ECPEnded>().value;
             cp.untracked = in.get<SaveStates::ECPUntracked>().value;
             cp.keyOnBlock = in.get<SaveStates::ECPKeyOnBlock>().value;
@@ -442,7 +442,7 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
         cp.ignoreLoop = s_chan[i].data.get<Chan::IgnoreLoop>().value;
         cp.pos = s_chan[i].interp.position();
         cp.pitchStep = m_pitchShadow[i] << 4;
-        cp.stepped[0] = cp.stepped[1] = cp.pitchStep;
+        for (int j = 0; j < 2; j++) cp.stepped[j] = s_chan[i].interp.advanced(j, cp.pitchStep);
         cp.keyOnBlock = cp.block;
         cp.keyOnLoop = cp.loop;
     }

@@ -67,7 +67,7 @@ inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
     auto &ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
     checkVoiceIrq(voice);
     voice->adpcm.latchLoopStart(ignoreLoop);
-    if (voice->adpcm.wantsGroup(readAhead())) voice->adpcm.readGroup(spuRamBase, ignoreLoop);
+    if (voice->adpcm.wantsGroup(takeOwed(voice))) voice->adpcm.readGroup(spuRamBase, ignoreLoop);
     watchVoiceIrq(voice);
     ignoreLoop = false;
     const uint8_t *loop = voice->adpcm.loop();
@@ -248,6 +248,17 @@ uint64_t PCSX::SPU::impl::samplesWithoutIrq() const {
     return least;
 }
 
+// A pitch written before the voice's turn changes a step that is taken already (SetPitchApply). Takes what
+// the sample before would have had with it, and returns the readAhead() that makes up for what it would not.
+int PCSX::SPU::impl::takeOwed(SPUCHAN *voice) {
+    int owed = voice->interp.takenShort();
+    for (; owed > 0 && voice->adpcm.queued() > 0; owed--) {
+        voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>());
+        voice->interp.tookSample();
+    }
+    return readAhead() + std::min(owed, 0);
+}
+
 // The part of an output sample that a voice always does, heard or not: read on in sound RAM and move the
 // samples it owes into the interpolation window. IRQ9 and ENDX show the read of the sample before.
 void PCSX::SPU::impl::readVoice(int ch, SPUCHAN *voice) {
@@ -256,17 +267,18 @@ void PCSX::SPU::impl::readVoice(int ch, SPUCHAN *voice) {
     checkVoiceIrq(voice);
     const bool ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
     adpcm.latchLoopStart(ignoreLoop);
+    const int ahead = takeOwed(voice);
     // The voice is silent from this very sample on, with the last ones of the block still to come.
     const auto end = [&] {
         if (AdpcmDecoder::silences(adpcm.flags())) voice->adsr.kill();
     };
-    if (adpcm.blockDone() && !adpcm.wantsGroup(readAhead())) end();
-    if (adpcm.endsNext() && adpcm.wantsGroup(readAhead())) {
+    if (adpcm.blockDone() && !adpcm.wantsGroup(ahead)) end();
+    if (adpcm.endsNext() && adpcm.wantsGroup(ahead)) {
         adpcm.takeEndsNext();
         adpcm.setEndPending();
         voice->adsr.kill();
     }
-    while (adpcm.wantsGroup(readAhead())) {
+    while (adpcm.wantsGroup(ahead)) {
         if (!adpcm.readGroup(spuRamBase, ignoreLoop)) continue;
         if (AdpcmDecoder::ends(adpcm.flags())) adpcm.setEndPending();
         end();

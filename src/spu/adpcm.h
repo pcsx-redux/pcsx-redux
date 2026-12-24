@@ -96,9 +96,9 @@ class AdpcmDecoder {
     bool readoutLeads() const {
         return startupDelayActive() && m_keyOnAge >= m_keyOnService + kKeyOnSilentSamples - kKeyOnReadoutLead;
     }
-    // Whether it has run on a sample already.
-    bool readoutStarted() const {
-        return m_keyOnAge > m_keyOnService + kKeyOnSilentSamples - kKeyOnReadoutLead;
+    // On how many samples it has run already, 2 for that many or more.
+    int readouts() const {
+        return std::clamp(m_keyOnAge - m_keyOnService - (kKeyOnSilentSamples - kKeyOnReadoutLead), 0, 2);
     }
     // Whether a key-on or key-off landing now is lost on this voice.
     bool ignoresKeys() const { return startupDelayActive() && m_keyOnAge <= m_keyOnService + 1; }

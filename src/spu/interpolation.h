@@ -21,6 +21,8 @@
 
 #include <stdint.h>
 
+#include <algorithm>
+
 #include "support/protobuf.h"
 
 namespace PCSX {
@@ -107,8 +109,12 @@ class Interpolator {
         m_spos += more;
         return more;
     }
-    // After loadFrom(), for a voice whose readout had started.
-    void loadedAdvanced() { m_advanced[0] = m_advanced[1] = m_sinc; }
+    // How many samples more, or fewer, the last output would have taken if its step had been the one
+    // advanceAgain() has put there. What the voice reads next goes by that.
+    int32_t takenShort() const { return m_advanced[0] == kNotAdvanced ? 0 : (m_spos - m_advanced[0]) >> 16; }
+    // After loadFrom(), for a voice that has advanced `count` times since its key-on, or twice and more. An
+    // older state has neither the steps nor the samples before the window.
+    void loadedAdvanced(int count, int interpolationType);
     // How many samples from the next one on it takes until `count` of the voice's have been used, at this
     // pitch step. The one that uses the last of them does not count.
     uint64_t samplesToUse(int64_t count, int32_t step) const {
@@ -147,6 +153,9 @@ class Interpolator {
     // used to live, so old states keep loading.
     void saveTo(Protobuf::Int32 *sb, Protobuf::Int32 &spos, Protobuf::Int32 &sinc) const {
         for (int i = 0; i < kStateSlots; i++) sb[28 + i].value = m_state[i];
+        for (int i = 0; i < 2; i++) sb[kSteppedSlot + i].value = m_advanced[i] + 1;
+        for (unsigned i = 0; i < kSavedHistory; i++)
+            sb[kHistorySlot + i].value = m_history[(m_historyAt + ~i) % kHistory];
         spos.value = m_spos;
         sinc.value = m_sinc;
     }
@@ -154,7 +163,15 @@ class Interpolator {
         for (int i = 0; i < kStateSlots; i++) m_state[i] = sb[28 + i].value;
         m_spos = spos.value;
         m_sinc = sinc.value;
-        m_advanced[0] = m_advanced[1] = kNotAdvanced;
+        // Older states have neither, see loadedAdvanced().
+        for (int i = 0; i < 2; i++)
+            m_advanced[i] = std::clamp<int32_t>(sb[kSteppedSlot + i].value - 1, kNotAdvanced, kMaxPitch << 4);
+        for (unsigned i = 0; i < kSavedHistory; i++)
+            m_history[(m_historyAt + ~i) % kHistory] = sb[kHistorySlot + i].value;
+    }
+    // The last step taken, or the one before it, and `none` if there is none since the key-on.
+    int32_t advanced(int which, int32_t none) const {
+        return m_advanced[which] == kNotAdvanced ? none : m_advanced[which];
     }
 
     // Post-load fixup. A state does not record which interpolation mode wrote it.
@@ -179,8 +196,13 @@ class Interpolator {
     static constexpr int32_t kNotAdvanced = -1;
     // The steps of the last two advance() since the key-on, the last one first.
     int32_t m_advanced[2] = {kNotAdvanced, kNotAdvanced};
-    // The last samples taken, under gauss, for a position that went back. Not saved.
-    static constexpr int kHistory = 16;
+    // The last samples taken, for a position that went back. That is by two steps of less than 4 at most,
+    // one of which has not been taken yet.
+    static constexpr unsigned kHistory = 16;
+    static constexpr unsigned kSavedHistory = 8;
+    // After the slots of AdpcmDecoder.
+    static constexpr int kSteppedSlot = 41;
+    static constexpr int kHistorySlot = 43;
     int16_t m_history[kHistory] = {};
     unsigned m_historyAt = 0;
 };
