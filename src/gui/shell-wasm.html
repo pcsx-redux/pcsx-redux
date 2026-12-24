@@ -316,6 +316,10 @@
               }).catch(() => {}).finally(() => { asked = false; });
             }, 1000);
           }
+          // Asked for desktop pages, Android calls itself Linux.
+          var android = /Android/.test(navigator.userAgent) ||
+            (/Linux/.test(navigator.userAgent) && matchMedia('(pointer: coarse)').matches);
+          if (android && navigator.mediaSession) beAPlayer();
         }],
         totalDependencies: 0,
         monitorRunDependencies(left) {
@@ -324,6 +328,85 @@
         }
       };
       setStatus('Downloading...');
+
+      // Android gives the buttons of a headset, and the "play" many speakers send when they connect, to
+      // the app that played last. A page with nothing but Web Audio isn't one, so a speaker started the
+      // phone's music in the middle of a game. A media element makes this page a player. It plays ten
+      // seconds of silence in a loop, as Chrome leaves out anything shorter than five.
+      function beAPlayer() {
+        var rate = 8000, size = 10 * rate, wav = new DataView(new ArrayBuffer(44 + size));
+        var text = (at, s) => [...s].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+        text(0, 'RIFF'); wav.setUint32(4, 36 + size, true); text(8, 'WAVEfmt '); wav.setUint32(16, 16, true);
+        wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, rate, true);
+        wav.setUint32(28, rate, true); wav.setUint16(32, 1, true); wav.setUint16(34, 8, true);
+        text(36, 'data'); wav.setUint32(40, size, true); new Uint8Array(wav.buffer, 44).fill(128);
+        var url = URL.createObjectURL(new Blob([wav.buffer], { type: 'audio/wav' }));
+
+        // wanted: this page made the element play. taken: something else has stopped it since.
+        // refused: the sound can't be had, and the program runs without the element.
+        var element = null, wanted = false, taken = false, refused = false, tapped = 0;
+        var running = () => !!Module.ccall('pcsxIsRunning', 'number', [], []);
+        var pause = (why) => Module.ccall('pcsxPause', null, ['string'], [why]);
+        var resume = () => {
+          taken = false;
+          Module.ccall('pcsxResume', null, [], []);
+          follow();
+        };
+        // Another app plays now, a call came in, or a headset was unplugged.
+        var lose = () => {
+          wanted = false;
+          // Stopped again right after a tap: in a call, nobody else gets the sound.
+          refused = Date.now() - tapped < 2000;
+          if (refused) return;
+          taken = true;
+          sayWhy();
+        };
+        var sayWhy = () => pause('Paused, as the sound was interrupted. Tap the screen to go on.');
+        // The element plays while a program runs, and is there only while the page is in front: nothing
+        // runs behind another app, and the buttons are not for this page then.
+        var follow = () => {
+          if (document.visibilityState !== 'visible') {
+            wanted = refused = false;
+            if (element) element.src = '';
+            element = null;
+          } else if (!running()) {
+            wanted = refused = false;
+            if (element) element.pause();
+          } else if (refused) {
+            return;
+          } else if (wanted && element.paused) {
+            // Its event is still on the way. Playing it now would take the sound back.
+            lose();
+          } else {
+            taken = false;
+            wanted = true;
+            if (!element) {
+              var mine = element = new Audio(url);
+              mine.loop = true;
+              mine.addEventListener('pause', () => { if (mine === element && wanted && running()) lose(); });
+              // The call is over, and Android goes on with what it stopped.
+              mine.addEventListener('play', () => { if (mine === element && taken) resume(); });
+            }
+            // Refused until the page has been touched.
+            if (element.paused) element.play().catch((e) => { if (e.name === 'NotAllowedError') wanted = false; });
+          }
+        };
+        setInterval(follow, 500);
+        document.addEventListener('visibilitychange', () => {
+          follow();
+          // What was said before is gone from the screen by now.
+          if (taken && document.visibilityState === 'visible') sayWhy();
+        });
+        document.addEventListener('pointerdown', () => {
+          if (!taken) return;
+          tapped = Date.now();
+          resume();
+        }, true);
+        navigator.mediaSession.metadata = new MediaMetadata({ title: document.title });
+        navigator.mediaSession.setActionHandler('play', resume);
+        navigator.mediaSession.setActionHandler('pause', () => { pause(''); follow(); });
+      }
+
       window.onerror = window.onunhandledrejection = () => {
         // TODO: do not warn on ok events like simulating an infinite loop or exitStatus
         setStatus('Exception thrown, see JavaScript console');
