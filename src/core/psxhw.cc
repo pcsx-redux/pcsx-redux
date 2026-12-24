@@ -104,6 +104,8 @@ PCSX::HW::StoreWidth PCSX::HW::storeWidth(uint32_t address) {
 void PCSX::HW::writeSerial(uint32_t hwadd, uint32_t bus) {
     const uint16_t value = (hwadd & 2) ? bus >> 16 : bus;
     hwadd &= ~1;
+    // Nothing is there, it reads as 0.
+    if (hwadd == 0x1f80104c) return;
     // For the debugger, which doesn't read the ports.
     uint16_t* ptr = (uint16_t*)&g_emulator->m_mem->m_hard[hwadd & 0xffff];
     *ptr = SWAP_LEu16(value);
