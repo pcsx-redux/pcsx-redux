@@ -449,9 +449,10 @@ void PCSX::Widgets::MemoryObserver::draw(const char* title) {
                         auto showValue = [&](int column, int64_t value) {
                             ImGui::TableSetColumnIndex(column);
                             if (displayAsFixedPoint) {
-                                ImGui::Text(valueDisplayFormat, value >> 12, value & 0xfff);
+                                ImGui::Text(valueDisplayFormat, static_cast<int32_t>(value >> 12),
+                                            static_cast<int32_t>(value & 0xfff));
                             } else {
-                                ImGui::Text(valueDisplayFormat, value);
+                                ImGui::Text(valueDisplayFormat, static_cast<int32_t>(value));
                             }
                         };
                         showValue(1, memValue);

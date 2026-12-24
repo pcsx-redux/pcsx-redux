@@ -26,6 +26,7 @@
 #include "support/file.h"
 #include "support/mem4g.h"
 #include "support/tool-args.h"
+#include "support/tool-output.h"
 #include "supportpsx/binloader.h"
 
 int main(int argc, char** argv) {
@@ -82,6 +83,10 @@ Valid input binary files can be in the following formats:
         fmt::print("File {} is invalid.\n", input);
         return -1;
     }
+    if (memory->actualSize() == 0) {
+        fmt::print("File {} has nothing to load.\n", input);
+        return -1;
+    }
 
     uint32_t tload = memory->lowestAddress();
     uint32_t pc = info.pc.value_or(0);
@@ -111,7 +116,7 @@ Valid input binary files can be in the following formats:
     uint32_t size = memory->actualSize();
     size = (size + 2047) & ~2047;
 
-    PCSX::IO<PCSX::File> out = new PCSX::PosixFile(output.value().c_str(), PCSX::FileOps::TRUNCATE);
+    PCSX::IO<PCSX::File> out(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
 
     out->write<uint64_t>(0x45584520582d5350);
     out->write<uint32_t>(0);
@@ -131,6 +136,7 @@ Valid input binary files can be in the following formats:
 
     auto data = memory.asA<PCSX::File>()->readAt(size, tload);
     out->write(std::move(data));
+    if (!PCSX::ToolOutput::write(output.value(), out.asA<PCSX::BufferFile>())) return -1;
 
     fmt::print(R"(
 Input file: {}

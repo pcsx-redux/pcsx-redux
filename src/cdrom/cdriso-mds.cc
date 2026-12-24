@@ -73,6 +73,11 @@ bool PCSX::CDRIso::parsemds(const char *isofileString) {
     offset += 14;
     fi->rSeek(offset, SEEK_SET);
     s = fi->read<uint16_t>();
+    if ((s == 0) || (s >= MAXTRACKS)) {
+        PCSX::g_system->printf("bad track count in mds: %u\n", s);
+        clearTracks();
+        return false;
+    }
     m_numtracks = s;
 
     // get offset to track blocks

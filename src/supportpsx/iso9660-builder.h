@@ -43,7 +43,10 @@ class ISO9660Builder {
     ISO9660Builder(IO<File> out) : m_out(out) { m_pvd.reset(); }
     bool failed() { return !m_out || m_out->failed(); }
     IEC60908b::MSF getCurrentLocation() { return m_location; }
-    void writeLicense(IO<File> licenseFile = nullptr);
+    // Whether writeLicense would take this file.
+    static bool isLicense(IO<File> licenseFile);
+    // Returns false, leaving the license sectors zeroed, if a file is given but isn't a license.
+    bool writeLicense(IO<File> licenseFile = nullptr);
     IEC60908b::MSF writeSector(const uint8_t* sectorData, IEC60908b::SectorMode mode) {
         return writeSectorAt(sectorData, m_location++, mode);
     }

@@ -121,8 +121,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "nugget";
-      rev = "206c8bcc30dfe00cd00352f84ac966050bd13236";
-      hash = "sha256-MFyQ6FHOLFagyPPlQSnM/9O29pwaVZaxZbWotyjz8As=";
+      rev = "33e8adeae0f242d16128e98df7cf5c353d398e63";
+      hash = "sha256-4Bx2spqQ0k1mFDB6oTPHUj1ZnUjIKtiI0vNdfZYP5xc=";
       dest = "src/mips";
     })
     ({
@@ -134,8 +134,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "pocketstation";
-      rev = "b9b813c5d89e18c8b91b71ded46678ed047a0326";
-      hash = "sha256-QuP3XTUrJjPzImZyFwvXOm5U2UQhBUTqcPRrs1hTo7w=";
+      rev = "a521a555a11b1122dbbf543b9e21e3dce2e122e2";
+      hash = "sha256-CCOIf+nrS0CYEYvvE5sqgLpMJjJMZHUTDvrIGxo91OU=";
       dest = "src/pocketstation";
     })
   ] ++ lib.optional stdenv.hostPlatform.isAarch {

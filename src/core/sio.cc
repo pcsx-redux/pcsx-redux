@@ -306,7 +306,8 @@ void PCSX::SIO::writePad(uint8_t value) {
             break;
 
         case Pads::PAD_STATE_READ_DATA:
-            m_bufferIndex++;
+            // Only a damaged save state gets here with the packet already complete.
+            if (m_bufferIndex < m_maxBufferIndex) m_bufferIndex++;
             switch (m_regs.control & ControlFlags::WHICH_PORT) {
                 case SelectedPort::Port1:
                     m_buffer[m_bufferIndex] = PCSX::g_emulator->m_pads->poll(value, Pads::Port::Port1, m_padState);

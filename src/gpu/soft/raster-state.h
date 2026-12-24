@@ -165,14 +165,15 @@ struct Sampler;
 // every 256 texels; without the wrap the high bits index adjacent VRAM and
 // the primitive corrupts). Sampler<TexMode> applies the substitution before
 // reading VRAM, so the texture-page base is the only contribution to the
-// per-primitive yAdjust hoist.
+// per-primitive yAdjust hoist. Texels past x = 1023 come from the start of
+// the same row (SCPH-1000 and SCPH-5501, texture page 15).
 template <>
 struct Sampler<TexMode::Clut4> {
-    static inline int32_t yAdjust(const RasterState &rs) { return (rs.texBaseY << 11) + (rs.texBaseX << 1); }
+    static inline int32_t yAdjust(const RasterState &rs) { return rs.texBaseY << 11; }
     static inline uint16_t scalar(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY) {
         const int32_t filteredX = ((posX >> 16) & rs.texMaskX) | rs.texWindowX0;
         const int32_t filteredY = ((posY >> 16) & rs.texMaskY) | rs.texWindowY0;
-        const uint8_t raw = rs.vram[(filteredY << 11) + yAdj + (filteredX >> 1)];
+        const uint8_t raw = rs.vram[(filteredY << 11) + yAdj + (((rs.texBaseX << 1) + (filteredX >> 1)) & 2047)];
         const uint16_t idx = (raw >> ((filteredX & 1) << 2)) & 0xf;
         return rs.clut[idx];
     }
@@ -186,11 +187,11 @@ struct Sampler<TexMode::Clut4> {
 
 template <>
 struct Sampler<TexMode::Clut8> {
-    static inline int32_t yAdjust(const RasterState &rs) { return (rs.texBaseY << 11) + (rs.texBaseX << 1); }
+    static inline int32_t yAdjust(const RasterState &rs) { return rs.texBaseY << 11; }
     static inline uint16_t scalar(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY) {
         const int32_t filteredX = ((posX >> 16) & rs.texMaskX) | rs.texWindowX0;
         const int32_t filteredY = ((posY >> 16) & rs.texMaskY) | rs.texWindowY0;
-        const uint8_t idx = rs.vram[(filteredY << 11) + yAdj + filteredX];
+        const uint8_t idx = rs.vram[(filteredY << 11) + yAdj + (((rs.texBaseX << 1) + filteredX) & 2047)];
         return rs.clut[idx];
     }
     static inline uint32_t packed(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY, int32_t difX,
@@ -210,7 +211,7 @@ struct Sampler<TexMode::Direct15> {
     static inline uint16_t scalar(const RasterState &rs, int32_t /*yAdj*/, int32_t posX, int32_t posY) {
         const int32_t filteredX = ((posX >> 16) & rs.texMaskX) | rs.texWindowX0;
         const int32_t filteredY = ((posY >> 16) & rs.texMaskY) | rs.texWindowY0;
-        return rs.vram16[(filteredX + rs.texBaseX) + ((filteredY + rs.texBaseY) << 10)];
+        return rs.vram16[((filteredX + rs.texBaseX) & 1023) + ((filteredY + rs.texBaseY) << 10)];
     }
     static inline uint32_t packed(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY, int32_t difX,
                                   int32_t difY) {

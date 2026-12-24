@@ -63,6 +63,8 @@ static constexpr bool readsAllOnes(uint32_t hwadd) {
     return ((hwadd >= 0x1f801e80) && (hwadd < 0x1f802000)) || ((hwadd >= 0x1f802000) && (hwadd < 0x1f802080));
 }
 
+static constexpr bool isGPUPort(uint32_t hwadd) { return (hwadd & ~7) == 0x1f801810; }
+static constexpr bool isCDRomPort(uint32_t hwadd) { return (hwadd & ~3) == 0x1f801800; }
 // The SPU's registers, and the current volumes of its voices from 1F801E00h.
 static constexpr bool isSPURegister(uint32_t hwadd) { return (hwadd >= 0x1f801c00) && (hwadd < 0x1f801e60); }
 
@@ -79,9 +81,34 @@ void PCSX::HW::reset() {
     g_emulator->m_spu->resetCaptureBuffer();
 }
 
+// The GPU has a 32-bit port and no byte lanes. A byte or halfword load reads the whole register, taking a
+// word out of a VRAM transfer, and keeps the part at its address.
+uint32_t PCSX::HW::readGPUPort(uint32_t hwadd) { return read32(hwadd & ~3) >> ((hwadd & 3) * 8); }
+
+// A byte or halfword store sends the whole CPU register, shifted into place, as one word.
+void PCSX::HW::writeGPUPort(uint32_t add, uint32_t rawvalue) { write32(add & ~3, rawvalue << ((add & 3) * 8)); }
+
+// The CD-ROM controller is on an 8-bit bus, so a wider access is one access per byte, low byte first. Bit 13 of
+// the DEV5 delay/size register makes the address go up with each of them; without it, all go to the same port.
+bool PCSX::HW::cdromAutoIncrement() { return g_emulator->m_mem->readHardwareRegister<0x1018>() & 0x2000; }
+
+uint32_t PCSX::HW::readWideCDRom(uint32_t add, unsigned size) {
+    const unsigned step = cdromAutoIncrement() ? 1 : 0;
+    uint32_t value = 0;
+    for (unsigned i = 0; i < size; i++) value |= uint32_t(read8(add + i * step)) << (i * 8);
+    return value;
+}
+
+void PCSX::HW::writeWideCDRom(uint32_t add, uint32_t value, unsigned size) {
+    const unsigned step = cdromAutoIncrement() ? 1 : 0;
+    for (unsigned i = 0; i < size; i++) write8(add + i * step, (value >> (i * 8)) & 0xff);
+}
+
 uint8_t PCSX::HW::read8(uint32_t add) {
     uint8_t hard;
     uint32_t hwadd = add & 0x1fffffff;
+
+    if (isGPUPort(hwadd)) return readGPUPort(hwadd);
 
     switch (hwadd) {
         case 0x1f801040:
@@ -160,6 +187,9 @@ uint8_t PCSX::HW::read8(uint32_t add) {
 uint16_t PCSX::HW::read16(uint32_t add) {
     uint16_t hard;
     uint32_t hwadd = add & 0x1fffffff;
+
+    if (isGPUPort(hwadd)) return readGPUPort(hwadd);
+    if (isCDRomPort(hwadd)) return readWideCDRom(add, 2);
 
     switch (hwadd) {
         case 0x1f801070: {
@@ -277,6 +307,8 @@ uint16_t PCSX::HW::read16(uint32_t add) {
 uint32_t PCSX::HW::read32(uint32_t add) {
     uint32_t hard;
     uint32_t hwadd = add & 0x1fffffff;
+
+    if (isCDRomPort(hwadd)) return readWideCDRom(add, 4);
 
     switch (hwadd) {
         case 0x1f801008: {
@@ -436,6 +468,16 @@ void PCSX::HW::write8(uint32_t add, uint32_t rawvalue) {
     uint8_t value = (uint8_t)rawvalue;
     uint32_t hwadd = add & 0x1fffffff;
 
+    if (isGPUPort(hwadd)) {
+        writeGPUPort(add, rawvalue);
+        return;
+    }
+    // MDEC0 takes the whole register whatever the width, moved up by the byte offset (nugget tests/mdec/status).
+    if ((hwadd & ~3) == 0x1f801820) {
+        g_emulator->m_mdec->write0(rawvalue << ((hwadd & 3) * 8));
+        return;
+    }
+
     switch (hwadd) {
         case 0x1f801040:
             g_emulator->m_sio->write8(value);
@@ -537,6 +579,20 @@ void PCSX::HW::write8(uint32_t add, uint32_t rawvalue) {
 void PCSX::HW::write16(uint32_t add, uint32_t rawvalue) {
     uint16_t value = (uint16_t)rawvalue;
     uint32_t hwadd = add & 0x1fffffff;
+
+    if (isGPUPort(hwadd)) {
+        writeGPUPort(add, rawvalue);
+        return;
+    }
+    if (isCDRomPort(hwadd)) {
+        writeWideCDRom(add, rawvalue, 2);
+        return;
+    }
+    // MDEC0 takes the whole register whatever the width, moved up by the byte offset (nugget tests/mdec/status).
+    if ((hwadd & ~3) == 0x1f801820) {
+        g_emulator->m_mdec->write0(rawvalue << ((hwadd & 3) * 8));
+        return;
+    }
 
     switch (hwadd) {
         case 0x1f801040:
@@ -641,10 +697,10 @@ void PCSX::HW::write16(uint32_t add, uint32_t rawvalue) {
 
 inline void PCSX::HW::dma0(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emulator->m_mdec->dma0(madr, bcr, chcr); }
 
-inline void PCSX::HW::dma1(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emulator->m_mdec->dma1(madr, bcr, chcr); }
+inline bool PCSX::HW::dma0Waits() const { return g_emulator->m_mdec->dma0Waits(); }
 
-inline uint32_t PCSX::HW::dma1BlocksInWindow(uint32_t madr, uint32_t bcr) {
-    return g_emulator->m_mdec->dma1Blocks(madr, bcr);
+inline bool PCSX::HW::dma1(uint32_t madr, uint32_t bcr, uint32_t chcr) {
+    return g_emulator->m_mdec->dma1(madr, bcr, chcr);
 }
 
 inline bool PCSX::HW::dma2(uint32_t madr, uint32_t bcr, uint32_t chcr) {
@@ -670,6 +726,11 @@ void PCSX::HW::write32(uint32_t add, uint32_t value) {
     // Bit 30 of the six delay/size registers is not stored: it reads back as 0 on SCPH-1000, 1001,
     // 5501, 7001 and 9002.
     if ((hwadd >= 0x1f801008) && (hwadd <= 0x1f80101c)) value &= ~0x40000000;
+
+    if (isCDRomPort(hwadd)) {
+        writeWideCDRom(add, value, 4);
+        return;
+    }
 
     switch (hwadd) {
         case 0x1f801008:

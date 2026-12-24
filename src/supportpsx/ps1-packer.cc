@@ -416,12 +416,21 @@ void PCSX::PS1Packer::pack(IO<File> src, IO<File> dest, uint32_t addr, uint32_t 
         // code is too large to fit properly, so it'll fit at 0x24.
         // The normal code fits properly at 0x40.
         std::vector<uint32_t> stage2;
+        int16_t base = 0x40;
         if (options.booty) {
+            const uint32_t count = dataOut.size() / 4;
+            // A count over 16 bits is loaded in two halves, the second one at 0x20,
+            // because the kernel keeps its memory configuration at 0x60.
+            const bool largeCount = count > 0xffff;
+            base = largeCount ? 0x20 : 0x24;
             // What the booty code will do here is continue pumping
             // bytes out of the parallel port, which will be the
             // compressed binary, to place it in its proper location
             // in RAM. Once it's done, it'll jump to the start of
             // the compressed binary through FlushCache.
+            if (largeCount) {
+                /* 0x20 */ stage2.push_back(ori(Reg::A2, count & 0xffff));
+            }
             /* 0x24 */ stage2.push_back(lw(Reg::A3, 0, Reg::A1));
             /* 0x28 */ stage2.push_back(addiu(Reg::A2, -1));
             /* 0x2c */ stage2.push_back(sw(Reg::A3, 0, Reg::A0));
@@ -440,8 +449,8 @@ void PCSX::PS1Packer::pack(IO<File> src, IO<File> dest, uint32_t addr, uint32_t 
                 /* 0x50 */ stage2.push_back(ori(Reg::RA, newPC & 0xffff));
             }
             /* 0x54 */ stage2.push_back(lui(Reg::A1, 0xbf00));
-            /* 0x58 */ stage2.push_back(j(0x24));
-            /* 0x5c */ stage2.push_back(ori(Reg::A2, Reg::R0, dataOut.size() / 4));
+            /* 0x58 */ stage2.push_back(j(base));
+            /* 0x5c */ stage2.push_back(largeCount ? lui(Reg::A2, count >> 16) : ori(Reg::A2, Reg::R0, count));
         } else {
             // Stage 2 for a normal rom file is much more simple. We just
             // need to jump to the start of our compressed binary. We only
@@ -489,8 +498,7 @@ void PCSX::PS1Packer::pack(IO<File> src, IO<File> dest, uint32_t addr, uint32_t 
         pushBytes(header, mtc0(Reg::T1, 3));
         pushBytes(header, mtc0(Reg::T0, 7));
 
-        // As said before, the break handler will be placed at 0x40 or 0x24.
-        int16_t base = options.booty ? 0x24 : 0x40;
+        // As said before, the break handler will be placed at 0x40, 0x24 or 0x20.
         // We just put the bytes of the stage2 in ram, short by short, with
         // no loop. Works great for booty as it's becoming very deterministic,
         // and only requires a few extra instructions as a rom file.

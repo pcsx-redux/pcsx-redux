@@ -28,6 +28,7 @@ SOFTWARE.
 
 #include <stdint.h>
 
+#include "lua/register-symbol.h"
 #include "supportpsx/adpcm.h"
 
 namespace {
@@ -64,15 +65,6 @@ unsigned adpcmDecoderDecodeXASoundGroup(PCSX::ADPCM::Decoder* decoder, const uin
     if ((channels != 1) && (channels != 2)) return 0;
     return decoder->decodeXASoundGroup(input, output, bitsPerSample, channels);
 }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

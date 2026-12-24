@@ -156,6 +156,7 @@ struct PsyqLnkFile {
         bool generateElfRelocations(ElfRelocationPass pass, const std::string& prefix, PsyqLnkFile* psyq,
                                     ELFIO::elfio& writer, ELFIO::Elf_Word symbolSectionIndex,
                                     ELFIO::string_section_accessor& stra, ELFIO::symbol_section_accessor& syma);
+        void pairHighRelocations(ELFIO::relocation_section_accessor& rela);
     };
     struct Symbol : public SymbolTree::Node, public SymbolList::Node {
         enum class Type {
@@ -192,7 +193,7 @@ struct PsyqLnkFile {
             }
         }
         void display(PsyqLnkFile* lnk);
-        bool generateElfSymbol(PsyqLnkFile* psyq, ELFIO::string_section_accessor& stra,
+        bool generateElfSymbol(PsyqLnkFile* psyq, ELFIO::elfio& writer, ELFIO::string_section_accessor& stra,
                                ELFIO::symbol_section_accessor& syma);
     };
     struct Relocation {
@@ -249,6 +250,7 @@ struct PsyqLnkFile {
 
     ~PsyqLnkFile() {
         sectionsList.destroyAll();
+        unseenSectionsList.destroyAll();
         symbolsList.destroyAll();
     }
 };

@@ -27,8 +27,6 @@
 #include <memory>
 #include <string>
 
-#include "core/arguments.h"
-#include "core/commandline.h"
 #include "core/pio-cart.h"
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
@@ -36,31 +34,14 @@
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
+#include "tests/test-system.h"
 
 namespace {
 
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public PCSX::System {
+class TestSystem final : public PCSX::Tests::TestSystem {
   public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
     void log(PCSX::LogClass, std::string&&) override { m_logs++; }
     unsigned m_logs = 0;
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    PCSX::CommandLine m_commandLine;
-    PCSX::Arguments m_args;
 };
 
 constexpr uint32_t c_1MB = 0x100000;
@@ -358,6 +339,42 @@ TEST_F(MemoryBusError, PartialStoresMergeWithALuaDevice) {
     m_mem->m_hard[0x403] = 0xde;
     EXPECT_FALSE(storeTakesBusError(c_opSWL, 0xbf800400, 1, 0xaabbccdd));
     EXPECT_EQ(luaNumber("stored"), double(0x1122aabb));
+}
+
+// In data cache mode a cached load from RAM fills a scratchpad word, and a store doesn't. The word SWL
+// and SWR merge into isn't loaded by the guest, so it fills nothing. The dynarecs read it with read32Masked.
+TEST_F(MemoryBusError, PartialStoresLeaveTheScratchpadAlone) {
+    m_mem->write32(0xfffe0130, 0x1e980);
+    auto scratchpad = [this]() { return m_mem->read32(0x9f800010); };
+    m_mem->write32(0xa0020010, 0x11223344);
+    m_mem->write32(0x9f800010, 0xdeadbeef);
+    EXPECT_FALSE(storeTakesBusError(c_opSWL, 0x80020010, 1, 0xaabbccdd));
+    EXPECT_EQ(m_mem->read32(0xa0020010), 0x1122aabbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    EXPECT_FALSE(storeTakesBusError(c_opSWR, 0x80020010, 1, 0xaabbccdd));
+    EXPECT_EQ(m_mem->read32(0xa0020010), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    EXPECT_EQ(m_mem->read32Masked(0x80020010, 0), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xdeadbeefu);
+    // LWL and LWR are loads.
+    EXPECT_EQ(m_mem->read32Masked(0x80020010, PCSX::Memory::leftByteMask(1)), 0xbbccddbbu);
+    EXPECT_EQ(scratchpad(), 0xbbccddbbu);
+}
+
+// The bytes SWL and SWR keep read as 0 from a FIFO, but the same low address bits are the i-cache when it is isolated,
+// and RAM in the msan range.
+TEST_F(MemoryBusError, PartialStoresOnlySkipRealFIFOs) {
+    m_mem->write32(0xfffe0130, 0x1e988);
+    auto& status = m_emulator->m_cpu->m_regs.CP0.n.Status;
+    status |= 0x10000;
+    m_mem->write32(0x9f801810, 0x11223344);
+    EXPECT_EQ(m_mem->read32Masked(0x9f801810, 0), 0x11223344u);
+    status &= ~0x10000;
+    m_mem->initMsan(true);
+    const uint32_t start = m_mem->msanAlloc(0x20000000);
+    ASSERT_EQ(start & 0xf0000000, 0x20000000u);
+    m_mem->write32(0x3f801810, 0x55667788);
+    EXPECT_EQ(m_mem->read32Masked(0x3f801810, 0), 0x55667788u);
 }
 
 TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {

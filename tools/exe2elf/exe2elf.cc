@@ -21,6 +21,7 @@
 #include <memory.h>
 #include <stdint.h>
 
+#include <sstream>
 #include <vector>
 
 #include "args/args.hxx"
@@ -29,6 +30,7 @@
 #include "support/file.h"
 #include "support/mem4g.h"
 #include "support/tool-args.h"
+#include "support/tool-output.h"
 #include "supportpsx/binloader.h"
 
 int main(int argc, char** argv) {
@@ -78,6 +80,10 @@ Usage: {} input.ps-exe [-h] -o output.elf
         fmt::print("File {} is invalid.\n", input);
         return -1;
     }
+    if (memory->actualSize() == 0) {
+        fmt::print("File {} has nothing to load.\n", input);
+        return -1;
+    }
 
     std::vector<uint8_t> dataIn;
     dataIn.resize(memory->actualSize());
@@ -99,7 +105,13 @@ Usage: {} input.ps-exe [-h] -o output.elf
 
     writer.set_entry(info.pc.value());
 
-    writer.save(output.value());
+    std::ostringstream elf;
+    if (!writer.save(elf)) {
+        fmt::print("Unable to create the ELF file.\n");
+        return -1;
+    }
+    const std::string elfData = std::move(elf).str();
+    if (!PCSX::ToolOutput::write(output.value(), elfData.data(), elfData.size())) return -1;
 
     fmt::print("File {} created. All done.\n", output.value());
 
