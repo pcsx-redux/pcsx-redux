@@ -25,8 +25,6 @@
 #include <memory>
 #include <string>
 
-#include "core/arguments.h"
-#include "core/commandline.h"
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
 #include "core/r3000a.h"
@@ -35,6 +33,7 @@
 
 #if defined(DYNAREC_X86_64)
 #include "core/DynaRec_x64/recompiler.h"
+#include "tests/test-system.h"
 
 namespace {
 
@@ -55,28 +54,7 @@ struct UncompiledBlock {
 template struct Expose<RamBlocks, &DynaRecCPU::m_ramBlocks>;
 template struct Expose<UncompiledBlock, &DynaRecCPU::m_uncompiledBlock>;
 
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public PCSX::System {
-  public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    PCSX::CommandLine m_commandLine;
-    PCSX::Arguments m_args;
-};
+using PCSX::Tests::TestSystem;
 
 class DynarecClear : public ::testing::Test {
   protected:

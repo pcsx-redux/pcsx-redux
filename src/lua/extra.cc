@@ -27,6 +27,7 @@
 #include "lua-protobuf/pb.h"
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 #include "support/djbhash.h"
 #include "support/file.h"
 #include "support/strings-helpers.h"
@@ -93,15 +94,6 @@ std::string relativeBase(PCSX::Lua L, const std::string& caller) {
     if (L.gettop() >= 2 && L.isstring(2)) return "@" + L.tostring(2);
     return caller;
 }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

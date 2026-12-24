@@ -1087,44 +1087,9 @@ ssize_t PCSX::UvFifo::read(void *dest_, size_t size) {
 }
 
 ssize_t PCSX::UvFifo::write(const void *src, size_t size) {
-    struct Info {
-        uv_buf_t buf;
-        uv_write_t req;
-        Slice slice;
-        std::shared_ptr<Control> control;
-    };
-    auto info = new Info();
-    info->req.data = info;
-    info->slice.copy(src, size);
-    info->buf.base = reinterpret_cast<decltype(info->buf.base)>(const_cast<void *>(info->slice.data()));
-    info->buf.len = size;
-    m_control->m_pending.fetch_add(1, std::memory_order_acq_rel);
-    // Capture the control block, never `this`: the fifo may be destroyed while
-    // this write is still queued, and the worker thread must still be able to
-    // finish and account for it.
-    request([control = m_control, info](auto loop) {
-        if (!control->m_tcp) {
-            delete info;
-            control->writeCompleted();
-            return;
-        }
-        info->control = control;
-        info->buf.base = reinterpret_cast<decltype(info->buf.base)>(const_cast<void *>(info->slice.data()));
-        int result = uv_write(&info->req, reinterpret_cast<uv_stream_t *>(control->m_tcp), &info->buf, 1,
-                              [](uv_write_t *req, int status) {
-                                  auto info = reinterpret_cast<Info *>(req->data);
-                                  auto control = info->control;
-                                  delete info;
-                                  if (status < 0) control->writeFailed();
-                                  control->writeCompleted();
-                              });
-        if (result != 0) {
-            // A refused write never gets its callback.
-            delete info;
-            control->writeFailed();
-            control->writeCompleted();
-        }
-    });
+    Slice slice;
+    slice.copy(src, size);
+    write(std::move(slice));
     return size;
 }
 

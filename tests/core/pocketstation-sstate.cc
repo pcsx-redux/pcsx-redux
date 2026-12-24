@@ -33,8 +33,6 @@
 #include <string>
 #include <vector>
 
-#include "core/arguments.h"
-#include "core/commandline.h"
 #include "core/gpu.h"
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
@@ -44,6 +42,7 @@
 #include "core/system.h"
 #include "gtest/gtest.h"
 #include "pocketstation/pocketstation.h"
+#include "tests/test-system.h"
 
 namespace {
 
@@ -55,28 +54,7 @@ constexpr uint64_t c_byteCycles = 1100;
 constexpr size_t c_splitAt = 80;
 constexpr size_t c_readLength = 142;
 
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public PCSX::System {
-  public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    PCSX::CommandLine m_commandLine;
-    PCSX::Arguments m_args;
-};
+using PCSX::Tests::TestSystem;
 
 std::filesystem::path findKernel() {
     if (const char* env = std::getenv("PCSX_POCKETSTATION_KERNEL")) return env;

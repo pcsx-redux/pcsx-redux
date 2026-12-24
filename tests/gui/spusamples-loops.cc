@@ -36,24 +36,11 @@
 #include "gtest/gtest.h"
 #include "gui/widgets/spusamples.h"
 #include "spu/interface.h"
+#include "tests/test-system.h"
 
 namespace {
 
-class TestSystem final : public PCSX::System {
-  public:
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-};
+using PCSX::Tests::TestSystem;
 
 // Sample A at 1000h loops to its own first block, through a loop-start flag there. Sample B at
 // 2000h ends on repeat with no loop-start flag, so it loops wherever the voice's loop address is.
