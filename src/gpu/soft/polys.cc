@@ -418,7 +418,7 @@ bool PCSX::SoftGPU::SoftRenderer::setupSections3(const TriInput &in) {
     }
 
     m_yMin = v1->y;
-    m_yMax = std::min(v3->y - 1, m_drawH);
+    m_yMax = std::min({v3->y - 1, m_drawH, m_vramHeight - 1});
 
     if constexpr (HasRGB) {
         m_deltaRightR = shl10idiv(temp * ((v3->R - v1->R) >> 10) + ((v1->R - v2->R) << 6), longest);

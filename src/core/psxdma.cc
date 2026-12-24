@@ -21,6 +21,7 @@
 
 #include "core/debug.h"
 #include "core/gpu.h"
+#include "core/mdec.h"
 #include "core/spulogger.h"
 #include "spu/interface.h"
 
@@ -37,9 +38,11 @@ void spuInterrupt() {
 static uint32_t spuWriteDMACycles(uint32_t blocks) { return blocks ? 150 + (blocks - 1) * 1109 : 1; }
 
 // The SPU asks for a sync-1 DMA4 block while SPUCNT's transfer mode is DMA write (2) for a
-// transfer into sound RAM, or DMA read (3) for one out of it.
+// transfer into sound RAM, or DMA read (3) for one out of it. It asks for none while it is off.
 static bool spuRequests(uint32_t chcr) {
-    const unsigned mode = (PCSX::g_emulator->m_spu->getCtrl() >> 4) & 3;
+    const uint16_t ctrl = PCSX::g_emulator->m_spu->getCtrl();
+    if (!(ctrl & 0x8000)) return false;
+    const unsigned mode = (ctrl >> 4) & 3;
     return (chcr & 1) ? mode == 2 : mode == 3;
 }
 
@@ -50,9 +53,9 @@ static bool spuRequests(uint32_t chcr) {
 static bool dma4Sync1(uint32_t chcr) {
     auto &mem = PCSX::g_emulator->m_mem;
     auto &spu = PCSX::g_emulator->m_spu;
-    // As in HW::dmaExec: MSAN addresses stay as they are, anything else wraps into RAM.
+    // MSAN addresses stay as they are, anything else has 24 bits.
     auto physical = [&](uint32_t addr) -> uint32_t {
-        return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0x7ffffc);
+        return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0xfffffc);
     };
     uint32_t madr = physical(mem->getMADR<4>());
     const uint32_t bcr = mem->getBCR<4>();
@@ -63,13 +66,16 @@ static bool dma4Sync1(uint32_t chcr) {
     uint32_t moved = 0;
     spu->setDMAWaiting(false);
 
+    // Returns false if the block runs out of the window, which stops the channel at that block.
     auto block = [&](bool lands) {
         if (lands) {
             PCSX::g_emulator->m_spuLogger->log(toSpu ? PCSX::SPULogger::Kind::DMAWrite : PCSX::SPULogger::Kind::DMARead,
                                                spu->getTransferAddr(), bs * 4, madr);
         }
-        for (uint32_t i = 0; lands && i < bs; i++) {
-            const uint32_t addr = physical(madr + i * step);
+        uint32_t i = 0;
+        for (; lands && i < bs; i++) {
+            const uint32_t addr = madr + i * step;
+            if (!mem->dmaReaches(addr)) break;
             uint16_t *p = mem->getPointer<uint16_t>(addr);
             if (!p) continue;
             if (toSpu) {
@@ -80,24 +86,29 @@ static bool dma4Sync1(uint32_t chcr) {
                 PCSX::g_emulator->m_cpu->Clear(addr, 1);
             }
         }
-        if (lands && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
-                         .get<PCSX::Emulator::DebugSettings::Debug>()) {
-            // A block that steps down covers bs words ending at madr.
-            const uint32_t low = (chcr & 2) ? madr - (bs - 1) * 4 : madr;
-            if (toSpu) {
-                PCSX::g_emulator->m_debug->checkDMAread(4, low, bs * 4);
-            } else {
-                PCSX::g_emulator->m_debug->checkDMAwrite(4, low, bs * 4);
-            }
+        if (i && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
+                     .get<PCSX::Emulator::DebugSettings::Debug>()) {
+            // A block that steps down covers its words ending at madr.
+            const uint32_t low = (chcr & 2) ? madr - (i - 1) * 4 : madr;
+            PCSX::g_emulator->m_debug->checkDMA(4, low, i * 4, !toSpu);
         }
+        if (lands && (i < bs)) return false;
         madr += bs * step;
         blocks--;
         moved++;
+        return true;
+    };
+    auto stop = [&]() {
+        mem->setMADR<4>(madr);
+        mem->setBCR<4>((blocks << 16) | bs);
+        mem->dmaInterruptError();
+        scheduleSPUDMAIRQ(1);
+        return true;
     };
 
     if (chcr & 0x10000000) {
         mem->setCHCR<4>(chcr & ~0x10000000);
-        if (blocks && bs) block(spuRequests(chcr));
+        if (blocks && bs && !block(spuRequests(chcr))) return stop();
     }
     while (blocks && bs) {
         if (!spuRequests(chcr)) {
@@ -106,7 +117,7 @@ static bool dma4Sync1(uint32_t chcr) {
             spu->setDMAWaiting(true);
             return true;
         }
-        block(true);
+        if (!block(true)) return stop();
     }
     mem->setMADR<4>(madr);
     mem->setBCR<4>(bs);
@@ -117,6 +128,7 @@ static bool dma4Sync1(uint32_t chcr) {
 }
 
 void dmaBusyCleared(unsigned n) {
+    if (n <= 1) PCSX::g_emulator->m_mdec->dmaStopped(n);
     if (n == 2) PCSX::g_emulator->m_gpu->dmaStopped();
     if (n == 4) {
         // A transfer that software stops does not complete later: drop its pending completion so it
@@ -150,46 +162,40 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
     if ((chcr & 0x00000600) == 0x00000200 && ((chcr & 0x10000002) || !spuRequests(chcr))) {
         return dma4Sync1(chcr);
     }
-    uint16_t *ptr = PCSX::g_emulator->m_mem->getPointer<uint16_t>(madr);
-    uint32_t size;
+    auto &mem = PCSX::g_emulator->m_mem;
+    auto &spu = PCSX::g_emulator->m_spu;
+    const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
+                           .get<PCSX::Emulator::DebugSettings::Debug>();
+    const uint32_t words = (bcr >> 16) * (bcr & 0xffff);
+    const uint64_t bytes = uint64_t(words) * 4;
 
     switch (chcr) {
         case 0x01000201:  // cpu to spu transfer
-            if (ptr == nullptr) {
-                break;
-            }
-            size = (bcr >> 16) * (bcr & 0xffff) * 2;
+            if (!mem->getPointer<uint16_t>(madr)) break;
             // Sampled before the transfer, which is what advances it. madr rides along in the
             // value field so an upload can be traced back to where in main RAM it came from.
-            PCSX::g_emulator->m_spuLogger->log(PCSX::SPULogger::Kind::DMAWrite,
-                                               PCSX::g_emulator->m_spu->getTransferAddr(), size * 2, madr);
-            PCSX::g_emulator->m_spu->writeDMAMem(ptr, size);
-            if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
-                    .get<PCSX::Emulator::DebugSettings::Debug>()) {
-                PCSX::g_emulator->m_debug->checkDMAread(4, madr, size * 2);
-            }
+            PCSX::g_emulator->m_spuLogger->log(PCSX::SPULogger::Kind::DMAWrite, spu->getTransferAddr(), bytes, madr);
+            mem->forEachDMARun(madr, words, [&spu](uint32_t *p, uint32_t, uint32_t run) {
+                spu->writeDMAMem(reinterpret_cast<uint16_t *>(p), run * 2);
+            });
+            if (debug) PCSX::g_emulator->m_debug->checkDMA(4, madr, bytes, false);
 
             {
                 const uint32_t cycles = spuWriteDMACycles(bcr >> 16);
                 scheduleSPUDMAIRQ(cycles);
-                PCSX::g_emulator->m_spu->writeDMAEndsAt(PCSX::g_emulator->m_cpu->m_regs.cycle + cycles);
+                spu->writeDMAEndsAt(PCSX::g_emulator->m_cpu->m_regs.cycle + cycles);
             }
             return false;
 
         case 0x01000200:  // spu to cpu transfer
-            if (ptr == nullptr) {
-                break;
-            }
-            size = (bcr >> 16) * (bcr & 0xffff) * 2;
-            PCSX::g_emulator->m_spuLogger->log(PCSX::SPULogger::Kind::DMARead,
-                                               PCSX::g_emulator->m_spu->getTransferAddr(), size * 2, madr);
-            PCSX::g_emulator->m_spu->readDMAMem(ptr, size);
-            PCSX::g_emulator->m_mem->msanDmaWrite(madr, size * 2);
-            if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
-                    .get<PCSX::Emulator::DebugSettings::Debug>()) {
-                PCSX::g_emulator->m_debug->checkDMAwrite(4, madr, size * 2);
-            }
-            PCSX::g_emulator->m_cpu->Clear(madr, size * 2);
+            if (!mem->getPointer<uint16_t>(madr)) break;
+            PCSX::g_emulator->m_spuLogger->log(PCSX::SPULogger::Kind::DMARead, spu->getTransferAddr(), bytes, madr);
+            mem->forEachDMARun(madr, words, [&spu](uint32_t *p, uint32_t addr, uint32_t run) {
+                spu->readDMAMem(reinterpret_cast<uint16_t *>(p), run * 2);
+                PCSX::g_emulator->m_cpu->Clear(addr, run);
+            });
+            mem->msanDmaWrite(madr, bytes);
+            if (debug) PCSX::g_emulator->m_debug->checkDMA(4, madr, bytes, true);
 
 #if 1
             scheduleSPUDMAIRQ((bcr >> 16) * (bcr & 0xffff) / 2);
@@ -208,41 +214,39 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
 }
 
 void dma6(uint32_t madr, uint32_t bcr, uint32_t chcr) {
-    uint32_t size;
-    uint32_t *mem = PCSX::g_emulator->m_mem->getPointer<uint32_t>(madr);
+    auto &mem = PCSX::g_emulator->m_mem;
 
     // The OTC never raises a DMA request, so bit 28 (start/trigger) is required: with bit 24 alone the
     // channel stays busy until software clears bit 24.
     if ((chcr & 0x11000000) == 0x11000000) {
-        if (mem == nullptr) {
+        if (!mem->getPointer<uint32_t>(madr)) {
             gpuotcInterrupt();
             return;
         }
 
-        // already 32-bit size
-        size = bcr;
+        // BCR = 0 asks for 10000h words.
+        const uint32_t size = bcr ? bcr : 0x10000;
+        uint32_t written = 0;
 
-        if (PCSX::g_emulator->m_mem->msanInitialized() && PCSX::Memory::inMsanRange(madr)) {
-            while (bcr--) {
+        // Going down past address 0 leaves the window: the links from there on are not written, and
+        // neither is the terminator.
+        while ((written < size) && mem->dmaReaches(madr)) {
+            const bool last = ++written == size;
+            if (mem->msanInitialized() && PCSX::Memory::inMsanRange(madr)) {
                 // use write32 instead of the direct pointer so that the msan memory gets marked as usable
-                PCSX::g_emulator->m_mem->write32(madr, PCSX::Memory::c_msanChainMarker);
-                PCSX::g_emulator->m_mem->msanSetChainPtr(madr, madr - 4, 0);
-                madr -= 4;
+                mem->write32(madr, last ? 0xffffff : PCSX::Memory::c_msanChainMarker);
+                if (!last) mem->msanSetChainPtr(madr, madr - 4, 0);
+            } else if (auto *p = mem->getPointer<uint32_t>(madr)) {
+                *p = SWAP_LE32(last ? 0xffffff : (madr - 4) & 0xffffff);
             }
-            madr += 4;
-            PCSX::g_emulator->m_mem->write32(madr, 0xffffff);
-        } else {
-            while (bcr--) {
-                *mem-- = SWAP_LE32((madr - 4) & 0xffffff);
-                madr -= 4;
-            }
-            mem++;
-            *mem = 0xffffff;
+            madr -= 4;
         }
-        PCSX::g_emulator->m_mem->msanDmaWrite(madr, size * 4);
+        madr += 4;
+        if (written != size) mem->dmaInterruptError();
+        mem->msanDmaWrite(madr, uint64_t(written) * 4);
         if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                 .get<PCSX::Emulator::DebugSettings::Debug>()) {
-            PCSX::g_emulator->m_debug->checkDMAwrite(6, madr, size * 4);
+            PCSX::g_emulator->m_debug->checkDMA(6, madr, uint64_t(written) * 4, true);
         }
 
 #if 1

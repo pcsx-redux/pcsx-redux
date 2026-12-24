@@ -446,7 +446,7 @@ void DrawTableReverb(SPU_CHANNELS_INFO channels, const float rowHeight) {
             ImGui::TableNextColumn();
             ImGui::Text("%i", data.get<Chan::Reverb>().value);
             ImGui::TableNextColumn();
-            ImGui::Text("%i", data.get<Chan::RVBActive>().value);
+            ImGui::Text("%i", data.get<Chan::Reverb>().value && data.get<Chan::On>().value);
             ImGui::TableNextColumn();
             ImGui::TableNextColumn();
             ImGui::TableNextColumn();

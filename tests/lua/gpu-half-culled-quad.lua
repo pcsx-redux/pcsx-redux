@@ -78,8 +78,7 @@ local SHADINGS = {
 -- v3 is far; the next is only in the second; the last is only in the second, and only when v3 is far.
 local PROBES = { { 2, 2 }, { 13, 13 }, { -2, 2 } }
 local CASES = {
-    { name = 'whole', expected = { GREEN, GREEN, 0 } },
-    { name = 'v3 far', far = 3, expected = { GREEN, 0, 0 } },
+    { name = 'whole', expected = { GREEN, GREEN, 0 } }, { name = 'v3 far', far = 3, expected = { GREEN, 0, 0 } },
     { name = 'v0 far', far = 0, expected = { 0, GREEN, 0 } },
 }
 

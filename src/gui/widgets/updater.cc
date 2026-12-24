@@ -20,9 +20,11 @@
 #include "gui/widgets/updater.h"
 
 #include <string>
+#include <utility>
 
 #include "core/psxemulator.h"
 #include "core/system.h"
+#include "fmt/format.h"
 #include "gui/gui.h"
 #include "imgui.h"
 
@@ -35,6 +37,46 @@ void PCSX::Widgets::Updater::checkForUpdate() {
             }
         },
         g_system->getLoop());
+}
+
+void PCSX::Widgets::Updater::drawChangelog(GUI* gui) {
+    const bool failed = m_changelog && m_changelog->has_value() && !m_changelog->value().success;
+    if (failed) ImGui::TextUnformatted(_("The list of changes could not be downloaded."));
+    if (!m_changelog || failed) {
+        // Only on demand: the list comes from GitHub and not from the update server.
+        if (ImGui::Button(_("Show changes (from GitHub)"))) {
+            auto changelog = std::make_shared<std::optional<Update::Changelog>>();
+            const bool started = m_update.downloadChangelog(
+                g_system->getVersion(), [changelog](Update::Changelog&& result) { *changelog = std::move(result); },
+                g_system->getLoop());
+            if (!started) *changelog = Update::Changelog();
+            m_changelog = std::move(changelog);
+        }
+        return;
+    }
+    if (!m_changelog->has_value()) {
+        ImGui::TextUnformatted(_("Getting the list of changes..."));
+        return;
+    }
+    const auto& changelog = m_changelog->value();
+    const float em = ImGui::GetFontSize();
+    if (ImGui::BeginChild("Changelog", ImVec2(em * 36, em * 14), ImGuiChildFlags_Borders)) {
+        int index = 0;
+        for (const auto& change : changelog.changes) {
+            ImGui::PushID(index++);
+            if (ImGui::SmallButton(fmt::format("#{}", change.number).c_str())) {
+                gui->openUrl(fmt::format("https://github.com/pcsx-redux/pcsx-redux/pull/{}", change.number));
+            }
+            ImGui::SameLine();
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(change.title.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopID();
+        }
+        if (!changelog.complete) ImGui::TextUnformatted(_("Older changes are only listed on GitHub."));
+    }
+    ImGui::EndChild();
+    if (ImGui::Button(_("All commits on GitHub"))) gui->openUrl(changelog.url);
 }
 
 bool PCSX::Widgets::Updater::draw(GUI* gui) {
@@ -89,6 +131,7 @@ PCSX-Redux will quit once the update is downloaded.
 Click 'Download' to use your browser to download
 the update and manually apply it.)")));
             }
+            drawChangelog(gui);
             ImGui::ProgressBar(m_update.progress());
             if (!m_updateDownloading) {
                 if (ImGui::Button(C_("Update dialog button", "Update"))) {
@@ -98,8 +141,7 @@ the update and manually apply it.)")));
                         [this, gui](bool success) {
                             m_updateAvailable = false;
                             m_updateDownloading = false;
-                            if (success) {
-                                m_update.applyUpdate(g_system->getBinDir());
+                            if (success && m_update.applyUpdate(g_system->getBinDir())) {
                                 g_system->quit();
                             } else {
                                 gui->addNotice(_("An error has occured while downloading\nand/or applying the update."),

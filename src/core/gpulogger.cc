@@ -341,7 +341,9 @@ void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin ori
     node->length = length;
     node->pc = m_followEmulator ? g_emulator->m_cpu->m_regs.pc : 0;
     node->frame = frame;
-    if ((gpu()->getStatusControl(8) & 0x2c) == 0x24) node->field = gpu()->readStatusFromBus() >> 31;
+    // A dump without field packets does not say which field it was in, and is drawn without skipping rows.
+    const bool unknownField = gpu()->isDetached() && (gpu()->m_fieldOverride < 0);
+    if (gpu()->is480i() && !unknownField) node->field = gpu()->readStatusFromBus() >> 31;
     node->generateStatsInfo();
     m_list.push_back(node);
     // GP1(09h) is logged before it applies, so a frame that closes the gate still counts as having it open.
@@ -662,19 +664,16 @@ void PCSX::GPULogger::highlight(GPU::Logged* node, bool only) {
 }
 
 PCSX::GPU::CtrlDisplayMode::CtrlDisplayMode(uint32_t value) {
+    // Bit 6 gives 7 video clocks per dot whatever bits 0 and 1 say.
     if ((value >> 6) & 1) {
         switch (value & 3) {
             case 0:
+            case 2:
                 hres = HR_368;
                 break;
             case 1:
-                hres = HR_384;
-                break;
-            case 2:
-                hres = HR_512;
-                break;
             case 3:
-                hres = HR_640;
+                hres = HR_384;
                 break;
         }
     } else {
@@ -904,7 +903,7 @@ void PCSX::GPU::BlitVramRam::cumulateStats(GPUStats* stats) {
 
 void PCSX::GPU::FastFill::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::READ) return;
-    Rect r[2];
+    Rect r[4];
     unsigned n = rects(r);
     for (unsigned i = 0; i < n; i++) {
         int x0 = r[i].x, y0 = r[i].y, x1 = r[i].x + r[i].w, y1 = r[i].y + r[i].h;

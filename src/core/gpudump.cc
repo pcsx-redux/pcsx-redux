@@ -146,6 +146,8 @@ void PCSX::GPUDumper::begin(const uint16_t* pixels, const GPU::DrawEnvironment& 
                             0xe4000000 | env.areaEnd, 0xe5000000 | env.offset,  0xe6000000 | env.mask};
     packet(GP0, gp0, 6);
     packet(GP1, env.display, 6);
+    const uint32_t bankOpen = 0x09000001;
+    if (env.bankOpen) packet(GP1, &bankOpen, 1);
     packet(TraceBegin, nullptr, 0);
     flushFile();
     m_state = State::Recording;
@@ -288,7 +290,7 @@ void PCSX::GPUDumpPlayer::rewind() {
     m_gpu->writeStatus(0x00000000);
     m_gpu->clearVRAM();
     // The player's GPU has no beam of its own; GPUSTAT.31 comes from the dump's field packets.
-    // A dump recorded before field packets existed has none, and keeps the live value.
+    // Until the first one, and all through a dump that has none, no rows are skipped.
     m_gpu->m_fieldOverride = -1;
     GPUDumpReader::Packet packet;
     // Everything before the trace begin marker is state restoration. A dump without one starts live.

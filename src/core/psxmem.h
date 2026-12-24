@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -63,7 +64,8 @@ class Memory {
     void reset();
     void shutdown();
 
-    void setLuts();
+    // Returns whether any RAM address reads other memory than before.
+    bool setLuts();
 
     enum class ReadType { Data, Instr };
 
@@ -153,8 +155,9 @@ class Memory {
         return true;
     }
 
-    void msanDmaWrite(uint32_t addr, uint32_t size) {
+    void msanDmaWrite(uint32_t addr, uint64_t size) {
         if (!msanInitialized() || !inMsanRange(addr)) return;
+        size = std::min<uint64_t>(size, c_msanEnd - addr);
         addr -= c_msanStart;
         for (uint32_t i = 0; i < size; ++i) {
             m_msanInitializedBitmap[(addr + i) / 8] |= 1 << ((addr + i) % 8);
@@ -335,6 +338,7 @@ class Memory {
 
     // BIU_CONFIG (0xfffe0130) bits the memory map decodes.
     static constexpr uint32_t c_biuTag = 1 << 2;   // TAG: isolated stores reach the i-cache tags
+    static constexpr uint32_t c_biuRAM = 1 << 3;   // RAM: the data cache's memory is the scratchpad
     static constexpr uint32_t c_biuDS = 1 << 7;    // DS: data cache (scratchpad) enable
     static constexpr uint32_t c_biuIS1 = 1 << 11;  // IS1: i-cache enable
     // The running configuration: i-cache and scratchpad on, tag test mode off. RAM stores take the
@@ -378,12 +382,27 @@ class Memory {
     void busErrorWrite(uint32_t address, size_t size, uint32_t value) {
         if (!m_busErrorTaken) sendWriteToLua(address, size, value);
     }
+    // Whether address is in the EXP1 window, as its base and delay/size registers set it, with nothing
+    // plugged in. Reads there return all ones and writes are dropped, which programs looking for a
+    // cartridge rely on, the BIOS first.
+    bool inEmptyExpansion(uint32_t address) const;
+    // Logs the access, and pauses when the debugger is on, if the EmptyExpansion setting asks for it.
+    void emptyExpansionAccess(uint32_t address, bool write);
     // Asks the read LUT whether every page of a span is RAM or BIOS ROM, and whether a span in
     // RAM is no larger than the RAM behind the window. Returns why not, if it isn't.
     std::optional<std::string> checkLoadSpan(uint32_t address, uint64_t size) const;
     bool isolatedLoad(uint32_t address) const;
     bool isolatedStore(uint32_t address) const;
     void writeIsolated(uint32_t address, uint32_t value);
+    void fillScratchpad(uint32_t address);
+    // With DS set and RAM clear the scratchpad's memory works as a data cache whose tag never matches
+    // main RAM: every cached load from RAM misses, and fills one scratchpad word, the one picked by
+    // address bits 9-2, with the whole word holding the loaded value, whatever the load's width.
+    // KSEG1 loads and all stores leave the scratchpad alone. nugget tests/cpu/dcache measures it.
+    static bool biuDataCacheFills(uint32_t biu) { return (biu & (c_biuDS | c_biuRAM)) == c_biuDS; }
+    bool loadFillsScratchpad(uint32_t address) const {
+        return biuDataCacheFills(m_BIU) && ((address & 0x7f800000) == 0) && (m_readLUT[address >> 16] != nullptr);
+    }
     uint8_t *unisolatedRamStore(uint32_t page) const;
     uint32_t getBIU() const { return m_BIU; }
     // For save states: the guest's own write to 0xfffe0130 also invalidates the code cache on
@@ -519,6 +538,29 @@ class Memory {
         if (!lut) return nullptr;
         uint8_t *ptr = reinterpret_cast<uint8_t *>(lut);
         return reinterpret_cast<T *>(ptr + (address & 0xffff));
+    }
+
+    // DMA channels only reach the first 8MB, where the RAM window is. The first address past it stops
+    // the channel with a bus error (nugget tests/dma/ram-edge, SCPH-1000, 1001, 5501 and 7001).
+    static constexpr uint32_t c_dmaWindow = 0x00800000;
+    bool dmaReaches(uint32_t address) const {
+        return (address < c_dmaWindow) || (msanInitialized() && inMsanRange(address));
+    }
+
+    // Calls f(pointer, address, words) for each stretch of host memory covered by a DMA of that many
+    // words going up from address. A stretch stays inside one LUT page, so a transfer goes from the end
+    // of RAM into its mirror, and never past the buffer. Unmapped pages are skipped. Returns false if
+    // the transfer ran out of the window; the words past it go nowhere.
+    template <typename F>
+    bool forEachDMARun(uint32_t address, uint64_t words, F &&f) {
+        while (words) {
+            if (!dmaReaches(address)) return false;
+            const uint32_t run = std::min<uint64_t>(words, (0x10000 - (address & 0xffff)) / 4);
+            if (auto *p = getPointer<uint32_t>(address)) f(p, address, run);
+            address += run * 4;
+            words -= run;
+        }
+        return true;
     }
 };
 

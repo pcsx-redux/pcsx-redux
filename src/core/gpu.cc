@@ -121,7 +121,7 @@ bool GPU::drawing() {
 int GPU::fieldSkipParity() {
     // Same predicate as the renderers' row skip, without the Deinterlace setting: that one changes
     // what is drawn on the host, not what the GPU spends.
-    if ((m_envRaw[1] & 0x400) || ((m_statusControl[8] & 0x2c) != 0x24)) return -1;
+    if ((m_envRaw[1] & 0x400) || !is480i()) return -1;
     return readStatusFromBus() >> 31;
 }
 
@@ -493,6 +493,7 @@ PCSX::GPU::~GPU() {
 
 PCSX::GPU::GPU() {
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = i << 24;
+    m_statusControl[3] = 0x03000001;
     m_statusControl[7] = kDefaultVerticalRange;
     for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
     [&]<size_t... Is>(std::index_sequence<Is...>) {
@@ -564,7 +565,9 @@ uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr) {
             }
         } else {
             addr &= g_emulator->getRamMask<4>();
-            header = SWAP_LEu32(*g_emulator->m_mem->getPointer<uint32_t>(addr));
+            const uint32_t *headerPtr = g_emulator->m_mem->getPointer<uint32_t>(addr);
+            if (!headerPtr) return size;
+            header = SWAP_LEu32(*headerPtr);
         }
 
         if (DMACommandCounter++ > 2000000) break;
@@ -585,7 +588,22 @@ uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr) {
 }
 
 uint32_t PCSX::GPU::readStatus() {
-    uint32_t ret = readStatusInternal();  // Get status from GPU core
+    // Bits 0-12: GP0(E1h) and GP0(E6h). A textured polygon loads bits 0-8, even when the size limit culls it;
+    // bits 9 and 10 (dither, drawing to the display area) keep their GP0(E1h) values (measured on v0 and v2).
+    // Bit 13 stays set here; readStatusFromBus() replaces it.
+    uint32_t ret = GPUSTATUS_READYFORCOMMANDS | GPUSTATUS_IDLE | 0x2000;
+    ret |= m_envRaw[1] & 0x7ff;
+    ret |= (m_envRaw[6] & 3) << 11;
+    // Bits 16-22: the display mode. Bit 23: display disabled. Bits 29-30: the DMA direction.
+    const uint32_t mode = m_statusControl[8];
+    ret |= (mode & 0x40) << 10;
+    ret |= (mode & 0x3f) << 17;
+    // Bit 14: GP1(08h) bit 7. Bit 15: GP0(E1h) bit 11, only while GP1(09h) bit 0 is set, whether the second
+    // megabyte is there or not. Both are 0 on a v0 GPU.
+    ret |= (mode & 0x80) << 7;
+    if (m_vram2MBGateOpen) ret |= (m_envRaw[1] & 0x800) << 4;
+    ret |= (m_statusControl[3] & 1) << 23;
+    ret |= m_dmaDirection << 29;
 
 // Gameshark Lite - wants to see VRAM busy
 // - Must enable GPU 'Fake Busy States' hack
@@ -648,7 +666,7 @@ uint32_t PCSX::GPU::readStatusFromBus() {
     // the line, on displayed lines. Outside the display range it is GP1(05h) Y's parity, 480i too.
     // Same on v0 and v2. Bit 13 is the field flag on v2 and stays clear in
     // 480i on v0; there is no GPU revision setting, so this models v2.
-    if (((mode & 0x2c) == 0x24) && (m_fieldOverride >= 0)) return ret | (uint32_t(m_fieldOverride) << 31);
+    if (is480i() && (m_fieldOverride >= 0)) return ret | (uint32_t(m_fieldOverride) << 31);
     // A detached GPU (the dump player's) is not on the emulated machine's beam; reading the live
     // counters would advance them. It reports the held flag and no displayed line.
     if (m_detached) return ret | (m_fieldFlag ? 0x00002000 : 0);
@@ -656,7 +674,7 @@ uint32_t PCSX::GPU::readStatusFromBus() {
     const uint32_t y = m_statusControl[5] >> 10;
     if (beam.field) ret |= 0x00002000;
     bool b31 = y & 1;
-    if (beam.active) b31 = ((mode & 0x24) == 0x24) ? !beam.field : ((y + beam.line) & 1);
+    if (beam.active) b31 = is480i() ? !beam.field : ((y + beam.line) & 1);
     if (b31) ret |= 0x80000000;
     return ret;
 }
@@ -682,11 +700,13 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             }
             // BA blocks * BS words (word = 32-bits)
             size = (bcr >> 16) * (bcr & 0xffff);
-            directDMARead(ptr, size, madr);
-            g_emulator->m_cpu->Clear(madr, size);
-            g_emulator->m_mem->msanDmaWrite(madr, size * 4);
+            g_emulator->m_mem->forEachDMARun(madr, size, [this](uint32_t *p, uint32_t addr, uint32_t words) {
+                directDMARead(p, words, addr);
+                g_emulator->m_cpu->Clear(addr, words);
+            });
+            g_emulator->m_mem->msanDmaWrite(madr, uint64_t(size) * 4);
             if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-                g_emulator->m_debug->checkDMAwrite(2, madr, size * 4);
+                g_emulator->m_debug->checkDMA(2, madr, uint64_t(size) * 4, true);
             }
 #if 1
             // already 32-bit word size ((size * 4) / 4)
@@ -705,7 +725,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                 break;
             }
             if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-                g_emulator->m_debug->checkDMAread(2, madr, size * 4);
+                g_emulator->m_debug->checkDMA(2, madr, uint64_t(size) * 4, false);
             }
             pgxpMemory(PGXP_ConvertAddress(madr), PGXP_GetMem());
             // Each block waits for GPUSTAT.28. With GP1(04h)=2 it stays low while a polygon or line
@@ -718,7 +738,11 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                     mem->setBCR<2>((((size - done) / bs) << 16) | bs);
                     return true;
                 }
-                directDMAWrite(ptr + done, bs, madr + done * 4);
+                if (!g_emulator->m_mem->forEachDMARun(
+                        madr + done * 4, bs,
+                        [this](uint32_t *p, uint32_t addr, uint32_t words) { directDMAWrite(p, words, addr); })) {
+                    break;
+                }
             }
 
 #if 0
@@ -726,7 +750,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             scheduleGPUDMAIRQ(size);
 #else
             // X-Files video interlace. Experimental delay depending of BS.
-            scheduleGPUDMAIRQ((7 * size) / bs);
+            scheduleGPUDMAIRQ(bs ? (7 * size) / bs : 1);
 #endif
             return false;
 
@@ -734,7 +758,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
         case 0x01000401:  // dma chain
 
             size = gpuDmaChainSize(madr);
-            chainedDMAWrite((uint32_t *)PCSX::g_emulator->m_mem->m_wram, madr);
+            chainedDMAWrite(madr);
 
             // Tekken 3 = use 1.0 only (not 1.5x)
 
@@ -766,13 +790,14 @@ bool PCSX::GPU::dmaBlockRequestLow() const {
 
 // Moves the blocks left in BCR from MADR one at a time, re-reading direction and step from CHCR,
 // so registers rewritten while the channel waited between blocks take effect. With GP1(04h)=0
-// there is no DREQ: a forced block (CHCR bit 28) still goes, and of its words only 0, 2, 4...
-// reach the GPU while MADR moves past the whole block (SCPH-1000, 1001, 5501, 7001).
+// there is no DREQ: a forced block (CHCR bit 28) still goes, and of its words only the ones at
+// addresses with bit 2 set reach the GPU, while MADR moves past the whole block (SCPH-1000, 1001,
+// 5501, 7001).
 bool PCSX::GPU::dmaSync1(uint32_t chcr) {
     auto &mem = g_emulator->m_mem;
-    // As in HW::dmaExec: MSAN addresses stay as they are, anything else wraps into RAM.
+    // MSAN addresses stay as they are, anything else has 24 bits.
     auto physical = [&](uint32_t addr) -> uint32_t {
-        return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0x7ffffc);
+        return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0xfffffc);
     };
     uint32_t madr = physical(mem->getMADR<2>());
     const uint32_t bcr = mem->getBCR<2>();
@@ -783,28 +808,38 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
     uint32_t moved = 0;
     m_dma2Waiting = false;
 
-    auto word = [&](uint32_t addr) -> uint32_t * { return mem->getPointer<uint32_t>(physical(addr)); };
-    auto block = [&](bool everyOther) {
-        for (uint32_t i = 0; i < bs; i += everyOther ? 2 : 1) {
+    // Returns false if the block runs out of the window, which stops the channel at that block.
+    auto block = [&](bool forced) {
+        for (uint32_t i = 0; i < bs; i++) {
             const uint32_t addr = madr + i * step;
-            uint32_t *p = word(addr);
+            if (forced && !(addr & 4)) continue;
+            if (!mem->dmaReaches(addr)) return false;
+            uint32_t *p = mem->getPointer<uint32_t>(addr);
             if (!p) continue;
             if (toVram) {
                 directDMAWrite(p, 1, addr);
             } else {
                 directDMARead(p, 1, addr);
-                mem->msanDmaWrite(physical(addr), 4);
-                g_emulator->m_cpu->Clear(physical(addr), 1);
+                mem->msanDmaWrite(addr, 4);
+                g_emulator->m_cpu->Clear(addr, 1);
             }
         }
         madr += bs * step;
         blocks--;
         moved++;
+        return true;
+    };
+    auto stop = [&]() {
+        mem->setMADR<2>(madr);
+        mem->setBCR<2>((blocks << 16) | bs);
+        mem->dmaInterruptError();
+        scheduleGPUDMAIRQ(7 * (moved ? moved : 1));
+        return true;
     };
 
     if (chcr & 0x10000000) {
         mem->setCHCR<2>(chcr & ~0x10000000);
-        if ((m_dmaDirection == 0) && blocks && bs) block(true);
+        if ((m_dmaDirection == 0) && blocks && bs && !block(true)) return stop();
     }
     while (blocks && bs) {
         if (m_dmaDirection == 0) {
@@ -818,7 +853,7 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
             mem->setBCR<2>((blocks << 16) | bs);
             return true;
         }
-        block(false);
+        if (!block(false)) return stop();
     }
     mem->setMADR<2>(madr);
     mem->setBCR<2>(bs);
@@ -830,6 +865,13 @@ void PCSX::GPU::gpuInterrupt() {
     auto &mem = g_emulator->m_mem;
     mem->clearDMABusy<2>();
     mem->dmaInterrupt<2>();
+}
+
+// The copies of GP0(E1h), GP0(E2h) and GP0(E5h) that primitives take when they are decoded.
+void PCSX::GPU::resetDrawState() {
+    m_lastTPage = TPage(m_envRaw[1]);
+    m_lastTWindow = TWindow(m_envRaw[2]);
+    m_lastOffset = DrawingOffset(m_envRaw[5]);
 }
 
 bool PCSX::GPU::vram2MBFitted() const { return g_emulator->settings.get<Emulator::Setting2MBVRAM>(); }
@@ -863,6 +905,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
     }
     if (m_dumper) m_dumper->gp1(value);
     m_statusControl[cmd] = value;
+    // GP1(11h..1Fh) act as GP1(10h), and so do GP1(50h), GP1(90h) and GP1(D0h).
+    if (((cmd & 0xf0) == 0x10) || ((cmd & 0x3f) == 0x10)) cmd = 0x10;
 
     switch (cmd) {
         case 0: {
@@ -882,6 +926,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             // field flag, and puts the vertical range back to Y1=10h, Y2=100h: after a range of 10h-80h
             // or 10h-108h, the next vblank IRQs come at line 100h (measured on v2).
             m_statusControl[8] = 0x08000000;
+            // The display is off after it, and the DMA direction is 0.
+            m_statusControl[3] = 0x03000001;
+            m_statusControl[4] = 0x04000000;
             m_statusControl[7] = kDefaultVerticalRange;
             // And display Y, which GPUSTAT.31 follows: after GP1(05h) Y=1, bit 31 reads 0 in the
             // vblank lines that follow GP1(00h) (measured on v2), as the backends' display origin.
@@ -894,10 +941,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingStartRaw = 0;
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
-            m_lastTPage = TPage(0);
-            m_lastTWindow = TWindow(0);
-            m_lastOffset = DrawingOffset(0);
             for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
+            resetDrawState();
             // GPUREAD keeps its value across GP1(00h), but the next GP1(10h) answer keeps no high bits.
             m_readLatchPending = false;
             m_queryKeep = 0;
@@ -911,6 +956,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
                 m_processor->reset();
                 m_defaultProcessor.setActive();
             }
+            // It also ends a GP0(C0h) with words left to read; bit 27 clears (SCPH-1000, 5501, 7001).
+            m_readFifo->reset();
+            m_readLatchPending = false;
             m_copyBusyUntil = 0;
             cancelCopyDrawCycles();
             CtrlClearFifo ctrl;
@@ -973,6 +1021,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             CtrlVramSize ctrl(value);
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             drainRenderer();
+            flushBatch();
             m_vram2MBGateOpen = value & 1;
             vramConfigChanged();
         } break;
@@ -1042,7 +1091,7 @@ void PCSX::GPU::write1(CtrlQuery *ctrl) {
 }
 
 void PCSX::GPU::dumpField() {
-    if (m_dumper->recording() && ((m_statusControl[8] & 0x2c) == 0x24)) m_dumper->field(readStatusFromBus() >> 31);
+    if (m_dumper->recording() && is480i()) m_dumper->field(readStatusFromBus() >> 31);
 }
 
 void PCSX::GPU::writeData(uint32_t value) {
@@ -1078,7 +1127,7 @@ void PCSX::GPU::directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr)
     }
 }
 
-void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
+void PCSX::GPU::chainedDMAWrite(uint32_t hwAddr) {
     uint32_t addr = hwAddr;
     uint32_t DMACommandCounter = 0;
     bool usingMsan = g_emulator->m_mem->msanInitialized();
@@ -1087,7 +1136,6 @@ void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
 
     do {
         uint32_t header;
-        const uint32_t *feed;
         if (usingMsan && PCSX::Memory::inMsanRange(addr)) {
             addr &= 0xfffffffc;
             const uint32_t *headerPtr = (uint32_t *)(g_emulator->m_mem->m_msanRAM + (addr - PCSX::Memory::c_msanStart));
@@ -1105,11 +1153,11 @@ void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
                     break;
             }
             header = *headerPtr;
-            feed = headerPtr + 1;
         } else {
             addr &= g_emulator->getRamMask<4>();
-            header = memory[addr / 4];
-            feed = memory + addr / 4 + 1;
+            const uint32_t *headerPtr = g_emulator->m_mem->getPointer<uint32_t>(addr);
+            if (!headerPtr) return;
+            header = SWAP_LEu32(*headerPtr);
         }
 
         if (DMACommandCounter++ > 2000000) break;
@@ -1117,14 +1165,14 @@ void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
 
         // # 32-bit blocks to transfer
         uint32_t transferWords = header >> 24;
-        if (m_dumper && transferWords) {
-            dumpField();
-            m_dumper->gp0LE(feed, transferWords);
-        }
-        Buffer buf(feed, transferWords);
-        while (!buf.isEmpty()) {
-            m_processor->processWrite(buf, Logged::Origin::CHAIN_DMA, addr, transferWords);
-        }
+        if (m_dumper && transferWords) dumpField();
+        g_emulator->m_mem->forEachDMARun(addr + 4, transferWords, [&](uint32_t *feed, uint32_t, uint32_t words) {
+            if (m_dumper) m_dumper->gp0LE(feed, words);
+            Buffer buf(feed, words);
+            while (!buf.isEmpty()) {
+                m_processor->processWrite(buf, Logged::Origin::CHAIN_DMA, addr, transferWords);
+            }
+        });
 
         // next 32-bit pointer
         uint32_t nextAddr = header & 0xffffff;
@@ -1305,28 +1353,29 @@ PCSX::GPU::FastFill::Rect PCSX::GPU::FastFill::decoded() const {
     return {x & 0x3f0, y, ((w & 0x3ff) + 0xf) & ~0xfu, h & 0x1ff};
 }
 
-unsigned PCSX::GPU::FastFill::rects(Rect out[2]) const {
+unsigned PCSX::GPU::FastFill::rects(Rect out[4]) const {
     // The row counter wraps at the addressable height: 512 rows with the bank gate closed,
     // 1024 with it open, where the soft fillArea still drops the upper bank unless 2MB is
     // fitted. Measured on retail SCPH-1000/1001/5501/7001 with the gate closed: a fill at
     // y=256 h=480 writes rows 256-511 then 0-223. The upper bank wraps the same way mod 1024.
     Rect r = decoded();
     if ((r.w == 0) || (r.h == 0)) return 0;  // Xsiz=0 or Ysiz=0: no fill
-    r.x %= 1024;
     r.y %= wrapHeight;
-    if (r.x + r.w > 1024) r.x = 0;
-    if (r.y + r.h <= wrapHeight) {
-        out[0] = r;
-        return 1;
+    // The columns wrap at 1024 (SCPH-5501 and 7001: a fill at X=3FFh goes on at X=0, on the same rows).
+    const unsigned columns = std::min(r.w, 1024 - r.x);
+    const unsigned rows = std::min(r.h, wrapHeight - r.y);
+    unsigned n = 0;
+    out[n++] = {r.x, r.y, columns, rows};
+    if (columns < r.w) out[n++] = {0, r.y, r.w - columns, rows};
+    if (rows < r.h) {
+        out[n++] = {r.x, 0, columns, r.h - rows};
+        if (columns < r.w) out[n++] = {0, 0, r.w - columns, r.h - rows};
     }
-    const unsigned first = wrapHeight - r.y;
-    out[0] = {r.x, r.y, r.w, first};
-    out[1] = {r.x, 0, r.w, r.h - first};
-    return 2;
+    return n;
 }
 
 bool PCSX::GPU::FastFill::draw(GPU *gpu) const {
-    Rect r[2];
+    Rect r[4];
     unsigned n = rects(r);
     if (n == 0) return false;
     FastFill part = *this;
@@ -1337,7 +1386,7 @@ bool PCSX::GPU::FastFill::draw(GPU *gpu) const {
         part.h = r[i].h;
         gpu->write0(&part);
     }
-    return (n > 1) || (r[0].x != decoded().x);
+    return n > 1;
 }
 
 unsigned PCSX::GPU::TransferRows::spans(unsigned y, unsigned h, Span out[2]) const {
@@ -1652,6 +1701,7 @@ PCSX::GPU::DrawEnvironment PCSX::GPU::drawEnvironment() const {
                            m_envRaw[3] & c_PacketInfoMask,     m_envRaw[4] & c_PacketInfoMask,
                            m_envRaw[5] & c_PacketInfoMask,     m_envRaw[6] & c_PacketInfoMask};
     for (unsigned i = 0; i < 6; i++) env.display[i] = m_statusControl[DrawEnvironment::c_displayCommands[i]];
+    env.bankOpen = m_vram2MBGateOpen;
     return env;
 }
 
@@ -2268,12 +2318,25 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::getVertices(AddTri &&ad
             unsigned tx = tpage.tx * 64;
             unsigned ty = tpage.ty * 256;
             unsigned shift = tpage.texDepth == TexDepth::Tex4Bits ? 2 : tpage.texDepth == TexDepth::Tex8Bits ? 1 : 0;
-            unsigned minU = u >> shift;
-            unsigned minV = v;
-            unsigned maxU = (u + w) >> shift;
-            unsigned maxV = v + h;
-            add({int(minU + tx), int(minV + ty)}, {int(maxU + tx), int(minV + ty)}, {int(maxU + tx), int(maxV + ty)});
-            add({int(maxU + tx), int(maxV + ty)}, {int(minU + tx), int(maxV + ty)}, {int(minU + tx), int(minV + ty)});
+            // The flips count down from U | 1 and from V.
+            const unsigned firstU = tpage.xflip ? ((u | 1) + 1 - w) & 0xff : u;
+            const unsigned firstV = tpage.yflip ? (v + 1 - h) & 0xff : v;
+            // Both are 8 bits, so past 255 they go on from 0.
+            auto spans = [](unsigned first, unsigned count, auto &&f) {
+                if (count >= 256) {
+                    f(0u, 256u);
+                } else {
+                    f(first, std::min(first + count, 256u));
+                    if (first + count > 256) f(0u, first + count - 256);
+                }
+            };
+            spans(firstV, h, [&](unsigned minV, unsigned maxV) {
+                spans(firstU, w, [&](unsigned minU, unsigned maxU) {
+                    const int x0 = (minU >> shift) + tx, x1 = (maxU >> shift) + tx, y0 = minV + ty, y1 = maxV + ty;
+                    add({x0, y0}, {x1, y0}, {x1, y1});
+                    add({x1, y1}, {x0, y1}, {x0, y0});
+                });
+            });
         }
     }
 }

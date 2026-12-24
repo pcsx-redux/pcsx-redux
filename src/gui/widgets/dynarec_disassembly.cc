@@ -77,8 +77,8 @@ void PCSX::Widgets::Disassembly::draw(GUI* gui, const char* title) {
                 ImGui::CloseCurrentPopup();
                 m_showError = false;
             }
+            ImGui::EndPopup();
         }
-        ImGui::EndPopup();
     }
     // Close error popup
     if (ImGui::BeginPopupContextItem()) {

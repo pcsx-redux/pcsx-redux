@@ -29,7 +29,7 @@
 namespace PCSX {
 
 class HW {
-  public:
+   public:
     void reset();
     uint8_t read8(uint32_t add);
     uint16_t read16(uint32_t add);
@@ -39,9 +39,16 @@ class HW {
     void write32(uint32_t add, uint32_t value);
 
   private:
+    uint32_t readGPUPort(uint32_t hwadd);
+    void writeGPUPort(uint32_t add, uint32_t rawvalue);
+    bool cdromAutoIncrement();
+    uint32_t readWideCDRom(uint32_t add, unsigned size);
+    void writeWideCDRom(uint32_t add, uint32_t value, unsigned size);
     void clearDelaySizeBit30(uint32_t hwadd);
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
+    uint32_t dma1BlocksInWindow(uint32_t madr, uint32_t bcr);
+    uint32_t dma1End(uint32_t madr);
     bool dma2(uint32_t madr, uint32_t bcr, uint32_t chcr);
     void dma3(uint32_t madr, uint32_t bcr, uint32_t chcr);
 
@@ -121,7 +128,9 @@ class HW {
                     }
 
                     usedAddr[0] = madr;
-                    uint32_t nextMadr = SWAP_LEu32(*mem->getPointer<uint32_t>(madr)) & 0xffffff;
+                    const uint32_t *header = mem->getPointer<uint32_t>(madr);
+                    if (!header) break;
+                    uint32_t nextMadr = SWAP_LEu32(*header) & 0xffffff;
                     if (usingMsan && nextMadr == Memory::c_msanChainMarker) {
                         madr = g_emulator->m_mem->msanGetChainPtr(madr);
                         continue;
@@ -138,8 +147,26 @@ class HW {
                 uint32_t blocSize = bcr >> 16;
                 if (blocSize == 0) blocSize = 0x10000;
                 uint32_t size = blocSize * (bcr & 0xffff);
+                // The MDEC takes a block size of 0 as 10000h words.
+                if ((n == 0) && ((bcr & 0xffff) == 0)) size = blocSize * 0x10000;
                 madr = madr + size * 4;
             }
+            if constexpr ((n == 0) || (n == 1) || (n == 2) || (n == 4)) {
+                // A block that leaves the window stops the channel: MADR and BCR stay at that block.
+                const uint32_t start = mem->template getMADR<n>() & 0x7ffffc;
+                const uint64_t blockBytes = uint64_t(((n == 0) && !(bcr & 0xffff)) ? 0x10000 : bcr & 0xffff) * 4;
+                const uint32_t blocks = (bcr >> 16) ? bcr >> 16 : 0x10000;
+                const bool inMsan = usingMsan && PCSX::Memory::inMsanRange(mem->template getMADR<n>());
+                if ((mode == 1) && !inMsan && (start + blockBytes * blocks > Memory::c_dmaWindow)) {
+                    uint32_t moved = (Memory::c_dmaWindow - start) / blockBytes;
+                    if constexpr (n == 1) moved = dma1BlocksInWindow(start, bcr);
+                    mem->template setMADR<n>(start + moved * blockBytes);
+                    mem->template setBCR<n>(((blocks - moved) << 16) | (bcr & 0xffff));
+                    mem->dmaInterruptError();
+                    return;
+                }
+            }
+            if constexpr (n == 1) madr = dma1End(madr);
             mem->template setMADR<n>(madr);
             if (mode == 0) {
                 mem->template setBCR<n>(bcr & 0xffff0000);

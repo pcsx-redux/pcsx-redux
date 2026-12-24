@@ -267,9 +267,11 @@
   <ItemGroup>
     <ClCompile Include="..\..\..\tests\pcsxrunner\alloc-tracker.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\basic.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\cart-code.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\cdrom.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\cop0.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\copbranch.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\dcache.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\disasm-syscall.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\cpu.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\dma.cc" />
@@ -279,6 +281,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\binloader-symbols.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\profiler.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\openbios-fallback.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\overflow.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\hwevents.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump-deinterlace.cc" />
@@ -288,6 +291,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gte.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\libc.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\lua.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\lwl-cases.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\memcpy.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\memset.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\pcdrv.cc" />
@@ -299,6 +303,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\srwrite.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\icache.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\irq-branch-slot.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\isc-const.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\bios-loadexe.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\spu-players.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\libc-routines.cc" />
@@ -336,6 +341,7 @@
     <ClCompile Include="..\..\..\tests\modconv-layout.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />
+    <ClCompile Include="..\..\..\tests\spu\mix.cc" />
     <ClCompile Include="..\..\..\tests\spu\overlay.cc" />
     <ClCompile Include="..\..\..\tests\modconv-stretch.cc" />
     <ClCompile Include="..\..\..\tests\spu\speed.cc" />
@@ -344,7 +350,12 @@
     <ClCompile Include="..\..\..\tests\spu\transferaddr.cc" />
     <ClCompile Include="..\..\..\tests\spu\envelopeload.cc" />
     <ClCompile Include="..\..\..\tests\spu\xastate.cc" />
+    <ClCompile Include="..\..\..\tests\core\debugger-views.cc" />
+    <ClCompile Include="..\..\..\tests\core\dma-ram-end.cc" />
+    <ClCompile Include="..\..\..\tests\core\dynarec-clear.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\dma-breakpoint-wrap.cc" />
     <ClCompile Include="..\..\..\tests\core\pad-config.cc" />
+    <ClCompile Include="..\..\..\tests\core\lua-completion.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-index.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-json.cc" />
     <ClCompile Include="..\..\..\tests\core\stream-file-eof.cc" />
@@ -369,6 +380,8 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-sio1-edges.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-bios.cc" />
     <ClCompile Include="..\..\..\tests\core\mdec-decoder.cc" />
+    <ClCompile Include="..\..\..\tests\core\iso9660-index.cc" />
+    <ClCompile Include="..\..\..\tests\core\cdrom-unlock.cc" />
     <ClCompile Include="..\..\..\tests\core\memorycard.cc" />
     <ClCompile Include="..\..\..\tests\core\memeditor-route.cc" />
     <ClCompile Include="..\..\..\tests\core\callstacks-paths.cc" />
@@ -378,12 +391,16 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\archive.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\multitap.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-cdrom-flags.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-load-delay.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-pad.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\stack-bounds.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\strict-cdrom.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\get-random.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\tapcard.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\uncached-code.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\ram-remap.cc" />
     <ClCompile Include="..\..\..\tests\spu\adsr.cc" />
+    <ClCompile Include="..\..\..\tests\spu\adpcm-decode.cc" />
     <ClCompile Include="..\..\..\tests\spu\reverbstate.cc" />
     <ClCompile Include="..\..\..\tests\spu\hardreset.cc" />
   </ItemGroup>

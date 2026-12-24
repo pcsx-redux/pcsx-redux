@@ -293,7 +293,7 @@ TEST(CpuTrace, PlaybackMatchesLive) {
         {"src/mips/tests/cpu/cpu/cpu.ps-exe", false, 8'000'000},
         {"src/mips/tests/cpu/cop0/cop0.ps-exe", true, 8'000'000},
         {"src/mips/tests/gte/gte/gte.ps-exe", false, 8'000'000},
-        {"src/mips/tests/psyqo/psyqo/psyqo-tests.ps-exe", false, 24'000'000},
+        {"src/mips/tests/psyqo/lib/psyqo-tests.ps-exe", false, 24'000'000},
         {"src/mips/tests/libc/memcpy/memcpy.ps-exe", false, 4'000'000},
         {copLoadStore.c_str(), false, 2'000'000},  // ~815k of it is the BIOS boot
     };

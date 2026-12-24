@@ -19,15 +19,18 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include "GL/gl3w.h"
+#include "cdrom/iso9660-index.h"
 #include "gui/widgets/shader-editor.h"
 #include "gui/widgets/zoomable-image.h"
 #include "imgui.h"
 
 namespace PCSX {
 
+class CDRIso;
 class GUI;
 
 namespace Widgets {
@@ -41,6 +44,7 @@ class CDRomViewer : public ZoomableImage {
 
   private:
     void drawDisc(GUI *gui);
+    void drawDriveStatus();
     void compileShader(GUI *gui);
     void imguiCB(const ImDrawList *parentList, const ImDrawCmd *cmd);
 
@@ -87,6 +91,12 @@ class CDRomViewer : public ZoomableImage {
 
     // false = square raster (LBA row-major), true = polar disc (area-law radius)
     bool m_polarMode = false;
+
+    bool m_showDriveStatus = true;
+
+    // The files of the mounted disc, to name the one under the head.
+    ISO9660Index m_index;
+    std::weak_ptr<CDRIso> m_indexedIso;
 
     ShaderEditor m_editor = {"cdrom-viewer"};
 };

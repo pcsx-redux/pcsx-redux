@@ -109,11 +109,14 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
                 auto namedSaves = m_namedSaveStates.getNamedSaveStates(this);
                 if (!namedSaves.empty()) {
                     ImGui::Separator();
-                    for (auto filenamePair : namedSaves) {
+                    int row = 0;
+                    for (const auto& filenamePair : namedSaves) {
+                        ImGui::PushID(row++);
                         if (ImGui::MenuItem(filenamePair.second.c_str())) {
                             loadSaveState(filenamePair.first);
                         }
                         m_saveStateThumbnail.tooltip(filenamePair.first);
+                        ImGui::PopID();
                     }
                 }
 

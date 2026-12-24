@@ -14,7 +14,7 @@ jobs:
     displayName: 'Fetch the pocketstation submodule'
   - script: |
       sudo apt-get update
-      sudo apt-get install -y gcc-arm-none-eabi
+      sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi
       make -C src/pocketstation/openpsk
     displayName: 'Build OpenPSK'
   - publish: src/pocketstation/openpsk/openpsk.bin
