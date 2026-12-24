@@ -445,17 +445,19 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("bcr"), 8> MDECDMABCR;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("chcr"), 9> MDECDMACHCR;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("iq_y"), 10> MDECIQY;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("iq_uv"), 11> MDECIQUV;
-// Added with MDEC(3) support. The raw quant tables are needed because the general
-// IDCT path must not use the AAN-prescaled ones, and the scale matrix is needed
-// because the hardware does not initialise it: a state restored without it would
-// decode every subsequent macroblock against a zero matrix.
+// The quant tables and the scale matrix as they were uploaded. The two fields above, the quant tables times a
+// constant of each position, are only read when these are missing. custom_scale is no longer used.
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("qt_y"), 12> MDECQTY;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("qt_uv"), 13> MDECQTUV;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("scaletable"), 14> MDECScaleTable;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("custom_scale"), 15> MDECCustomScale;
+// Everything else in the chip, as MDEC::State has it. It replaces fields 1 to 9, which are only read when the
+// version is zero.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("chip_version"), 16> MDECChipVersion;
+typedef Protobuf::Field<Protobuf::FixedBytes<2560>, TYPESTRING("chip"), 17> MDECChip;
 typedef Protobuf::Message<TYPESTRING("MDEC"), MDECReg0, MDECReg1, MDECRl, MDECRlEnd, MDECBlockBufferPos,
                           MDECBlockBuffer, MDECDMAADR, MDECDMABCR, MDECDMACHCR, MDECIQY, MDECIQUV, MDECQTY, MDECQTUV,
-                          MDECScaleTable, MDECCustomScale>
+                          MDECScaleTable, MDECCustomScale, MDECChipVersion, MDECChip>
     MDEC;
 typedef Protobuf::MessageField<MDEC, TYPESTRING("mdec"), 11> MDECField;
 

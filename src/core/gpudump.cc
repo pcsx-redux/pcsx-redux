@@ -261,7 +261,7 @@ void PCSX::GPUDumpPlayer::rewind() {
     m_gpu->writeStatus(0x00000000);
     m_gpu->clearVRAM();
     // The player's GPU has no beam of its own; GPUSTAT.31 comes from the dump's field packets.
-    // A dump recorded before field packets existed has none, and keeps the live value.
+    // Until the first one, and all through a dump that has none, no rows are skipped.
     m_gpu->m_fieldOverride = -1;
     GPUDumpReader::Packet packet;
     // Everything before the trace begin marker is state restoration. A dump without one starts live.

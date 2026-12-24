@@ -63,6 +63,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\lua.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\lwl-cases.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\memcpy.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
