@@ -83,8 +83,7 @@ void serializeTaps(PCSX::SaveStates::SIO& sio) {
     auto& taps = sio.get<SIOTaps>().value;
     auto& tapPads = sio.get<SIOTapPads>().value;
     taps.resize(std::size(c_padPorts));
-    const bool any = pads->hasMultitap(c_padPorts[0]) || pads->hasMultitap(c_padPorts[1]);
-    tapPads.resize(any ? std::size(c_padPorts) * c_tapPads : 0);
+    tapPads.resize(std::size(c_padPorts) * c_tapPads);
     for (unsigned port = 0; port < std::size(c_padPorts); port++) {
         const auto tap = pads->getTapState(c_padPorts[port]);
         auto& dst = taps[port];
@@ -100,7 +99,7 @@ void serializeTaps(PCSX::SaveStates::SIO& sio) {
         for (unsigned slot = 0; slot < 4; slot++) connected |= tap.connected[slot] << slot;
         dst.get<TapConnected>().value = connected;
         dst.get<TapSlotAnswering>().value = tap.slotAnswering;
-        for (unsigned slot = 0; any && slot < c_tapPads; slot++) {
+        for (unsigned slot = 0; slot < c_tapPads; slot++) {
             serializePad(tapPads[port * c_tapPads + slot], c_padPorts[port], slot + 1);
         }
     }

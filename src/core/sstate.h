@@ -385,7 +385,6 @@ typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("data_reg"), 88> SIOData
 
 
 // A multitap's own side of a transfer, one per port, and the pads in its slots B to D: port 1's three, then port 2's.
-// The pads are only there while a tap is plugged in.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("request"), 1> TapRequest;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("stale"), 2> TapStale;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("present"), 3> TapPresent;
