@@ -134,8 +134,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "pocketstation";
-      rev = "b9b813c5d89e18c8b91b71ded46678ed047a0326";
-      hash = "sha256-QuP3XTUrJjPzImZyFwvXOm5U2UQhBUTqcPRrs1hTo7w=";
+      rev = "a521a555a11b1122dbbf543b9e21e3dce2e122e2";
+      hash = "sha256-CCOIf+nrS0CYEYvvE5sqgLpMJjJMZHUTDvrIGxo91OU=";
       dest = "src/pocketstation";
     })
   ] ++ lib.optional stdenv.hostPlatform.isAarch {
