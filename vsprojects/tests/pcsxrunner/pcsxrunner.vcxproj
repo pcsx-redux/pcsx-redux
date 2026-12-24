@@ -281,6 +281,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\binloader-symbols.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\profiler.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\openbios-fallback.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\odd-opcodes.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\overflow.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\hwevents.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump.cc" />

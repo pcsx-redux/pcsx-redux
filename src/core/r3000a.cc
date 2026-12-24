@@ -255,9 +255,9 @@ bool PCSX::R3000Acpu::targetsNextInstruction(uint32_t branch) const {
         case 0x05:
             return rs != rt;
         case 0x06:
-            return rs <= 0;
+            return rs < 0 || rs == rt;
         case 0x07:
-            return rs > 0;
+            return rs >= 0 && rs != rt;
         default:  // BCzF always branches, BCzT never
             return ((code >> 16) & 1) == 0;
     }

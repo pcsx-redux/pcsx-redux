@@ -337,7 +337,9 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     void psxLSCz(uint32_t code);
     bool copUsable(unsigned z);
     void psxBCz(uint32_t code, unsigned z);
-    void gteMove(uint32_t code);
+    // The GTE has no command by this number. It is no reserved opcode: on silicon, the end of some other command
+    // runs, which isn't emulated.
+    void gteNone(uint32_t code) {}
 
     /* GTE wrappers */
 #define GTE_WRAPPER(n) \
@@ -445,7 +447,7 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     static const intFunc_t s_psxBSC[64];
     static const intFunc_t s_psxSPC[64];
     static const intFunc_t s_psxREG[32];
-    static const intFunc_t s_psxCP0[32];
+    static const intFunc_t s_psxCP0[3];
     static const intFunc_t s_psxCP2[64];
     static const intFunc_t s_psxCP2BSC[32];
 
@@ -506,7 +508,7 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
 
     static const intFunc_t s_pgxpPsxBSC[64];
     static const intFunc_t s_pgxpPsxSPC[64];
-    static const intFunc_t s_pgxpPsxCP0[32];
+    static const intFunc_t s_pgxpPsxCP0[3];
     static const intFunc_t s_pgxpPsxCP2BSC[32];
     static const intFunc_t s_pgxpPsxBSCMem[64];
 };
@@ -823,10 +825,19 @@ void InterpretedCPU::psxMULTU(uint32_t code) {
 
 void InterpretedCPU::psxBGEZ(uint32_t code) { RepZBranchi32(>=) }         // Branch if Rs >= 0
 void InterpretedCPU::psxBGEZAL(uint32_t code) { RepZBranchLinki32(>=); }  // Branch if Rs >= 0 and link
-void InterpretedCPU::psxBGTZ(uint32_t code) { RepZBranchi32(>) }          // Branch if Rs >  0
-void InterpretedCPU::psxBLEZ(uint32_t code) { RepZBranchi32(<=) }         // Branch if Rs <= 0
 void InterpretedCPU::psxBLTZ(uint32_t code) { RepZBranchi32(<) }          // Branch if Rs <  0
 void InterpretedCPU::psxBLTZAL(uint32_t code) { RepZBranchLinki32(<); }   // Branch if Rs <  0 and link
+
+// The rt field of these two is not ignored. Assemblers leave it at 0, which gives the documented Rs <= 0 and Rs > 0.
+void InterpretedCPU::psxBLEZ(uint32_t code) {  // Branch if Rs < 0 or Rs == Rt
+    markBranch();
+    if (int32_t(_rRs_) < 0 || _rRs_ == _rRt_) doBranch(_BranchTarget_, false);
+}
+void InterpretedCPU::psxBGTZ(uint32_t code) {  // Branch if Rs >= 0 and Rs != Rt
+    markBranch();
+    if (int32_t(_rRs_) >= 0 && _rRs_ != _rRt_) doBranch(_BranchTarget_, false);
+}
+
 /*********************************************************
  * Shift arithmetic with constant shift                   *
  * Format:  OP rd, rt, sa                                 *
@@ -1395,13 +1406,19 @@ void InterpretedCPU::psxBCz(uint32_t code, unsigned z) {
 }
 
 void InterpretedCPU::psxCOP0(uint32_t code) {
-    if (_Rs_ == 8) {
+    const auto op = decodeCOP0(code);
+    if (op == COP0Op::BCz) {
         psxBCz(code, 0);
         return;
     }
+    if (op == COP0Op::Reserved) {
+        psxNULL(code);
+        return;
+    }
+    if (op == COP0Op::Nothing) return;
     // In user mode, MFC0, MTC0 and RFE need SR.CU0.
-    if ((_Rs_ == 0 || _Rs_ == 4 || _Rs_ == 16) && (m_regs.CP0.n.Status & 2) && !copUsable(0)) return;
-    (*this.*(s_pPsxCP0[_Rs_]))(code);
+    if ((m_regs.CP0.n.Status & 2) && !copUsable(0)) return;
+    (*this.*(s_pPsxCP0[static_cast<unsigned>(op)]))(code);
 }
 
 // Raises a coprocessor unusable exception for coprocessor z, and returns false, if SR.CUz is clear.
@@ -1418,7 +1435,7 @@ bool InterpretedCPU::copUsable(unsigned z) {
 void InterpretedCPU::psxLSCz(uint32_t code) { copUsable((code >> 26) & 3); }
 
 void InterpretedCPU::psxCOP1(uint32_t code) {  // Accesses to the (nonexistent) FPU
-    if (_Rs_ == 8) {
+    if (isBCz(code)) {
         psxBCz(code, 1);
         return;
     }
@@ -1429,14 +1446,14 @@ void InterpretedCPU::psxCOP1(uint32_t code) {  // Accesses to the (nonexistent) 
 }
 
 void InterpretedCPU::psxCOP2(uint32_t code) {
-    if (_Rs_ == 8) {
+    if (isBCz(code)) {
         psxBCz(code, 2);
         return;
     }
     if (!copUsable(2)) return;
 
     if ((code & 0x02000000) == 0) {
-        (*this.*(s_pPsxCP2[_Funct_]))(code);
+        if (isGTEMove(code)) (*this.*(s_pPsxCP2BSC[_Rs_]))(code);
         return;
     }
     gteDrainIfStalling();
@@ -1448,15 +1465,13 @@ void InterpretedCPU::psxCOP2(uint32_t code) {
 }
 
 void InterpretedCPU::psxCOP3(uint32_t code) {
-    if (_Rs_ == 8) {
+    if (isBCz(code)) {
         psxBCz(code, 3);
         return;
     }
     if (!copUsable(3)) return;
     PCSX::g_system->log(PCSX::LogClass::CPU, _("Attempted to access COP3 from 0x%08x. Ignored\n"), m_regs.pc - 4);
 }
-
-void InterpretedCPU::gteMove(uint32_t code) { (*this.*(s_pPsxCP2BSC[_Rs_]))(code); }
 
 const InterpretedCPU::intFunc_t InterpretedCPU::s_psxBSC[64] = {
     &InterpretedCPU::psxSPECIAL, &InterpretedCPU::psxREGIMM, &InterpretedCPU::psxJ,    &InterpretedCPU::psxJAL,    // 00
@@ -1510,34 +1525,30 @@ const InterpretedCPU::intFunc_t InterpretedCPU::s_psxREG[32] = {
     &InterpretedCPU::psxBLTZ,   &InterpretedCPU::psxBGEZ,   &InterpretedCPU::psxBLTZ, &InterpretedCPU::psxBGEZ   // 1c
 };
 
-const InterpretedCPU::intFunc_t InterpretedCPU::s_psxCP0[32] = {
-    &InterpretedCPU::psxMFC0, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  // 00
-    &InterpretedCPU::psxMTC0, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  // 04
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  // 08
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  // 0c
-    &InterpretedCPU::psxRFE,  &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  // 10
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  // 14
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  // 18
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  // 1c
+// Indexed by COP0Op
+const InterpretedCPU::intFunc_t InterpretedCPU::s_psxCP0[3] = {
+    &InterpretedCPU::psxMFC0,
+    &InterpretedCPU::psxMTC0,
+    &InterpretedCPU::psxRFE,
 };
 
 const InterpretedCPU::intFunc_t InterpretedCPU::s_psxCP2[64] = {
-    &InterpretedCPU::gteMove, &InterpretedCPU::gteRTPS,  &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  // 00
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  &InterpretedCPU::gteNCLIP, &InterpretedCPU::psxNULL,  // 04
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  // 08
-    &InterpretedCPU::gteOP,   &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  // 0c
+    &InterpretedCPU::gteNone, &InterpretedCPU::gteRTPS,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  // 00
+    &InterpretedCPU::gteNone, &InterpretedCPU::gteNone,  &InterpretedCPU::gteNCLIP, &InterpretedCPU::gteNone,  // 04
+    &InterpretedCPU::gteNone, &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  // 08
+    &InterpretedCPU::gteOP,   &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  // 0c
     &InterpretedCPU::gteDPCS, &InterpretedCPU::gteINTPL, &InterpretedCPU::gteMVMVA, &InterpretedCPU::gteNCDS,  // 10
-    &InterpretedCPU::gteCDP,  &InterpretedCPU::psxNULL,  &InterpretedCPU::gteNCDT,  &InterpretedCPU::psxNULL,  // 14
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  &InterpretedCPU::gteNCCS,  // 18
-    &InterpretedCPU::gteCC,   &InterpretedCPU::psxNULL,  &InterpretedCPU::gteNCS,   &InterpretedCPU::psxNULL,  // 1c
-    &InterpretedCPU::gteNCT,  &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  // 20
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  // 24
-    &InterpretedCPU::gteSQR,  &InterpretedCPU::gteDCPL,  &InterpretedCPU::gteDPCT,  &InterpretedCPU::psxNULL,  // 28
-    &InterpretedCPU::psxNULL, &InterpretedCPU::gteAVSZ3, &InterpretedCPU::gteAVSZ4, &InterpretedCPU::psxNULL,  // 2c
-    &InterpretedCPU::gteRTPT, &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  // 30
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  // 34
-    &InterpretedCPU::psxNULL, &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  &InterpretedCPU::psxNULL,  // 38
-    &InterpretedCPU::psxNULL, &InterpretedCPU::gteGPF,   &InterpretedCPU::gteGPL,   &InterpretedCPU::gteNCCT,  // 3c
+    &InterpretedCPU::gteCDP,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNCDT,  &InterpretedCPU::gteNone,  // 14
+    &InterpretedCPU::gteNone, &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNCCS,  // 18
+    &InterpretedCPU::gteCC,   &InterpretedCPU::gteNone,  &InterpretedCPU::gteNCS,   &InterpretedCPU::gteNone,  // 1c
+    &InterpretedCPU::gteNCT,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  // 20
+    &InterpretedCPU::gteNone, &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  // 24
+    &InterpretedCPU::gteSQR,  &InterpretedCPU::gteDCPL,  &InterpretedCPU::gteDPCT,  &InterpretedCPU::gteNone,  // 28
+    &InterpretedCPU::gteNone, &InterpretedCPU::gteAVSZ3, &InterpretedCPU::gteAVSZ4, &InterpretedCPU::gteNone,  // 2c
+    &InterpretedCPU::gteRTPT, &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  // 30
+    &InterpretedCPU::gteNone, &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  // 34
+    &InterpretedCPU::gteNone, &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  &InterpretedCPU::gteNone,  // 38
+    &InterpretedCPU::gteNone, &InterpretedCPU::gteGPF,   &InterpretedCPU::gteGPL,   &InterpretedCPU::gteNCCT,  // 3c
 };
 
 const InterpretedCPU::intFunc_t InterpretedCPU::s_psxCP2BSC[32] = {
@@ -1812,23 +1823,10 @@ const InterpretedCPU::intFunc_t InterpretedCPU::s_pgxpPsxSPC[64] = {
     &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,   // 3e
 };
 
-const InterpretedCPU::intFunc_t InterpretedCPU::s_pgxpPsxCP0[32] = {
-    &InterpretedCPU::pgxpPsxMFC0, &InterpretedCPU::pgxpPsxNULL,  // 00
-    &InterpretedCPU::psxNULL,     &InterpretedCPU::pgxpPsxNULL,  // 02
-    &InterpretedCPU::pgxpPsxMTC0, &InterpretedCPU::pgxpPsxNULL,  // 04
-    &InterpretedCPU::psxNULL,     &InterpretedCPU::pgxpPsxNULL,  // 06
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 08
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 0a
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 0c
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 0e
-    &InterpretedCPU::pgxpPsxRFE,  &InterpretedCPU::pgxpPsxNULL,  // 10
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 12
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 14
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 16
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 18
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 1a
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 1c
-    &InterpretedCPU::pgxpPsxNULL, &InterpretedCPU::pgxpPsxNULL,  // 1e
+const InterpretedCPU::intFunc_t InterpretedCPU::s_pgxpPsxCP0[3] = {
+    &InterpretedCPU::pgxpPsxMFC0,
+    &InterpretedCPU::pgxpPsxMTC0,
+    &InterpretedCPU::pgxpPsxRFE,
 };
 
 const InterpretedCPU::intFunc_t InterpretedCPU::s_pgxpPsxCP2BSC[32] = {

@@ -70,7 +70,7 @@ export function randomProgram(seed, blocks = 60) {
   const branchOver = () => {
     const skip = 1 + below(5);
     const op = pick([1, 1, 4, 5, 6, 7]);
-    emit(I(op, reg(), op === 1 ? below(2) : op > 5 ? 0 : reg(), skip + 1));
+    emit(I(op, reg(), op === 1 ? below(2) : op > 5 && chance(0.7) ? 0 : reg(), skip + 1));
     for (let i = 0; i <= skip; i++) emit(simple());
   };
   const loop = () => {

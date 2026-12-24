@@ -307,12 +307,14 @@ class Compiler {
             case 1:
                 // BLTZ and BGEZ; the interpreter decodes the other values of rt.
                 return rt(c) == 0 || rt(c) == 1;
+            case 6:
+            case 7:
+                // BLEZ and BGTZ; with another register in rt, the interpreter compares with it.
+                return rt(c) == 0;
             case 2:
             case 3:
             case 4:
             case 5:
-            case 6:
-            case 7:
             case 8:
             case 9:
             case 10:

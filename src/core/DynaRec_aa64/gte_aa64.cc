@@ -166,15 +166,19 @@ void DynaRecCPU::emitGTEFlushQueue(bool commitAll) {
 }
 
 void DynaRecCPU::recCOP2(uint32_t code) {
-    if (_Rs_ == 8) {
+    if (isBCz(code)) {
         recBCz(code);
         return;
     }
     emitCu2Check();
-    const auto func = m_recGTE[code & 0x3f];  // Look up the opcode in our decoding LUT
+    if ((code & 0x02000000) == 0) {
+        recGTEMove(code);
+        return;
+    }
     auto& q = m_gteQueue;
-    if ((code & 0x02000000) == 0 || q.count == 0 || func == &DynaRecCPU::recUnknown) {
-        (*this.*func)(code);  // Jump into the handler to recompile it
+    if (q.count == 0) {
+        const auto func = m_recGTE[code & 0x3f];  // Look up the opcode in our decoding LUT
+        (*this.*func)(code);                      // Jump into the handler to recompile it
         return;
     }
 
@@ -238,9 +242,6 @@ void DynaRecCPU::recGTEMove(uint32_t code) {
             break;
         case 6:
             recCTC2(code);
-            break;
-        default:
-            recUnknown(code);
             break;
     }
 }

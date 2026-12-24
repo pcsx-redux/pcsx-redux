@@ -314,14 +314,14 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
     enum : uint8_t { NoDep, DepIfRs, DepIfRt, DepIfRsOrRt };
 
     static constexpr uint8_t mainDependencyList[64] = {
-        NoDep,   DepIfRs, NoDep,   NoDep,   DepIfRsOrRt, DepIfRsOrRt, DepIfRs, DepIfRs,  // 0x0-0x7
-        DepIfRs, DepIfRs, DepIfRs, DepIfRs, DepIfRs,     DepIfRs,     DepIfRs, NoDep,    // 0x8-0xF
-        NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,   NoDep,    // 0x10-0x17
-        NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,   NoDep,    // 0x18-0x1F
-        DepIfRs, DepIfRs, DepIfRs, DepIfRs, DepIfRs,     DepIfRs,     DepIfRs, NoDep,    // 0x20-0x27
-        NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,   NoDep,    // 0x28-0x2F
-        DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       NoDep,   NoDep,    // 0x30-0x37
-        DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       NoDep,   NoDep,    // 0x38-0x3F
+        NoDep,   DepIfRs, NoDep,   NoDep,   DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt, DepIfRsOrRt,  // 0x0-0x7
+        DepIfRs, DepIfRs, DepIfRs, DepIfRs, DepIfRs,     DepIfRs,     DepIfRs,     NoDep,        // 0x8-0xF
+        NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,       NoDep,        // 0x10-0x17
+        NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,       NoDep,        // 0x18-0x1F
+        DepIfRs, DepIfRs, DepIfRs, DepIfRs, DepIfRs,     DepIfRs,     DepIfRs,     NoDep,        // 0x20-0x27
+        NoDep,   NoDep,   NoDep,   NoDep,   NoDep,       NoDep,       NoDep,       NoDep,        // 0x28-0x2F
+        DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       NoDep,       NoDep,        // 0x30-0x37
+        DepIfRs, DepIfRs, DepIfRs, DepIfRs, NoDep,       NoDep,       NoDep,       NoDep,        // 0x38-0x3F
     };
 
     static constexpr uint8_t specialDependencyList[64] = {
@@ -355,9 +355,8 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
         } break;
         case 0x12: {  // COP2 instructions too
             // MTC2 and CTC2 read the register, and MFC2 or CFC2 to it cancels our pending load
-            const bool isMove = (instruction & 0x3F) == 0 && (rs == 0 || rs == 2 || rs == 4 || rs == 6);
-            return (isMove && rt == index) ? LoadDelayDependencyType::DependencyInsideBlock
-                                           : LoadDelayDependencyType::NoDependency;
+            return (isGTEMove(instruction) && rt == index) ? LoadDelayDependencyType::DependencyInsideBlock
+                                                           : LoadDelayDependencyType::NoDependency;
             break;
         }
         case 0x20:  // LB

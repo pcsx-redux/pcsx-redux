@@ -412,6 +412,40 @@ class R3000Acpu {
         return (m_regs.scheduleMask & (1 << s)) != 0;
     }
 
+    // How a COP0 opcode decodes. With bit 25 set only bits 0-4 count, and otherwise only the rs field. The commands
+    // of the TLB, which the PS1 doesn't have, are reserved, and so are CFC0 and CTC0. What is left does nothing,
+    // and needs no SR.CU0 for it.
+    enum class COP0Op { MFC0, MTC0, RFE, BCz, Reserved, Nothing };
+    static constexpr COP0Op decodeCOP0(uint32_t code) {
+        if (code & 0x02000000) {
+            switch (code & 0x1f) {
+                case 0x01:
+                case 0x02:
+                case 0x06:
+                case 0x08:
+                    return COP0Op::Reserved;
+                case 0x10:
+                    return COP0Op::RFE;
+            }
+            return COP0Op::Nothing;
+        }
+        if (isBCz(code)) return COP0Op::BCz;
+        switch ((code >> 21) & 0x1f) {
+            case 0:
+                return COP0Op::MFC0;
+            case 2:
+            case 6:
+                return COP0Op::Reserved;
+            case 4:
+                return COP0Op::MTC0;
+        }
+        return COP0Op::Nothing;
+    }
+    // Whether a coprocessor opcode is a branch: 8 or 0Ch in the rs field.
+    static constexpr bool isBCz(uint32_t code) { return ((code >> 21) & 0x1b) == 8; }
+    // Whether a COP2 opcode is MFC2, CFC2, MTC2 or CTC2. Bits 0-10 are ignored, and the odd rs values do nothing.
+    static constexpr bool isGTEMove(uint32_t code) { return ((code >> 21) & 0x19) == 0; }
+
     // GTE command execution time, indexed by the command's function field.
     // Zero for the function codes that aren't documented commands.
     static uint32_t gteLatency(uint32_t funct) {
