@@ -787,6 +787,7 @@ TEST_F(MDECRamEnd, BreakpointsOnTheWordsDMA1Writes) {
     dmaIn(0x38000020, c_stream);
     EXPECT_EQ(written, 1u);
     EXPECT_EQ(skipped, 0u);
+    m_emulator->m_debug->removeAllBreakpoints();
 }
 
 TEST_F(MDECRamEnd, BlockCountZeroRunsOutOfTheWindow) {

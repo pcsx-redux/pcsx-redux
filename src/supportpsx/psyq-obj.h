@@ -250,6 +250,7 @@ struct PsyqLnkFile {
 
     ~PsyqLnkFile() {
         sectionsList.destroyAll();
+        unseenSectionsList.destroyAll();
         symbolsList.destroyAll();
     }
 };
