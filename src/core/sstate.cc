@@ -778,15 +778,14 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {
     using namespace PCSX::SaveStates;
-    // Every field is optional for the parser, so a file cut between two of them reads fine. The main RAM is the
-    // first big one.
-    if (data.size() < 0x200000) return false;
     PCSX::Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
     try {
         state.deserialize(&slice, 0);
     } catch (...) {
         return false;
     }
+    // Every field is optional for the parser, so a file cut between two of them reads fine.
+    if (!state.get<MemoryField>().get<RAM>().pending().value) return false;
     // v4 is v5 with 1MB of VRAM; GPU::deserialize restores it into the first 512 rows.
     const auto version = state.get<SaveStateInfoField>().get<Version>().value;
     if ((version != 4) && (version != 5)) {

@@ -268,3 +268,39 @@ TEST_F(SaveStateBounds, SoundRamAndCaptureBuffer) {
     EXPECT_EQ(kept.get<SaveStates::ECPBlock>().value, 0x7fff0u);
     EXPECT_EQ(kept.get<SaveStates::ECPLoop>().value, 0x1010u);
 }
+
+// What is left is still bigger than the main RAM, and reads fine.
+TEST_F(SaveStateBounds, StateWithoutRamIsRefused) {
+    const std::string state = SaveStates::save();
+    std::string cut;
+    bool found = false;
+    for (size_t i = 0; i < state.size();) {
+        auto varInt = [&]() {
+            uint64_t value = 0;
+            unsigned shift = 0;
+            uint8_t byte;
+            do {
+                byte = state.at(i++);
+                value |= uint64_t(byte & 0x7f) << shift;
+                shift += 7;
+            } while (byte & 0x80);
+            return value;
+        };
+        const size_t start = i;
+        const uint64_t field = varInt() >> 3;
+        const uint64_t size = varInt();
+        i += size;
+        if (field == SaveStates::MemoryField::fieldNumber) {
+            found = true;
+        } else {
+            cut += state.substr(start, i - start);
+        }
+    }
+    ASSERT_TRUE(found);
+    ASSERT_GT(cut.size(), 0x200000u);
+    auto& regs = g_emulator->m_cpu->m_regs;
+    regs.GPR.n.s0 = 0x12345678;
+    EXPECT_FALSE(SaveStates::load(cut));
+    EXPECT_EQ(regs.GPR.n.s0, 0x12345678u);
+    EXPECT_TRUE(SaveStates::load(state));
+}
