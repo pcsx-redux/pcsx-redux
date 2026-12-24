@@ -20,6 +20,7 @@
 #include "lua/sqliteffi.h"
 
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 #include "sqlite/sqlite3.h"
 
 namespace {
@@ -42,15 +43,6 @@ int sqliteBindBlob(sqlite3_stmt* stmt, int index, const void* data, int size) {
 }
 
 int sqliteExec(sqlite3* db, const char* sql) { return sqlite3_exec(db, sql, nullptr, nullptr, nullptr); }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

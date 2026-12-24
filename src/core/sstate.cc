@@ -536,22 +536,10 @@ void PCSX::SaveStates::capture(SaveState& state) {
     state.capture();
 }
 
-void PCSX::SaveStates::restore(SaveState& state) {
-    SaveStateWrapper wrapper(state);
-    g_emulator->m_allocTracker->reset();
-
-    /* load() gets code-cache correctness for free by resetting the whole cpu first. We don't
-       reset, so we owe it explicitly: without this a recompiler happily runs blocks it
-       translated from memory we just rewound out from under it. It also wipes the emulated
-       instruction cache, which is part of the snapshot, so it has to run before commit()
-       writes the saved one back. */
-    g_emulator->m_cpu->invalidateCache();
-    auto biosMismatch = checkBiosMismatch(state);
-    state.commit();
-    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
-    g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
-    g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
-    g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
+// What load() and restore() both do once commit() has written the plain fields back.
+static void restoreDevices(PCSX::SaveStates::SaveState& state, PCSX::SaveStateWrapper& wrapper) {
+    using namespace PCSX;
+    using namespace PCSX::SaveStates;
     if (state.get<MemoryField>().get<HasBIU>().value)
         g_emulator->m_mem->setBIU(state.get<MemoryField>().get<BIU>().value);
     if (state.get<MemoryField>().get<HasBIUWritten>().value)
@@ -605,6 +593,25 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_cpu->clearStackBounds();
 
     g_emulator->m_sio1->deserialize(&wrapper);
+}
+
+void PCSX::SaveStates::restore(SaveState& state) {
+    SaveStateWrapper wrapper(state);
+    g_emulator->m_allocTracker->reset();
+
+    /* load() gets code-cache correctness for free by resetting the whole cpu first. We don't
+       reset, so we owe it explicitly: without this a recompiler happily runs blocks it
+       translated from memory we just rewound out from under it. It also wipes the emulated
+       instruction cache, which is part of the snapshot, so it has to run before commit()
+       writes the saved one back. */
+    g_emulator->m_cpu->invalidateCache();
+    auto biosMismatch = checkBiosMismatch(state);
+    state.commit();
+    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
+    g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
+    g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
+    g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
+    restoreDevices(state, wrapper);
 
     g_system->m_eventBus->signal(Events::ExecutionFlow::SaveStateLoaded{});
     announceBiosMismatch(biosMismatch);
@@ -796,59 +803,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     // So we just force-align it here, since it's never meant to be misaligned
     g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
     if (g_emulator->m_cpu->m_gtePendingCount > 3) g_emulator->m_cpu->m_gtePendingCount = 0;
-    if (state.get<MemoryField>().get<HasBIU>().value)
-        g_emulator->m_mem->setBIU(state.get<MemoryField>().get<BIU>().value);
-    if (state.get<MemoryField>().get<HasBIUWritten>().value)
-        g_emulator->m_mem->setBIUWritten(state.get<MemoryField>().get<BIUWritten>().value);
-    if (!state.get<RegistersField>().get<ICacheLineTags>().value) g_emulator->m_cpu->convertLegacyICache();
-    g_emulator->m_gpu->deserialize(&wrapper);
-    g_emulator->m_spu->load(state.get<SPUField>());
-#if 0
-    g_emulator->m_cdrom->load();
-#endif
-
-    g_emulator->m_counters->deserialize(&wrapper);
-    g_emulator->m_mdec->deserialize(&wrapper);
-    deserializePads(state);
-    g_emulator->m_sio->getMemoryCard(0)->loadPocketstationState(state.get<PocketStation1Field>());
-    g_emulator->m_sio->getMemoryCard(1)->loadPocketstationState(state.get<PocketStation2Field>());
-
-    auto& xa = state.get<SPUField>().get<SaveStates::XAField>();
-
-#if 0
-    g_emulator->m_cdrom->m_xa.freq = xa.get<SaveStates::XAFrequency>().value;
-    g_emulator->m_cdrom->m_xa.nbits = xa.get<SaveStates::XANBits>().value;
-    g_emulator->m_cdrom->m_xa.nsamples = xa.get<SaveStates::XANSamples>().value;
-    g_emulator->m_cdrom->m_xa.stereo = xa.get<SaveStates::XAStereo>().value;
-    auto& left = xa.get<SaveStates::XAADPCMLeft>();
-    g_emulator->m_cdrom->m_xa.left.y0 = left.get<SaveStates::ADPCMDecodeY0>().value;
-    g_emulator->m_cdrom->m_xa.left.y1 = left.get<SaveStates::ADPCMDecodeY1>().value;
-    auto& right = xa.get<SaveStates::XAADPCMRight>();
-    g_emulator->m_cdrom->m_xa.right.y0 = right.get<SaveStates::ADPCMDecodeY0>().value;
-    g_emulator->m_cdrom->m_xa.right.y1 = right.get<SaveStates::ADPCMDecodeY1>().value;
-    xa.get<SaveStates::XAPCM>().copyTo(reinterpret_cast<uint8_t*>(g_emulator->m_cdrom->m_xa.pcm));
-    g_emulator->m_spu->playADPCMchannel(&g_emulator->m_cdrom->m_xa);
-#endif
-
-    g_emulator->m_cpu->closeAllPCdrvFiles();
-    for (auto& file : state.get<PCdrvFilesField>().value) {
-        uint16_t fd = file.get<PCdrvFD>().value;
-        std::string filename = file.get<PCdrvFilename>().value;
-        bool create = file.get<PCdrvCreate>().value;
-        ssize_t readPosition = 0;
-        ssize_t writePosition = -1;
-        if (file.get<PCdrvHasPositions>().value) {
-            readPosition = file.get<PCdrvReadPosition>().value;
-            writePosition = file.get<PCdrvWritePosition>().value;
-        }
-        g_emulator->m_cpu->restorePCdrvFile(filename, fd, create, readPosition, writePosition);
-    }
-    g_emulator->m_callStacks->deserialize(&wrapper);
-    // Stack bounds are not saved: a guest that uses them sets them again on
-    // its next context switch, and until then nothing is checked.
-    g_emulator->m_cpu->clearStackBounds();
-
-    g_emulator->m_sio1->deserialize(&wrapper);
+    restoreDevices(state, wrapper);
 
     g_system->m_eventBus->signal(Events::ExecutionFlow::SaveStateLoaded{});
     announceBiosMismatch(biosMismatch);

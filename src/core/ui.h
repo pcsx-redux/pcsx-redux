@@ -55,6 +55,9 @@ class UI {
         }
         PCSX::u8string &&get() { return std::move(filename); }
         bool hasToPause() { return pauseAfterLoad; }
+        // The emulator runs until the file is loaded, and pauses then.
+        bool loadingToPause() const { return !empty() && pauseAfterLoad; }
+        void dontPause() { pauseAfterLoad = false; }
         bool forcePsExe = false;
 
       private:

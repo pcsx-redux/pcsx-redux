@@ -30,31 +30,22 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "core/system.h"
 #include "gtest/gtest.h"
+#include "tests/test-system.h"
 
 namespace {
 
 constexpr size_t c_cardSize = 128 * 1024;
 
-class TestSystem final : public PCSX::System {
+class TestSystem final : public PCSX::Tests::TestSystem {
   public:
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
     void printf(std::string&& s) override { output += s; }
     void log(PCSX::LogClass, std::string&& s) override { output += s; }
     void message(std::string&& s) override { output += s; }
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
     std::string output;
 };
 

@@ -95,5 +95,5 @@ report('full screen', full, wrong);
 await page.evaluate('document.exitFullscreen()');
 await sleep(3000);
 const after = await measure();
-report('after full screen', after, [...shape(after), ...(Math.abs(after.width - before.width) > 2 ? [`was ${before.width.toFixed()} wide`] : [])]);
+report('after full screen', after, [...shape(after), ...(Math.hypot(after.width - before.width, after.height - before.height) > 2 ? [`was ${before.width.toFixed()}x${before.height.toFixed()}`] : [])]);
 await quit(failures ? 1 : 0, failures ? 'Wrong.' : 'Right on every screen.');
