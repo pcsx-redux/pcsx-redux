@@ -969,6 +969,31 @@ TEST_F(DMA2Request, Bits28And29SendEveryBlock) {
     EXPECT_EQ(chcr(), 0x20000201u);
 }
 
+// The event that would have ended the first transfer is not the second one's.
+TEST_F(DMA2Request, AWaitingTransferOutlivesTheOneItReplaces) {
+    request(2);
+    startWords(16, (4 << 16) | 4, 0x01000201);
+    request(0);
+    m_hw->write32(0x1f8010a0, c_list);
+    m_hw->write32(0x1f8010a4, (2 << 16) | 4);
+    setChcr(0x01000201);
+    EXPECT_FALSE(finish());
+    EXPECT_EQ(chcr(), 0x01000201u);
+    request(2);
+    EXPECT_EQ(seen(), 8u);
+    EXPECT_TRUE(finish());
+}
+
+TEST_F(DMA2Request, ABurstAfterBlocksIsNotTheSameTransfer) {
+    request(2);
+    startWords(16, (4 << 16) | 4, 0x01000201);
+    m_hw->write32(0x1f8010a0, c_list);
+    m_hw->write32(0x1f8010a4, 2);
+    setChcr(0x01000001);
+    EXPECT_EQ(seen(), 2u);
+    EXPECT_TRUE(finish());
+}
+
 TEST_F(DMA2Request, ABurstWaitsForTheRequest) {
     startWords(16, 16, 0x01000001);
     EXPECT_FALSE(finish());

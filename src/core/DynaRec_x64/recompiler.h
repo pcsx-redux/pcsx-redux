@@ -577,9 +577,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         if (!((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return false;
         const unsigned rs = (code >> 21) & 0x1f;
         // Uncached code runs what it has just stored, from the third instruction after the store at the latest, so
-        // a block of it stops at a store that may hit the rest. Not with a GTE write in flight, which would land
-        // early.
-        if (!m_gprs[rs].isConst()) return m_uncachedBlock && m_gteQueue.count == 0;
+        // a block of it stops at a store that may hit the rest.
+        if (!m_gprs[rs].isConst()) return m_uncachedBlock;
         const uint32_t window = (MAX_BLOCK_SIZE + 8) * 4;
         const uint32_t address = m_gprs[rs].val + (int16_t)code;
         // BIU_CONFIG decides how the loads after it compile (Memory::loadFillsScratchpad).
