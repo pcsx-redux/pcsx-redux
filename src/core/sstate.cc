@@ -79,6 +79,9 @@ void serializePads(PCSX::SaveStates::SaveState& state) {
     auto& sio = state.get<SIOField>();
     serializePad(sio.get<SIOPad1>(), PCSX::Pads::Port::Port1);
     serializePad(sio.get<SIOPad2>(), PCSX::Pads::Port::Port2);
+    uint8_t fifo[PCSX::SIO::c_rxFifoSize] = {};
+    sio.get<SIORxFifoCount>().value = PCSX::g_emulator->m_sio->getRxFifo(fifo);
+    sio.get<SIORxFifo>().copyFrom(fifo);
 }
 
 void deserializePads(const PCSX::SaveStates::SaveState& state) {
@@ -86,6 +89,9 @@ void deserializePads(const PCSX::SaveStates::SaveState& state) {
     const auto& sio = state.get<SIOField>();
     deserializePad(sio.get<SIOPad1>(), PCSX::Pads::Port::Port1);
     deserializePad(sio.get<SIOPad2>(), PCSX::Pads::Port::Port2);
+    uint8_t fifo[PCSX::SIO::c_rxFifoSize] = {};
+    sio.get<SIORxFifo>().copyTo(fifo);
+    PCSX::g_emulator->m_sio->setRxFifo(fifo, sio.get<SIORxFifoCount>().value);
 }
 
 }  // namespace
@@ -294,6 +300,9 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             SIOBaudTimerStart{g_emulator->m_sio->m_baudTimer.m_start},
             SIOBaudTimerRemaining{g_emulator->m_sio->m_baudTimer.m_remaining},
             SIOBaudTimerFirstRunning{g_emulator->m_sio->m_baudTimer.m_firstRunning},
+            SIORxFifo{},
+            SIORxFifoCount{},
+            SIODataReg{g_emulator->m_sio->m_regs.data},
         },
         Hardware{},
         Counters{},
