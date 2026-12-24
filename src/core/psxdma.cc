@@ -129,7 +129,10 @@ static bool dma4Sync1(uint32_t chcr) {
 
 void dmaBusyCleared(unsigned n) {
     if (n <= 1) PCSX::g_emulator->m_mdec->dmaStopped(n);
-    if (n == 2) PCSX::g_emulator->m_gpu->dmaStopped();
+    if (n == 2) {
+        PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::GPUDMA);
+        PCSX::g_emulator->m_gpu->dmaStopped();
+    }
     if (n == 4) {
         // A transfer that software stops does not complete later: drop its pending completion so it
         // cannot end the next transfer on this channel.

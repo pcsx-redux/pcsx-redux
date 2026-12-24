@@ -69,12 +69,16 @@ class HW {
             constexpr Schedule c_events[] = {Schedule::MDECINDMA, Schedule::MDECOUTDMA, Schedule::GPUDMA};
             if (wasBusy && ((chcr & 0x01000600) == 0x01000200) && ((mem->template getBCR<n>() >> 16) == 0) &&
                 (g_emulator->m_cpu->isScheduled(c_events[n]) || ((n == 0) && dma0Waits()))) {
+                mem->setCHCR<n>(chcr & ~0x10000000);
                 return;
             }
         }
-        // The same for a DMA2 burst: once it has begun, neither bit 28 nor bit 29 does anything to it.
+        // The same for a DMA2 burst that has begun, and for a list whose end marker MADR already holds.
         if constexpr (n == 2) {
-            if (wasBusy && ((chcr & 0x01000600) == 0x01000000) && g_emulator->m_cpu->isScheduled(Schedule::GPUDMA)) {
+            const uint32_t mode = chcr & 0x01000600;
+            const bool ended = (mode == 0x01000400) && ((mem->getMADR<2>() & 0xff800000) == 0x00800000);
+            if (wasBusy && ((mode == 0x01000000) || ended) && g_emulator->m_cpu->isScheduled(Schedule::GPUDMA)) {
+                mem->setCHCR<n>(chcr & ~0x10000000);
                 return;
             }
         }
@@ -86,7 +90,8 @@ class HW {
             }
             uint32_t mode = (chcr & 0x00000600) >> 9;
             bool usingMsan = g_emulator->m_mem->msanInitialized();
-            // DMA2 blocks and DMA6 see bit 23 of the address, and stop on it (nugget tests/dma/edges).
+            // DMA2 blocks and DMA6 see bit 23 of the address, and stop on it (nugget tests/dma/edges). A DMA2
+            // burst reads MADR by itself.
             const uint32_t mask = ((n == 6) || ((n == 2) && (mode == 1))) ? 0xfffffc : 0x7ffffc;
             if (usingMsan && PCSX::Memory::inMsanRange(madr)) {
                 madr &= 0xfffffffc;

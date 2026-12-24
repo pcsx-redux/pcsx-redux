@@ -1000,6 +1000,55 @@ TEST_F(DMA2Request, Bit29HoldsAForcedBurst) {
     EXPECT_EQ(bcr(), 0u);
 }
 
+TEST_F(DMA2Request, OnlyWordsWithAddressBit2ArriveUnasked) {
+    setWram32(c_list, 0x02ffffff);
+    setWram32(c_list + 4, 0xe1000001);
+    setWram32(c_list + 8, 0xe1000002);
+    dma(2, c_list, 0, 0x11000401);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(seen(), 1u);
+    startWords(3, 3, 0x11000001);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(seen(), 2u);
+}
+
+TEST_F(DMA2Request, AStoppedTransferDoesNotEndTheNextOne) {
+    request(2);
+    startList(0x01000401);
+    setChcr(0x00000401);
+    request(0);
+    startList(0x01000401);
+    EXPECT_FALSE(finish());
+    EXPECT_EQ(chcr(), 0x01000401u);
+    request(2);
+    EXPECT_TRUE(finish());
+}
+
+TEST_F(DMA2Request, SteppingStopsAtTheEndOfTheList) {
+    // What the word at FFFFFCh, a mirror of the last one in RAM, must not be taken for.
+    setWram32(0x1ffffc, 0x01001000);
+    startList(0x11000401);
+    for (uint32_t n = 1; n < c_nodes + 3; n++) setChcr(0x11000401);
+    EXPECT_EQ(madr(), 0xffffffu);
+    EXPECT_EQ(chcr(), 0x01000401u);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(seen(), c_nodes);
+    EXPECT_EQ(chcr(), 0x00000401u);
+    request(2);
+    EXPECT_FALSE(finish());
+}
+
+TEST_F(DMA2Request, ABurstInsideAPolygonGoesOnWithTheNextRequest) {
+    request(2);
+    gp0(0x20000000);
+    startWords(16, 16, 0x01000001);
+    EXPECT_FALSE(finish());
+    for (unsigned i = 0; i < 3; i++) gp0(0);
+    request(2);
+    EXPECT_TRUE(finish());
+    EXPECT_EQ(seen(), 16u);
+}
+
 TEST_F(DMA2Request, Bit29AloneDoesNothing) {
     request(2);
     startWords(16, 16, 0x21000001);

@@ -537,7 +537,7 @@ inline bool PCSX::GPU::CheckForEndlessLoop(uint32_t laddr) {
     return false;
 }
 
-uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr) {
+uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr, bool oneNode) {
     uint32_t size;
     uint32_t DMACommandCounter = 0;
     bool usingMsan = g_emulator->m_mem->msanInitialized();
@@ -585,7 +585,7 @@ uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr) {
             continue;
         }
         addr = nextAddr;
-    } while (!(addr & 0x800000));  // contrary to some documentation, the end-of-linked-list marker is not actually
+    } while (!oneNode && !(addr & 0x800000));  // contrary to some documentation, the end-of-linked-list marker is not actually
     return size;  // 0xFF'FFFF any pointer with bit 23 set will do.
 }
 
@@ -691,12 +691,14 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
     // What a transfer that runs off the window can have moved, for the completion delay.
     auto busyWords = [](uint64_t words) -> uint32_t { return std::min<uint64_t>(words, Memory::c_dmaWindow / 4); };
 
-    // With GP1(04h)=0 the GPU has no DREQ, and the channel waits in every sync mode: before the burst, or
-    // before each block or list node. CHCR bit 28 sends the next of these anyway. A CHCR write that keeps
+    // With GP1(04h)=0 the GPU has no DREQ, and a transfer to it waits: before the burst, or before each
+    // block or list node. CHCR bit 28 sends the next of these anyway. A CHCR write that keeps
     // bit 24 while the channel waits does not start a new transfer: what is left takes its direction and
     // step.
     const bool toGpu = chcr & 1;
-    const bool special = m_dma2Waiting || (toGpu && ((chcr & 0x30000000) || (m_dmaDirection == 0)));
+    const bool noRequest = m_dmaDirection == 0;
+    const bool special =
+        m_dma2Waiting || (toGpu ? ((chcr & 0x30000000) || noRequest) : ((chcr & 0x30000000) && !noRequest));
     switch ((chcr >> 9) & 3) {
         case 0:
             return dmaBurst(chcr);
@@ -707,7 +709,8 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             if (special && toGpu) return dmaList(chcr);
             break;
     }
-    if (m_dma2Waiting) return true;
+    if (m_dma2Waiting && noRequest) return true;
+    m_dma2Waiting = false;
 
     switch (chcr) {
         case 0x01000200:  // vram2mem
@@ -811,8 +814,8 @@ bool PCSX::GPU::dmaBlockRequestLow() const {
 bool PCSX::GPU::dmaBurst(uint32_t chcr) {
     auto &mem = g_emulator->m_mem;
     const bool forced = chcr & 0x10000000;
-    m_dma2Waiting = forced ? (chcr & 0x20000000) != 0 : m_dmaDirection == 0;
-    if (m_dma2Waiting || (!forced && dmaBlockRequestLow())) return true;
+    m_dma2Waiting = forced ? (chcr & 0x20000000) != 0 : (m_dmaDirection == 0) || dmaBlockRequestLow();
+    if (m_dma2Waiting) return true;
 
     mem->setCHCR<2>(chcr & ~0x10000000);
     const uint32_t start = dmaPhysical(mem->getMADR<2>());
@@ -859,7 +862,7 @@ bool PCSX::GPU::dmaList(uint32_t chcr) {
     mem->setCHCR<2>(chcr & ~0x10000000);
     const bool one = !paced && !(chcr & 0x20000000);
     const uint32_t madr = mem->getMADR<2>();
-    const uint32_t size = gpuDmaChainSize(madr);
+    const uint32_t size = gpuDmaChainSize(madr, one);
     const uint32_t next = chainedDMAWrite(madr, one);
     mem->setMADR<2>(next);
     if (one && !(next & 0x800000)) {
@@ -1268,15 +1271,18 @@ uint32_t PCSX::GPU::chainedDMAWrite(uint32_t hwAddr, bool oneNode) {
         // # 32-bit blocks to transfer
         uint32_t transferWords = header >> 24;
         if (m_dumper && transferWords) dumpField();
-        g_emulator->m_mem->forEachDMARun(addr + 4, transferWords, [&](uint32_t *feed, uint32_t from, uint32_t words) {
-            if (noRequest) {
-                for (uint32_t i = 0; i < words; i++) dmaWord(from + i * 4, true, true);
-                return;
-            }
+        auto send = [&](const uint32_t *feed, uint32_t words) {
             if (m_dumper) m_dumper->gp0LE(feed, words);
             Buffer buf(feed, words);
             while (!buf.isEmpty()) {
                 m_processor->processWrite(buf, Logged::Origin::CHAIN_DMA, addr, transferWords);
+            }
+        };
+        g_emulator->m_mem->forEachDMARun(addr + 4, transferWords, [&](uint32_t *feed, uint32_t from, uint32_t words) {
+            if (!noRequest) return send(feed, words);
+            // As in dmaWord.
+            for (uint32_t i = 0; i < words; i++) {
+                if ((from + i * 4) & 4) send(feed + i, 1);
             }
         });
 

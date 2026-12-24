@@ -228,7 +228,7 @@ class GPU {
     void restoreState(uint32_t status, const uint16_t *vram, unsigned vramRows, const uint8_t *env);
     uint32_t s_usedAddr[3];
     bool CheckForEndlessLoop(uint32_t laddr);
-    uint32_t gpuDmaChainSize(uint32_t addr);
+    uint32_t gpuDmaChainSize(uint32_t addr, bool oneNode = false);
     virtual void resetBackend() = 0;
 
   public:
@@ -1300,7 +1300,7 @@ class GPU {
     uint32_t m_drawingOffsetRaw = 0;
     bool m_vram2MBGateOpen = false;  // GP1(09h).0: 1 opens the upper 1MB bank
     uint32_t m_dmaDirection = 0;     // GP1(04h).0-1
-    // DMA2 sync-1 holding its remaining blocks in MADR/BCR until GP1(04h) gives it a DREQ.
+    // DMA2 busy without a DREQ: what is left of it is in MADR and BCR until GP1(04h) gives it one.
     bool m_dma2Waiting = false;
     // With SettingGpuDrawTiming on, the CPU cycle at which the GPU finishes drawing what it has
     // been sent. GPUSTAT.26 reads 0 until then. Commands are still executed at once; only the
