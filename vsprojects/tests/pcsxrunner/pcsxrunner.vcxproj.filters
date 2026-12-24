@@ -282,6 +282,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\dma-breakpoint-wrap.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\counters.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\sstate-bounds.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

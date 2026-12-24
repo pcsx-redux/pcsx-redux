@@ -353,6 +353,7 @@
     <ClCompile Include="..\..\..\tests\core\dma-ram-end.cc" />
     <ClCompile Include="..\..\..\tests\core\dynarec-clear.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\dma-breakpoint-wrap.cc" />
+    <ClCompile Include="..\..\..\tests\core\counters.cc" />
     <ClCompile Include="..\..\..\tests\core\sstate-bounds.cc" />
     <ClCompile Include="..\..\..\tests\core\guest-values.cc" />
     <ClCompile Include="..\..\..\tests\core\pad-config.cc" />

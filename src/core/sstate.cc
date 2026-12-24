@@ -1198,7 +1198,7 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     for (unsigned i = 0; i < CounterQuantity; i++) {
         m_rcnts[i].mode = counters.get<Rcnts>().value[i].get<RcntMode>().value;
         m_rcnts[i].target = counters.get<Rcnts>().value[i].get<RcntTarget>().value;
-        m_rcnts[i].rate = counters.get<Rcnts>().value[i].get<RcntRate>().value;
+        m_rcnts[i].rate = std::max<uint32_t>(counters.get<Rcnts>().value[i].get<RcntRate>().value, 1);
         m_rcnts[i].irq = counters.get<Rcnts>().value[i].get<RcntIRQ>().value;
         m_rcnts[i].counterState = counters.get<Rcnts>().value[i].get<RcntCounterState>().value;
         m_rcnts[i].irqState = counters.get<Rcnts>().value[i].get<RcntIRQState>().value;
@@ -1257,8 +1257,9 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     // so a restored state replays the same hblank times. A state saved before the remainder was
     // stored loads it as 0.
     m_lineRemainder = counters.get<LineRemainder>().value % m_lineDen;
-    // The next hblank sets it again.
-    m_noHblankFrom = 0;
+    const uint64_t lineStart = m_rcnts[3].cycleStart;
+    const uint64_t blankEnd = hblankEnd(lineStart);
+    m_noHblankFrom = ((blankEnd == lineStart) || (blankEnd == kEndlessBlank)) ? lineStart : 0;
     // Older states stopped a counter waiting for its gate with an infinite rate instead of a hold.
     for (unsigned i = 0; i < 2; i++) {
         if ((m_rcnts[i].rate != 0xffffffff) || m_rcnts[i].holdFrom) continue;

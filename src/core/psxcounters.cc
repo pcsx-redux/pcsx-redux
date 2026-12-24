@@ -286,6 +286,8 @@ void PCSX::Counters::update() {
         // reset() scheduled the next line with this line's length; give it its own.
         m_rcnts[3].target = nextLineLength();
         m_rcnts[3].cycle = m_rcnts[3].target;
+        // A damaged save state can have a target of 0, which reset() stops at.
+        m_rcnts[3].counterState = CountToTarget;
 
         // Counter 1 on the hblank clock ticks every whole-cycle rate, while lines alternate
         // between two lengths. Re-anchor it on this hblank so it counts one tick per line.
@@ -399,6 +401,11 @@ void PCSX::Counters::blankingEnds(uint32_t index, uint64_t when) {
         case 0:
             if (rcnt.holdFrom) rcnt.cycleStart += when - rcnt.holdFrom;
             rcnt.holdFrom = 0;
+            // On the hblank clock a write during blanking counts from the hblank before it. Blanking ends on an
+            // hblank, and the next tick is a whole line later.
+            if ((index == 1) && (rcnt.mode & Rc1HSyncClock) && (int64_t(when - rcnt.cycleStart) > 0)) {
+                rcnt.cycleStart += (when - rcnt.cycleStart) % rcnt.rate;
+            }
             break;
         case 1:  // Cleared at the end of blanking
             startCounterAt(index, when);
@@ -418,6 +425,8 @@ void PCSX::Counters::startCounterAt(uint32_t index, uint64_t when) {
     // Clearing a count that stood at 0 is no hit for a target of 0.
     const bool changed = readCounterInternal(index) != 0;
     m_rcnts[index].holdFrom = 0;
+    // The dotclock can have changed since the mode write.
+    recalculateRate(index);
     writeCounterInternal(index, 0, int64_t(when) - int64_t(PCSX::g_emulator->m_cpu->m_regs.cycle), changed);
 }
 
