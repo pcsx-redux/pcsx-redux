@@ -114,9 +114,12 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     }
     bool m_inBranchSlot = false;
     uint32_t m_slotBranchPC = 0;
-    // A software interrupt raised in a branch slot is taken once the slot completes, at the next
-    // instruction in execution order, with BD clear.
-    bool m_pendingSWInt = false;
+    // What is left to do once the current instruction completes. One variable, so that the common case is one test.
+    // A software interrupt raised in a branch slot is taken once the slot completes, at the next instruction in
+    // execution order, with BD clear. A COP0 breakpoint which paused stops the block.
+    static constexpr uint8_t c_testSWInt = 1;
+    static constexpr uint8_t c_stopBlock = 2;
+    uint8_t m_afterInstruction = 0;
     bool exception(Exception e, bool bd, bool cop0 = false) {
         return exception(static_cast<std::underlying_type<Exception>::type>(e) << 2, bd, cop0);
     }
@@ -306,7 +309,6 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     void psxMFC0(uint32_t code);
     void psxMTC0(uint32_t code);
     void checkCop0Breakpoints(uint32_t code, uint32_t value);
-    bool m_cop0BreakpointHit = false;
     void psxMFC2(uint32_t code);
     void psxCFC2(uint32_t code);
 
@@ -1319,7 +1321,7 @@ void InterpretedCPU::psxMFC0(uint32_t code) {
 void InterpretedCPU::psxTestSWInts() {
     if (m_regs.CP0.n.Cause & m_regs.CP0.n.Status & 0x0300 && m_regs.CP0.n.Status & 0x1) {
         if (m_inBranchSlot) {
-            m_pendingSWInt = true;
+            m_afterInstruction |= c_testSWInt;
             return;
         }
         exception(m_regs.CP0.n.Cause, false);
@@ -1357,7 +1359,7 @@ void InterpretedCPU::checkCop0Breakpoints(uint32_t code, uint32_t value) {
     // Like the other breakpoints, these stay out of guest calls: a pause can't stop one midway.
     if (m_inRunUntil) return;
     PCSX::g_emulator->m_debug->checkCop0(code, m_regs.pc - 4, value);
-    if (!PCSX::g_system->running()) m_cop0BreakpointHit = true;
+    if (!PCSX::g_system->running()) m_afterInstruction |= c_stopBlock;
 }
 
 void InterpretedCPU::psxMFC2(uint32_t code) {
@@ -1907,7 +1909,7 @@ void InterpretedCPU::Reset() {
     m_inDelaySlot = false;
     m_nextIsBranchSlot = false;
     m_inBranchSlot = false;
-    m_pendingSWInt = false;
+    m_afterInstruction = 0;
     m_delayedLoadInfo[0].active = false;
     m_delayedLoadInfo[1].active = false;
     m_delayedLoadInfo[0].pcActive = false;
@@ -2124,7 +2126,7 @@ void InterpretedCPU::Shutdown() {}
 template <bool debug, bool trace, bool detached>
 inline bool InterpretedCPU::execBlock() {
     bool ranDelaySlot = false;
-    bool stackTripped = false;
+    bool stopBlock = false;
     do {
         if (m_nextIsDelaySlot) {
             m_inDelaySlot = true;
@@ -2169,9 +2171,9 @@ inline bool InterpretedCPU::execBlock() {
                 m_stackBounds.lastSP = sp;
                 if ((sp < m_stackBounds.low) || (sp > m_stackBounds.high)) {
                     stackBoundsViolation(pc, sp);
-                    stackTripped = true;
+                    stopBlock = true;
                 } else if (PCSX::g_emulator->m_mem->m_psyqoHeapMetadata != 0) {
-                    stackTripped = checkHeapAgainstStack(pc);
+                    stopBlock = checkHeapAgainstStack(pc);
                 }
             }
         }
@@ -2185,9 +2187,11 @@ inline bool InterpretedCPU::execBlock() {
             delayedLoad.fromLink = false;
         }
         m_inBranchSlot = false;
-        if (m_pendingSWInt) {
-            m_pendingSWInt = false;
-            psxTestSWInts();
+        if (m_afterInstruction) [[unlikely]] {
+            const uint8_t todo = m_afterInstruction;
+            m_afterInstruction = 0;
+            if (todo & c_testSWInt) psxTestSWInts();
+            if (todo & c_stopBlock) stopBlock = true;
         }
         if (m_inDelaySlot) {
             m_inDelaySlot = false;
@@ -2205,10 +2209,6 @@ inline bool InterpretedCPU::execBlock() {
             uint32_t newCode = newFetchFaults ? 0 : readICache(newPC);
             PCSX::g_emulator->m_debug->process(pc, newPC, code, newCode, fromLink);
         }
-        if (m_cop0BreakpointHit) [[unlikely]] {
-            m_cop0BreakpointHit = false;
-            break;
-        }
         /* A detached block returns per instruction, like a debug one. Block granularity
            looks tempting here and is wrong: this loop only ends on a retired delay slot, so
            straight-line code with no branches never yields. Guest code that runs off into
@@ -2218,7 +2218,7 @@ inline bool InterpretedCPU::execBlock() {
         if constexpr (debug || detached) break;
         // Stop on the offending instruction, as a breakpoint would: the paused cpu then sits right
         // after it, and nothing further in the block can report again.
-        if (stackTripped) [[unlikely]]
+        if (stopBlock) [[unlikely]]
             break;
     } while (!ranDelaySlot && !cop0Armed());
     return ranDelaySlot;
@@ -2332,7 +2332,7 @@ bool InterpretedCPU::jitUsable() const {
 // No load, branch or GTE write left in flight, kernel mode, and memory rather than the i-cache behind
 // the loads and stores.
 bool InterpretedCPU::atPlainInstruction() const {
-    if (m_nextIsDelaySlot | m_nextIsBranchSlot | m_pendingSWInt) return false;
+    if (m_nextIsDelaySlot | m_nextIsBranchSlot | (m_afterInstruction != 0)) return false;
     if (m_gtePendingCount) return false;
     const auto& loads = m_delayedLoadInfo;
     if (loads[0].active | loads[1].active | loads[0].pcActive | loads[1].pcActive) return false;
