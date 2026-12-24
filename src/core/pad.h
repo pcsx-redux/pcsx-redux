@@ -77,8 +77,25 @@ class Pads {
         bool configCommandsUsed = false;
         uint8_t oldMethodLatch = 0;
     };
-    virtual void getTransferState(Port port, TransferState& state) = 0;
-    virtual void setTransferState(Port port, const TransferState& state) = 0;
+    // Slot 0 is the pad on the port, or in slot A of a multitap there, and 1 to 3 are slots B to D.
+    virtual void getTransferState(Port port, unsigned slot, TransferState& state) = 0;
+    virtual void setTransferState(Port port, unsigned slot, const TransferState& state) = 0;
+
+    // A multitap's own side of a transfer: whether the next read is a long one, and where the current access is.
+    struct TapState {
+        bool request = false;
+        bool stale = false;
+        bool present = false;
+        bool longRead = false;
+        bool garbage = false;
+        unsigned slot = 0;
+        unsigned byte = 0;
+        uint8_t command = 0;
+        bool connected[4] = {false, false, false, false};
+        bool slotAnswering = false;
+    };
+    virtual TapState getTapState(Port port) = 0;
+    virtual void setTapState(Port port, const TapState& state) = 0;
 
     virtual void rescanGamepads() = 0;
     // 1-based emulated port currently mapped to this SDL controller instance, or 0 if none.

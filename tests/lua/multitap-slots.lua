@@ -23,14 +23,16 @@ local bytes = PCSX.getMemPtr()
 local BASE = 0x80110000
 
 -- Sends the given bytes to port 1 through SIO0 and stores the replies at BASE. A -1 in the list drops and raises
--- the select line, which starts a new transfer.
-local function guestCode(send)
+-- the select line, which starts a new transfer. With goOn, they belong to the transfer that is under way.
+local function guestCode(send, goOn)
     local lines = {}
     local function asm(fmt, ...) lines[#lines + 1] = string.format(fmt, ...) end
     asm('lui $t0, 0x1f80')
     asm('lui $t3, 0x%x', bit.rshift(BASE, 16))
-    asm('ori $t1, $zero, 0x40')
-    asm('sh $t1, 0x104a($t0)')
+    if not goOn then
+        asm('ori $t1, $zero, 0x40')
+        asm('sh $t1, 0x104a($t0)')
+    end
     local n = 0
     for _, b in ipairs(send) do
         if b < 0 then
@@ -52,9 +54,9 @@ local function guestCode(send)
 end
 
 local count
-local function plant(send)
+local function plant(send, goOn)
     local code
-    code, count = guestCode(send)
+    code, count = guestCode(send, goOn)
     PCSX.Assembler.New():parse(code):compileToMemory(PCSX.getMemPtr(), 0x80100000, 0x80000000)
     PCSX.invalidateCache()
     PCSX.pauseEmulator()
@@ -103,6 +105,10 @@ for _ = 1, 4 do
     for _ = 1, 7 do longRead[#longRead + 1] = 0x00 end
 end
 
+-- The same one, cut in the middle of slot D's block.
+local cut, rest, state = {}, {}, nil
+for i, b in ipairs(longRead) do table.insert(i <= #longRead - 5 and cut or rest, b) end
+
 local steps = {
     function() setup(true) plant(read(1)) end,
     function() return check('slot A', 'ff 41 5a ff ff') and plant(read(2)) end,
@@ -113,7 +119,24 @@ local steps = {
         return check('long read', 'ff 41 5a ff ff ff 80 5a 41 5a ff ff ff ff ff ff 41 5a ff bf ff ff ff ff ' ..
                          'ff ff ff ff ff ff ff ff 73 5a f7 ff 80 80 80 80') and
                    (slots[2].getButton(BUTTON.CROSS) and not slots[1].getButton(BUTTON.CROSS) or PCSX.quit(2)) and
-                   (setup(false) or plant(read(2)))
+                   plant(cut)
+    end,
+    function()
+        state = PCSX.createSaveState()
+        plant(rest, true)
+    end,
+    function() return check('rest of the long read', 'ff 80 80 80 80') and plant(read(1)) end,
+    function() plant(rest, true) end,
+    function()
+        -- What was cut short is gone, so the check after the load says something.
+        local out = {}
+        for i = 1, count do out[i] = string.format('%02x', bytes[BASE - 0x80000000 + i - 1]) end
+        if table.concat(out, ' ') == 'ff 80 80 80 80' then PCSX.quit(3) end
+        PCSX.loadSaveState(state)
+    end,
+    function() plant(rest, true) end,
+    function()
+        return check('rest of the long read after a load', 'ff 80 80 80 80') and (setup(false) or plant(read(2)))
     end,
     function() return check('slot B without a tap', 'ff ff ff ff ff') and PCSX.quit(0) end,
 }

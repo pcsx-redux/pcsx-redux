@@ -68,12 +68,14 @@ class PadsImpl : public PCSX::Pads {
 
     void scanGamepads();
     void reset() override;
-    void getTransferState(Port port, TransferState& state) override;
-    void setTransferState(Port port, const TransferState& state) override;
+    void getTransferState(Port port, unsigned slot, TransferState& state) override;
+    void setTransferState(Port port, unsigned slot, const TransferState& state) override;
+    TapState getTapState(Port port) override;
+    void setTapState(Port port, const TapState& state) override;
     void rescanGamepads() override;
     int portForController(int controllerId) override;
     void map();
-    // Both work on the pad selected in the configuration window.
+    // Both work on m_padForDialog.
     void saveBindings(PCSX::GUI* gui, std::filesystem::path path);
     bool loadBindings(PCSX::GUI* gui, const std::filesystem::path& path);
 
@@ -267,6 +269,8 @@ class PadsImpl : public PCSX::Pads {
 
     std::array<Pad, 2> m_pads;
     unsigned m_selectedPadForConfig = 0;
+    // The pad which was selected when one of the dialogs below was opened.
+    unsigned m_padForDialog = 0;
     // Made when the window first opens: they need the emulator's settings, which the constructor can't reach.
     std::optional<PCSX::Widgets::FileDialog<PCSX::Widgets::FileDialogMode::Save>> m_saveBindingsDialog;
     std::optional<PCSX::Widgets::FileDialog<>> m_loadBindingsDialog;
@@ -274,21 +278,11 @@ class PadsImpl : public PCSX::Pads {
     // A multitap, SCPH-1070. Slot A is the port's own pad, m_pads[port]. Slots B to D are pads with settings of
     // their own, and the host can fill them too, through hostSlotPads: one that isn't connected in the settings is
     // then a plain digital pad. See the psx-spx multitap page.
-    struct Multitap {
+    //   request: set by the third byte of a read of slot A: the next access to address 1 is the long read.
+    //   stale: set by a long read whose slot A block the host did not start with 42h: a long read next is garbage.
+    // The rest is per access.
+    struct Multitap : public TapState {
         std::array<Pad, 3> slots;
-        // Set by the third byte of a read of slot A: the next access to address 1 is the long read.
-        bool request = false;
-        // Set by a long read whose slot A block the host did not start with 42h: a long read next is garbage.
-        bool stale = false;
-        // Per access:
-        bool present = false;
-        bool longRead = false;
-        bool garbage = false;
-        unsigned slot = 0;
-        unsigned byte = 0;
-        uint8_t command = 0;
-        bool connected[4] = {false, false, false, false};
-        bool slotAnswering = false;
     };
     std::array<Multitap, 2> m_taps;
 
@@ -621,8 +615,8 @@ void PadsImpl::reset() {
     }
 }
 
-void PadsImpl::getTransferState(Port port, TransferState& state) {
-    const Pad& pad = m_pads[magic_enum::enum_integer(port)];
+void PadsImpl::getTransferState(Port port, unsigned slot, TransferState& state) {
+    const Pad& pad = tapSlot(magic_enum::enum_integer(port), slot);
     state.cmd = pad.m_cmd;
     state.configMode = pad.m_configMode;
     state.analogMode = pad.m_analogMode;
@@ -634,8 +628,17 @@ void PadsImpl::getTransferState(Port port, TransferState& state) {
     state.oldMethodLatch = pad.m_oldMethodLatch;
 }
 
-void PadsImpl::setTransferState(Port port, const TransferState& state) {
-    Pad& pad = m_pads[magic_enum::enum_integer(port)];
+PCSX::Pads::TapState PadsImpl::getTapState(Port port) { return m_taps[magic_enum::enum_integer(port)]; }
+
+void PadsImpl::setTapState(Port port, const TapState& state) {
+    TapState& tap = m_taps[magic_enum::enum_integer(port)];
+    tap = state;
+    // It picks one of the slots, so a damaged state must not be able to name another.
+    tap.slot = std::min(tap.slot, c_tapPads);
+}
+
+void PadsImpl::setTransferState(Port port, unsigned slot, const TransferState& state) {
+    Pad& pad = tapSlot(magic_enum::enum_integer(port), slot);
     pad.m_cmd = state.cmd;
     pad.m_configMode = state.configMode;
     pad.m_analogMode = state.analogMode;
@@ -708,19 +711,18 @@ void PadsImpl::rescanGamepads() {
     // map() resets each pad's m_activeType to the configured m_type; keep the
     // in-use type (game/user analog switch, host override) across the rescan so
     // GUI and non-GUI hotplug callers don't need their own save/restore.
-    const PadType active0 = m_pads[0].m_activeType;
-    const PadType active1 = m_pads[1].m_activeType;
+    std::array<PadType, c_allPads> active;
+    for (unsigned i = 0; i < c_allPads; i++) active[i] = padAt(i).m_activeType;
     scanGamepads();
     map();
-    m_pads[0].m_activeType = active0;
-    m_pads[1].m_activeType = active1;
+    for (unsigned i = 0; i < c_allPads; i++) padAt(i).m_activeType = active[i];
 }
 
 int PadsImpl::portForController(int controllerId) {
     for (unsigned i = 0; i < c_allPads; i++) {
         auto& pad = padAt(i);
-        // A slot's settings say nothing while it is empty.
-        if (i >= c_portPads && !pad.isControllerConnected()) continue;
+        // A slot's settings say nothing while it is empty, or without a tap.
+        if (slotOf(i) != 0 && !(pad.isControllerConnected() && hasMultitap(static_cast<Port>(portOf(i))))) continue;
         SDL_Gamepad* g = pad.m_gamepad;
         if (g && SDL_GetGamepadID(g) == static_cast<SDL_JoystickID>(controllerId)) return portOf(i) + 1;
     }
@@ -1423,11 +1425,13 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
     ImGui::SameLine();
     if (ImGui::Button(_("Save bindings..."))) {
         padAt(m_selectedPadForConfig).m_buttonToWait = -1;
+        m_padForDialog = m_selectedPadForConfig;
         m_saveBindingsDialog->openDialog();
     }
     ImGui::SameLine();
     if (ImGui::Button(_("Load bindings..."))) {
         padAt(m_selectedPadForConfig).m_buttonToWait = -1;
+        m_padForDialog = m_selectedPadForConfig;
         m_loadBindingsDialog->openDialog();
     }
 
@@ -1445,7 +1449,7 @@ bool PadsImpl::configure(PCSX::GUI* gui) {
 
 void PadsImpl::saveBindings(PCSX::GUI* gui, std::filesystem::path path) {
     if (path.extension().empty()) path += ".json";
-    const auto text = PCSX::Pads::getBindings(padAt(m_selectedPadForConfig).getCfg()).dump(4) + "\n";
+    const auto text = PCSX::Pads::getBindings(padAt(m_padForDialog).getCfg()).dump(4) + "\n";
     auto* output = new PCSX::PosixFile(path, PCSX::FileOps::TRUNCATE);
     PCSX::IO<PCSX::File> file(output);
     // The text is still in a buffer after the write, so only closing tells whether it got to the disk.
@@ -1455,7 +1459,7 @@ void PadsImpl::saveBindings(PCSX::GUI* gui, std::filesystem::path path) {
 }
 
 bool PadsImpl::loadBindings(PCSX::GUI* gui, const std::filesystem::path& path) {
-    auto& pad = padAt(m_selectedPadForConfig);
+    auto& pad = padAt(m_padForDialog);
     json cfg = pad.getCfg();
     bool success = false;
     // The dialog lets a directory through. A larger file isn't one of ours, and would only be read to be refused.
