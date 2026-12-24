@@ -720,12 +720,10 @@ void PCSX::HW::write16(uint32_t add, uint32_t rawvalue) {
 
 inline void PCSX::HW::dma0(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emulator->m_mdec->dma0(madr, bcr, chcr); }
 
-inline void PCSX::HW::dma1(uint32_t madr, uint32_t bcr, uint32_t chcr) { g_emulator->m_mdec->dma1(madr, bcr, chcr); }
+inline bool PCSX::HW::dma0Waits() const { return g_emulator->m_mdec->dma0Waits(); }
 
-inline uint32_t PCSX::HW::dma1End(uint32_t madr) { return g_emulator->m_mdec->dma1End(madr); }
-
-inline uint32_t PCSX::HW::dma1BlocksInWindow(uint32_t madr, uint32_t bcr) {
-    return g_emulator->m_mdec->dma1Blocks(madr, bcr);
+inline bool PCSX::HW::dma1(uint32_t madr, uint32_t bcr, uint32_t chcr) {
+    return g_emulator->m_mdec->dma1(madr, bcr, chcr);
 }
 
 inline bool PCSX::HW::dma2(uint32_t madr, uint32_t bcr, uint32_t chcr) {

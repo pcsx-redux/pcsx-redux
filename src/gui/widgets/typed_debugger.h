@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -39,6 +40,7 @@ class TypedDebugger {
     void draw(const char* title, GUI* gui);
     bool& m_show;
     TypedDebugger(bool& show, std::vector<std::string>& favorites);
+    ~TypedDebugger();
 
   private:
     /**
@@ -82,7 +84,7 @@ class TypedDebugger {
 
     using StructFields = std::vector<FieldOrArgumentData>;
     // Populates a node according to its type.
-    void populate(WatchTreeNode* node);
+    void populate(WatchTreeNode* node, const std::vector<std::string>& parents = {});
 
     // For an explanation of the meaning of addressOfPointer, see declaration of displayNode().
     struct AddressNodeTuple {
@@ -115,8 +117,10 @@ class TypedDebugger {
      * Watch.
      */
 
-    std::vector<AddressNodeTuple> m_displayedWatchData;
-    std::vector<PCSX::Debug::Breakpoint*> m_watchBreakpoints;
+    // The breakpoints point at the nodes, which can't move: a deque only grown at its end, and children only filled
+    // while there are none. Remove the breakpoints before clearing either.
+    std::deque<AddressNodeTuple> m_displayedWatchData;
+    PCSX::Debug::BreakpointUserListType m_watchBreakpoints;
     std::unordered_map<uint32_t, std::array<uint8_t, 4>> m_disabledInstructions;
     bool m_hex = false;
     std::unordered_map<uint32_t, uint64_t> m_newValues;
@@ -137,7 +141,7 @@ class TypedDebugger {
         std::vector<ArgumentData> argData;
     };
     std::vector<FunctionBreakpointData> m_displayedFunctionData;
-    std::vector<PCSX::Debug::Breakpoint*> m_functionBreakpoints;
+    PCSX::Debug::BreakpointUserListType m_functionBreakpoints;
     std::unordered_map<uint32_t, std::array<uint8_t, 8>> m_disabledFunctions;
 
     // Returns the name of the function from which the instruction at the given address was emitted if found, an empty

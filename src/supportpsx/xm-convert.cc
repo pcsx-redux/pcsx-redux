@@ -518,6 +518,20 @@ static bool loadMOD(PCSX::IO<PCSX::File>& file, std::string_view name, unsigned 
     m.orders = std::move(orders);
     file->skip(4);  // the tag
 
+    const size_t patternsSize = size_t(numPatterns) * channels * 256;
+    size_t samplesSize = 0;
+    for (auto length : lengths) samplesSize += length;
+    const size_t position = file->rTell();
+    const size_t available = file->size() > position ? file->size() - position : 0;
+    if (available < patternsSize) {
+        log("Truncated MOD file.\n");
+        return false;
+    }
+    if (available - patternsSize < samplesSize) {
+        log("Warning: the last {} bytes of the samples are missing, and replaced by silence.\n",
+            samplesSize - (available - patternsSize));
+    }
+
     // Periods to XM notes, at finetune 0: ProTracker period times 4 against the Amiga table the player uses.
     static const uint16_t c_octave3[12] = {3424, 3232, 3048, 2880, 2712, 2560, 2416, 2280, 2152, 2032, 1920, 1812};
     auto periodToNote = [](unsigned period) -> uint8_t {

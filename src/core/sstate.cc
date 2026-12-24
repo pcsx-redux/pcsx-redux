@@ -116,6 +116,24 @@ void announceBiosMismatch(const std::optional<PCSX::Events::ExecutionFlow::SaveS
 
 }  // namespace
 
+// A damaged state must not push these out of the buffers they index.
+void PCSX::SaveStates::Access::boundIndices() {
+    auto& cdrom = *g_emulator->m_cdrom;
+    cdrom.m_dataFIFOPending = std::min<uint32_t>(cdrom.m_dataFIFOPending, sizeof(cdrom.m_dataFIFO));
+    cdrom.m_dataFIFOSize = std::min<uint32_t>(cdrom.m_dataFIFOSize, sizeof(cdrom.m_dataFIFO));
+    cdrom.m_dataFIFOIndex = std::min(cdrom.m_dataFIFOIndex, cdrom.m_dataFIFOSize);
+    auto& sio = *g_emulator->m_sio;
+    sio.m_maxBufferIndex = std::min<uint32_t>(sio.m_maxBufferIndex, sizeof(sio.m_buffer) - 1);
+    sio.m_bufferIndex = std::min(sio.m_bufferIndex, sio.m_maxBufferIndex);
+    auto& cpu = *g_emulator->m_cpu;
+    cpu.m_currentDelayedLoad &= 1;
+    for (auto& delayedLoad : cpu.m_delayedLoadInfo) {
+        if (delayedLoad.index < 32) continue;
+        delayedLoad.index = 0;
+        delayedLoad.active = false;
+    }
+}
+
 PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
     auto* cd = g_emulator->m_cdrom.get();
     return SaveState{
@@ -557,6 +575,7 @@ static void restoreDevices(PCSX::SaveStates::SaveState& state, PCSX::SaveStateWr
 
     g_emulator->m_counters->deserialize(&wrapper);
     g_emulator->m_mdec->deserialize(&wrapper);
+    g_emulator->m_cdrom->headRestored();
     deserializePads(state);
     g_emulator->m_sio->getMemoryCard(0)->loadPocketstationState(state.get<PocketStation1Field>());
     g_emulator->m_sio->getMemoryCard(1)->loadPocketstationState(state.get<PocketStation2Field>());
@@ -770,15 +789,14 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {
     using namespace PCSX::SaveStates;
-    // Every field is optional for the parser, so a file cut between two of them reads fine. The main RAM is the
-    // first big one.
-    if (data.size() < 0x200000) return false;
     PCSX::Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
     try {
         state.deserialize(&slice, 0);
     } catch (...) {
         return false;
     }
+    // Every field is optional for the parser, so a file cut between two of them reads fine.
+    if (!state.get<MemoryField>().get<RAM>().pending().value) return false;
     // v4 is v5 with 1MB of VRAM; GPU::deserialize restores it into the first 512 rows.
     const auto version = state.get<SaveStateInfoField>().get<Version>().value;
     if ((version != 4) && (version != 5)) {
@@ -797,6 +815,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_allocTracker->reset();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
+    Access::boundIndices();
     g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();

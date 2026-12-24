@@ -102,6 +102,7 @@ class InSlice {
         unsigned shift = 0;
         do {
             b = getU8();
+            if (shift >= 64) throw OutOfBoundError();
             ret |= static_cast<uint64_t>(b & 0x7f) << shift;
             shift += 7;
         } while ((b & 0x80) == 0x80);

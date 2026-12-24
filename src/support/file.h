@@ -111,7 +111,9 @@ class File {
     virtual bool failed() { return false; }
     virtual int getc() {
         if (eof()) return -1;
-        return byte();
+        // A file that can't be read, such as a directory, has a size but gives nothing.
+        uint8_t c;
+        return read(&c, 1) == 1 ? c : -1;
     }
     // Whether this file and the other one share their underlying storage. std::nullopt means
     // it can't be told, which callers must not read as false. Wrappers ask what they wrap.
@@ -457,7 +459,7 @@ class PosixFile : public File {
     virtual int getc() final override {
         if (failed()) throw std::runtime_error("Invalid file");
         if (!m_atReadPtr) {
-            if (fseek(m_handle, m_ptrR, SEEK_SET) < 0) throw std::runtime_error("Error seeking file...");
+            if (seekHandle(m_ptrR, SEEK_SET) < 0) throw std::runtime_error("Error seeking file...");
             m_atReadPtr = true;
         }
         int r = fgetc(m_handle);
@@ -499,6 +501,8 @@ class PosixFile : public File {
     int closeChecked();
 
   private:
+    int seekHandle(int64_t pos, int wheel);
+    int64_t tellHandle();
     virtual void closeInternal() final override;
     const std::filesystem::path m_filename;
     FILE* m_handle = nullptr;

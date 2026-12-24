@@ -166,10 +166,13 @@ void DynaRecCPU::uncompileAll() {
 DynarecCallback DynaRecCPU::enterUncachedBlock() {
     const uint32_t pc = m_regs.pc & ~3;
     const auto block = m_uncachedBlocks.find(pc);
-    // RAM_SIZE can put other memory behind the same address. There are no words when nothing was there to compile.
+    // RAM_SIZE, or the bank of a cartridge, can put other memory behind an address. There are no words when nothing
+    // was there to compile.
     if (block != m_uncachedBlocks.end() && !block->second.words.empty() &&
-        block->second.words.front().first == PCSX::g_emulator->m_mem->getPointer<uint32_t>(pc) &&
-        std::ranges::all_of(block->second.words, [](const auto& word) { return *word.first == word.second; })) {
+        std::ranges::all_of(block->second.words, [](const auto& word) {
+            const auto* now = PCSX::g_emulator->m_mem->getPointer<uint32_t>(word.first);
+            return now && (*now == word.second);
+        })) {
         return block->second.code;
     }
     return recompile(pc, false);
@@ -473,7 +476,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         uint32_t* ptr = memory->getPointer<uint32_t>(m_pc);
         if (!ptr) return false;
         uint32_t code = m_regs.code = *ptr;
-        if (m_uncachedBlock) m_uncachedBlock->words.emplace_back(ptr, code);
+        if (m_uncachedBlock) m_uncachedBlock->words.emplace_back(m_pc, code);
         m_pc += 4;  // Increment recompiler PC
         count++;    // Increment instruction count
         if ((m_pc & 0xffc00000) == 0xbfc00000) extra++;
@@ -565,7 +568,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             const uint32_t code = m_regs.code = *slotPtr;
             m_pc = firstTarget;
             count++;
-            if (m_uncachedBlock) m_uncachedBlock->words.emplace_back(slotPtr, code);
+            if (m_uncachedBlock) m_uncachedBlock->words.emplace_back(slotPC, code);
             if (((slotPC + 4) & 0xffc00000) == 0xbfc00000) extra++;
             m_instructionCount = count;
             m_romInstructionCount = extra;
@@ -736,7 +739,7 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
 
     const uint32_t instruction = PCSX::g_emulator->m_mem->read32(m_pc, PCSX::Memory::ReadType::Instr);
     if (const auto* ptr = PCSX::g_emulator->m_mem->getPointer<uint32_t>(m_pc); ptr && m_uncachedBlock) {
-        m_uncachedBlock->words.emplace_back(ptr, instruction);  // The block may end before it
+        m_uncachedBlock->words.emplace_back(m_pc, instruction);  // The block may end before it
     }
     const auto rt = (instruction >> 16) & 0x1f;
     const auto rs = (instruction >> 21) & 0x1f;

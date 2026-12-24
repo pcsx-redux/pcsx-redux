@@ -669,6 +669,7 @@ SaveState constructSaveState();
 // rather than this whole schema.
 struct Access {
     static SaveState constructSaveState();
+    static void boundIndices();
 };
 
 std::string save();
