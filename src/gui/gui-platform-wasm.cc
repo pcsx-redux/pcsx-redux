@@ -34,6 +34,7 @@ SOFTWARE.
 #include <deque>
 #include <string>
 
+#include "core/pad.h"
 #include "core/psxemulator.h"
 #include "core/spu.h"
 #include "core/system.h"
@@ -119,6 +120,16 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxRestoreWindow() {
 // Whether a program runs, which is not yet so while the BIOS only does to load one that will wait.
 extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsRunning() {
     return PCSX::g_system->running() && !(PCSX::g_gui && PCSX::g_gui->m_exeToLoad.loadingToPause());
+}
+
+// Whether the menu bar is there, which Esc and the touch pad's MENU switch.
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsMenuShown() {
+    return PCSX::g_gui && PCSX::g_gui->isMenuShown();
+}
+
+// The buttons held on the page's touch pad, see Pads::setTouchButtons.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetTouchButtons(int pressed) {
+    PCSX::g_emulator->m_pads->setTouchButtons(pressed);
 }
 
 // Called by the page when it is hidden or about to go away. The settings file lives in the
