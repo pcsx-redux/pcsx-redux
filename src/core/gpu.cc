@@ -957,12 +957,11 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_copyBusyUntil = 0;
         } break;
         case 1: {
-            // GP1(01h) ends an unfinished GP0(A0h) upload; a v2 GPU writes the row it was holding.
-            if (m_processor == &m_blitRamVram) {
-                m_blitRamVram.flushHeldRow();
-                m_processor->reset();
-                m_defaultProcessor.setActive();
-            }
+            // GP1(01h) drops a command whose words haven't all come yet (nugget's tests/gpu/cache-flush), and ends an
+            // unfinished GP0(A0h) upload; a v2 GPU writes the row it was holding.
+            if (m_processor == &m_blitRamVram) m_blitRamVram.flushHeldRow();
+            m_processor->reset();
+            m_defaultProcessor.setActive();
             // It also ends a GP0(C0h) with words left to read; bit 27 clears (SCPH-1000, 5501, 7001).
             m_readFifo->reset();
             m_readLatchPending = false;
