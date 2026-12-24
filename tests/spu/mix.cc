@@ -1607,7 +1607,7 @@ TEST_F(SPUMix, MuteLeavesTheReverb) {
     EXPECT_GT(out[2 * 99 + 1], 0x5000);
 }
 
-// A pitch counts from the voice's turn in the sample on, 24 cycles for each voice after voice 1. ENVX, which the
+// A pitch counts from the voice's turn in the sample on, 24 cycles for each voice after voice 0. ENVX, which the
 // CPU side works out by itself, has to see the same end of the sample as is heard.
 TEST_F(SPUMix, APitchCountsFromTheTurnOfItsVoice) {
     // Sixteen blocks of a level, and no repeat.
@@ -1644,4 +1644,41 @@ TEST_F(SPUMix, APitchCountsFromTheTurnOfItsVoice) {
     EXPECT_EQ(run(1, 170), run(1, 700));
     EXPECT_EQ(run(15, 170), run(15, 700) + 3);
     EXPECT_EQ(run(15, 170), run(1, 170) + 3);
+    EXPECT_EQ(run(0, 8), run(0, 170) + 3);
+    EXPECT_EQ(run(0, 170), run(1, 170));
+}
+
+// A voice stopped by pitch 0 holds what the pitch counter had got to. That runs ahead of the sound: written after the
+// voice's turn it is the last sample heard, and before it the one before that.
+TEST_F(SPUMix, PitchZeroHoldsTheLastSampleHeard) {
+    // A saw of sixteen levels.
+    std::vector<uint16_t> blocks(16 * 8, 0);
+    for (int b = 0; b < 16; b++) {
+        blocks[b * 8] = b == 0 ? 0x0400 : b == 15 ? 0x0300 : 0;
+        for (int h = 1; h < 8; h++) {
+            for (int n = 0; n < 4; n++) blocks[b * 8 + h] |= ((b * 28 + (h - 1) * 4 + n) & 15) << (4 * n);
+        }
+    }
+    for (const uint32_t pitch : {0x1000, 0x0400, 0x2c00}) {
+        for (const uint32_t cycles : {170, 700}) {
+            mix(20 + (m_sample & 1));
+            upload(0x1080, blocks);
+            constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+            write(base + 0, 0x3fff);
+            write(base + 2, 0x3fff);
+            write(base + 4, pitch);
+            write(base + 6, 0x1080 >> 3);
+            write(base + 8, 0x000f);
+            write(base + 10, 0x1fc0);
+            write(H_SPUon1, 1 << 15);
+            const auto before = mix(100);
+            m_emulator->m_cpu->m_regs.cycle += cycles;
+            write(base + 4, 0);
+            m_emulator->m_cpu->m_regs.cycle -= cycles;
+            const auto after = mix(50);
+            const int held = cycles == 170 ? before[2 * 98] : before[2 * 99];
+            EXPECT_NE(before[2 * 98], before[2 * 99]);
+            for (int i = 0; i < 50; i++) EXPECT_EQ(after[2 * i], held) << pitch << " " << cycles << " " << i;
+        }
+    }
 }

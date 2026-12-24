@@ -140,6 +140,7 @@ void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType) {
         // Gauss/cubic interpolation.
         int gpos = m_state[0];
         gaussWindow(gpos) = fa;
+        m_history[m_historyAt++ % kHistory] = fa;
         gpos = (gpos + 1) & 3;
         m_state[0] = gpos;
     } else if (interpolationType == 1) {
@@ -195,10 +196,15 @@ int PCSX::SPU::Interpolator::getVal(int interpolationType) {
             // ~0x7F80, matching hardware's slight attenuation.
             const int gpos = m_state[0];
             const int i = (m_spos >> 8) & 0xFF;
-            int vr = (Gauss::gauss512[0x0FF - i] * gaussWindow(gpos)) >> 14;
-            vr += (Gauss::gauss512[0x1FF - i] * gaussWindow(gpos + 1)) >> 14;
-            vr += (Gauss::gauss512[0x100 + i] * gaussWindow(gpos + 2)) >> 14;
-            vr += (Gauss::gauss512[0x000 + i] * gaussWindow(gpos + 3)) >> 14;
+            // How far a pitch write put the position back before the window (advanceAgain).
+            const int back = m_spos < 0 ? -(m_spos >> 16) : 0;
+            const auto tap = [&](int t) -> int {
+                return back ? m_history[(m_historyAt - 4 - back + t) % kHistory] : gaussWindow(gpos + t);
+            };
+            int vr = (Gauss::gauss512[0x0FF - i] * tap(0)) >> 14;
+            vr += (Gauss::gauss512[0x1FF - i] * tap(1)) >> 14;
+            vr += (Gauss::gauss512[0x100 + i] * tap(2)) >> 14;
+            vr += (Gauss::gauss512[0x000 + i] * tap(3)) >> 14;
             fa = vr >> 1;
         } break;
         //--------------------------------------------------//
