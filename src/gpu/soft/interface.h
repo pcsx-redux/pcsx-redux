@@ -221,7 +221,12 @@ class impl final : public GPU, private SoftRenderer {
     void exec(ClearCache *) { invalidateClutCache(); }
     void exec(FastFill *);
     void exec(BlitVramVram *);
-    void exec(TPage *prim) { texturePage(prim); }
+    void exec(TPage *prim) {
+        texturePage(prim);
+        // Only GP0(E1h) sets the flips: a textured polygon's texture page leaves them alone.
+        m_rectFlipX = prim->xflip;
+        m_rectFlipY = prim->yflip;
+    }
     void exec(TWindow *prim) { twindow(prim); }
     void exec(DrawingAreaStart *prim) { drawingAreaStart(prim); }
     void exec(DrawingAreaEnd *prim) { drawingAreaEnd(prim); }

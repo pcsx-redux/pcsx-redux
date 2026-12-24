@@ -43,6 +43,7 @@ struct SoftRenderer {
         m_globalTextTP = GPU::TexDepth::Tex4Bits;
         m_globalTextABR = GPU::BlendFunction::HalfBackAndHalfFront;
         m_ditherMode = m_useDither == 2;
+        m_rectFlipX = m_rectFlipY = false;
         m_textureWindowMaskU = m_textureWindowMaskV = 0;
         m_textureWindowOffU = m_textureWindowOffV = 0;
         m_drawX = m_drawY = 0;
@@ -139,8 +140,7 @@ struct SoftRenderer {
     // and walks an integer-aligned blit rectangle. Replaces the previous
     // drawPoly4T<Semi> dispatch from the textured-rect path.
     template <TexMode Tex>
-    void drawSprite(int16_t x, int16_t y, int16_t w, int16_t h, int16_t u, int16_t v, int16_t clX, int16_t clY,
-                    bool xflip, bool yflip);
+    void drawSprite(int16_t x, int16_t y, int16_t w, int16_t h, int16_t u, int16_t v, int16_t clX, int16_t clY);
 
     struct Point {
         int32_t x;
@@ -198,6 +198,9 @@ struct SoftRenderer {
 
     bool m_drawSemiTrans = false;
     bool m_ditherMode = false;
+    // The rectangle flips of the last GP0(E1h).
+    bool m_rectFlipX = false;
+    bool m_rectFlipY = false;
     // Row parity drawing primitives must not write (see RasterState::skipParity), or -1. Set from the
     // emulation thread, in primitive order, by impl::updateSkipParity().
     int8_t m_skipParity = -1;
