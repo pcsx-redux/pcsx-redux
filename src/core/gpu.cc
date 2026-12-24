@@ -261,12 +261,17 @@ uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() co
     if constexpr (quad) {
         if (drawn.hasTriangle(1)) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
     }
-    const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
+    // The bottom row and the right column are not drawn and cost nothing. In 480i with the field skip a
+    // polygon one row high costs its setup on one field and the whole row on the other (SCPH-1000,
+    // SCPH-1001 and SCPH-5501). The setup costs were fitted with one row more, hence the + 1.
+    if (ymax == ymin) return cost.setup;
+    if (xmax == xmin) xmax++;
+    const uint64_t box = uint64_t(xmax - xmin) * uint64_t(ymax - ymin);
     uint32_t rows;
-    const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x + 1,
-                                                      ymax + offset.y + 1, &rows, m_gpu->fieldSkipParity());
+    const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x,
+                                                      ymax + offset.y, &rows, m_gpu->fieldSkipParity());
     const float pixels = float(twiceArea) * 0.5f * float(clipped) / float(box);
-    return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
+    return cost.setup + uint32_t(cost.perRow * (rows + 1) + cost.perPixel * pixels);
 }
 
 template <GPU::Shading shading, GPU::LineType lineType, GPU::Blend blend>
