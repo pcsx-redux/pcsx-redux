@@ -70,3 +70,15 @@ TEST(DisasmSyscall, KeepsPlainLi) {
     s = dis(0x24040001, 0x0000000c, nullptr);
     EXPECT_EQ(s.find("syscall"), std::string::npos) << s;
 }
+
+// The operands of jalr are in the order the assemblers take them, and $ra is left out.
+TEST(DisasmJump, JalrOperands) {
+    std::string s = dis(0x0200f809, 0, nullptr);  // jalr $s0
+    EXPECT_NE(s.find("$s0"), std::string::npos) << s;
+    EXPECT_EQ(s.find("$ra"), std::string::npos) << s;
+
+    s = dis(0x02004009, 0, nullptr);  // jalr $t0, $s0
+    ASSERT_NE(s.find("$t0"), std::string::npos) << s;
+    ASSERT_NE(s.find("$s0"), std::string::npos) << s;
+    EXPECT_LT(s.find("$t0"), s.find("$s0")) << s;
+}
