@@ -594,6 +594,24 @@ TEST(UvFile, DownloadCannotStartCaching) {
     std::filesystem::remove(path);
 }
 
+// Nor can a closed file, whether it was cached before or not.
+TEST(UvFile, ClosedFileCannotStartCaching) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-closed-cache.bin";
+    for (bool cached : {false, true}) {
+        IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+        file->write("abc", 3);
+        if (cached) {
+            file->startCaching();
+            file->waitCache();
+        }
+        EXPECT_EQ(file->closeAndWait(), 0);
+        EXPECT_FALSE(static_cast<UvThreadOp*>(file.operator->())->canCache());
+        EXPECT_THROW(file->startCaching(), std::runtime_error);
+    }
+    std::filesystem::remove(path);
+}
+
 TEST(PosixFile, CloseCheckedReportsSuccess) {
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-posixfile-close-ok.bin";
     IO<PosixFile> file(new PosixFile(path, FileOps::TRUNCATE));

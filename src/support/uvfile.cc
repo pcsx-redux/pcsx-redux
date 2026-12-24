@@ -829,13 +829,15 @@ void PCSX::UvFile::readCacheChunkResult() {
 
     m_cachePtr += res;
     if (m_cachePtr < m_size) {
-        m_cacheProgress.store(float(m_cachePtr) / float(m_size), std::memory_order_release);
+        // 1 means done. Just below it, the division rounds up to it in large files.
+        m_cacheProgress.store(std::min(float(m_cachePtr) / float(m_size), 0.99f), std::memory_order_release);
     }
     readCacheChunk(loop);
 }
 
 void PCSX::UvFile::startCaching(std::function<void()> &&completed, uv_loop_t *loop) {
     if (m_cache || m_download) throw std::runtime_error("File is already cached");
+    if (!failed() && (m_handle < 0)) throw std::runtime_error("File is closed");
     cacheCallbackSetup(std::move(completed), loop);
     if (failed()) return;
     m_cache = reinterpret_cast<uint8_t *>(malloc(m_size));
