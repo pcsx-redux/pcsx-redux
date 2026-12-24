@@ -707,6 +707,8 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
         return (std::min<uint64_t>(words, Memory::c_dmaWindow / 4) + bs - 1) / bs;
     };
 
+    // The end of a transfer that this one replaces must not end this one.
+    g_emulator->m_cpu->unschedule(Schedule::GPUDMA);
     // With GP1(04h)=0 the GPU has no DREQ, and a transfer to it waits: before the burst, or before each
     // block or list node. CHCR bit 28 sends the next of these anyway. A CHCR write that keeps
     // bit 24 while the channel waits does not start a new transfer: what is left takes its direction and
@@ -727,7 +729,6 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
     }
     if (m_dma2Waiting && noRequest) return true;
     m_dma2Waiting = false;
-    g_emulator->m_hw->dmaServed(2);
 
     switch (chcr) {
         case 0x01000200:  // vram2mem
@@ -735,6 +736,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             if (ptr == nullptr) {
                 break;
             }
+            g_emulator->m_hw->dmaServed(2);
             // BA blocks * BS words (word = 32-bits)
             bs = Memory::dmaCount(bcr & 0xffff);
             size = uint64_t(Memory::dmaCount(bcr >> 16)) * bs;
@@ -770,6 +772,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                     mem->setBCR<2>((uint32_t((size - done) / bs) << 16) | (bcr & 0xffff));
                     return true;
                 }
+                if (done == 0) g_emulator->m_hw->dmaServed(2);
                 if (!g_emulator->m_mem->forEachDMARun(
                         madr + done * 4, bs,
                         [this](uint32_t *p, uint32_t addr, uint32_t words) { directDMAWrite(p, words, addr); })) {
@@ -782,7 +785,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
 
         case 0x00000401:  // Vampire Hunter D: title screen linked list update (see psxhw.c)
         case 0x01000401:  // dma chain
-
+            g_emulator->m_hw->dmaServed(2);
             size = gpuDmaChainSize(madr);
             chainedDMAWrite(madr);
 

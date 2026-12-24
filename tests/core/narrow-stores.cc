@@ -261,4 +261,15 @@ TEST_F(NarrowStores, DMA2WaitingIsNotServed) {
     EXPECT_EQ((mem().read32(0xbf8010f8) >> 6) & 7, 0u);
     EXPECT_NE(mem().read32(0xbf8010f8), before);
     mem().write32(0xbf8010a8, 0);
+
+    // A polygon the CPU has begun keeps the request low.
+    mem().write32(0xbf8010e0, 0x00100000);
+    mem().write32(0xbf8010e4, 4);
+    mem().write32(0xbf8010e8, 0x11000002);
+    const uint32_t cleared = mem().read32(0xbf8010f8);
+    mem().write32(0xbf801810, 0x20000000);
+    mem().write32(0xbf8010a4, 0x00010004);
+    mem().write32(0xbf8010a8, 0x01000201);
+    EXPECT_EQ(mem().read32(0xbf8010f8), cleared);
+    mem().write32(0xbf8010a8, 0);
 }

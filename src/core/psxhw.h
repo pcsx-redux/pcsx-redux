@@ -60,7 +60,8 @@ class HW {
     void dmaExec(uint32_t chcr) {
         auto& mem = g_emulator->m_mem;
         uint32_t written = chcr;
-        const bool wasBusy = mem->template getCHCR<n>() & 0x01000000;
+        const uint32_t oldMode = mem->template getCHCR<n>() & 0x01000600;
+        const bool wasBusy = oldMode & 0x01000000;
         if constexpr (n == 6) {
             // Only bits 24, 28 and 30 of DMA6 CHCR are writable; bit 1 (step backwards) always reads 1.
             chcr = (chcr & 0x51000000) | 0x00000002;
@@ -82,7 +83,8 @@ class HW {
         if constexpr (n == 2) {
             const uint32_t mode = chcr & 0x01000600;
             const bool ended = (mode == 0x01000400) && ((mem->getMADR<2>() & 0xff800000) == 0x00800000);
-            if (wasBusy && ((mode == 0x01000000) || ended) && g_emulator->m_cpu->isScheduled(Schedule::GPUDMA)) {
+            if ((oldMode == mode) && ((mode == 0x01000000) || ended) &&
+                g_emulator->m_cpu->isScheduled(Schedule::GPUDMA)) {
                 mem->setCHCR<n>(chcr & ~0x10000000);
                 return;
             }
