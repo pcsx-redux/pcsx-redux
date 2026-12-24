@@ -798,7 +798,19 @@ void PCSX::Memory::write32(uint32_t address, uint32_t value) {
     }
 }
 
+// The ports where a read takes something out of a FIFO: CD-ROM, SIO0 and SIO1 data, GPUREAD, MDEC data.
+static constexpr bool isFIFOPort(uint32_t address) {
+    const uint32_t port = address & 0x1fffffff;
+    return (port == 0x1f801800) || (port == 0x1f801040) || (port == 0x1f801050) || (port == 0x1f801810) ||
+           (port == 0x1f801820);
+}
+
 uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
+    // Nothing of it is wanted: SWL and SWR ask for the bytes they keep, and the guest never made that read.
+    if ((byteMask == 0) && isFIFOPort(address)) [[unlikely]] {
+        g_emulator->m_cpu->m_regs.cycle += 1;
+        return 0;
+    }
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
         g_emulator->m_cpu->m_regs.cycle += 1;
         if (m_sandbox && sandboxBlocks(address)) [[unlikely]]

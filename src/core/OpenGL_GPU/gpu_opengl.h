@@ -31,7 +31,6 @@ class OpenGL_GPU final : public GPU {
     // Interface functions
     int initBackend(UI *) override;
     int shutdown() override;
-    uint32_t readStatusInternal() override;
     void setOpenGLContext() override;
     void vblank(bool fromGui) override;
     // This backend's vblank() touches no emulated state (no GPUSTAT toggle): it flushes the
@@ -49,7 +48,6 @@ class OpenGL_GPU final : public GPU {
     Slice getVRAM(Ownership) override;
     void partialUpdateVRAM(int x, int y, int w, int h, const uint16_t *pixels, PartialUpdateVram) override;
     void uploadVRAM(int x, int y, int w, int h, const uint16_t *pixels, PartialUpdateVram) override;
-    void restoreStatus(uint32_t status) { m_gpustat = status; }
 
   private:
     // Actual emulation stuff
@@ -91,7 +89,6 @@ class OpenGL_GPU final : public GPU {
 
     enum class TransferMode { CommandTransfer, VRAMTransfer };
 
-    uint32_t m_gpustat = 0x14802000;
     GUI *m_gui = nullptr;
     int m_useDither = 0;
 
@@ -143,7 +140,7 @@ class OpenGL_GPU final : public GPU {
     GLint m_blendFactorsLoc;
     GLint m_blendFactorsIfOpaqueLoc;
     GLint m_vramMaskYLoc;
-    GLint m_texpage2MBLoc;
+    GLint m_openBusLoc;
     // Set when the fitment or the GP1(09h) bank gate moves; the new sampling
     // mask is pushed from renderBatch(), which always runs with our context
     // current, rather than from the GP1 handler itself.
@@ -197,6 +194,7 @@ class OpenGL_GPU final : public GPU {
     void resolveMSAA(GLint x, GLint y, GLint w, GLint h);
     void blitFromResolved(GLint srcX, GLint srcY, GLint dstX, GLint dstY, GLint w, GLint h);
     void vramConfigChanged() override { m_vramConfigDirty = true; }
+    void flushBatch() override { renderBatch(); }
     void pushVRAMConfig();
     void clearVRAM(float r, float g, float b, float a = 0.0);
     void updateDrawArea();

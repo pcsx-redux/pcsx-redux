@@ -17,6 +17,8 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <cstdlib>
+
 #include "gtest/gtest.h"
 #include "main/main.h"
 
@@ -44,3 +46,24 @@ TEST(GPUSTAT10, CulledPolygonLoadsTexpage) {
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
+
+// The OpenGL renderer needs a GL context, so these run with the GUI and only on Linux, where CI runs the suite
+// under xvfb. Without a display they are skipped.
+#if defined(__linux__)
+static int runOpenGL(const char* exe) {
+    MainInvoker invoker("-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter", "-openglgpu",
+                        "-loadexe", exe);
+    return invoker.invoke();
+}
+
+TEST(GPUSTAT10, OpenGL) {
+    if (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY")) GTEST_SKIP() << "no display";
+    EXPECT_EQ(runOpenGL("src/mips/tests/gpu/gpustat-texpage-bits/gpustat-texpage-bits.ps-exe"), 0);
+}
+
+// The GP0(E1h) and GP0(E6h) bits GPUSTAT reads back.
+TEST(GPUSTAT10, OpenGLCommands) {
+    if (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY")) GTEST_SKIP() << "no display";
+    EXPECT_EQ(runOpenGL("src/mips/tests/gpu/command/gpu-command.ps-exe"), 0);
+}
+#endif
