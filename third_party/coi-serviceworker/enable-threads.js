@@ -7,6 +7,11 @@ if(typeof window === 'undefined') {
   self.addEventListener("install", () => self.skipWaiting());
   self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
+  // Chrome and Firefox isolate a page either way, and "credentialless" lets it load what other sites don't
+  // mark for sharing. Safari, and with it every browser on an iPhone or iPad, only knows "require-corp",
+  // and without isolation there is no SharedArrayBuffer.
+  const embedderPolicy = /Chrome|Firefox/.test(navigator.userAgent) ? "credentialless" : "require-corp";
+
   async function handleFetch(request) {
     if(request.cache === "only-if-cached" && request.mode !== "same-origin") {
       return;
@@ -30,13 +35,15 @@ if(typeof window === 'undefined') {
     }
     
     let r = await fetch(request).catch(e => console.error(e));
-    
+    if(!r) return Response.error();
+
     if(r.status === 0) {
       return r;
     }
 
     const headers = new Headers(r.headers);
-    headers.set("Cross-Origin-Embedder-Policy", "credentialless"); // or: require-corp
+    headers.set("Cross-Origin-Embedder-Policy", embedderPolicy);
+    if(embedderPolicy === "require-corp") headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     headers.set("Cross-Origin-Opener-Policy", "same-origin");
     
     return new Response(r.body, { status: r.status, statusText: r.statusText, headers });
