@@ -106,7 +106,7 @@ class UvThreadOp : public UvThreadOpListType::Node {
 
   protected:
     static uv_loop_t s_uvLoop;
-    uint8_t* m_cache = nullptr;
+    std::atomic<uint8_t*> m_cache = nullptr;
     std::atomic<float> m_cacheProgress = 0.0;
     std::promise<void> m_cacheBarrier;
     // A promise hands out one future; every wait on the barrier goes through this shared one.
@@ -238,7 +238,9 @@ class UvFile : public File, public UvThreadOp {
                                               curl_off_t ulnow);
     void cacheCallbackSetup(std::function<void()>&& callbackDone, uv_loop_t* otherLoop);
 
-    bool m_failed = true;
+    // The uv thread writes these two while it caches or downloads.
+    std::atomic<bool> m_failed = true;
+    std::atomic<size_t> m_size = 0;
     bool m_download = false;
     std::atomic<bool> m_cancelDownload = false;
     // Shared with the completion handler on the caller's loop. close() clears file under the lock, so a
@@ -255,7 +257,6 @@ class UvFile : public File, public UvThreadOp {
     std::optional<Identity> m_identity;
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
-    size_t m_size = 0;
     uv_file m_handle = -1;  // ugh
     CURL* m_curlHandle = nullptr;
     uv_buf_t m_cacheBuf;
