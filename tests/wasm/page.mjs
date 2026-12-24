@@ -8,7 +8,9 @@ import { extname, join, normalize } from 'node:path';
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 
-export async function startChrome(bundle) {
+// isolated is false for a server that doesn't isolate the page, like GitHub Pages, and flags are more for
+// Chrome's command line.
+export async function startChrome(bundle, { isolated = true, flags = [] } = {}) {
   // What the next page load starts the emulator with: its command line, unless the address says that,
   // files by path, which are also on the server, and a script to run once the emulator is there.
   let next = { args: [], files: {} };
@@ -32,8 +34,7 @@ export async function startChrome(bundle) {
       }
       response.writeHead(200, {
         'Content-Type': types[extname(name)] ?? 'application/octet-stream',
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'require-corp',
+        ...(isolated && { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' }),
       });
       response.end(data);
     } catch (error) {
@@ -47,7 +48,7 @@ export async function startChrome(bundle) {
   const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
     '--headless=new', '--no-sandbox', '--no-first-run', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
     // ImGui asserts on a window larger than the screen, which is 800x600 by default.
-    '--screen-info={1600x1200}', '--window-size=1280,1024', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+    '--screen-info={1600x1200}', '--window-size=1280,1024', '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...flags, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   const removeProfile = () => rm(profile, { recursive: true, force: true, maxRetries: 5 });
   const fail = async (why) => {
