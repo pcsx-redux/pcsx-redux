@@ -1189,6 +1189,8 @@ void PCSX::GUI::startFrame() {
 void PCSX::GUI::setViewport() { glViewport(0, 0, m_renderSize.x, m_renderSize.y); }
 
 void PCSX::GUI::syncWindowFlags() {
+    // The first start saves the settings from init(), before there is a GPU.
+    if (!g_emulator->m_gpu) return;
     unsigned index = 0;
     auto sync = [this, &index](bool& flag, bool& setting) {
         assert(index < std::size(m_syncedWindowFlags));
