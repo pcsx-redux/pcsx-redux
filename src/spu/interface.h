@@ -191,8 +191,8 @@ class impl final : public SPUInterface {
     // device. The host pulls the output with mixSynchronous() and closes with close() as usual.
     // Register writes are still stamped with the CPU cycle and applied at the matching sample,
     // so the host keeps PCSX::g_emulator's cycle on the same clock as the samples it mixes: a
-    // write at cycle (n - 1) * 768 takes effect at sample n, a pitch right after sample n - 1. CPU reads do not wait for the
-    // mixer in this mode (catchUp is a no-op); the host is the mixer.
+    // write at cycle (n - 1) * 768 takes effect at sample n. CPU reads do not wait for the mixer in
+    // this mode (catchUp is a no-op); the host is the mixer.
     bool openSynchronous();
     // Applies the queued writes as they come due and mixes the next `frames` samples into
     // `out`, as interleaved stereo (2 * frames values). The CPU side is then considered to be
@@ -625,6 +625,7 @@ class impl final : public SPUInterface {
         int lead = 0;                 // output samples still to walk before the first step
         int32_t pos = 0;              // 16.16 pitch counter, same as Interpolator
         int32_t pitchStep = 0x10000;  // 16.16 pitch step
+        int32_t stepped[2] = {};      // the last two steps taken, the last one first
         bool endsNext = false;        // AdpcmDecoder::endsNext()
         bool ended = false;           // an end block without repeat stopped the voice
         bool untracked = false;       // pitch-modulated since key-on, so the cursor is unknown

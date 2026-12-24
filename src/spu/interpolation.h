@@ -56,7 +56,7 @@ class Interpolator {
     // Key-on: clear the interpolation window and seed the fractional pitch
     // position for the active mode, exactly as StartSound used to do inline.
     void keyOn(int interpolationType) {
-        m_advanced = kNotAdvanced;
+        m_advanced[0] = m_advanced[1] = kNotAdvanced;
         // Initialize the interpolation helpers.
         m_state[1] = 0;
         m_state[2] = 0;
@@ -92,19 +92,23 @@ class Interpolator {
     void tookSample() { m_spos -= kUnity; }
     void advance() {
         m_spos += m_sinc;
-        m_advanced = m_sinc;
+        m_advanced[1] = m_advanced[0];
+        m_advanced[0] = m_sinc;
     }
-    // The last advance() should have been by this much. Only before the next sample is taken. Returns how
-    // much more that is.
-    int32_t advanceAgain(int32_t step) {
-        if (m_advanced == kNotAdvanced) return 0;
-        const int32_t more = step - m_advanced;
+    // The last `count` calls of advance(), one or two, should have been by this much. Only before the next
+    // sample is taken. Returns how much more that is. The position can end up before samples already
+    // taken, which getVal() still has.
+    int32_t advanceAgain(int32_t step, int count) {
+        int32_t more = 0;
+        for (int i = 0; i < count && m_advanced[i] != kNotAdvanced; i++) {
+            more += step - m_advanced[i];
+            m_advanced[i] = step;
+        }
         m_spos += more;
-        m_advanced = step;
         return more;
     }
     // After loadFrom(), for a voice whose readout had started.
-    void loadedAdvanced() { m_advanced = m_sinc; }
+    void loadedAdvanced() { m_advanced[0] = m_advanced[1] = m_sinc; }
     // How many samples from the next one on it takes until `count` of the voice's have been used, at this
     // pitch step. The one that uses the last of them does not count.
     uint64_t samplesToUse(int64_t count, int32_t step) const {
@@ -150,7 +154,7 @@ class Interpolator {
         for (int i = 0; i < kStateSlots; i++) m_state[i] = sb[28 + i].value;
         m_spos = spos.value;
         m_sinc = sinc.value;
-        m_advanced = kNotAdvanced;
+        m_advanced[0] = m_advanced[1] = kNotAdvanced;
     }
 
     // Post-load fixup. A state does not record which interpolation mode wrote it.
@@ -173,7 +177,12 @@ class Interpolator {
     int32_t m_spos = 0;  // fractional pitch position, 16.16
     int32_t m_sinc = 0;  // pitch step per output sample, 16.16
     static constexpr int32_t kNotAdvanced = -1;
-    int32_t m_advanced = kNotAdvanced;  // the step of the last advance() since the key-on
+    // The steps of the last two advance() since the key-on, the last one first.
+    int32_t m_advanced[2] = {kNotAdvanced, kNotAdvanced};
+    // The last samples taken, under gauss, for a position that went back. Not saved.
+    static constexpr int kHistory = 16;
+    int16_t m_history[kHistory] = {};
+    unsigned m_historyAt = 0;
 };
 
 }  // namespace SPU
