@@ -74,40 +74,41 @@ std::vector<uint8_t> loopAndCalls() {
 // call must not return. In the other two, an exception before the first call returns exits with 1.
 std::vector<uint8_t> bankChange(uint32_t function) {
     const bool isGoneAtOnce = function == 0xbf040400;
+    const uint32_t afterTheCall = isGoneAtOnce ? 0x10000004 : 0x3c0a1f06;
     std::vector<uint8_t> rom(0x40000, 0xff);
     put32(rom, 0x100,
           {
-              0x40806000,                              // mtc0  $zero, $12
-              0x3c08a000,                              // lui   $t0, 0xa000
-              0x3c093c1a,                              // lui   $t1, 0x3c1a
-              0x35291f80,                              // ori   $t1, 0x1f80
-              0xad090080,                              // sw    $t1, 0x80($t0)    lui $k0, 0x1f80
-              0x3c09a753,                              // lui   $t1, 0xa753
-              0x35292082,                              // ori   $t1, 0x2082
-              0xad090084,                              // sw    $t1, 0x84($t0)    sh  $s3, 0x2082($k0)
-              0x3c091000,                              // lui   $t1, 0x1000
-              0x3529ffff,                              // ori   $t1, 0xffff
-              0xad090088,                              // sw    $t1, 0x88($t0)    b   .
-              0xad00008c,                              // sw    $zero, 0x8c($t0)
-              0x240a00a0,                              // li    $t2, 0xa0
-              0x0140f809,                              // jalr  $t2               FlushCache
-              0x24090044,                              // li    $t1, 0x44
-              0x3c100000 | (function >> 16),           // lui   $s0, function
-              0x36100000 | (function & 0xffff),        // ori   $s0, function
-              0x24130000 | (isGoneAtOnce ? 0u : 1u),   // li    $s3, 0 or 1
-              0x0200f809,                              // jalr  $s0
-              0x00000000,                              // nop
-              0x24130000,                              // li    $s3, 0
-              isGoneAtOnce ? 0x10000004 : 0x3c0a1f06,  // b to the exit with 1, or lui $t2, 0x1f06
-              0x24090001,                              // li    $t1, 1
-              0xa1490001,                              // sb    $t1, 1($t2)
-              0x0200f809,                              // jalr  $s0
-              0x00000000,                              // nop
-              0x3c081f80,                              // lui   $t0, 0x1f80
-              0x24090001,                              // li    $t1, 1
-              0xa5092082,                              // sh    $t1, 0x2082($t0)
-              0x1000ffff,                              // b     .
-              0x00000000,                              // nop
+              0x40806000,                             // mtc0  $zero, $12
+              0x3c08a000,                             // lui   $t0, 0xa000
+              0x3c093c1a,                             // lui   $t1, 0x3c1a
+              0x35291f80,                             // ori   $t1, 0x1f80
+              0xad090080,                             // sw    $t1, 0x80($t0)    lui $k0, 0x1f80
+              0x3c09a753,                             // lui   $t1, 0xa753
+              0x35292082,                             // ori   $t1, 0x2082
+              0xad090084,                             // sw    $t1, 0x84($t0)    sh  $s3, 0x2082($k0)
+              0x3c091000,                             // lui   $t1, 0x1000
+              0x3529ffff,                             // ori   $t1, 0xffff
+              0xad090088,                             // sw    $t1, 0x88($t0)    b   .
+              0xad00008c,                             // sw    $zero, 0x8c($t0)
+              0x240a00a0,                             // li    $t2, 0xa0
+              0x0140f809,                             // jalr  $t2               FlushCache
+              0x24090044,                             // li    $t1, 0x44
+              0x3c100000 | (function >> 16),          // lui   $s0, function
+              0x36100000 | (function & 0xffff),       // ori   $s0, function
+              0x24130000 | (isGoneAtOnce ? 0u : 1u),  // li    $s3, 0 or 1
+              0x0200f809,                             // jalr  $s0
+              0x00000000,                             // nop
+              0x24130000,                             // li    $s3, 0
+              afterTheCall,                           // b to the exit with 1, or lui $t2, 0x1f06
+              0x24090001,                             // li    $t1, 1
+              0xa1490001,                             // sb    $t1, 1($t2)
+              0x0200f809,                             // jalr  $s0
+              0x00000000,                             // nop
+              0x3c081f80,                             // lui   $t0, 0x1f80
+              0x24090001,                             // li    $t1, 1
+              0xa5092082,                             // sh    $t1, 0x2082($t0)
+              0x1000ffff,                             // b     .
+              0x00000000,                             // nop
           });
     put32(rom, 0x3fff8, {0x00000000, 0x00000000});
     put32(rom, 0, {0x03e00008, 0x00000000});  // jr $ra; nop

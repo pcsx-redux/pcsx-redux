@@ -40,7 +40,7 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
         unsigned int dontcare[6];
     } index_entry;
     char psar_sig[11];
-    unsigned int t, cd_length, cdimg_base, last_end = 0;
+    unsigned int t, cd_length, last_end = 0;
     unsigned int offsettab[8], psisoimg_offs;
     const char *ext = NULL;
     int i, ret;
@@ -165,7 +165,7 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
         (unsigned int *)malloc((m_compr_img->index_len + 1) * sizeof(m_compr_img->index_table[0]));
     if (m_compr_img->index_table == NULL) goto fail_io;
 
-    cdimg_base = psisoimg_offs + 0x100000;
+    m_compr_img->base = uint64_t(psisoimg_offs) + 0x100000;
     for (i = 0; i < m_compr_img->index_len; i++) {
         ret = m_cdHandle->read(&index_entry, sizeof(index_entry));
         if (ret != sizeof(index_entry)) {
@@ -175,8 +175,8 @@ bool PCSX::CDRIso::handlepbp(const char *isofile) {
 
         if (index_entry.size == 0) break;
 
-        m_compr_img->index_table[i] = cdimg_base + index_entry.offset;
-        last_end = cdimg_base + index_entry.offset + index_entry.size;
+        m_compr_img->index_table[i] = index_entry.offset;
+        last_end = index_entry.offset + index_entry.size;
     }
     if (i == 0) {
         PCSX::g_system->printf("no blocks in pbp\n");

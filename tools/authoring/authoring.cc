@@ -418,11 +418,14 @@ Usage: {} input.json [-h] -o output.bin
     }
     for (const auto& fileInfo : indexData["files"]) {
         if (!fileInfo.is_object()) continue;
-        if (fileInfo.contains("path") && fileInfo["path"].is_string() &&
+        const bool hasTracks =
+            fileInfo.contains("xa") && fileInfo["xa"].is_object() && fileInfo["xa"].contains("tracks");
+        // With tracks, the path is only a name on the disc.
+        if (!hasTracks && fileInfo.contains("path") && fileInfo["path"].is_string() &&
             isOutput(basePath / fileInfo["path"].get<std::string>())) {
             return -1;
         }
-        if (!fileInfo.contains("xa") || !fileInfo["xa"].is_object() || !fileInfo["xa"].contains("tracks")) continue;
+        if (!hasTracks) continue;
         for (const auto& track : fileInfo["xa"]["tracks"]) {
             if (track.is_string() && isOutput(basePath / track.get<std::string>())) return -1;
         }

@@ -244,7 +244,13 @@ uint64_t readIntoSlice(PCSX::Slice* slice, uint64_t size, Reader&& reader) {
         slice->reset();
         throw std::bad_alloc();
     }
-    const ssize_t got = reader(data);
+    ssize_t got;
+    try {
+        got = reader(data);
+    } catch (...) {
+        slice->resize(had);
+        throw;
+    }
     slice->resize(std::max<uint32_t>(had, got < 0 ? 0 : got));
     return got;
 }

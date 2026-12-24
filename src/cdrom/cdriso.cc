@@ -156,7 +156,7 @@ ssize_t PCSX::CDRIso::cdread_compressed(IO<File> f, unsigned int base, void *des
     }
 
     start_byte = m_compr_img->index_table[block] & 0x7fffffff;
-    if (m_cdHandle->rSeek(start_byte, SEEK_SET) != ssize_t(start_byte)) {
+    if (m_cdHandle->rSeek(m_compr_img->base + start_byte, SEEK_SET) != ssize_t(m_compr_img->base + start_byte)) {
         PCSX::g_system->printf("seek error for block %d at %x: ", block, start_byte);
         perror(NULL);
         return -1;

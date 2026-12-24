@@ -48,12 +48,12 @@ class Mem4G : public File {
     // Lives only in memory: no path names it.
     virtual std::optional<bool> isEquivalent(std::filesystem::path) final override { return false; }
     ssize_t read(void* dest, size_t size) final override {
-        auto ret = readAt(dest, size, m_ptrR);
+        auto ret = readAt(dest, std::min(size, this->size() - m_ptrR), m_ptrR);
         m_ptrR += ret;
         return ret;
     }
     ssize_t write(const void* dest, size_t size) final override {
-        auto ret = writeAt(dest, size, m_ptrW);
+        auto ret = writeAt(dest, std::min(size, this->size() - m_ptrW), m_ptrW);
         m_ptrW += ret;
         return ret;
     }

@@ -610,3 +610,16 @@ TEST_F(GPULoggerHitTest, FlippedRectangleReadsPartOfAWord) {
     for (int x : {0, 62, 63}) EXPECT_TRUE(reads(x)) << x;
     for (int x : {1, 61, 64}) EXPECT_FALSE(reads(x)) << x;
 }
+
+TEST_F(GPULoggerHitTest, RectangleWithoutWidthReadsNothing) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0xe1001000});                                       // X flip, 4-bit texels, page at 0, 0
+    gp0({0x65808080, xy(100, 100), 0x00000001, 8u << 16});  // 0x8 from U = 1
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
+    int triangles = 0;
+    rect->getVertices([&](auto, auto, auto) { triangles++; }, PCSX::GPU::Logged::PixelOp::READ);
+    EXPECT_EQ(triangles, 0);
+}

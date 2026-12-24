@@ -106,6 +106,10 @@ function TestFile:test_readIntoSmallSlice()
     lu.assertEquals(tonumber(f:readAt(slice, 100000, 6)), 5)
     lu.assertEquals(tostring(slice), 'world')
     lu.assertError(function() f:readAt(slice, 2 ^ 33, 0) end)
+    -- An error from the file leaves the size alone.
+    slice = Support.File.createEmptySlice()
+    lu.assertError(function() Support.File.failedFile():read(slice, 1024) end)
+    lu.assertEquals(tonumber(slice.size), 0)
 end
 
 function TestFile:test_downloadAndWait()

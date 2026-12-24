@@ -137,6 +137,7 @@ class CDRIso {
     struct compr_img_t {
         unsigned char buff_raw[16][2352];
         unsigned char buff_compressed[2352 * 16 + 100];
+        uint64_t base;  // what the offsets in index_table count from
         unsigned int* index_table;
         unsigned int index_len;
         unsigned int block_shift;

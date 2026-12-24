@@ -2208,6 +2208,7 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::getVertices(AddTri &&ad
             const unsigned firstV = tpage.yflip ? (v + 1 - h) & 0xff : v;
             // Both are 8 bits, so past 255 they go on from 0.
             auto spans = [](unsigned first, unsigned count, auto &&f) {
+                if (count == 0) return;
                 if (count >= 256) {
                     f(0u, 256u);
                 } else {

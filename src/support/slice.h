@@ -33,6 +33,7 @@ SOFTWARE.
 
 #include <algorithm>
 #include <limits>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -100,7 +101,10 @@ class Slice {
             m_data = Owned{newSize, malloc(newSize)};
         } else if (std::holds_alternative<Owned>(m_data)) {
             auto &data = std::get<Owned>(m_data);
-            data.ptr = realloc(data.ptr, newSize);
+            void *const ptr = realloc(data.ptr, newSize);
+            // The old block is still there.
+            if (!ptr && (newSize != 0)) throw std::bad_alloc();
+            data.ptr = ptr;
             data.size = newSize;
         } else if (std::holds_alternative<std::string>(m_data)) {
             auto &data = std::get<std::string>(m_data);
