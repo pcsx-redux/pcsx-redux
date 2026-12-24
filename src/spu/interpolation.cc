@@ -135,12 +135,12 @@ void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType) {
     // range, and clamping one short of it shaves an LSB that then rides into every
     // interpolation window the sample appears in.
     fa = std::clamp(fa, -32768, 32767);
+    m_history[m_historyAt++ % kHistory] = fa;
 
     if (interpolationType >= 2) {
         // Gauss/cubic interpolation.
         int gpos = m_state[0];
         gaussWindow(gpos) = fa;
-        m_history[m_historyAt++ % kHistory] = fa;
         gpos = (gpos + 1) & 3;
         m_state[0] = gpos;
     } else if (interpolationType == 1) {
@@ -155,6 +155,14 @@ void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType) {
     } else
         // No interpolation.
         m_state[1] = fa;
+}
+
+void PCSX::SPU::Interpolator::loadedAdvanced(int count, int interpolationType) {
+    if (m_advanced[0] != kNotAdvanced || count == 0) return;
+    m_advanced[0] = m_sinc;
+    if (count > 1) m_advanced[1] = m_sinc;
+    if (interpolationType < 2) return;
+    for (int i = 0; i < 4; i++) m_history[(m_historyAt - 4 + i) % kHistory] = gaussWindow(m_state[0] + i);
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -209,17 +217,19 @@ int PCSX::SPU::Interpolator::getVal(int interpolationType) {
         //--------------------------------------------------//
         case 1:  // simple interpolation
         {
-            // Upsampling, or else downsampling.
-            if (m_sinc < 0x10000L)
-                interpolateUp();
-            else
-                interpolateDown();
+            // Upsampling, or else downsampling. A position before the current sample has been heard already.
+            if (!back) {
+                if (m_sinc < 0x10000L)
+                    interpolateUp();
+                else
+                    interpolateDown();
+            }
             fa = m_state[1];
         } break;
         //--------------------------------------------------//
         default:  // no interpolation
         {
-            fa = m_state[1];
+            fa = back ? m_history[(m_historyAt - 1 - back) % kHistory] : m_state[1];
         } break;
             //--------------------------------------------------//
     }

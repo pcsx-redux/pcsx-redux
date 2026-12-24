@@ -1727,8 +1727,9 @@ TEST_F(SPUMix, APitchBeforeTheTurnCatchesUp) {
         out.erase(out.begin(), out.begin() + 2);
         return out;
     };
-    constexpr uint16_t pitches[][2] = {{0x0400, 0x3fff}, {0x1000, 0x3800}, {0x2000, 0}, {0x3fff, 0x0100}, {0x3000, 0x2c00}};
-    for (const auto &pitch : pitches) {
+    constexpr uint16_t pitches[][2] = {
+        {0x0400, 0x3fff}, {0x1000, 0x3800}, {0x2000, 0}, {0x3fff, 0x0100}, {0x3000, 0x2c00}};
+    for (const auto& pitch : pitches) {
         for (int at = 0; at < 16; at++) {
             const auto wanted = play(pitch[0], pitch[1], at, false, false);
             EXPECT_EQ(play(pitch[0], pitch[1], at, true, false), wanted) << pitch[0] << " " << pitch[1] << " " << at;
@@ -1738,4 +1739,57 @@ TEST_F(SPUMix, APitchBeforeTheTurnCatchesUp) {
             }
         }
     }
+}
+
+// It moves what the voice reads like one written after the turn in the sample before: ENDX, the end of the
+// sample and IRQ9 come when they come then.
+TEST_F(SPUMix, APitchBeforeTheTurnMovesTheReads) {
+    // Four blocks, no repeat.
+    std::vector<uint16_t> blocks(4 * 8, 0x5555);
+    for (int b = 0; b < 4; b++) blocks[b * 8] = b == 0 ? 0x0400 : b == 3 ? 0x0100 : 0;
+    constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+    // What the CPU sees after each sample.
+    const auto play = [&](uint16_t from, uint16_t to, int at, uint32_t irq, bool before) {
+        mix(20 + (m_sample & 1));
+        write(H_SPUctrl, 0xc000);
+        upload(0x1080, blocks);
+        write(H_SPUirqAddr, irq >> 3);
+        write(base + 0, 0x3fff);
+        write(base + 4, from);
+        write(base + 6, 0x1080 >> 3);
+        write(base + 8, 0x000f);
+        write(base + 10, 0x1fc0);
+        write(H_SPUon1, 1 << 15);
+        mix(14);
+        write(H_SPUctrl, 0xc040);
+        mix(at + (before ? 1 : 0));
+        const uint32_t cycles = before ? 170 : 700;
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(base + 4, to);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+        if (!before) mix(1);
+        std::vector<uint32_t> seen;
+        for (int i = 0; i < 130; i++) {
+            mix(1);
+            seen.push_back((m_spu->readRegister(H_SPUstat) & 0x40) | (m_spu->readRegister(H_SPUMute1) >> 15) |
+                           uint32_t(m_spu->readRegister(base + 12)) << 16);
+        }
+        // Ends the voice, wherever it is.
+        write(H_SPUctrl, 0);
+        return seen;
+    };
+    constexpr uint16_t pitches[][2] = {{0x1000, 0}, {0x3000, 0x0100}, {0x1000, 0x3800}, {0x0400, 0x3fff}};
+    int late = 0;
+    for (const auto& pitch : pitches) {
+        for (int at = 0; at < 40; at++) {
+            for (const uint32_t irq : {0x1098, 0x10a0}) {
+                const auto wanted = play(pitch[0], pitch[1], at, irq, false);
+                EXPECT_EQ(play(pitch[0], pitch[1], at, irq, true), wanted)
+                    << pitch[0] << " " << pitch[1] << " " << at << " " << irq;
+                late += !(wanted.front() & 0x40) && (wanted.back() & 0x40);
+            }
+        }
+    }
+    // The interrupt came after the write in some.
+    EXPECT_GT(late, 20);
 }

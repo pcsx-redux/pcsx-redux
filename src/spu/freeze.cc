@@ -215,7 +215,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
         s_chan[i].volume.loadFrom(data.get<Chan::LeftVolume>(), data.get<Chan::RightVolume>(),
                                   data.get<Chan::LeftVolRaw>(), data.get<Chan::RightVolRaw>());
         s_chan[i].interp.loadFrom(data.get<Chan::SB>().value.data(), data.get<Chan::spos>(), data.get<Chan::sinc>());
-        if (s_chan[i].adpcm.readoutStarted()) s_chan[i].interp.loadedAdvanced();
+        s_chan[i].interp.loadedAdvanced(s_chan[i].adpcm.readouts(), settings.get<Interpolation>());
         // Older states hold the pitch saturated at 3FFFh. The register file has it as written.
         const uint16_t pitch = regArea[(i * 0x10 + 4) >> 1];
         auto &rawPitch = s_chan[i].data.get<Chan::RawPitch>().value;
