@@ -34,6 +34,7 @@ SOFTWARE.
 #include <deque>
 #include <string>
 
+#include "core/pad.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/spu.h"
@@ -126,6 +127,16 @@ extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsRunning() {
 // exactly for eight years of play.
 extern "C" EMSCRIPTEN_KEEPALIVE double pcsxGetCycles() {
     return double(uint64_t(PCSX::g_emulator->m_cpu->m_regs.cycle));
+}
+
+// Whether the menu bar is there, which Esc and the touch pad's MENU switch.
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsMenuShown() {
+    return PCSX::g_gui && PCSX::g_gui->isMenuShown();
+}
+
+// The buttons held on the page's touch pad, see Pads::setTouchButtons.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetTouchButtons(int pressed) {
+    PCSX::g_emulator->m_pads->setTouchButtons(pressed);
 }
 
 // Called by the page when it is hidden or about to go away. The settings file lives in the

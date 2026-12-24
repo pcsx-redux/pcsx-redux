@@ -175,6 +175,8 @@ jobs:
         run: node tests/wasm/tap.mjs dist
       - name: Measure the speed
         run: node tests/wasm/measure.mjs dist
+      - name: Play with the touch buttons
+        run: node tests/wasm/touch.mjs dist
       - name: Keep the screen on while a program runs
         run: node tests/wasm/wake-lock.mjs dist
       - name: Be a media player on Android

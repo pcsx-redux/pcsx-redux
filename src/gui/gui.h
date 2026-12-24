@@ -313,6 +313,7 @@ class GUI final : public UI {
     void saveCfg();
     // Back to the size the window has by default.
     void resetWindowSize();
+    bool isMenuShown() const { return m_showMenu; }
 
   private:
     void centreWindow();
