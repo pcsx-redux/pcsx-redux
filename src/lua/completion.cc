@@ -63,7 +63,7 @@ bool endsInText(std::string_view s) {
             if (const auto size = longBracket(s, i)) {
                 skipLong(size);
             } else {
-                i = s.find('\n', i);
+                i = s.find_first_of("\r\n", i);
             }
             if (i == std::string_view::npos) return true;
         } else if (c == '"' || c == '\'') {
@@ -71,11 +71,14 @@ bool endsInText(std::string_view s) {
                 if (i >= s.size()) return true;
                 if (s[i] == '\\') {
                     i++;
+                    // A line end of two characters is escaped as one.
+                    const auto lineEnd = s.substr(i, 2);
+                    if (lineEnd == "\r\n" || lineEnd == "\n\r") i++;
                     // \z skips the spaces after it, line ends included.
                     if (s.substr(i, 1) == "z") {
                         while (i + 1 < s.size() && isSpace(s[i + 1])) i++;
                     }
-                } else if (s[i] == c || s[i] == '\n') {
+                } else if (s[i] == c || s[i] == '\n' || s[i] == '\r') {
                     break;
                 }
             }

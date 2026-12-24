@@ -107,11 +107,11 @@ class VramExecutor : public PCSX::WebExecutor {
                 client->write("HTTP/1.1 400 Bad Request\r\n\r\n");
                 return true;
             }
-            if ((x > 1024) || (y > 512) || ((x + width) > 1024) || ((y + height) > 512)) {
+            if ((x > 1024) || (y > 512) || (width > (1024 - x)) || (height > (512 - y))) {
                 client->write("HTTP/1.1 400 Bad Request\r\n\r\n");
                 return true;
             }
-            auto size = width * height * sizeof(uint16_t);
+            auto size = size_t(width) * height * sizeof(uint16_t);
             if (size != request.body.size()) {
                 client->write("HTTP/1.1 400 Bad Request\r\n\r\n");
                 return true;
@@ -1116,6 +1116,8 @@ struct PCSX::WebClient::WebClientImpl {
     int onHeadersComplete() {
         // A request with no headers never started one, so there is nothing to complete.
         if (!m_currentHeader.empty() || !m_currentValue.empty()) headerComplete();
+        // Zero for a chunked body, whose size onBody finds out about.
+        if (bodyTooLarge(m_httpParser.content_length)) return -1;
         auto& ct = m_requestData.headers;
         auto it =
             std::find_if(ct.begin(), ct.end(), [](const auto& h) { return equalsNoCase(h.first, "Content-Type"); });
@@ -1181,7 +1183,18 @@ struct PCSX::WebClient::WebClientImpl {
         return 0;
     }
 
+    // Bodies are buffered whole before a handler runs. Past the cap the request gets a 413 and the connection
+    // is closed.
+    bool bodyTooLarge(uint64_t size) {
+        if (size <= MAX_BODY_SIZE) return false;
+        write("HTTP/1.1 413 Content Too Large\r\n\r\n");
+        scheduleClose();
+        return true;
+    }
+
     int onBody(const Slice& slice) {
+        m_bodyBytes += slice.size();
+        if (bodyTooLarge(m_bodyBytes)) return 1;
         if (m_multipart) {
             m_requestData.rawBody.concatenate(slice);
             multipart_parser_execute(m_multipartParser, slice.data<char>(), slice.size());
@@ -1294,6 +1307,7 @@ struct PCSX::WebClient::WebClientImpl {
     static constexpr size_t BUFFER_SIZE = 256;
     static constexpr size_t MAX_URL_SIZE = 64 * 1024;
     static constexpr size_t MAX_HEADER_SIZE = 64 * 1024;
+    static constexpr uint64_t MAX_BODY_SIZE = 256 * 1024 * 1024;
     enum { OPEN, CLOSING } m_status = OPEN;
     llhttp_settings_t m_httpParserSettings;
     llhttp_t m_httpParser;
@@ -1306,6 +1320,7 @@ struct PCSX::WebClient::WebClientImpl {
     std::string m_currentFormHeader;
     size_t m_headerBytes = 0;
     size_t m_formHeaderBytes = 0;
+    uint64_t m_bodyBytes = 0;
     std::string m_currentFormValue;
     std::optional<std::string> m_currentFormName;
     std::string m_currentFormData;

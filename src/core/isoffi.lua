@@ -295,11 +295,13 @@ end
 
 local function nodeKey(node) return tonumber(ffi.cast('uintptr_t', node)) end
 
-local function createDirTreeWrapper(node, xaFollowing)
+-- The nodes belong to the builder, so every wrapper keeps it alive.
+local function createDirTreeWrapper(node, builder)
     if node == nil then return nil end
     local wrapper = {
         _node = node,
-        _xaFollowing = xaFollowing,
+        _builder = builder,
+        _xaFollowing = builder._xaFollowing,
         getName = function(self) return ffi.string(C.dirTreeGetName(self._node)) end,
         getSize = function(self) return C.dirTreeGetSize(self._node) end,
         getLBA = function(self) return C.dirTreeGetLBA(self._node) end,
@@ -349,13 +351,9 @@ local function createDirTreeWrapper(node, xaFollowing)
         end,
         getXAFileNum = function(self) return C.dirTreeGetXAFileNum(self._node) end,
         setXAFileNum = function(self, val) C.dirTreeSetXAFileNum(self._node, val) end,
-        parent = function(self) return createDirTreeWrapper(C.dirTreeParent(self._node), self._xaFollowing) end,
-        firstChild = function(self)
-            return createDirTreeWrapper(C.dirTreeFirstChild(self._node), self._xaFollowing)
-        end,
-        nextSibling = function(self)
-            return createDirTreeWrapper(C.dirTreeNextSibling(self._node), self._xaFollowing)
-        end,
+        parent = function(self) return createDirTreeWrapper(C.dirTreeParent(self._node), self._builder) end,
+        firstChild = function(self) return createDirTreeWrapper(C.dirTreeFirstChild(self._node), self._builder) end,
+        nextSibling = function(self) return createDirTreeWrapper(C.dirTreeNextSibling(self._node), self._builder) end,
         setDate = function(self, year, month, day, hour, minute, second, offset)
             C.dirTreeSetDate(self._node, year or 0, month or 0, day or 0, hour or 0, minute or 0, second or 0,
                              offset or 0)
@@ -456,15 +454,13 @@ local function createIsoBuilderWrapper(wrapper)
         setBibliographicFileIdent = function(self, val) C.hlPvdSetBibliographicFileIdent(self._wrapper, val) end,
         -- Tree building
         createRoot = function(self, sectorCount)
-            return createDirTreeWrapper(C.hlCreateRoot(self._wrapper, sectorCount or 1), self._xaFollowing)
+            return createDirTreeWrapper(C.hlCreateRoot(self._wrapper, sectorCount or 1), self)
         end,
         createDir = function(self, parent, name, sectorCount)
-            return createDirTreeWrapper(C.hlCreateDir(self._wrapper, parent._node, name, sectorCount or 1),
-                                        self._xaFollowing)
+            return createDirTreeWrapper(C.hlCreateDir(self._wrapper, parent._node, name, sectorCount or 1), self)
         end,
         createFile = function(self, parent, name, fileHandle)
-            return createDirTreeWrapper(C.hlCreateFile(self._wrapper, parent._node, name, fileHandle._wrapper),
-                                        self._xaFollowing)
+            return createDirTreeWrapper(C.hlCreateFile(self._wrapper, parent._node, name, fileHandle._wrapper), self)
         end,
         -- Adds an audio track, written to a file of its own. The output is a filename, which gets created by
         -- close(), or a File along with opts.name, the name the cue sheet should have for it.
@@ -506,7 +502,7 @@ local function createIsoBuilderWrapper(wrapper)
                 error('createAudioFile: requires a track from addAudioTrack')
             end
             return createDirTreeWrapper(C.hlCreateAudioFile(self._wrapper, parent._node, name, track:getNumber()),
-                                        self._xaFollowing)
+                                        self)
         end,
         -- The cue sheet of the disc. dataName is the file name of the data track.
         getCueSheet = function(self, dataName)
@@ -568,6 +564,7 @@ PCSX.isoTools = {
         return dec
     end,
     toBCD = function(dec)
+        if not (dec >= 0 and dec < math.huge) then error('Invalid value for BCD: ' .. tostring(dec)) end
         local bcd = 0
         local mul = 1
         while dec ~= 0 do

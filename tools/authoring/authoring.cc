@@ -23,10 +23,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <semaphore>
 #include <span>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -336,7 +338,7 @@ static bool encodeXA(const std::filesystem::path& basePath, const std::string& p
     return true;
 }
 
-int main(int argc, char** argv) {
+static int author(int argc, char** argv) {
     args::ArgumentParser parser("");
     args::ValueFlag<std::string> outputFlag(parser, "output", "", {"o"});
     args::ValueFlag<std::string> basedirFlag(parser, "basedir", "", {"basedir"});
@@ -403,12 +405,31 @@ Usage: {} input.json [-h] -o output.bin
         return -1;
     }
 
-    PCSX::IO<PCSX::File> out(new PCSX::PosixFile(output.value(), PCSX::FileOps::TRUNCATE));
-    if (out->failed()) {
-        fmt::print("Error opening output file {}\n", output.value());
+    // The inputs are read after the output gets truncated.
+    auto isOutput = [&output](const std::filesystem::path& path) {
+        std::error_code ec;
+        if (!std::filesystem::equivalent(path, output.value(), ec)) return false;
+        fmt::print("The output file is an input file: {}\n", output.value());
+        return true;
+    };
+    if (isOutput(input) || (license.has_value() && isOutput(license.value())) ||
+        isOutput(basePath / indexData["executable"].get<std::string>())) {
         return -1;
     }
-    PCSX::ISO9660Builder builder(out);
+    for (const auto& fileInfo : indexData["files"]) {
+        if (!fileInfo.is_object()) continue;
+        const bool hasTracks =
+            fileInfo.contains("xa") && fileInfo["xa"].is_object() && fileInfo["xa"].contains("tracks");
+        // With tracks, the path is only a name on the disc.
+        if (!hasTracks && fileInfo.contains("path") && fileInfo["path"].is_string() &&
+            isOutput(basePath / fileInfo["path"].get<std::string>())) {
+            return -1;
+        }
+        if (!hasTracks) continue;
+        for (const auto& track : fileInfo["xa"]["tracks"]) {
+            if (track.is_string() && isOutput(basePath / track.get<std::string>())) return -1;
+        }
+    }
 
     PCSX::IO<PCSX::File> licenseFile(new PCSX::FailedFile);
     if (license.has_value()) {
@@ -417,9 +438,22 @@ Usage: {} input.json [-h] -o output.bin
             fmt::print("Error opening license file {}\n", license.value());
             return -1;
         }
+        if (!PCSX::ISO9660Builder::isLicense(licenseFile)) {
+            fmt::print("Not a license file: {}\n", license.value());
+            return -1;
+        }
     }
 
-    const unsigned threadCount = PCSX::ToolArgs::get(threadsFlag).value_or(std::thread::hardware_concurrency());
+    PCSX::IO<PCSX::File> out(new PCSX::PosixFile(output.value(), PCSX::FileOps::TRUNCATE));
+    if (out->failed()) {
+        fmt::print("Error opening output file {}\n", output.value());
+        return -1;
+    }
+    PCSX::ISO9660Builder builder(out);
+
+    unsigned threadCount = PCSX::ToolArgs::get(threadsFlag).value_or(0);
+    if (threadCount == 0) threadCount = std::thread::hardware_concurrency();
+    if (threadCount == 0) threadCount = 1;
 
     nlohmann::json pvdData = nlohmann::json::object();
     if (indexData.contains("pvd") && indexData["pvd"].is_object()) {
@@ -445,6 +479,10 @@ Usage: {} input.json [-h] -o output.bin
     }
     if (!info.pc.has_value()) {
         fmt::print("File {} is invalid.\n", executablePath);
+        return -1;
+    }
+    if (memory->actualSize() == 0) {
+        fmt::print("File {} has nothing to load.\n", executablePath);
         return -1;
     }
 
@@ -525,8 +563,18 @@ Usage: {} input.json [-h] -o output.bin
     };
 
     std::atomic<unsigned> currentWorkUnit = 0;
+    // Leaving early waits for the workers: they use the variables above.
+    struct Workers {
+        std::atomic<unsigned>& next;
+        const unsigned end;
+        std::vector<std::thread> threads;
+        ~Workers() {
+            next = end;
+            for (auto& thread : threads) thread.join();
+        }
+    } workers{currentWorkUnit, filesCount};
     for (unsigned i = 0; i < threadCount; i++) {
-        std::thread t([&]() {
+        workers.threads.emplace_back([&]() {
             while (1) {
                 std::atomic_thread_fence(std::memory_order_acq_rel);
                 unsigned workUnitIndex = currentWorkUnit.fetch_add(1);
@@ -568,13 +616,14 @@ Usage: {} input.json [-h] -o output.bin
                     workUnit.semaphore.release();
                     continue;
                 }
-                unsigned size = file->size();
-                if (size >= 2 * 1024 * 1024) {
+                const size_t fileSize = file->size();
+                if (fileSize >= 2 * 1024 * 1024) {
                     workUnit.summary = "it is 2 MB or more, more than an archive file holds (a video needs \"movie\")";
                     workUnit.failed = true;
                     workUnit.semaphore.release();
                     continue;
                 }
+                const unsigned size = fileSize;
                 unsigned originalSectorsCount = (size + 2047) / 2048;
                 std::vector<uint8_t> dataIn;
                 dataIn.resize(originalSectorsCount * 2048);
@@ -658,7 +707,6 @@ Usage: {} input.json [-h] -o output.bin
                 workUnit.semaphore.release();
             }
         });
-        t.detach();
     }
 
     auto putSectorLBA = [](uint8_t sector[2352], uint32_t lba) {
@@ -736,8 +784,7 @@ Usage: {} input.json [-h] -o output.bin
     indexEntryDataBuffer[7] = '1';
     // The reader allows (byte + 1) * 16 bytes, so 4095 is the largest margin the byte holds.
     if (maxMargin.load() >= 4096) {
-        fmt::print("Decompression margin of {} bytes does not fit the archive header (4095 max).\n",
-                   maxMargin.load());
+        fmt::print("Decompression margin of {} bytes does not fit the archive header (4095 max).\n", maxMargin.load());
         return -1;
     }
     uint32_t maxMarginValue = maxMargin.load() >> 4;
@@ -850,5 +897,19 @@ Usage: {} input.json [-h] -o output.bin
     writeToBuffer<uint32_t, std::endian::big>(rootSector + 82, executableSectorsCount * 2048);
     builder.writeSectorAt(rootSector, {0, 2, 22}, PCSX::IEC60908b::SectorMode::M2_FORM1);
 
+    if (out.asA<PCSX::PosixFile>()->closeChecked() != 0) {
+        fmt::print("Unable to write output file: {}\n", output.value());
+        return -1;
+    }
+
     return 0;
+}
+
+int main(int argc, char** argv) {
+    try {
+        return author(argc, argv);
+    } catch (const std::exception& e) {
+        fmt::print("Unable to create the image: {}\n", e.what());
+        return -1;
+    }
 }

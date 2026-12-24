@@ -71,14 +71,19 @@ void PCSX::WasmJit::instantiate(uint32_t batch, const std::vector<uint8_t>& modu
 // the i-cache.
 static unsigned s_statesToRecord = 0;
 static std::string s_states;
+static uint32_t s_blocksBefore = 0, s_blocksRecorded = 0;
 
-extern "C" EMSCRIPTEN_KEEPALIVE void pcsxRecordStates(unsigned count) { s_statesToRecord = count; }
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxRecordStates(unsigned count) {
+    s_statesToRecord = count;
+    s_blocksBefore = PCSX::WasmJit::s_blocksRun;
+}
 extern "C" EMSCRIPTEN_KEEPALIVE const char* pcsxRecordedStates() { return s_states.c_str(); }
-extern "C" EMSCRIPTEN_KEEPALIVE uint32_t pcsxCompiledBlocksRun() { return PCSX::WasmJit::s_blocksRun; }
+extern "C" EMSCRIPTEN_KEEPALIVE uint32_t pcsxCompiledBlocksRun() { return s_blocksRecorded; }
 
 void PCSX::WasmJit::recordState(const psxRegisters& regs) {
     if (!s_statesToRecord) return;
     s_statesToRecord--;
+    s_blocksRecorded = PCSX::WasmJit::s_blocksRun - s_blocksBefore;
     const auto digest = [](const void* data, size_t size) {
         const uint64_t* words = reinterpret_cast<const uint64_t*>(data);
         uint64_t h = size;

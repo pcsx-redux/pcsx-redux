@@ -261,6 +261,8 @@ class UvFile : public File, public UvThreadOp {
     uv_buf_t m_cacheBuf;
     uv_fs_t m_cacheReq;
     size_t m_cachePtr = 0;
+    // What m_cache can hold while a download fills it. Only touched from the uv thread.
+    size_t m_cacheCapacity = 0;
     struct PendingCloseInfo {
         unsigned pendingWrites = 0;
         bool closePending = false;
@@ -297,6 +299,9 @@ class UvFifo : public File, public UvThreadOp {
     // A network socket: no path names it.
     virtual std::optional<bool> isEquivalent(std::filesystem::path) final override { return false; }
     bool isConnecting() { return m_control->m_connecting.test(); }
+    // How long later closes wait for the peer to read what was sent and hang up. Cuts the ones already
+    // waiting down to it too. Lasts until the uv thread stops.
+    static void setLingerTimeout(uint64_t ms);
     // uv error code of a failed connect, or 0. Meaningful once failed() is set.
     // Without this a failed outgoing connection is a bare bool, which is enough
     // to colour a status bullet red and not enough to say why.
@@ -343,6 +348,7 @@ class UvFifo : public File, public UvThreadOp {
     UvFifo(uv_tcp_t*);
     struct Control;
     static void startRead(Control*);
+    static void lingerExpired(uv_timer_t*);
     // Worker-thread side of the notification. A no-op when nobody opted in.
     // Worker callers hold m_control->m_lock, so clearNotifier() returning means
     // no uv_async_send on the old async is still in progress.
@@ -384,7 +390,6 @@ class UvFifo : public File, public UvThreadOp {
         // Armed by closeInternal(), so a peer that stops reading, or never
         // hangs up, cannot hold the socket open forever. The block keeps itself
         // alive through m_lingerSelf until the timer is closed.
-        static constexpr uint64_t c_lingerTimeoutMs = 30000;
         uv_timer_t m_linger;                    // worker thread only
         std::shared_ptr<Control> m_lingerSelf;  // worker thread only
         uv_shutdown_t m_shutdown;               // worker thread only

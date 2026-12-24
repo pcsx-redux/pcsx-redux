@@ -353,6 +353,8 @@
     <ClCompile Include="..\..\..\tests\core\dma-ram-end.cc" />
     <ClCompile Include="..\..\..\tests\core\dynarec-clear.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\dma-breakpoint-wrap.cc" />
+    <ClCompile Include="..\..\..\tests\core\sstate-bounds.cc" />
+    <ClCompile Include="..\..\..\tests\core\guest-values.cc" />
     <ClCompile Include="..\..\..\tests\core\pad-config.cc" />
     <ClCompile Include="..\..\..\tests\core\lua-completion.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-index.cc" />
@@ -385,6 +387,8 @@
     <ClCompile Include="..\..\..\tests\core\memeditor-route.cc" />
     <ClCompile Include="..\..\..\tests\core\callstacks-paths.cc" />
     <ClCompile Include="..\..\..\tests\core\cdriso-isequivalent.cc" />
+    <ClCompile Include="..\..\..\tests\core\cdriso-damaged.cc" />
+    <ClCompile Include="..\..\..\tests\core\untrusted-lengths.cc" />
     <ClCompile Include="..\..\..\tests\core\cdriso-sbi.cc" />
     <ClCompile Include="..\..\..\tests\core\file-isequivalent.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\archive.cc" />

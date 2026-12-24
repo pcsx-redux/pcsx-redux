@@ -19,6 +19,7 @@
 
 #include "core/kernel.h"
 
+#include <algorithm>
 #include <magic_enum/magic_enum_all.hpp>
 #include <string>
 
@@ -163,11 +164,14 @@ PCSX::Kernel::Events::Event::Event(IO<File> memory, uint32_t classId, uint16_t s
     set(memory, id);
 }
 
+// The guest can write anything as the table size. The BIOS default is 16 events.
+static constexpr uint32_t c_maxEvents = 4096;
+
 std::vector<PCSX::Kernel::Events::Event> PCSX::Kernel::Events::getAllEvents(IO<File> memory) {
     uint32_t eventsPtr = memory->readAt<uint32_t>(0x48 * 4);
     uint32_t eventsCount = memory->readAt<uint32_t>(0x49 * 4);
     eventsPtr &= 0x1fffffff;
-    eventsCount /= 7 * 4;
+    eventsCount = std::min(eventsCount / (7 * 4), c_maxEvents);
 
     std::vector<Event> ret;
     ret.reserve(eventsCount);
@@ -184,10 +188,7 @@ int PCSX::Kernel::Events::getFirstFreeEvent(IO<File> memory) {
     uint32_t eventsPtr = memory->readAt<uint32_t>(0x48 * 4);
     uint32_t eventsCount = memory->readAt<uint32_t>(0x49 * 4);
     eventsPtr &= 0x1fffffff;
-    eventsCount /= 7 * 4;
-
-    std::vector<Event> ret;
-    ret.reserve(eventsCount);
+    eventsCount = std::min(eventsCount / (7 * 4), c_maxEvents);
 
     for (uint32_t i = 0; i < eventsCount; i++) {
         uint32_t flag = memory->readAt<uint32_t>(eventsPtr + i * 7 * 4 + 4);

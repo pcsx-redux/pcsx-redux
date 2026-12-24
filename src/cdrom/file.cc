@@ -31,6 +31,15 @@ std::optional<bool> PCSX::CDRIsoFile::isEquivalent(IO<File> other) {
 
 std::optional<bool> PCSX::CDRIsoFile::isEquivalent(std::filesystem::path path) { return m_iso->isEquivalent(path); }
 
+// Only a sector that was read counts as cached.
+bool PCSX::CDRIsoFile::cacheSector(uint32_t lba) {
+    if (m_cachedLBA == lba) return true;
+    m_cachedLBA = -1;
+    if (m_iso->readSectors(lba, m_cachedSector, 1) != 1) return false;
+    m_cachedLBA = lba;
+    return true;
+}
+
 PCSX::CDRIsoFile::CDRIsoFile(std::shared_ptr<CDRIso> iso, uint32_t lba, int32_t size, IEC60908b::SectorMode mode)
     : File(RW_SEEKABLE), m_iso(iso), m_lba(lba) {
     uint8_t* sector = m_cachedSector;
@@ -41,8 +50,7 @@ PCSX::CDRIsoFile::CDRIsoFile(std::shared_ptr<CDRIso> iso, uint32_t lba, int32_t 
     if (mode == IEC60908b::SectorMode::GUESS) {
         mode = IEC60908b::SectorMode::RAW;
         do {
-            m_cachedLBA = lba;
-            iso->readSectors(lba, sector, 1);
+            if (!cacheSector(lba)) break;
             if (memcmp(sector, IEC60908b::SYNC, sizeof(IEC60908b::SYNC)) != 0) {
                 break;
             }
@@ -88,9 +96,10 @@ PCSX::CDRIsoFile::CDRIsoFile(std::shared_ptr<CDRIso> iso, uint32_t lba, int32_t 
     size = 1;
 
     while (true) {
-        if (m_cachedLBA != lba) {
-            m_cachedLBA = lba;
-            iso->readSectors(lba, sector, 1);
+        // No sector says it is the last one: this is not a file.
+        if (!cacheSector(lba) || (size > c_maxSectors)) {
+            m_failed = true;
+            return;
         }
         uint8_t* subheaders = sector + 16;
         if (subheaders[2] & 0x81) break;
@@ -161,11 +170,7 @@ ssize_t PCSX::CDRIsoFile::read(void* buffer_, size_t size) {
     uint32_t lba = m_lba + m_ptrR / sectorSize;
 
     while (toCopy != 0) {
-        if (m_cachedLBA != lba) {
-            m_cachedLBA = lba;
-            auto res = m_iso->readSectors(lba, m_cachedSector, 1);
-            if (res != 1) return -1;
-        }
+        if (!cacheSector(lba)) return -1;
         size_t blocSize = std::min(toCopy, c_sectorSizes[modeIndex] - sectorOffset);
         memcpy(buffer + actualSize, m_cachedSector + c_sectorOffsets[modeIndex] + sectorOffset, blocSize);
         lba++;
@@ -195,11 +200,7 @@ ssize_t PCSX::CDRIsoFile::write(const void* buffer_, size_t size) {
     IEC60908b::MSF msf(lba + 150);
 
     while (toCopy != 0) {
-        if (m_cachedLBA != lba) {
-            m_cachedLBA = lba;
-            auto res = m_iso->readSectors(lba, m_cachedSector, 1);
-            if (res != 1) return -1;
-        }
+        if (!cacheSector(lba)) return -1;
         uint8_t patched[2352];
         memcpy(patched, m_cachedSector, 2352);
         size_t blocSize = std::min(toCopy, c_sectorSizes[modeIndex] - sectorOffset);
