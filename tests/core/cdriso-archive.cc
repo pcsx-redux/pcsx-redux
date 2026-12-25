@@ -424,7 +424,7 @@ TEST_F(CDRIsoArchive, FileBehindTheEnd) {
                   "CD001\1");
     image.replace(16 * 2048 + 156, 34, entry(18, 2048, 2, self));
     std::string root = entry(18, 2048, 2, self) + entry(18, 2048, 2, "\1");
-    std::string near = root + entry(19, 34, 0, "SYSTEM.CNF;1"), far = root + entry(100, 34, 0, "SYSTEM.CNF;1");
+    std::string early = root + entry(19, 34, 0, "SYSTEM.CNF;1"), late = root + entry(100, 34, 0, "SYSTEM.CNF;1");
     const std::string cnf = "BOOT = cdrom:\\SLUS_123.45;1\r\n";
     image.replace(19 * 2048, cnf.size(), cnf);
     auto& cdrom = *g_emulator->m_cdrom;
@@ -434,8 +434,8 @@ TEST_F(CDRIsoArchive, FileBehindTheEnd) {
         cdrom.parseIso();
         return cdrom.getCDRomID();
     };
-    EXPECT_EQ(idWith(near), "SLUS12345");
-    EXPECT_EQ(idWith(far), "");
+    EXPECT_EQ(idWith(early), "SLUS12345");
+    EXPECT_EQ(idWith(late), "");
 }
 
 namespace {
