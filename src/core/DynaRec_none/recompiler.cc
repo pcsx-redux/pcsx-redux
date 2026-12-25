@@ -26,7 +26,7 @@ SOFTWARE.
 
 // r3000a.h already selects a dynarec per architecture and defines DYNAREC_NONE
 // for every one it has no emitter for - i386, AA32, PPC, AA64-on-Windows, and
-// the bare #else that wasm32 lands in. What it did not have was a
+// the bare #else. What it did not have was a
 // Cpus::getDynaRec for that case: both recompiler.cc files define it inside
 // their own arch guard, so DYNAREC_NONE targets had no definition at all.
 //

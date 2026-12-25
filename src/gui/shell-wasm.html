@@ -20,6 +20,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- Relative, so it resolves next to the page: CI stages resources/pcsx-redux.ico there as favicon.ico. -->
     <link rel="icon" href="favicon.ico">
+    <!-- What lets the page be installed as an app. CI stages all of resources/webapp next to the page. -->
+    <link rel="manifest" href="app.webmanifest">
+    <link rel="apple-touch-icon" href="icon-maskable.png">
+    <meta name="theme-color" content="#15171a">
     <title>PCSX-Redux in the browser - PlayStation (PS1) emulator and debugger</title>
     <meta name="description" content="Run PS1 homebrew in your browser with PCSX-Redux, the PlayStation emulator and debugger. Load a PS-EXE or a disc image and press Start; a free BIOS is built in.">
     <link rel="canonical" href="https://tools.psx.dev/redux/">
@@ -99,6 +103,9 @@
                  font:12px/1.4 ui-monospace,monospace; }
       footer { margin-top:2rem; color:#6b7279; font-size:.9rem; }
       .spinner { display:none; }
+      dialog { max-width:min(40rem, 90vw); box-sizing:border-box; background:#1b1e22; color:#b9bfc6; border:1px solid #3a4047; }
+      dialog p { margin:0 0 1rem; overflow-wrap:anywhere; }
+      dialog a { margin-right:1.4rem; }
     </style>
   </head>
   <body>
@@ -275,7 +282,7 @@
           progressElement.hidden = true;
           if (!text) spinnerElement.style.display = 'none';
         }
-        statusElement.innerHTML = text;
+        statusElement.textContent = text;
       };
 
 #if MODULARIZE && !EXPORT_ES6
@@ -373,7 +380,7 @@
           touchPad();
           // Files picked or dropped while the runtime was still loading are opened now.
           window.pcsxReady = true;
-          (window.pcsxPending || []).splice(0).forEach((list) => loadFiles(list));
+          (window.pcsxPending || []).splice(0).forEach((pending) => loadFiles(...pending));
           // The window layout is only written out every few seconds, so a page about to go away
           // writes the settings once more, which persists them.
           var saveSettings = () => Module.ccall('pcsxSaveSettings', null, [], []);
@@ -414,8 +421,13 @@
       // canvas's, so that is what the property says. The attribute stays empty.
       var frame = document.querySelector('.frame');
       if (frame.requestFullscreen) {
+        // SDL waits for the change it asked for, and asks for nothing more until there was one.
+        var refused = (why) => {
+          console.log('Full screen was refused: ' + why);
+          document.dispatchEvent(new Event('fullscreenchange'));
+        };
         Object.defineProperty(frame, 'id', { value: 'canvas' });
-        document.getElementById('canvas').requestFullscreen = () => frame.requestFullscreen();
+        document.getElementById('canvas').requestFullscreen = () => frame.requestFullscreen().catch(refused);
       }
 
       // The buttons for a touch screen. They are there while a program runs and no gamepad is connected, so
@@ -446,7 +458,9 @@
             !Array.from(navigator.getGamepads ? navigator.getGamepads() : []).some((g) => g && g.connected);
           // Over the picture they would be over the emulator's menu too, so then only the way out of it stays.
           var under = !document.fullscreenElement && matchMedia('(orientation: portrait)').matches;
-          pad.classList.toggle('shut', !under && !!Module.ccall('pcsxIsMenuShown', 'number', [], []));
+          var shut = !under && !!Module.ccall('pcsxIsMenuShown', 'number', [], []);
+          if (shut && !pad.classList.contains('shut')) press(0);
+          pad.classList.toggle('shut', shut);
           if (shown === !pad.hidden) return;
           pad.hidden = !shown;
           if (shown) look();
@@ -652,6 +666,10 @@
         };
       };
 
+      // The files a cue sheet names.
+      var cueTracks = (sheet) => Array.from(
+        new TextDecoder().decode(sheet).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim), (m) => m[1]);
+
       // Booting from the address: ?exe=, ?iso= or ?cue= name what to boot, ?pcdrv= a zip unpacked as
       // the PCdrv directory, and ?bundle= a single zip holding both, booting ?boot= inside it, or
       // else the one .ps-exe, .exe or .cue at its root. URLs are relative to this page, and another
@@ -806,8 +824,7 @@
           var name = base.pathname.split('/').pop() || 'disc.iso';
           write('/web/disc/' + name, data);
           if (!/\.cue$/i.test(name)) return '/web/disc/' + name;
-          var tracks = Array.from(new TextDecoder().decode(data).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim),
-                                  (m) => m[1]);
+          var tracks = cueTracks(data);
           var outside = tracks.find((t) => t.split(/[\\/]/).some((part) => part === '..' || part === ''));
           if (outside) throw new Error('The cue sheet names a file outside its own directory: ' + outside);
           // Track names are file names: a '#', a '%' or an 'https:' in one means nothing special.
@@ -877,6 +894,122 @@
         });
       })();
     </script>
+    <script type='text/javascript'>
+      // What the emulator needs from the browser for its links and its clipboard. A browser wants a click for
+      // both, and the emulator acts on one in a later frame. Most still take that for the same click. Where one
+      // doesn't, the page asks for another, on something of its own. A modal dialog, since only that is seen
+      // over a full-screen canvas.
+      (() => {
+        var ask = (text, act) => {
+          document.getElementById('ask')?.remove();
+          var dialog = document.createElement('dialog'), p = document.createElement('p'), close = document.createElement('button');
+          dialog.id = 'ask';
+          p.textContent = text;
+          close.type = 'button';
+          close.textContent = 'Close';
+          close.addEventListener('click', () => dialog.close());
+          dialog.append(p, act, ' ', close);
+          act.addEventListener('click', () => dialog.close());
+          dialog.addEventListener('close', () => dialog.remove());
+          // SDL takes the keys of the whole window. It gets to know which are let go, since that can be the ones
+          // that asked for this.
+          for (var type of ['keydown', 'keypress']) dialog.addEventListener(type, (e) => e.stopPropagation());
+          // The pointer of a program that has it for itself can't click here.
+          document.exitPointerLock?.();
+          document.body.append(dialog);
+          dialog.showModal();
+          act.focus();
+        };
+
+        Module.pcsxOpenUrl = (url) => {
+          if (!/^https?:\/\//i.test(url)) return;
+          // With noopener there would be no telling whether it worked.
+          var opened = window.open(url, '_blank');
+          if (opened) {
+            opened.opener = null;
+            return;
+          }
+          var link = document.createElement('a');
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = 'Open it';
+          ask('The browser did not let the emulator open ' + url, link);
+        };
+
+        // Set while the system's clipboard misses the last thing copied in the emulator.
+        var missing = false;
+        var write = async (type, data) => {
+          if (type === 'text/plain') await navigator.clipboard.writeText(data);
+          else await navigator.clipboard.write([new ClipboardItem({ [type]: new Blob([data], { type }) })]);
+          missing = false;
+        };
+        // The old way, which also works where a frame wasn't given the clipboard, but only within a click.
+        var writeInClick = (text) => {
+          var area = document.createElement('textarea');
+          area.value = text;
+          document.getElementById('ask').append(area);
+          area.select();
+          var worked = document.execCommand('copy');
+          area.remove();
+          missing = !worked;
+          return worked;
+        };
+        Module.pcsxCopy = (type, data) => {
+          missing = true;
+          var askFirst = (why, e) => {
+            console.log(why, e.message);
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Copy';
+            ask(why, button);
+            // Ahead of the listener that closes the dialog.
+            button.addEventListener('click', () => {
+              if (type === 'text/plain' && writeInClick(data)) return;
+              write(type, data).catch((e) => askFirst('That did not work either. The browser refuses to copy this.', e));
+            }, true);
+          };
+          write(type, data).catch((e) => askFirst('The browser did not let the emulator copy to the clipboard.', e));
+        };
+
+        // The text of a paste only comes with the browser's paste event, which follows the key, on a Mac after
+        // some time. So SDL gets the key once the text is there, or shortly after if there is none.
+        var held = null, timer;
+        var release = () => {
+          clearTimeout(timer);
+          var { target, event } = held ?? {};
+          held = null;
+          target?.dispatchEvent(event);
+        };
+        var letGo = (e) => e.target.dispatchEvent(new KeyboardEvent('keyup', e));
+        var elsewhere = (e) => e.target !== document.getElementById('canvas') && e.target.closest?.('input, textarea, dialog');
+        window.addEventListener('keydown', (e) => {
+          if (!e.isTrusted || elsewhere(e)) return;
+          release();
+          // A Mac doesn't tell when a key is let go while Command is down.
+          if (e.metaKey && e.key !== 'Meta' && !e.repeat) setTimeout(() => letGo(e), 150);
+          var paste = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v' || e.shiftKey && e.key === 'Insert';
+          if (!paste) return;
+          held = { target: e.target, event: new KeyboardEvent('keydown', e) };
+          e.stopImmediatePropagation();
+          timer = setTimeout(release, 100);
+        }, true);
+        window.addEventListener('keyup', (e) => { if (e.isTrusted) release(); }, true);
+        window.addEventListener('blur', () => {
+          clearTimeout(timer);
+          held = null;
+          missing = false;
+        });
+        for (var type of ['copy', 'cut']) document.addEventListener(type, () => { missing = false; });
+        window.addEventListener('paste', (e) => {
+          if (elsewhere(e)) return;
+          var text = e.clipboardData.getData('text/plain');
+          // Nothing to paste is what pastes then, not something older.
+          if (!missing && globalThis.pcsxReady) Module.ccall('pcsxPaste', null, ['string'], [text]);
+          release();
+        }, true);
+      })();
+    </script>
     {{{ SCRIPT }}}
 #if MODULARIZE && !EXPORT_ES6
     <script type='text/javascript'>
@@ -888,12 +1021,22 @@
       // .cue finds the .bin files it names, then the cue (or the only file) is opened the way a
       // desktop drop is. This replaces SDL's own drop handling, which puts every dropped file in
       // a directory of its own.
-      var loadCount = 0;
-      function loadFiles(files) {
+      var loadCount = 0, opened = 0, addressReplaced = false;
+      // Names of files are only ever shown through textContent.
+      function loadFailed(why) {
+        var note = document.getElementById('loadError') || document.createElement('p');
+        note.id = 'loadError';
+        note.className = 'note bad';
+        note.textContent = why;
+        document.getElementById('controls').before(note);
+      }
+      // mayOpen is asked once more when the files are read, which can take a while.
+      function loadFiles(files, mayOpen = () => true) {
         var list = Array.from(files || []);
         if (!list.length) return;
+        document.getElementById('loadError')?.remove();
         if (!window.pcsxReady) {
-          (window.pcsxPending = window.pcsxPending || []).push(list);
+          (window.pcsxPending = window.pcsxPending || []).push([list, mayOpen]);
           return;
         }
         var dir = '/tmp/load/' + (loadCount++);
@@ -902,10 +1045,44 @@
         Promise.all(list.map((f) => f.arrayBuffer().then((b) => FS.writeFile(dir + '/' + f.name, new Uint8Array(b)))))
           .then(() => {
             var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
+            // A page can't reach the files next to the one it was given.
+            var missing = !/\.cue$/i.test(pick.name) ? [] :
+              cueTracks(FS.readFile(dir + '/' + pick.name)).map((t) => t.split(/[\\/]/).pop())
+                .filter((t) => !list.some((f) => f.name.toLowerCase() === t.toLowerCase()));
+            if (missing.length) return loadFailed(pick.name + ' also needs ' + missing.join(', ') + '. Pick or drop them together.');
+            if (!mayOpen(pick.name)) return list.forEach((f) => FS.unlink(dir + '/' + f.name));
+            addressReplaced = true;
+            opened++;
             Module.ccall('pcsxOpenFile', null, ['string'], [dir + '/' + pick.name]);
           })
-          .catch((e) => console.error('Loading ' + list.map((f) => f.name).join(', ') + ' failed:', e));
+          .catch((e) => loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message));
       }
+      // As an installed app: links to this page and files from the system come to the window that is there.
+      // Nothing takes the place of a program without asking.
+      if (window.launchQueue) launchQueue.setConsumer((launch) => {
+        var started = () => window.pcsxReady && Module.ccall('pcsxGetCycles', 'number', [], []) > 0;
+        // One answer is for what ran then.
+        var answer, answeredFor;
+        var mayOpen = (what) => {
+          if (!started() || (answer && answeredFor === opened)) return true;
+          answeredFor = opened;
+          return answer = confirm('Stop what is running here and open ' + what + '?');
+        };
+        if (launch.files && launch.files.length) {
+          Promise.all(launch.files.map((handle) => handle.getFile())).then((files) => {
+            if (mayOpen(files.map((f) => f.name).join(', '))) loadFiles(files, mayOpen);
+          }).catch((e) => loadFailed('Could not open the file: ' + e.message));
+          return;
+        }
+        // Its icon only brings the app to the front, and so does the link this window came from.
+        var target = launch.targetURL && new URL(launch.targetURL);
+        if (!target || target.origin !== location.origin || !target.search) return;
+        if (target.href === location.href && !addressReplaced) return;
+        // Where it all comes from, as anybody can make a link.
+        var from = ['bundle', 'exe', 'iso', 'cue', 'pcdrv'].flatMap((k) => target.searchParams.getAll(k)).filter((v) => v)
+          .map((v) => URL.canParse(v, target) ? new URL(v, target).href : v);
+        if (mayOpen(from.join(' and ') || target.href)) location.assign(target);
+      });
       document.getElementById('loadFiles').addEventListener('change', (e) => {
         loadFiles(e.target.files);
         e.target.value = '';

@@ -9,6 +9,8 @@ import { startChrome } from './page.mjs';
 const programs = process.argv.length > 4 ? process.argv.slice(4) : [
   'cop-branch', 'cpu', 'dcache', 'irq-branch-slot', 'isc-const', 'lwl-cases', 'gte', 'gte-write-to-use', 'libc', 'memcpy',
   'memset', 'timers',
+  // For the software GPU, which draws on a thread of its own.
+  'gpu-async-stress', 'gpu-vram-move',
 ];
 const seconds = 180;
 
@@ -41,7 +43,7 @@ async function run(name, atOnce) {
   });
   page.onDeath = failed;
   const timer = setTimeout(() => failed(`not done after ${seconds} seconds.`), seconds * 1000);
-  await page.load(['-dynarec', '-fastboot', '-stdout', '-testmode', '-loadexe', '/test.ps-exe', '-run'],
+  await page.load(['-dynarec', '-softgputhreaded', '-fastboot', '-stdout', '-testmode', '-loadexe', '/test.ps-exe', '-run'],
                   { '/test.ps-exe': await readFile(join(process.argv[3], `${name}.ps-exe`)) }, '',
                   atOnce ? 'Module._pcsxCompileAtOnce()' : '');
   const [result, tests, passing, failing] = await done;

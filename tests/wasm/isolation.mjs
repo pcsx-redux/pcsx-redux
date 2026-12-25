@@ -5,7 +5,7 @@
 // Exits with 0 if the emulator starts for each browser.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { startChrome } from './page.mjs';
+import { sleep, startChrome } from './page.mjs';
 
 const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
 const visits = {
@@ -14,7 +14,6 @@ const visits = {
   'an iPhone that was here before': { agent: iPhone, returning: true },
 };
 const seconds = 120;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 for (const [name, { agent, returning }] of Object.entries(visits)) {
   const page = await startChrome(process.argv[2], { isolated: false, flags: agent ? [`--user-agent=${agent}`] : [] });

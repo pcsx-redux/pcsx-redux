@@ -127,6 +127,7 @@ jobs:
              build/wasm/wasm32/release/pcsx-redux.data \
              build/wasm/wasm32/release/enable-threads.js dist/
           cp resources/pcsx-redux.ico dist/favicon.ico
+          cp resources/webapp/* dist/
           touch dist/.nojekyll
           ls -l dist
       - uses: actions/upload-artifact@v7
@@ -138,7 +139,8 @@ jobs:
         run: |
           make -C src/mips/tests -j 4 PCSX_TESTS=true all/cpu/cop-branch all/cpu/cpu all/cpu/dcache all/cpu/irq-branch-slot \
             all/cpu/isc-const all/cpu/lwl-cases all/gte/gte all/gte/write-to-use all/libc/libc all/libc/memcpy \
-            all/libc/memset all/timers/timers
+            all/libc/memset all/timers/timers \
+            all/gpu/async-stress all/gpu/vram-move
           mkdir guest-tests
           find src/mips/tests -name '*.ps-exe' -exec cp {} guest-tests/ \;
       - uses: actions/upload-artifact@v7
@@ -173,12 +175,16 @@ jobs:
         run: node tests/wasm/size.mjs dist
       - name: Tap to play
         run: node tests/wasm/tap.mjs dist
+      - name: Open links, copy and paste
+        run: node tests/wasm/links.mjs dist
       - name: Measure the speed
         run: node tests/wasm/measure.mjs dist
       - name: Play with the touch buttons
         run: node tests/wasm/touch.mjs dist
       - name: Get isolated by the service worker, also on an iPhone
         run: node tests/wasm/isolation.mjs dist
+      - name: Be installed as an app
+        run: node tests/wasm/app.mjs dist
       - name: Keep the screen on while a program runs
         run: node tests/wasm/wake-lock.mjs dist
       - name: Be a media player on Android

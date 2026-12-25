@@ -101,6 +101,12 @@ void PCSX::GUI::openUrl(std::string_view url) {
     auto cmd = fmt::format("open {}", url);
     system(cmd.c_str());
 }
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+void PCSX::GUI::openUrl(std::string_view url) {
+    std::string storage = std::string(url);
+    EM_ASM({ Module["pcsxOpenUrl"]?.(UTF8ToString($0)); }, storage.c_str());
+}
 #else
 #include <stdlib.h>
 void PCSX::GUI::openUrl(std::string_view url) {
@@ -211,6 +217,7 @@ void PCSX::GUI::centreWindow() {
 }
 
 ImVec2 PCSX::GUI::getMouseMotion() {
+    if (m_mouseMotionSpent) return {};
     // While the mouse is captured, SDL still keeps its position inside the window, so the difference between
     // two positions stops at the edges.
     return SDL_GetWindowRelativeMouseMode(m_window) ? m_capturedMotion : ImGui::GetIO().MouseDelta;
@@ -747,12 +754,16 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
 
     ImGui_ImplSDL3_InitForOpenGL(m_window, m_glContext);
     ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
-    io.SetClipboardTextFn = [](void*, const char* text) -> void { clip::set_text(text); };
-    io.GetClipboardTextFn = [](void*) -> const char* {
+#ifdef __EMSCRIPTEN__
+    // The keys are the system's, not the ones of the system this was built on.
+    io.ConfigMacOSXBehaviors = EM_ASM_INT({ return /^(Mac|iP)/.test(navigator.platform) ? 1 : 0; });
+    // SDL has no clipboard in a browser, only a string of its own. clip's gets out of the page.
+    platform_io.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { clip::set_text(text); };
+    platform_io.Platform_GetClipboardTextFn = [](ImGuiContext*) -> const char* {
         static std::string clipboard;
-        clip::get_text(clipboard);
-        return clipboard.c_str();
+        return clip::get_text(clipboard) ? clipboard.c_str() : nullptr;
     };
+#endif
     m_onChangedViewportOldCallback = platform_io.Platform_OnChangedViewport;
     platform_io.Platform_OnChangedViewport = [](ImGuiViewport* viewport) {
         if (g_gui->m_onChangedViewportOldCallback) g_gui->m_onChangedViewportOldCallback(viewport);
@@ -997,6 +1008,7 @@ void PCSX::GUI::startFrame() {
         hasPendingWheel = false;
     };
     m_capturedMotion = {};
+    m_mouseMotionSpent = false;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_MOUSE_WHEEL) {
             if (hasPendingWheel &&
@@ -1201,7 +1213,7 @@ void PCSX::GUI::endFrame() {
     const int h = m_framebufferSize.y;
 
     auto& io = ImGui::GetIO();
-    if (ImGui::IsKeyDown(ImGuiKey_PrintScreen) && io.KeyCtrl) {
+    if (ImGui::IsKeyPressed(ImGuiKey_PrintScreen, false) && io.KeyCtrl) {
         auto screenshot = g_emulator->m_gpu->takeScreenShot();
         clip::image img = PCSX::ScreenShot::convertScreenshotToImage(std::move(screenshot));
         clip::set_image(img);

@@ -373,6 +373,8 @@ class Memory {
     bool m_busErrorArmed = false;
     bool m_busErrorTaken = false;
     bool decodesBusError(uint32_t address) const;
+    // Where an instruction fetch raises a bus error (IBE).
+    bool fetchFaults(uint32_t address) const;
     // A Lua UnknownMemoryRead/UnknownMemoryWrite handler is a device the script puts in the gap,
     // so it answers instead of the fault.
     bool luaHandlesUnknown(bool write) const;

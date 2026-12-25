@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <magic_enum/magic_enum_all.hpp>
 
 #include "core/debug.h"
@@ -793,6 +794,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             g_emulator->m_hw->dmaServed(2);
             size = gpuDmaChainSize(madr);
             chainedDMAWrite(madr);
+            endOfList();
 
             // Tekken 3 = use 1.0 only (not 1.5x)
 
@@ -1005,6 +1007,35 @@ unsigned PCSX::GPU::resolveVramY(unsigned y) const {
     if (!m_vram2MBGateOpen) return y & 0x1ff;
     // Gate open: full 10-bit Y honored.
     return y & 0x3ff;
+}
+
+// The rows go from top to bottom, and each row from left to right in pieces, counted from
+// the left edge of the rectangle. The GPU reads a whole piece before it writes it, so a copy that overlaps
+// itself towards the right is only wrong from the second piece on.
+void PCSX::GPU::copyVramRect(uint16_t *vram, const BlitVramVram &copy, uint16_t setMask, bool checkMask) const {
+    static constexpr unsigned c_width = 1024;
+    const unsigned width = copy.w, height = copy.h;
+    const unsigned srcX = copy.sX, dstX = copy.dX;
+    const bool plain = !setMask && !checkMask && (srcX + width <= c_width) && (dstX + width <= c_width);
+    uint16_t piece[c_vramCopyPiece];
+    for (unsigned j = 0; j < height; j++) {
+        // Rows written to an open but unpopulated upper bank are lost.
+        if (vramOpenBus(copy.dY + j)) continue;
+        const uint16_t *src = vram + c_width * resolveVramY(copy.sY + j);
+        uint16_t *dst = vram + c_width * resolveVramY(copy.dY + j);
+        for (unsigned x = 0; x < width; x += c_vramCopyPiece) {
+            const unsigned count = std::min(width - x, c_vramCopyPiece);
+            if (plain) {
+                memmove(dst + dstX + x, src + srcX + x, count * sizeof(uint16_t));
+                continue;
+            }
+            for (unsigned i = 0; i < count; i++) piece[i] = src[(srcX + x + i) % c_width] | setMask;
+            for (unsigned i = 0; i < count; i++) {
+                uint16_t &pixel = dst[(dstX + x + i) % c_width];
+                if (!checkMask || !(pixel & 0x8000)) pixel = piece[i];
+            }
+        }
+    }
 }
 
 bool PCSX::GPU::vramOpenBus(unsigned y) const {
@@ -1719,7 +1750,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             const unsigned x = area.x, y = area.y, w = area.w, h = area.h;
             // The read's words are copied now: on silicon a VRAM write issued before the CPU has read
             // them all waits for the read to drain, so the read never returns the new data.
-            m_gpu->m_vramReadSlice = m_gpu->getVRAM();
+            const Slice vram = m_gpu->peekVRAM();
             // Silicon: a read of two words or more leaves its first word in GPUREAD once drained.
             // A one-word read leaves an older word there instead, which is not modelled.
             uint8_t first[4];
@@ -1747,11 +1778,11 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                 // Columns past 1023 wrap to the start of the same row.
                 const size_t row = size_t(m_gpu->resolveVramY(l)) * 1024;
                 const unsigned cols = std::min(w, 1024 - x);
-                slice.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + (row + x) * 2, cols * 2);
+                slice.copy(vram.data<uint8_t>() + (row + x) * 2, cols * 2);
                 push(std::move(slice));
                 if (cols < w) {
                     Slice rest;
-                    rest.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + row * 2, (w - cols) * 2);
+                    rest.copy(vram.data<uint8_t>() + row * 2, (w - cols) * 2);
                     push(std::move(rest));
                 }
             }
@@ -1766,7 +1797,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                     pad.copy(&openBus, sizeof(openBus));
                 } else {
                     const size_t at = size_t(m_gpu->resolveVramY(l)) * 1024 + ((x + w) & c_Coord10Mask);
-                    pad.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + at * 2, 2);
+                    pad.copy(vram.data<uint8_t>() + at * 2, 2);
                 }
                 push(std::move(pad));
             }

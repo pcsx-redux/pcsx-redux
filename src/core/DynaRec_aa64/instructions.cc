@@ -158,11 +158,58 @@ void DynaRecCPU::recBEQ(uint32_t code) {
     gen.Str(w0, MemOperand(contextPointer, PC_OFFSET));
 }
 
+// BLEZ and BGTZ with another register than $zero in rt, which no assembler emits. The comparison is with that
+// register: BLEZ branches if rs is negative or equal to rt, and BGTZ if neither.
+void DynaRecCPU::recBranchCompareRt(uint32_t code, bool isBLEZ) {
+    const uint32_t target = _Imm_ * 4 + m_pc;
+
+    const bool isNegative = m_gprs[_Rs_].isConst() && (int32_t)m_gprs[_Rs_].val < 0;
+    if (isNegative || (m_gprs[_Rs_].isConst() && m_gprs[_Rt_].isConst())) {
+        const bool matches = isNegative || m_gprs[_Rs_].val == m_gprs[_Rt_].val;
+        if (matches == isBLEZ) {
+            m_pcWrittenBack = true;
+            m_stopCompiling = true;
+            gen.Mov(w0, target);
+            gen.Str(w0, MemOperand(contextPointer, PC_OFFSET));
+            m_linkedPC = target;
+        }
+        return;
+    }
+
+    m_pcWrittenBack = true;
+    m_stopCompiling = true;
+
+    const bool testSign = !m_gprs[_Rs_].isConst();
+    if (m_gprs[_Rs_].isConst()) {
+        allocateReg(_Rt_);
+        gen.Cmp(m_gprs[_Rt_].allocatedReg, m_gprs[_Rs_].val);
+    } else if (m_gprs[_Rt_].isConst()) {
+        allocateReg(_Rs_);
+        gen.Cmp(m_gprs[_Rs_].allocatedReg, m_gprs[_Rt_].val);
+    } else {
+        alloc_rt_rs(code);
+        gen.Cmp(m_gprs[_Rt_].allocatedReg, m_gprs[_Rs_].allocatedReg);
+    }
+
+    gen.Mov(w0, isBLEZ ? m_pc + 4 : target);  // w0 = addr if rs >= 0 and rs != rt
+    gen.Mov(w1, isBLEZ ? target : m_pc + 4);  // w1 = addr if not
+    gen.Csel(w0, w1, w0, eq);
+    if (testSign) {
+        gen.Cmp(m_gprs[_Rs_].allocatedReg, 0);
+        gen.Csel(w0, w1, w0, lt);
+    }
+    gen.Str(w0, MemOperand(contextPointer, PC_OFFSET));
+}
+
 void DynaRecCPU::recBGTZ(uint32_t code) {
     uint32_t target = _Imm_ * 4 + m_pc;
 
     m_nextIsDelaySlot = true;
     if (target == m_pc + 4) {
+        return;
+    }
+    if (_Rt_ != 0) {
+        recBranchCompareRt(code, false);
         return;
     }
 
@@ -198,6 +245,10 @@ void DynaRecCPU::recBLEZ(uint32_t code) {
 
     m_nextIsDelaySlot = true;
     if (target == m_pc + 4) {
+        return;
+    }
+    if (_Rt_ != 0) {
+        recBranchCompareRt(code, true);
         return;
     }
 
@@ -266,32 +317,25 @@ void DynaRecCPU::recBNE(uint32_t code) {
 }
 
 void DynaRecCPU::recCOP0(uint32_t code) {
-    switch (_Rs_) {  // figure out the type of COP0 opcode
-        case 0:
-            emitCopUnusableCheck(0, true);
-            recMFC0(code);
-            break;
-        case 4:
-            emitCopUnusableCheck(0, true);
-            recMTC0(code);
-            break;
-        case 8:
-            recBCz(code);
-            break;
-        case 16:
-            emitCopUnusableCheck(0, true);
-            recRFE(code);
-            break;
-        default:
-            fmt::print("Unimplemented cop0 op {}\n", _Rs_);
-            recUnknown(code);
-            break;
+    const auto op = decodeCOP0(code);
+    if (op == COP0Op::BCz) {
+        recBCz(code);
+        return;
     }
+    if (op == COP0Op::Reserved) {
+        recUnknown(code);
+        return;
+    }
+    if (op == COP0Op::Nothing) return;
+    emitCopUnusableCheck(0, true);
+    if (op == COP0Op::MFC0) recMFC0(code);
+    if (op == COP0Op::MTC0) recMTC0(code);
+    if (op == COP0Op::RFE) recRFE(code);
 }
 
 // COP1 and COP3 don't exist, but their branches still decode
 void DynaRecCPU::recCOP1or3(uint32_t code) {
-    if (_Rs_ == 8) {
+    if (isBCz(code)) {
         recBCz(code);
     } else {
         // There is no COP1 or COP3: with SR.CUz set the opcode does nothing here. On silicon MFCz and CFCz
@@ -627,12 +671,12 @@ void DynaRecCPU::recJR(uint32_t code) {
     m_pcWrittenBack = true;
 
     if (m_gprs[_Rs_].isConst()) {
-        gen.Mov(w0, m_gprs[_Rs_].val & ~3);
-        gen.Str(w0, MemOperand(contextPointer, PC_OFFSET));  // force align jump address
-        m_linkedPC = m_gprs[_Rs_].val;
+        gen.Mov(w0, m_gprs[_Rs_].val);
+        gen.Str(w0, MemOperand(contextPointer, PC_OFFSET));
+        // The dispatcher raises the exception for an address that is not aligned
+        if (!(m_gprs[_Rs_].val & 3)) m_linkedPC = m_gprs[_Rs_].val;
     } else {
         allocateReg(_Rs_);
-        // PC will get force aligned in the dispatcher since it discards the 2 lower bits
         gen.Str(m_gprs[_Rs_].allocatedReg, MemOperand(contextPointer, PC_OFFSET));
     }
 }

@@ -24,11 +24,82 @@
 
 #include <capstone.h>
 
+#include <algorithm>
 #include <cinttypes>
 #include <fstream>
 
+#include "fmt/printf.h"
 #include "gui/gui.h"
 #include "imgui.h"
+
+#if defined(DYNAREC_AA64)
+static constexpr cs_arch c_arch = CS_ARCH_ARM64;
+static constexpr cs_mode c_mode = CS_MODE_ARM;
+#else
+static constexpr cs_arch c_arch = CS_ARCH_X86;
+static constexpr cs_mode c_mode = CS_MODE_64;
+#endif
+
+PCSX::Widgets::HostCodeListing::~HostCodeListing() {
+    csh handle = m_handle;
+    if (handle) cs_close(&handle);
+}
+
+void PCSX::Widgets::HostCodeListing::clear() {
+    m_parts.clear();
+    m_starts.clear();
+}
+
+size_t PCSX::Widgets::HostCodeListing::codeSize() const {
+    size_t ret = 0;
+    for (const auto& part : m_parts) ret += part.code.size();
+    return ret;
+}
+
+bool PCSX::Widgets::HostCodeListing::load(const std::vector<R3000Acpu::HostCode>& parts) {
+    clear();
+    if (!m_handle) {
+        csh handle;
+        if (cs_open(c_arch, c_mode, &handle) != CS_ERR_OK) return false;
+        // Goes on after bytes which aren't an instruction.
+        cs_option(handle, CS_OPT_SKIPDATA, CS_OPT_ON);
+        m_handle = handle;
+    }
+    cs_insn* insn = cs_malloc(m_handle);
+    for (const auto& part : parts) {
+        if (part.code.empty()) continue;
+        m_parts.push_back({{part.code.begin(), part.code.end()}, part.offset, m_starts.size()});
+        const uint8_t* const begin = m_parts.back().code.data();
+        const uint8_t* code = begin;
+        size_t left = part.code.size();
+        uint64_t address = part.offset;
+        while (left) {
+            m_starts.push_back(code - begin);
+            if (!cs_disasm_iter(m_handle, &code, &left, &address, insn)) break;
+        }
+    }
+    cs_free(insn, 1);
+    return true;
+}
+
+std::string PCSX::Widgets::HostCodeListing::line(size_t index) const {
+    const auto next = std::upper_bound(m_parts.begin(), m_parts.end(), index,
+                                       [](size_t index, const Part& part) { return index < part.first; });
+    const auto& part = *std::prev(next);
+    const uint32_t start = m_starts[index];
+    const uint8_t* code = part.code.data() + start;
+    size_t left = part.code.size() - start;
+    uint64_t address = part.offset + start;
+    cs_insn* insn = cs_malloc(m_handle);
+    std::string ret;
+    if (cs_disasm_iter(m_handle, &code, &left, &address, insn)) {
+        ret = fmt::sprintf("0x%08" PRIx64 ":\t\t%-12s\t%s", insn->address, insn->mnemonic, insn->op_str);
+    } else {
+        ret = fmt::sprintf("0x%08" PRIx64 ":\t\t(%i bytes which are not an instruction)", address, left);
+    }
+    cs_free(insn, 1);
+    return ret;
+}
 
 void PCSX::Widgets::Disassembly::writeFile() {
     std::ofstream file;
@@ -36,9 +107,7 @@ void PCSX::Widgets::Disassembly::writeFile() {
     file.open("DynarecDisassembly.txt", std::ios::app);
     // If file exists, write to it, otherwise return
     if (file) {
-        for (auto i = 0; i < m_items.size(); ++i) {
-            file << m_items[i];
-        }
+        for (size_t i = 0; i < m_listing.size(); i++) file << m_listing.line(i) << '\n';
     } else {
         PCSX::g_system->printf("Disassembler Error: failed to open output file for disassembly.\n");
         m_showError = true;
@@ -61,7 +130,7 @@ void PCSX::Widgets::Disassembly::draw(GUI* gui, const char* title) {
     }
     // Disassemble button
     if (ImGui::Button(_("Disassemble Buffer"))) {
-        m_codeSize = disassembleBuffer();
+        disassembleBuffer();
     }
     ImGui::SameLine();
     // Save to File button
@@ -91,15 +160,17 @@ void PCSX::Widgets::Disassembly::draw(GUI* gui, const char* title) {
     ImGui::Separator();
     // Clear items button
     if (ImGui::SmallButton(_("Clear"))) {
-        m_items.clear();
-        m_codeSize = 0;
+        m_listing.clear();
     }
     ImGui::SameLine();
-    bool copy_to_clipboard = ImGui::SmallButton(_("Copy"));
+    if (ImGui::SmallButton(_("Copy"))) {
+        std::string text;
+        for (size_t i = 0; i < m_listing.size(); i++) text += m_listing.line(i) + '\n';
+        ImGui::SetClipboardText(text.c_str());
+    }
 
     // Options menu
     if (ImGui::BeginPopup("Options")) {
-        ImGui::Checkbox(_("Auto-scroll"), &m_autoScroll);
         ImGui::Checkbox(_("Monospace"), &m_mono);
         ImGui::EndPopup();
     }
@@ -112,7 +183,7 @@ void PCSX::Widgets::Disassembly::draw(GUI* gui, const char* title) {
 
     ImGui::SameLine();
     // Show buffer size returned from disassembly function
-    ImGui::Text(_("Code size: %.2fMB"), (double)m_codeSize / (1024 * 1024));
+    ImGui::Text(_("Code size: %.2fMB"), (double)m_listing.codeSize() / (1024 * 1024));
     ImGui::Separator();
 
     if (m_mono) {
@@ -122,22 +193,13 @@ void PCSX::Widgets::Disassembly::draw(GUI* gui, const char* title) {
     ImGui::BeginChild("ScrollingRegion", ImVec2(0, -4), false, ImGuiWindowFlags_HorizontalScrollbar);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4, 1));  // Tighten spacing
 
-    if (copy_to_clipboard) {
-        ImGui::LogToClipboard();
+    ImGuiListClipper clipper;
+    clipper.Begin(int(m_listing.size()));
+    while (clipper.Step()) {
+        for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+            ImGui::TextUnformatted(m_listing.line(i).c_str());
+        }
     }
-    // Loop through vec and display each string item in scrolling region
-    for (auto& item : m_items) {
-        ImGui::TextUnformatted(item.c_str());
-    }
-
-    if (copy_to_clipboard) {
-        ImGui::LogFinish();
-    }
-
-    if (m_scrollToBottom || (m_autoScroll && ImGui::GetScrollY() >= ImGui::GetScrollMaxY())) {
-        ImGui::SetScrollHereY(1.0f);
-    }
-    m_scrollToBottom = false;
 
     ImGui::PopStyleVar();
     ImGui::EndChild();
@@ -154,56 +216,11 @@ void PCSX::Widgets::Disassembly::draw(GUI* gui, const char* title) {
     ImGui::End();
 }
 
-size_t PCSX::Widgets::Disassembly::disassembleBuffer() {
-    csh handle;
-    cs_insn* insn;
-    size_t count;
-
-    // Get pointer to code buffer along with size of buffer
-    const uint8_t* buffer = PCSX::g_emulator->m_cpu->getBufferPtr();
-    const size_t bufferSize = PCSX::g_emulator->m_cpu->getBufferSize();
-    // Check to ensure code buffer pointer is not null and size is not 0
-    if (buffer == nullptr) {
-        PCSX::g_system->printf("Disassembler Error: nullpointer to code buffer.\n");
+void PCSX::Widgets::Disassembly::disassembleBuffer() {
+    if (!m_listing.load(g_emulator->m_cpu->getHostCode())) {
+        g_system->printf("Disassembler Error: Failed to initialize Capstone.\n");
         m_showError = true;
-        return 0;
-    } else if (bufferSize <= 0) {
-        PCSX::g_system->printf("Disassembler Error: Invalid code buffer size.\n");
-        m_showError = true;
-        return 0;
     }
-    // Attempt to initialize Capstone disassembler, if error log it and return
-    if (cs_open(CS_ARCH, CS_MODE, &handle) != CS_ERR_OK) {
-        PCSX::g_system->printf("Disassembler Error: Failed to initialize Capstone.\n");
-        m_showError = true;
-        return 0;
-    }
-    // Set SKIPDATA option as to not break disassembler
-    cs_option(handle, CS_OPT_SKIPDATA, CS_OPT_ON);
-    // Walk code buffer and try to disassemble
-    count = cs_disasm(handle, buffer, bufferSize, 0x0, 0, &insn);
-    if (count > 0) {
-        for (size_t j = 0; j < count; j++) {
-            // Write instruction (address, mnemonic, and operand to string
-            std::string s =
-                fmt::sprintf("%#010" PRIx64 ":\t\t%-12s\t%s\n", insn[j].address, insn[j].mnemonic, insn[j].op_str);
-            // Log each instruction to the disassembly window string vector
-            addInstruction(s);
-        }
-        // Call free to clean up memory allocated by capstone
-        cs_free(insn, count);
-        // to show the end of the disassembly for the disassembled buffer
-        addInstruction("----End of disassembly----\n");
-        // If disassembly failed, log the error and close out disassembler
-    } else {
-        cs_close(&handle);
-        PCSX::g_system->printf("Disassembler Error: Failed to disassemble buffer.\n");
-        m_showError = true;
-        return 0;
-    }
-    // Successful disassembly, clean up disassembler instance and return successful result
-    cs_close(&handle);
-    return bufferSize;
 }
 
 #endif

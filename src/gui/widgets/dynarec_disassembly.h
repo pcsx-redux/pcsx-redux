@@ -18,29 +18,49 @@
  ***************************************************************************/
 
 #pragma once
+#include <stddef.h>
+#include <stdint.h>
+
 #include <string>
 #include <vector>
 
 #include "core/r3000a.h"
 
-#if defined(DYNAREC_X86_32)
-#define CS_ARCH CS_ARCH_X86
-#define CS_MODE CS_MODE_32
-#elif defined(DYNAREC_X86_64)
-#define CS_ARCH CS_ARCH_X86
-#define CS_MODE CS_MODE_64
-#elif defined(DYNAREC_AA64)
-#define CS_ARCH CS_ARCH_ARM64
-#define CS_MODE CS_MODE_ARM
-#else  // Default to x86_32 if unknown architecture
-#define CS_ARCH CS_ARCH_X86
-#define CS_MODE CS_MODE_32
-#endif
-
 namespace PCSX {
 class GUI;
 
 namespace Widgets {
+
+// A copy of the recompiler's code, with where each instruction starts. The text of a line is made when it is asked for:
+// the buffer can hold several million instructions.
+class HostCodeListing {
+  public:
+    HostCodeListing() = default;
+    ~HostCodeListing();
+    HostCodeListing(const HostCodeListing&) = delete;
+    HostCodeListing& operator=(const HostCodeListing&) = delete;
+
+    // Returns false when there is no disassembler for this CPU.
+    bool load(const std::vector<R3000Acpu::HostCode>& parts);
+    void clear();
+    // In instructions, and in bytes.
+    size_t size() const { return m_starts.size(); }
+    size_t codeSize() const;
+    std::string line(size_t index) const;
+
+  private:
+    struct Part {
+        std::vector<uint8_t> code;
+        uint64_t offset;
+        // Its first instruction in m_starts.
+        size_t first;
+    };
+    std::vector<Part> m_parts;
+    // From the start of the part each is in.
+    std::vector<uint32_t> m_starts;
+    // Capstone's handle, 0 when it isn't open.
+    size_t m_handle = 0;
+};
 
 class Disassembly {
   public:
@@ -49,22 +69,11 @@ class Disassembly {
     bool& m_show;
 
   private:
-    std::vector<std::string> m_items;
-    std::vector<std::string> m_history;
-    int m_historyPos = -1;  // -1: new line, 0..History.Size-1 browsing history.
-    bool m_autoScroll = true;
-    bool m_scrollToBottom = false;
+    HostCodeListing m_listing;
     bool m_mono = true;
     bool m_showError = false;
-    bool m_outputFile = false;
-    size_t m_codeSize = 0;
 
-    // Class Methods
-    size_t disassembleBuffer();
-    void addInstruction(const std::string& str) {
-        if (m_items.size() >= 320000) m_items.clear();
-        m_items.push_back(str);
-    }
+    void disassembleBuffer();
     void writeFile();
 };
 

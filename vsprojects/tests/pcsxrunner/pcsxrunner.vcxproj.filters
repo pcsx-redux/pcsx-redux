@@ -135,6 +135,12 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\openbios-fallback.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\fetch-faults.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\odd-opcodes.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\overflow.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -195,6 +201,12 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-texel16-semi.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-narrow-area.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-vram-copy-overlap.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-vram-move.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -243,7 +255,13 @@
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\spu\mix.cc">

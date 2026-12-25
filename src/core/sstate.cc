@@ -672,6 +672,10 @@ void PCSX::CallStacks::serialize(SaveStateWrapper* w) {
         callstacks.emplace_back(sscallstack);
     }
     w->state.get<SaveStates::CallStacksField>().get<CallStacksCurrentSP>().value = m_currentSP;
+    // The native recompilers follow no calls, and don't say so.
+    const bool complete = m_complete && !g_emulator->m_cpu->isDynarec();
+    w->state.get<SaveStates::CallStacksField>().get<CallStacksComplete>().value = complete;
+    w->state.get<SaveStates::CallStacksField>().get<HasCallStacksComplete>().value = true;
 }
 
 static void setU32(uint8_t* ptr, uint32_t value) {
@@ -1042,9 +1046,10 @@ void PCSX::CallStacks::deserialize(const SaveStateWrapper* w) {
     }
 
     m_currentSP = w->state.get<SaveStates::CallStacksField>().get<CallStacksCurrentSP>().value;
-    // A state from compiled code has none.
-    m_complete = !callstacks.empty();
-    if (!m_complete) m_currentSP = g_emulator->m_cpu->m_regs.GPR.n.sp;
+    const bool hasComplete = w->state.get<CallStacksField>().get<HasCallStacksComplete>().value;
+    m_complete = hasComplete ? w->state.get<CallStacksField>().get<CallStacksComplete>().value : !callstacks.empty();
+    // A state from compiled code has neither call stacks nor their $sp.
+    if (!m_complete && callstacks.empty()) m_currentSP = g_emulator->m_cpu->m_regs.GPR.n.sp;
     if (!m_tracking) {
         m_callstacks.destroyAll();
         m_current = nullptr;

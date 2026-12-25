@@ -111,8 +111,8 @@ void PCSX::SoftGPU::SoftRenderer::drawLine(int16_t x0, int16_t y0, int16_t x1, i
     if (y0 > m_drawH && y1 > m_drawH) return;
     if (x0 < m_drawX && x1 < m_drawX) return;
     if (y0 < m_drawY && y1 < m_drawY) return;
-    if (m_drawY >= m_drawH) return;
-    if (m_drawX >= m_drawW) return;
+    if (m_drawY > m_drawH) return;
+    if (m_drawX > m_drawW) return;
 
     dx = x1 - x0;
     dy = y1 - y0;

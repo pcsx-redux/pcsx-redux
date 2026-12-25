@@ -61,7 +61,7 @@ class WasmJit {
         uint32_t multLatency;   // (rs, signed) -> cycles
         uint32_t leaveLoading;  // (register, value): a load by the last instruction, for the way out
         uint32_t leaveInSlot;   // (branch pc, links, taken, target): the way out in front of a delay slot
-        uint32_t gte;           // (code, value, cycles, ticks): a GTE instruction, see jitGte
+        uint32_t gte;           // (code, value, cycles, ticks): a GTE instruction, see DynaRecCPU::gteInstruction()
         uint32_t gteTicks;      // (ticks): that many more instructions ran
         uint32_t checkLine;     // (pc, line number, words) -> whether they are in the i-cache, once fetched
     };
@@ -95,8 +95,6 @@ class WasmJit {
     // The most of them in one module.
     static constexpr size_t c_batch = 64;
 
-    // Whether this build can run fragments.
-    static bool available();
     explicit WasmJit(const Layout& layout);
     // Whether the browser took any so far. It may not allow it.
     bool works() const { return m_works; }
@@ -111,7 +109,11 @@ class WasmJit {
     }
     // A number for the 16 bytes of code around pc, the same one for as long as they stay the same.
     uint32_t lineNumber(uint32_t pc, const uint32_t* code);
+    // What R3000Acpu::iCacheKnown() holds for a line that has these words from the given one on. That one is what a
+    // miss brings in, up to the end of the line.
+    static uint32_t known(uint32_t number, uint32_t firstWord) { return (number << 2) | firstWord; }
     const uint32_t* lineCode(uint32_t number) const { return m_lines[number].code; }
+    const uint64_t* lineWords(uint32_t number) const { return reinterpret_cast<const uint64_t*>(m_lines[number].code); }
     // Counts a run of the interpreter from pc, and queues pc for compilation once it is hot. code is
     // the guest code at pc.
     void touch(uint32_t pc, const uint32_t* code);
@@ -136,8 +138,8 @@ class WasmJit {
   private:
     // The lines of code that fragments were compiled from, 0 being none.
     struct Line {
+        alignas(8) uint32_t code[4];
         uint32_t before = 0;  // Another one that was at the same address
-        uint32_t code[4];
     };
     std::vector<Line> m_lines{1};
     std::unordered_map<uint32_t, uint32_t> m_lineNumbers;  // The last for each address

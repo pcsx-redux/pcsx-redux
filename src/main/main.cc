@@ -790,14 +790,22 @@ runner.init({
                     ~End() { s_lastEnd = emscripten_get_now(); }
                 } end;
                 const double budgetMs = std::max(c_minBudgetMs, s_displayFrameMs * 0.75);
+                // The browser shows only what is there at the end of a callback. So when the CPU is so far behind
+                // that it takes two frames, the first is not drawn. A machine that is a little too slow runs both even
+                // past the budget, as long as the page stays responsive: it saves the drawing, and the rest of a
+                // refresh that each late callback loses.
+                constexpr double c_maxPairMs = 50.0;
+                static double s_frameMs = 0.0;
+                bool hidden = false;
                 for (int frame = 0; frame < c_maxFramesPerCallback; frame++) {
                     if (!system->running() || system->hasPendingSaveStateLoad()) {
                         s_aligned = false;
+                        emulator->presentHiddenFrame();
                         if (frame == 0) oneIteration();
                         return;
                     }
                     const double now = emscripten_get_now();
-                    if (frame > 0 && now - callbackStart > budgetMs) return;
+                    if (frame > 0 && !hidden && now - callbackStart > budgetMs) return;
                     const uint32_t played = emulator->m_spu->getCurrentFrames();
                     if (played != s_lastPlayed) {
                         s_lastPlayed = played;
@@ -829,10 +837,17 @@ runner.init({
                     if (ahead > realign || ahead < -realign) {
                         s_cycleBase = cycle;
                         s_clockBase = clock;
-                    } else if (ahead > lead) {
+                    } else if (ahead > lead && !hidden) {
                         return;
                     }
+                    const double frameSamples = c_sampleRate / 60.0;
+                    hidden = !hidden && !emulator->frameStepPending() && ahead + frameSamples <= lead &&
+                             ahead >= -realign && now - callbackStart + 2.0 * s_frameMs <= c_maxPairMs;
+                    emulator->hideFrames(hidden);
                     oneIteration();
+                    emulator->hideFrames(false);
+                    if (hidden && PCSX::g_gui) PCSX::g_gui->spendMouseMotion();
+                    s_frameMs += (emscripten_get_now() - now - s_frameMs) / 8.0;
                 }
             };
             emscripten_set_main_loop([]() { s_frame(); }, 0, false);

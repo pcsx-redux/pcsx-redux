@@ -6,7 +6,39 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png' };
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A PS-X EXE of these instructions, at 80010000h.
+export function program(code) {
+  const exe = new DataView(new ArrayBuffer(4096));
+  [...'PS-X EXE'].forEach((c, i) => exe.setUint8(i, c.charCodeAt(0)));
+  exe.setUint32(0x10, 0x80010000, true);
+  exe.setUint32(0x18, 0x80010000, true);
+  exe.setUint32(0x1c, 2048, true);
+  exe.setUint32(0x30, 0x801ff000, true);
+  code.forEach((word, i) => exe.setUint32(2048 + 4 * i, word, true));
+  return new Uint8Array(exe.buffer);
+}
+
+// Starts Chrome for a test called with a bundle directory and how many seconds it may take. quit() ends the
+// test, which also happens when the time is up or the page dies.
+export async function startTest() {
+  const seconds = Number(process.argv[3] ?? 300);
+  const page = await startChrome(process.argv[2]);
+  let timer;
+  const quit = async (code, message) => {
+    clearTimeout(timer);
+    console.log(message);
+    await page.close();
+    process.exit(code);
+  };
+  timer = setTimeout(() => quit(1, `Not done after ${seconds} seconds.`), seconds * 1000);
+  page.onDeath = (why) => quit(1, why);
+  return { page, quit };
+}
 
 // isolated is false for a server that doesn't isolate the page, like GitHub Pages, and flags are more for
 // Chrome's command line.

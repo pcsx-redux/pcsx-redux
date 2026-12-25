@@ -296,8 +296,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         (*m_dispatcher)();  // Jump to assembly dispatcher
     }
     // For the GUI dynarec disassembly widget
-    virtual const uint8_t* getBufferPtr() final { return gen.getCode<const uint8_t*>(); }
-    virtual const size_t getBufferSize() final { return gen.getSize(); }
+    std::vector<HostCode> getHostCode() final {
+        const auto* code = gen.getCode<const uint8_t*>();
+        return {{{code, gen.getSize()}, 0}, {{code + gen.coldStart, gen.getColdSize()}, gen.coldStart}};
+    }
 
     // TODO: Make it less slow and bad
     // Possibly clear blocks more aggressively
@@ -348,9 +350,13 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         }
     }
 
-    void dumpBuffer() const {
-        std::ofstream file("DynarecOutput.dump", std::ios::binary);  // Make a file for our dump
-        file.write(gen.getCode<const char*>(), gen.getSize());       // Write the code buffer to the dump
+    void dumpBuffer() {
+        std::ofstream file("DynarecOutput.dump", std::ios::binary);
+        // Each part goes where it is in the buffer. The file has a hole in between.
+        for (const auto& part : getHostCode()) {
+            file.seekp(part.offset);
+            file.write(reinterpret_cast<const char*>(part.code.data()), part.code.size());
+        }
     }
 
   private:
@@ -530,7 +536,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         m_runtimeLoadDelay.index = load.index;
         m_runtimeLoadDelay.value = (m_regs.GPR.r[load.index] & load.mask) | load.value;
     }
-    static void recErrorWrapper(DynaRecCPU* that) { that->error(); }
+    static bool invalidBlockWrapper(DynaRecCPU* that) { return that->invalidBlock(); }
 
     static void signalShellReached(DynaRecCPU* that);
     static DynarecCallback enterUncachedBlockWrapper(DynaRecCPU* that) { return that->enterUncachedBlock(); }
@@ -547,8 +553,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // True for every branch and jump: REGIMM, J, JAL, BEQ, BNE, BLEZ, BGTZ, JR and JALR.
     static bool isBranch(uint32_t code) {
         const uint32_t op = code >> 26;
-        if (op == 0) return (code & 0x3e) == 0x08;  // JR, JALR
-        if (op >= 0x10 && op <= 0x13) return ((code >> 21) & 0x1f) == 8;  // BCzF, BCzT
+        if (op == 0) return (code & 0x3e) == 0x08;         // JR, JALR
+        if (op >= 0x10 && op <= 0x13) return isBCz(code);  // BCzF, BCzT
         return op >= 1 && op <= 7;
     }
 
@@ -561,7 +567,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         if (op == 2 || op == 3) return (pc & 0xf0000000) | ((code & 0x03ffffff) << 2);
         if (op == 0 && (code & 0x3e) == 0x08) {
             const unsigned rs = (code >> 21) & 0x1f;
-            if (m_gprs[rs].isConst()) return m_gprs[rs].val & ~3;
+            if (m_gprs[rs].isConst()) return m_gprs[rs].val;
         }
         return std::nullopt;
     }
@@ -601,11 +607,11 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     DynarecCallback* getBlockPointer(uint32_t pc);
     DynarecCallback enterUncachedBlock();
     DynarecCallback recompile(uint32_t pc, bool fullLoadDelayEmulation, bool align = true);
-    void error();
+    bool invalidBlock();
     void flushCache();
     void handleLinking();
     void handleShellReached();
-    void emitBlockLookup();
+    void emitBlockLookup(Xbyak::Label& misaligned);
 
     std::string m_symbols;
     RecompilerProfiler<10000000> m_profiler;
@@ -671,6 +677,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void recBEQ(uint32_t code);
     void recBGTZ(uint32_t code);
     void recBLEZ(uint32_t code);
+    void recBranchCompareRt(uint32_t code, bool isBLEZ);
     void recBNE(uint32_t code);
     void recBREAK(uint32_t code);
     void recCFC2(uint32_t code);
@@ -770,6 +777,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
 
     // GTE instructions
     void recGTEMove(uint32_t code);
+    void recGTENone(uint32_t code) {}
     void recAVSZ3(uint32_t code);
     void recAVSZ4(uint32_t code);
     void recCC(uint32_t code);
@@ -857,22 +865,22 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     };
 
     const recompilationFunc m_recGTE[64] = {
-        &DynaRecCPU::recGTEMove, &DynaRecCPU::recRTPS,    &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 00
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recNCLIP,   &DynaRecCPU::recUnknown,  // 04
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 08
-        &DynaRecCPU::recOP,      &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 0c
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recRTPS,    &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 00
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recNCLIP,   &DynaRecCPU::recGTENone,  // 04
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 08
+        &DynaRecCPU::recOP,      &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 0c
         &DynaRecCPU::recDPCS,    &DynaRecCPU::recINTPL,   &DynaRecCPU::recMVMVA,   &DynaRecCPU::recNCDS,     // 10
-        &DynaRecCPU::recCDP,     &DynaRecCPU::recUnknown, &DynaRecCPU::recNCDT,    &DynaRecCPU::recUnknown,  // 14
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recNCCS,     // 18
-        &DynaRecCPU::recCC,      &DynaRecCPU::recUnknown, &DynaRecCPU::recNCS,     &DynaRecCPU::recUnknown,  // 1c
-        &DynaRecCPU::recNCT,     &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 20
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 24
-        &DynaRecCPU::recSQR,     &DynaRecCPU::recDCPL,    &DynaRecCPU::recDPCT,    &DynaRecCPU::recUnknown,  // 28
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recAVSZ3,   &DynaRecCPU::recAVSZ4,   &DynaRecCPU::recUnknown,  // 2c
-        &DynaRecCPU::recRTPT,    &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 30
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 34
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 38
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recGPF,     &DynaRecCPU::recGPL,     &DynaRecCPU::recNCCT,     // 3c
+        &DynaRecCPU::recCDP,     &DynaRecCPU::recGTENone, &DynaRecCPU::recNCDT,    &DynaRecCPU::recGTENone,  // 14
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recNCCS,     // 18
+        &DynaRecCPU::recCC,      &DynaRecCPU::recGTENone, &DynaRecCPU::recNCS,     &DynaRecCPU::recGTENone,  // 1c
+        &DynaRecCPU::recNCT,     &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 20
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 24
+        &DynaRecCPU::recSQR,     &DynaRecCPU::recDCPL,    &DynaRecCPU::recDPCT,    &DynaRecCPU::recGTENone,  // 28
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recAVSZ3,   &DynaRecCPU::recAVSZ4,   &DynaRecCPU::recGTENone,  // 2c
+        &DynaRecCPU::recRTPT,    &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 30
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 34
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 38
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGPF,     &DynaRecCPU::recGPL,     &DynaRecCPU::recNCCT,     // 3c
     };
 
     static constexpr bool ENABLE_BLOCK_LINKING = true;

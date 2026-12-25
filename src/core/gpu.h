@@ -160,6 +160,11 @@ class GPU {
     // Value the GPU data bus floats to for an open-bus (unpopulated upper bank)
     // read. Hardware-measured on retail 1MB boards (SCPH-1001, SCPH-5501).
     static constexpr uint16_t kVramOpenBusValue = 0xFFFF;
+    struct BlitVramVram;
+    // GP0(80h) copies each row in pieces of this many pixels.
+    static constexpr unsigned c_vramCopyPiece = 128;
+    // GP0(80h) on a CPU copy of VRAM, with the settings of GP0(E6h).
+    void copyVramRect(uint16_t *vram, const BlitVramVram &copy, uint16_t setMask, bool checkMask) const;
 
     // Called whenever the bank gate or fitment changes, so a backend can resync
     // any derived state (e.g. the soft renderer's effective drawable height).
@@ -296,6 +301,10 @@ class GPU {
 
     enum class Ownership { BORROW, ACQUIRE };
     virtual Slice getVRAM(Ownership = Ownership::BORROW) = 0;
+    // The same for a caller that is done with it before the GPU gets anything else to do.
+    virtual Slice peekVRAM() { return getVRAM(); }
+    // A DMA brought a list of commands, and this was the last of them. More may take a while.
+    virtual void endOfList() {}
     enum class PartialUpdateVram : bool { Synchronous, Asynchronous };
     virtual void partialUpdateVRAM(int x, int y, int w, int h, const uint16_t *pixels,
                                    PartialUpdateVram = PartialUpdateVram::Asynchronous) = 0;
@@ -1275,7 +1284,6 @@ class GPU {
     Command *m_processor = &m_defaultProcessor;
 
     IO<Fifo> m_readFifo = new Fifo();
-    Slice m_vramReadSlice;
 
     TPage m_lastTPage;
     void resetDrawState();
