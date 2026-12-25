@@ -660,7 +660,11 @@ void PCSX::R3000Acpu::branchTestEvents() {
         checkAndUpdate(Schedule::MDECINDMA, g_emulator->m_mdec->scheduledCallback0);
         checkAndUpdate(Schedule::GPUOTCDMA, gpuotcInterrupt);
         checkAndUpdate(Schedule::CDRDMA, g_emulator->m_cdrom->scheduledDmaCallback);
-        checkAndUpdate(Schedule::LUA, g_emulator->m_lua->interrupt);
+        checkAndUpdate(Schedule::LUA, [this] {
+            g_emulator->m_lua->interrupt();
+            // Scripts can write to the i-cache.
+            memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
+        });
         checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->eventDue(); });
     }
     auto& mem = g_emulator->m_mem;

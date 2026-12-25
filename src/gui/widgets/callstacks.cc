@@ -52,6 +52,11 @@ void PCSX::Widgets::CallStacks::draw(const char* title, PCSX::GUI* gui) {
 
     gui->useMonoFont();
 
+    if (g_emulator->m_cpu->isDynarec() || !g_emulator->m_callStacks->tracking()) {
+        ImGui::TextUnformatted(_("Only the interpreter keeps track of calls. Turn the dynarec off to see them."));
+    } else if (!g_emulator->m_callStacks->complete()) {
+        ImGui::TextUnformatted(_("Calls made before the interpreter took over may be missing."));
+    }
     ImGui::TextUnformatted("    low SP    -   high sp  ");
     ImGui::TextUnformatted("      ra      :: stack pointer ::  stack frame  :: ra symbol");
     ImGui::Separator();

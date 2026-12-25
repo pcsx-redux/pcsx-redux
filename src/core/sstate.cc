@@ -1031,6 +1031,14 @@ void PCSX::CallStacks::deserialize(const SaveStateWrapper* w) {
     }
 
     m_currentSP = w->state.get<SaveStates::CallStacksField>().get<CallStacksCurrentSP>().value;
+    // A state from compiled code has none.
+    m_complete = !callstacks.empty();
+    if (!m_complete) m_currentSP = g_emulator->m_cpu->m_regs.GPR.n.sp;
+    if (!m_tracking) {
+        m_callstacks.destroyAll();
+        m_current = nullptr;
+        m_complete = false;
+    }
     if (m_pathTracking) rechainAll();
 }
 
