@@ -113,6 +113,7 @@ class WasmJit {
     // miss brings in, up to the end of the line.
     static uint32_t known(uint32_t number, uint32_t firstWord) { return (number << 2) | firstWord; }
     const uint32_t* lineCode(uint32_t number) const { return m_lines[number].code; }
+    const uint64_t* lineWords(uint32_t number) const { return reinterpret_cast<const uint64_t*>(m_lines[number].code); }
     // Counts a run of the interpreter from pc, and queues pc for compilation once it is hot. code is
     // the guest code at pc.
     void touch(uint32_t pc, const uint32_t* code);
@@ -137,8 +138,8 @@ class WasmJit {
   private:
     // The lines of code that fragments were compiled from, 0 being none.
     struct Line {
+        alignas(8) uint32_t code[4];
         uint32_t before = 0;  // Another one that was at the same address
-        uint32_t code[4];
     };
     std::vector<Line> m_lines{1};
     std::unordered_map<uint32_t, uint32_t> m_lineNumbers;  // The last for each address

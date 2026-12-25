@@ -332,6 +332,25 @@ void DynaRecCPU::refill(uint32_t pc) {
 uint32_t DynaRecCPU::checkLine(uint32_t pc, uint32_t number, uint32_t words) {
     auto& cpu = *static_cast<DynaRecCPU*>(PCSX::g_emulator->m_cpu.get());
     const uint32_t word = (pc >> 2) & 3;
+    // Nearly always the line holds other code, and memory has the right one.
+    if (!(pc & 0xf)) {
+        uint32_t* const tagNow = cpu.iCacheTag(pc);
+        auto& mem = *PCSX::g_emulator->m_mem;
+        const uint32_t page = pc & c_iCachePageMask;
+        const uint64_t* const code = mem.getPointer<uint64_t>(pc);
+        if ((*tagNow & ~0xfff) != page && (mem.getBIU() & 0x100) && code) {
+            const uint64_t* const expected = cpu.m_jit->lineWords(number);
+            const uint64_t a = code[0], b = code[1];
+            if (a == expected[0] && b == expected[1]) {
+                uint64_t* const line = reinterpret_cast<uint64_t*>(cpu.iCacheLine(pc));
+                line[0] = a;
+                line[1] = b;
+                *tagNow = page | 0xf;
+                cpu.iCacheKnown(pc) = WasmJit::known(number, 0);
+                return 1;
+            }
+        }
+    }
     const uint32_t mask = ((1 << words) - 1) << word;
     const uint32_t tag = (pc & c_iCachePageMask) | mask;
     const uint32_t* const tagNow = cpu.iCacheTag(pc);
