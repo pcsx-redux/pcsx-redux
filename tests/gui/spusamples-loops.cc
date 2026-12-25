@@ -297,9 +297,19 @@ TEST_F(SPUSamplesLoops, SamplesReplacedBeforeTheFirstLookTakeNoOldNotes) {
     using Kind = PCSX::SPULogger::Kind;
     keyOn(c_a);
     keyOn(c_b);
-    m_logger->log(Kind::DMAWrite, c_b + 0x20, 0x40, 0);
+    write(0x0da6, (c_b + 0x20) >> 3);
+    mix(8);
+    ASSERT_EQ(m_spu->getTransferAddr(), c_b + 0x20);
+    // A DMA that asks for more than what reaches sound RAM.
+    m_logger->log(Kind::DMAWrite, c_b + 0x20, 0x80, 0);
+    uint16_t words[16];
+    memcpy(words, m_spu->getSpuRam() + c_b + 0x20, sizeof(words));
+    m_spu->writeDMAMem(words, 16);
     const auto written = m_logger->seen();
     m_logger->log(Kind::PIOWrite, c_b + c_blocks * 16, 2, 0);
+    m_logger->ramWritten(c_b + c_blocks * 16, 2);
+    EXPECT_EQ(m_logger->writtenAt(c_b + 0x20, c_b + 0x40), written);
+    EXPECT_EQ(m_logger->writtenAt(c_b, c_b + 0x20), 0u);
     write(0x0c04, 0x0800);
     keyOn(c_b);
     const auto& s = rebuild();
@@ -314,9 +324,9 @@ TEST_F(SPUSamplesLoops, SamplesReplacedInAPauseTakeNoOldNotes) {
     keyOn(c_a);
     keyOn(c_b);
     m_logger->setEnabled(false);
-    m_logger->log(PCSX::SPULogger::Kind::DMAWrite, c_b, 0, 0);
+    m_logger->ramWritten(c_b, 0);
     EXPECT_EQ(m_logger->writtenAt(c_b, c_b + 16), 0u);
-    m_logger->log(PCSX::SPULogger::Kind::DMAWrite, c_b, c_blocks * 16, 0);
+    m_logger->ramWritten(c_b, c_blocks * 16);
     EXPECT_EQ(rebuild().since, m_logger->seen());
     EXPECT_EQ(m_widget.samples().at(c_a).since, 0u);
 }
@@ -383,14 +393,16 @@ TEST_F(SPUSamplesLoops, AStateLoadEndsAnSPDCapture) {
 
 // A voice goes on with the sample it was keyed on with, whatever its start register says since.
 TEST_F(SPUSamplesLoops, AStateKeepsTheSampleAVoicePlays) {
-    keyOn(c_a);
-    EXPECT_EQ(m_spu->voiceStart(0), c_a);
-    write(0x0c06, uint16_t(c_b >> 3));
-    mix(8);
-    EXPECT_EQ(m_spu->voiceStart(0), c_a);
-    PCSX::SaveStates::SaveState state = PCSX::SaveStates::constructSaveState();
-    auto& saved = state.get<PCSX::SaveStates::SPUField>();
-    m_spu->save(saved);
-    m_spu->load(saved);
-    EXPECT_EQ(m_spu->voiceStart(0), c_a);
+    for (uint32_t start : {c_a, 0u}) {
+        keyOn(start);
+        EXPECT_EQ(m_spu->voiceStart(0), start);
+        write(0x0c06, uint16_t(c_b >> 3));
+        mix(8);
+        EXPECT_EQ(m_spu->voiceStart(0), start);
+        PCSX::SaveStates::SaveState state = PCSX::SaveStates::constructSaveState();
+        auto& saved = state.get<PCSX::SaveStates::SPUField>();
+        m_spu->save(saved);
+        m_spu->load(saved);
+        EXPECT_EQ(m_spu->voiceStart(0), start);
+    }
 }

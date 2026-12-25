@@ -72,7 +72,8 @@ void PCSX::SPULogger::clear() {
 
 void PCSX::SPULogger::setEnabled(bool enabled) { m_enabled = enabled; }
 
-void PCSX::SPULogger::noteWrite(uint32_t address, uint32_t length) {
+void PCSX::SPULogger::ramWritten(uint32_t address, uint32_t length) {
+    if (!m_seen || !length) return;
     m_writtenAt.resize(c_writeBlocks);
     const uint64_t blocks = std::min<uint64_t>((uint64_t(address % 16) + length + 15) / 16, c_writeBlocks);
     for (uint64_t i = 0; i < blocks; i++) m_writtenAt[(address / 16 + i) % c_writeBlocks] = m_seen;

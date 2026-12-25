@@ -75,7 +75,6 @@ class SPULogger {
 
     void log(Kind kind, uint32_t address, uint32_t length, uint32_t value, uint8_t voice = c_noVoice) {
         if (m_enabled) logInternal(kind, address, length, value, voice);
-        if ((kind == Kind::DMAWrite || kind == Kind::PIOWrite) && length && m_seen) noteWrite(address, length);
     }
     void logKeyOn(uint32_t address, uint16_t pitch, uint32_t loop, uint8_t voice) {
         if (m_enabled) logInternal(Kind::KeyOn, address, 0, pitch, voice, loop);
@@ -91,10 +90,13 @@ class SPULogger {
     void stateLoaded() {
         interrupt();
         m_loaded = m_baselineValid;
-        if (m_seen) noteWrite(0, SPD::c_spuRamSize);
+        ramWritten(0, SPD::c_spuRamSize);
     }
-    // How many events had been seen when these bytes of sound RAM were last written, or 0. Knows of the
-    // writes made while the logger was paused too. Goes by blocks of 16 bytes.
+    // These bytes of sound RAM were just written. Called with the logger paused too, and after the event for
+    // them is logged. A transfer can ask for more than what gets there.
+    void ramWritten(uint32_t address, uint32_t length);
+    // How many events had been seen when these bytes of sound RAM were last written, or 0. Goes by
+    // blocks of 16 bytes.
     uint64_t writtenAt(uint32_t start, uint32_t end) const;
 
     // Called by the SPU before it applies a register write, so the first write after a clear
@@ -145,7 +147,6 @@ class SPULogger {
     void interrupt() { m_interrupted = m_baselineValid; }
     void logInternal(Kind kind, uint32_t address, uint32_t length, uint32_t value, uint8_t voice,
                      uint32_t loop = c_noLoop);
-    void noteWrite(uint32_t address, uint32_t length);
     void captureBaseline(const uint16_t *registers);
     void resume(const uint16_t* registers);
 

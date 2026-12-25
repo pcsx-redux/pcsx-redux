@@ -489,7 +489,7 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.keyOnBlock = offset(in.get<SaveStates::ECPKeyOnBlock>().value, 0);
             cp.keyOnLoop = offset(in.get<SaveStates::ECPKeyOnLoop>().value, EnvelopeCheckpoint::kNoLoop);
             // A voice plays the sample of its key-on, wherever its start register points by now.
-            if (cp.keyedOn && cp.keyOnBlock) m_voiceStarts[i].store(cp.keyOnBlock, std::memory_order_relaxed);
+            if (cp.keyedOn) m_voiceStarts[i].store(cp.keyOnBlock, std::memory_order_relaxed);
             cp.group = std::min<int>(readout & 0xff, AdpcmDecoder::kGroupsPerBlock);
             cp.lead = std::min<int>((readout >> 16) & 0xff, AdpcmDecoder::kKeyOnSilentSamples);
             cp.endsNext = readout & c_readoutEndsNext;

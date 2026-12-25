@@ -877,19 +877,23 @@ void PCSX::SPU::impl::mixChunk(int n) {
         m_reverbDue.push_back({write.phase, write.reg, write.value});
         return true;
     });
-    for (ns = 0; ns < n; ns++) {
-        SSumL[ns] += m_reverb.mixLeft(ns, m_mixPos + ns, spuMem, m_reverbDue);
-        if (m_reverb.irqHit) {
-            m_reverb.irqHit = false;
-            triggerIrq();
-        }
-        stepVolume(m_mainVolume, m_mixPos + ns);
-        *pS++ = output(SSumL[ns], m_mainLeftWritten ? m_mainVolume.leftLevel() : kVolumeUnity);
-        SSumL[ns] = 0;
+    {
+        // The reverb writes its work area in sound RAM. triggerIrq() takes no lock.
+        std::lock_guard<std::mutex> lock(cbMtx);
+        for (ns = 0; ns < n; ns++) {
+            SSumL[ns] += m_reverb.mixLeft(ns, m_mixPos + ns, spuMem, m_reverbDue);
+            if (m_reverb.irqHit) {
+                m_reverb.irqHit = false;
+                triggerIrq();
+            }
+            stepVolume(m_mainVolume, m_mixPos + ns);
+            *pS++ = output(SSumL[ns], m_mainLeftWritten ? m_mainVolume.leftLevel() : kVolumeUnity);
+            SSumL[ns] = 0;
 
-        SSumR[ns] += m_reverb.mixRight();
-        *pS++ = output(SSumR[ns], m_mainRightWritten ? m_mainVolume.rightLevel() : kVolumeUnity);
-        SSumR[ns] = 0;
+            SSumR[ns] += m_reverb.mixRight();
+            *pS++ = output(SSumR[ns], m_mainRightWritten ? m_mainVolume.rightLevel() : kVolumeUnity);
+            SSumR[ns] = 0;
+        }
     }
 
     //////////////////////////////////////////////////////

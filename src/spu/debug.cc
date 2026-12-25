@@ -764,7 +764,7 @@ std::optional<double> impl::scopeRoot(unsigned ch) {
     root.start = start;
     root.expires = now + std::chrono::milliseconds(500);
     root.note = std::nullopt;
-    // The mixer writes the capture areas.
+    // The mixer writes the capture areas and the reverb work area.
     {
         std::lock_guard<std::mutex> lock(cbMtx);
         m_scopeRam.assign(spuRamBase, spuRamBase + c_spuRamSize);
@@ -931,7 +931,9 @@ void impl::drawScopes() {
                 }
                 const int pitch = Interpolator::clampPitch(chan.data.get<Chan::RawPitch>().value);
                 const bool tonal = chan.data.get<Chan::On>().value && !chan.data.get<Chan::Noise>().value;
-                const auto root = tonal ? scopeRoot(ch) : std::nullopt;
+                // The pitch of a modulated voice changes with every sample.
+                const bool modulated = chan.data.get<Chan::FMod>().value & static_cast<int>(FModRole::Target);
+                const auto root = tonal && !modulated ? scopeRoot(ch) : std::nullopt;
                 if (root && pitch > 0) {
                     const double played = *root + 12.0 * std::log2(pitch / 4096.0);
                     const int key = std::clamp(static_cast<int>(std::lround(played)), 0, 127);
