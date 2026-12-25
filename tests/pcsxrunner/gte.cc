@@ -89,6 +89,9 @@ TEST(GTE, WriteInDelaySlotInterpreter) {
 }
 
 TEST(GTE, WriteInDelaySlotDynarec) {
+#if defined(DYNAREC_NONE)
+    GTEST_SKIP();
+#endif
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-dofile",
                         "tests/lua/gte-write-in-delay-slot.lua");
     int ret = invoker.invoke();

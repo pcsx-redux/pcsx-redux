@@ -261,12 +261,17 @@ uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() co
     if constexpr (quad) {
         if (drawn.hasTriangle(1)) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
     }
-    const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
+    // The bottom row and the right column are not drawn and cost nothing. In 480i with the field skip a
+    // polygon one row high costs its setup on one field and the whole row on the other (SCPH-1000,
+    // SCPH-1001 and SCPH-5501). The setup costs were fitted with one row more, hence the + 1.
+    if (ymax == ymin) return cost.setup;
+    if (xmax == xmin) xmax++;
+    const uint64_t box = uint64_t(xmax - xmin) * uint64_t(ymax - ymin);
     uint32_t rows;
-    const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x + 1,
-                                                      ymax + offset.y + 1, &rows, m_gpu->fieldSkipParity());
+    const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x,
+                                                      ymax + offset.y, &rows, m_gpu->fieldSkipParity());
     const float pixels = float(twiceArea) * 0.5f * float(clipped) / float(box);
-    return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
+    return cost.setup + uint32_t(cost.perRow * (rows + 1) + cost.perPixel * pixels);
 }
 
 template <GPU::Shading shading, GPU::LineType lineType, GPU::Blend blend>
@@ -931,6 +936,9 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
             if (!mem->dmaReaches(addr)) return false;
             dmaWord(addr, toVram, forced);
         }
+        if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
+            g_emulator->m_debug->checkDMA(2, (chcr & 2) ? madr - (bs - 1) * 4 : madr, bs * 4, !toVram);
+        }
         madr += bs * step;
         blocks--;
         moved++;
@@ -1030,6 +1038,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_defaultProcessor.setActive();
             m_dmaDirection = 0;
             if (!m_detached && !m_replayingGP1) {
+                g_emulator->m_debug->releaseGPUChains();
                 m_resetHoldStatus = readStatusFromBus();
                 g_emulator->m_counters->gpuReset();
                 m_resetHoldUntil = g_emulator->m_cpu->m_regs.cycle + 2 * g_emulator->m_counters->cyclesPerLine();
@@ -1066,12 +1075,11 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_copyBusyUntil = 0;
         } break;
         case 1: {
-            // GP1(01h) ends an unfinished GP0(A0h) upload; a v2 GPU writes the row it was holding.
-            if (m_processor == &m_blitRamVram) {
-                m_blitRamVram.flushHeldRow();
-                m_processor->reset();
-                m_defaultProcessor.setActive();
-            }
+            // GP1(01h) drops a command whose words haven't all come yet (nugget's tests/gpu/cache-flush), and ends an
+            // unfinished GP0(A0h) upload; a v2 GPU writes the row it was holding.
+            if (m_processor == &m_blitRamVram) m_blitRamVram.flushHeldRow();
+            m_processor->reset();
+            m_defaultProcessor.setActive();
             // It also ends a GP0(C0h) with words left to read; bit 27 clears (SCPH-1000, 5501, 7001).
             m_readFifo->reset();
             m_readLatchPending = false;
@@ -1109,6 +1117,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             }
         } break;
         case 5: {
+            if (!m_detached && !m_replayingGP1) g_emulator->m_debug->releaseGPUChains();
             CtrlDisplayStart ctrl(value);
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -1248,6 +1257,7 @@ uint32_t PCSX::GPU::chainedDMAWrite(uint32_t hwAddr, bool oneNode) {
     const bool noRequest = m_dmaDirection == 0;
     uint32_t addr = hwAddr;
     uint32_t DMACommandCounter = 0;
+    const bool protect = g_emulator->m_debug->protectsGPUChains();
     bool usingMsan = g_emulator->m_mem->msanInitialized();
 
     s_usedAddr[0] = s_usedAddr[1] = s_usedAddr[2] = 0xffffff;
@@ -1284,6 +1294,7 @@ uint32_t PCSX::GPU::chainedDMAWrite(uint32_t hwAddr, bool oneNode) {
         // # 32-bit blocks to transfer
         uint32_t transferWords = header >> 24;
         if (m_dumper && transferWords) dumpField();
+        if (protect) g_emulator->m_debug->protectChainNode(addr, transferWords);
         auto send = [&](const uint32_t *feed, uint32_t words) {
             if (m_dumper) m_dumper->gp0LE(feed, words);
             Buffer buf(feed, words);

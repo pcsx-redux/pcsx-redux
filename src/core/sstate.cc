@@ -690,7 +690,7 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     for (unsigned i = 0; i < 6; i++) {
         setU32(env + i * 4, m_envRaw[i + 1]);
     }
-    gpu.get<GPUFieldFlags>() = (m_fieldFlag ? 0 : 1) | (m_dma2Waiting ? 4 : 0);
+    gpu.get<GPUFieldFlags>() = (m_fieldFlag ? 0 : 1) | (m_dma2Waiting ? 4 : 0) | 8;
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
     gpu.get<GPUCopyBusyCycles>() = int64_t(m_copyBusyUntil - cycle) > 0 ? uint32_t(m_copyBusyUntil - cycle) : 0;
     const auto left = [cycle](uint64_t until) {
@@ -1082,12 +1082,12 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     // those builds read as the default range.
     const bool legacyBeam = !(w->state.get<CountersField>().get<CountersBeam>().value & 1);
     if (legacyBeam && (m_statusControl[7] == 0x07000000)) m_statusControl[7] = kDefaultVerticalRange;
-    // A GP1(06h) never written is zero in states from before its default was stored.
-    if (m_statusControl[6] == 0x06000000) m_statusControl[6] = kDefaultHorizontalRange;
     // After restoreState(), whose GP1 replay goes through the interlace switch logic.
     const uint32_t fieldFlags = gpu.get<GPUFieldFlags>().value;
     m_fieldFlag = !(fieldFlags & 1);
     m_dma2Waiting = fieldFlags & 4;
+    // A GP1(06h) never written is zero in states from before its default was stored.
+    if (!(fieldFlags & 8) && (m_statusControl[6] == 0x06000000)) m_statusControl[6] = kDefaultHorizontalRange;
     m_copyBusyUntil = g_emulator->m_cpu->m_regs.cycle + gpu.get<GPUCopyBusyCycles>().value;
     // Also after the GP1 replay, whose GP1(00h) clears them. Older states carry 0: not drawing.
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;

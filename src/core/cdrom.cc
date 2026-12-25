@@ -1563,6 +1563,7 @@ class CDRomImpl final : public PCSX::CDRom {
                 maybeScheduleNextCommand();
                 return false;
             }
+            if (!m_motorOn && !m_setLocPending) m_seekPosition = m_currentPosition;  // For a Play before the motor is up.
             spinUp();
             schedule(2600ms);
             return true;
@@ -1605,6 +1606,7 @@ class CDRomImpl final : public PCSX::CDRom {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
+            if (!m_motorOn && !m_setLocPending) m_seekPosition = m_currentPosition;  // As in cdlSetSession.
             schedule(760ms + spinUp());
             abandonStall();
             m_status = Status::Idle;

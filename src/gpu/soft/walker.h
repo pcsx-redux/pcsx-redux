@@ -183,6 +183,7 @@ class GouraudWalker {
     }
 
     uint16_t current555() const { return (uint16_t)(PCSX::SoftGPU::Channel555::fromHighAlignedRGB(m_r, m_g, m_b)); }
+    uint32_t current888() const { return (m_r & 0xff0000) | ((m_g >> 8) & 0xff00) | ((m_b >> 16) & 0xff); }
 
   private:
     uint32_t m_r;
@@ -200,16 +201,18 @@ class GouraudWalker {
 // Flat counterpart to GouraudWalker. The line dispatcher hands both
 // walkers the raw GP0 command-color words; the gouraud walker needs the
 // full 24-bit BGR888 to interpolate per channel, while the flat walker
-// only needs the converted BGR555. Doing the BGR888 -> BGR555 conversion
+// converts it once and keeps it for dithering. Doing the conversion
 // here keeps `LineColorWalker<Shading> walker(rgb0, rgb1, steps)` a
 // single uniform entry point for both shading modes; rgb1 / steps are
 // unused on the flat path.
 struct FlatColor {
     FlatColor(uint32_t rgb0, uint32_t /*rgb1*/, int /*steps*/)
-        : color(PCSX::SoftGPU::Channel555::fromCommandColor(rgb0)) {}
+        : color(PCSX::SoftGPU::Channel555::fromCommandColor(rgb0)), rgb(rgb0 & 0xffffff) {}
     uint16_t current555() const { return color; }
+    uint32_t current888() const { return rgb; }
     void advanceTo(int) {}
     uint16_t color;
+    uint32_t rgb;
 };
 
 template <PCSX::GPU::Shading Shading>
