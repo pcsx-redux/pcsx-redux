@@ -104,6 +104,7 @@ TEST(UntrustedLengths, SIO1StartsOverWithEachPeer) {
     sio1.poll();
     EXPECT_EQ(sio1.m_regs.status & 0x180, 0x80u);  // DSR on, CTS off
 
+    emulator->m_mem->shutdown();
     emulator.reset();
     g_emulator = oldEmulator;
     g_system = oldSystem;
