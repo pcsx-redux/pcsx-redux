@@ -22,9 +22,12 @@
 -- counts its packets.
 --
 -- With the answer the peer turns DTR off, and right after that RTS. The program writes a byte as soon as it sees the
--- first. That byte has to wait until RTS is back.
+-- first. That byte has to wait until RTS is back. A second byte is written while the first is being sent, and the
+-- peer's clock stays behind. When the emulator stops to wait for it, with that byte about to start, the peer turns DTR
+-- on, and 5 ms later RTS off: that byte has to wait too.
 --
--- Exit codes: 2 stuck, 10 the answer never came, 11 too many packets, 12 the byte didn't wait for RTS
+-- Exit codes: 2 stuck, 10 the answer never came, 11 too many packets, 12 the first byte didn't wait for RTS, 13 the second
+-- one didn't
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
 -- Has to match the -sio1-port the runner passes.
 local PORT = 6819
@@ -34,13 +37,14 @@ local function peer(port)
     local luv = require('luv')
     local client = luv.new_tcp()
     -- The emulator ends the connection, but not while it waits for this thread.
-    local timer = luv.new_timer()
+    local timer, stalled, behind = luv.new_timer(), luv.new_timer(), nil
     local function close()
         if not timer:is_closing() then timer:close() end
+        if not stalled:is_closing() then stalled:close() end
         if not client:is_closing() then client:close() end
     end
     timer:start(30000, 0, close)
-    local received, answered, clocks, ready = '', false, 0, false
+    local received, answered, clocks, ready, answer = '', false, 0, false, 'g'
     -- SIOPayload.peer_clock, value and only
     local function clock(value)
         local digits = ''
@@ -60,6 +64,18 @@ local function peer(port)
                 value = value + digit % 128 * scale
                 scale, at = scale * 128, at + 1
             until digit < 128
+            if behind then
+                behind = value
+                client:write(clock(value - 1))
+                stalled:start(20, 0, function()
+                    client:write('\x06\x12\x04\x08\x01\x10\x01')
+                    luv.sleep(5)
+                    client:write('\x04\x12\x02\x08\x01')
+                    client:write(clock(behind + 6774))
+                    behind = nil
+                end)
+                return
+            end
             -- 0.2 ms
             client:write(clock(value + 6774))
             if answered then
@@ -67,6 +83,9 @@ local function peer(port)
                 if clocks == 40 then
                     ready = true
                     client:write('\x04\x12\x02\x10\x01')
+                elseif clocks == 80 then
+                    ready = true
+                    client:write('\x06\x12\x04\x08\x01\x10\x01')
                 end
             end
         elseif message == '\x0a\x03\x0a\x01\x04' and not answered then
@@ -74,7 +93,11 @@ local function peer(port)
             luv.sleep(50)
             client:write('\x05\x0a\x03\x0a\x01b\x04\x12\x02\x10\x01\x00')
         elseif message == '\x0a\x03\x0a\x01x' then
-            client:write('\x05\x0a\x03\x0a\x01' .. (ready and 'g' or 'f'), function() client:shutdown() end)
+            if not ready then answer = 'f' end
+            clocks, ready, behind = 40, false, 0
+        elseif message == '\x0a\x03\x0a\x01y' then
+            if not ready and answer == 'g' then answer = 'h' end
+            client:write('\x05\x0a\x03\x0a\x01' .. answer, function() client:shutdown() end)
             timer:start(3000, 0, close)
         end
     end
@@ -96,7 +119,7 @@ local function peer(port)
     luv.run()
 end
 
--- 115200 bauds, 8 data bits, no parity, 1 stop bit
+-- 115200 bauds, 19200 for the last two bytes, 8 data bits, no parity, 1 stop bit
 local source = string.format([[
     lui $t0, 0x1f80
     li $t3, 0x%x
@@ -142,7 +165,15 @@ local source = string.format([[
     nop
     andi $t1, $t1, 0x80
     bne $t1, $zero, -4
+    li $t1, 108
+    sh $t1, 0x105e($t0)
     li $t2, 0x78
+    sb $t2, 0x1050($t0)
+    lhu $t1, 0x1054($t0)
+    nop
+    andi $t1, $t1, 1
+    beq $t1, $zero, -4
+    li $t2, 0x79
     sb $t2, 0x1050($t0)
     lhu $t1, 0x1054($t0)
     nop
@@ -189,6 +220,8 @@ SIO1ClockListener = PCSX.Events.createEventListener('GPU::Vsync', function()
     thread:join()
     if answer ~= 0x62 then return finish(10, string.format('FAIL no answer after %d packets', packets)) end
     if packets > 20 then return finish(11, string.format('FAIL answered after %d packets', packets)) end
-    if ram[RESULTS / 4 + 3] ~= 0x67 then return finish(12, 'FAIL a byte went out with RTS off') end
+    local waited = ram[RESULTS / 4 + 3]
+    if waited == 0x68 then return finish(13, 'FAIL the second byte went out before RTS off was known') end
+    if waited ~= 0x67 then return finish(12, 'FAIL a byte went out with RTS off') end
     finish(0, string.format('PASS, answered after %d packets', packets))
 end)

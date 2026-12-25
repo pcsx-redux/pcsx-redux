@@ -163,7 +163,7 @@ void PCSX::SIO1::applyLineStates(bool all) {
         m_lineStates.pop_front();
         setDsr(state.dsr);
         setCts(state.cts);
-        updateTransmitter();
+        // No byte starts here: the next message can turn CTS off again. The callers do that when they know them all.
         if (dsrInterruptPending()) raiseInterrupt();
     }
 }
@@ -297,8 +297,8 @@ void PCSX::SIO1::poll() {
     if (++m_linesSinceClock >= (m_peerSilent ? 300 : inTraffic() ? 2 : 8)) sendClock();
     waitForClock(Pace::Line);
     waitForHeldByte();
-    updateTransmitter();
     receiveFromLine();
+    updateTransmitter();
     if (receiveInterruptPending() || dsrInterruptPending()) raiseInterrupt();
 }
 
