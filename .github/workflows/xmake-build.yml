@@ -175,6 +175,8 @@ jobs:
         run: node tests/wasm/size.mjs dist
       - name: Tap to play
         run: node tests/wasm/tap.mjs dist
+      - name: Open links, copy and paste
+        run: node tests/wasm/links.mjs dist
       - name: Measure the speed
         run: node tests/wasm/measure.mjs dist
       - name: Play with the touch buttons

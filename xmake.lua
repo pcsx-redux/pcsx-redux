@@ -445,8 +445,8 @@ target("pcsx-redux", function()
         add_frameworks("GLUT", "OpenGL", "CoreFoundation", "Cocoa")
     elseif is_plat("wasm") then
         -- A browser has no X11 and no synchronous host clipboard, so clip_wasm
-        -- is a process-local board: copy and paste work inside the app, nothing
-        -- crosses to the host. GL comes from emscripten's WebGL2 shim at link.
+        -- keeps its own and the page (shell-wasm.html) carries text and images
+        -- across. GL comes from emscripten's WebGL2 shim at link.
         add_files("third_party/clip/clip_wasm.cpp")
     else
         add_files("third_party/clip/clip_x11.cpp")

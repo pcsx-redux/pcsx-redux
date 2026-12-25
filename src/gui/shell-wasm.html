@@ -103,6 +103,9 @@
                  font:12px/1.4 ui-monospace,monospace; }
       footer { margin-top:2rem; color:#6b7279; font-size:.9rem; }
       .spinner { display:none; }
+      dialog { max-width:min(40rem, 90vw); box-sizing:border-box; background:#1b1e22; color:#b9bfc6; border:1px solid #3a4047; }
+      dialog p { margin:0 0 1rem; overflow-wrap:anywhere; }
+      dialog a { margin-right:1.4rem; }
     </style>
   </head>
   <body>
@@ -889,6 +892,121 @@
             if (flagsLine) addNote('bootFrom', flagsLine);
           }).finally(() => removeRunDependency('web-boot'));
         });
+      })();
+    </script>
+    <script type='text/javascript'>
+      // What the emulator needs from the browser for its links and its clipboard. A browser wants a click for
+      // both, and the emulator acts on one in a later frame. Most still take that for the same click. Where one
+      // doesn't, the page asks for another, on something of its own. A modal dialog, since only that is seen
+      // over a full-screen canvas.
+      (() => {
+        var ask = (text, act) => {
+          document.getElementById('ask')?.remove();
+          var dialog = document.createElement('dialog'), p = document.createElement('p'), close = document.createElement('button');
+          dialog.id = 'ask';
+          p.textContent = text;
+          close.type = 'button';
+          close.textContent = 'Close';
+          close.addEventListener('click', () => dialog.close());
+          dialog.append(p, act, ' ', close);
+          act.addEventListener('click', () => dialog.close());
+          dialog.addEventListener('close', () => dialog.remove());
+          // SDL takes the keys of the whole window. It gets to know which are let go, since that can be the ones
+          // that asked for this.
+          for (var type of ['keydown', 'keypress']) dialog.addEventListener(type, (e) => e.stopPropagation());
+          // The pointer of a program that has it for itself can't click here.
+          document.exitPointerLock?.();
+          document.body.append(dialog);
+          dialog.showModal();
+          act.focus();
+        };
+
+        Module.pcsxOpenUrl = (url) => {
+          if (!/^https?:\/\//i.test(url)) return;
+          // With noopener there would be no telling whether it worked.
+          var opened = window.open(url, '_blank');
+          if (opened) {
+            opened.opener = null;
+            return;
+          }
+          var link = document.createElement('a');
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = 'Open it';
+          ask('The browser did not let the emulator open ' + url, link);
+        };
+
+        // Set while the system's clipboard misses the last thing copied in the emulator.
+        var missing = false;
+        var write = async (type, data) => {
+          if (type === 'text/plain') await navigator.clipboard.writeText(data);
+          else await navigator.clipboard.write([new ClipboardItem({ [type]: new Blob([data], { type }) })]);
+          missing = false;
+        };
+        // The old way, which also works where a frame wasn't given the clipboard, but only within a click.
+        var writeInClick = (text) => {
+          var area = document.createElement('textarea');
+          area.value = text;
+          document.getElementById('ask').append(area);
+          area.select();
+          var worked = document.execCommand('copy');
+          area.remove();
+          missing = !worked;
+          return worked;
+        };
+        Module.pcsxCopy = (type, data) => {
+          missing = true;
+          var askFirst = (why, e) => {
+            console.log(why, e.message);
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Copy';
+            ask(why, button);
+            // Ahead of the listener that closes the dialog.
+            button.addEventListener('click', () => {
+              if (type === 'text/plain' && writeInClick(data)) return;
+              write(type, data).catch((e) => askFirst('That did not work either. The browser refuses to copy this.', e));
+            }, true);
+          };
+          write(type, data).catch((e) => askFirst('The browser did not let the emulator copy to the clipboard.', e));
+        };
+
+        // The text of a paste only comes with the browser's paste event, which follows the key, on a Mac after
+        // some time. So SDL gets the key once the text is there, or shortly after if there is none.
+        var held = null, timer;
+        var release = () => {
+          clearTimeout(timer);
+          var { target, event } = held ?? {};
+          held = null;
+          target?.dispatchEvent(event);
+        };
+        var letGo = (e) => e.target.dispatchEvent(new KeyboardEvent('keyup', e));
+        var elsewhere = (e) => e.target !== document.getElementById('canvas') && e.target.closest?.('input, textarea, dialog');
+        window.addEventListener('keydown', (e) => {
+          if (!e.isTrusted || elsewhere(e)) return;
+          release();
+          // A Mac doesn't tell when a key is let go while Command is down.
+          if (e.metaKey && e.key !== 'Meta' && !e.repeat) setTimeout(() => letGo(e), 150);
+          var paste = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v' || e.shiftKey && e.key === 'Insert';
+          if (!paste) return;
+          held = { target: e.target, event: new KeyboardEvent('keydown', e) };
+          e.stopImmediatePropagation();
+          timer = setTimeout(release, 100);
+        }, true);
+        window.addEventListener('keyup', (e) => { if (e.isTrusted) release(); }, true);
+        window.addEventListener('blur', () => {
+          clearTimeout(timer);
+          held = null;
+          missing = false;
+        });
+        for (var type of ['copy', 'cut']) document.addEventListener(type, () => { missing = false; });
+        window.addEventListener('paste', (e) => {
+          if (elsewhere(e)) return;
+          var text = e.clipboardData.getData('text/plain');
+          if (text && !missing && globalThis.pcsxReady) Module.ccall('pcsxPaste', null, ['string'], [text]);
+          release();
+        }, true);
       })();
     </script>
     {{{ SCRIPT }}}
