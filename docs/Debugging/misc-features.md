@@ -20,7 +20,7 @@ Click the `Clear maps` button to zero out all of the maps, when starting anew.
 
 On a console, the GPU reads a linked list from memory while it draws it. A program that writes its next frame over a list that is still being read loses or garbles polygons. This happens with primitives on the stack, or with a single buffer where there should be two. PCSX-Redux reads the whole list when the DMA starts, and draws the same program correctly.
 
-To find these bugs, tick `Protect GPU linked lists until the flip` in `Configuration > Emulation`. It needs the debugger and the interpreter. The emulation then pauses on a CPU or DMA write to a list sent through DMA channel 2, until the program flips the display with GP1(05h). The log says which address was written, the node it belongs to, and where the program started the DMA. Each node pauses once.
+To find these bugs, tick `Protect GPU linked lists until the flip` in `Configuration > Emulation`. It needs the debugger and the interpreter. The emulation then pauses on a CPU or DMA write to a list sent through DMA channel 2, until the program flips the display with GP1(05h). The log says which address was written, the node it belongs to, and where the program started the DMA. Each node pauses once each time it is sent.
 
 A pause isn't always a bug. A program may wait for the GPU to be done with the list and reuse it before the flip. The boot animation of a retail BIOS does that, so turn on `Fast boot` first. Block transfers to the GPU aren't covered.
 
