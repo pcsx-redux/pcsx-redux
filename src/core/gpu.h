@@ -160,6 +160,11 @@ class GPU {
     // Value the GPU data bus floats to for an open-bus (unpopulated upper bank)
     // read. Hardware-measured on retail 1MB boards (SCPH-1001, SCPH-5501).
     static constexpr uint16_t kVramOpenBusValue = 0xFFFF;
+    struct BlitVramVram;
+    // GP0(80h) copies each row in pieces of this many pixels.
+    static constexpr unsigned c_vramCopyPiece = 128;
+    // GP0(80h) on a CPU copy of VRAM, with the settings of GP0(E6h).
+    void copyVramRect(uint16_t *vram, const BlitVramVram &copy, uint16_t setMask, bool checkMask) const;
 
     // Called whenever the bank gate or fitment changes, so a backend can resync
     // any derived state (e.g. the soft renderer's effective drawable height).

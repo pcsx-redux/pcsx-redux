@@ -287,6 +287,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\hwevents.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump-deinterlace.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-narrow-area.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-raster.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-threaded.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gte.cc" />
@@ -328,6 +329,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\vblank-irq.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-polyline.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-texel16-semi.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-vram-copy-overlap.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-vram-move.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\msan.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\spu.cc" />
@@ -344,6 +346,7 @@
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc" />
     <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />
+    <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc" />
     <ClCompile Include="..\..\..\tests\spu\mix.cc" />
     <ClCompile Include="..\..\..\tests\spu\overlay.cc" />
     <ClCompile Include="..\..\..\tests\modconv-stretch.cc" />

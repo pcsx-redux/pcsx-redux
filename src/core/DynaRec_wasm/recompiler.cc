@@ -423,12 +423,13 @@ void DynaRecCPU::execBlocks() {
                         Jit::s_blocksRun++;
                         [[fallthrough]];
                     case Jit::Result::BlockEnd:
-                        if (!Jit::plainTarget(m_regs.pc)) {
-                            InterceptBIOS<true>(m_regs.pc);
-                            m_clean = false;
+                        if (!Jit::plainTarget(m_regs.pc)) m_clean = false;
+                        if (onlyClockCounts() || nothingDue()) {
+                            if (!Jit::plainTarget(m_regs.pc)) InterceptBIOS<true>(m_regs.pc);
+                            continue;
                         }
-                        if (onlyClockCounts() || nothingDue()) continue;
                         branchTest();
+                        InterceptBIOS<true>(m_regs.pc);
                         return;
                     case Jit::Result::Stopped:
                         // Early on, that can be because the code there isn't what it was.
@@ -460,6 +461,7 @@ void DynaRecCPU::execBlocks() {
         m_clean = false;
         if (execBlock<false, false, true, true>()) {
             branchTest();
+            InterceptBIOS<true>(m_regs.pc);
             return;
         }
     }

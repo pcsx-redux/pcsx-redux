@@ -573,7 +573,6 @@ inline bool InterpretedCPU::execBlock() {
         if (m_inDelaySlot) {
             m_inDelaySlot = false;
             ranDelaySlot = true;
-            InterceptBIOS<true>(m_regs.pc);
             /* A detached block runs the cpu with nothing else attached to it: no counters,
                no scheduled interrupts, and in particular no Counters::update() -> SPU
                waitForGoal(), which is a real-time sleep. RunUntil() wants the cpu alone. */
@@ -590,6 +589,9 @@ inline bool InterpretedCPU::execBlock() {
                 misalignedFetch(inSlot);
                 m_inBranchSlot = false;
             }
+            // After the interrupts: one taken here comes back to this address, and the call is
+            // seen then. A detached bare block leaves both to its caller.
+            if constexpr (!(detached && bare)) InterceptBIOS<true>(m_regs.pc);
         }
         if constexpr (debug) {
             uint32_t newPC = m_regs.pc;
