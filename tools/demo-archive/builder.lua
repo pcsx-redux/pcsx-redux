@@ -165,11 +165,13 @@ end
 -- the songs of a game share their library. `name` is where the file is from that directory.
 local function addFile(state, directory, name, inside, depth)
     local key = inside .. name
-    if state.names[key] then return key end
+    -- Seen before, but what it needs may have been too deep then.
+    local seen = state.names[key]
+    if seen and seen <= depth then return key end
     local data = readFile(directory .. name)
     if not data then return nil end
-    state.names[key] = true
-    state.members[#state.members + 1] = { name = key, data = data }
+    state.names[key] = depth
+    if not seen then state.members[#state.members + 1] = { name = key, data = data } end
     local below = splitPath(name)
     local _, libraries = psfTags(data)
     if libraries and depth < 10 then

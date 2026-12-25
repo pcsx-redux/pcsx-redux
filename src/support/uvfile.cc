@@ -506,6 +506,7 @@ PCSX::UvFile::UvFile(const std::filesystem::path &archive, const Deflated &membe
         m_failed = true;
         m_size = 0;
         m_inflater->publish(0, true);
+        m_cacheBarrier.set_value();
         return;
     }
     m_size = member.size;
@@ -993,6 +994,7 @@ void PCSX::UvFile::startCaching(std::function<void()> &&completed, uv_loop_t *lo
         m_failed = true;
         m_size = 0;
         m_inflater->publish(0, true);
+        m_cacheBarrier.set_value();
         return;
     }
     request([this](auto loop) {

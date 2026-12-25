@@ -1764,7 +1764,10 @@ static std::string discLabel(const std::filesystem::path& disc) {
     return label;
 }
 
-void PCSX::GUI::pickDisc(std::vector<std::filesystem::path>&& discs) { m_discsToPickFrom = std::move(discs); }
+void PCSX::GUI::pickDisc(std::vector<std::filesystem::path>&& discs) {
+    m_discsToPickFrom = std::move(discs);
+    m_pickingOver = g_emulator->m_cdrom->getIso();
+}
 
 void PCSX::GUI::drawDiscPicker() {
     if (m_discsToPickFrom.empty()) return;
@@ -1774,7 +1777,8 @@ void PCSX::GUI::drawDiscPicker() {
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::TextUnformatted(_("There are several discs in this archive."));
-    bool done = false;
+    // Another disc has been opened since.
+    bool done = m_pickingOver.lock() != g_emulator->m_cdrom->getIso();
     for (auto& disc : m_discsToPickFrom) {
         // Two discs can have the same label.
         ImGui::PushID(&disc);
