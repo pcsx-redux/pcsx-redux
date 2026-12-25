@@ -64,7 +64,14 @@ export function randomProgram(seed, blocks = 60) {
     () => S(pick([0x10, 0x12]), 0, 0, reg()),
     () => S(pick([0x11, 0x13]), reg()),
   ])();
-  const simple = () => (chance(0.6) ? alu() : chance(0.7) ? memory() : multiplier());
+  const gte = () => pick([
+    () => 0x48800000 | (pick([0, 2]) << 21) | (reg() << 16) | (below(32) << 11),                       // mtc2, ctc2
+    () => 0x48000000 | (pick([0, 2]) << 21) | (reg() << 16) | (below(32) << 11),                       // mfc2, cfc2
+    () => 0x4a000000 | (bits() & 0x1fffc0) | pick([0x01, 0x06, 0x0c, 0x10, 0x11, 0x12, 0x13, 0x14, 0x16, 0x1b, 0x1c,
+                                                   0x1e, 0x20, 0x28, 0x29, 0x2a, 0x2d, 0x2e, 0x30, 0x3d, 0x3e, 0x3f]),
+    () => I(pick([0x32, 0x3a]), pick([gp, gp, s8]), below(32), chance(0.01) ? below(64) : below(16) * 4),
+  ])();
+  const simple = () => (chance(0.6) ? alu() : chance(0.6) ? memory() : chance(0.6) ? gte() : multiplier());
 
   const functions = [], targets = [];
   const branchOver = () => {
@@ -89,12 +96,17 @@ export function randomProgram(seed, blocks = 60) {
     li(at, simple()); li(k1, (pick(targets) | pick([0, 0x20000000])) >>> 0); emit(I(43, k1, at, 0));
   };
   const call = () => { if (functions.length) { emit(jump(3, pick(functions))); emit(simple()); } };
+  const dataCache = () => {  // Loads fill the scratchpad for a while
+    li(k1, 0xfffe0130); li(at, 0x1e980); emit(I(43, k1, at, 0));
+    loop();
+    li(k1, 0xfffe0130); li(at, 0x1e988); emit(I(43, k1, at, 0));
+  };
   const cop0 = () => emit(0x40000000 | (reg() << 16) | (pick([12, 13, 14, 15]) << 11));
   const body = (count) => {
     for (let i = 0; i < count; i++) {
       for (let k = below(8); k >= 0; k--) emit(simple());
       if (chance(0.3)) { targets.push(here()); emit(simple()); }
-      pick([branchOver, branchOver, branchOver, branchOver, loop, device, rewrite, call, call, cop0])();
+      pick([branchOver, branchOver, branchOver, branchOver, loop, device, rewrite, call, call, cop0, dataCache])();
     }
   };
 

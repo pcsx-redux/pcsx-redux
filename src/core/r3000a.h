@@ -350,7 +350,8 @@ class R3000Acpu {
     virtual const uint8_t *getBufferPtr() = 0;
     virtual const size_t getBufferSize() = 0;
 
-    const std::string &getName() { return m_name; }
+    // What runs the guest's code right now.
+    virtual const std::string& getName() { return m_name; }
 
     std::map<uint32_t, std::string> m_symbols;
 
@@ -733,6 +734,7 @@ Formula One 2001
     virtual void invalidateCache() {
         memset(m_regs.iCacheAddr, 0xff, sizeof(m_regs.iCacheAddr));
         memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
+        memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
     }
 
     /* The i-cache is 256 lines of four words. Each line has one tag holding the physical page
@@ -748,6 +750,9 @@ Formula One 2001
        (rom_is_cached in the same suite, SCPH-1000, 5501 and 7001). */
     static constexpr uint32_t c_iCachePageMask = 0x1ffff000;
     uint32_t *iCacheTag(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheAddr) + (addr & 0xff0) / 4; }
+    // Which code each line holds, as numbered by whoever compiles code that has to know, or 0. Everything
+    // that changes a line while the guest runs sets it to 0.
+    uint32_t& iCacheKnown(uint32_t addr) { return m_iCacheKnown[(addr >> 4) & 0xff]; }
     uint32_t *iCacheLine(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheCode) + (addr & 0xff0) / 4; }
 
     // The BIOS ROM through KUSEG or KSEG0. KSEG1 is not cached.
@@ -778,6 +783,7 @@ Formula One 2001
                 tag |= 1 << w;
             }
             *tagPtr = SWAP_LE32(tag);
+            iCacheKnown(pc) = 0;
             return SWAP_LE32(line[word]);
         }
 
@@ -819,6 +825,7 @@ Formula One 2001
         return match | (tag & 0xf);
     }
     void writeICacheIsolated(uint32_t addr, uint32_t value, bool tagMode) {
+        iCacheKnown(addr) = 0;
         if (tagMode) {
             *iCacheTag(addr) = SWAP_LE32((addr & c_iCacheIsolatedPageMask) | (value & 0xf));
         } else {
@@ -894,6 +901,9 @@ Formula One 2001
     // A negative position means the end of the file.
     void restorePCdrvFile(const std::string &filename, uint16_t fd, bool writable, ssize_t readPosition,
                           ssize_t writePosition);
+
+  protected:
+    uint32_t m_iCacheKnown[256] = {};
 };
 
 class Cpus {
