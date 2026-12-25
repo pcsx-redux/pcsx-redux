@@ -98,6 +98,13 @@ const button = await page.evaluate(`(() => {
   const { x, y, width, height } = button.getBoundingClientRect();
   return { x: x + width / 2, y: y + height / 2 };
 })()`);
+// A browser may refuse, which can't be the end of it.
+await page.evaluate(`document.querySelector('.frame').requestFullscreen = async () => { throw new TypeError('no'); }`);
+await tap(button.x, button.y);
+await sleep(2000);
+const refused = await page.evaluate(`({ full: !!document.fullscreenElement, status: document.getElementById('status').textContent })`);
+if (refused.full || /Exception/.test(refused.status)) await quit(1, `Refused full screen: ${JSON.stringify(refused)}`);
+await page.evaluate(`delete document.querySelector('.frame').requestFullscreen`);
 await tap(button.x, button.y);
 await whole('full screen again', 915, 412);
 await turn(412, 915);

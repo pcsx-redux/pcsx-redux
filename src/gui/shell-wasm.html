@@ -418,8 +418,13 @@
       // canvas's, so that is what the property says. The attribute stays empty.
       var frame = document.querySelector('.frame');
       if (frame.requestFullscreen) {
+        // SDL waits for the change it asked for, and asks for nothing more until there was one.
+        var refused = (why) => {
+          console.log('Full screen was refused: ' + why);
+          document.dispatchEvent(new Event('fullscreenchange'));
+        };
         Object.defineProperty(frame, 'id', { value: 'canvas' });
-        document.getElementById('canvas').requestFullscreen = () => frame.requestFullscreen();
+        document.getElementById('canvas').requestFullscreen = () => frame.requestFullscreen().catch(refused);
       }
 
       // The buttons for a touch screen. They are there while a program runs and no gamepad is connected, so
