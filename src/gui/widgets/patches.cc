@@ -53,7 +53,7 @@ void PCSX::Widgets::Patches::draw(const char* title) {
         int deleteIndex = -1;
         int numPatches = patchManager.getNumPatches();
         for (int row = 0; row < numPatches; row++) {
-            PCSX::PatchManager::Patch& patch = patchManager.getPatch(row);
+            const PCSX::PatchManager::Patch& patch = patchManager.getPatch(row);
             ImGui::TableNextRow();
 
             ImGui::TableSetColumnIndex(0);
@@ -75,8 +75,9 @@ void PCSX::Widgets::Patches::draw(const char* title) {
 
             ImGui::TableSetColumnIndex(2);
             ImGui::PushID(row);
-            if (ImGui::Checkbox("", &patch.active)) {
-                if (patch.active) {
+            bool active = patch.active;
+            if (ImGui::Checkbox("", &active)) {
+                if (active) {
                     patchManager.doPatch(row);
                 } else {
                     patchManager.undoPatch(row);

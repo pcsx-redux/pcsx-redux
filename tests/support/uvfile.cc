@@ -471,7 +471,7 @@ TEST(UvFile, WriteAtGrowsSize) {
     std::filesystem::remove(path);
 }
 
-// A zero-byte writeAt past the end writes nothing, so it leaves the size alone, for both overloads.
+// A zero-byte write past the end writes nothing, so it leaves the size alone, with or without a cache.
 TEST(UvFile, EmptyWriteAtKeepsSize) {
     UvThreadOp::UvThread uvThread;
     auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-writeat-empty.bin";
@@ -481,8 +481,20 @@ TEST(UvFile, EmptyWriteAtKeepsSize) {
     EXPECT_EQ(file->size(), 0u);
     file->writeAt(Slice(), 8);
     EXPECT_EQ(file->size(), 0u);
+    EXPECT_EQ(file->writeAt("ab", 2, 0), 2);
+    ASSERT_EQ(file->closeAndWait(), 0);
+    file.setFile(new UvFile(path, FileOps::READWRITE));
+    ASSERT_FALSE(file->failed());
+    file->startCaching();
+    file->waitCache();
+    EXPECT_EQ(file->writeAt("", 0, 4), 0);
+    file->writeAt(Slice(), 8);
+    file->wSeek(6, SEEK_SET);
+    EXPECT_EQ(file->write("", 0), 0);
+    file->write(Slice());
+    EXPECT_EQ(file->size(), 2u);
     EXPECT_EQ(file->closeAndWait(), 0);
-    EXPECT_EQ(std::filesystem::file_size(path), 0u);
+    EXPECT_EQ(std::filesystem::file_size(path), 2u);
     std::filesystem::remove(path);
 }
 
@@ -581,6 +593,24 @@ TEST(UvFile, DownloadCannotStartCaching) {
     {
         IO<UvFile> local(new UvFile(path, FileOps::TRUNCATE));
         EXPECT_TRUE(static_cast<UvThreadOp*>(local.operator->())->canCache());
+    }
+    std::filesystem::remove(path);
+}
+
+// Nor can a closed file, whether it was cached before or not.
+TEST(UvFile, ClosedFileCannotStartCaching) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-closed-cache.bin";
+    for (bool cached : {false, true}) {
+        IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+        file->write("abc", 3);
+        if (cached) {
+            file->startCaching();
+            file->waitCache();
+        }
+        EXPECT_EQ(file->closeAndWait(), 0);
+        EXPECT_FALSE(static_cast<UvThreadOp*>(file.operator->())->canCache());
+        EXPECT_THROW(file->startCaching(), std::runtime_error);
     }
     std::filesystem::remove(path);
 }

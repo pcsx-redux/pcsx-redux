@@ -28,6 +28,7 @@ SOFTWARE.
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <vector>
 
 #include "lua/luafile.h"
@@ -82,9 +83,11 @@ uint32_t uclWrapper(const uint8_t* in, uint32_t size, uint8_t* out) {
 }
 
 uint32_t uclGetOverlapMargin(const uint8_t* src, size_t srcLen, size_t expectedDstLen) {
-    auto margin = PCSX::UCLUtils::inPlaceOverlapMargin(src, srcLen, expectedDstLen);
-    ssize_t relMargin = margin - srcLen + expectedDstLen;
-    return std::clamp<uint32_t>(relMargin, 0L, static_cast<long>(std::numeric_limits<uint32_t>::max()));
+    // The compressed data has to start at least `start` bytes into the buffer, which puts its end this far past the end
+    // of the decompressed data.
+    auto start = PCSX::UCLUtils::inPlaceOverlapMargin(src, srcLen, expectedDstLen);
+    int64_t extra = static_cast<int64_t>(start + srcLen) - static_cast<int64_t>(expectedDstLen);
+    return static_cast<uint32_t>(std::max<int64_t>(extra, 0));
 }
 
 // Decompress an NRV2E-compressed payload into a caller-allocated buffer of capacity
