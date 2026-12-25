@@ -28,3 +28,11 @@ TEST(SIO1Rx, Peer) {
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
+
+// Two linked emulators keep each other in step, with tests/lua/sio1-clock.lua as a peer that falls behind.
+TEST(SIO1Rx, Clock) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-softgpu", "-sio1-server", "-sio1-port", "6819", "-dofile", "tests/lua/sio1-clock.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}
