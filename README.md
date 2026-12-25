@@ -8,7 +8,9 @@
 |Linux x64 build|[![Linux x64 CI](https://github.com/pcsx-redux/pcsx-redux/workflows/Linux%20CI/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions?query=workflow%3A%22Linux+CI%22+branch%3Amain)|[Linux Intel 64-bits (AppImage)](https://distrib.app/pub/org/pcsx-redux/project/dev-linux-x64)|
 |Linux arm64 build|[![Linux arm64 CI](https://github.com/pcsx-redux/pcsx-redux/workflows/Linux%20CI/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions?query=workflow%3A%22Linux+CI%22+branch%3Amain)|[Linux Arm 64-bits (AppImage)](https://distrib.app/pub/org/pcsx-redux/project/dev-linux-arm64)|
 |macOS build|[![macOS CI](https://github.com/pcsx-redux/pcsx-redux/workflows/macOS%20CI/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions?query=workflow%3A%22macOS+CI%22+branch%3Amain)|[macOS Arm](https://distrib.app/pub/org/pcsx-redux/project/dev-macos-arm)|
-|Browser build|[![xmake build](https://github.com/pcsx-redux/pcsx-redux/actions/workflows/xmake-build.yml/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions/workflows/xmake-build.yml?query=branch%3Amain)|[Run in the browser (experimental)](https://tools.psx.dev/redux/)|
+|Web browser build|[![xmake build](https://github.com/pcsx-redux/pcsx-redux/actions/workflows/xmake-build.yml/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions/workflows/xmake-build.yml?query=branch%3Amain)|[Web browser, on computers and phones](https://tools.psx.dev/redux/)|
+
+Nothing to install to try it: [PCSX-Redux runs in the browser](https://tools.psx.dev/redux/), and there are [games and demos](https://tools.psx.dev/showcase/) to play in it.
 
 To discuss this emulator specifically, please join our Discord server:
 
@@ -41,11 +43,13 @@ The [tools](tools) directory contains a few tools that can be used to work with 
 |[Linux Intel 64-bits (AppImage)](https://distrib.app/pub/org/pcsx-redux/project/dev-linux-x64)|
 |[Linux Arm 64-bits (AppImage)](https://distrib.app/pub/org/pcsx-redux/project/dev-linux-arm64)|
 |[MacOS Arm](https://distrib.app/pub/org/pcsx-redux/project/dev-macos-arm)|
-|[Browser (WebAssembly, experimental)](https://tools.psx.dev/redux/)|
+|[Web browser, on computers and phones](https://tools.psx.dev/redux/)|
 
 All native builds are 64-bit only, and need a GPU and driver that can create at least an OpenGL 3.0 context. The emulator asks for a 3.3 core profile first and falls back to 3.0 if that fails.
 
-The browser build is highly experimental and not really functional yet: expect missing features and breakage. It is redeployed from each push to main whose wasm build succeeds. It runs the CPU interpreter only and boots OpenBIOS, and it needs WebGL2 and SharedArrayBuffer. The first visit reloads the page once to enable SharedArrayBuffer.
+The browser build is the same emulator and debugger, compiled to WebAssembly, with a recompiler of its own for the CPU. It comes with OpenBIOS, reads discs and executables from your computer without uploading them, and keeps memory cards, save states and settings in the browser. On a touch screen it shows a controller, and the page can be installed as an app. It needs a current browser with WebGL 2 and SharedArrayBuffer; the first visit reloads the page once to enable SharedArrayBuffer. Most of the testing is in Chrome, on desktop and Android. Firefox and WebKit, the engine of Safari, run it too. It works on iOS, with picture and sound, but has had little testing there.
+
+Only the native builds have a working OpenGL renderer (the browser uses the software one), the GDB server, the web server, SIO1 and PCdrv over the network, and everything done by FFmpeg, such as playing audio files from a disc image's cue sheet. Lua scripts run in the browser too, on Lua 5.4 where the native builds have LuaJIT, and without luv. The page is rebuilt from the latest source.
 
 The Linux AppImages are built on Ubuntu 24.04 and need a distribution at least that recent. On older ones, the Windows build runs under Wine 11: replace `pcsx-redux.exe`, the launcher that checks for the Visual C++ runtime, with `pcsx-redux.main` renamed to `pcsx-redux.exe`. The Windows build is x86-64, so on an ARM64 host Wine needs an x86-64 emulation layer such as Box64 or FEX under it.
 

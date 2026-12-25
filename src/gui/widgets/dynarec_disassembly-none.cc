@@ -32,6 +32,7 @@ SOFTWARE.
 
 #include "gui/widgets/dynarec_disassembly.h"
 
+PCSX::Widgets::HostCodeListing::~HostCodeListing() {}
 void PCSX::Widgets::Disassembly::draw(GUI* gui, const char* title) {}
 
 #endif

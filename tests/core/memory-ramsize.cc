@@ -287,25 +287,21 @@ TEST_F(MemoryBusError, IsolatedAccessesNeverFault) {
     EXPECT_FALSE(m_mem->decodesBusError(0x80800000));
 }
 
-TEST_F(MemoryBusError, OnlyArmedAccessesFault) {
+TEST_F(MemoryBusError, OnlyGuestAccessesFault) {
     m_mem->m_hard[0x400] = 0x5a;
-    // Unarmed, as from a debugger or DMA: no fault, the store lands as it always did.
+    // From a debugger or DMA: no fault, the store lands as it always did.
     m_mem->write32(0x1f800400, 0x12345678);
-    EXPECT_FALSE(m_mem->m_busErrorTaken);
+    EXPECT_FALSE(PCSX::g_emulator->m_cpu->m_busErrorTaken);
     EXPECT_EQ(m_mem->m_hard[0x400], 0x78);
-    // Armed, as from a guest store: the fault is taken and nothing is stored.
+    // From a guest store: the fault is taken and nothing is stored.
     m_mem->m_hard[0x400] = 0x5a;
-    m_mem->m_busErrorArmed = true;
-    m_mem->write32(0x1f800400, 0x12345678);
-    EXPECT_TRUE(m_mem->m_busErrorTaken);
-    EXPECT_FALSE(m_mem->m_busErrorArmed);
+    m_mem->write32(0x1f800400, 0x12345678, true);
+    EXPECT_TRUE(PCSX::g_emulator->m_cpu->m_busErrorTaken);
     EXPECT_EQ(m_mem->m_hard[0x400], 0x5a);
-    m_mem->m_busErrorTaken = false;
-    // An armed access that doesn't fault disarms without a fault.
-    m_mem->m_busErrorArmed = true;
-    m_mem->read32(0x1f801130);
-    EXPECT_FALSE(m_mem->m_busErrorTaken);
-    EXPECT_FALSE(m_mem->m_busErrorArmed);
+    PCSX::g_emulator->m_cpu->m_busErrorTaken = false;
+    // An access that is answered doesn't fault.
+    m_mem->read32(0x1f801130, PCSX::Memory::ReadType::Guest);
+    EXPECT_FALSE(PCSX::g_emulator->m_cpu->m_busErrorTaken);
 }
 
 // SWL and SWR read the word they merge into, but that read is the emulator's: whether they fault,
@@ -342,7 +338,7 @@ TEST_F(MemoryBusError, PartialStoresMergeWithALuaDevice) {
 }
 
 // In data cache mode a cached load from RAM fills a scratchpad word, and a store doesn't. The word SWL
-// and SWR merge into isn't loaded by the guest, so it fills nothing. The dynarecs read it with read32Masked.
+// and SWR merge into isn't loaded by the guest, so it fills nothing. A mask with no byte set reads it.
 TEST_F(MemoryBusError, PartialStoresLeaveTheScratchpadAlone) {
     m_mem->write32(0xfffe0130, 0x1e980);
     auto scratchpad = [this]() { return m_mem->read32(0x9f800010); };
@@ -386,38 +382,32 @@ TEST_F(MemoryBusError, PartialStoresReachAWriteHandler) {
     }
 }
 
-// A Lua handler stands in for a device in the gap: an armed access there reaches the handler and
+// A Lua handler stands in for a device in the gap: a guest access there reaches the handler and
 // nothing else, even where the address falls in the scratchpad or I/O page.
 TEST_F(MemoryBusError, LuaHandlersAnswerInTheGap) {
     lua("function UnknownMemoryRead(address, size) reads = address return 0x1234 end");
     lua("function UnknownMemoryWrite(address, size, value) writes = value return true end");
     m_mem->m_hard[0x400] = 0x5a;
     for (uint32_t address : {0x1f800400u, 0x1f801200u, 0x80800000u}) {
-        m_mem->m_busErrorArmed = true;
-        EXPECT_EQ(m_mem->read32(address), 0x1234u) << std::hex << address;
-        EXPECT_FALSE(m_mem->m_busErrorTaken) << std::hex << address;
+        EXPECT_EQ(m_mem->read32(address, PCSX::Memory::ReadType::Guest), 0x1234u) << std::hex << address;
+        EXPECT_FALSE(PCSX::g_emulator->m_cpu->m_busErrorTaken) << std::hex << address;
         EXPECT_EQ(luaNumber("reads"), address) << std::hex << address;
-        m_mem->m_busErrorArmed = true;
-        m_mem->write32(address, address ^ 0xff);
-        EXPECT_FALSE(m_mem->m_busErrorTaken) << std::hex << address;
+        m_mem->write32(address, address ^ 0xff, true);
+        EXPECT_FALSE(PCSX::g_emulator->m_cpu->m_busErrorTaken) << std::hex << address;
         EXPECT_EQ(luaNumber("writes"), address ^ 0xff) << std::hex << address;
     }
-    m_mem->m_busErrorArmed = true;
-    EXPECT_EQ(m_mem->read8(0x1f800400), 0x34u);
-    m_mem->m_busErrorArmed = true;
-    EXPECT_EQ(m_mem->read16(0x1f800400), 0x1234u);
-    m_mem->m_busErrorArmed = true;
-    m_mem->write8(0x1f800400, 0x77);
+    EXPECT_EQ(m_mem->read8(0x1f800400, true), 0x34u);
+    EXPECT_EQ(m_mem->read16(0x1f800400, true), 0x1234u);
+    m_mem->write8(0x1f800400, 0x77, true);
     EXPECT_EQ(luaNumber("writes"), 0x77);
-    m_mem->m_busErrorArmed = true;
-    m_mem->write16(0x1f800400, 0x7788);
+    m_mem->write16(0x1f800400, 0x7788, true);
     EXPECT_EQ(luaNumber("writes"), 0x7788);
     // The scratchpad page's backing memory was neither read nor written.
     EXPECT_EQ(m_mem->m_hard[0x400], 0x5a);
 }
 
 // The BIOS pages stay mapped in the read LUT whatever the BIOS delay/size register says, so the
-// mapped path checks an armed load against that window too.
+// mapped path checks a guest load against that window too.
 TEST_F(MemoryBusError, BiosWindowBoundsMappedLoads) {
     m_emulator->m_hw->write32(0x1f801010, 0x0010243f);  // 64KB
     const uint32_t word = 0x423e0404;
@@ -427,30 +417,25 @@ TEST_F(MemoryBusError, BiosWindowBoundsMappedLoads) {
     for (uint32_t base : {0x1fc00000u, 0x9fc00000u, 0xbfc00000u}) {
         EXPECT_FALSE(m_mem->decodesBusError(base + 0xfffc)) << std::hex << base;
         EXPECT_TRUE(m_mem->decodesBusError(base + 0x10000)) << std::hex << base;
-        m_mem->m_busErrorArmed = true;
-        EXPECT_EQ(m_mem->read32(base + 0xfffc), word) << std::hex << base;
-        EXPECT_FALSE(m_mem->m_busErrorTaken) << std::hex << base;
-        m_mem->m_busErrorArmed = true;
-        m_mem->read32(base + 0x10000);
-        EXPECT_TRUE(m_mem->m_busErrorTaken) << std::hex << base;
-        m_mem->m_busErrorTaken = false;
-        m_mem->m_busErrorArmed = true;
-        m_mem->read16(base + 0x10000);
-        EXPECT_TRUE(m_mem->m_busErrorTaken) << std::hex << base;
-        m_mem->m_busErrorTaken = false;
-        m_mem->m_busErrorArmed = true;
-        m_mem->read8(base + 0x10000);
-        EXPECT_TRUE(m_mem->m_busErrorTaken) << std::hex << base;
-        m_mem->m_busErrorTaken = false;
-        // Unarmed, as from the debugger or an instruction fetch, the ROM still reads.
+        EXPECT_EQ(m_mem->read32(base + 0xfffc, PCSX::Memory::ReadType::Guest), word) << std::hex << base;
+        EXPECT_FALSE(PCSX::g_emulator->m_cpu->m_busErrorTaken) << std::hex << base;
+        m_mem->read32(base + 0x10000, PCSX::Memory::ReadType::Guest);
+        EXPECT_TRUE(PCSX::g_emulator->m_cpu->m_busErrorTaken) << std::hex << base;
+        PCSX::g_emulator->m_cpu->m_busErrorTaken = false;
+        m_mem->read16(base + 0x10000, true);
+        EXPECT_TRUE(PCSX::g_emulator->m_cpu->m_busErrorTaken) << std::hex << base;
+        PCSX::g_emulator->m_cpu->m_busErrorTaken = false;
+        m_mem->read8(base + 0x10000, true);
+        EXPECT_TRUE(PCSX::g_emulator->m_cpu->m_busErrorTaken) << std::hex << base;
+        PCSX::g_emulator->m_cpu->m_busErrorTaken = false;
+        // From the debugger or an instruction fetch, the ROM still reads.
         EXPECT_EQ(m_mem->read32(base + 0x10000), word) << std::hex << base;
-        EXPECT_FALSE(m_mem->m_busErrorTaken) << std::hex << base;
+        EXPECT_FALSE(PCSX::g_emulator->m_cpu->m_busErrorTaken) << std::hex << base;
     }
     // A Lua handler answers there as it does in the other gaps.
     lua("function UnknownMemoryRead(address, size) return 0x1234 end");
-    m_mem->m_busErrorArmed = true;
-    EXPECT_EQ(m_mem->read32(0xbfc10000), 0x1234u);
-    EXPECT_FALSE(m_mem->m_busErrorTaken);
+    EXPECT_EQ(m_mem->read32(0xbfc10000, PCSX::Memory::ReadType::Guest), 0x1234u);
+    EXPECT_FALSE(PCSX::g_emulator->m_cpu->m_busErrorTaken);
 }
 
 namespace {

@@ -18,6 +18,7 @@
  ***************************************************************************/
 
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -524,6 +525,222 @@ else
     print('pkg returned: ' .. tostring(result))
     PCSX.quit(1)
 end
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// Every package gets its own module, and the same one each time.
+TEST_F(ArchiveFilesTest, RequireSiblingsOfTheSameName) {
+    const char* main = "return function() local child = require('child') return child end\n";
+    writeZip("files.zip", {{"pkgA/main.lua", main},
+                           {"pkgA/child.lua", "return { name = 'A' }\n"},
+                           {"pkgB/main.lua", main},
+                           {"pkgB/child.lua", "return { name = 'B' }\n"},
+                           {"autoexec.lua", R"(
+local a, b = require('pkgA.main'), require('pkgB.main')
+local childA, childB = a(), b()
+assert(childA.name == 'A' and childB.name == 'B')
+assert(a() == childA and b() == childB)
+assert(require('pkgA.child') == childA and require('pkgB.child') == childB)
+assert(package.loaded['pkgA/child.lua'] == childA)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// One package's file gives a false, which is no module and runs again: the other package keeps its own.
+TEST_F(ArchiveFilesTest, RequireSiblingOfAFalseOne) {
+    const char* main = "return function() local child = require('child') return child end\n";
+    writeZip("files.zip", {{"pkgA/main.lua", main},
+                           {"pkgA/child.lua", "return { name = 'A' }\n"},
+                           {"pkgB/main.lua", main},
+                           {"pkgB/child.lua", "runs = (runs or 0) + 1\nreturn false\n"},
+                           {"autoexec.lua", R"(
+local a, b = require('pkgA.main'), require('pkgB.main')
+local childA = a()
+assert(b() == false and runs == 1)
+assert(a() == childA)
+assert(b() == false and b() == false and runs == 3)
+assert(a() == childA)
+package.loaded.child = nil
+assert(a() ~= childA)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// A package's own file does not replace a module of the same name from elsewhere for others.
+TEST_F(ArchiveFilesTest, RequireStockModuleOfTheSameName) {
+    writeZip("files.zip", {{"pkg/main.lua", "return function() local lu = require('common') return lu end\n"},
+                           {"pkg/common.lua", "return 'own'\n"},
+                           {"autoexec.lua", R"(
+package.preload.common = function() return { 'stock' } end
+local own = require('pkg.main')
+assert(own() == 'own')
+local stock = require('common')
+assert(type(stock) == 'table')
+assert(own() == 'own')
+assert(require('common') == stock)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// What scripts do with package.loaded keeps working.
+TEST_F(ArchiveFilesTest, RequirePackageLoaded) {
+    writeZip("files.zip", {{"counted.lua", "count = (count or 0) + 1\nreturn { count = count }\n"},
+                           {"stores.lua", "package.loaded[...] = 'stored'\n"},
+                           {"nothing.lua", "ran = true\n"},
+                           {"fails.lua", "attempts = (attempts or 0) + 1\nerror('attempt ' .. attempts)\n"},
+                           {"loopa.lua", "return require('loopb')\n"},
+                           {"loopb.lua", "return require('loopa')\n"},
+                           {"early.lua", "local M = {}\npackage.loaded[...] = M\nM.user = require('user')\nreturn M\n"},
+                           {"user.lua", "return { early = require('early') }\n"},
+                           {"mocked.lua", "return 'file'\n"},
+                           {"autoexec.lua", R"(
+assert(require('counted').count == 1 and require('counted').count == 1)
+package.loaded.counted = nil
+assert(require('counted').count == 2 and require('counted').count == 2)
+assert(require('stores') == 'stored' and require('stores') == 'stored')
+assert(require('nothing') == true and ran)
+for i = 1, 2 do
+    local ok, msg = pcall(require, 'fails')
+    assert(not ok and msg:find('attempt ' .. i, 1, true), msg)
+end
+local ok, msg = pcall(require, 'loopa')
+assert(not ok and msg:find("loop or previous error loading module 'loopa'", 1, true), msg)
+local early = require('early')
+assert(early.user.early == early)
+package.loaded.mocked = 'mock'
+assert(require('mocked') == 'mock')
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// Several files of one name at once: what one leaves in package.loaded is never taken for another one's.
+TEST_F(ArchiveFilesTest, RequireSiblingsWhileLoading) {
+    writeZip("files.zip", {{"a/quiet.lua", "other = require('b.main')\n"},
+                           {"a/main.lua", "return function() local m = require('quiet') return m end\n"},
+                           {"a/early.lua", "local M = {}\npackage.loaded[...] = M\nM.other = require('b.early2')\n"},
+                           {"a/main2.lua", "return function() local m = require('early') return m end\n"},
+                           {"b/main.lua", "local m = require('quiet')\nreturn m\n"},
+                           {"b/quiet.lua", "return 'b'\n"},
+                           {"b/early2.lua", "local m = require('early')\nreturn m\n"},
+                           {"b/early.lua", "return 'early b'\n"},
+                           {"autoexec.lua", R"(
+local quiet, early = require('a.main'), require('a.main2')
+assert(quiet() == true and other == 'b')
+local M = early()
+assert(type(M) == 'table' and M.other == 'early b' and early() == M)
+local ok = pcall(require, 'quiet')
+assert(quiet() == true)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// A name that has no file next to the caller still gets the module that was loaded under it.
+TEST_F(ArchiveFilesTest, RequireLoadedByAnotherFile) {
+    writeZip("files.zip", {{"pkg/main.lua",
+                            "local common = require('common')\nlocal x = require('sub.x')\n"
+                            "return { common, x }\n"},
+                           {"pkg/common.lua", "return {}\n"},
+                           {"pkg/sub/x.lua", "local common = require('common')\nreturn common\n"},
+                           {"autoexec.lua", R"(
+local main = require('pkg.main')
+assert(type(main[1]) == 'table' and main[1] == main[2])
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// A module without a value is only run once, also one that has the same name as a file elsewhere.
+TEST_F(ArchiveFilesTest, RequireStockModuleRunsOnce) {
+    writeZip("files.zip", {{"pkg/main.lua", "local common = require('common')\nreturn common\n"},
+                           {"pkg/common.lua", "own = (own or 0) + 1\n"},
+                           {"autoexec.lua", R"(
+local count = 0
+package.preload.common = function() count = count + 1 end
+assert(require('pkg.main') == true and own == 1)
+for i = 1, 3 do assert(require('common') == true) end
+assert(count == 1)
+package.loaded.common = nil
+assert(require('common') == true and count == 2 and own == 1)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// A module that returns false runs again at the next require, as with the stock one.
+TEST_F(ArchiveFilesTest, RequireRunsAFalseModuleAgain) {
+    writeZip("files.zip", {{"no.lua", "runs = (runs or 0) + 1\nreturn runs == 3\n"},
+                           {"yes.lua", "loads = (loads or 0) + 1\nreturn loads\n"},
+                           {"autoexec.lua", R"(
+assert(require('no') == false and require('no') == false and runs == 2)
+assert(require('no') == true and require('no') == true and runs == 3)
+assert(require('yes') == 1)
+package.loaded.yes = false
+assert(require('yes') == 2 and require('yes') == 2)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// What the stock require does with loops and errors stays the same.
+TEST_F(ArchiveFilesTest, RequireStockErrors) {
+    writeZip("files.zip", {{"pkg/main.lua", "return 1\n"}, {"autoexec.lua", R"(
+package.preload.bad = function() error('on purpose') end
+package.preload.p = function() return require('q') end
+package.preload.q = function() return require('p') end
+local ok, msg = pcall(require, 'bad')
+assert(not ok and msg:find('on purpose', 1, true), msg)
+assert(not pcall(require, 'bad'))
+ok, msg = pcall(require, 'p')
+assert(not ok and msg:find('loop or previous error', 1, true), msg)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// A stock module that is first needed while a file of the same name loads.
+TEST_F(ArchiveFilesTest, RequireStockModuleInsideFile) {
+    writeZip("files.zip", {{"a/common.lua", "local dep = require('b.dep')\nstock = dep\n"},
+                           {"a/main.lua", "local common = require('common')\nreturn common\n"},
+                           {"b/dep.lua", "local common = require('common')\nreturn common\n"},
+                           {"autoexec.lua", R"(
+local count = 0
+package.preload.common = function() count = count + 1 return {} end
+assert(require('a.main') == true and type(stock) == 'table')
+assert(require('common') == stock and count == 1)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// A searcher that a script puts first is asked first.
+TEST_F(ArchiveFilesTest, RequireOwnSearcherFirst) {
+    writeZip("files.zip",
+             {{"a/util.lua", "local util = require('util')\nreturn { shared = util }\n"}, {"autoexec.lua", R"(
+local util = {}
+table.insert(package.searchers, 1, function(name)
+    if name == 'util' then return function() return util end end
+end)
+assert(require('a.util').shared == util and require('util') == util)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
+// The same file on disk, once relative to the caller and once to the current directory.
+TEST_F(ArchiveFilesTest, RequireFileOnDiskOnce) {
+    std::filesystem::create_directory("archive-test-moddir");
+    std::ofstream("archive-test-moddir/util.lua") << "runs = (runs or 0) + 1\nreturn {}\n";
+    std::ofstream("archive-test-moddir/a.lua") << "local util = require('util')\nreturn util\n";
+    writeZip("files.zip", {{"autoexec.lua", R"(
+local util = require('archive-test-moddir.util')
+assert(require('archive-test-moddir.a') == util and runs == 1)
+PCSX.quit(0)
 )"}});
     EXPECT_EQ(run(), 0);
 }

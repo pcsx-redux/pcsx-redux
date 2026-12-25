@@ -15,7 +15,8 @@
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 -- A state taken between the write of a byte to SIO0 and the read of its answer keeps the answer, and
--- one taken before the transmitter is enabled keeps the byte to send.
+-- one taken before the transmitter is enabled keeps the byte to send. In the middle of a memory card
+-- transfer, it keeps the byte the card answers with next.
 local lu = require 'luaunit'
 local ffi = require 'ffi'
 local pb = require 'pb'
@@ -28,7 +29,7 @@ pb.option('int64_as_string')
 TestSStateSIOFifo = {}
 
 local CODE = 0x80100000
-local DATA, CTRL = 0x1f801040, 0x1f80104a
+local DATA, STAT, CTRL = 0x1f801040, 0x1f801044, 0x1f80104a
 local SELECT, TX_ENABLE, RESET = 2, 1, 0x40
 
 local function run(code, ...)
@@ -41,6 +42,7 @@ end
 local function control(value) run('sh $a1, 0($a0)', CTRL, value) end
 local function send(value) run('sb $a1, 0($a0)', DATA, value) end
 local function receive() return run('lbu $v0, 0($a0)', DATA) end
+local function ready() return bit.band(run('lhu $v0, 0($a0)', STAT), 2) ~= 0 end
 
 local function exchange(value)
     send(value)
@@ -132,7 +134,9 @@ function TestSStateSIOFifo:test_state_without_the_fields()
     state.sio.rx_fifo = nil
     state.sio.rx_fifo_count = nil
     state.sio.data_reg = nil
+    lu.assertTrue(ready())
     load(state)
+    lu.assertFalse(ready())
     lu.assertEquals(receive(), 0xff)
     lu.assertEquals(exchange(0), 0x5a)
 end
@@ -158,4 +162,42 @@ function TestSStateSIOFifo:test_byte_waiting_to_be_sent()
     lu.assertTrue(PCSX.loadSaveState(state))
     control(SELECT + TX_ENABLE)
     assertRestOfPoll()
+end
+
+local PORT2 = 0x2000
+
+-- Stops a read of sector 0 after its command byte. The card answers the next exchange with 5Ah.
+local function startCardRead(port)
+    control(RESET)
+    control(SELECT + TX_ENABLE + port)
+    exchange(0x81)
+    exchange(0x52)
+end
+
+local function assertRestOfCardRead()
+    local bytes = {}
+    for i = 1, 10 do bytes[i] = exchange(0) end
+    lu.assertEquals(bytes, { 0x5a, 0x5d, 0, 0, 0x5c, 0x5d, 0, 0, 0x4d, 0x43 })
+end
+
+function TestSStateSIOFifo:test_memory_card()
+    for _, port in ipairs { 0, PORT2 } do
+        startCardRead(port)
+        local state = PCSX.createSaveState()
+        assertRestOfCardRead()
+        lu.assertTrue(PCSX.loadSaveState(state))
+        assertRestOfCardRead()
+    end
+end
+
+-- A card nobody has selected yet answers FFh, and an older state doesn't say so.
+function TestSStateSIOFifo:test_memory_card_without_the_field()
+    control(RESET)
+    local state = decode(PCSX.createSaveState())
+    lu.assertEquals(#state.sio.mcd_replies, 8)
+    state.sio.mcd_replies = nil
+    startCardRead(0)
+    load(state)
+    control(SELECT + TX_ENABLE)
+    lu.assertEquals(exchange(0x81), 0xff)
 end

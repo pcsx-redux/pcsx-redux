@@ -8,7 +8,9 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # On main, let a running build finish: it takes about 5 hours, and only a finished one publishes the dev build.
+  # A newer commit still replaces a run that is only pending.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build-openbios:

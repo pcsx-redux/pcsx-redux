@@ -148,23 +148,28 @@ local function checkOverlay(path)
     local count = player.getLoggedCount()
     player.replay()
     local a = player.getVRAM()
-    local names, found = {}, nil
+    local names, drawn = {}, {}
     for i = 0, count - 1 do
         local name = player.getNodeName(i)
         names[name] = (names[name] or 0) + 1
-        if not found and (name == 'Polygon' or name == 'Rectangle') then found = i end
+        if name == 'Polygon' or name == 'Rectangle' then drawn[#drawn + 1] = i end
     end
     local seen = {}
     for name, n in pairs(names) do seen[#seen + 1] = string.format('%s x%d', name, n) end
     table.sort(seen)
     print(string.format('%s: overlay frame %d nodes: %s', path, busiestFrame, table.concat(seen, ', ')))
-    local edited, b, c = 0, -1, -1
-    if found then
+    local found, edited, b, c = nil, 0, -1, -1
+    -- The first node that shows: one behind others, or outside of the drawing area, changes no pixel.
+    for _, i in ipairs(drawn) do
+        found, edited = i, 0
         -- Pure blue, against the shell's white-on-grey drawing.
-        for v = 0, 3 do if player.setNodeColor(found, v, 0xff0000) then edited = edited + 1 end end
+        for v = 0, 3 do if player.setNodeColor(i, v, 0xff0000) then edited = edited + 1 end end
         player.replay()
         b = countDiffs(a, player.getVRAM())
-        player.clearNodeOverlay(found)
+        player.clearNodeOverlay(i)
+        if b > 0 then break end
+    end
+    if found then
         player.replay()
         c = countDiffs(a, player.getVRAM())
         -- Every colour slot the node accepts has to change what replay draws.

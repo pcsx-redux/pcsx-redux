@@ -45,6 +45,11 @@ namespace SPU {
 // - the end flag without the repeat one from the last halfword until the next block, to end the voice.
 // Measured on SCPH-1001, 5501 and 7001 (nugget tests/spu/read-ahead, keyon-decode and header).
 //
+// A start or repeat address in the middle of a block, the lowest bit of its register set, skips the first half
+// and the halfword after it: 12 samples of the block are left. That halfword is the header for the first four of
+// them, for the loop-start flag and for the interrupt when the voice gets there. After that it is the block's own
+// (SCPH-1001, 5501, 7001).
+//
 // The flags' effects on the voice, ENDX and the SPU interrupt stay in the mixer, which owns them.
 class AdpcmDecoder {
   public:
@@ -53,7 +58,7 @@ class AdpcmDecoder {
         m_curr = m_start;
         m_block = nullptr;
         m_group = m_write = m_queued = 0;
-        m_endPending = m_endsNext = false;
+        m_endPending = m_endsNext = m_midway = m_midwayHeader = false;
     }
 
     // Key-on timeline. A KEY ON write reaching the mixer at sample `applied` is serviced
@@ -114,7 +119,7 @@ class AdpcmDecoder {
         m_loop = nullptr;
         m_block = nullptr;
         m_group = m_write = m_queued = 0;
-        m_endPending = m_irqPending = m_endsNext = false;
+        m_endPending = m_irqPending = m_endsNext = m_midway = m_midwayHeader = false;
         std::fill(std::begin(m_ring), std::end(m_ring), 0);
     }
 
@@ -131,7 +136,8 @@ class AdpcmDecoder {
     uint8_t *start() const { return m_start; }
     uint8_t *curr() const { return m_curr; }
     uint8_t *loop() const { return m_loop; }
-    // The 16-byte block being read, or nullptr before the first read. curr() is the one after it.
+    // The 16-byte block being read, or nullptr before the first read. curr() is the one after it. Key-on has
+    // the start address here for its first header fetches, middle of a block or not.
     uint8_t *block() const { return m_block; }
     void setBlock(uint8_t *p) { m_block = p; }
     int group() const { return m_group; }
@@ -141,6 +147,20 @@ class AdpcmDecoder {
     void setStart(uint8_t *p) { m_start = p; }
     void setCurr(uint8_t *p) { m_curr = p; }
     void setLoop(uint8_t *p) { m_loop = p; }
+    // The block an address in sound RAM is in, and whether it is in the middle of it.
+    static constexpr uint32_t kHalfBlock = 8;
+    static bool isMidway(const uint8_t *p, const uint8_t *ramBase) { return (p - ramBase) & kHalfBlock; }
+    static uint8_t *blockOf(uint8_t *p, const uint8_t *ramBase) { return isMidway(p, ramBase) ? p - kHalfBlock : p; }
+    // The first group after the halfword in the middle.
+    static constexpr int kMidwayGroup = 4;
+    // The last header fetch of a key-on: from here on the voice is in the block.
+    void enterFirstBlock(uint8_t *ramBase) {
+        m_block = blockOf(m_curr, ramBase);
+        if (m_block == m_curr) return;
+        m_group = kMidwayGroup;
+        m_midwayHeader = true;
+        m_curr = nextBlock(ramBase);
+    }
 
     // Savestate bridge (freeze.cc only). Encode/decode this decoder's runtime
     // state - the ring of samples and the three sound-RAM cursors - into
@@ -178,6 +198,7 @@ class AdpcmDecoder {
     static constexpr bool silences(int flags) { return (flags & 3) == 1; }
     // Once per output sample, before anything is read.
     void latchLoopStart(bool ignoreLoop) {
+        m_midway = false;
         if (m_group && (flags() & 4) && !ignoreLoop) m_loop = m_block;
     }
     // A voice from an older state that ends with the block it was in. Which block is not known, so it ends
@@ -226,9 +247,12 @@ class AdpcmDecoder {
             if (ends(from[1])) return loop ? loop : ramBase;
             return ramBase + (uint32_t(from - ramBase) + 16) % kRamSize;
         };
-        const auto blocksFrom = [address, ramBase](const uint8_t *from) -> uint64_t {
+        // From the middle of a block it is fewer groups to all others.
+        const auto groupsFrom = [address, ramBase](const uint8_t *from) -> uint64_t {
             const uint8_t *start = from ? from : ramBase;
-            return (uint32_t((address - ramBase) & ~15) - uint32_t(start - ramBase)) % kRamSize / 16;
+            const uint32_t blocks =
+                (uint32_t((address - ramBase) & ~15) - uint32_t((start - ramBase) & ~15)) % kRamSize / 16;
+            return blocks ? blocks * kGroupsPerBlock - (isMidway(start, ramBase) ? kMidwayGroup : 0) : 0;
         };
         const uint8_t *next;
         uint64_t groups = 1;
@@ -238,8 +262,7 @@ class AdpcmDecoder {
             groups += kGroupsPerBlock - m_group;
             if (!fixed(uint32_t(block - ramBase))) {
                 const uint8_t *straight = ramBase + (uint32_t(block - ramBase) + 16) % kRamSize;
-                return groups +
-                       std::min({blocksFrom(straight), blocksFrom(loop), blocksFrom(block)}) * kGroupsPerBlock;
+                return groups + std::min({groupsFrom(straight), groupsFrom(loop), groupsFrom(block)});
             }
             if ((block[1] & 4) && !ignoreLoop) loop = block;
             next = after(block);
@@ -248,13 +271,17 @@ class AdpcmDecoder {
         }
         for (int i = 0; i < kLookahead; i++) {
             if (address == next) return groups;
+            const bool midway = isMidway(next, ramBase);
+            const uint64_t groupsHere = midway ? kGroupsPerBlock - kMidwayGroup : kGroupsPerBlock;
+            const uint64_t straight = groupsFrom(next);
+            if (midway) next -= kHalfBlock;
+            // The start of a block entered in the middle is read one sample later, with the same group.
+            if (address == next) return groups;
             if (address == next + 8) return groups + 3;
-            if (!fixed(uint32_t(next - ramBase))) {
-                return groups + std::min(blocksFrom(next), blocksFrom(loop) + 1) * kGroupsPerBlock;
-            }
-            if ((next[1] & 4) && !ignoreLoop) loop = next;
+            if (!fixed(uint32_t(next - ramBase))) return groups + std::min(straight, groupsHere + groupsFrom(loop));
+            if (((next[1] | (midway ? next[9] : 0)) & 4) && !ignoreLoop) loop = next;
             next = after(next);
-            groups += kGroupsPerBlock;
+            groups += groupsHere;
         }
         return groups;
     }
@@ -262,13 +289,22 @@ class AdpcmDecoder {
 
     // Whether the SPU is reading `address`, a multiple of 8, as the interrupt compares it. It reads the
     // header at every sample, so the start of the block matches until the next one is read. The other
-    // halfword that can match is the one at + 8, the fourth of the data (nugget tests/spu/irq-position).
+    // halfword that can match is the one at + 8, the fourth of the data (nugget tests/spu/irq-position). In the
+    // sample in which the voice gets to the middle of a block it is that one alone.
     bool reads(const uint8_t *address) const {
         if (!m_block) return false;
+        if (m_midway) return address == m_block + kHalfBlock;
         return address == m_block || (address == m_block + 8 && m_group == 4);
     }
 
   private:
+    // The address counter is 19 bits wide: a stream with no end flag runs off the top of the 512KiB
+    // sound RAM and continues from address 0. After an end block the voice goes on at the repeat
+    // address as it is then.
+    uint8_t *nextBlock(uint8_t *ramBase) const {
+        return ends(flags()) ? kStopped : ramBase + (uint32_t(m_block - ramBase) + 16) % kRamSize;
+    }
+
     uint8_t *m_start = nullptr;                // start pointer into sound RAM
     uint8_t *m_curr = nullptr;                 // current position in sound RAM
     uint8_t *m_loop = nullptr;                 // loop pointer into sound RAM
@@ -280,6 +316,8 @@ class AdpcmDecoder {
     bool m_endPending = false;
     bool m_irqPending = false;
     bool m_endsNext = false;
+    bool m_midway = false;        // the voice has jumped to the middle of a block in this sample
+    bool m_midwayHeader = false;  // the next group has its header there
     static constexpr int kPlaying = 1 << 30;   // an age past any key-on
     int m_keyOnAge = kPlaying;                 // samples since key-on reached the mixer
     int m_keyOnService = 0;                    // samples from that to the key-on service

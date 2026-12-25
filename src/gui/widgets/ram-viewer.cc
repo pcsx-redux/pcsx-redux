@@ -443,12 +443,8 @@ void PCSX::Widgets::RAMViewer::drawRAM(GUI *gui) {
 
     auto *logger = g_emulator->m_ramLogger.get();
     GLuint ramTexID = logger->getRAMTextureID();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::ImageButton("ram", (ImTextureID)(intptr_t)ramTexID, m_resolution, texTL, texBR);
-    ImGui::PopStyleVar();
-
-    bool hovered = m_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_None);
-    bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+    const bool clicked = drawImage("ram", (ImTextureID)(intptr_t)ramTexID, texTL, texBR);
+    const bool hovered = m_hovered;
 
     drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
     // Without sampler objects, the backend's filter mode survives the reset.

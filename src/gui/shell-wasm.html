@@ -20,6 +20,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- Relative, so it resolves next to the page: CI stages resources/pcsx-redux.ico there as favicon.ico. -->
     <link rel="icon" href="favicon.ico">
+    <!-- What lets the page be installed as an app. CI stages all of resources/webapp next to the page. -->
+    <link rel="manifest" href="app.webmanifest">
+    <link rel="apple-touch-icon" href="icon-maskable.png">
+    <meta name="theme-color" content="#15171a">
     <title>PCSX-Redux in the browser - PlayStation (PS1) emulator and debugger</title>
     <meta name="description" content="Run PS1 homebrew in your browser with PCSX-Redux, the PlayStation emulator and debugger. Load a PS-EXE or a disc image and press Start; a free BIOS is built in.">
     <link rel="canonical" href="https://tools.psx.dev/redux/">
@@ -38,6 +42,8 @@
       p.note { margin:0 0 1.5rem; padding:.7rem .9rem; border-left:3px solid #c9a227; background:#1b1e22;
                color:#b9bfc6; font-size:.9rem; overflow-wrap:anywhere; }
       p.note.bad { border-left-color:#d0574b; }
+      #measured { margin:0 0 1.5rem; padding:.7rem .9rem; border:1px solid #7fb2e5; color:#fff; font-size:1.3rem;
+                  white-space:pre-line; overflow-wrap:anywhere; }
       a { color:#7fb2e5; text-decoration:none; }
       a:hover { text-decoration:underline; }
       #controls { display:flex; flex-wrap:wrap; gap:.6rem 1.4rem; align-items:center; margin:0 0 1rem; }
@@ -56,12 +62,50 @@
       /* On a display with a pixel ratio other than 1, SDL sets both sizes in the element's style. The
          height has to follow the width when there is less room than that. */
       canvas.emscripten { display:block; margin:0 auto; border:0; max-width:100%; height:auto !important; }
+      /* Only what is in the element that goes full-screen can be touched then, so the picture takes this along. */
+      .frame:fullscreen { border:0; }
+      .frame:fullscreen canvas.emscripten { width:100vw !important; height:100vh !important; max-width:none; }
+      /* The touch pad. It lets every touch between its groups of buttons through. On the page it is under the picture
+         of a phone held upright, and otherwise at the bottom of the screen, over the picture. */
+      #pad { --u:min(14.5vw, 4.4rem, 17vh); --low:.35; position:fixed; inset:auto 0 0 0; box-sizing:border-box; width:100%; margin:0; border:0;
+             background:none; overflow:visible; height:calc(var(--u) * (4.55 + var(--low)));
+             pointer-events:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+      #pad:not([hidden]) { display:block; }
+      #pad[hidden] { display:none; }
+      @media (orientation:portrait) { #pad { --low:.8; } .frame:not(:fullscreen) #pad { position:relative; width:auto; margin:0 -1.5rem; background:#0f1113; } }
+      #pad.shut > :not(.menu) { display:none; }
+      #pad > * { position:absolute; pointer-events:auto; touch-action:none; }
+      #pad .cluster { width:calc(var(--u) * 3); height:calc(var(--u) * 3); bottom:calc(var(--u) * var(--low)); }
+      #pad .arrows { left:calc(var(--u) * .3); }
+      #pad .faces { right:calc(var(--u) * .3); }
+      #pad b { position:absolute; box-sizing:border-box; display:grid; place-items:center; width:var(--u); height:var(--u);
+               color:#e8eaedcc; background:#8b929926; border:1px solid #e8eaed59; border-radius:50%;
+               font:600 calc(var(--u) * .3)/1 system-ui,sans-serif; }
+      #pad b.on { background:#e8eaed80; color:#fff; }
+      #pad svg { width:52%; fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; }
+      #pad .arrows b { border-radius:22%; }
+      #pad .arrows svg { fill:currentColor; width:42%; }
+      #pad .n { left:calc(var(--u)); top:0; } #pad .e { right:0; top:var(--u); }
+      #pad .s { left:calc(var(--u)); bottom:0; } #pad .w { left:0; top:var(--u); }
+      #pad .single { width:calc(var(--u) * 1.15); height:calc(var(--u) * .62); }
+      #pad .single b { width:100%; height:100%; border-radius:calc(var(--u) * .2); }
+      #pad .l1, #pad .r1, #pad .l2, #pad .r2 { bottom:calc(var(--u) * (3.75 + var(--low))); }
+      #pad .l2 { left:calc(var(--u) * .3); }
+      #pad .l1 { left:calc(var(--u) * 1.65); }
+      #pad .r2 { right:calc(var(--u) * .3); }
+      #pad .r1 { right:calc(var(--u) * 1.65); }
+      #pad .select, #pad .start, #pad .menu { bottom:calc(var(--u) * .1); height:calc(var(--u) * .5); width:calc(var(--u) * .9); }
+      #pad .select b, #pad .start b, #pad .menu b { font-size:calc(var(--u) * .19); }
+      #pad .select { right:calc(50% + var(--u) * .5); } #pad .menu { left:calc(50% - var(--u) * .45); } #pad .start { left:calc(50% + var(--u) * .5); }
       details { margin-top:1rem; color:#8b9299; }
       code { color:#b9bfc6; overflow-wrap:anywhere; }
       textarea { width:100%; box-sizing:border-box; background:#0f1113; color:#b9bfc6; border:1px solid #2c3136;
                  font:12px/1.4 ui-monospace,monospace; }
       footer { margin-top:2rem; color:#6b7279; font-size:.9rem; }
       .spinner { display:none; }
+      dialog { max-width:min(40rem, 90vw); box-sizing:border-box; background:#1b1e22; color:#b9bfc6; border:1px solid #3a4047; }
+      dialog p { margin:0 0 1rem; overflow-wrap:anywhere; }
+      dialog a { margin-right:1.4rem; }
     </style>
   </head>
   <body>
@@ -69,7 +113,7 @@
       <h1>pcsx-redux</h1>
       <p class="sub">The PlayStation emulator and debugger, running in your browser. Discs and executables
         you load are read locally and never uploaded. <a href="/">More ps1dev tools</a>.</p>
-      <p class="note" id="requirements">Needs a browser with WebGL 2 and SharedArrayBuffer: a current Chrome,
+      <p class="note" id="requirements">Needs a browser with WebGL 2 and SharedArrayBuffer: a current Chrome, Safari,
         Edge or Firefox. The first visit reloads the page once to enable the latter.</p>
       <p class="note bad" id="persistence" hidden></p>
 
@@ -81,6 +125,7 @@
                                                                        document.getElementById('resize').checked)">Fullscreen</button>
           <label><input type="checkbox" id="pointerLock" checked> lock mouse</label>
           <label><input type="checkbox" id="resize"> resize canvas</label></span>
+        <label id="padChoice" hidden><input type="checkbox" id="padWanted" disabled> touch buttons</label>
         <label>Audio latency <input type="number" id="latency" min="0" max="100" step="5" disabled> ms</label>
         <span class="hint">Then Emulation &rarr; Start. Esc shows or hides the menu while it runs.</span>
       </div>
@@ -92,6 +137,28 @@
       <div class="frame">
         <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex=-1></canvas>
         <button type="button" id="play" hidden disabled>Loading...</button>
+        <!-- data-bit is the button's place in the pad's own reply, see Pads::setTouchButtons. -->
+        <div id="pad" hidden>
+          <div class="cluster arrows">
+            <b class="n" data-bit="4"><svg viewBox="0 0 24 24"><path d="M12 5 21 19H3z"/></svg></b>
+            <b class="e" data-bit="5"><svg viewBox="0 0 24 24"><path d="M19 12 5 21V3z"/></svg></b>
+            <b class="s" data-bit="6"><svg viewBox="0 0 24 24"><path d="M12 19 3 5h18z"/></svg></b>
+            <b class="w" data-bit="7"><svg viewBox="0 0 24 24"><path d="M5 12 19 3v18z"/></svg></b>
+          </div>
+          <div class="cluster faces">
+            <b class="n" data-bit="12"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3z"/></svg></b>
+            <b class="e" data-bit="13"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></svg></b>
+            <b class="s" data-bit="14"><svg viewBox="0 0 24 24"><path d="M4 4 20 20M20 4 4 20"/></svg></b>
+            <b class="w" data-bit="15"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg></b>
+          </div>
+          <div class="single l2"><b data-bit="8">L2</b></div>
+          <div class="single l1"><b data-bit="10">L1</b></div>
+          <div class="single r2"><b data-bit="9">R2</b></div>
+          <div class="single r1"><b data-bit="11">R1</b></div>
+          <div class="single select"><b data-bit="0">SELECT</b></div>
+          <div class="single menu"><b>MENU</b></div>
+          <div class="single start"><b data-bit="3">START</b></div>
+        </div>
       </div>
 
       <details><summary>Log</summary>
@@ -112,6 +179,8 @@
             settings, which this browser keeps for later visits.</li>
           <li><code>fullscreen</code>, written the same way, waits for a tap on the picture, then starts the program
             full-screen and with sound. Browsers allow neither without one.</li>
+          <li><code>measure</code> does the same, and after half a minute stops the program and shows how fast it
+            ran. The numbers stay on the page.</li>
         </ul>
         <p>For example: <code>https://tools.psx.dev/redux/?exe=https://raw.githubusercontent.com/you/project/main/game.ps-exe&amp;fastboot</code></p>
         <p>The file's host has to allow cross-origin reads. raw.githubusercontent.com, GitHub Pages and jsDelivr do;
@@ -160,6 +229,23 @@
       })();
     </script>
     <script type='text/javascript'>
+      // The emulator asks for memory that can grow to 4 GB. A browser that sets the room for that aside
+      // from the start, as Safari does, can refuse on a small device, and then less has to do.
+      (() => {
+        var Memory = WebAssembly.Memory;
+        WebAssembly.Memory = function(descriptor) {
+          var error;
+          for (var maximum of [descriptor.maximum, 0x8000, 0x4000]) {
+            if (maximum > descriptor.maximum) continue;
+            try { return new Memory({ ...descriptor, maximum }); }
+            catch (e) { error = e; }
+          }
+          throw error;
+        };
+        WebAssembly.Memory.prototype = Memory.prototype;
+      })();
+    </script>
+    <script type='text/javascript'>
       var statusElement = document.getElementById('status');
       var progressElement = document.getElementById('progress');
       var spinnerElement = document.getElementById('spinner');
@@ -196,7 +282,7 @@
           progressElement.hidden = true;
           if (!text) spinnerElement.style.display = 'none';
         }
-        statusElement.innerHTML = text;
+        statusElement.textContent = text;
       };
 
 #if MODULARIZE && !EXPORT_ES6
@@ -291,9 +377,10 @@
           }, 100);
           document.addEventListener('fullscreenchange', settle);
           document.addEventListener('fullscreenerror', settle);
+          touchPad();
           // Files picked or dropped while the runtime was still loading are opened now.
           window.pcsxReady = true;
-          (window.pcsxPending || []).splice(0).forEach((list) => loadFiles(list));
+          (window.pcsxPending || []).splice(0).forEach((pending) => loadFiles(...pending));
           // The window layout is only written out every few seconds, so a page about to go away
           // writes the settings once more, which persists them.
           var saveSettings = () => Module.ccall('pcsxSaveSettings', null, [], []);
@@ -328,6 +415,98 @@
         }
       };
       setStatus('Downloading...');
+
+      // SDL asks for the canvas alone to go full-screen, and nothing outside of it could be touched then. What
+      // goes is the element around it that has the touch buttons too. SDL only believes in it if the id is the
+      // canvas's, so that is what the property says. The attribute stays empty.
+      var frame = document.querySelector('.frame');
+      if (frame.requestFullscreen) {
+        // SDL waits for the change it asked for, and asks for nothing more until there was one.
+        var refused = (why) => {
+          console.log('Full screen was refused: ' + why);
+          document.dispatchEvent(new Event('fullscreenchange'));
+        };
+        Object.defineProperty(frame, 'id', { value: 'canvas' });
+        document.getElementById('canvas').requestFullscreen = () => frame.requestFullscreen().catch(refused);
+      }
+
+      // The buttons for a touch screen. They are there while a program runs and no gamepad is connected, so
+      // that they are out of the way of the emulator's windows otherwise.
+      function touchPad() {
+        var pad = document.getElementById('pad'), wanted = document.getElementById('padWanted');
+        var stored = null;
+        try { stored = localStorage.getItem('touchButtons'); } catch (e) {}
+        wanted.checked = stored === null ? matchMedia('(pointer: coarse)').matches : stored === '1';
+        wanted.disabled = false;
+        // They don't answer to a mouse.
+        document.getElementById('padChoice').hidden = !matchMedia('(any-pointer: coarse)').matches;
+        wanted.addEventListener('change', () => {
+          try { localStorage.setItem('touchButtons', wanted.checked ? '1' : '0'); } catch (e) {}
+          show();
+        });
+
+        var held = 0;
+        var press = (mask) => {
+          if (mask === held) return;
+          held = mask;
+          Module.ccall('pcsxSetTouchButtons', null, ['number'], [mask]);
+          pad.querySelectorAll('b[data-bit]').forEach((b) => b.classList.toggle('on', !!(mask >> b.dataset.bit & 1)));
+        };
+
+        var show = () => {
+          var shown = wanted.checked && !!Module.ccall('pcsxIsRunning', 'number', [], []) &&
+            !Array.from(navigator.getGamepads ? navigator.getGamepads() : []).some((g) => g && g.connected);
+          // Over the picture they would be over the emulator's menu too, so then only the way out of it stays.
+          var under = !document.fullscreenElement && matchMedia('(orientation: portrait)').matches;
+          var shut = !under && !!Module.ccall('pcsxIsMenuShown', 'number', [], []);
+          if (shut && !pad.classList.contains('shut')) press(0);
+          pad.classList.toggle('shut', shut);
+          if (shown === !pad.hidden) return;
+          pad.hidden = !shown;
+          if (shown) look();
+          else press(0);
+        };
+        // At both the picture and the buttons under it.
+        var look = () => {
+          if (!pad.hidden && !document.fullscreenElement && matchMedia('(orientation: portrait)').matches)
+            pad.parentElement.scrollIntoView({ block: 'start' });
+        };
+        document.addEventListener('fullscreenchange', () => setTimeout(look, 500));
+        setInterval(show, 250);
+        ['gamepadconnected', 'gamepaddisconnected'].forEach((type) => window.addEventListener(type, show));
+
+        // A finger stays with the group it came down on, and slides between its buttons. Between two of
+        // them it holds both, in a narrower range for the ones on the right.
+        var buttonsUnder = (touch) => {
+          var group = touch.target.closest('#pad > div'), bits = 0;
+          if (!group.classList.contains('cluster')) return group.firstElementChild.dataset.bit === undefined ? 0 : 1 << group.firstElementChild.dataset.bit;
+          var box = group.getBoundingClientRect();
+          var x = touch.clientX - box.x - box.width / 2, y = touch.clientY - box.y - box.height / 2, far = Math.hypot(x, y);
+          if (far < box.width * .08) return 0;
+          var least = far * (group.classList.contains('arrows') ? .38 : .5);
+          var add = (name) => { bits |= 1 << group.querySelector(name).dataset.bit; };
+          if (y < -least) add('.n');
+          if (y > least) add('.s');
+          if (x < -least) add('.w');
+          if (x > least) add('.e');
+          return bits;
+        };
+        var update = (e) => {
+          e.preventDefault();
+          // Fingers stay with buttons that aren't there any more.
+          var there = (t) => pad.contains(t.target) && t.target.getClientRects().length;
+          press(Array.from(e.touches).filter(there).reduce((mask, t) => mask | buttonsUnder(t), 0));
+        };
+        ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach((type) => pad.addEventListener(type, update, { passive: false }));
+        pad.addEventListener('contextmenu', (e) => e.preventDefault());
+        window.addEventListener('blur', () => press(0));
+        // What Esc does on a keyboard.
+        pad.querySelector('.menu').addEventListener('touchstart', () => {
+          var key = (type) => window.dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+          key('keydown');
+          setTimeout(() => key('keyup'), 100);
+        });
+      }
 
       // Android gives the buttons of a headset, and the "play" many speakers send when they connect, to
       // the app that played last. A page with nothing but Web Audio isn't one, so a speaker started the
@@ -407,6 +586,77 @@
         navigator.mediaSession.setActionHandler('pause', () => { pause(''); follow(); });
       }
 
+      // For links with measure in them. Returns what to call once the program is loaded: that lets it run for ten
+      // seconds, measures twelve more, then stops it and shows how fast it ran.
+      function measureSpeed(program) {
+        var clock = 33868800, settle = 10, length = 12;
+        var calls = 0, busy = 0, longest = 0, began = null, start = null, last = 0, watch = null;
+        // Every frame starts with one of these, and nearly all of the emulator's work is in them.
+        var request = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (callback) => request((time) => {
+          var from = performance.now();
+          callback(time);
+          var took = performance.now() - from;
+          calls++;
+          busy += took;
+          longest = Math.max(longest, took);
+        });
+        var show = (now) => {
+          clearInterval(watch);
+          var time = now.time - start.time, picture = document.getElementById('canvas');
+          // Most browsers also say they are others, so the order counts.
+          var browser = ['FxiOS', 'CriOS', 'Edg\\w*', 'Firefox', 'Chrome', 'Version']
+            .map((name) => navigator.userAgent.match(new RegExp('(' + name + ')/(\\d+)'))).find((found) => found);
+          var names = { FxiOS: 'Firefox', CriOS: 'Chrome', Version: 'Safari' };
+          var measured = {
+            speed: (now.cycles - start.cycles) / clock / time, refreshes: calls / time,
+            busy: busy / time / 1000, average: busy / calls, longest,
+          };
+          var lines = [
+            'Speed: ' + (measured.speed * 100).toFixed(1) + '%',
+            'Busy: ' + (measured.busy * 100).toFixed(0) + '% of the time',
+            'Screen refreshes a second: ' + measured.refreshes.toFixed(1),
+            'Work for each: ' + measured.average.toFixed(1) + ' ms, at most ' + longest.toFixed(0) + ' ms',
+            'Drawn at ' + picture.width + 'x' + picture.height,
+          ];
+          if (!calls) lines = ['The emulator stopped.'];
+          if (browser) lines.push((names[browser[1]] || browser[1].replace(/^Edg.*/, 'Edge')) + ' ' + browser[2]);
+          Module.ccall('pcsxPause', null, ['string'], ['']);
+          var result = document.createElement('div');
+          result.id = 'measured';
+          result.textContent = [program].concat(lines).join('\n');
+          document.getElementById('controls').before(result);
+          var look = () => result.scrollIntoView({ block: 'center' });
+          look();
+          window.pcsxMeasured = measured;
+          document.removeEventListener('fullscreenchange', again);
+          if (!document.fullscreenElement) return;
+          document.addEventListener('fullscreenchange', () => setTimeout(look, 500), { once: true });
+          document.exitFullscreen();
+        };
+        var again = () => { began = start = null; };
+        // Starts over when the program was stopped or out of sight for a moment, or the machine was reset.
+        var look = () => {
+          if (!window.pcsxReady || document.visibilityState !== 'visible' || !Module.ccall('pcsxIsRunning', 'number', [], []))
+            return again();
+          var now = { time: performance.now() / 1000, cycles: Module.ccall('pcsxGetCycles', 'number', [], []) };
+          if (now.cycles < last) again();
+          last = now.cycles;
+          if (!began) began = now;
+          // On a slow machine ten seconds can still be the BIOS's logo.
+          if (!start && now.time - began.time >= settle && (now.cycles - began.cycles >= clock * settle / 2 || !calls)) {
+            start = now;
+            calls = busy = longest = 0;
+          } else if (start && now.time - start.time >= length) {
+            show(now);
+          }
+        };
+        return () => {
+          document.addEventListener('fullscreenchange', again);
+          watch = setInterval(look, 50);
+        };
+      }
+
       window.onerror = window.onunhandledrejection = () => {
         // TODO: do not warn on ok events like simulating an infinite loop or exitStatus
         setStatus('Exception thrown, see JavaScript console');
@@ -415,6 +665,10 @@
           if (text) console.error('[post-exception status] ' + text);
         };
       };
+
+      // The files a cue sheet names.
+      var cueTracks = (sheet) => Array.from(
+        new TextDecoder().decode(sheet).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim), (m) => m[1]);
 
       // Booting from the address: ?exe=, ?iso= or ?cue= name what to boot, ?pcdrv= a zip unpacked as
       // the PCdrv directory, and ?bundle= a single zip holding both, booting ?boot= inside it, or
@@ -426,7 +680,7 @@
       (() => {
         var params = new URLSearchParams(location.search);
         var sources = ['exe', 'iso', 'cue', 'pcdrv', 'bundle'];
-        var flags = new Map([['fastboot', '-fastboot'], ['no-fastboot', '-no-fastboot'], ['8mb', '-8mb'], ['fullscreen', 'fullscreen']]);
+        var flags = new Map([['fastboot', '-fastboot'], ['no-fastboot', '-no-fastboot'], ['8mb', '-8mb'], ['fullscreen', 'fullscreen'], ['measure', 'measure']]);
 
         // What the address holds is only ever shown through textContent.
         var addNote = (id, text, bad) => {
@@ -456,9 +710,15 @@
           applied = applied.filter((a) => !/fastboot$/.test(a));
           addNote('conflictingFlags', 'fastboot and no-fastboot contradict each other, so neither is applied.', true);
         }
-        // Not an argument: the page itself does this one, once the emulator is there to start.
-        var waitForTap = applied.includes('fullscreen');
-        applied = applied.filter((a) => a !== 'fullscreen');
+        // Not arguments: the page itself does these, once the emulator is there to start.
+        var waitForTap = applied.includes('fullscreen') || applied.includes('measure');
+        var measure = null;
+        if (applied.includes('measure')) {
+          var program = ['bundle', 'exe', 'iso', 'cue'].map((k) => params.get(k)).find((v) => v);
+          if (program) measure = measureSpeed(program.split('/').pop());
+          else addNote('nothingToMeasure', 'There is no program in the address to measure.', true);
+        }
+        applied = applied.filter((a) => a !== 'fullscreen' && a !== 'measure');
         var play = document.getElementById('play');
         var showPlay = (shown) => {
           play.hidden = !shown;
@@ -564,8 +824,7 @@
           var name = base.pathname.split('/').pop() || 'disc.iso';
           write('/web/disc/' + name, data);
           if (!/\.cue$/i.test(name)) return '/web/disc/' + name;
-          var tracks = Array.from(new TextDecoder().decode(data).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim),
-                                  (m) => m[1]);
+          var tracks = cueTracks(data);
           var outside = tracks.find((t) => t.split(/[\\/]/).some((part) => part === '..' || part === ''));
           if (outside) throw new Error('The cue sheet names a file outside its own directory: ' + outside);
           // Track names are file names: a '#', a '%' or an 'https:' in one means nothing special.
@@ -622,6 +881,7 @@
           Promise.resolve().then(boot).then((args) => {
             argv.push(...args);
             console.log('Booting with ' + argv.join(' '));
+            if (measure) measure();
             var from = given.map((k) => new URL(params.get(k), location.href).href).join(' and ');
             addNote('bootFrom', 'Loaded from ' + from + '.' + (flagsLine && ' ' + flagsLine));
           }).catch((e) => {
@@ -632,6 +892,122 @@
             if (flagsLine) addNote('bootFrom', flagsLine);
           }).finally(() => removeRunDependency('web-boot'));
         });
+      })();
+    </script>
+    <script type='text/javascript'>
+      // What the emulator needs from the browser for its links and its clipboard. A browser wants a click for
+      // both, and the emulator acts on one in a later frame. Most still take that for the same click. Where one
+      // doesn't, the page asks for another, on something of its own. A modal dialog, since only that is seen
+      // over a full-screen canvas.
+      (() => {
+        var ask = (text, act) => {
+          document.getElementById('ask')?.remove();
+          var dialog = document.createElement('dialog'), p = document.createElement('p'), close = document.createElement('button');
+          dialog.id = 'ask';
+          p.textContent = text;
+          close.type = 'button';
+          close.textContent = 'Close';
+          close.addEventListener('click', () => dialog.close());
+          dialog.append(p, act, ' ', close);
+          act.addEventListener('click', () => dialog.close());
+          dialog.addEventListener('close', () => dialog.remove());
+          // SDL takes the keys of the whole window. It gets to know which are let go, since that can be the ones
+          // that asked for this.
+          for (var type of ['keydown', 'keypress']) dialog.addEventListener(type, (e) => e.stopPropagation());
+          // The pointer of a program that has it for itself can't click here.
+          document.exitPointerLock?.();
+          document.body.append(dialog);
+          dialog.showModal();
+          act.focus();
+        };
+
+        Module.pcsxOpenUrl = (url) => {
+          if (!/^https?:\/\//i.test(url)) return;
+          // With noopener there would be no telling whether it worked.
+          var opened = window.open(url, '_blank');
+          if (opened) {
+            opened.opener = null;
+            return;
+          }
+          var link = document.createElement('a');
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = 'Open it';
+          ask('The browser did not let the emulator open ' + url, link);
+        };
+
+        // Set while the system's clipboard misses the last thing copied in the emulator.
+        var missing = false;
+        var write = async (type, data) => {
+          if (type === 'text/plain') await navigator.clipboard.writeText(data);
+          else await navigator.clipboard.write([new ClipboardItem({ [type]: new Blob([data], { type }) })]);
+          missing = false;
+        };
+        // The old way, which also works where a frame wasn't given the clipboard, but only within a click.
+        var writeInClick = (text) => {
+          var area = document.createElement('textarea');
+          area.value = text;
+          document.getElementById('ask').append(area);
+          area.select();
+          var worked = document.execCommand('copy');
+          area.remove();
+          missing = !worked;
+          return worked;
+        };
+        Module.pcsxCopy = (type, data) => {
+          missing = true;
+          var askFirst = (why, e) => {
+            console.log(why, e.message);
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Copy';
+            ask(why, button);
+            // Ahead of the listener that closes the dialog.
+            button.addEventListener('click', () => {
+              if (type === 'text/plain' && writeInClick(data)) return;
+              write(type, data).catch((e) => askFirst('That did not work either. The browser refuses to copy this.', e));
+            }, true);
+          };
+          write(type, data).catch((e) => askFirst('The browser did not let the emulator copy to the clipboard.', e));
+        };
+
+        // The text of a paste only comes with the browser's paste event, which follows the key, on a Mac after
+        // some time. So SDL gets the key once the text is there, or shortly after if there is none.
+        var held = null, timer;
+        var release = () => {
+          clearTimeout(timer);
+          var { target, event } = held ?? {};
+          held = null;
+          target?.dispatchEvent(event);
+        };
+        var letGo = (e) => e.target.dispatchEvent(new KeyboardEvent('keyup', e));
+        var elsewhere = (e) => e.target !== document.getElementById('canvas') && e.target.closest?.('input, textarea, dialog');
+        window.addEventListener('keydown', (e) => {
+          if (!e.isTrusted || elsewhere(e)) return;
+          release();
+          // A Mac doesn't tell when a key is let go while Command is down.
+          if (e.metaKey && e.key !== 'Meta' && !e.repeat) setTimeout(() => letGo(e), 150);
+          var paste = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v' || e.shiftKey && e.key === 'Insert';
+          if (!paste) return;
+          held = { target: e.target, event: new KeyboardEvent('keydown', e) };
+          e.stopImmediatePropagation();
+          timer = setTimeout(release, 100);
+        }, true);
+        window.addEventListener('keyup', (e) => { if (e.isTrusted) release(); }, true);
+        window.addEventListener('blur', () => {
+          clearTimeout(timer);
+          held = null;
+          missing = false;
+        });
+        for (var type of ['copy', 'cut']) document.addEventListener(type, () => { missing = false; });
+        window.addEventListener('paste', (e) => {
+          if (elsewhere(e)) return;
+          var text = e.clipboardData.getData('text/plain');
+          // Nothing to paste is what pastes then, not something older.
+          if (!missing && globalThis.pcsxReady) Module.ccall('pcsxPaste', null, ['string'], [text]);
+          release();
+        }, true);
       })();
     </script>
     {{{ SCRIPT }}}
@@ -645,12 +1021,22 @@
       // .cue finds the .bin files it names, then the cue (or the only file) is opened the way a
       // desktop drop is. This replaces SDL's own drop handling, which puts every dropped file in
       // a directory of its own.
-      var loadCount = 0;
-      function loadFiles(files) {
+      var loadCount = 0, opened = 0, addressReplaced = false;
+      // Names of files are only ever shown through textContent.
+      function loadFailed(why) {
+        var note = document.getElementById('loadError') || document.createElement('p');
+        note.id = 'loadError';
+        note.className = 'note bad';
+        note.textContent = why;
+        document.getElementById('controls').before(note);
+      }
+      // mayOpen is asked once more when the files are read, which can take a while.
+      function loadFiles(files, mayOpen = () => true) {
         var list = Array.from(files || []);
         if (!list.length) return;
+        document.getElementById('loadError')?.remove();
         if (!window.pcsxReady) {
-          (window.pcsxPending = window.pcsxPending || []).push(list);
+          (window.pcsxPending = window.pcsxPending || []).push([list, mayOpen]);
           return;
         }
         var dir = '/tmp/load/' + (loadCount++);
@@ -659,10 +1045,44 @@
         Promise.all(list.map((f) => f.arrayBuffer().then((b) => FS.writeFile(dir + '/' + f.name, new Uint8Array(b)))))
           .then(() => {
             var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
+            // A page can't reach the files next to the one it was given.
+            var missing = !/\.cue$/i.test(pick.name) ? [] :
+              cueTracks(FS.readFile(dir + '/' + pick.name)).map((t) => t.split(/[\\/]/).pop())
+                .filter((t) => !list.some((f) => f.name.toLowerCase() === t.toLowerCase()));
+            if (missing.length) return loadFailed(pick.name + ' also needs ' + missing.join(', ') + '. Pick or drop them together.');
+            if (!mayOpen(pick.name)) return list.forEach((f) => FS.unlink(dir + '/' + f.name));
+            addressReplaced = true;
+            opened++;
             Module.ccall('pcsxOpenFile', null, ['string'], [dir + '/' + pick.name]);
           })
-          .catch((e) => console.error('Loading ' + list.map((f) => f.name).join(', ') + ' failed:', e));
+          .catch((e) => loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message));
       }
+      // As an installed app: links to this page and files from the system come to the window that is there.
+      // Nothing takes the place of a program without asking.
+      if (window.launchQueue) launchQueue.setConsumer((launch) => {
+        var started = () => window.pcsxReady && Module.ccall('pcsxGetCycles', 'number', [], []) > 0;
+        // One answer is for what ran then.
+        var answer, answeredFor;
+        var mayOpen = (what) => {
+          if (!started() || (answer && answeredFor === opened)) return true;
+          answeredFor = opened;
+          return answer = confirm('Stop what is running here and open ' + what + '?');
+        };
+        if (launch.files && launch.files.length) {
+          Promise.all(launch.files.map((handle) => handle.getFile())).then((files) => {
+            if (mayOpen(files.map((f) => f.name).join(', '))) loadFiles(files, mayOpen);
+          }).catch((e) => loadFailed('Could not open the file: ' + e.message));
+          return;
+        }
+        // Its icon only brings the app to the front, and so does the link this window came from.
+        var target = launch.targetURL && new URL(launch.targetURL);
+        if (!target || target.origin !== location.origin || !target.search) return;
+        if (target.href === location.href && !addressReplaced) return;
+        // Where it all comes from, as anybody can make a link.
+        var from = ['bundle', 'exe', 'iso', 'cue', 'pcdrv'].flatMap((k) => target.searchParams.getAll(k)).filter((v) => v)
+          .map((v) => URL.canParse(v, target) ? new URL(v, target).href : v);
+        if (mayOpen(from.join(' and ') || target.href)) location.assign(target);
+      });
       document.getElementById('loadFiles').addEventListener('change', (e) => {
         loadFiles(e.target.files);
         e.target.value = '';

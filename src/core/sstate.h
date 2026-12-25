@@ -401,6 +401,9 @@ typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("rx_fifo"), 86> SIOR
 typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("rx_fifo_count"), 87> SIORxFifoCount;
 // The byte written last: it is still to be sent while the transmitter is disabled.
 typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("data_reg"), 88> SIODataReg;
+// The byte each memory card answers with at its next exchange: port 1, port 2, then the multitap slots in the
+// order of SIO::m_tapMemoryCard. A state without them leaves the cards at FFh, their answer when idle.
+typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("mcd_replies"), 91> SIOMCDReplies;
 
 typedef Protobuf::Message<
     TYPESTRING("SIO"), SIOBuffer, SIOStatusReg, SIOModeReg, SIOCtrlReg, SIOBaudReg, SIOBufferMaxIndex, SIOBufferIndex,
@@ -417,7 +420,8 @@ typedef Protobuf::Message<
     SIOMCD2CDirectoryFlag, SIOMCD2CChecksumIn, SIOMCD2CChecksumOut, SIOMCD2CCommandTicks, SIOMCD2CCurrentCommand,
     SIOMCD2CSector, SIOMCD2CDataOffset, SIOMCD2DTempBuffer, SIOMCD2DDirectoryFlag, SIOMCD2DChecksumIn,
     SIOMCD2DChecksumOut, SIOMCD2DCommandTicks, SIOMCD2DCurrentCommand, SIOMCD2DSector, SIOMCD2DDataOffset, SIOPad1,
-    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg>
+    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg,
+    SIOMCDReplies>
     SIO;
 typedef Protobuf::MessageField<SIO, TYPESTRING("sio"), 7> SIOField;
 // skip id 8
@@ -435,10 +439,10 @@ typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("cycle_start"), 8> RcntCycl
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("gate_started"), 9> RcntGateStarted;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("rate_den"), 10> RcntRateDen;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("start_frac"), 11> RcntStartFrac;
-typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("pause_until"), 12> RcntPauseUntil;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("blank_end"), 12> RcntBlankEnd;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("hold_from"), 13> RcntHoldFrom;
 typedef Protobuf::Message<TYPESTRING("Rcnt"), RcntMode, RcntTarget, RcntRate, RcntIRQ, RcntCounterState, RcntIRQState,
-                          RcntCycle, RcntCycleStart, RcntGateStarted, RcntRateDen, RcntStartFrac, RcntPauseUntil,
+                          RcntCycle, RcntCycleStart, RcntGateStarted, RcntRateDen, RcntStartFrac, RcntBlankEnd,
                           RcntHoldFrom>
     Rcnt;
 typedef Protobuf::RepeatedField<Rcnt, 4, TYPESTRING("rcnts"), 1> Rcnts;
@@ -516,7 +520,12 @@ typedef Protobuf::Message<TYPESTRING("Calls"), Calls, LowSP, HighSP, PresumedRA,
 
 typedef Protobuf::RepeatedVariableField<CallStack, TYPESTRING("CallStacks"), 1> CallStacksMessageField;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("currentSP"), 2> CallStacksCurrentSP;
-typedef Protobuf::Message<TYPESTRING("CallStacks"), CallStacksMessageField, CallStacksCurrentSP> CallStacks;
+// Whether every call is known. States without has_complete infer it from there being any call stack.
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("complete"), 3> CallStacksComplete;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("has_complete"), 4> HasCallStacksComplete;
+typedef Protobuf::Message<TYPESTRING("CallStacks"), CallStacksMessageField, CallStacksCurrentSP, CallStacksComplete,
+                          HasCallStacksComplete>
+    CallStacks;
 typedef Protobuf::MessageField<CallStacks, TYPESTRING("callstacks"), 14> CallStacksField;
 
 typedef Protobuf::FieldPtr<Protobuf::FixedBytes<16>, TYPESTRING("payload"), 1> CDQueuePayload;
@@ -602,6 +611,8 @@ typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("skipCommandCycle"), 61>
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("hasSkipCommands"), 62> CDHasSkipCommands;
 typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("unlockStep"), 63> CDUnlockStep;
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("unlocked"), 64> CDUnlocked;
+typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("xaHeader"), 66> CDXAHeader;
+typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("spinUpUntil"), 65> CDSpinUpUntil;
 typedef Protobuf::Message<
     TYPESTRING("CDRom"), CDDataFIFO, CDDataFIFOIndex, CDDataFIFOSize, CDDataFIFOPending, CDRegisterAddress, CDMotorOn,
     CDSpeedChanged, CDInvalidLocL, CDDataRequested, CDSubheaderFilter, CDRealtime, CDReadingState, CDStartPlaying,
@@ -612,7 +623,7 @@ typedef Protobuf::Message<
     CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset,
     CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending, CDSkipBackward, CDSkipPlayed,
     CDFirstSectorPlayed, CDHasFirstSectorPlayed, CDSkipCommands, CDSkipCommandCycle, CDHasSkipCommands, CDUnlockStep,
-    CDUnlocked>
+    CDUnlocked, CDXAHeader, CDSpinUpUntil>
     CDRom;
 typedef Protobuf::MessageField<CDRom, TYPESTRING("cdrom"), 15> CDRomField;
 

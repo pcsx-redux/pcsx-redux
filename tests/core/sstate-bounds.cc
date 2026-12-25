@@ -25,6 +25,7 @@
 #include <memory>
 #include <string>
 
+#include "core/callstacks.h"
 #include "core/cdrom.h"
 #include "core/gpu.h"
 #include "core/pad.h"
@@ -279,4 +280,31 @@ TEST_F(SaveStateBounds, StateWithoutRamIsRefused) {
     EXPECT_FALSE(SaveStates::load(cut));
     EXPECT_EQ(regs.GPR.n.s0, 0x12345678u);
     EXPECT_TRUE(SaveStates::load(state));
+}
+
+// Call stacks say whether calls are missing from them, and a state brings that along with them.
+TEST_F(SaveStateBounds, CallStacksStayAsCompleteAsTheyWere) {
+    auto& callStacks = *g_emulator->m_callStacks;
+    const std::string fresh = SaveStates::save();
+    callStacks.offsetSP(0x801ffff0, -32);
+    const std::string complete = SaveStates::save();
+    callStacks.setTracking(false);
+    callStacks.setTracking(true);
+    ASSERT_FALSE(callStacks.complete());
+    const std::string incompleteAndEmpty = SaveStates::save();
+    callStacks.offsetSP(0x801ffff0, -32);
+    const std::string incomplete = SaveStates::save();
+
+    for (const auto* state : {&fresh, &incomplete, &complete, &incompleteAndEmpty}) {
+        ASSERT_TRUE(SaveStates::load(*state));
+        EXPECT_EQ(callStacks.complete(), state == &fresh || state == &complete);
+        EXPECT_EQ(callStacks.getCallstacks().empty(), state == &fresh || state == &incompleteAndEmpty);
+    }
+
+    // From before they said so, having any is what counts. This is has_complete = false, in the field callstacks.
+    const std::string end("\x72\x02\x20\x00", 4);
+    ASSERT_TRUE(SaveStates::load(fresh + end));
+    EXPECT_FALSE(callStacks.complete());
+    ASSERT_TRUE(SaveStates::load(incomplete + end));
+    EXPECT_TRUE(callStacks.complete());
 }

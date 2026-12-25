@@ -179,9 +179,6 @@
     <ClCompile Include="..\..\src\core\guest-command.cc" />
     <ClCompile Include="..\..\src\core\psxhw.cc" />
     <ClCompile Include="..\..\src\core\psxinterpreter.cc" />
-    <ClCompile Include="..\..\src\core\wasm-jit.cc" />
-    <ClCompile Include="..\..\src\core\wasm-jit-browser.cc" />
-    <ClCompile Include="..\..\src\core\wasm-jit-none.cc" />
     <ClCompile Include="..\..\src\core\gte-write-to-use-model.cc" />
     <ClCompile Include="..\..\src\core\psxmem.cc" />
     <ClCompile Include="..\..\src\core\pcdrv-net-wasm.cc" />
@@ -257,9 +254,9 @@
     <ClInclude Include="..\..\src\core\psxcounters.h" />
     <ClInclude Include="..\..\src\core\psxdma.h" />
     <ClInclude Include="..\..\src\core\psxhw.h" />
+    <ClInclude Include="..\..\src\core\psxinterpreter.h" />
     <ClInclude Include="..\..\src\core\psxmem.h" />
     <ClInclude Include="..\..\src\core\r3000a.h" />
-    <ClInclude Include="..\..\src\core\wasm-jit.h" />
     <ClInclude Include="..\..\src\core\ramlogger.h" />
     <ClInclude Include="..\..\src\core\screenshot.h" />
     <ClInclude Include="..\..\src\core\sio.h" />

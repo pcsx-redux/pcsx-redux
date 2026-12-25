@@ -110,7 +110,7 @@ void DynaRecCPU::makeSymbols() {
 
     REGISTER_FUNCTION(exceptionWrapper, "fire_exception");
     REGISTER_FUNCTION(signalShellReached, "signal_shell_reached");
-    REGISTER_FUNCTION(recErrorWrapper, "recompiler_error_wrapper");
+    REGISTER_FUNCTION(invalidBlockWrapper, "invalid_block_wrapper");
     REGISTER_FUNCTION(recRecompileWrapper, "recompiler_compile_wrapper");
 
     m_symbols += fmt::format("{} dispatcher_entry\n", (void*)m_dispatcher);

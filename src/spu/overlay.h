@@ -85,7 +85,7 @@ class OverlayVoice {
         m_entry = entry;
         m_ratio = entry ? entry->ratio * std::exp2((originalNote - 60.0) / 12.0) : 1.0;
         m_pos = 0;
-        m_ended = false;
+        m_ended = m_looped = false;
     }
     void reset() {
         m_pack.reset();
@@ -104,6 +104,7 @@ class OverlayVoice {
     double m_ratio = 1.0;
     double m_pos = 0;
     bool m_ended = false;
+    bool m_looped = false;
 };
 
 }  // namespace SPU

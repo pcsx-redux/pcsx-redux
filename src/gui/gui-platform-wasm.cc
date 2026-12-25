@@ -34,7 +34,9 @@ SOFTWARE.
 #include <deque>
 #include <string>
 
+#include "core/pad.h"
 #include "core/psxemulator.h"
+#include "core/r3000a.h"
 #include "core/spu.h"
 #include "core/system.h"
 #include "gui/gui-platform.h"
@@ -119,6 +121,22 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxRestoreWindow() {
 // Whether a program runs, which is not yet so while the BIOS only does to load one that will wait.
 extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsRunning() {
     return PCSX::g_system->running() && !(PCSX::g_gui && PCSX::g_gui->m_exeToLoad.loadingToPause());
+}
+
+// The emulated CPU's clock, for the page to tell how fast the emulation goes. A number in JavaScript holds it
+// exactly for eight years of play.
+extern "C" EMSCRIPTEN_KEEPALIVE double pcsxGetCycles() {
+    return double(uint64_t(PCSX::g_emulator->m_cpu->m_regs.cycle));
+}
+
+// Whether the menu bar is there, which Esc and the touch pad's MENU switch.
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsMenuShown() {
+    return PCSX::g_gui && PCSX::g_gui->isMenuShown();
+}
+
+// The buttons held on the page's touch pad, see Pads::setTouchButtons.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetTouchButtons(int pressed) {
+    PCSX::g_emulator->m_pads->setTouchButtons(pressed);
 }
 
 // Called by the page when it is hidden or about to go away. The settings file lives in the

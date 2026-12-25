@@ -99,14 +99,14 @@ class Interpolator {
         m_advanced[1] = m_advanced[0];
         m_advanced[0] = m_sinc;
     }
-    // The last `count` calls of advance(), one or two, should have been by this much. Only before the next
-    // sample is taken. Returns how much more that is. The position can end up before samples already
+    // The last `count` calls of advance(), one or two, should have been by these, the last one first. Only
+    // before the next sample is taken. Returns how much more that is. The position can end up before samples already
     // taken, which getVal() still has.
-    int32_t advanceAgain(int32_t step, int count) {
+    int32_t advanceAgain(const int32_t* steps, int count) {
         int32_t more = 0;
         for (int i = 0; i < count && m_advanced[i] != kNotAdvanced; i++) {
-            more += step - m_advanced[i];
-            m_advanced[i] = step;
+            more += steps[i] - m_advanced[i];
+            m_advanced[i] = steps[i];
         }
         m_spos += more;
         return more;
@@ -128,15 +128,6 @@ class Interpolator {
     int32_t step() const { return m_sinc; }
     int32_t position() const { return m_spos; }
 
-    // The noise generator substitutes its own level for the decoded sample. The
-    // no/simple modes read their input from the current-sample slot, so it has to
-    // land there rather than being returned; gauss/cubic weight their own window
-    // and want nothing parked. This used to be a write to SB[29] from inside the
-    // noise generator, which reached into state that is now ours.
-    void parkExternalSample(int32_t level, int interpolationType) {
-        if (interpolationType < 2) m_state[1] = level;
-    }
-
     // A psx-pitch change happened: in simple-interpolation mode, flag that the
     // step must be recomputed on the next pass.
     void onFrequencyChanged(int interpolationType) {
@@ -150,6 +141,9 @@ class Interpolator {
     // Produce one resampled output sample at the current fractional pitch
     // position (gauss/cubic) / pitch increment (linear).
     int getVal(int interpolationType);
+
+    // What it was, or would have been, `count` calls of advance() ago, one or two.
+    int valueBefore(int count, int interpolationType);
 
     // The slots of the buffer that older states do not have: the last two steps and the samples taken.
     static constexpr int kSteppedSlot = 41;
@@ -168,8 +162,8 @@ class Interpolator {
     }
     void loadFrom(const Protobuf::Int32 *sb, const Protobuf::Int32 &spos, const Protobuf::Int32 &sinc) {
         for (int i = 0; i < kStateSlots; i++) m_state[i] = sb[28 + i].value;
-        // Four samples ahead at most, or as many back: the queue has no more than that.
-        m_spos = std::clamp<int32_t>(spos.value, -4 * kUnity, 5 * kUnity - 1);
+        // Ahead by the two steps that advanceAgain() can put in the place of others, at most.
+        m_spos = std::clamp<int32_t>(spos.value, -(kMaxPitch << 5), kUnity + (kMaxPitch << 5) - 1);
         m_sinc = std::clamp<int32_t>(sinc.value, 0, kMaxPitch << 4);
         // Older states have neither, see loadedAdvanced().
         for (int i = 0; i < 2; i++)
@@ -177,11 +171,6 @@ class Interpolator {
         for (unsigned i = 0; i < kSavedHistory; i++)
             m_history[(m_historyAt + ~i) % kHistory] = sb[kHistorySlot + i].value;
     }
-    // The last step taken, or the one before it, and `none` if there is none since the key-on.
-    int32_t advanced(int which, int32_t none) const {
-        return m_advanced[which] == kNotAdvanced ? none : m_advanced[which];
-    }
-
     // Post-load fixup. A state does not record which interpolation mode wrote it.
     // Under gauss/cubic, m_state[0] is the ring write index, saved with the window
     // it addresses, and must survive the load; the taps mask it (& 3), so any

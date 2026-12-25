@@ -17,15 +17,19 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#include "core/wasm-jit.h"
+#include "gtest/gtest.h"
+#include "main/main.h"
 
-// Only a browser can run what WasmJit makes.
-#ifndef __EMSCRIPTEN__
+TEST(FetchFaults, Interpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/fetch-faults.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}
 
-bool PCSX::WasmJit::available() { return false; }
-void PCSX::WasmJit::instantiate(uint32_t, const std::vector<uint8_t>&, const std::vector<uint32_t>&, const uint32_t*,
-                                uint32_t) {}
-uint32_t PCSX::WasmJit::growTable(uint32_t) { return 0; }
-void PCSX::WasmJit::recordState(const psxRegisters&) {}
-
-#endif  // !__EMSCRIPTEN__
+TEST(FetchFaults, Dynarec) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-dofile",
+                        "tests/lua/fetch-faults.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}

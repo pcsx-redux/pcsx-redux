@@ -171,6 +171,16 @@ void PCSX::SPU::Interpolator::loadedAdvanced(int count, int interpolationType) {
     }
 }
 
+int PCSX::SPU::Interpolator::valueBefore(int count, int interpolationType) {
+    // The ramp of the simple one has no way back.
+    if (interpolationType == 1) return m_state[1];
+    const int32_t now = m_spos;
+    for (int i = 0; i < count && m_advanced[i] != kNotAdvanced; i++) m_spos -= m_advanced[i];
+    const int value = getVal(interpolationType);
+    m_spos = now;
+    return value;
+}
+
 ////////////////////////////////////////////////////////////////////////
 
 int PCSX::SPU::Interpolator::getVal(int interpolationType) {

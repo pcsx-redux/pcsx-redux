@@ -70,7 +70,11 @@ std::shared_ptr<const PCSX::SPU::Overlay> PCSX::SPU::Overlay::fromSF2(const uint
 }
 
 int32_t PCSX::SPU::OverlayVoice::next(int32_t step) {
-    if (!m_entry || m_ended) return 0;
+    if (!m_entry) return 0;
+    if (m_ended) {
+        advance(step);
+        return 0;
+    }
     const auto& pcm = m_entry->pcm;
     const size_t i = size_t(m_pos);
     const double frac = m_pos - double(i);
@@ -84,14 +88,20 @@ int32_t PCSX::SPU::OverlayVoice::next(int32_t step) {
 }
 
 void PCSX::SPU::OverlayVoice::advance(int32_t step) {
-    if (!m_entry || m_ended) return;
+    if (!m_entry) return;
     const auto& pcm = m_entry->pcm;
-    m_pos = std::max(m_pos + double(step) / 65536.0 * m_ratio, 0.0);
+    m_pos += double(step) / 65536.0 * m_ratio;
     if (m_entry->loops) {
         const double length = m_entry->loopEnd - m_entry->loopStart;
-        while (m_pos >= m_entry->loopEnd) m_pos -= length;
-    } else if (m_pos >= double(pcm.size())) {
+        while (m_pos >= m_entry->loopEnd) {
+            m_pos -= length;
+            m_looped = true;
+        }
+        // Back over the jump, for a step that is taken back.
+        while (m_looped && m_pos < m_entry->loopStart) m_pos += length;
+    } else {
         // Silence, not the original, for the rest of the note.
-        m_ended = true;
+        m_ended = m_pos >= double(pcm.size());
     }
+    m_pos = std::max(m_pos, 0.0);
 }

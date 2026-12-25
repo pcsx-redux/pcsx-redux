@@ -35,6 +35,7 @@ SOFTWARE.
 #include <uv.h>
 
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -106,7 +107,7 @@ class UvThreadOp : public UvThreadOpListType::Node {
 
   protected:
     static uv_loop_t s_uvLoop;
-    uint8_t* m_cache = nullptr;
+    std::atomic<uint8_t*> m_cache = nullptr;
     std::atomic<float> m_cacheProgress = 0.0;
     std::promise<void> m_cacheBarrier;
     // A promise hands out one future; every wait on the barrier goes through this shared one.
@@ -222,7 +223,7 @@ class UvFile : public File, public UvThreadOp {
   private:
     virtual void closeInternal() final override;
     // A download fills its own cache; startCaching() on one throws.
-    virtual bool canCache() const override { return !m_download; }
+    virtual bool canCache() const override { return !m_download && (m_handle >= 0); }
     void openwrapper(const char* filename, int flags);
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
@@ -238,7 +239,9 @@ class UvFile : public File, public UvThreadOp {
                                               curl_off_t ulnow);
     void cacheCallbackSetup(std::function<void()>&& callbackDone, uv_loop_t* otherLoop);
 
-    bool m_failed = true;
+    // The uv thread writes these two while it caches or downloads.
+    std::atomic<bool> m_failed = true;
+    std::atomic<size_t> m_size = 0;
     bool m_download = false;
     std::atomic<bool> m_cancelDownload = false;
     // Shared with the completion handler on the caller's loop. close() clears file under the lock, so a
@@ -255,7 +258,6 @@ class UvFile : public File, public UvThreadOp {
     std::optional<Identity> m_identity;
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
-    size_t m_size = 0;
     uv_file m_handle = -1;  // ugh
     CURL* m_curlHandle = nullptr;
     uv_buf_t m_cacheBuf;
@@ -264,7 +266,10 @@ class UvFile : public File, public UvThreadOp {
     // What m_cache can hold while a download fills it. Only touched from the uv thread.
     size_t m_cacheCapacity = 0;
     struct PendingCloseInfo {
-        unsigned pendingWrites = 0;
+        // libuv's threads run file operations in any order, so there is one write at a time, and what was asked for
+        // after it waits here.
+        bool writing = false;
+        std::deque<std::function<void()>> waiting;
         bool closePending = false;
         // First error from a queued write, or 0.
         int error = 0;
@@ -278,8 +283,9 @@ class UvFile : public File, public UvThreadOp {
         uv_file handle;
         PendingCloseInfo* pendingCloseInfo;
     };
+    static void afterWrites(PendingCloseInfo* pendingCloseInfo, std::function<void()>&& operation);
     static void queueWrite(uv_loop_s* loop, WriteInfo* info, size_t offset);
-    static void writeDone(WriteInfo* info, uv_loop_s* loop, ssize_t result);
+    static void writeDone(WriteInfo* info, ssize_t result);
     static void closeUVHandle(uv_file handle, uv_loop_s* loop, PendingCloseInfo* pendingCloseInfo);
     PendingCloseInfo* m_pendingCloseInfo = nullptr;
     std::promise<int>* m_closeWaiter = nullptr;
@@ -472,12 +478,16 @@ class UvHttpRequest : public UvThreadOp {
     virtual void downloadDone(CURLMsg* message) override;
     void begin();
     void finish();
+    void wakeCaller();
     static size_t writeTrampoline(char* ptr, size_t size, size_t nmemb, void* userdata);
 
     Request m_request;
     Response m_response;
     std::function<void(Response&&)> m_done;
     uv_async_t* m_async = nullptr;
+    // Set by the uv thread before it wakes the caller's loop, and read there first. uv_async_send() orders the two
+    // threads by itself, but in a system libuv the thread sanitizer can't see that.
+    std::atomic<bool> m_finished = false;
     CURL* m_curlHandle = nullptr;
     curl_slist* m_headers = nullptr;
 };

@@ -557,12 +557,14 @@ declare(disBGTZ) {
     if (delaySlotNext) *delaySlotNext = true;
     dOpCode("bgtz");
     GPR(_Rs_);
+    if (_Rt_ != 0) GPR(_Rt_);
     dBranch();
 }
 declare(disBLEZ) {
     if (delaySlotNext) *delaySlotNext = true;
     dOpCode("blez");
     GPR(_Rs_);
+    if (_Rt_ != 0) GPR(_Rt_);
     dBranch();
 }
 declare(disBLTZ) {
@@ -892,7 +894,8 @@ declare(disJAL) {
 
 /*********************************************************
  * Register jump                                          *
- * Format:  OP rs, rd                                     *
+ * Format:  OP rs                                         *
+ *          OP rd, rs                                     *
  *********************************************************/
 declare(disJR) {
     if (delaySlotNext) *delaySlotNext = true;
@@ -902,8 +905,8 @@ declare(disJR) {
 declare(disJALR) {
     if (delaySlotNext) *delaySlotNext = true;
     dOpCode("jalr");
-    GPR(_Rs_);
     if (_Rd_ != 31) GPR(_Rd_);
+    GPR(_Rs_);
 }
 
 /*********************************************************
@@ -1103,13 +1106,18 @@ const PCSX::Disasm::TdisR3000AF PCSX::Disasm::s_disR3000A_COP0[] = {
 };
 
 declare(disCOP0) {
-    cTdisR3000AF ptr = s_disR3000A_COP0[_Rs_];
+    TdisR3000AF ptr = s_disR3000A_COP0[_Rs_];
+    if (R3000Acpu::isBCz(code)) ptr = &Disasm::disBCz;
+    if (code & 0x02000000) {
+        const bool isRFE = R3000Acpu::decodeCOP0(code) == R3000Acpu::COP0Op::RFE;
+        ptr = isRFE ? &Disasm::disRFE : &Disasm::disNULL;
+    }
     (*this.*ptr)(code, nextCode, pc, skipNext, delaySlotNext);
 }
 
 // COP1 and COP3 have no registers on the PS1; only their branches decode.
 declare(disCOPn) {
-    if (_Rs_ == 8) {
+    if (R3000Acpu::isBCz(code)) {
         disBCz(code, nextCode, pc, skipNext, delaySlotNext);
     } else {
         disNULL(code, nextCode, pc, skipNext, delaySlotNext);
@@ -1135,7 +1143,7 @@ declare(disBASIC) {
 
 const PCSX::Disasm::TdisR3000AF PCSX::Disasm::s_disR3000A_COP2[] = {
     // Subset of disR3000F_COP2 (based on funct)
-    &Disasm::disBASIC, &Disasm::disRTPS,  &Disasm::disNULL,  &Disasm::disNULL,  // 00
+    &Disasm::disNULL,  &Disasm::disRTPS,  &Disasm::disNULL,  &Disasm::disNULL,  // 00
     &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNCLIP, &Disasm::disNULL,  // 04
     &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 08
     &Disasm::disOP,    &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 0c
@@ -1154,11 +1162,11 @@ const PCSX::Disasm::TdisR3000AF PCSX::Disasm::s_disR3000A_COP2[] = {
 };
 
 declare(disCOP2) {
-    if (_Rs_ == 8) {
+    if (R3000Acpu::isBCz(code)) {
         disBCz(code, nextCode, pc, skipNext, delaySlotNext);
         return;
     }
-    cTdisR3000AF ptr = s_disR3000A_COP2[_Funct_];
+    cTdisR3000AF ptr = (code & 0x02000000) ? s_disR3000A_COP2[_Funct_] : &Disasm::disBASIC;
     (*this.*ptr)(code, nextCode, pc, skipNext, delaySlotNext);
 }
 

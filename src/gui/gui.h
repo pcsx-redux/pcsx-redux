@@ -277,6 +277,8 @@ class GUI final : public UI {
     void setRawMouseMotion();
     // How far the mouse moved this frame, without the window's edges getting in the way of a captured mouse.
     ImVec2 getMouseMotion();
+    // For a frame of the emulation that comes without an update(): it must not see motion again that was read.
+    void spendMouseMotion() { m_mouseMotionSpent = m_mouseMotionRead; }
     bool addLog(LogClass logClass, const std::string &msg) {
         return m_log.addLog(magic_enum::enum_integer(logClass), msg);
     }
@@ -313,6 +315,7 @@ class GUI final : public UI {
     void saveCfg();
     // Back to the size the window has by default.
     void resetWindowSize();
+    bool isMenuShown() const { return m_showMenu; }
 
   private:
     void centreWindow();
@@ -339,6 +342,7 @@ class GUI final : public UI {
   private:
     SDL_Window *m_window = nullptr;
     ImVec2 m_capturedMotion;
+    bool m_mouseMotionRead = false, m_mouseMotionSpent = false;
     bool m_captureChordHeld = false;
     std::vector<std::string> m_droppedFiles;
     bool m_dropping = false;

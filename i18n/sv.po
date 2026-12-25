@@ -22,7 +22,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: src/cdrom/cdriso-ecm.cc:270
+#: src/cdrom/cdriso-ecm.cc:332
 #, c-format
 msgid ""
 "\n"
@@ -41,54 +41,54 @@ msgstr "Okänt format för SBI-post %u i %s; resten av filen ignoreras.\n"
 msgid "Loaded SBI file: %s.\n"
 msgstr "SBI-fil inläst: %s.\n"
 
-#: src/cdrom/cdriso.cc:230
+#: src/cdrom/cdriso.cc:236
 #, c-format
 msgid "Track %.2d (%s) - Start %.2d:%.2d:%.2d, Length %.2d:%.2d:%.2d\n"
 msgstr "Spår %.2d (%s) – start %.2d:%.2d:%.2d, längd %.2d:%.2d:%.2d\n"
 
-#: src/cdrom/cdriso.cc:249
+#: src/cdrom/cdriso.cc:255
 #, c-format
 msgid "Loaded CD Image: %s"
 msgstr "Inläst CD-avbildning: %s"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:666
+#: src/core/OpenGL_GPU/gpu_opengl.cc:667
 msgid "OpenGL GPU configuration"
 msgstr "OpenGL-GPU-konfiguration"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:667
+#: src/core/OpenGL_GPU/gpu_opengl.cc:668
 msgid "Fill polygons"
 msgstr "Fyll polygoner"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:667
+#: src/core/OpenGL_GPU/gpu_opengl.cc:668
 msgid "Wireframe"
 msgstr "Trådram"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:668
+#: src/core/OpenGL_GPU/gpu_opengl.cc:669
 msgid "Vertices only"
 msgstr "Endast hörnpunkter"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:673
+#: src/core/OpenGL_GPU/gpu_opengl.cc:674
 msgid "Polygon rendering mode"
 msgstr "Renderingsläge för polygoner"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:684 src/core/OpenGL_GPU/gpu_opengl.cc:689
+#: src/core/OpenGL_GPU/gpu_opengl.cc:685 src/core/OpenGL_GPU/gpu_opengl.cc:690
 msgid "No MSAA"
 msgstr "Ingen MSAA"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:684
+#: src/core/OpenGL_GPU/gpu_opengl.cc:685
 #, c++-format
 msgid "{}x MSAA"
 msgstr "{}× MSAA"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:704 src/gpu/soft/gpu.cc:301
+#: src/core/OpenGL_GPU/gpu_opengl.cc:705 src/gpu/soft/gpu.cc:302
 msgid "Use linear filtering"
 msgstr "Använd linjär filtrering"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:709 src/gpu/soft/gpu.cc:316
+#: src/core/OpenGL_GPU/gpu_opengl.cc:710 src/gpu/soft/gpu.cc:317
 msgid "Deinterlace"
 msgstr "Avflätning"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:713 src/gpu/soft/gpu.cc:320
+#: src/core/OpenGL_GPU/gpu_opengl.cc:714 src/gpu/soft/gpu.cc:321
 msgid ""
 "In 480i, draw every row. With drawing to the displayed area off, the console "
 "skips the rows of the field being displayed, which makes moving images comb. "
@@ -98,66 +98,66 @@ msgstr ""
 "konsolen över raderna i det fält som visas. Därmed uppstår kamning i rörliga "
 "bilder. Tidsförloppet påverkas inte."
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:716
+#: src/core/OpenGL_GPU/gpu_opengl.cc:717
 msgid "Edit OpenGL GPU shaders"
 msgstr "Redigera GPU-skuggprogram för OpenGL"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:724
+#: src/core/OpenGL_GPU/gpu_opengl.cc:725
 msgid "OpenGL GPU Debugger"
 msgstr "OpenGL-GPU-felsökare"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:730
+#: src/core/OpenGL_GPU/gpu_opengl.cc:731
 #, c-format
 msgid "Display horizontal range: %d-%d"
 msgstr "Horisontellt visningsintervall: %d-%d"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:731
+#: src/core/OpenGL_GPU/gpu_opengl.cc:732
 #, c-format
 msgid "Display vertical range: %d-%d"
 msgstr "Vertikalt visningsintervall: %d-%d"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:732
+#: src/core/OpenGL_GPU/gpu_opengl.cc:733
 #, c-format
 msgid "Drawing area offset: (%d, %d)"
 msgstr "Ritytans förskjutning: (%d, %d)"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:733
+#: src/core/OpenGL_GPU/gpu_opengl.cc:734
 #, c-format
 msgid "Resolution: %dx%d"
 msgstr "Upplösning: %dx%d"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:735
+#: src/core/OpenGL_GPU/gpu_opengl.cc:736
 msgid "Clear colour"
 msgstr "Bakgrundsfärg vid rensning"
 
-#: src/core/OpenGL_GPU/gpu_opengl.cc:736
+#: src/core/OpenGL_GPU/gpu_opengl.cc:737
 msgid "Clear VRAM"
 msgstr "Rensa VRAM"
 
-#: src/core/alloc-tracker.cc:163
+#: src/core/alloc-tracker.cc:156
 msgid "Allocator tracker"
 msgstr "Minnesallokeringsspårare"
 
-#: src/core/alloc-tracker.cc:251
+#: src/core/alloc-tracker.cc:246
 msgid "Allocator tracker return"
 msgstr "Retur från allokeringsspåraren"
 
-#: src/core/cdrom.cc:2244
+#: src/core/cdrom.cc:2290
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "CD-ROM-etikett: %.32s\n"
 
-#: src/core/cdrom.cc:2245
+#: src/core/cdrom.cc:2291
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "CD-ROM-ID: %.9s\n"
 
-#: src/core/cdrom.cc:2246
+#: src/core/cdrom.cc:2292
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "CD-ROM-EXE-namn: %.255s\n"
 
-#: src/core/cdrom.cc:2249
+#: src/core/cdrom.cc:2295
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
@@ -168,87 +168,94 @@ msgstr ""
 "motsvarande .sbi-fil från redump.org i samma mapp som diskavbildningen och "
 "ge den samma basnamn. Annars misslyckas spelets skyddskontroll.\n"
 
-#: src/core/debug.cc:157
+#: src/core/debug.cc:159
 msgid "Execution map"
 msgstr "Exekveringskarta"
 
-#: src/core/debug.cc:183
+#: src/core/debug.cc:185
 #, c-format
 msgid "Kernel checker: Jump from 0x%08x to 0x%08x\n"
 msgstr "Kärnkontroll: hopp från 0x%08x till 0x%08x\n"
 
-#: src/core/debug.cc:193
+#: src/core/debug.cc:195
 msgid "Read 8 map"
 msgstr "Byteläsning utanför kartan"
 
-#: src/core/debug.cc:200
+#: src/core/debug.cc:202
 msgid "Read 16 map"
 msgstr "16-bitarsläsning utanför kartan"
 
-#: src/core/debug.cc:207
+#: src/core/debug.cc:209
 msgid "Read 32 map"
 msgstr "Ordläsning utanför kartan"
 
-#: src/core/debug.cc:214
+#: src/core/debug.cc:216
 msgid "Write 8 map"
 msgstr "Byteskrivning utanför kartan"
 
-#: src/core/debug.cc:221
+#: src/core/debug.cc:223
 msgid "Write 16 map"
 msgstr "16-bitarskrivning utanför kartan"
 
-#: src/core/debug.cc:228
+#: src/core/debug.cc:230
 msgid "Write 32 map"
 msgstr "Ordskrivning utanför kartan"
 
-#: src/core/debug.cc:250
+#: src/core/debug.cc:252
 #, c-format
 msgid "Kernel checker: Reading %08x from %08x\n"
 msgstr "Kärnkontroll: läser %08x från %08x\n"
 
-#: src/core/debug.cc:253
+#: src/core/debug.cc:255
 #, c-format
 msgid "Kernel checker: Writing to %08x from %08x\n"
 msgstr "Kärnkontroll: skriver till %08x från %08x\n"
 
-#: src/core/debug.cc:271
+#: src/core/debug.cc:273
 msgid "Step in"
 msgstr "Stega in"
 
-#: src/core/debug.cc:279 src/gui/widgets/assembly.cc:542
+#: src/core/debug.cc:281 src/gui/widgets/assembly.cc:542
 #: src/gui/widgets/assembly.cc:623
 msgid "Step Over"
 msgstr "Stega över"
 
-#: src/core/debug.cc:287
+#: src/core/debug.cc:289
 msgid "Step over"
 msgstr "Stega över"
 
-#: src/core/debug.cc:293
+#: src/core/debug.cc:295
 msgid "Step out (no callstack)"
 msgstr "Stega ut (ingen anropsstack)"
 
-#: src/core/debug.cc:396
+#: src/core/debug.cc:398
 #, c-format
 msgid "Breakpoint triggered: PC=0x%08x - Cause: %s %s\n"
 msgstr "Brytpunkt utlöst: PC=0x%08x – orsak: %s %s\n"
 
-#: src/core/debug.cc:552 src/gui/widgets/assembly.cc:543
+#: src/core/debug.cc:582
+#, c++-format
+msgid ""
+"Write to a GPU linked list before the flip: {:08x}, in the node at {:08x}, "
+"sent from {:08x}{}{}"
+msgstr ""
+
+#: src/core/debug.cc:656 src/gui/widgets/assembly.cc:543
 #: src/gui/widgets/assembly.cc:625
 msgid "Step Out"
 msgstr "Stega ut"
 
-#: src/core/debug.h:53
+#: src/core/debug.h:54
 msgctxt "Breakpoint type"
 msgid "Exec"
 msgstr "Exekvering"
 
-#: src/core/debug.h:53
+#: src/core/debug.h:54
 msgctxt "Breakpoint type"
 msgid "Read"
 msgstr "Läsning"
 
-#: src/core/debug.h:53
+#: src/core/debug.h:54
 msgctxt "Breakpoint type"
 msgid "Write"
 msgstr "Skrivning"
@@ -310,77 +317,77 @@ msgstr ""
 msgid "GDB client"
 msgstr "GDB-klient"
 
-#: src/core/gpu.cc:555 src/core/gpu.cc:1145 src/core/psxhw.h:104
+#: src/core/gpu.cc:562 src/core/gpu.cc:1303 src/core/psxhw.h:142
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr "GPU-DMA gick in i användbart men oinitierat MSan-minne: %8.8lx\n"
 
-#: src/core/gpu.cc:560 src/core/gpu.cc:1150 src/core/psxhw.h:109
+#: src/core/gpu.cc:567 src/core/gpu.cc:1308 src/core/psxhw.h:147
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr "GPU-DMA hamnade i otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/gpu.cc:1775
+#: src/core/gpu.cc:1943
 msgid "Color"
 msgstr "Färg"
 
-#: src/core/gpu.cc:1790 src/core/gpulogger.cc:588
+#: src/core/gpu.cc:1958 src/core/gpulogger.cc:588
 msgid "100% Back + 100% Front"
 msgstr "100 % bakgrund + 100 % förgrund"
 
-#: src/core/gpu.cc:1790 src/core/gpulogger.cc:591
+#: src/core/gpu.cc:1958 src/core/gpulogger.cc:591
 msgid "100% Back - 100% Front"
 msgstr "100 % bakgrund − 100 % förgrund"
 
-#: src/core/gpu.cc:1790 src/core/gpulogger.cc:585
+#: src/core/gpu.cc:1958 src/core/gpulogger.cc:585
 msgid "50% Back + 50% Front"
 msgstr "50 % bakgrund + 50 % förgrund"
 
-#: src/core/gpu.cc:1791 src/core/gpulogger.cc:594
+#: src/core/gpu.cc:1959 src/core/gpulogger.cc:594
 msgid "100% Back + 25% Front"
 msgstr "100 % bakgrund + 25 % förgrund"
 
-#: src/core/gpu.cc:1793
+#: src/core/gpu.cc:1961
 msgid "Blending"
 msgstr "Blandning"
 
-#: src/core/gpu.cc:1802 src/core/gpu.cc:1903
+#: src/core/gpu.cc:1970 src/core/gpu.cc:2071
 msgid "Shading: Flat"
 msgstr "Skuggning: platt"
 
-#: src/core/gpu.cc:1805 src/core/gpu.cc:1906
+#: src/core/gpu.cc:1973 src/core/gpu.cc:2074
 msgid "Shading: Gouraud"
 msgstr "Skuggning: Gouraud"
 
-#: src/core/gpu.cc:1809
+#: src/core/gpu.cc:1977
 msgid "Textured"
 msgstr "Texturerad"
 
-#: src/core/gpu.cc:1812 src/core/gpu.cc:1909 src/core/gpu.cc:1963
+#: src/core/gpu.cc:1980 src/core/gpu.cc:2077 src/core/gpu.cc:2131
 msgid "Semi-transparency blending"
 msgstr "Blandning med halvtransparens"
 
-#: src/core/gpu.cc:1829 src/core/gpu.cc:1888 src/core/gpu.cc:1945
+#: src/core/gpu.cc:1997 src/core/gpu.cc:2056 src/core/gpu.cc:2113
 #, c-format
 msgid "Vertex %i"
 msgstr "Hörnpunkt %i"
 
-#: src/core/gpu.cc:1853 src/core/gpu.cc:1934 src/core/gpu.cc:1976
+#: src/core/gpu.cc:2021 src/core/gpu.cc:2102 src/core/gpu.cc:2144
 #, c++-format
 msgid "Go to primitive##{}"
 msgstr "Gå till primitiven##{}"
 
-#: src/core/gpu.cc:1861 src/core/gpu.cc:1986
+#: src/core/gpu.cc:2029 src/core/gpu.cc:2154
 #, c++-format
 msgid "Go to texture##{}"
 msgstr "Gå till textur##{}"
 
-#: src/core/gpu.cc:1872 src/core/gpu.cc:1997
+#: src/core/gpu.cc:2040 src/core/gpu.cc:2165
 #, c++-format
 msgid "Go to CLUT##{}"
 msgstr "Gå till färgtabell##{}"
 
-#: src/core/gpu.cc:1915
+#: src/core/gpu.cc:2083
 #, c-format
 msgid "Line %i"
 msgstr "Rad %i"
@@ -501,11 +508,11 @@ msgstr "Vertikal upplösning:"
 msgid "Output mode: %s"
 msgstr "Utmatningsläge: %s"
 
-#: src/core/gpulogger.cc:711 src/gpu/soft/gpu.cc:340
+#: src/core/gpulogger.cc:711 src/gpu/soft/gpu.cc:341
 msgid "15 bits"
 msgstr "15 bitar"
 
-#: src/core/gpulogger.cc:711 src/gpu/soft/gpu.cc:340
+#: src/core/gpulogger.cc:711 src/gpu/soft/gpu.cc:341
 msgid "24 bits"
 msgstr "24 bitar"
 
@@ -585,7 +592,7 @@ msgstr "Det gick inte att stänga rapportfilen %s\n"
 msgid "Guest command struct at %8.8lx is not in mapped memory\n"
 msgstr "Gästkommandostrukturen vid %8.8lx finns inte i det mappade minnet\n"
 
-#: src/core/mdec.cc:136
+#: src/core/mdec.cc:137
 msgid ""
 "MDEC decode issued with no scale table uploaded. Real hardware has no "
 "default here and will decode this to flat grey; send MDEC(3) before "
@@ -657,41 +664,41 @@ msgstr ""
 msgid "Saving memory card %s\n"
 msgstr "Sparar minneskortet %s\n"
 
-#: src/core/pad.cc:1089 src/core/pad.cc:1213
+#: src/core/pad.cc:1093 src/core/pad.cc:1217
 #, c-format
 msgid "Unknown command for pad: %02X\n"
 msgstr "Okänt handkontrollkommando: %02X\n"
 
-#: src/core/pad.cc:1337
+#: src/core/pad.cc:1341
 msgid "Save bindings"
 msgstr ""
 
-#: src/core/pad.cc:1338
+#: src/core/pad.cc:1342
 #, fuzzy
 msgid "Load bindings"
 msgstr "Läs in binärfil"
 
-#: src/core/pad.cc:1343
+#: src/core/pad.cc:1347
 msgid "Pad configuration"
 msgstr "Handkontrollsinställningar"
 
-#: src/core/pad.cc:1349
+#: src/core/pad.cc:1353
 msgid "Pad 1"
 msgstr "Handkontroll 1"
 
-#: src/core/pad.cc:1350
+#: src/core/pad.cc:1354
 msgid "Pad 2"
 msgstr "Handkontroll 2"
 
-#: src/core/pad.cc:1353
+#: src/core/pad.cc:1357
 msgid "Rescan gamepads"
 msgstr ""
 
-#: src/core/pad.cc:1372
+#: src/core/pad.cc:1376
 msgid "Use raw input for mouse"
 msgstr "Använd rå musinmatning"
 
-#: src/core/pad.cc:1374
+#: src/core/pad.cc:1378
 msgid ""
 "When enabled, the cursor will be hidden and captured when the emulator is "
 "running. This is useful for games that require mouse input."
@@ -699,164 +706,164 @@ msgstr ""
 "När det här är aktiverat döljs markören och musinmatningen fångas upp när "
 "emulatorn körs. Det är användbart för spel som kräver musinmatning."
 
-#: src/core/pad.cc:1376
+#: src/core/pad.cc:1380
 msgid "Allow mouse capture toggle"
 msgstr "Tillåt växling av musinfångning"
 
-#: src/core/pad.cc:1377
+#: src/core/pad.cc:1381
 msgid "When enabled, pressing CTRL+ALT will toggle raw mouse input."
 msgstr ""
 "När det här är aktiverat kan du slå på och av rå musinmatning med CTRL+ALT."
 
-#: src/core/pad.cc:1379
+#: src/core/pad.cc:1383
 msgid "Pad"
 msgstr "Handkontroll"
 
-#: src/core/pad.cc:1388
+#: src/core/pad.cc:1392
 msgid "Set defaults"
 msgstr "Återställ standardinställningarna"
 
-#: src/core/pad.cc:1394
+#: src/core/pad.cc:1398
 #, fuzzy
 msgid "Save bindings..."
 msgstr "Spara..."
 
-#: src/core/pad.cc:1399
+#: src/core/pad.cc:1403
 #, fuzzy
 msgid "Load bindings..."
 msgstr "Läs in…"
 
-#: src/core/pad.cc:1423
+#: src/core/pad.cc:1427
 #, fuzzy
 msgid "Unable to write the bindings."
 msgstr "Det gick inte att skapa dumpfilen."
 
-#: src/core/pad.cc:1443
+#: src/core/pad.cc:1447
 msgid "This isn't a pad bindings file."
 msgstr ""
 
-#: src/core/pad.cc:1453
+#: src/core/pad.cc:1457
 msgid "Keyboard Up"
 msgstr "Uppåtpil"
 
-#: src/core/pad.cc:1455
+#: src/core/pad.cc:1459
 msgid "Keyboard Right"
 msgstr "Högerpil"
 
-#: src/core/pad.cc:1457
+#: src/core/pad.cc:1461
 msgid "Keyboard Down"
 msgstr "Nedåtpil"
 
-#: src/core/pad.cc:1459
+#: src/core/pad.cc:1463
 msgid "Keyboard Left"
 msgstr "Vänsterpil"
 
-#: src/core/pad.cc:1461
+#: src/core/pad.cc:1465
 msgid "Keyboard Backspace"
 msgstr "Backsteg"
 
-#: src/core/pad.cc:1463
+#: src/core/pad.cc:1467
 msgid "Keyboard Enter"
 msgstr "Retur"
 
-#: src/core/pad.cc:1465
+#: src/core/pad.cc:1469
 msgid "Keyboard Space"
 msgstr "Mellanslag"
 
-#: src/core/pad.cc:1467
+#: src/core/pad.cc:1471
 msgid "Keyboard Escape"
 msgstr "Escape"
 
-#: src/core/pad.cc:1469
+#: src/core/pad.cc:1473
 msgid "Unbound"
 msgstr "Inte tilldelad"
 
-#: src/core/pad.cc:1477
+#: src/core/pad.cc:1481
 #, c++-format
 msgid "Unknown keyboard key {}"
 msgstr "Okänd tangent {}"
 
-#: src/core/pad.cc:1482
+#: src/core/pad.cc:1486
 #, c++-format
 msgid "Keyboard {}"
 msgstr "Tangent {}"
 
-#: src/core/pad.cc:1500 src/gui/widgets/emulation-config.cc:140
+#: src/core/pad.cc:1504 src/gui/widgets/emulation-config.cc:140
 #: src/gui/widgets/gpulogger.cc:274
 msgid "Auto"
 msgstr "Auto"
 
-#: src/core/pad.cc:1501
+#: src/core/pad.cc:1505
 msgid "Controller"
 msgstr "Handkontroll"
 
-#: src/core/pad.cc:1502
+#: src/core/pad.cc:1506
 msgid "Keyboard"
 msgstr "Tangentbord"
 
-#: src/core/pad.cc:1509
+#: src/core/pad.cc:1513
 msgctxt "Controller button"
 msgid "Select"
 msgstr "Välj"
 
-#: src/core/pad.cc:1510
+#: src/core/pad.cc:1514
 msgctxt "Controller button"
 msgid "Start"
 msgstr "Start"
 
-#: src/core/pad.cc:1517
+#: src/core/pad.cc:1521
 msgid "Analog Mode"
 msgstr "Analogt läge"
 
-#: src/core/pad.cc:1526
+#: src/core/pad.cc:1530
 msgid "Digital"
 msgstr "Digital"
 
-#: src/core/pad.cc:1527
+#: src/core/pad.cc:1531
 msgid "Analog"
 msgstr "Analog"
 
-#: src/core/pad.cc:1528
+#: src/core/pad.cc:1532
 msgid "Mouse"
 msgstr "Mus"
 
-#: src/core/pad.cc:1529
+#: src/core/pad.cc:1533
 msgid "Negcon (Unimplemented)"
 msgstr "neGcon (inte implementerad)"
 
-#: src/core/pad.cc:1530
+#: src/core/pad.cc:1534
 msgid "Gun (Unimplemented)"
 msgstr "Ljuspistol (inte implementerad)"
 
-#: src/core/pad.cc:1531
+#: src/core/pad.cc:1535
 msgid "Guncon (Unimplemented)"
 msgstr "GunCon (stöds inte)"
 
-#: src/core/pad.cc:1535 src/gui/widgets/pio-cart.cc:55
+#: src/core/pad.cc:1539 src/gui/widgets/pio-cart.cc:55
 msgid "Connected"
 msgstr "Ansluten"
 
-#: src/core/pad.cc:1544
+#: src/core/pad.cc:1548
 msgid "Analog mode"
 msgstr "Analogt läge"
 
-#: src/core/pad.cc:1553
+#: src/core/pad.cc:1557
 msgid "Rumble"
 msgstr "Vibration"
 
-#: src/core/pad.cc:1557
+#: src/core/pad.cc:1561
 msgid "(no motors on this gamepad)"
 msgstr "(handkontrollen saknar vibrationsmotorer)"
 
-#: src/core/pad.cc:1563
+#: src/core/pad.cc:1567
 msgid "Controller Type"
 msgstr "Typ av handkontroll"
 
-#: src/core/pad.cc:1575
+#: src/core/pad.cc:1579
 msgid "Multitap"
 msgstr "Multitap"
 
-#: src/core/pad.cc:1577
+#: src/core/pad.cc:1581
 msgid ""
 "Plugs a multitap into this port, with this pad in its slot A. The other "
 "three slots only take input from a host application, through the shared "
@@ -866,35 +873,35 @@ msgstr ""
 "A. De övriga tre platserna tar bara emot indata från ett värdprogram via det "
 "delade bildskärmsminnet."
 
-#: src/core/pad.cc:1583
+#: src/core/pad.cc:1587
 msgid "Device type"
 msgstr "Enhetstyp"
 
-#: src/core/pad.cc:1594
+#: src/core/pad.cc:1598
 msgid "Mouse sensitivity X"
 msgstr "Musens X-känslighet"
 
-#: src/core/pad.cc:1596
+#: src/core/pad.cc:1600
 msgid "Mouse sensitivity Y"
 msgstr "Musens Y-känslighet"
 
-#: src/core/pad.cc:1598
+#: src/core/pad.cc:1602
 msgid "Keyboard mapping"
 msgstr "Tangentbordsmappning"
 
-#: src/core/pad.cc:1600
+#: src/core/pad.cc:1604
 msgid "Computer button mapping"
 msgstr "Mappning av tangentbordsknappar"
 
-#: src/core/pad.cc:1601
+#: src/core/pad.cc:1605
 msgid "Gamepad button"
 msgstr "Handkontrollsknapp"
 
-#: src/core/pad.cc:1651
+#: src/core/pad.cc:1655
 msgid "No gamepad selected or connected"
 msgstr "Ingen handkontroll vald eller ansluten"
 
-#: src/core/pad.cc:1675
+#: src/core/pad.cc:1679
 msgid "Gamepad"
 msgstr "Handkontroll"
 
@@ -908,90 +915,67 @@ msgstr "Okänd 8-bitarsläsning i EXP1/PIO: %8.8lx\n"
 msgid "Unknown 8-bit write in EXP1/PIO: %8.8lx\n"
 msgstr "Okänd 8-bitarskrivning i EXP1/PIO: %8.8lx\n"
 
-#: src/core/psxhw.cc:421
+#: src/core/psxhw.cc:513
 #, c-format
 msgid "Called msanGetChainPtr with invalid header pointer %8.8lx\n"
 msgstr "msanGetChainPtr anropades med ogiltig pekare till rubriken %8.8lx\n"
 
-#: src/core/psxhw.cc:911
+#: src/core/psxhw.cc:884
 #, c-format
 msgid "Called msanSetChainPtr with invalid header pointer %8.8lx\n"
 msgstr "msanSetChainPtr anropades med ogiltig pekare till rubriken %8.8lx\n"
 
-#: src/core/psxinterpreter.cc:327
-#, c-format
-msgid "Data bus error from 0x%08x\n"
-msgstr "Databussfel från 0x%08x\n"
-
-#: src/core/psxinterpreter.cc:422
-#, c-format
-msgid ""
-"%s at 0x%08x reads GTE %s register %u as 0x%08x, before a write making it "
-"0x%08x has landed\n"
-msgstr ""
-"%s vid 0x%08x läser GTE-registret %s %u som 0x%08x, innan skrivningen som "
-"sätter det till 0x%08x har hunnit fram\n"
-
-#: src/core/psxinterpreter.cc:537
+#: src/core/psxinterpreter.cc:51
 #, c-format
 msgid "Signed overflow in ADDI instruction from 0x%08x!\n"
 msgstr "Signerat heltalsöverflöde i ADDI-instruktionen vid 0x%08x!\n"
 
-#: src/core/psxinterpreter.cc:627
+#: src/core/psxinterpreter.cc:141
 #, c-format
 msgid "Signed overflow in ADD instruction from 0x%08x!\n"
 msgstr "Signerat heltalsöverflöde i ADD-instruktionen vid 0x%08x!\n"
 
-#: src/core/psxinterpreter.cc:666
+#: src/core/psxinterpreter.cc:180
 #, c-format
 msgid "Signed overflow in SUB instruction from 0x%08x!\n"
 msgstr "Signerat heltalsöverflöde i SUB-instruktionen vid 0x%08x!\n"
 
-#: src/core/psxinterpreter.cc:1000
-#, c-format
-msgid "Attempted unaligned JR to 0x%08x from 0x%08x, firing exception!\n"
-msgstr ""
-"Försökte göra ett ojusterat JR-hopp till 0x%08x från 0x%08x, vilket utlöste "
-"ett undantag!\n"
-
-#: src/core/psxinterpreter.cc:1026
-#, c-format
-msgid "Attempted unaligned JALR to 0x%08x from 0x%08x, firing exception!\n"
-msgstr ""
-"Försökte utföra ett ojusterat JALR-hopp till 0x%08x från 0x%08x; det utlöste "
-"ett undantag!\n"
-
-#: src/core/psxinterpreter.cc:1090
+#: src/core/psxinterpreter.cc:590
 #, c-format
 msgid "Unaligned address 0x%08x in LH from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i LH från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:1110
+#: src/core/psxinterpreter.cc:610
 #, c-format
 msgid "Unaligned address 0x%08x in LHU from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i LHU från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:1130
+#: src/core/psxinterpreter.cc:630
 #, c-format
 msgid "Unaligned address 0x%08x in LW from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i LW från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:1207
+#: src/core/psxinterpreter.cc:707
 #, c-format
 msgid "Unaligned address 0x%08x in SH from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i SH från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:1221
+#: src/core/psxinterpreter.cc:721
 #, c-format
 msgid "Unaligned address 0x%08x in SW from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i SW från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:1374
+#: src/core/psxinterpreter.cc:877 src/core/r3000a.cc:629
+#, fuzzy, c-format
+msgid "Instruction bus error from 0x%08x\n"
+msgstr "Databussfel från 0x%08x\n"
+
+#: src/core/psxinterpreter.cc:881 src/core/r3000a.cc:632
 #, c-format
 msgid "Encountered reserved opcode from 0x%08x, firing an exception\n"
 msgstr "En reserverad opkod påträffades vid 0x%08x och utlöste ett undantag\n"
 
-#: src/core/psxinterpreter.cc:1427
+#: src/core/psxinterpreter.cc:940
 #, c-format
 msgid ""
 "Attempted to use an invalid floating point instruction from 0x%08x. "
@@ -1000,37 +984,51 @@ msgstr ""
 "Försökte använda en ogiltig flyttalsinstruktion vid 0x%08x. Den "
 "ignorerades.\n"
 
-#: src/core/psxinterpreter.cc:1456
+#: src/core/psxinterpreter.cc:973
 #, c-format
 msgid "Attempted to access COP3 from 0x%08x. Ignored\n"
 msgstr "Åtkomstförsök till COP3 vid 0x%08x ignorerades\n"
 
-#: src/core/psxmem.cc:109
+#: src/core/psxinterpreter.h:325
+#, c-format
+msgid "Data bus error from 0x%08x\n"
+msgstr "Databussfel från 0x%08x\n"
+
+#: src/core/psxinterpreter.h:414
+#, c-format
+msgid ""
+"%s at 0x%08x reads GTE %s register %u as 0x%08x, before a write making it "
+"0x%08x has landed\n"
+msgstr ""
+"%s vid 0x%08x läser GTE-registret %s %u som 0x%08x, innan skrivningen som "
+"sätter det till 0x%08x har hunnit fram\n"
+
+#: src/core/psxmem.cc:110
 msgid ""
 "SharedMem failed to share memory for wram, falling back to memory alloc\n"
 msgstr ""
 "SharedMem kunde inte dela minnet för wram; använder minnesallokering i "
 "stället\n"
 
-#: src/core/psxmem.cc:119
+#: src/core/psxmem.cc:120
 msgid "Error allocating memory!"
 msgstr "Fel vid minnesallokering!"
 
-#: src/core/psxmem.cc:163
+#: src/core/psxmem.cc:164
 #, c-format
 msgid "Could not open EXP1:\"%s\".\n"
 msgstr "Kunde inte öppna EXP1: ”%s”.\n"
 
-#: src/core/psxmem.cc:171
+#: src/core/psxmem.cc:172
 #, c-format
 msgid "Loaded %i bytes to EXP1 from file: %s\n"
 msgstr "Läste in %i byte till EXP1 från filen: %s\n"
 
-#: src/core/psxmem.cc:222
+#: src/core/psxmem.cc:223
 msgid "No BIOS loaded, emulation halted."
 msgstr "Ingen BIOS-fil har lästs in; emuleringen har stoppats."
 
-#: src/core/psxmem.cc:223
+#: src/core/psxmem.cc:224
 msgid ""
 "Set a BIOS file into the configuration, and do a hard reset of the "
 "emulator.\n"
@@ -1040,12 +1038,12 @@ msgstr ""
 "emulatorn.\n"
 "Den medföljande OpenBIOS.bin-filen kan användas som ersättnings-BIOS."
 
-#: src/core/psxmem.cc:236
+#: src/core/psxmem.cc:237
 #, c-format
 msgid "Could not open BIOS:\"%s\". Retrying with the OpenBIOS\n"
 msgstr "Kunde inte öppna BIOS: ”%s”. Försöker igen med OpenBIOS\n"
 
-#: src/core/psxmem.cc:251
+#: src/core/psxmem.cc:252
 #, c-format
 msgid ""
 "Could not open OpenBIOS fallback. Things won't work properly.\n"
@@ -1055,137 +1053,137 @@ msgstr ""
 "fungera som det ska.\n"
 "Lägg till ett giltigt BIOS i konfigurationen och gör en hård omstart.\n"
 
-#: src/core/psxmem.cc:266
+#: src/core/psxmem.cc:267
 #, c-format
 msgid "Loaded BIOS: %s\n"
 msgstr "BIOS inläst: %s\n"
 
-#: src/core/psxmem.cc:279
+#: src/core/psxmem.cc:280
 #, c-format
 msgid "Known BIOS detected: %s (%08x)\n"
 msgstr "Känt BIOS hittades: %s (%08x)\n"
 
-#: src/core/psxmem.cc:281
+#: src/core/psxmem.cc:282
 #, c-format
 msgid "OpenBIOS detected (%08x)\n"
 msgstr "OpenBIOS identifierades (%08x)\n"
 
-#: src/core/psxmem.cc:283
+#: src/core/psxmem.cc:284
 #, c-format
 msgid "Unknown bios loaded (%08x)\n"
 msgstr "Okänt BIOS lästes in (%08x)\n"
 
-#: src/core/psxmem.cc:328
+#: src/core/psxmem.cc:329
 #, c-format
 msgid "8-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr "8-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:332
+#: src/core/psxmem.cc:333
 #, c-format
 msgid "8-bit read from unusable msan memory: %8.8lx\n"
 msgstr "8-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:362
+#: src/core/psxmem.cc:363
 #, c-format
 msgid "8-bit read from unknown address: %8.8lx\n"
 msgstr "8-bitars läsning från okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:391
+#: src/core/psxmem.cc:392
 #, c-format
 msgid "16-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr "16-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:395
+#: src/core/psxmem.cc:396
 #, c-format
 msgid "16-bit read from unusable msan memory: %8.8lx\n"
 msgstr "16-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:426
+#: src/core/psxmem.cc:427
 #, c-format
 msgid "16-bit read from unknown address: %8.8lx\n"
 msgstr "16-bitars läsning från okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:498 src/core/psxmem.cc:820
+#: src/core/psxmem.cc:500 src/core/psxmem.cc:829
 #, c-format
 msgid "32-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr "32-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:502 src/core/psxmem.cc:824
+#: src/core/psxmem.cc:504 src/core/psxmem.cc:833
 #, c-format
 msgid "32-bit read from unusable msan memory: %8.8lx\n"
 msgstr "32-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:535
+#: src/core/psxmem.cc:540
 #, c-format
 msgid "32-bit read from unknown address: %8.8lx\n"
 msgstr "32-bitars läsning från okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:653
+#: src/core/psxmem.cc:658
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
 msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:679
+#: src/core/psxmem.cc:687
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
 msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:704
+#: src/core/psxmem.cc:712
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
 msgstr "16-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:731
+#: src/core/psxmem.cc:742
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
 msgstr "16-bitars skrivning till okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:756 src/core/psxmem.cc:852
+#: src/core/psxmem.cc:779 src/core/psxmem.cc:868
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
 msgstr "32-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:794
+#: src/core/psxmem.cc:808
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
 msgstr "32-bitars skrivning till okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:1027
+#: src/core/psxmem.cc:1069
 #, c-format
 msgid "Read from the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1027
+#: src/core/psxmem.cc:1069
 #, c-format
 msgid "Write to the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1097
+#: src/core/psxmem.cc:1139
 #, c++-format
 msgid "unknown BIOS ({:08x})"
 msgstr ""
 
-#: src/core/psxmem.cc:1213
+#: src/core/psxmem.cc:1255
 #, c-format
 msgid "MSAN system was already initialized.\n"
 msgstr "MSAN-systemet har redan initierats.\n"
 
-#: src/core/psxmem.cc:1238
+#: src/core/psxmem.cc:1281
 #, c-format
 msgid "Out of memory in MsanAlloc\n"
 msgstr "Minnet tog slut i MsanAlloc\n"
 
-#: src/core/psxmem.cc:1262 src/core/psxmem.cc:1269
+#: src/core/psxmem.cc:1305 src/core/psxmem.cc:1312
 #, c-format
 msgid "Invalid pointer passed to MsanFree: %08x\n"
 msgstr "Ogiltig pekare skickades till MsanFree: %08x\n"
 
-#: src/core/psxmem.cc:1291 src/core/psxmem.cc:1298
+#: src/core/psxmem.cc:1334 src/core/psxmem.cc:1341
 #, c-format
 msgid "Invalid pointer passed to MsanRealloc: %08x\n"
 msgstr "Ogiltig pekare skickades till MsanRealloc: %08x\n"
 
-#: src/core/psxmem.cc:1341
+#: src/core/psxmem.cc:1384
 #, c-format
 msgid "Unregistered msan chain header at %08x\n"
 msgstr "Oregistrerad MSan-kedjerubrik vid %08x\n"
@@ -1232,11 +1230,16 @@ msgstr ""
 "inom stackens gränser [0x%08x, 0x%08x]; upptäcktes när instruktionen vid "
 "0x%08x flyttade $sp\n"
 
+#: src/core/r3000a.h:827
+#, fuzzy, c-format
+msgid "Jump to unaligned address 0x%08x\n"
+msgstr "Ojusterad adress 0x%08x i LH från 0x%08x\n"
+
 #: src/core/shmdisplay.cc:32
 msgid "Failed to create the shared display memory block\n"
 msgstr "Det gick inte att skapa det delade bildskärmsminnesblocket\n"
 
-#: src/core/sio.cc:593
+#: src/core/sio.cc:592
 msgid "Wrong block number"
 msgstr "Fel blocknummer"
 
@@ -1256,11 +1259,11 @@ msgstr "SIO1-klienten stöder inte råläge\n"
 msgid "SIO1 client disconnected\n"
 msgstr "SIO1-klienten kopplades från\n"
 
-#: src/core/sio1.cc:83
+#: src/core/sio1.cc:89
 msgid "SIO1 client connected\n"
 msgstr "SIO1-klienten anslöts\n"
 
-#: src/core/sio1.cc:99
+#: src/core/sio1.cc:104
 msgid ""
 "SIO1 TCP session closing due to unreliable connection.\n"
 "Restart SIO1 server/client and try again."
@@ -1268,7 +1271,7 @@ msgstr ""
 "SIO1 TCP-sessionen stängs eftersom anslutningen är instabil.\n"
 "Starta om SIO1-servern eller klienten och försök igen."
 
-#: src/core/sstate.cc:112
+#: src/core/sstate.cc:125
 #, c-format
 msgid "The save state carries a different BIOS: %s replaces %s.\n"
 msgstr ""
@@ -1278,32 +1281,33 @@ msgstr ""
 msgid "Web server: unable to listen on port %i: %s\n"
 msgstr "Webbserver: kan inte lyssna på port %i: %s\n"
 
-#: src/gpu/soft/gpu.cc:283
+#: src/gpu/soft/gpu.cc:284
 msgid "Game-dependent dithering (slow)"
 msgstr "Spelberoende gitter (långsamt)"
 
-#: src/gpu/soft/gpu.cc:283
+#: src/gpu/soft/gpu.cc:284
 msgid "No dithering (fastest)"
 msgstr "Inget gitter (snabbast)"
 
-#: src/gpu/soft/gpu.cc:284
-msgid "Always dither g-shaded polygons (slowest)"
+#: src/gpu/soft/gpu.cc:285
+#, fuzzy
+msgid "Always dither (slowest)"
 msgstr ""
 "Använd alltid gittermönster för Gouraud-skuggade polygoner (långsammast)"
 
-#: src/gpu/soft/gpu.cc:286
+#: src/gpu/soft/gpu.cc:287
 msgid "Soft GPU configuration"
 msgstr "Inställningar för programvaru-GPU"
 
-#: src/gpu/soft/gpu.cc:287
+#: src/gpu/soft/gpu.cc:288
 msgid "Dithering"
 msgstr "Gitter"
 
-#: src/gpu/soft/gpu.cc:292
+#: src/gpu/soft/gpu.cc:293
 msgid "Use cached dithering tables"
 msgstr "Använd mellanlagrade gittertabeller"
 
-#: src/gpu/soft/gpu.cc:298
+#: src/gpu/soft/gpu.cc:299
 msgid ""
 "Dithering tables are cached in memory for faster processing. Dithering will "
 "be done much faster, at the cost of a 512MB cache."
@@ -1311,11 +1315,11 @@ msgstr ""
 "Gittertabeller lagras i minnet för snabbare bearbetning. Det går då mycket "
 "snabbare att beräkna gittret, men det kräver 512 MB cacheminne."
 
-#: src/gpu/soft/gpu.cc:307
+#: src/gpu/soft/gpu.cc:308
 msgid "Render on a separate thread"
 msgstr "Återge i en separat tråd"
 
-#: src/gpu/soft/gpu.cc:313
+#: src/gpu/soft/gpu.cc:314
 msgid ""
 "Rasterize on a worker thread while the emulation keeps running. VRAM "
 "readbacks and frame presentation wait for the worker to catch up."
@@ -1323,123 +1327,123 @@ msgstr ""
 "Rasterisera i en arbetstråd medan emuleringen fortsätter. Återläsning av "
 "VRAM och bildvisning väntar tills arbetstråden hinner i kapp."
 
-#: src/gpu/soft/gpu.cc:323
+#: src/gpu/soft/gpu.cc:324
 msgid "Disable textures for polygons"
 msgstr "Inaktivera texturer för polygoner"
 
-#: src/gpu/soft/gpu.cc:324
+#: src/gpu/soft/gpu.cc:325
 msgid "Disable textures for sprites"
 msgstr "Inaktivera texturer för 2D-bilder"
 
-#: src/gpu/soft/gpu.cc:335
+#: src/gpu/soft/gpu.cc:336
 msgid "Video mode"
 msgstr "Videoläge"
 
-#: src/gpu/soft/gpu.cc:336
+#: src/gpu/soft/gpu.cc:337
 #, c-format
 msgid "GP1(08h): %06x"
 msgstr "GP1(08h): %06x"
 
-#: src/gpu/soft/gpu.cc:337
+#: src/gpu/soft/gpu.cc:338
 #, c-format
 msgid "Resolution: %s x %s, %s, %s"
 msgstr "Upplösning: %s × %s, %s, %s"
 
-#: src/gpu/soft/gpu.cc:341
+#: src/gpu/soft/gpu.cc:342
 #, c-format
 msgid "Interlace: %s"
 msgstr "Sammanflätning: %s"
 
-#: src/gpu/soft/gpu.cc:341 src/gpu/soft/gpu.cc:357 src/gpu/soft/gpu.cc:358
-#: src/gpu/soft/gpu.cc:359 src/gui/widgets/pocketstation.cc:130
+#: src/gpu/soft/gpu.cc:342 src/gpu/soft/gpu.cc:358 src/gpu/soft/gpu.cc:359
+#: src/gpu/soft/gpu.cc:360 src/gui/widgets/pocketstation.cc:130
 msgid "off"
 msgstr "av"
 
-#: src/gpu/soft/gpu.cc:341 src/gpu/soft/gpu.cc:357 src/gpu/soft/gpu.cc:358
-#: src/gpu/soft/gpu.cc:359 src/gui/widgets/pocketstation.cc:130
+#: src/gpu/soft/gpu.cc:342 src/gpu/soft/gpu.cc:358 src/gpu/soft/gpu.cc:359
+#: src/gpu/soft/gpu.cc:360 src/gui/widgets/pocketstation.cc:130
 msgid "on"
 msgstr "på"
 
-#: src/gpu/soft/gpu.cc:342
+#: src/gpu/soft/gpu.cc:343
 #, c-format
 msgid "Display (GPUSTAT.23): %s"
 msgstr "Visning (GPUSTAT.23): %s"
 
-#: src/gpu/soft/gpu.cc:342
+#: src/gpu/soft/gpu.cc:343
 msgid "disabled"
 msgstr "inaktiverad"
 
-#: src/gpu/soft/gpu.cc:342
+#: src/gpu/soft/gpu.cc:343
 msgid "enabled"
 msgstr "aktiverad"
 
-#: src/gpu/soft/gpu.cc:346 src/gui/widgets/gpulogger.cc:274
+#: src/gpu/soft/gpu.cc:347 src/gui/widgets/gpulogger.cc:274
 msgid "Display area"
 msgstr "Visningsområde"
 
-#: src/gpu/soft/gpu.cc:348
+#: src/gpu/soft/gpu.cc:349
 #, c-format
 msgid "Start (GP1(05h)): %u, %u"
 msgstr "Start (GP1(05h)): %u, %u"
 
-#: src/gpu/soft/gpu.cc:349
+#: src/gpu/soft/gpu.cc:350
 #, c-format
 msgid "Horizontal range (GP1(06h)): %d - %d"
 msgstr "Horisontellt intervall (GP1(06h)): %d–%d"
 
-#: src/gpu/soft/gpu.cc:350
+#: src/gpu/soft/gpu.cc:351
 #, c-format
 msgid "Vertical range (GP1(07h)): %d - %d"
 msgstr "Vertikalt intervall (GP1(07h)): %d–%d"
 
-#: src/gpu/soft/gpu.cc:351
+#: src/gpu/soft/gpu.cc:352
 #, c-format
 msgid "Shown rectangle: %d, %d, %d x %d"
 msgstr "Visad rektangel: %d, %d, %d x %d"
 
-#: src/gpu/soft/gpu.cc:356
+#: src/gpu/soft/gpu.cc:357
 msgid "Drawing"
 msgstr "Ritning"
 
-#: src/gpu/soft/gpu.cc:357
+#: src/gpu/soft/gpu.cc:358
 #, c-format
 msgid "Draw to display area (E1h.10): %s"
 msgstr "Rita i visningsområdet (E1h.10): %s"
 
-#: src/gpu/soft/gpu.cc:358
+#: src/gpu/soft/gpu.cc:359
 #, c-format
 msgid "Dither (E1h.9): %s"
 msgstr "Gitter (E1h.9): %s"
 
-#: src/gpu/soft/gpu.cc:359
+#: src/gpu/soft/gpu.cc:360
 #, c-format
 msgid "Mask: set %s, check %s"
 msgstr "Mask: ange %s, kontrollera %s"
 
-#: src/gpu/soft/gpu.cc:363
+#: src/gpu/soft/gpu.cc:364
 #, c-format
 msgid "Drawing area: %u, %u - %u, %u"
 msgstr "Rityta: %u, %u–%u, %u"
 
-#: src/gpu/soft/gpu.cc:368
+#: src/gpu/soft/gpu.cc:369
 #, c-format
 msgid "Drawing offset: %d, %d"
 msgstr "Förskjutning av ritområdet: %d, %d"
 
-#: src/gpu/soft/gpu.cc:372
+#: src/gpu/soft/gpu.cc:373
 msgid "480i row skip"
 msgstr "Överhoppning av rader i 480i"
 
-#: src/gpu/soft/gpu.cc:373
+#: src/gpu/soft/gpu.cc:374
 #, c-format
 msgid "GPUSTAT.31: %u, GPUSTAT.13: %u"
 msgstr "GPUSTAT.31: %u, GPUSTAT.13: %u"
 
-#: src/gpu/soft/gpu.cc:375
+#: src/gpu/soft/gpu.cc:376
 msgid "Skip parity at the last draw: none, every row drawn"
 msgstr "Överhopp vid senaste ritningen: inget, alla rader ritades"
 
-#: src/gpu/soft/gpu.cc:377
+#: src/gpu/soft/gpu.cc:378
 msgid ""
 "Skip parity at the last draw: no draw since the last reset or threading "
 "change"
@@ -1447,20 +1451,20 @@ msgstr ""
 "Överhopp vid senaste ritningen: ingen ritning sedan senaste återställningen "
 "eller ändring av trådläget"
 
-#: src/gpu/soft/gpu.cc:379
+#: src/gpu/soft/gpu.cc:380
 #, c-format
 msgid "Skip parity at the last draw: %s rows skipped"
 msgstr "Överhopp vid senaste ritningen: %s rader hoppades över"
 
-#: src/gpu/soft/gpu.cc:379
+#: src/gpu/soft/gpu.cc:380
 msgid "even"
 msgstr "jämn"
 
-#: src/gpu/soft/gpu.cc:379
+#: src/gpu/soft/gpu.cc:380
 msgid "odd"
 msgstr "udda"
 
-#: src/gpu/soft/gpu.cc:384
+#: src/gpu/soft/gpu.cc:385
 msgid "Soft GPU debugger"
 msgstr "Programvarubaserad GPU-felsökare"
 
@@ -1524,13 +1528,13 @@ msgid "SPU RAM"
 msgstr "SPU-RAM"
 
 #: src/gui/gui-menubar.cc:46 src/gui/widgets/assembly.cc:530
-#: src/gui/widgets/call_profiler.cc:72 src/gui/widgets/cdrom-viewer.cc:453
+#: src/gui/widgets/call_profiler.cc:76 src/gui/widgets/cdrom-viewer.cc:448
 #: src/gui/widgets/isobrowser.cc:630 src/gui/widgets/memcard_manager.cc:69
-#: src/gui/widgets/vram-viewer.cc:635
+#: src/gui/widgets/vram-viewer.cc:629
 msgid "File"
 msgstr "Arkiv"
 
-#: src/gui/gui-menubar.cc:47 src/gui/gui.cc:119
+#: src/gui/gui-menubar.cc:47 src/gui/gui.cc:125
 #: src/gui/widgets/isobrowser.cc:631 src/gui/widgets/isobrowser.h:52
 msgid "Open Disk Image"
 msgstr "Öppna diskavbildning"
@@ -1650,8 +1654,8 @@ msgstr "Spola tillbaka"
 msgid "Take Screenshot"
 msgstr "Ta skärmbild"
 
-#: src/gui/gui-menubar.cc:180 src/gui/widgets/cdrom-viewer.cc:514
-#: src/gui/widgets/ram-viewer.cc:512 src/gui/widgets/vram-viewer.cc:684
+#: src/gui/gui-menubar.cc:180 src/gui/widgets/cdrom-viewer.cc:509
+#: src/gui/widgets/ram-viewer.cc:508 src/gui/widgets/vram-viewer.cc:678
 msgid "Configuration"
 msgstr "Konfiguration"
 
@@ -1699,7 +1703,7 @@ msgstr "SPU"
 msgid "PIO Cartridge"
 msgstr "PIO-kassett"
 
-#: src/gui/gui-menubar.cc:236 src/gui/gui.cc:1438
+#: src/gui/gui-menubar.cc:236 src/gui/gui.cc:1450
 msgid "Network"
 msgstr "Nätverk"
 
@@ -1921,7 +1925,7 @@ msgstr "Kärnhändelser"
 msgid "Kernel Handlers"
 msgstr "Kärnhanterare"
 
-#: src/gui/gui-menubar.cc:368 src/gui/gui.cc:1353
+#: src/gui/gui-menubar.cc:368 src/gui/gui.cc:1365
 msgid "Kernel Calls"
 msgstr "Kärnanrop"
 
@@ -1965,7 +1969,7 @@ msgstr "Visa ImPlot-demonstration"
 msgid "Show UvFile information"
 msgstr "Visa UvFile-information"
 
-#: src/gui/gui-menubar.cc:393 src/gui/gui.cc:1407
+#: src/gui/gui-menubar.cc:393 src/gui/gui.cc:1419
 msgid "About"
 msgstr "Om"
 
@@ -2073,19 +2077,19 @@ msgstr "Skärmbilden sparades i {}"
 msgid "Failed to save screenshot"
 msgstr "Det gick inte att spara skärmbilden"
 
-#: src/gui/gui.cc:120
+#: src/gui/gui.cc:126
 msgid "Open Binary"
 msgstr "Öppna binärfil"
 
-#: src/gui/gui.cc:121
+#: src/gui/gui.cc:127
 msgid "Open Archive"
 msgstr "Öppna arkiv"
 
-#: src/gui/gui.cc:381
+#: src/gui/gui.cc:388
 msgid "One argument needed to the setText* functions"
 msgstr "Ett argument krävs för setText*-funktionerna"
 
-#: src/gui/gui.cc:399
+#: src/gui/gui.cc:406
 msgid ""
 "The argument to the setText* functions need to be convertible to a string, "
 "or be a File object"
@@ -2093,17 +2097,17 @@ msgstr ""
 "Argumentet till setText*-funktionerna måste kunna konverteras till en sträng "
 "eller vara ett File-objekt"
 
-#: src/gui/gui.cc:404
+#: src/gui/gui.cc:411
 #, c++-format
 msgid "Error compiling new shader code: {}"
 msgstr "Det gick inte att kompilera den nya skuggprogramkoden: {}"
 
-#: src/gui/gui.cc:545
+#: src/gui/gui.cc:552
 #, c++-format
 msgid "This state uses a different BIOS: {} replaces {}"
 msgstr ""
 
-#: src/gui/gui.cc:784
+#: src/gui/gui.cc:795
 msgid ""
 "Warning: OpenGL error reporting disabled. See About dialog for more "
 "information.\n"
@@ -2111,185 +2115,185 @@ msgstr ""
 "Varning: felrapportering för OpenGL är inaktiverad. Se dialogrutan Om för "
 "mer information.\n"
 
-#: src/gui/gui.cc:795
+#: src/gui/gui.cc:806
 msgid "Main VRAM Viewer"
 msgstr "Huvudvisaren för VRAM"
 
-#: src/gui/gui.cc:796
+#: src/gui/gui.cc:807
 msgid "CLUT VRAM selector"
 msgstr "Väljare för CLUT i VRAM"
 
-#: src/gui/gui.cc:801
+#: src/gui/gui.cc:812
 msgid "Vram Viewer #"
 msgstr "VRAM-visare #"
 
-#: src/gui/gui.cc:1329
+#: src/gui/gui.cc:1341
 msgid "Logs"
 msgstr "Loggar"
 
-#: src/gui/gui.cc:1335
+#: src/gui/gui.cc:1347
 msgid "Lua Console"
 msgstr "Lua-konsol"
 
-#: src/gui/gui.cc:1341
+#: src/gui/gui.cc:1353
 msgid "Lua Inspector"
 msgstr "Lua-inspektör"
 
-#: src/gui/gui.cc:1344
+#: src/gui/gui.cc:1356
 msgid "Lua Editor"
 msgstr "Lua-redigerare"
 
-#: src/gui/gui.cc:1347
+#: src/gui/gui.cc:1359
 msgid "Kernel events"
 msgstr "Kärnhändelser"
 
-#: src/gui/gui.cc:1350
+#: src/gui/gui.cc:1362
 msgid "Kernel handlers"
 msgstr "Kärnhanterare"
 
-#: src/gui/gui.cc:1356
+#: src/gui/gui.cc:1368
 msgid "Callstacks"
 msgstr "Anropsstackar"
 
-#: src/gui/gui.cc:1359
+#: src/gui/gui.cc:1371
 msgid "Profiler"
 msgstr "Profilerare"
 
-#: src/gui/gui.cc:1365
+#: src/gui/gui.cc:1377
 msgid "Memory Card Manager"
 msgstr "Minneskortshanterare"
 
-#: src/gui/gui.cc:1369 src/gui/widgets/registers.cc:103
+#: src/gui/gui.cc:1381 src/gui/widgets/registers.cc:103
 msgid "Registers"
 msgstr "Register"
 
-#: src/gui/gui.cc:1373
+#: src/gui/gui.cc:1385
 msgid "Assembly"
 msgstr "Assemblerkod"
 
-#: src/gui/gui.cc:1377
+#: src/gui/gui.cc:1389
 msgid "DynaRec Disassembler"
 msgstr "DynaRec-disassembler"
 
-#: src/gui/gui.cc:1380
+#: src/gui/gui.cc:1392
 msgid "CPU Trace"
 msgstr "CPU-spårning"
 
-#: src/gui/gui.cc:1381
+#: src/gui/gui.cc:1393
 msgid "Hardware Events"
 msgstr "Maskinvaruhändelser"
 
-#: src/gui/gui.cc:1384 src/gui/widgets/typed_debugger.cc:832
-#: src/gui/widgets/typed_debugger.cc:878 src/gui/widgets/typed_debugger.cc:931
+#: src/gui/gui.cc:1396 src/gui/widgets/typed_debugger.cc:854
+#: src/gui/widgets/typed_debugger.cc:897 src/gui/widgets/typed_debugger.cc:950
 msgid "Breakpoints"
 msgstr "Brytpunkter"
 
-#: src/gui/gui.cc:1388
+#: src/gui/gui.cc:1400
 msgid "Patches"
 msgstr "Speländringar"
 
-#: src/gui/gui.cc:1392
+#: src/gui/gui.cc:1404
 msgid "Named Save States"
 msgstr "Namngivna sparlägen"
 
-#: src/gui/gui.cc:1396 src/gui/widgets/memory_observer.cc:475
-#: src/gui/widgets/memory_observer.cc:481
+#: src/gui/gui.cc:1408 src/gui/widgets/memory_observer.cc:476
+#: src/gui/widgets/memory_observer.cc:482
 msgid "Memory Observer"
 msgstr "Minnesobservatör"
 
-#: src/gui/gui.cc:1400
+#: src/gui/gui.cc:1412
 msgid "MSAN Viewer"
 msgstr "MSan-visare"
 
-#: src/gui/gui.cc:1404 src/gui/widgets/typed_debugger.cc:1028
+#: src/gui/gui.cc:1416 src/gui/widgets/typed_debugger.cc:1047
 msgid "Typed Debugger"
 msgstr "Felsökare för datatyper"
 
-#: src/gui/gui.cc:1411
+#: src/gui/gui.cc:1423
 msgid "Output Video"
 msgstr "Videoutmatning"
 
-#: src/gui/gui.cc:1416
+#: src/gui/gui.cc:1428
 msgid "Offscreen Render"
 msgstr "Rendera utanför bildskärmen"
 
-#: src/gui/gui.cc:1422
+#: src/gui/gui.cc:1434
 msgid "PIO Cartridge Configuration"
 msgstr "Konfiguration för PIO-kassett"
 
-#: src/gui/gui.cc:1426
+#: src/gui/gui.cc:1438
 msgid "HW Registers"
 msgstr "Maskinvaruregister"
 
-#: src/gui/gui.cc:1430
+#: src/gui/gui.cc:1442
 msgid "SIO1 Debug"
 msgstr "SIO1-felsökning"
 
-#: src/gui/gui.cc:1434
+#: src/gui/gui.cc:1446
 msgid "ISO Browser"
 msgstr "ISO-bläddrare"
 
-#: src/gui/gui.cc:1440
+#: src/gui/gui.cc:1452
 msgid "Dalos Canvas"
 msgstr "Dalos Canvas"
 
-#: src/gui/gui.cc:1451
+#: src/gui/gui.cc:1463
 msgid "GPU Logger"
 msgstr "GPU-loggare"
 
-#: src/gui/gui.cc:1452
+#: src/gui/gui.cc:1464
 msgid "GPU Dump"
 msgstr "GPU-dump"
 
-#: src/gui/gui.cc:1455
+#: src/gui/gui.cc:1467
 msgid "SPU Logger"
 msgstr "SPU-loggning"
 
-#: src/gui/gui.cc:1457
+#: src/gui/gui.cc:1469
 msgid "SPU Samples"
 msgstr "SPU-samplingar"
 
-#: src/gui/gui.cc:1459
+#: src/gui/gui.cc:1471
 msgid "PSYQo Heap Viewer"
 msgstr "PSYQo-visare för heapminnet"
 
-#: src/gui/gui.cc:1460
+#: src/gui/gui.cc:1472
 msgid "PSYQo Scope Profiler"
 msgstr "PSYQo-profilerare för kodavsnitt"
 
-#: src/gui/gui.cc:1461
+#: src/gui/gui.cc:1473
 msgid "Allocator Tracker"
 msgstr "Allokeringsspårare"
 
-#: src/gui/gui.cc:1470
+#: src/gui/gui.cc:1482
 msgid "PocketStation LCD"
 msgstr "PocketStation-skärm"
 
-#: src/gui/gui.cc:1566
+#: src/gui/gui.cc:1581
 msgid "Unknown controller"
 msgstr "Okänd handkontroll"
 
-#: src/gui/gui.cc:1568
+#: src/gui/gui.cc:1583
 #, c++-format
 msgid "Controller connected: {} (port {})"
 msgstr "Handkontroll ansluten: {} (port {})"
 
-#: src/gui/gui.cc:1569
+#: src/gui/gui.cc:1584
 #, c++-format
 msgid "Controller disconnected: {} (port {})"
 msgstr "Handkontroll frånkopplad: {} (port {})"
 
-#: src/gui/gui.cc:1573
+#: src/gui/gui.cc:1588
 #, c++-format
 msgid "Controller connected: {}"
 msgstr "Handkontroll ansluten: {}"
 
-#: src/gui/gui.cc:1573
+#: src/gui/gui.cc:1588
 #, c++-format
 msgid "Controller disconnected: {}"
 msgstr "Handkontroll frånkopplad: {}"
 
-#: src/gui/gui.h:547
+#: src/gui/gui.h:552
 msgid "Notification"
 msgstr "Avisering"
 
@@ -2297,7 +2301,7 @@ msgstr "Avisering"
 msgid "Ok"
 msgstr "OK"
 
-#: src/gui/widgets/about.cc:50 src/gui/widgets/about.cc:138
+#: src/gui/widgets/about.cc:50 src/gui/widgets/about.cc:140
 msgid "Version"
 msgstr "Version"
 
@@ -2324,32 +2328,37 @@ msgstr "Byggversion: %i"
 msgid "Changeset:"
 msgstr "Ändringsuppsättning:"
 
-#: src/gui/widgets/about.cc:81
+#: src/gui/widgets/about.cc:80 src/gui/widgets/console.cc:41
+#: src/gui/widgets/dynarec_disassembly.cc:166 src/gui/widgets/log.cc:130
+msgid "Copy"
+msgstr "Kopiera"
+
+#: src/gui/widgets/about.cc:83
 #, c-format
 msgid "Date & time: %s"
 msgstr "Datum och tid: %s"
 
-#: src/gui/widgets/about.cc:90
+#: src/gui/widgets/about.cc:92
 msgid "Authors"
 msgstr "Upphovspersoner"
 
-#: src/gui/widgets/about.cc:98
+#: src/gui/widgets/about.cc:100
 msgid "Licenses"
 msgstr "Licenser"
 
-#: src/gui/widgets/about.cc:110
+#: src/gui/widgets/about.cc:112
 msgid "OpenGL information"
 msgstr "OpenGL-information"
 
-#: src/gui/widgets/about.cc:112
+#: src/gui/widgets/about.cc:114
 msgid "OpenGL error reporting: enabled"
 msgstr "OpenGL-felrapportering: aktiverad"
 
-#: src/gui/widgets/about.cc:114
+#: src/gui/widgets/about.cc:116
 msgid "OpenGL error reporting: disabled"
 msgstr "OpenGL-felrapportering: inaktiverad"
 
-#: src/gui/widgets/about.cc:117
+#: src/gui/widgets/about.cc:119
 msgid ""
 "OpenGL error reporting has been disabled because your OpenGL driver is too "
 "old. Error reporting requires at least OpenGL 4.3. Please update your "
@@ -2365,11 +2374,11 @@ msgstr ""
 "prestanda, men användarkod som redigeraren för skuggprogram kommer inte att "
 "kunna rapportera problem korrekt."
 
-#: src/gui/widgets/about.cc:125
+#: src/gui/widgets/about.cc:127
 msgid "Enable OpenGL error reporting"
 msgstr "Aktivera OpenGL-felrapportering"
 
-#: src/gui/widgets/about.cc:128
+#: src/gui/widgets/about.cc:130
 msgid ""
 "OpenGL error reporting is necessary for properly reporting OpenGL problems. "
 "However it requires OpenGL 4.3+ and might have performance repercussions on "
@@ -2379,42 +2388,42 @@ msgstr ""
 "Funktionen kräver dock OpenGL 4.3 eller senare och kan påverka prestandan på "
 "vissa datorer. (Emulatorn måste startas om.)"
 
-#: src/gui/widgets/about.cc:132
+#: src/gui/widgets/about.cc:134
 msgid "OpenGL error reporting severity"
 msgstr "Allvarlighetsgrad för OpenGL-felrapportering"
 
-#: src/gui/widgets/about.cc:135
+#: src/gui/widgets/about.cc:137
 #, c-format
 msgid "Core profile: %s"
 msgstr "Kärnprofil: %s"
 
-#: src/gui/widgets/about.cc:135 src/gui/widgets/assembly.cc:627
+#: src/gui/widgets/about.cc:137 src/gui/widgets/assembly.cc:627
 msgid "no"
 msgstr "nej"
 
-#: src/gui/widgets/about.cc:135 src/gui/widgets/assembly.cc:627
+#: src/gui/widgets/about.cc:137 src/gui/widgets/assembly.cc:627
 #: src/gui/widgets/spusamples.cc:438
 msgid "yes"
 msgstr "ja"
 
-#: src/gui/widgets/about.cc:136
+#: src/gui/widgets/about.cc:138
 msgid "Vendor"
 msgstr "Tillverkare"
 
-#: src/gui/widgets/about.cc:137
+#: src/gui/widgets/about.cc:139
 msgid "Renderer"
 msgstr "Renderare"
 
-#: src/gui/widgets/about.cc:139
+#: src/gui/widgets/about.cc:141
 msgid "Shading language version"
 msgstr "Version av skuggspråket"
 
-#: src/gui/widgets/about.cc:142
+#: src/gui/widgets/about.cc:144
 #, c-format
 msgid "Texture units: %d"
 msgstr "Texturenheter: %d"
 
-#: src/gui/widgets/about.cc:145
+#: src/gui/widgets/about.cc:147
 msgid "Extensions:"
 msgstr "Tillägg:"
 
@@ -2504,7 +2513,7 @@ msgstr "Stega in"
 
 #. Options, Filter
 #: src/gui/widgets/assembly.cc:547 src/gui/widgets/console.cc:53
-#: src/gui/widgets/dynarec_disassembly.cc:109
+#: src/gui/widgets/dynarec_disassembly.cc:180
 msgid "Options"
 msgstr "Alternativ"
 
@@ -2666,7 +2675,7 @@ msgstr "Assemblera"
 #: src/gui/widgets/assembly.cc:1070 src/gui/widgets/breakpoints.cc:183
 #: src/gui/widgets/memory_observer.cc:174
 #: src/gui/widgets/memory_observer.cc:419
-#: src/gui/widgets/memory_observer.cc:532 src/gui/widgets/typed_debugger.cc:929
+#: src/gui/widgets/memory_observer.cc:533 src/gui/widgets/typed_debugger.cc:948
 msgid "Address"
 msgstr "Adress"
 
@@ -2701,15 +2710,15 @@ msgid "Assemble code for address 0x%08x:"
 msgstr "Assemblera kod för adress 0x%08x:"
 
 #. Clear items button
-#: src/gui/widgets/assembly.cc:1169 src/gui/widgets/call_profiler.cc:53
+#: src/gui/widgets/assembly.cc:1169 src/gui/widgets/call_profiler.cc:57
 #: src/gui/widgets/console.cc:39 src/gui/widgets/cputrace.cc:56
-#: src/gui/widgets/dynarec_disassembly.cc:93 src/gui/widgets/hwevents.cc:51
-#: src/gui/widgets/log.cc:127 src/gui/widgets/pio-cart.cc:41
-#: src/gui/widgets/spulogger.cc:34 src/gui/widgets/typed_debugger.cc:795
+#: src/gui/widgets/dynarec_disassembly.cc:162 src/gui/widgets/hwevents.cc:51
+#: src/gui/widgets/log.cc:128 src/gui/widgets/pio-cart.cc:41
+#: src/gui/widgets/spulogger.cc:34 src/gui/widgets/typed_debugger.cc:823
 msgid "Clear"
 msgstr "Rensa"
 
-#: src/gui/widgets/assembly.cc:1171 src/gui/widgets/dynarec_disassembly.cc:76
+#: src/gui/widgets/assembly.cc:1171 src/gui/widgets/dynarec_disassembly.cc:145
 #: src/gui/widgets/gpudump.cc:116
 msgid "Close"
 msgstr "Stäng"
@@ -2775,7 +2784,7 @@ msgid "Add Breakpoint..."
 msgstr "Lägg till brytpunkt…"
 
 #: src/gui/widgets/breakpoints.cc:185 src/gui/widgets/isobrowser.cc:491
-#: src/gui/widgets/typed_debugger.cc:828 src/gui/widgets/typed_debugger.cc:874
+#: src/gui/widgets/typed_debugger.cc:850 src/gui/widgets/typed_debugger.cc:893
 msgid "Type"
 msgstr "Typ"
 
@@ -2813,7 +2822,7 @@ msgstr "Brytvillkor"
 #. 1
 #: src/gui/widgets/breakpoints.cc:231 src/gui/widgets/memory_observer.cc:327
 #: src/gui/widgets/sio1.cc:149 src/gui/widgets/spulogger.cc:79
-#: src/gui/widgets/typed_debugger.cc:830 src/gui/widgets/typed_debugger.cc:876
+#: src/gui/widgets/typed_debugger.cc:852 src/gui/widgets/typed_debugger.cc:895
 msgid "Value"
 msgstr "Värde"
 
@@ -2835,15 +2844,15 @@ msgstr "Brytpunktsvillkor uppfyllt! Typ:%s, skrivning:%d, villkorsvärde:%d\n"
 msgid "Breakpoint condition met! Type:%s reading:%d condVal:%d\n"
 msgstr "Brytpunktsvillkor uppfyllt! Typ: %s, läsning: %d, villkorsvärde: %d\n"
 
-#: src/gui/widgets/breakpoints.cc:359 src/gui/widgets/patches.cc:97
+#: src/gui/widgets/breakpoints.cc:359 src/gui/widgets/patches.cc:98
 msgid "Activate All"
 msgstr "Aktivera alla"
 
-#: src/gui/widgets/breakpoints.cc:366 src/gui/widgets/patches.cc:102
+#: src/gui/widgets/breakpoints.cc:366 src/gui/widgets/patches.cc:103
 msgid "Deactivate All"
 msgstr "Inaktivera alla"
 
-#: src/gui/widgets/breakpoints.cc:373 src/gui/widgets/patches.cc:108
+#: src/gui/widgets/breakpoints.cc:373 src/gui/widgets/patches.cc:109
 msgid "Delete All"
 msgstr "Ta bort alla"
 
@@ -2924,7 +2933,7 @@ msgstr "Bryt vid 16-bitarskrivning utanför kartan"
 msgid "Break on word write map"
 msgstr "Bryt vid ordskrivning utanför kartan"
 
-#: src/gui/widgets/call_profiler.cc:44
+#: src/gui/widgets/call_profiler.cc:45
 msgid ""
 "The profiler needs the interpreter. Disable the dynarec in Configuration-"
 ">Emulation and restart."
@@ -2932,351 +2941,366 @@ msgstr ""
 "Profileraren kräver tolken. Stäng av dynarec under Konfiguration → Emulering "
 "och starta om."
 
-#: src/gui/widgets/call_profiler.cc:48
+#: src/gui/widgets/call_profiler.cc:49
+msgid ""
+"Functions called before the interpreter took over may show without their "
+"callers."
+msgstr ""
+
+#: src/gui/widgets/call_profiler.cc:52
 msgid "Stop"
 msgstr "Stoppa"
 
-#: src/gui/widgets/call_profiler.cc:50 src/gui/widgets/spusamples.cc:363
+#: src/gui/widgets/call_profiler.cc:54 src/gui/widgets/spusamples.cc:363
 msgid "Start"
 msgstr "Start"
 
-#: src/gui/widgets/call_profiler.cc:68
+#: src/gui/widgets/call_profiler.cc:72
 #, c-format
 msgid "%llu instructions, %llu calls"
 msgstr "%llu instruktioner, %llu anrop"
 
-#: src/gui/widgets/call_profiler.cc:73
+#: src/gui/widgets/call_profiler.cc:77
 msgid "Save pprof"
 msgstr "Spara pprof-data"
 
-#: src/gui/widgets/call_profiler.cc:76 src/gui/widgets/call_profiler.cc:90
+#: src/gui/widgets/call_profiler.cc:80 src/gui/widgets/call_profiler.cc:94
 #, c++-format
 msgid "Unable to create {}"
 msgstr "Det gick inte att skapa {}"
 
-#: src/gui/widgets/call_profiler.cc:80 src/gui/widgets/call_profiler.cc:94
+#: src/gui/widgets/call_profiler.cc:84 src/gui/widgets/call_profiler.cc:98
 #, c++-format
 msgid "Unable to write {}"
 msgstr "Det gick inte att skriva {}"
 
-#: src/gui/widgets/call_profiler.cc:82 src/gui/widgets/call_profiler.cc:96
+#: src/gui/widgets/call_profiler.cc:86 src/gui/widgets/call_profiler.cc:100
 #, c++-format
 msgid "Wrote {}"
 msgstr "Skrev {}"
 
-#: src/gui/widgets/call_profiler.cc:87
+#: src/gui/widgets/call_profiler.cc:91
 msgid "Save callgrind"
 msgstr "Spara Callgrind-rapport"
 
-#: src/gui/widgets/call_profiler.cc:111
+#: src/gui/widgets/call_profiler.cc:115
 msgid "Function"
 msgstr "Funktion"
 
-#: src/gui/widgets/call_profiler.cc:112
+#: src/gui/widgets/call_profiler.cc:116
 msgid "Self"
 msgstr "Egen"
 
-#: src/gui/widgets/call_profiler.cc:114
+#: src/gui/widgets/call_profiler.cc:118
 msgid "Self %"
 msgstr "Egen %"
 
-#: src/gui/widgets/call_profiler.cc:115
+#: src/gui/widgets/call_profiler.cc:119
 msgid "Inclusive"
 msgstr "Inkluderande"
 
-#: src/gui/widgets/call_profiler.cc:116 src/gui/widgets/scope_profiler.cc:286
+#: src/gui/widgets/call_profiler.cc:120 src/gui/widgets/scope_profiler.cc:286
 msgid "Calls"
 msgstr "Anrop"
 
-#: src/gui/widgets/cdrom-viewer.cc:380
+#: src/gui/widgets/callstacks.cc:56
+msgid ""
+"Only the interpreter keeps track of calls. Turn the dynarec off to see them."
+msgstr ""
+
+#: src/gui/widgets/callstacks.cc:58
+msgid "Calls made before the interpreter took over may be missing."
+msgstr ""
+
+#: src/gui/widgets/cdrom-viewer.cc:377
 msgid "Disc"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:380 src/gui/widgets/cdrom-viewer.cc:431
-#: src/gui/widgets/cdrom-viewer.cc:432 src/gui/widgets/cdrom-viewer.cc:454
+#: src/gui/widgets/cdrom-viewer.cc:377 src/gui/widgets/cdrom-viewer.cc:428
+#: src/gui/widgets/cdrom-viewer.cc:429 src/gui/widgets/cdrom-viewer.cc:449
 #: src/gui/widgets/gpulogger.cc:163
 msgid "None"
 msgstr "Ingen"
 
-#: src/gui/widgets/cdrom-viewer.cc:381
+#: src/gui/widgets/cdrom-viewer.cc:378
 msgid "Mounted"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:394
+#: src/gui/widgets/cdrom-viewer.cc:391
 #, fuzzy
 msgid "Closed"
 msgstr "Stäng"
 
-#: src/gui/widgets/cdrom-viewer.cc:394
+#: src/gui/widgets/cdrom-viewer.cc:391
 #, fuzzy
 msgid "Lid"
 msgstr "Listade"
 
-#: src/gui/widgets/cdrom-viewer.cc:394
+#: src/gui/widgets/cdrom-viewer.cc:391
 #, fuzzy
 msgid "Open"
 msgstr "Öppna skivluckan"
 
-#: src/gui/widgets/cdrom-viewer.cc:395
+#: src/gui/widgets/cdrom-viewer.cc:392
 msgid "Motor"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:395 src/gui/widgets/gpulogger.cc:263
-#: src/gui/widgets/pio-cart.cc:53 src/gui/widgets/vram-viewer.cc:667
+#: src/gui/widgets/cdrom-viewer.cc:392 src/gui/widgets/gpulogger.cc:263
+#: src/gui/widgets/pio-cart.cc:53 src/gui/widgets/vram-viewer.cc:661
 msgid "Off"
 msgstr "Av"
 
-#: src/gui/widgets/cdrom-viewer.cc:396
+#: src/gui/widgets/cdrom-viewer.cc:393
 msgid "On, double speed"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:397
+#: src/gui/widgets/cdrom-viewer.cc:394
 msgid "On, single speed"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:399
+#: src/gui/widgets/cdrom-viewer.cc:396
 #, fuzzy
 msgid "Idle"
 msgstr "Inaktiv"
 
 #. A read or a play has been asked for, and its seek hasn't started.
-#: src/gui/widgets/cdrom-viewer.cc:403
+#: src/gui/widgets/cdrom-viewer.cc:400
 #, fuzzy
 msgid "Starting"
 msgstr "Start"
 
-#: src/gui/widgets/cdrom-viewer.cc:407
+#: src/gui/widgets/cdrom-viewer.cc:404
 msgid "Reading (ReadN)"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:407
+#: src/gui/widgets/cdrom-viewer.cc:404
 msgid "Reading (ReadS)"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:410
+#: src/gui/widgets/cdrom-viewer.cc:407
 msgid "Seeking"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:410
+#: src/gui/widgets/cdrom-viewer.cc:407
 msgid "Stuck on an unreadable sector"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:413
+#: src/gui/widgets/cdrom-viewer.cc:410
 msgid "Playing audio"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:416
+#: src/gui/widgets/cdrom-viewer.cc:413
 msgid "Skipping backward"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:416
+#: src/gui/widgets/cdrom-viewer.cc:413
 msgid "Skipping forward"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:419
+#: src/gui/widgets/cdrom-viewer.cc:416
 #, fuzzy
 msgid "Activity"
 msgstr "Aktivera alla"
 
-#: src/gui/widgets/cdrom-viewer.cc:430
+#: src/gui/widgets/cdrom-viewer.cc:427
 msgid "Command"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:430
+#: src/gui/widgets/cdrom-viewer.cc:427
 msgid "None in progress"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:431
+#: src/gui/widgets/cdrom-viewer.cc:428
 msgid "Queued"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:432
+#: src/gui/widgets/cdrom-viewer.cc:429
 msgid "Last started"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:436 src/gui/widgets/cdrom-viewer.cc:440
+#: src/gui/widgets/cdrom-viewer.cc:433 src/gui/widgets/cdrom-viewer.cc:437
 #, fuzzy
 msgid "Interrupt"
 msgstr "Interpolering"
 
-#: src/gui/widgets/cdrom-viewer.cc:436
+#: src/gui/widgets/cdrom-viewer.cc:433
 #, fuzzy
 msgid "None pending"
 msgstr "Blandning"
 
-#: src/gui/widgets/cdrom-viewer.cc:449
+#: src/gui/widgets/cdrom-viewer.cc:444
 msgid "Head"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:450
+#: src/gui/widgets/cdrom-viewer.cc:445
 msgid " (seeking)"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:454
+#: src/gui/widgets/cdrom-viewer.cc:449
 #, c++-format
 msgid "{}, sector {} of {}"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:455
+#: src/gui/widgets/cdrom-viewer.cc:450
 msgid "Seek target"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:456
+#: src/gui/widgets/cdrom-viewer.cc:451
 msgid " (set, not sought yet)"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:460 src/gui/widgets/events.cc:41
+#: src/gui/widgets/cdrom-viewer.cc:455 src/gui/widgets/events.cc:41
 #: src/gui/widgets/sio1.cc:231
 msgid "Mode"
 msgstr "Läge"
 
-#: src/gui/widgets/cdrom-viewer.cc:464
+#: src/gui/widgets/cdrom-viewer.cc:459
 msgid "Double speed"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:465
+#: src/gui/widgets/cdrom-viewer.cc:460
 msgid "XA-ADPCM to the SPU"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:466
+#: src/gui/widgets/cdrom-viewer.cc:461
 msgid "Sectors of 924h bytes"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:467
+#: src/gui/widgets/cdrom-viewer.cc:462
 msgid "Sectors of 918h bytes"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:468 src/gui/widgets/cdrom-viewer.cc:479
+#: src/gui/widgets/cdrom-viewer.cc:463 src/gui/widgets/cdrom-viewer.cc:474
 #, fuzzy
 msgid "XA filter"
 msgstr "Lua-filter"
 
-#: src/gui/widgets/cdrom-viewer.cc:469
+#: src/gui/widgets/cdrom-viewer.cc:464
 msgid "Report while playing"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:470
+#: src/gui/widgets/cdrom-viewer.cc:465
 msgid "Pause at the end of a track"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:471
+#: src/gui/widgets/cdrom-viewer.cc:466
 #, fuzzy
 msgid "Read audio sectors"
 msgstr "Reparera sektorer"
 
-#: src/gui/widgets/cdrom-viewer.cc:479
+#: src/gui/widgets/cdrom-viewer.cc:474
 #, c++-format
 msgid "file {}, channel {}"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:480
+#: src/gui/widgets/cdrom-viewer.cc:475
 msgid "Data FIFO"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:480
+#: src/gui/widgets/cdrom-viewer.cc:475
 #, fuzzy, c++-format
 msgid "{} of {} bytes read"
 msgstr "Kartlägg byteläsningar"
 
-#: src/gui/widgets/cdrom-viewer.cc:481
+#: src/gui/widgets/cdrom-viewer.cc:476
 #, fuzzy
 msgid "Secret unlock"
 msgstr "Ledigt block"
 
-#: src/gui/widgets/cdrom-viewer.cc:481
+#: src/gui/widgets/cdrom-viewer.cc:476
 #, fuzzy
 msgid "Unlocked"
 msgstr "bortkopplad"
 
-#: src/gui/widgets/cdrom-viewer.cc:482
+#: src/gui/widgets/cdrom-viewer.cc:477
 #, c++-format
 msgid "Step {} of 7"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:483
+#: src/gui/widgets/cdrom-viewer.cc:478
 #, fuzzy
 msgid "Locked"
 msgstr "bortkopplad"
 
-#: src/gui/widgets/cdrom-viewer.cc:493
+#: src/gui/widgets/cdrom-viewer.cc:488
 msgid "CD-ROM Viewer"
 msgstr "CD-ROM-visare"
 
-#: src/gui/widgets/cdrom-viewer.cc:500 src/gui/widgets/isobrowser.cc:235
-#: src/gui/widgets/isobrowser.cc:570 src/gui/widgets/ram-viewer.cc:496
-#: src/gui/widgets/vram-viewer.cc:639 src/spu/debug.cc:754
+#: src/gui/widgets/cdrom-viewer.cc:495 src/gui/widgets/isobrowser.cc:235
+#: src/gui/widgets/isobrowser.cc:570 src/gui/widgets/ram-viewer.cc:492
+#: src/gui/widgets/vram-viewer.cc:633 src/spu/debug.cc:754
 msgid "View"
 msgstr "Visa"
 
-#: src/gui/widgets/cdrom-viewer.cc:501 src/gui/widgets/ram-viewer.cc:497
-#: src/gui/widgets/vram-viewer.cc:640
+#: src/gui/widgets/cdrom-viewer.cc:496 src/gui/widgets/ram-viewer.cc:493
+#: src/gui/widgets/vram-viewer.cc:634
 msgid "Reset view"
 msgstr "Återställ vy"
 
-#: src/gui/widgets/cdrom-viewer.cc:503
+#: src/gui/widgets/cdrom-viewer.cc:498
 msgid "Polar disc layout"
 msgstr "Polär skivlayout"
 
-#: src/gui/widgets/cdrom-viewer.cc:504
+#: src/gui/widgets/cdrom-viewer.cc:499
 #, fuzzy
 msgid "Show drive status"
 msgstr "Visa namngivna sparlägen"
 
-#: src/gui/widgets/cdrom-viewer.cc:506
+#: src/gui/widgets/cdrom-viewer.cc:501
 msgid "Show data reads"
 msgstr "Visa dataläsningar"
 
-#: src/gui/widgets/cdrom-viewer.cc:507
+#: src/gui/widgets/cdrom-viewer.cc:502
 msgid "Show audio (CDDA)"
 msgstr "Visa ljud (CDDA)"
 
-#: src/gui/widgets/cdrom-viewer.cc:508
+#: src/gui/widgets/cdrom-viewer.cc:503
 msgid "Show seeks"
 msgstr "Visa sökoperationer"
 
-#: src/gui/widgets/cdrom-viewer.cc:510 src/gui/widgets/ram-viewer.cc:508
-#: src/gui/widgets/vram-viewer.cc:678
+#: src/gui/widgets/cdrom-viewer.cc:505 src/gui/widgets/ram-viewer.cc:504
+#: src/gui/widgets/vram-viewer.cc:672
 msgid "Show Shader Editor"
 msgstr "Visa skuggprogramsredigeraren"
 
-#: src/gui/widgets/cdrom-viewer.cc:515
+#: src/gui/widgets/cdrom-viewer.cc:510
 msgid "Select data color"
 msgstr "Välj datafärg"
 
-#: src/gui/widgets/cdrom-viewer.cc:516
+#: src/gui/widgets/cdrom-viewer.cc:511
 msgid "Select audio color"
 msgstr "Välj ljudfärg"
 
-#: src/gui/widgets/cdrom-viewer.cc:517
+#: src/gui/widgets/cdrom-viewer.cc:512
 msgid "Select seek color"
 msgstr "Välj sökfärg"
 
-#: src/gui/widgets/cdrom-viewer.cc:521 src/gui/widgets/ram-viewer.cc:519
+#: src/gui/widgets/cdrom-viewer.cc:516 src/gui/widgets/ram-viewer.cc:515
 msgid "Decay half-life (ms)"
 msgstr "Halveringstid för avklingning (ms)"
 
-#: src/gui/widgets/cdrom-viewer.cc:551 src/gui/widgets/cdrom-viewer.cc:552
+#: src/gui/widgets/cdrom-viewer.cc:546 src/gui/widgets/cdrom-viewer.cc:547
 msgid "Data Color Picker"
 msgstr "Färgväljare för data"
 
-#: src/gui/widgets/cdrom-viewer.cc:556 src/gui/widgets/cdrom-viewer.cc:564
-#: src/gui/widgets/cdrom-viewer.cc:572 src/gui/widgets/ram-viewer.cc:552
-#: src/gui/widgets/ram-viewer.cc:560 src/gui/widgets/ram-viewer.cc:568
-#: src/gui/widgets/ram-viewer.cc:576 src/gui/widgets/sio1.cc:191
-#: src/gui/widgets/vram-viewer.cc:710 src/gui/widgets/vram-viewer.cc:722
-#: src/gui/widgets/vram-viewer.cc:734 src/gui/widgets/vram-viewer.cc:746
+#: src/gui/widgets/cdrom-viewer.cc:551 src/gui/widgets/cdrom-viewer.cc:559
+#: src/gui/widgets/cdrom-viewer.cc:567 src/gui/widgets/ram-viewer.cc:548
+#: src/gui/widgets/ram-viewer.cc:556 src/gui/widgets/ram-viewer.cc:564
+#: src/gui/widgets/ram-viewer.cc:572 src/gui/widgets/sio1.cc:191
+#: src/gui/widgets/vram-viewer.cc:704 src/gui/widgets/vram-viewer.cc:716
+#: src/gui/widgets/vram-viewer.cc:728 src/gui/widgets/vram-viewer.cc:740
 msgid "OK"
 msgstr "OK"
 
-#: src/gui/widgets/cdrom-viewer.cc:559 src/gui/widgets/cdrom-viewer.cc:560
+#: src/gui/widgets/cdrom-viewer.cc:554 src/gui/widgets/cdrom-viewer.cc:555
 msgid "Audio Color Picker"
 msgstr "Färgväljare för ljud"
 
-#: src/gui/widgets/cdrom-viewer.cc:567 src/gui/widgets/cdrom-viewer.cc:568
+#: src/gui/widgets/cdrom-viewer.cc:562 src/gui/widgets/cdrom-viewer.cc:563
 msgid "Seek Color Picker"
 msgstr "Färgväljare för sökning"
 
-#: src/gui/widgets/cdrom-viewer.cc:578
+#: src/gui/widgets/cdrom-viewer.cc:573
 msgid "CD-ROM Shader Editor"
 msgstr "Skuggprogramsredigerare för CD-ROM"
 
@@ -3284,17 +3308,12 @@ msgstr "Skuggprogramsredigerare för CD-ROM"
 msgid "Close Console"
 msgstr "Stäng konsolen"
 
-#: src/gui/widgets/console.cc:41 src/gui/widgets/dynarec_disassembly.cc:98
-#: src/gui/widgets/log.cc:129
-msgid "Copy"
-msgstr "Kopiera"
-
-#: src/gui/widgets/console.cc:47 src/gui/widgets/dynarec_disassembly.cc:102
+#: src/gui/widgets/console.cc:47
 msgid "Auto-scroll"
 msgstr "Automatisk rullning"
 
-#: src/gui/widgets/console.cc:48 src/gui/widgets/dynarec_disassembly.cc:103
-#: src/gui/widgets/log.cc:125
+#: src/gui/widgets/console.cc:48 src/gui/widgets/dynarec_disassembly.cc:174
+#: src/gui/widgets/log.cc:126
 msgid "Monospace"
 msgstr "Fast teckenbredd"
 
@@ -3362,7 +3381,7 @@ msgid "{} instructions ({:.2f} MiB)"
 msgstr "{} instruktioner ({:.2f} MiB)"
 
 #: src/gui/widgets/cputrace.cc:156 src/gui/widgets/hwevents.cc:127
-#: src/gui/widgets/log.cc:123 src/gui/widgets/spulogger.cc:36
+#: src/gui/widgets/log.cc:124 src/gui/widgets/spulogger.cc:36
 msgid "Follow"
 msgstr "Följ"
 
@@ -3406,8 +3425,8 @@ msgid "Offset (hex)"
 msgstr "Förskjutning (hex)"
 
 #: src/gui/widgets/dalos.cc:101 src/gui/widgets/isobrowser.cc:490
-#: src/gui/widgets/isobrowser.cc:1001 src/gui/widgets/typed_debugger.cc:829
-#: src/gui/widgets/typed_debugger.cc:875
+#: src/gui/widgets/isobrowser.cc:1001 src/gui/widgets/typed_debugger.cc:851
+#: src/gui/widgets/typed_debugger.cc:894
 msgid "Size"
 msgstr "Storlek"
 
@@ -3496,8 +3515,8 @@ msgstr ""
 "Spara nodens inställningar med ett namn. De visas sedan i menyn Lägg till."
 
 #: src/gui/widgets/dalos.cc:633 src/gui/widgets/isobrowser.cc:999
-#: src/gui/widgets/typed_debugger.cc:827 src/gui/widgets/typed_debugger.cc:873
-#: src/gui/widgets/typed_debugger.cc:930
+#: src/gui/widgets/typed_debugger.cc:849 src/gui/widgets/typed_debugger.cc:892
+#: src/gui/widgets/typed_debugger.cc:949
 msgid "Name"
 msgstr "Namn"
 
@@ -3510,21 +3529,21 @@ msgid "Save as a new node..."
 msgstr "Spara som ny nod..."
 
 #. Disassemble button
-#: src/gui/widgets/dynarec_disassembly.cc:63
+#: src/gui/widgets/dynarec_disassembly.cc:132
 msgid "Disassemble Buffer"
 msgstr "Disassemblera bufferten"
 
 #. Save to File button
-#: src/gui/widgets/dynarec_disassembly.cc:68
+#: src/gui/widgets/dynarec_disassembly.cc:137
 msgid "Save to File"
 msgstr "Spara till fil"
 
-#: src/gui/widgets/dynarec_disassembly.cc:73
-#: src/gui/widgets/dynarec_disassembly.cc:74
+#: src/gui/widgets/dynarec_disassembly.cc:142
+#: src/gui/widgets/dynarec_disassembly.cc:143
 msgid "Disassembler Error"
 msgstr "Fel vid disassemblering"
 
-#: src/gui/widgets/dynarec_disassembly.cc:75
+#: src/gui/widgets/dynarec_disassembly.cc:144
 msgid ""
 "Disassembly Failed.\n"
 "Check Logs"
@@ -3532,12 +3551,12 @@ msgstr ""
 "Disassembleringen misslyckades.\n"
 "Kontrollera loggarna"
 
-#: src/gui/widgets/dynarec_disassembly.cc:85
+#: src/gui/widgets/dynarec_disassembly.cc:154
 msgid "Close Disassembler"
 msgstr "Stäng disassemblern"
 
 #. Show buffer size returned from disassembly function
-#: src/gui/widgets/dynarec_disassembly.cc:115
+#: src/gui/widgets/dynarec_disassembly.cc:186
 #, c-format
 msgid "Code size: %.2fMB"
 msgstr "Kodstorlek: %.2f MB"
@@ -3870,6 +3889,22 @@ msgid ""
 "enabled. The BIOS makes some at boot."
 msgstr ""
 
+#: src/gui/widgets/emulation-config.cc:252
+msgid "Protect GPU linked lists until the flip"
+msgstr ""
+
+#: src/gui/widgets/emulation-config.cc:254
+msgid ""
+"Pauses when the CPU or a DMA writes to a linked list\n"
+"that was sent to the GPU, until the program flips the\n"
+"display with GP1(05h). The console may still be reading\n"
+"the list at that point, and drop or garble polygons,\n"
+"while the emulator has already read all of it. It also\n"
+"pauses programs which wait for the list to be done and\n"
+"reuse it before the flip, as the intro of a retail BIOS\n"
+"does. Requires the debugger and the interpreter."
+msgstr ""
+
 #: src/gui/widgets/events.cc:39
 msgid "Core"
 msgstr "Kärna"
@@ -3907,7 +3942,7 @@ msgstr ""
 "förflyttningar kan få objekt att dyka upp eller försvinna tvärt, eller ritas "
 "i fel ordning."
 
-#: src/gui/widgets/free-camera.cc:36 src/gui/widgets/log.cc:68
+#: src/gui/widgets/free-camera.cc:36 src/gui/widgets/log.cc:69
 msgid "Enabled"
 msgstr "Aktiverad"
 
@@ -4262,11 +4297,11 @@ msgstr "Lägg till brytpunkt"
 msgid "Enable, then X, Y, width, height:"
 msgstr "Aktivera och ange sedan X, Y, bredd och höjd:"
 
-#: src/gui/widgets/gpulogger.cc:411 src/gui/widgets/typed_debugger.cc:264
+#: src/gui/widgets/gpulogger.cc:411 src/gui/widgets/typed_debugger.cc:296
 msgid "Read"
 msgstr "Läs"
 
-#: src/gui/widgets/gpulogger.cc:413 src/gui/widgets/typed_debugger.cc:266
+#: src/gui/widgets/gpulogger.cc:413 src/gui/widgets/typed_debugger.cc:298
 msgid "Write"
 msgstr "Skriv"
 
@@ -4348,11 +4383,11 @@ msgstr "%u pixlar, %llu skrivningar, medelvärde %.2f, max %u"
 msgid "1x: %u  2x: %u  3-4x: %u  5-8x: %u  9x+: %u"
 msgstr "1×: %u  2×: %u  3–4×: %u  5–8×: %u  9×+: %u"
 
-#: src/gui/widgets/gpulogger.cc:457 src/gui/widgets/vram-viewer.cc:668
+#: src/gui/widgets/gpulogger.cc:457 src/gui/widgets/vram-viewer.cc:662
 msgid "Pixels written"
 msgstr "Skrivna bildpunkter"
 
-#: src/gui/widgets/gpulogger.cc:458 src/gui/widgets/vram-viewer.cc:669
+#: src/gui/widgets/gpulogger.cc:458 src/gui/widgets/vram-viewer.cc:663
 msgid "Pixels read"
 msgstr "Avlästa bildpunkter"
 
@@ -4388,33 +4423,33 @@ msgstr "Redigera"
 msgid "Revert"
 msgstr "Återställ"
 
-#: src/gui/widgets/handlers.cc:40
+#: src/gui/widgets/handlers.cc:46
 msgid "Invalid data at 0x100"
 msgstr "Ogiltiga data vid 0x100"
 
-#: src/gui/widgets/handlers.cc:44
+#: src/gui/widgets/handlers.cc:50
 #, c-format
 msgid "Handlers info at %08x"
 msgstr "Information om hanterarna vid %08x"
 
-#: src/gui/widgets/handlers.cc:49
+#: src/gui/widgets/handlers.cc:55
 #, c++-format
 msgid "Priority {}"
 msgstr "Prioritet {}"
 
-#: src/gui/widgets/handlers.cc:55
+#: src/gui/widgets/handlers.cc:61
 msgid "No handlers"
 msgstr "Inga hanterare"
 
-#: src/gui/widgets/handlers.cc:61
+#: src/gui/widgets/handlers.cc:67
 msgid "Handler data at"
 msgstr "Hanterardata vid"
 
-#: src/gui/widgets/handlers.cc:67
+#: src/gui/widgets/handlers.cc:73
 msgid "verifier:"
 msgstr "Verifierare:"
 
-#: src/gui/widgets/handlers.cc:74
+#: src/gui/widgets/handlers.cc:80
 msgid "handler:"
 msgstr "hanterare:"
 
@@ -4805,39 +4840,39 @@ msgstr "Extrahera fil"
 msgid "Replace File"
 msgstr "Ersätt fil"
 
-#: src/gui/widgets/log.cc:70
+#: src/gui/widgets/log.cc:71
 msgid "Enable all"
 msgstr "Aktivera alla"
 
-#: src/gui/widgets/log.cc:74
+#: src/gui/widgets/log.cc:75
 msgid "Disable all"
 msgstr "Inaktivera alla"
 
-#: src/gui/widgets/log.cc:87
+#: src/gui/widgets/log.cc:88
 msgid "Displayed"
 msgstr "Visade"
 
-#: src/gui/widgets/log.cc:89
+#: src/gui/widgets/log.cc:90
 msgid "Display all"
 msgstr "Visa alla"
 
-#: src/gui/widgets/log.cc:93
+#: src/gui/widgets/log.cc:94
 msgid "Hide all"
 msgstr "Dölj alla"
 
-#: src/gui/widgets/log.cc:106
+#: src/gui/widgets/log.cc:107
 msgid "Special"
 msgstr "Special"
 
-#: src/gui/widgets/log.cc:109
+#: src/gui/widgets/log.cc:110
 msgid "Log CD-ROM commands"
 msgstr "Logga CD-ROM-kommandon"
 
-#: src/gui/widgets/log.cc:111
+#: src/gui/widgets/log.cc:112
 msgid "Log CD-ROM hardware access"
 msgstr "Logga åtkomst till CD-ROM-maskinvara"
 
-#: src/gui/widgets/log.cc:113
+#: src/gui/widgets/log.cc:114
 msgid "Log kernel calls"
 msgstr "Logga kärnanrop"
 
@@ -4845,7 +4880,7 @@ msgstr "Logga kärnanrop"
 msgid "Auto run"
 msgstr "Kör automatiskt"
 
-#: src/gui/widgets/luaeditor.cc:62 src/gui/widgets/shader-editor.cc:526
+#: src/gui/widgets/luaeditor.cc:62 src/gui/widgets/shader-editor.cc:528
 msgid "Auto save"
 msgstr "Autospara"
 
@@ -5078,31 +5113,31 @@ msgid "Hex"
 msgstr "Hexadecimal"
 
 #: src/gui/widgets/memory_observer.cc:156
-#: src/gui/widgets/memory_observer.cc:518
+#: src/gui/widgets/memory_observer.cc:519
 msgid "Search"
 msgstr "Sök"
 
 #: src/gui/widgets/memory_observer.cc:173
 #: src/gui/widgets/memory_observer.cc:418
-#: src/gui/widgets/memory_observer.cc:531
+#: src/gui/widgets/memory_observer.cc:532
 msgid "Found values"
 msgstr "Hittade värden"
 
 #: src/gui/widgets/memory_observer.cc:175
 #: src/gui/widgets/memory_observer.cc:424
-#: src/gui/widgets/memory_observer.cc:533
+#: src/gui/widgets/memory_observer.cc:534
 msgid "Access"
 msgstr "Åtkomst"
 
 #: src/gui/widgets/memory_observer.cc:190
-#: src/gui/widgets/memory_observer.cc:466
-#: src/gui/widgets/memory_observer.cc:546
+#: src/gui/widgets/memory_observer.cc:467
+#: src/gui/widgets/memory_observer.cc:547
 #, c++-format
 msgid "Show in memory editor##{}"
 msgstr "Visa i minnesredigeraren##{}"
 
 #: src/gui/widgets/memory_observer.cc:197
-#: src/gui/widgets/memory_observer.cc:484
+#: src/gui/widgets/memory_observer.cc:485
 #, c++-format
 msgid "╳##{}"
 msgstr "╳##{}"
@@ -5176,46 +5211,46 @@ msgstr ""
 msgid "Freeze"
 msgstr "Frys"
 
-#: src/gui/widgets/memory_observer.cc:461
+#: src/gui/widgets/memory_observer.cc:462
 #, c++-format
 msgid "##{}"
 msgstr "##{}"
 
-#: src/gui/widgets/memory_observer.cc:472
+#: src/gui/widgets/memory_observer.cc:473
 #, c++-format
 msgid "Read##{}"
 msgstr "Läs##{}"
 
-#: src/gui/widgets/memory_observer.cc:478
+#: src/gui/widgets/memory_observer.cc:479
 #, c++-format
 msgid "Write##{}"
 msgstr "Skriv##{}"
 
-#: src/gui/widgets/memory_observer.cc:499
+#: src/gui/widgets/memory_observer.cc:500
 msgid "Pattern search"
 msgstr "Mönstersökning"
 
-#: src/gui/widgets/memory_observer.cc:501
+#: src/gui/widgets/memory_observer.cc:502
 msgid "Sequence size:"
 msgstr "Sekvensstorlek:"
 
-#: src/gui/widgets/memory_observer.cc:503
+#: src/gui/widgets/memory_observer.cc:504
 msgid "8 bytes (fast)"
 msgstr "8 byte (snabb)"
 
-#: src/gui/widgets/memory_observer.cc:507
+#: src/gui/widgets/memory_observer.cc:508
 msgid "16 bytes (fast)"
 msgstr "16 byte (snabb)"
 
-#: src/gui/widgets/memory_observer.cc:511
+#: src/gui/widgets/memory_observer.cc:512
 msgid "Arbitrary"
 msgstr "Godtycklig"
 
-#: src/gui/widgets/memory_observer.cc:514
+#: src/gui/widgets/memory_observer.cc:515
 msgid "Sequence"
 msgstr "Sekvens"
 
-#: src/gui/widgets/memory_observer.cc:516
+#: src/gui/widgets/memory_observer.cc:517
 msgctxt "Search increment"
 msgid "Step"
 msgstr "Steg"
@@ -5394,16 +5429,16 @@ msgstr "Kodändringar är bara möjliga i tolkat processorläge"
 msgid "Delete Patch?"
 msgstr "Ta bort kodändringen?"
 
-#: src/gui/widgets/patches.cc:88
+#: src/gui/widgets/patches.cc:89
 msgctxt "Patch type"
 msgid "Return"
 msgstr "Retur"
 
-#: src/gui/widgets/patches.cc:112
+#: src/gui/widgets/patches.cc:113
 msgid "Delete all Patches?"
 msgstr "Ta bort alla kodändringar?"
 
-#: src/gui/widgets/patches.cc:113
+#: src/gui/widgets/patches.cc:114
 msgid "Delete##patches"
 msgstr "Ta bort##patches"
 
@@ -5464,68 +5499,68 @@ msgstr ", roterad"
 msgid "LCD mode: %08X (%s%s)"
 msgstr "LCD-läge: %08X (%s%s)"
 
-#: src/gui/widgets/ram-viewer.cc:489
+#: src/gui/widgets/ram-viewer.cc:485
 msgid "RAM Viewer"
 msgstr "RAM-visare"
 
-#: src/gui/widgets/ram-viewer.cc:499
+#: src/gui/widgets/ram-viewer.cc:495
 msgid "Show reads"
 msgstr "Visa läsningar"
 
-#: src/gui/widgets/ram-viewer.cc:500
+#: src/gui/widgets/ram-viewer.cc:496
 msgid "Show writes"
 msgstr "Visa skrivningar"
 
-#: src/gui/widgets/ram-viewer.cc:501
+#: src/gui/widgets/ram-viewer.cc:497
 msgid "Show execution"
 msgstr "Visa exekvering"
 
-#: src/gui/widgets/ram-viewer.cc:502
+#: src/gui/widgets/ram-viewer.cc:498
 msgid "Show greyscale"
 msgstr "Visa gråskala"
 
-#: src/gui/widgets/ram-viewer.cc:504 src/gui/widgets/vram-viewer.cc:673
+#: src/gui/widgets/ram-viewer.cc:500 src/gui/widgets/vram-viewer.cc:667
 msgid "Show grid"
 msgstr "Visa rutnät"
 
-#: src/gui/widgets/ram-viewer.cc:505
+#: src/gui/widgets/ram-viewer.cc:501
 msgid "Show hex values"
 msgstr "Visa hexadecimala värden"
 
-#: src/gui/widgets/ram-viewer.cc:506
+#: src/gui/widgets/ram-viewer.cc:502
 msgid "Select grid color"
 msgstr "Välj rutnätsfärg"
 
-#: src/gui/widgets/ram-viewer.cc:513
+#: src/gui/widgets/ram-viewer.cc:509
 msgid "Select read color"
 msgstr "Välj läsfärg"
 
-#: src/gui/widgets/ram-viewer.cc:514
+#: src/gui/widgets/ram-viewer.cc:510
 msgid "Select write color"
 msgstr "Välj färg för skrivningar"
 
-#: src/gui/widgets/ram-viewer.cc:515
+#: src/gui/widgets/ram-viewer.cc:511
 msgid "Select exec color"
 msgstr "Välj exekveringsfärg"
 
 #. Color pickers
-#: src/gui/widgets/ram-viewer.cc:547 src/gui/widgets/ram-viewer.cc:548
+#: src/gui/widgets/ram-viewer.cc:543 src/gui/widgets/ram-viewer.cc:544
 msgid "Read Color Picker"
 msgstr "Färgväljare för läsning"
 
-#: src/gui/widgets/ram-viewer.cc:555 src/gui/widgets/ram-viewer.cc:556
+#: src/gui/widgets/ram-viewer.cc:551 src/gui/widgets/ram-viewer.cc:552
 msgid "Write Color Picker"
 msgstr "Färgväljare för skrivning"
 
-#: src/gui/widgets/ram-viewer.cc:563 src/gui/widgets/ram-viewer.cc:564
+#: src/gui/widgets/ram-viewer.cc:559 src/gui/widgets/ram-viewer.cc:560
 msgid "Exec Color Picker"
 msgstr "Färgväljare för exekvering"
 
-#: src/gui/widgets/ram-viewer.cc:571 src/gui/widgets/ram-viewer.cc:572
+#: src/gui/widgets/ram-viewer.cc:567 src/gui/widgets/ram-viewer.cc:568
 msgid "Grid Color Picker"
 msgstr "Färgväljare för rutnät"
 
-#: src/gui/widgets/ram-viewer.cc:582
+#: src/gui/widgets/ram-viewer.cc:578
 msgid "RAM Shader Editor"
 msgstr "RAM-skuggprogramredigerare"
 
@@ -5654,32 +5689,32 @@ msgstr "Länkningsfel: {}\n"
 msgid "Missing attribute {} in shader program"
 msgstr "Attributet {} saknas i skuggprogrammet"
 
-#: src/gui/widgets/shader-editor.cc:519
+#: src/gui/widgets/shader-editor.cc:521
 msgid "Auto compile"
 msgstr "Automatisk kompilering"
 
-#: src/gui/widgets/shader-editor.cc:523
+#: src/gui/widgets/shader-editor.cc:525
 #, fuzzy
 msgid "Compile"
 msgstr "Automatisk kompilering"
 
-#: src/gui/widgets/shader-editor.cc:528
+#: src/gui/widgets/shader-editor.cc:530
 msgid "Show all"
 msgstr "Visa alla"
 
-#: src/gui/widgets/shader-editor.cc:530
+#: src/gui/widgets/shader-editor.cc:532
 msgid "Configure shader"
 msgstr "Konfigurera skuggprogram"
 
-#: src/gui/widgets/shader-editor.cc:555
+#: src/gui/widgets/shader-editor.cc:557
 msgid "Vertex Shader"
 msgstr "Vertexskuggprogram"
 
-#: src/gui/widgets/shader-editor.cc:561
+#: src/gui/widgets/shader-editor.cc:563
 msgid "Pixel Shader"
 msgstr "Pixelskuggprogram"
 
-#: src/gui/widgets/shader-editor.cc:567
+#: src/gui/widgets/shader-editor.cc:569
 msgid "Lua Invoker"
 msgstr "Lua-anropare"
 
@@ -5697,8 +5732,8 @@ msgstr "Bit"
 msgid "Description"
 msgstr "Beskrivning"
 
-#: src/gui/widgets/sio1.cc:188 src/gui/widgets/typed_debugger.cc:831
-#: src/gui/widgets/typed_debugger.cc:877
+#: src/gui/widgets/sio1.cc:188 src/gui/widgets/typed_debugger.cc:853
+#: src/gui/widgets/typed_debugger.cc:896
 msgid "New value"
 msgstr "Nytt värde"
 
@@ -5940,65 +5975,65 @@ msgstr ""
 msgid "No complete samples to export."
 msgstr "Det finns inga fullständiga samplingar att exportera."
 
-#: src/gui/widgets/typed_debugger.cc:144 src/gui/widgets/typed_debugger.cc:635
+#: src/gui/widgets/typed_debugger.cc:174 src/gui/widgets/typed_debugger.cc:666
 msgid "Import data types"
 msgstr "Importera datatyper"
 
-#: src/gui/widgets/typed_debugger.cc:145 src/gui/widgets/typed_debugger.cc:665
+#: src/gui/widgets/typed_debugger.cc:175 src/gui/widgets/typed_debugger.cc:696
 msgid "Import functions"
 msgstr "Importfunktioner"
 
-#: src/gui/widgets/typed_debugger.cc:261
+#: src/gui/widgets/typed_debugger.cc:293
 #, c++-format
 msgid "Log reads and writes##{}{}"
 msgstr "Logga läsningar och skrivningar##{}{}"
 
-#: src/gui/widgets/typed_debugger.cc:271
+#: src/gui/widgets/typed_debugger.cc:303
 #, c++-format
 msgid "Add read breakpoint##{}{}"
 msgstr "Lägg till läsbrytpunkt##{}{}"
 
-#: src/gui/widgets/typed_debugger.cc:274
+#: src/gui/widgets/typed_debugger.cc:306
 msgid "ReadPause"
 msgstr "Läspaus"
 
-#: src/gui/widgets/typed_debugger.cc:278
+#: src/gui/widgets/typed_debugger.cc:310
 #, c++-format
 msgid "Add write breakpoint##{}{}"
 msgstr "Lägg till brytpunkt för skrivning##{}{}"
 
-#: src/gui/widgets/typed_debugger.cc:281
+#: src/gui/widgets/typed_debugger.cc:313
 msgid "WritePause"
 msgstr "Skrivpaus"
 
 #. Name.
-#: src/gui/widgets/typed_debugger.cc:288
+#: src/gui/widgets/typed_debugger.cc:320
 #, c++-format
 msgid "Display log entries##{}{}"
 msgstr "Visa loggposter##{}{}"
 
-#: src/gui/widgets/typed_debugger.cc:315 src/gui/widgets/typed_debugger.cc:1033
+#: src/gui/widgets/typed_debugger.cc:347 src/gui/widgets/typed_debugger.cc:1052
 #, c++-format
 msgid "Re-enable##{}"
 msgstr "Återaktivera##{}"
 
-#: src/gui/widgets/typed_debugger.cc:316 src/gui/widgets/typed_debugger.cc:1034
+#: src/gui/widgets/typed_debugger.cc:348 src/gui/widgets/typed_debugger.cc:1053
 #, c++-format
 msgid "Disable##{}"
 msgstr "Inaktivera##{}"
 
-#: src/gui/widgets/typed_debugger.cc:391 src/gui/widgets/typed_debugger.cc:435
-#: src/gui/widgets/typed_debugger.cc:459
+#: src/gui/widgets/typed_debugger.cc:422 src/gui/widgets/typed_debugger.cc:466
+#: src/gui/widgets/typed_debugger.cc:490
 #, c++-format
 msgid "Show in memory editor##{}{}"
 msgstr "Visa i minnesredigeraren##{}{}"
 
-#: src/gui/widgets/typed_debugger.cc:408
+#: src/gui/widgets/typed_debugger.cc:439
 #, c++-format
 msgid "Add to Watch tab##{}{}"
 msgstr "Lägg till på fliken Bevakning##{}{}"
 
-#: src/gui/widgets/typed_debugger.cc:623
+#: src/gui/widgets/typed_debugger.cc:654
 msgid ""
 "\n"
 "Data types can be imported from Ghidra using tools/ghidra_scripts/"
@@ -6032,7 +6067,7 @@ msgstr ""
 "\n"
 "Arrayer anges som `type[number]` och pekare som `type *`."
 
-#: src/gui/widgets/typed_debugger.cc:653
+#: src/gui/widgets/typed_debugger.cc:684
 msgid ""
 "\n"
 "Functions can be imported from Ghidra using tools/ghidra_scripts/"
@@ -6066,56 +6101,56 @@ msgstr ""
 "\n"
 "Arrayer och pekare anges på samma sätt som för datatyper"
 
-#: src/gui/widgets/typed_debugger.cc:730
+#: src/gui/widgets/typed_debugger.cc:762
 msgid "Reimport data types from updated file"
 msgstr "Importera om datatyper från den uppdaterade filen"
 
-#: src/gui/widgets/typed_debugger.cc:732
+#: src/gui/widgets/typed_debugger.cc:764
 msgid "Reimport functions from updated file"
 msgstr "Importera om funktioner från den uppdaterade filen"
 
-#: src/gui/widgets/typed_debugger.cc:745
+#: src/gui/widgets/typed_debugger.cc:773
 msgid "TypedDebuggerTabBar"
 msgstr "TypedDebuggerTabBar"
 
-#: src/gui/widgets/typed_debugger.cc:746
+#: src/gui/widgets/typed_debugger.cc:774
 msgid "Watch"
 msgstr "Bevakning"
 
-#: src/gui/widgets/typed_debugger.cc:804 src/gui/widgets/typed_debugger.cc:851
+#: src/gui/widgets/typed_debugger.cc:829 src/gui/widgets/typed_debugger.cc:873
 msgid "Clear breakpoints"
 msgstr "Rensa brytpunkter"
 
-#: src/gui/widgets/typed_debugger.cc:813
+#: src/gui/widgets/typed_debugger.cc:835
 msgid "Restore disabled instructions"
 msgstr "Återställ inaktiverade instruktioner"
 
-#: src/gui/widgets/typed_debugger.cc:845 src/gui/widgets/typed_debugger.cc:928
+#: src/gui/widgets/typed_debugger.cc:867 src/gui/widgets/typed_debugger.cc:947
 msgid "Functions"
 msgstr "Funktioner"
 
-#: src/gui/widgets/typed_debugger.cc:846
+#: src/gui/widgets/typed_debugger.cc:868
 msgid "Clear log"
 msgstr "Rensa loggen"
 
-#: src/gui/widgets/typed_debugger.cc:860
+#: src/gui/widgets/typed_debugger.cc:879
 msgid "Restore disabled functions"
 msgstr "Återställ inaktiverade funktioner"
 
-#: src/gui/widgets/typed_debugger.cc:872
+#: src/gui/widgets/typed_debugger.cc:891
 msgid "FunctionBreakpoints"
 msgstr "Funktionsbrytpunkter"
 
-#: src/gui/widgets/typed_debugger.cc:885
+#: src/gui/widgets/typed_debugger.cc:904
 #, c++-format
 msgid "{}\t(called from {}\t@ {:#x})##{}"
 msgstr "{}\t(anropad från {}\t@ {:#x})##{}"
 
-#: src/gui/widgets/typed_debugger.cc:932
+#: src/gui/widgets/typed_debugger.cc:951
 msgid "Toggle"
 msgstr "Växla"
 
-#: src/gui/widgets/typed_debugger.cc:947
+#: src/gui/widgets/typed_debugger.cc:966
 #, c++-format
 msgid "Add breakpoint##{}"
 msgstr "Lägg till brytpunkt##{}"
@@ -6363,83 +6398,83 @@ msgstr "Nedladdningshastighet: %s"
 msgid "Caching"
 msgstr "Mellanlagring"
 
-#: src/gui/widgets/vram-viewer.cc:532
+#: src/gui/widgets/vram-viewer.cc:526
 msgid "VRAM Shader Editor"
 msgstr "VRAM-skuggprogramredigerare"
 
-#: src/gui/widgets/vram-viewer.cc:643
+#: src/gui/widgets/vram-viewer.cc:637
 msgid "24 bits shift"
 msgstr "24-bitarsförskjutning"
 
-#: src/gui/widgets/vram-viewer.cc:644
+#: src/gui/widgets/vram-viewer.cc:638
 msgid "View VRAM in 24 bits"
 msgstr "Visa VRAM i 24 bitar"
 
-#: src/gui/widgets/vram-viewer.cc:648
+#: src/gui/widgets/vram-viewer.cc:642
 msgid "View VRAM in 16 bits"
 msgstr "Visa VRAM i 16 bitar"
 
-#: src/gui/widgets/vram-viewer.cc:652
+#: src/gui/widgets/vram-viewer.cc:646
 msgid "View VRAM in 8 bits"
 msgstr "Visa VRAM i 8 bitar"
 
-#: src/gui/widgets/vram-viewer.cc:656
+#: src/gui/widgets/vram-viewer.cc:650
 msgid "View VRAM in 4 bits"
 msgstr "Visa VRAM i 4 bitar"
 
-#: src/gui/widgets/vram-viewer.cc:661
+#: src/gui/widgets/vram-viewer.cc:655
 msgid "Select a CLUT"
 msgstr "Välj en CLUT"
 
-#: src/gui/widgets/vram-viewer.cc:663
+#: src/gui/widgets/vram-viewer.cc:657
 msgid "Enable Alpha channel view"
 msgstr "Aktivera alfakanalvisning"
 
-#: src/gui/widgets/vram-viewer.cc:664
+#: src/gui/widgets/vram-viewer.cc:658
 msgid "Enable greyscale"
 msgstr "Aktivera gråskala"
 
-#: src/gui/widgets/vram-viewer.cc:665
+#: src/gui/widgets/vram-viewer.cc:659
 msgid "Overdraw heatmap"
 msgstr "Värmekarta över överritning"
 
-#: src/gui/widgets/vram-viewer.cc:666
+#: src/gui/widgets/vram-viewer.cc:660
 msgid "Requires the GPU logger to be enabled"
 msgstr "Kräver att GPU-loggningen är aktiverad"
 
-#: src/gui/widgets/vram-viewer.cc:674
+#: src/gui/widgets/vram-viewer.cc:668
 msgid "Select pixel grid color"
 msgstr "Välj färg för pixelrutnätet"
 
-#: src/gui/widgets/vram-viewer.cc:675
+#: src/gui/widgets/vram-viewer.cc:669
 msgid "Select TPage grid color"
 msgstr "Välj TPage-rutnätsfärg"
 
-#: src/gui/widgets/vram-viewer.cc:685
+#: src/gui/widgets/vram-viewer.cc:679
 msgid "Select read highlight color"
 msgstr "Välj markeringsfärg för läsning"
 
-#: src/gui/widgets/vram-viewer.cc:686
+#: src/gui/widgets/vram-viewer.cc:680
 msgid "Select written highlight color"
 msgstr "Välj färg för skrivmarkering"
 
-#: src/gui/widgets/vram-viewer.cc:704 src/gui/widgets/vram-viewer.cc:706
+#: src/gui/widgets/vram-viewer.cc:698 src/gui/widgets/vram-viewer.cc:700
 msgid "Read Highlight Color Picker"
 msgstr "Färgväljare för läsmarkeringar"
 
-#: src/gui/widgets/vram-viewer.cc:716 src/gui/widgets/vram-viewer.cc:718
+#: src/gui/widgets/vram-viewer.cc:710 src/gui/widgets/vram-viewer.cc:712
 msgid "Written Highlight Color Picker"
 msgstr "Färgväljare för skrivmarkering"
 
-#: src/gui/widgets/vram-viewer.cc:728 src/gui/widgets/vram-viewer.cc:730
+#: src/gui/widgets/vram-viewer.cc:722 src/gui/widgets/vram-viewer.cc:724
 msgid "Pixel Grid Color Picker"
 msgstr "Färgväljare för bildpunktsrutnät"
 
-#: src/gui/widgets/vram-viewer.cc:740 src/gui/widgets/vram-viewer.cc:742
+#: src/gui/widgets/vram-viewer.cc:734 src/gui/widgets/vram-viewer.cc:736
 msgid "TPage Grid Color Picker"
 msgstr "Färgväljare för TPage-rutnät"
 
-#: src/gui/widgets/zep.cc:392
+#: src/gui/widgets/zep.cc:394
 #, c-format
 msgid "%d more"
 msgstr ""
@@ -6621,6 +6656,18 @@ msgstr "Automatiska kolumner"
 #: src/spu/debug.cc:770
 msgid "Gain"
 msgstr "Förstärkning"
+
+#, c-format
+#~ msgid "Attempted unaligned JR to 0x%08x from 0x%08x, firing exception!\n"
+#~ msgstr ""
+#~ "Försökte göra ett ojusterat JR-hopp till 0x%08x från 0x%08x, vilket "
+#~ "utlöste ett undantag!\n"
+
+#, c-format
+#~ msgid "Attempted unaligned JALR to 0x%08x from 0x%08x, firing exception!\n"
+#~ msgstr ""
+#~ "Försökte utföra ett ojusterat JALR-hopp till 0x%08x från 0x%08x; det "
+#~ "utlöste ett undantag!\n"
 
 #~ msgid "Rescan gamepads and re-read game controllers database"
 #~ msgstr ""
