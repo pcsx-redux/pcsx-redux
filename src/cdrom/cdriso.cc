@@ -83,20 +83,17 @@ bool PCSX::CDRIso::opensubfile(const std::filesystem::path &isoname) {
     // GAME.sub for GAME.img, and for GAME.img.ecm on the second try.
     auto subname = isoname;
     subname.replace_extension("sub");
-    m_subHandle.setFile(new UvFile(subname));
+    m_subHandle.setFile(m_files.open(subname));
     if (m_subHandle->failed() && ((isoname.extension() == ".ecm") || (isoname.extension() == ".ECM"))) {
         subname = isoname;
         subname.replace_extension().replace_extension("sub");
-        m_subHandle.setFile(new UvFile(subname));
+        m_subHandle.setFile(m_files.open(subname));
     }
     if (m_subHandle->failed()) {
         m_subHandle.reset();
         return false;
     }
 
-    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-        m_subHandle.asA<UvFile>()->startCaching();
-    }
     return true;
 }
 
@@ -249,7 +246,8 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
         return false;
     }
     if (g_emulator->settings.get<Emulator::SettingFullCaching>() && m_cdHandle.isA<UvFile>()) {
-        m_cdHandle.asA<UvFile>()->startCaching();
+        auto uvFile = m_cdHandle.asA<UvFile>();
+        if (!uvFile->caching()) uvFile->startCaching();
     }
 
     PCSX::g_system->printf(_("Loaded CD Image: %s"), m_isoPath.string());
@@ -326,7 +324,7 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
         }
     }
 
-    if (m_ppf.load(m_isoPath)) {
+    if (m_ppf.load(m_isoPath, m_files)) {
         PCSX::g_system->printf("[+ppf]");
     }
     PCSX::g_system->printf(".\n");
@@ -344,10 +342,8 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
 
     // make sure we have another handle open for cdda
     if (m_numtracks > 1 && !m_ti[1].handle) {
-        m_ti[1].handle.setFile(new UvFile(m_isoPath));
-        if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-            m_ti[1].handle.asA<UvFile>()->startCaching();
-        }
+        // Decompressing an image twice to go through it once is a waste.
+        m_ti[1].handle = m_files.inArchive() ? m_cdHandle : IO<File>(m_files.open(m_isoPath));
     }
 
     return true;
@@ -617,5 +613,7 @@ bool PCSX::CDRIso::failed() { return !m_cdHandle && !m_ecm_savetable && !m_decod
 
 PCSX::CDRIso::CDRIso(const std::filesystem::path &path) : CDRIso() {
     m_isoPath = path;
-    open(new UvFile(m_isoPath));
+    if (auto discs = ImageFiles::findDiscs(path); !discs.empty()) m_isoPath = discs[0];
+    m_files = ImageFiles(m_isoPath);
+    open(m_files.open(m_isoPath));
 }

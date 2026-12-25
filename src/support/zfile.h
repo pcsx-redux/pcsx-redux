@@ -47,7 +47,11 @@ class ZReader : public File {
         throw std::runtime_error("Unable to determine file size");
     }
     virtual bool eof() final override { return m_hitEOF; }
-    virtual File* dup() final override { return new ZReader(INTERNAL, m_file, m_size, m_raw); };
+    virtual File* dup() final override {
+        auto ret = new ZReader(INTERNAL, m_file, m_size, m_raw);
+        ret->m_filename = m_filename;
+        return ret;
+    }
     virtual bool failed() final override { return m_file->failed(); }
     virtual std::optional<bool> isEquivalent(IO<File> other) final override {
         if (other.holds(this)) return true;
@@ -57,6 +61,9 @@ class ZReader : public File {
         return m_file->isEquivalent(path);
     }
     virtual std::optional<Identity> identity() final override { return m_file->identity(); }
+
+    virtual std::filesystem::path filename() final override { return m_filename; }
+    void setFilename(const std::filesystem::path& filename) { m_filename = filename; }
 
   private:
     virtual void closeInternal() final override { inflateEnd(&m_zstream); }
@@ -74,6 +81,7 @@ class ZReader : public File {
         if (res != Z_OK) throw std::runtime_error("inflateInit2 didn't work");
     }
     IO<File> m_file;
+    std::filesystem::path m_filename;
     z_stream m_zstream;
     ssize_t m_filePtr = 0;
     ssize_t m_size = 0;

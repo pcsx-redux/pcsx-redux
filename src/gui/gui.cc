@@ -1255,8 +1255,7 @@ void PCSX::GUI::endFrame() {
         changed = true;
         std::vector<PCSX::u8string> fileToOpen = m_openIsoFileDialog.selected();
         if (!fileToOpen.empty()) {
-            PCSX::g_emulator->m_cdrom->setIso(new CDRIso(reinterpret_cast<const char*>(fileToOpen[0].c_str())));
-            PCSX::g_emulator->m_cdrom->parseIso();
+            openDiscImage(reinterpret_cast<const char*>(fileToOpen[0].c_str()));
         }
     }
 
@@ -1290,6 +1289,7 @@ void PCSX::GUI::endFrame() {
         std::vector<PCSX::u8string> fileToOpen = m_openArchiveDialog.selected();
         if (!fileToOpen.empty()) {
             IO<File> file = new PosixFile(fileToOpen[0]);
+            openArchivedDisc(reinterpret_cast<const char*>(fileToOpen[0].c_str()));
             try {
                 auto& archive = LuaFFI::addArchive(*g_emulator->m_lua, file);
                 if (!archive.failed()) {
@@ -1300,6 +1300,8 @@ void PCSX::GUI::endFrame() {
             }
         }
     }
+
+    drawDiscPicker();
 
     if (m_showDemo) ImGui::ShowDemoWindow();
     if (m_showImPlotDemo) ImPlot::ShowDemoWindow();
@@ -1727,6 +1729,7 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
                 case 0x02014b50:
                 case 0x04034b50:
                 case 0x06054b50: {
+                    openArchivedDisc(path);
                     auto& archive = LuaFFI::addArchive(*g_emulator->m_lua, file);
                     if (!archive.failed()) {
                         g_system->log(LogClass::UI, "Added %s to our list of loaded archives.\n", path.string());
@@ -1740,6 +1743,70 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
     }
 
     // Iso loader is last because its detection is the most broken at the moment.
-    g_emulator->m_cdrom->setIso(new CDRIso(path));
-    g_emulator->m_cdrom->parseIso();
+    mountDisc(path);
+}
+
+// Where the disc is in its archive, as several can have the same name in different directories.
+static std::string discLabel(const std::filesystem::path& disc) {
+    auto member = PCSX::splitMemberPath(disc);
+    std::string label = member ? member->name : disc.filename().generic_string();
+    // ImGui has its own use for this.
+    for (size_t pos; (pos = label.find("##")) != std::string::npos;) label.replace(pos, 2, "# #");
+    return label;
+}
+
+void PCSX::GUI::pickDisc(std::vector<std::filesystem::path>&& discs) { m_discsToPickFrom = std::move(discs); }
+
+void PCSX::GUI::drawDiscPicker() {
+    if (m_discsToPickFrom.empty()) return;
+    const auto title = fmt::format("{}###DiscPicker", _("Which disc?"));
+    // Waits for its turn, as opening it closes what is open.
+    if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) ImGui::OpenPopup("###DiscPicker");
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::TextUnformatted(_("There are several discs in this archive."));
+    bool done = false;
+    for (auto& disc : m_discsToPickFrom) {
+        if (ImGui::Selectable(discLabel(disc).c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups)) {
+            swapDisc(disc);
+            done = true;
+        }
+    }
+    ImGui::Separator();
+    ImGui::TextUnformatted(_("The others are in the menu File, Discs."));
+    if (ImGui::Button(_("Cancel"))) done = true;
+    if (done) {
+        m_discsToPickFrom.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void PCSX::GUI::drawArchivedDiscsMenu() {
+    auto iso = g_emulator->m_cdrom->getIso();
+    if (!iso || !iso->getFiles().inArchive()) return;
+    const auto& archive = iso->getFiles().archivePath();
+    if (m_archivedDiscsOf != archive) {
+        m_archivedDiscsOf = archive;
+        m_archivedDiscs.clear();
+        m_archivedDiscs = ImageFiles::findDiscs(archive);
+    }
+    if (m_archivedDiscs.size() < 2) return;
+    if (!ImGui::BeginMenu(_("Discs"))) return;
+    const auto current = iso->getIsoPath();
+    for (auto& disc : m_archivedDiscs) {
+        const bool inDrive = disc == current;
+        if (ImGui::MenuItem(discLabel(disc).c_str(), nullptr, inDrive) &&
+            !inDrive) {
+            swapDisc(disc);
+        }
+    }
+    ImGui::EndMenu();
+}
+
+// Whatever runs waits for the lid to open and close again, a game and the BIOS alike.
+void PCSX::GUI::swapDisc(const std::filesystem::path& path) {
+    auto iso = g_emulator->m_cdrom->getIso();
+    if (g_system->running() || (iso && !iso->failed())) g_emulator->m_cdrom->scheduleCloseLid();
+    mountDisc(path);
 }

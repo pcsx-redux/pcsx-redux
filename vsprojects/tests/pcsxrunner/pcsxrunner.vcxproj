@@ -374,6 +374,7 @@
     <ClCompile Include="..\..\..\tests\core\ffmpeg-audio-seek.cc" />
     <ClCompile Include="..\..\..\tests\core\ppf-diz.cc" />
     <ClCompile Include="..\..\..\tests\core\zfile-seek.cc" />
+    <ClCompile Include="..\..\..\tests\core\zip.cc" />
     <ClCompile Include="..\..\..\tests\core\sstate-magic.cc" />
     <ClCompile Include="..\..\..\tests\core\file-seek.cc" />
     <ClCompile Include="..\..\..\tests\core\posixfile-getc.cc" />
@@ -401,6 +402,8 @@
     <ClCompile Include="..\..\..\tests\core\cdriso-damaged.cc" />
     <ClCompile Include="..\..\..\tests\core\untrusted-lengths.cc" />
     <ClCompile Include="..\..\..\tests\core\cdriso-sbi.cc" />
+    <ClCompile Include="..\..\..\tests\core\cdriso-archive.cc" />
+    <ClCompile Include="..\..\..\tests\core\uvfile-deflated.cc" />
     <ClCompile Include="..\..\..\tests\core\file-isequivalent.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\archive.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\multitap.cc" />

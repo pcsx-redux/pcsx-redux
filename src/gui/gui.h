@@ -473,6 +473,15 @@ class GUI final : public UI {
     Widgets::FileDialog<> m_openIsoFileDialog;
     Widgets::FileDialog<> m_openBinaryDialog;
     Widgets::FileDialog<> m_openArchiveDialog;
+
+    void pickDisc(std::vector<std::filesystem::path> &&discs) override;
+    void drawDiscPicker();
+    void drawArchivedDiscsMenu();
+    static void swapDisc(const std::filesystem::path &path);
+    std::vector<std::filesystem::path> m_discsToPickFrom;
+    // The discs next to the one in the drive, and the archive this was read from.
+    std::vector<std::filesystem::path> m_archivedDiscs;
+    std::filesystem::path m_archivedDiscsOf;
     Widgets::NamedSaveStates m_namedSaveStates = {settings.get<ShowNamedSaveStates>().value};
     Widgets::SaveStateThumbnail m_saveStateThumbnail;
     Widgets::Breakpoints m_breakpoints = {settings.get<ShowBreakpoints>().value};
