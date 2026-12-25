@@ -90,6 +90,10 @@
 class InterpretedCPU final : public PCSX::R3000Acpu {
   public:
     InterpretedCPU() : R3000Acpu("Interpreted") {}
+    const std::string& getName() override {
+        static const std::string c_compiled = "Dynarec (WebAssembly)";
+        return m_jitRuns && m_jit && m_jit->works() ? c_compiled : R3000Acpu::getName();
+    }
 
   private:
     // An exception taken in a branch delay slot cancels the pending branch. While the delay slot
@@ -201,11 +205,26 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     std::unique_ptr<PCSX::WasmJit> m_jit;
     bool m_jitOn = false;
     uint32_t m_jitValue = 0;
+    // The clock at which something is due between two blocks, or 0 if it takes more than the clock to tell.
+    uint64_t m_jitDue = 0;
+    // The same from the current clock, for the fragments.
+    int32_t m_jitLimit = 0;
+    void updateJitLimit();
+    // Fragments are what runs, or would if there were some.
+    bool m_jitRuns = false;
+    // Memory holds other code than the fragment that ran was compiled from.
+    bool m_jitCodeChanged = false;
+    void updateCallTracking(bool debug);
     void createJit();
     bool jitUsable() const;
     bool atPlainInstruction() const;
     bool nothingDue() const;
-    static void jitRefill(uint32_t pc);
+    void jitRefill(uint32_t pc);
+    static void jitLeaveLoading(uint32_t reg, uint32_t value);
+    static void jitLeaveInSlot(uint32_t branch, uint32_t links, uint32_t taken, uint32_t target);
+    static uint32_t jitGte(uint32_t code, uint32_t value, uint32_t cycles, uint32_t ticks);
+    static void jitGteTicks(uint32_t ticks);
+    static uint32_t jitCheckLine(uint32_t pc, uint32_t number, uint32_t words);
     void execJitBlock();
     void jitFinishInstruction();
     static int32_t jitRead(uint32_t address, uint32_t width);
@@ -338,6 +357,7 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     bool copUsable(unsigned z);
     void psxBCz(uint32_t code, unsigned z);
     void gteMove(uint32_t code);
+    void gteCommand(uint32_t code);
 
     /* GTE wrappers */
 #define GTE_WRAPPER(n) \
@@ -1430,6 +1450,10 @@ void InterpretedCPU::psxCOP2(uint32_t code) {
         (*this.*(s_pPsxCP2[_Funct_]))(code);
         return;
     }
+    gteCommand(code);
+}
+
+void InterpretedCPU::gteCommand(uint32_t code) {
     gteDrainIfStalling();
     gteStart(gteLatency(_Funct_));
     gteRunCommand(code, [](PCSX::R3000Acpu* cpu, uint32_t code) {
@@ -1896,6 +1920,8 @@ void InterpretedCPU::Execute() {
     ZoneScoped;
     m_jitOn = PCSX::WasmJit::available() && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDynarec>();
     if (m_jitOn && !m_jit) createJit();
+    // Between two runs anything can write to the i-cache, a save state for one.
+    if (m_jitOn) memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
     if (m_jitOn) m_jit->tick();
     PCSX::WasmJit::recordState(m_regs);
     while (hasToRun()) {
@@ -1905,6 +1931,8 @@ void InterpretedCPU::Execute() {
                                 .get<PCSX::Emulator::DebugSettings::Trace>();
         const bool& skipISR = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                   .get<PCSX::Emulator::DebugSettings::SkipISR>();
+        updateCallTracking(debug || trace);
+        m_jitRuns = false;
         // The cop0 debug unit is always live on silicon: a guest that arms DCIC gets the debug
         // path whether or not the debugger is enabled.
         if (debug || cop0Armed()) {
@@ -1915,7 +1943,8 @@ void InterpretedCPU::Execute() {
             }
         } else {
             if (!trace || (skipISR && m_inISR)) {
-                if (m_jitOn) {
+                if (m_jitOn && !trace) {
+                    m_jitRuns = true;
                     execJitBlock();
                     continue;
                 }
@@ -2201,45 +2230,27 @@ void InterpretedCPU::createJit() {
     auto& mem = *PCSX::g_emulator->m_mem;
     const auto at = [](const auto* p) { return uint32_t(reinterpret_cast<uintptr_t>(p)); };
     const auto function = [](auto* f) { return uint32_t(reinterpret_cast<uintptr_t>(f)); };
-    const auto* load = &m_delayedLoadInfo[0];
-    const auto in = [&](const auto* p) { return at(p) - at(load); };
     PCSX::WasmJit::Layout l;
     l.gpr = at(&m_regs.GPR.r[0]);
     l.pc = at(&m_regs.pc);
     l.code = at(&m_regs.code);
     l.cycle = at(&m_regs.cycle);
     l.muldivReady = at(&m_regs.muldivReady);
-    l.iCacheAddr = at(&m_regs.iCacheAddr[0]);
-    l.iCacheCode = at(&m_regs.iCacheCode[0]);
+    l.iCacheKnown = at(&m_iCacheKnown[0]);
     l.readLUT = at(mem.m_readLUT);
     l.writeLUT = at(mem.m_writeLUT);
     l.scratchpad = at(mem.m_hard);
     l.bios = at(mem.m_bios);
-    l.delayedLoads = at(load);
-    l.delayedLoadSize = sizeof(*load);
-    l.currentDelayedLoad = at(&m_currentDelayedLoad);
-    l.loadIndex = in(&load->index);
-    l.loadValue = in(&load->value);
-    l.loadMask = in(&load->mask);
-    l.loadPCValue = in(&load->pcValue);
-    l.loadActive = in(&load->active);
-    l.loadPCActive = in(&load->pcActive);
-    l.loadFromLink = in(&load->fromLink);
-    l.nextIsDelaySlot = at(&m_nextIsDelaySlot);
-    l.nextIsBranchSlot = at(&m_nextIsBranchSlot);
-    l.nextSlotBranchPC = at(&m_nextSlotBranchPC);
     l.slowValue = at(&m_jitValue);
+    l.limit = at(&m_jitLimit);
     l.slowRead = function(&jitRead);
     l.slowWrite = function(&jitWrite);
-    l.setSP = function(+[](uint32_t from, uint32_t to) { PCSX::g_emulator->m_callStacks->setSP(from, to); });
-    l.offsetSP = function(+[](uint32_t from, int32_t by) { PCSX::g_emulator->m_callStacks->offsetSP(from, by); });
-    l.storeRA = function(+[](uint32_t sp, uint32_t ra) { PCSX::g_emulator->m_callStacks->storeRA(sp, ra); });
-    l.loadRA = function(+[](uint32_t sp) { PCSX::g_emulator->m_callStacks->loadRA(sp); });
-    l.potentialRA = function(+[](uint32_t ra, uint32_t sp, uint32_t target) {
-        PCSX::g_emulator->m_callStacks->potentialRA(ra, sp, target);
-    });
     l.multLatency = function(+[](uint32_t rs, uint32_t isSigned) { return multLatency(rs, isSigned); });
-    l.refill = function(&jitRefill);
+    l.checkLine = function(&jitCheckLine);
+    l.leaveLoading = function(&jitLeaveLoading);
+    l.leaveInSlot = function(&jitLeaveInSlot);
+    l.gte = function(&jitGte);
+    l.gteTicks = function(&jitGteTicks);
     m_jit = std::make_unique<PCSX::WasmJit>(l);
 }
 
@@ -2247,6 +2258,71 @@ void InterpretedCPU::createJit() {
 void InterpretedCPU::jitFinishInstruction() {
     m_currentDelayedLoad ^= 1;
     flushCurrentDelayedLoad();
+    if (m_gtePendingCount) gteTickWrites();
+}
+
+void InterpretedCPU::jitGteTicks(uint32_t ticks) {
+    auto& cpu = *static_cast<InterpretedCPU*>(PCSX::g_emulator->m_cpu.get());
+    while (ticks-- && cpu.m_gtePendingCount) cpu.gteTickWrites();
+}
+
+// A GTE instruction in a fragment, as execBlock runs it. value is what goes into the register for one that
+// writes one, and what one that reads one gets goes to m_jitValue. cycles is how far the clock is ahead of
+// m_regs.cycle, and so is the answer, unless it is ~0, when it is for the interpreter to do. ticks counts the
+// instructions in front of this one that weren't told to anybody.
+uint32_t InterpretedCPU::jitGte(uint32_t code, uint32_t value, uint32_t cycles, uint32_t ticks) {
+    auto& cpu = *static_cast<InterpretedCPU*>(PCSX::g_emulator->m_cpu.get());
+    if ((cpu.m_regs.CP0.n.Status & 0x40000000) == 0) return ~0u;
+    const auto& debugSettings = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>();
+    if (debugSettings.get<PCSX::Emulator::DebugSettings::GTEStaleReads>()) return ~0u;
+    jitGteTicks(ticks);
+    auto& gte = *PCSX::g_emulator->m_gte;
+    const uint64_t start = cpu.m_regs.cycle;
+    cpu.m_regs.cycle += int32_t(cycles);
+    // Which the GTE looks at too.
+    cpu.m_regs.code = code;
+    const uint32_t op = code >> 26;
+    if (op == 0x32) {
+        cpu.gteQueueWrite(false, _Rt_, value);
+    } else if (op == 0x3a) {
+        cpu.gteDrainIfStalling();
+        cpu.gteStall();
+        cpu.m_jitValue = gte.MFC2(static_cast<int>(_Rt_));
+    } else if (code & 0x02000000) {
+        cpu.gteCommand(code);
+    } else if (_Rs_ >= 4) {
+        cpu.gteQueueWrite(_Rs_ == 6, _Rd_, value);
+    } else {
+        cpu.gteDrainIfStalling();
+        cpu.gteStall();
+        if (_Rt_) cpu.m_jitValue = _Rs_ == 0 ? gte.MFC2(code) : gte.CFC2(code);
+    }
+    if (cpu.m_gtePendingCount) cpu.gteTickWrites();
+    cycles = cpu.m_regs.cycle - start;
+    cpu.m_regs.cycle = start;
+    return cycles;
+}
+
+// What the last instruction before the end of a fragment left for the next one.
+void InterpretedCPU::jitLeaveLoading(uint32_t reg, uint32_t value) {
+    auto& cpu = *static_cast<InterpretedCPU*>(PCSX::g_emulator->m_cpu.get());
+    auto& load = cpu.m_delayedLoadInfo[cpu.m_currentDelayedLoad ^ 1];
+    load.index = reg;
+    load.value = value;
+    load.mask = 0;
+    load.active = true;
+}
+
+void InterpretedCPU::jitLeaveInSlot(uint32_t branch, uint32_t links, uint32_t taken, uint32_t target) {
+    auto& cpu = *static_cast<InterpretedCPU*>(PCSX::g_emulator->m_cpu.get());
+    cpu.m_nextIsBranchSlot = true;
+    cpu.m_nextSlotBranchPC = branch;
+    if (!taken) return;
+    cpu.m_nextIsDelaySlot = true;
+    auto& load = cpu.m_delayedLoadInfo[cpu.m_currentDelayedLoad ^ 1];
+    load.pcValue = target;
+    load.pcActive = true;
+    load.fromLink = links;
 }
 
 // The accesses fragments have no fast path for. NotRun is for a read that went
@@ -2267,7 +2343,12 @@ int32_t InterpretedCPU::jitRead(uint32_t address, uint32_t width) {
     InstructionScope inInstruction(cpu.m_inInstruction);
     cpu.armBusError();
     cpu.m_jitValue = width == 1 ? mem.read8(address) : width == 2 ? mem.read16(address) : mem.read32(address);
-    if (!cpu.busError()) return int32_t(PCSX::WasmJit::Result::NotRun);
+    if (!cpu.busError()) {
+        // The fragment has it, and goes on.
+        cpu.m_delayedLoadInfo[cpu.m_currentDelayedLoad ^ 1].active = false;
+        cpu.updateJitLimit();
+        return int32_t(PCSX::WasmJit::Result::NotRun);
+    }
     cpu.jitFinishInstruction();
     return int32_t(PCSX::WasmJit::Result::Stopped);
 }
@@ -2291,14 +2372,14 @@ int32_t InterpretedCPU::jitWrite(uint32_t address, uint32_t width, uint32_t valu
     return int32_t(PCSX::WasmJit::Result::Stopped);
 }
 
-// What fragments leave out: they run no profiler, no PGXP, no stack bounds and no msan, and they take
-// every load from ROM to be inside its window.
+// What fragments leave out: they run no profiler, no PGXP, no stack bounds and no msan, they take every load
+// from ROM to be inside its window, and no load to fill the scratchpad as a data cache.
 bool InterpretedCPU::jitUsable() const {
     const auto& mem = *PCSX::g_emulator->m_mem;
     const uint32_t romWindow = mem.readHardwareRegister<0x1010>();
     const bool wholeRom = romWindow == 0 || ((romWindow >> 16) & 0x1f) >= 19;
     return !PCSX::g_emulator->m_profiler->m_running && !m_stackBounds.active && (s_pPsxBSC == s_psxBSC) &&
-           !mem.msanInitialized() && wholeRom && !cop0Armed();
+           !mem.msanInitialized() && wholeRom && !PCSX::Memory::biuDataCacheFills(mem.getBIU()) && !cop0Armed();
 }
 
 // No load, branch or GTE write left in flight, kernel mode, and memory rather than the i-cache behind
@@ -2316,7 +2397,7 @@ bool InterpretedCPU::nothingDue() const {
     const auto& emulator = *PCSX::g_emulator;
     const uint64_t cycle = m_regs.cycle;
     if (cycle >= emulator.m_counters->m_psxNextCounter) return false;
-    if (m_regs.scheduleMask && (m_regs.lowestTarget < cycle)) return false;
+    if (m_regs.scheduleMask && (m_regs.lowestTarget <= cycle)) return false;
     if (emulator.hasWorkForBranchTest() || m_frameDone || !PCSX::g_system->running()) return false;
     if (m_regs.spuInterrupt.load(std::memory_order_relaxed)) return false;
     auto& mem = *emulator.m_mem;
@@ -2332,19 +2413,55 @@ bool InterpretedCPU::nothingDue() const {
     return !emulator.m_sio->getPocketstation(0) && !emulator.m_sio->getPocketstation(1);
 }
 
+void InterpretedCPU::updateJitLimit() {
+    m_jitDue = 0;
+    if (jitUsable() && nothingDue()) {
+        m_jitDue = PCSX::g_emulator->m_counters->m_psxNextCounter;
+        if (m_regs.scheduleMask) m_jitDue = std::min(m_jitDue, m_regs.lowestTarget);
+    }
+    m_jitLimit = m_jitDue ? std::min<uint64_t>(m_jitDue - m_regs.cycle, 0x3fffffff) : 0;
+}
+
 // readICache for the start of a line, which most fetches that miss are.
 void InterpretedCPU::jitRefill(uint32_t pc) {
-    auto& cpu = *static_cast<InterpretedCPU*>(PCSX::g_emulator->m_cpu.get());
     auto& mem = *PCSX::g_emulator->m_mem;
     const uint32_t* code = mem.getPointer<uint32_t>(pc);
-    uint32_t* tag = cpu.iCacheTag(pc);
+    uint32_t* tag = iCacheTag(pc);
     const uint32_t page = pc & c_iCachePageMask;
     if ((pc & 0xf) || !(mem.getBIU() & 0x100) || !code || ((*tag & ~0xfff) == page && (*tag & 1))) {
-        cpu.readICache(pc);
+        readICache(pc);
         return;
     }
-    memcpy(cpu.iCacheLine(pc), code, 16);
+    memcpy(iCacheLine(pc), code, 16);
     *tag = page | 0xf;
+    iCacheKnown(pc) = 0;
+}
+
+// Does what fetching these words, all in one line, does to the i-cache, and tells whether they are the ones
+// a fragment was compiled from.
+uint32_t InterpretedCPU::jitCheckLine(uint32_t pc, uint32_t number, uint32_t words) {
+    auto& cpu = *static_cast<InterpretedCPU*>(PCSX::g_emulator->m_cpu.get());
+    const uint32_t word = (pc >> 2) & 3;
+    const uint32_t mask = ((1 << words) - 1) << word;
+    const uint32_t tag = (pc & c_iCachePageMask) | mask;
+    const uint32_t* const tagNow = cpu.iCacheTag(pc);
+    if ((*tagNow & (~0xfff | mask)) != tag) {
+        cpu.jitRefill(pc);
+        if ((*tagNow & (~0xfff | mask)) != tag) return 0;
+    }
+    const uint32_t* const code = cpu.iCacheLine(pc);
+    const uint32_t* const expected = cpu.m_jit->lineCode(number);
+    uint32_t same = 0;
+    for (uint32_t i = 0; i < 4; i++) same |= (code[i] == expected[i]) << i;
+    if ((same & mask) != mask) {
+        const uint32_t* const memory = PCSX::g_emulator->m_mem->getPointer<uint32_t>(pc & ~0xf);
+        for (uint32_t i = 0; memory && i < 4; i++) {
+            if (((mask >> i) & 1) && memory[i] != expected[i]) cpu.m_jitCodeChanged = true;
+        }
+        return 0;
+    }
+    if (same == 0xf && (*tagNow & 0xf) == 0xf) cpu.iCacheKnown(pc) = number;
+    return 1;
 }
 
 // Runs like execBlock, through fragments wherever there are some, and on to the next block for as
@@ -2356,7 +2473,8 @@ void InterpretedCPU::execJitBlock() {
         const uint32_t pc = m_regs.pc;
         if (atPlainInstruction()) {
             const uint32_t bank = pc >> 24;
-            const bool canHoldCode = bank == 0x00 || bank == 0x80 || (pc & 0x1ff80000) == 0x1fc00000;
+            // The ROM only where it isn't cached: fragments leave the i-cache alone there.
+            const bool canHoldCode = bank == 0x00 || bank == 0x80 || (pc & 0xfff80000) == 0xbfc00000;
             const uint32_t* code = canHoldCode ? PCSX::g_emulator->m_mem->getPointer<uint32_t>(pc) : nullptr;
             if (!code) {
                 execBlock<false, false>();
@@ -2364,24 +2482,46 @@ void InterpretedCPU::execJitBlock() {
             }
             auto* entry = m_jit->entry(pc);
             if (entry && entry->state == Jit::c_ready) {
-                switch (static_cast<Jit::Result>(entry->fragment())) {
-                    case Jit::Result::BlockEnd:
+                updateJitLimit();
+                m_jitCodeChanged = false;
+                uint32_t start = pc;
+                Jit::Result result;
+                while (true) {
+                    result = static_cast<Jit::Result>(entry->fragment());
+                    if (result != Jit::Result::BlockEnd) break;
+                    entry->misses = 0;
+                    Jit::s_blocksRun++;
+                    // On to the next one, as long as only the clock can make something due.
+                    if (m_regs.cycle >= m_jitDue || m_regs.spuInterrupt.load(std::memory_order_relaxed)) break;
+                    if (!Jit::plainTarget(m_regs.pc)) break;
+                    auto* next = m_jit->entry(m_regs.pc);
+                    if (!next || next->state != Jit::c_ready) break;
+                    entry = next;
+                    start = m_regs.pc;
+                    m_jitLimit = std::min<uint64_t>(m_jitDue - m_regs.cycle, 0x3fffffff);
+                }
+                switch (result) {
+                    case Jit::Result::BlockEndLoading:
                         entry->misses = 0;
                         Jit::s_blocksRun++;
-                        InterceptBIOS<true>(m_regs.pc);
+                        [[fallthrough]];
+                    case Jit::Result::BlockEnd:
+                        if (!Jit::plainTarget(m_regs.pc)) InterceptBIOS<true>(m_regs.pc);
                         if (nothingDue()) continue;
                         branchTest();
                         return;
                     case Jit::Result::Stopped:
                         // Early on, that can be because the code there isn't what it was.
-                        if (m_regs.pc - pc < entry->words * 4u) {
-                            m_jit->missed(*entry, code);
+                        if (m_regs.pc - start < entry->words * 4u) {
+                            m_jit->missed(*entry, PCSX::g_emulator->m_mem->getPointer<uint32_t>(start));
+                        } else if (m_jitCodeChanged) {
+                            m_jit->changed(*entry);
                         } else {
                             entry->misses = 0;
                         }
                         continue;
                     case Jit::Result::NotRun:
-                        m_jit->missed(*entry, code);
+                        m_jit->missed(*entry, PCSX::g_emulator->m_mem->getPointer<uint32_t>(start));
                         execBlock<false, false>();
                         return;
                     case Jit::Result::CantStart:
@@ -2389,16 +2529,30 @@ void InterpretedCPU::execJitBlock() {
                 }
             } else if (!entry || entry->state != Jit::c_unsupported || entry->digest != *code) {
                 m_jit->touch(pc, code);
-                execBlock<false, false>();
-                return;
+                if (!Jit::s_atOnce) {
+                    execBlock<false, false>();
+                    return;
+                }
+                if (m_jit->entry(pc)->state == Jit::c_ready) continue;
             }
+            if (Jit::s_atOnce) Jit::s_interpreted[(*code >> 26) ? *code >> 26 : 64 + (*code & 0x3f)]++;
         }
         if (execBlock<false, false, true>()) {
             branchTest();
             return;
         }
     }
+    m_jitRuns = false;
     if (!cop0Armed()) execBlock<false, false>();
+}
+
+// The interpreter follows every call and every move of $sp, compiled code doesn't. Knowing only some of them is
+// no use, so where fragments run the interpreter leaves it out too.
+void InterpretedCPU::updateCallTracking(bool debug) {
+    auto& callStacks = *PCSX::g_emulator->m_callStacks;
+    const bool fragments = m_jitOn && m_jit->works() && jitUsable();
+    const bool track = !fragments || debug || callStacks.pathTracking();
+    if (!track || !callStacks.tracking()) callStacks.setTracking(track);
 }
 
 void InterpretedCPU::SetPGXPMode(uint32_t pgxpMode) {

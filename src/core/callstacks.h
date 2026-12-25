@@ -91,6 +91,13 @@ class CallStacks {
         return m_currentPath;
     }
 
+    // The interpreter tracks calls, compiled code doesn't. Once switched on, only calls made from then on are
+    // known. To be called before running code either way.
+    void setTracking(bool enabled);
+    bool tracking() const { return m_tracking; }
+    // False if calls made before tracking started may be missing.
+    bool complete() const { return m_complete; }
+
     bool hasCurrent() { return m_current; }
     const CallStack& getCurrent() { return *m_current; }
     const TreeType& getCallstacks() { return m_callstacks; }
@@ -105,6 +112,8 @@ class CallStacks {
 
     EventBus::Listener m_listener;
 
+    bool m_tracking = true;
+    bool m_complete = true;
     bool m_pathTracking = false;
     uint32_t m_currentPath = 0;
     // Mirror of m_current->pendingReturn, or 0 without a current stack.
@@ -130,15 +139,33 @@ class CallStacks {
             m_currentPath = 0;
             m_pendingReturn = 0;
             m_delaySlotPC = 0;
+            m_complete = true;
         });
     }
     ~CallStacks() { m_callstacks.destroyAll(); }
-    void setSP(uint32_t oldSP, uint32_t newSP);
-    void offsetSP(uint32_t oldSP, int32_t offset);
-    void storeRA(uint32_t sp, uint32_t ra);
-    void loadRA(uint32_t sp);
+    void setSP(uint32_t oldSP, uint32_t newSP) {
+        if (m_tracking) trackSetSP(oldSP, newSP);
+    }
+    void offsetSP(uint32_t oldSP, int32_t offset) {
+        if (m_tracking) trackOffsetSP(oldSP, offset);
+    }
+    void storeRA(uint32_t sp, uint32_t ra) {
+        if (m_tracking) trackStoreRA(sp, ra);
+    }
+    void loadRA(uint32_t sp) {
+        if (m_tracking) trackLoadRA(sp);
+    }
     // target is the address being called, 0 if unknown. Only the profiler uses it.
-    void potentialRA(uint32_t ra, uint32_t sp, uint32_t target = 0);
+    void potentialRA(uint32_t ra, uint32_t sp, uint32_t target = 0) {
+        if (m_tracking) trackPotentialRA(ra, sp, target);
+    }
+
+  private:
+    void trackSetSP(uint32_t oldSP, uint32_t newSP);
+    void trackOffsetSP(uint32_t oldSP, int32_t offset);
+    void trackStoreRA(uint32_t sp, uint32_t ra);
+    void trackLoadRA(uint32_t sp);
+    void trackPotentialRA(uint32_t ra, uint32_t sp, uint32_t target);
 };
 
 }  // namespace PCSX
