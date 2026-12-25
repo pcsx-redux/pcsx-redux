@@ -234,7 +234,8 @@ step(4, function()
     end
     sendBytes('ABC')
 end)
-step(4, function()
+-- a character takes about five frames at this rate
+step(20, function()
     ram[MARKER] = 0x11111111
     layout = readback(0)
 end)
@@ -315,7 +316,7 @@ step(4, function()
     end
     sendBytes('F')
 end)
-step(4, function()
+step(8, function()
     ram[MARKER] = 0x22222222 -- so the marker check can see the rest of the state load
     PCSX.loadSaveState(toSlice(stripSIO1(state)))
 end)
@@ -326,7 +327,7 @@ step(2, function()
     PCSX.loadSaveState(toSlice(state))
 end)
 step(4, function() sendBytes('G') end)
-step(4, function()
+step(8, function()
     local s, found = setSIO1Version(state, 2)
     if not found then
         fail(50, 'the save state has no field 18')
