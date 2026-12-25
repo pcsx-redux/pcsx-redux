@@ -262,6 +262,35 @@ local cases = {
         check = function() expect(21, 0, { 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x105 }) end,
     },
     {
+        -- The change waits as long as two of the bytes have no room.
+        peer = function()
+            local signals = {}
+            local real = client
+            client = { write = function(_, bytes) signals[#signals + 1] = bytes end }
+            signal()
+            send(DIGITS)
+            signals[#signals + 1] = string.char(6, 0x12, 4, 8, 1 - dsr, 0x10, 1)
+            client = real
+            client:write(table.concat(signals))
+        end,
+        guest = function()
+            delay(20)
+            stat(0x80)
+            pop()
+            pop()
+            delay(4)
+            stat(0x80)
+            for _ = 1, 8 do pop() end
+            stat()
+            dsr = 1 - dsr
+        end,
+        check = function()
+            local before = (1 - dsr) * 0x80
+            expect(21, 0, { before, 0x30, 0x31, 0x80 - before })
+            expect(21, 4, { 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x105 })
+        end,
+    },
+    {
         peer = function() signal() end,
         guest = function() end,
     },

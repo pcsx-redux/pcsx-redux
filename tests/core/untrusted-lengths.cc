@@ -21,14 +21,20 @@
 
 #include <stdint.h>
 
+#include <memory>
 #include <stdexcept>
 #include <string>
 
+#include "core/psxemulator.h"
+#include "core/psxmem.h"
+#include "core/r3000a.h"
 #include "core/sio1.h"
+#include "core/system.h"
 #include "gtest/gtest.h"
 #include "support/file.h"
 #include "support/protobuf.h"
 #include "support/slice.h"
+#include "tests/test-system.h"
 
 using namespace PCSX;
 
@@ -60,6 +66,17 @@ TEST(UntrustedLengths, SliceDoesNotWrap) {
     EXPECT_EQ(big.size(), 0xffffff80u);
 }
 
+// What the peer sent, and nowhere to send anything.
+struct Received : public Fifo {
+    Received(const std::string& bytes) {
+        Slice slice;
+        slice.copy(bytes);
+        pushSlice(std::move(slice));
+    }
+    ssize_t write(const void*, size_t size) override { return size; }
+    void write(Slice&&) override {}
+};
+
 // A peer that leaves in the middle of a message does not take the first bytes of the next one with it.
 TEST(UntrustedLengths, SIO1StartsOverWithEachPeer) {
     Protobuf::OutSlice out;
@@ -67,19 +84,27 @@ TEST(UntrustedLengths, SIO1StartsOverWithEachPeer) {
     const std::string message = out.finalize();
     ASSERT_FALSE(message.empty());
 
-    SIO1 sio1;
+    System* const oldSystem = g_system;
+    Emulator* const oldEmulator = g_emulator;
+    Tests::TestSystem system;
+    g_system = &system;
+    auto emulator = std::make_unique<Emulator>();
+    g_emulator = emulator.get();
+    emulator->settings.get<Emulator::SettingDynarec>().value = false;
+    ASSERT_NE(emulator->m_mem->init(), -1);
+    ASSERT_TRUE(R3000Acpu::psxInit());
+
+    SIO1& sio1 = *emulator->m_sio1;
     sio1.m_regs = {};
-    IO<File> first(new BufferFile(FileOps::READWRITE));
-    first->write<uint8_t>(200);
-    first->write<uint8_t>(0);
-    sio1.setFifo(first);
+    sio1.setFifo(new Received({char(200), 0}));
     sio1.poll();
 
     sio1.m_regs.status = 0x100;  // CTS
-    IO<File> second(new BufferFile(FileOps::READWRITE));
-    second->write<uint8_t>(message.size());
-    second->write(message.data(), message.size());
-    sio1.setFifo(second);
+    sio1.setFifo(new Received(char(message.size()) + message));
     sio1.poll();
     EXPECT_EQ(sio1.m_regs.status & 0x180, 0x80u);  // DSR on, CTS off
+
+    emulator.reset();
+    g_emulator = oldEmulator;
+    g_system = oldSystem;
 }
