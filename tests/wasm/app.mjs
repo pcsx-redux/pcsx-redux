@@ -53,6 +53,23 @@ await check('its icons are there', icons.result?.value === true);
 
 const origin = await page.evaluate('location.origin');
 
+// A file that takes a while to read, and something started meanwhile.
+await page.evaluate(`launch({ targetURL: location.origin + '/', files: [{ getFile: async () => {
+  const file = new File([new Uint8Array(4096)], 'slow.ps-exe');
+  file.arrayBuffer = () => new Promise((resolve) => { window.read = () => resolve(new ArrayBuffer(4096)); });
+  return file;
+} }] })`);
+await until('starting to read a file', () => page.evaluate('!!window.read'));
+await check('nothing to ask while nothing runs', !(await asked()).length);
+await page.evaluate(`Module.ccall('pcsxResume', null, [], [])`);
+await until('starting the BIOS', running);
+await page.evaluate('read()');
+await until('asking when the file is read', async () => /slow\.ps-exe/.test((await asked()).join()));
+await sleep(500);
+await check('that file stays closed', await running() && !await page.evaluate(`FS.analyzePath('/tmp/load/0/slow.ps-exe').exists`));
+await page.load(null, files);
+await until('starting again', started);
+
 // Nothing runs yet, so a link just opens.
 await open('/?exe=spin.ps-exe');
 await until('opening a link', async () => await where() === '?exe=spin.ps-exe' && await started() && await running());
