@@ -411,7 +411,7 @@ void DynaRecCPU::recLWC2(uint32_t code) {
         gen.moveAndAdd(arg1, m_gprs[_Rs_].allocatedReg, _Imm_);
     }
 
-    call(read32Wrapper);
+    callAccess(read32Wrapper);
     queueGTEWrite(false, _Rt_, false, 0, w0);
 }
 
@@ -430,7 +430,7 @@ void DynaRecCPU::recSWC2(uint32_t code) {
         gen.moveAndAdd(arg1, m_gprs[_Rs_].allocatedReg, _Imm_);
     }
 
-    call(write32Wrapper);
+    callAccess(write32Wrapper);
 }
 
 #define GTE_FALLBACK(name)                                                                          \

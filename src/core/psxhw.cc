@@ -719,6 +719,15 @@ void PCSX::HW::write32(uint32_t add, uint32_t value) {
         case 0x1f801050:
             g_emulator->m_sio1->writeData8((uint8_t)value);  // 8-bit reg, ignore upper 24 bits
             break;
+        case 0x1f801010: {
+            // Compiled code reads the ROM directly where it was in the window, which this can end.
+            // 0, the reset value, sets none.
+            const auto window = [](uint32_t delaySize) { return delaySize ? delaySize & 0x1f0000 : ~0u; };
+            const uint32_t before = window(g_emulator->m_mem->readHardwareRegister<0x1010>());
+            g_emulator->m_mem->writeHardwareRegister<0x1010>(value);
+            if (window(value) != before) g_emulator->m_cpu->biuCacheFlush();
+            break;
+        }
         case 0x1f801060:
             g_emulator->m_mem->writeHardwareRegister<0x1060>(value);
             // Compiled code holds the host addresses that the old mapping gave.
