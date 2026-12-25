@@ -157,10 +157,8 @@ void PCSX::SIO1::applyLineStates(bool all) {
         const uint32_t lines = (state.dsr ? SR_DSR : 0) | (state.cts ? SR_CTS : 0);
         if ((m_regs.status & (SR_DSR | SR_CTS)) != lines) {
             // Two changes that came at once: a program that polls STAT has to see the first one too.
-            // Red Alert answers a word with DTR and drops RTS right after: the next word must find that.
-            if (m_lineChanged && !m_lineSeen && ((cycle - m_lineChanged) < c_statLoopCycles)) return;
+            if (m_lineChanged && ((cycle - m_lineChanged) < c_statLoopCycles)) return;
             m_lineChanged = cycle;
-            m_lineSeen = false;
         }
         m_lineStates.pop_front();
         setDsr(state.dsr);
@@ -249,7 +247,10 @@ void PCSX::SIO1::sio1StateMachine() {
     }
 }
 
-void PCSX::SIO1::scheduledCallback() { updateTransmitter(); }
+void PCSX::SIO1::scheduledCallback() {
+    waitForHeldByte();
+    updateTransmitter();
+}
 
 void PCSX::SIO1::startConnection() {
     m_decodeState = READ_SIZE;
@@ -295,6 +296,7 @@ void PCSX::SIO1::poll() {
     // One in a frame for a peer that may not read them.
     if (++m_linesSinceClock >= (m_peerSilent ? 300 : inTraffic() ? 2 : 8)) sendClock();
     waitForClock(Pace::Line);
+    waitForHeldByte();
     updateTransmitter();
     receiveFromLine();
     if (receiveInterruptPending() || dsrInterruptPending()) raiseInterrupt();
@@ -351,6 +353,7 @@ void PCSX::SIO1::waitForPeer() {
         receiveMessages();
         updateClock();
         waitForClock(Pace::Stat);
+        waitForHeldByte();
         return;
     }
     if (m_fifo->size() == 0) {
@@ -446,7 +449,7 @@ uint64_t PCSX::SIO1::allowedLead(Pace pace) {
         trip /= 2;
         least = pace == Pace::Stat ? least / 4 : 0ns;
     }
-    trip = std::clamp<std::chrono::nanoseconds>(trip, least, 50ms);
+    trip = std::clamp<std::chrono::nanoseconds>(trip, least, 120ms);
     return g_emulator->m_psxClockSpeed / 1000 * std::chrono::duration_cast<std::chrono::microseconds>(trip).count() /
            1000;
 }
@@ -488,12 +491,17 @@ void PCSX::SIO1::waitForClock(Pace pace) {
     }
 }
 
+// A byte that waited for the one before it is about to start.
+void PCSX::SIO1::waitForHeldByte() {
+    updateClock();
+    if (m_heldByte && (m_transmitEnd <= m_clockUpdated) && !fifoError()) waitForClock(Pace::Data);
+}
+
 uint8_t PCSX::SIO1::readStat8() {
     waitForPeer();
     receiveFromLine();
     updateTransmitter();
     updateStat();
-    m_lineSeen = true;
     return m_regs.status;
 }
 
@@ -506,7 +514,6 @@ uint16_t PCSX::SIO1::readStat16() {
     receiveFromLine();
     updateTransmitter();
     updateStat();
-    m_lineSeen = true;
     return (m_regs.status & 0x7ff) | baudTimerField();
 }
 
@@ -515,7 +522,6 @@ uint32_t PCSX::SIO1::readStat32() {
     receiveFromLine();
     updateTransmitter();
     updateStat();
-    m_lineSeen = true;
     return (m_regs.status & 0x7ff) | baudTimerField();
 }
 
@@ -553,7 +559,10 @@ void PCSX::SIO1::updateTransmitter() {
         const bool idle = m_regs.status & SR_TXRDY2;
         // TXEN counts as set if it was when the byte was written: WipEout 2097 clears it right after.
         const bool enabled = m_heldWithTxEnabled || (m_regs.control & CR_TXEN);
-        if (!m_heldByte || !idle || !enabled || !(m_regs.status & SR_CTS)) break;
+        // Red Alert answers a word with DTR and drops RTS right after, while it is busy. A program sees one change
+        // at a time, but the next word must not go out in between.
+        const bool clear = (m_regs.status & SR_CTS) && (m_lineStates.empty() || m_lineStates.back().cts);
+        if (!m_heldByte || !idle || !enabled || !clear) break;
         transmitByte(*m_heldByte);
         m_heldByte.reset();
         m_regs.status &= ~SR_TXRDY2;

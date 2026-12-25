@@ -21,7 +21,10 @@
 -- hundreds of packets by then, two consoles would have seen a few. The guest program is planted at 0x80100000 and
 -- counts its packets.
 --
--- Exit codes: 2 stuck, 10 the answer never came, 11 too many packets
+-- With the answer the peer turns DTR off, and right after that RTS. The program writes a byte as soon as it sees the
+-- first. That byte has to wait until RTS is back.
+--
+-- Exit codes: 2 stuck, 10 the answer never came, 11 too many packets, 12 the byte didn't wait for RTS
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
 -- Has to match the -sio1-port the runner passes.
 local PORT = 6819
@@ -37,7 +40,7 @@ local function peer(port)
         if not client:is_closing() then client:close() end
     end
     timer:start(30000, 0, close)
-    local received, answered = '', false
+    local received, answered, clocks, ready = '', false, 0, false
     -- SIOPayload.peer_clock, value and only
     local function clock(value)
         local digits = ''
@@ -59,10 +62,19 @@ local function peer(port)
             until digit < 128
             -- 0.2 ms
             client:write(clock(value + 6774))
+            if answered then
+                clocks = clocks + 1
+                if clocks == 40 then
+                    ready = true
+                    client:write('\x04\x12\x02\x10\x01')
+                end
+            end
         elseif message == '\x0a\x03\x0a\x01\x04' and not answered then
             answered = true
             luv.sleep(50)
-            client:write('\x05\x0a\x03\x0a\x01b', function() client:shutdown() end)
+            client:write('\x05\x0a\x03\x0a\x01b\x04\x12\x02\x10\x01\x00')
+        elseif message == '\x0a\x03\x0a\x01x' then
+            client:write('\x05\x0a\x03\x0a\x01' .. (ready and 'g' or 'f'), function() client:shutdown() end)
             timer:start(3000, 0, close)
         end
     end
@@ -126,6 +138,20 @@ local source = string.format([[
     nop
     sw $t1, 0($t3)
     sw $t4, 4($t3)
+    lhu $t1, 0x1054($t0)
+    nop
+    andi $t1, $t1, 0x80
+    bne $t1, $zero, -4
+    li $t2, 0x78
+    sb $t2, 0x1050($t0)
+    lhu $t1, 0x1054($t0)
+    nop
+    andi $t1, $t1, 2
+    beq $t1, $zero, -4
+    nop
+    lbu $t1, 0x1050($t0)
+    nop
+    sw $t1, 12($t3)
     li $t1, 1
     sw $t1, 8($t3)
     b -1
@@ -163,5 +189,6 @@ SIO1ClockListener = PCSX.Events.createEventListener('GPU::Vsync', function()
     thread:join()
     if answer ~= 0x62 then return finish(10, string.format('FAIL no answer after %d packets', packets)) end
     if packets > 20 then return finish(11, string.format('FAIL answered after %d packets', packets)) end
+    if ram[RESULTS / 4 + 3] ~= 0x67 then return finish(12, 'FAIL a byte went out with RTS off') end
     finish(0, string.format('PASS, answered after %d packets', packets))
 end)
