@@ -2,7 +2,26 @@ trigger:
 - main
 
 jobs:
+# OpenPSK, the bundled PocketStation kernel, needs an arm-none-eabi toolchain: build it on Linux,
+# the way the macOS workflow gets its OpenBIOS, and hand it to the Windows job.
+- job: openpsk
+  pool:
+    vmImage: 'ubuntu-latest'
+  steps:
+  - checkout: self
+    submodules: false
+  - script: git submodule update --init src/pocketstation
+    displayName: 'Fetch the pocketstation submodule'
+  - script: |
+      sudo apt-get update
+      sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi
+      make -C src/pocketstation/openpsk
+    displayName: 'Build OpenPSK'
+  - publish: src/pocketstation/openpsk/openpsk.bin
+    artifact: openpsk
+
 - job: build
+  dependsOn: openpsk
   # The VS build alone takes ~40 minutes, so the default 60 is not enough
   # for the MIPS build and pcsxrunner on top of it.
   timeoutInMinutes: 120
@@ -57,6 +76,22 @@ jobs:
         resources/*.lua
       TargetFolder: '$(build.artifactStagingDirectory)/assets'
       FlattenFolders: true
+
+  - download: current
+    artifact: openpsk
+
+  # Next to the other assets for the package, and in the source tree for the PocketStation tests.
+  - task: CopyFiles@2
+    inputs:
+      SourceFolder: '$(Pipeline.Workspace)/openpsk'
+      Contents: 'openpsk.bin'
+      TargetFolder: '$(build.artifactStagingDirectory)/assets'
+
+  - task: CopyFiles@2
+    inputs:
+      SourceFolder: '$(Pipeline.Workspace)/openpsk'
+      Contents: 'openpsk.bin'
+      TargetFolder: 'src/pocketstation/openpsk'
 
   - task: VSBuild@1
     inputs:
