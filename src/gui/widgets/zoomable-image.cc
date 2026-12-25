@@ -56,6 +56,24 @@ void PCSX::Widgets::ZoomableImage::moveTo(ImVec2 pos) {
     m_cornerBR = m_cornerTL + dimensions;
 }
 
+bool PCSX::Widgets::ZoomableImage::drawImage(const char *id, ImTextureID texture, ImVec2 texTL, ImVec2 texBR) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::ImageButton(id, texture, m_resolution, texTL, texBR);
+    ImGui::PopStyleVar();
+    m_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_None);
+
+    const auto &io = ImGui::GetIO();
+    const bool wasDragging = m_dragging;
+    m_dragging = ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+    if (m_dragging) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+        // A drag starts after a few pixels: the first step catches up with them.
+        moveTo(m_cornerTL + (wasDragging ? io.MouseDelta : ImGui::GetMouseDragDelta(ImGuiMouseButton_Left)));
+    }
+    return m_hovered && ImGui::IsItemDeactivated() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+           io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < io.MouseDragThreshold * io.MouseDragThreshold;
+}
+
 void PCSX::Widgets::ZoomableImage::handlePanZoom(const ImGuiIO &io, ImVec2 dimensions) {
     if (io.MouseWheel != 0.0f) {
         static const float increment = 1.2f;
@@ -63,7 +81,7 @@ void PCSX::Widgets::ZoomableImage::handlePanZoom(const ImGuiIO &io, ImVec2 dimen
         // wheels and touchpads (SDL3 on Wayland, axis_value120) zoom proportionally.
         const float step = std::pow(increment, io.MouseWheel);
         zoom(step, m_mouseUV);
-    } else if (io.MouseDown[2] || (io.MouseDown[0] && io.MouseDown[1])) {
+    } else if (!m_dragging && (io.MouseDown[2] || (io.MouseDown[0] && io.MouseDown[1]))) {
         m_cornerTL.x += io.MouseDelta.x;
         m_cornerTL.y += io.MouseDelta.y;
         m_cornerBR = m_cornerTL + dimensions;
