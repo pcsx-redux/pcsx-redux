@@ -31,6 +31,7 @@
 #include "core/pad.h"
 #include "core/psxemulator.h"
 #include "core/spu.h"
+#include "support/zip.h"
 #include "supportpsx/binloader.h"
 
 PCSX::UI::UI() : m_listener(g_system->m_eventBus) {
@@ -131,7 +132,7 @@ void PCSX::UI::shellReached() {
         info.spanCheck = [](uint32_t address, uint64_t size) {
             return g_emulator->m_mem->checkLoadSpan(address, size);
         };
-        IO<File> in(new PosixFile(filename));
+        IO<File> in(openFileOrMember(p));
         if (in->failed()) {
             throw std::runtime_error("Failed to open file.");
         }

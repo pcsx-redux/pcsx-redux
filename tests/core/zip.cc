@@ -25,6 +25,7 @@
 
 #include "gtest/gtest.h"
 #include "support/file.h"
+#include "support/zfile.h"
 #include "tests/core/make-zip.h"
 
 namespace {
@@ -55,6 +56,93 @@ TEST(ZipArchive, StoredAndDeflated) {
     EXPECT_EQ(contentsOf(archive, "dir/b.txt"), text);
     EXPECT_EQ(contentsOf(archive, "dir\\b.txt"), text);
     EXPECT_EQ(contentsOf(archive, "c.txt"), "failed");
+}
+
+// Goes back and forth without decompressing anything twice, which a source that fails after one pass shows.
+TEST(ZipArchive, AnyOrder) {
+    std::string text;
+    for (unsigned i = 0; text.size() < 300000; i++) text += std::to_string(i * i) + ' ';
+    IO<File> zip = makeZip({{"a.txt", text, true}});
+    ZipArchive archive(zip);
+    IO<File> member(archive.openFile("a.txt"));
+    IO<File> cache(new ZCache(member.asA<ZReader>()));
+    ASSERT_EQ(cache->size(), text.size());
+    EXPECT_EQ(cache->readStringAt(10, 65530), text.substr(65530, 10));
+    EXPECT_EQ(member->rTell(), 2 * 65536);
+    EXPECT_EQ(cache->readStringAt(text.size(), 0), text);
+    // Only what is kept can still come out now.
+    zip->wSeek(0, SEEK_SET);
+    zip->writeString(std::string(zip->size(), '\xff'));
+    EXPECT_EQ(cache->readStringAt(200000, 1), text.substr(1, 200000));
+    cache->rSeek(-5, SEEK_END);
+    char last[10];
+    EXPECT_EQ(cache->read(last, sizeof(last)), 5);
+    EXPECT_EQ(cache->read(last, sizeof(last)), 0);
+}
+
+TEST(ZipArchive, DamagedMember) {
+    std::string text;
+    for (unsigned i = 0; text.size() < 300000; i++) text += std::to_string(i * i) + ' ';
+    IO<File> zip = makeZip({{"a.txt", text, true}});
+    zip->writeStringAt(std::string(1000, '\xff'), zip->size() / 2);
+    ZipArchive archive(zip);
+    IO<File> member(archive.openFile("a.txt"));
+    IO<File> cache(new ZCache(member.asA<ZReader>()));
+    EXPECT_EQ(cache->readStringAt(65536, 0), text.substr(0, 65536));
+    std::string all(text.size(), '\0');
+    EXPECT_LT(cache->read(all.data(), all.size()), ssize_t(text.size()));
+    EXPECT_LE(cache->read(all.data(), all.size()), 0);
+}
+
+TEST(ZipArchive, NamesWithSomethingInFront) {
+    ZipArchive archive(makeZip({{"./a.txt", "dot"}, {"/b.txt", "slash"}, {"./c.txt", "dot"}, {"c.txt", "plain"}}));
+    ASSERT_FALSE(archive.failed());
+    EXPECT_EQ(contentsOf(archive, "a.txt"), "dot");
+    EXPECT_EQ(contentsOf(archive, "./a.txt"), "dot");
+    EXPECT_EQ(contentsOf(archive, "b.txt"), "slash");
+    EXPECT_EQ(contentsOf(archive, "c.txt"), "plain");
+}
+
+TEST(ZipArchive, Directories) {
+    auto zip = makeZip(
+        {{"a/", ""}, {"b/c/one.txt", "one"}, {"./d/two.txt", "two"}, {"top.txt", "top"}, {"e//./f.txt", "odd"}});
+    ZipArchive archive(zip);
+    EXPECT_EQ(contentsOf(archive, "e/f.txt"), "odd");
+    for (auto name : {"", "a/", "b/", "b/c/", "d/", "e/"}) EXPECT_TRUE(archive.hasDirectory(name)) << name;
+    for (auto name : {"c/", "top.txt/", "b/c/one.txt/"}) EXPECT_FALSE(archive.hasDirectory(name)) << name;
+    EXPECT_EQ(contentsOf(archive, "a/"), "failed");
+
+    const auto path = std::filesystem::temp_directory_path() / "zip-directories.zip";
+    IO<File>(new PosixFile(path, FileOps::TRUNCATE))->writeString(zip->readStringAt(zip->size(), 0));
+    auto read = [](const std::filesystem::path& base, const char* name) -> std::string {
+        auto directory = ArchiveDirectory::open(base);
+        if (!directory) return "not in an archive";
+        if (!directory->exists()) return "no directory";
+        IO<File> file(directory->openFile(name));
+        return file->failed() ? "failed" : file->readString(file->size());
+    };
+    for (auto base : {path, path / "", path / ".", path / "b" / ".."}) {
+        EXPECT_EQ(read(base, "top.txt"), "top") << base;
+        EXPECT_EQ(read(base, "/b/../b/c/one.txt"), "one") << base;
+        EXPECT_EQ(read(base, "b\\c\\one.txt"), "one") << base;
+        EXPECT_EQ(read(base, "../zip-directories.zip"), "failed") << base;
+        EXPECT_EQ(read(base, "b"), "failed") << base;
+        EXPECT_EQ(read(base, ""), "failed") << base;
+    }
+    EXPECT_EQ(read(path / "b", "c/one.txt"), "one");
+    EXPECT_EQ(read(path / "d", "two.txt"), "two");
+    EXPECT_EQ(read(path / "d" / "", "../top.txt"), "top");
+    EXPECT_EQ(read(path / "e", "f.txt"), "odd");
+    EXPECT_EQ(read(path / "f", "two.txt"), "no directory");
+    EXPECT_EQ(read(path.parent_path(), "two.txt"), "not in an archive");
+    zip = makeZip({});
+    IO<File>(new PosixFile(path, FileOps::TRUNCATE))->writeString(zip->readStringAt(zip->size(), 0));
+    EXPECT_EQ(read(path, "top.txt"), "failed");
+    IO<File>(new PosixFile(path, FileOps::TRUNCATE))->writeString("no zip");
+    EXPECT_EQ(read(path, "top.txt"), "no directory");
+    std::filesystem::remove(path);
+    ZipArchive missing(IO<File>(new PosixFile(path)));
+    EXPECT_TRUE(missing.failed());
 }
 
 TEST(ZipArchive, SizesOnlyInTheDirectory) {

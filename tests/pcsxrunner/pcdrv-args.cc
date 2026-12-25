@@ -17,8 +17,14 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
 #include "gtest/gtest.h"
 #include "main/main.h"
+#include "tests/core/make-zip.h"
 
 TEST(PCdrvArgs, Interpreter) {
     MainInvoker invoker("-no-ui", "-run", "-pcdrv", "-bios", "src/mips/openbios/openbios.bin", "-testmode",
@@ -34,6 +40,27 @@ TEST(PCdrvArgs, Dynarec) {
                         "src/mips/tests/tooling/pcdrv-args/pcdrv-args.ps-exe");
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
+}
+
+// The program and its PCdrv directory out of one archive.
+TEST(PCdrvArgs, InAnArchive) {
+    std::ifstream file("src/mips/tests/tooling/pcdrv-args/pcdrv-args.ps-exe", std::ios::binary);
+    const std::string exe(std::istreambuf_iterator<char>(file), {});
+    auto zip = PCSX::Tests::makeZip({{"dir/pcdrv-args.ps-exe", exe, true}});
+    std::ofstream("pcdrv-args.zip", std::ios::binary) << zip->readStringAt(zip->size(), 0);
+    MainInvoker invoker("-no-ui", "-run", "-pcdrv", "-pcdrvbase", "pcdrv-args.zip/dir", "-bios",
+                        "src/mips/openbios/openbios.bin", "-testmode", "-interpreter", "-guestarg", "hello",
+                        "-guestarg", "two words", "-loadexe", "pcdrv-args.zip/dir/pcdrv-args.ps-exe");
+    EXPECT_EQ(invoker.invoke(), 0);
+    for (auto missing : {"pcdrv-args.zip/pcdrv-args.ps-exe", "pcdrv-args.zip/dir"}) {
+        MainInvoker other("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-loadexe",
+                          missing);
+        EXPECT_NE(other.invoke(), 0) << missing;
+    }
+    MainInvoker noBase("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-pcdrvbase",
+                       "pcdrv-args.zip/other", "-loadexe", "pcdrv-args.zip/dir/pcdrv-args.ps-exe");
+    EXPECT_NE(noBase.invoke(), 0);
+    std::filesystem::remove("pcdrv-args.zip");
 }
 
 TEST(PCdrvProbeOff, Interpreter) {
