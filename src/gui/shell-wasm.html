@@ -69,7 +69,7 @@
       <h1>pcsx-redux</h1>
       <p class="sub">The PlayStation emulator and debugger, running in your browser. Discs and executables
         you load are read locally and never uploaded. <a href="/">More ps1dev tools</a>.</p>
-      <p class="note" id="requirements">Needs a browser with WebGL 2 and SharedArrayBuffer: a current Chrome,
+      <p class="note" id="requirements">Needs a browser with WebGL 2 and SharedArrayBuffer: a current Chrome, Safari,
         Edge or Firefox. The first visit reloads the page once to enable the latter.</p>
       <p class="note bad" id="persistence" hidden></p>
 
@@ -157,6 +157,23 @@
           }
         }
         report();
+      })();
+    </script>
+    <script type='text/javascript'>
+      // The emulator asks for memory that can grow to 4 GB. A browser that sets the room for that aside
+      // from the start, as Safari does, can refuse on a small device, and then less has to do.
+      (() => {
+        var Memory = WebAssembly.Memory;
+        WebAssembly.Memory = function(descriptor) {
+          var error;
+          for (var maximum of [descriptor.maximum, 0x8000, 0x4000]) {
+            if (maximum > descriptor.maximum) continue;
+            try { return new Memory({ ...descriptor, maximum }); }
+            catch (e) { error = e; }
+          }
+          throw error;
+        };
+        WebAssembly.Memory.prototype = Memory.prototype;
       })();
     </script>
     <script type='text/javascript'>
