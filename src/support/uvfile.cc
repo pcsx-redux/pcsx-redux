@@ -445,7 +445,7 @@ PCSX::UvFile::UvFile(const char *filename, FileOps::ReadWrite) : File(RW_SEEKABL
 
 PCSX::UvFile::UvFile(const std::string_view &url, std::function<void()> &&callbackDone, uv_loop_t *otherLoop,
                      DownloadUrl)
-    : File(RO_SEEKABLE), m_download(true), m_failed(false), m_filename(url) {
+    : File(RO_SEEKABLE), m_failed(false), m_download(true), m_filename(url) {
     s_allOps.push_back(this);
     std::string urlCopy(url);
     cacheCallbackSetup(std::move(callbackDone), otherLoop);
@@ -560,7 +560,7 @@ ssize_t PCSX::UvFile::wSeek(ssize_t pos, int wheel) {
     return m_ptrW;
 }
 
-// m_size of a download is written by the uv thread until the barrier; nothing reads it before then.
+// The size of a download is only final once it is done.
 void PCSX::UvFile::waitDownload() {
     if (m_download && (m_cacheProgress.load(std::memory_order_acquire) != 1.0f)) m_cacheDone.wait();
 }
@@ -628,8 +628,9 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
 
 ssize_t PCSX::UvFile::write(const void *src, size_t size) {
     if (!writable() || (m_handle < 0)) return -1;
+    if (size == 0) return 0;
     if (m_cache) {
-        while (m_cacheProgress.load(std::memory_order_relaxed) != 1.0);
+        m_cacheDone.wait();
         size_t newSize = m_ptrW + size;
         if (newSize > m_size) {
             m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, newSize));
@@ -653,9 +654,9 @@ ssize_t PCSX::UvFile::write(const void *src, size_t size) {
 }
 
 void PCSX::UvFile::write(Slice &&slice) {
-    if (!writable() || (m_handle < 0)) return;
+    if (!writable() || (m_handle < 0) || (slice.size() == 0)) return;
     if (m_cache) {
-        while (m_cacheProgress.load(std::memory_order_relaxed) != 1.0);
+        m_cacheDone.wait();
         size_t newSize = m_ptrW + slice.size();
         if (newSize > m_size) {
             m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, newSize));
@@ -733,8 +734,9 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
 
 ssize_t PCSX::UvFile::writeAt(const void *src, size_t size, size_t ptr) {
     if (!writable() || (m_handle < 0)) return -1;
+    if (size == 0) return 0;
     if (m_cache) {
-        while (m_cacheProgress.load(std::memory_order_acquire) != 1.0);
+        m_cacheDone.wait();
         size_t newSize = ptr + size;
         if (newSize > m_size) {
             m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, newSize));
@@ -750,14 +752,14 @@ ssize_t PCSX::UvFile::writeAt(const void *src, size_t size, size_t ptr) {
     info->handle = m_handle;
     info->pendingCloseInfo = m_pendingCloseInfo;
     request([info, offset = ptr](auto loop) { queueWrite(loop, info, offset); });
-    if ((size != 0) && (ptr + size > m_size)) m_size = ptr + size;
+    if (ptr + size > m_size) m_size = ptr + size;
     return size;
 }
 
 void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
-    if (!writable() || (m_handle < 0)) return;
+    if (!writable() || (m_handle < 0) || (slice.size() == 0)) return;
     if (m_cache) {
-        while (m_cacheProgress.load(std::memory_order_acquire) != 1.0);
+        m_cacheDone.wait();
         size_t newSize = ptr + slice.size();
         if (newSize > m_size) {
             m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, newSize));
@@ -774,7 +776,7 @@ void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
     info->handle = m_handle;
     info->pendingCloseInfo = m_pendingCloseInfo;
     request([info, offset = ptr](auto loop) { queueWrite(loop, info, offset); });
-    if ((size != 0) && (ptr + size > m_size)) m_size = ptr + size;
+    if (ptr + size > m_size) m_size = ptr + size;
 }
 
 bool PCSX::UvFile::eof() {
@@ -827,13 +829,15 @@ void PCSX::UvFile::readCacheChunkResult() {
 
     m_cachePtr += res;
     if (m_cachePtr < m_size) {
-        m_cacheProgress.store(float(m_cachePtr) / float(m_size), std::memory_order_release);
+        // 1 means done. Just below it, the division rounds up to it in large files.
+        m_cacheProgress.store(std::min(float(m_cachePtr) / float(m_size), 0.99f), std::memory_order_release);
     }
     readCacheChunk(loop);
 }
 
 void PCSX::UvFile::startCaching(std::function<void()> &&completed, uv_loop_t *loop) {
     if (m_cache || m_download) throw std::runtime_error("File is already cached");
+    if (!failed() && (m_handle < 0)) throw std::runtime_error("File is closed");
     cacheCallbackSetup(std::move(completed), loop);
     if (failed()) return;
     m_cache = reinterpret_cast<uint8_t *>(malloc(m_size));

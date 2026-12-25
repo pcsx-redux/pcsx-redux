@@ -36,7 +36,10 @@
 namespace {
 
 std::vector<PCSX::ZipArchive> s_archives;
-std::tuple<PCSX::File*, std::string> load(std::string_view name, std::string_view from, bool inArchives = true) {
+// Sets onDisk when given, to whether the file is not from an archive.
+std::tuple<PCSX::File*, std::string> load(std::string_view name, std::string_view from, bool inArchives = true,
+                                          bool* onDisk = nullptr) {
+    if (onDisk) *onDisk = false;
     bool doRelative = false;
     if (!from.empty() && (from[0] == '@')) {
         from = from.substr(1);
@@ -77,6 +80,7 @@ std::tuple<PCSX::File*, std::string> load(std::string_view name, std::string_vie
         }
     }
 
+    if (onDisk) *onDisk = true;
     if (doRelative) {
         relativePath = std::filesystem::weakly_canonical(relativePath);
         file = new PCSX::PosixFile(relativePath);
@@ -223,11 +227,14 @@ void PCSX::LuaFFI::open_extra(Lua L) {
             auto name = L.tostring(1);
             IO<File> file;
             std::string actualName;
-            std::tie(file, actualName) = load(name, relativeBase(L, ar.has_value() ? ar->source : ""));
+            bool onDisk;
+            std::tie(file, actualName) = load(name, relativeBase(L, ar.has_value() ? ar->source : ""), true, &onDisk);
             if (file->failed()) return L.error("Unable to locate file %s", name.c_str());
             L.push(file->readString(file->size()));
             L.push(actualName);
-            return 2;
+            // The same file on disk can have been found under its name or its full path. This one never varies.
+            L.push(onDisk ? std::filesystem::weakly_canonical(actualName).generic_string() : actualName);
+            return 3;
         },
         -1);
     L.pop();
