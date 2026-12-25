@@ -46,7 +46,7 @@ const measure = async (slowdown) => {
   if (!text.startsWith('loop.ps-exe\n') || !text.includes(`Speed: ${(measured.speed * 100).toFixed(1)}%`))
     await quit(1, 'The text is not what was measured.');
   // The two don't look at the same seconds, which shows when only a few refreshes are in them.
-  if (Math.abs(measured.speed - seen) > Math.max(seen * 0.2, 0.05)) await quit(1, 'The speed is not right.');
+  if (!(measured.speed > 0) || Math.abs(measured.speed - seen) > Math.max(seen * 0.2, 0.05)) await quit(1, 'The speed is not right.');
   return measured;
 };
 

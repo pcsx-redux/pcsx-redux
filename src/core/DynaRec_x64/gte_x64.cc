@@ -502,7 +502,7 @@ void DynaRecCPU::recSWC2(uint32_t code) {
         gen.moveAndAdd(arg2, m_gprs[_Rs_].allocatedReg, _Imm_);
     }
 
-    callMemoryFunc(&PCSX::Memory::write32);
+    callWrite(&PCSX::Memory::write32);
 }
 
 template <bool isAVSZ4>
