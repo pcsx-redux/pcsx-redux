@@ -72,7 +72,7 @@ constexpr Option c_options[] = {
     {"bios", Kind::Value, "Use this BIOS file."},
     {"memcard1", Kind::Value, "Use this file for the first memory card."},
     {"memcard2", Kind::Value, "Use this file for the second memory card."},
-    {"iso", Kind::Value, "Load this disc image."},
+    {"iso", Kind::Value, "Load this disc image, or the one in this zip archive."},
     {"loadiso", Kind::Value, "Same as -iso."},
     {"disk", Kind::Value, "Same as -iso."},
     {"loadexe", Kind::Value, "Load this binary when the BIOS reaches the shell."},
@@ -121,7 +121,9 @@ constexpr Option c_options[] = {
     {"guestarg", Kind::List,
      "An argument for the guest program, which it reads from PCdrv's args:// with -pcdrv. Can be repeated."},
 
-    {"archive", Kind::List, "Mount this zip archive in the Lua environment. Can be repeated."},
+    {"archive", Kind::List,
+     "Mount this zip archive in the Lua environment, and its disc image if it has one and no other is given. Can be "
+     "repeated."},
     {"dofile", Kind::List, "Run this Lua file on startup. Can be repeated."},
     {"exec", Kind::List, "Run this Lua code on startup, after the -dofile ones. Can be repeated."},
     {"luacov", Kind::Switch, "Collect Lua code coverage."},

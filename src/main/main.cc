@@ -507,7 +507,7 @@ int pcsxMain(int argc, char **argv) {
     std::filesystem::path isoToOpen = args.value("iso", "");
     if (isoToOpen.empty()) isoToOpen = args.value("loadiso", "");
     if (isoToOpen.empty()) isoToOpen = args.value("disk", "");
-    if (!isoToOpen.empty()) emulator->m_cdrom->setIso(new PCSX::CDRIso(isoToOpen));
+    if (!isoToOpen.empty()) s_ui->openDiscImage(isoToOpen);
     emulator->m_cdrom->parseIso();
 
     // After settings are loaded, we're fine setting the SPU part of the emulation.
@@ -649,11 +649,14 @@ runner.init({
             // Before going into the main loop, let's first load all of the Lua files
             // from the command-line specified using the -dofile switch.
             auto archives = args.values("archive");
+            bool hasDisc = args.has("iso") || args.has("loadiso") || args.has("disk");
             for (auto &archive : archives) {
                 PCSX::IO<PCSX::File> file = new PCSX::PosixFile(archive);
                 if (file->failed()) {
                     throw std::runtime_error(fmt::format("Couldn't load file {}", archive));
                 }
+                // Before the archive's own autoexec.lua, which may want another one.
+                if (!hasDisc) hasDisc = s_ui->openArchivedDisc(archive);
                 PCSX::LuaFFI::addArchive(*L, file);
             }
             auto dofiles = args.values("dofile");

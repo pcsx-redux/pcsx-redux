@@ -97,15 +97,19 @@
 
 #include "support/file.h"
 
-bool PCSX::PPF::load(std::filesystem::path iso) {
+bool PCSX::PPF::load(std::filesystem::path iso, const ImageFiles& files) {
     iso.replace_extension("ppf");
-    IO<File> ppf(new PosixFile(iso));
+    IO<File> ppf(files.openSidecar(iso));
     if (ppf->failed()) return false;
-
     // first 5 bytes == PPFx0 signature
     std::string sig = ppf->readString(5);
     bool proper = (sig == "PPF10") || (sig == "PPF20") || (sig == "PPF30");
     if (!proper) return false;
+    // This gets read a few bytes at a time. No patch comes close to the size of a disc.
+    if (ppf->size() > 800 * 1024 * 1024) return false;
+    ppf->rSeek(0);
+    ppf.setFile(new BufferFile(ppf->read(ppf->size())));
+    ppf->rSeek(5);
 
     // next byte == version
     auto version = ppf->read<uint8_t>();
@@ -116,10 +120,11 @@ bool PCSX::PPF::load(std::filesystem::path iso) {
     m_description = ppf->readString(50);
     // reading / skipping over header
     bool hasUndo = false;
+    size_t patchDataPosition = 5 + 1 + 50;
     switch (version) {
         case 1:
             // skipping over PPFv2 verification bytes
-            ppf->skip(1024 + 4);
+            patchDataPosition += 1024 + 4;
             break;
         case 2: {
             // image type HAS to be 0 for us
@@ -137,14 +142,13 @@ bool PCSX::PPF::load(std::filesystem::path iso) {
             }
             hasUndo = undoByte == 1;
             // and then skip the next padding byte
-            ppf->skip(1);
+            patchDataPosition += 4;
 
             // next up is to skip over the verification chunk if present
-            if (verification) ppf->skip(1024);
+            if (verification) patchDataPosition += 1024;
         } break;
     }
 
-    auto patchDataPosition = ppf->rTell();
     // cut short in its headers
     if (patchDataPosition > ppf->size()) return false;
     auto patchDataLen = ppf->size() - patchDataPosition;
@@ -181,7 +185,7 @@ bool PCSX::PPF::load(std::filesystem::path iso) {
         uint32_t len = patches->read<uint8_t>();
         uint8_t data[256];
         // cut short in the middle of a record
-        if (patches->read(data, len) != ssize_t(len)) break;
+        if (len && (patches->read(data, len) != ssize_t(len))) break;
         if (hasUndo) patches->skip(len);
 
         uint32_t lba = pos / 2352;

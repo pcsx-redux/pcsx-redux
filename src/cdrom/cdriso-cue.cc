@@ -27,7 +27,6 @@
 #include "cueparser/fileabstract.h"
 #include "cueparser/scheduler.h"
 #include "support/ffmpeg-audio-file.h"
-#include "support/uvfile.h"
 
 // this function tries to get the .cue file of the given .bin
 // the necessary data is put into the ti (trackinformation)-array
@@ -45,11 +44,8 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
     if (ext != ".cue") cuename.replace_extension("cue");
 
-    fi.setFile(new UvFile(cuename));
+    fi.setFile(m_files.open(cuename));
     if (fi->failed()) return false;
-    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-        fi.asA<UvFile>()->startCaching();
-    }
 
     // Some stupid tutorials wrongly tell users to use cdrdao to rip a
     // "bin/cue" image, which is in fact a "bin/toc" image. So let's check
@@ -68,24 +64,21 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
     Scheduler_construct(&scheduler);
     struct Context {
         std::filesystem::path filepath;
+        const ImageFiles *files;
         bool failed = false;
     } context;
     context.filepath = filepath;
+    context.files = &m_files;
     scheduler.opaque = &context;
 
     auto createFile = [](CueFile *file, CueScheduler *scheduler, const char *filename) -> CueFile * {
         Context *context = reinterpret_cast<Context *>(scheduler->opaque);
         const auto name = pathFromBytes(filename);
         // A FILE entry is relative to the cue sheet's directory; only fall back to the current directory.
-        UvFile *fi = new UvFile(context->filepath / name);
+        File *fi = context->files->open(context->filepath / name);
         if (fi->failed()) {
             delete fi;
-            fi = new UvFile(name);
-        }
-        if (!fi->failed()) {
-            if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-                fi->startCaching();
-            }
+            fi = context->files->open(name);
         }
         file->opaque = fi;
         file->destroy = [](CueFile *file) {
@@ -102,7 +95,7 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
         file->size = [](CueFile *file, CueScheduler *scheduler, int compressed,
                         void (*cb)(CueFile *, CueScheduler *, uint64_t)) {
             File *fi = reinterpret_cast<File *>(file->opaque);
-            if (compressed && dynamic_cast<UvFile *>(fi)) {
+            if (compressed && !dynamic_cast<FFmpegAudioFile *>(fi)) {
                 FFmpegAudioFile *cfi =
                     new FFmpegAudioFile(fi, FFmpegAudioFile::Channels::Stereo, FFmpegAudioFile::Endianness::Little,
                                         FFmpegAudioFile::SampleFormat::S16, 44100);
@@ -181,7 +174,7 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
     }
     Scheduler_run(&scheduler);
 
-    m_cdHandle.setFile(reinterpret_cast<UvFile *>(disc.tracks[1].file->opaque));
+    m_cdHandle.setFile(reinterpret_cast<File *>(disc.tracks[1].file->opaque));
 
     // INDEX 00 sectors are in the file, PREGAP ones aren't.
     auto inFilePregap = [](const CueTrack *track) -> uint32_t {
