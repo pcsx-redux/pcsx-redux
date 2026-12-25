@@ -26,6 +26,8 @@ local CYCLES_PER_SECOND = 33868800
 local player = { current = 1 }
 -- What the next boot has to load, and when the current item has to end.
 local pending, endsAt
+-- Another number for each time something starts or ends.
+local playback = 0
 -- Resets made here, as opposed to all others.
 local resetting = false
 
@@ -37,7 +39,7 @@ end
 
 local function boot(index)
     reset()
-    pending, endsAt = index, nil
+    pending, endsAt, playback = index, nil, playback + 1
     PCSX.resumeEmulator()
 end
 
@@ -48,8 +50,10 @@ function player.play(index)
     boot(index)
 end
 
+local function over() pending, endsAt, player.playing, playback = nil, nil, false, playback + 1 end
+
 function player.stop()
-    pending, endsAt, player.playing = nil, nil, false
+    over()
     reset()
     PCSX.pauseEmulator()
 end
@@ -97,9 +101,11 @@ player.listeners = {
     PCSX.Events.createEventListener('GPU::Vsync', function()
         if not endsAt or PCSX.getCPUCycles() < endsAt then return end
         endsAt = nil
+        local ended = playback
         -- Not from inside of the emulated program.
         PCSX.nextTick(function()
-            if not player.playing then return end
+            -- Something else has started or stopped since.
+            if ended ~= playback then return end
             if player.current == #demo.items then
                 player.stop()
             else
@@ -109,17 +115,16 @@ player.listeners = {
     end),
     -- Someone else's reset, or a save state: whatever runs from there on is something else.
     PCSX.Events.createEventListener('ExecutionFlow::Reset', function()
-        if not resetting then pending, endsAt, player.playing = nil, nil, false end
+        if not resetting then over() end
     end),
-    PCSX.Events.createEventListener('ExecutionFlow::SaveStateLoaded', function()
-        pending, endsAt, player.playing = nil, nil, false
-    end),
+    PCSX.Events.createEventListener('ExecutionFlow::SaveStateLoaded', over),
 }
 
 local open = true
 -- For good: another archive has taken the place of this one.
 function player.close()
-    open, pending, endsAt, player.playing = false, nil, nil, false
+    open = false
+    over()
 end
 
 local function draw()

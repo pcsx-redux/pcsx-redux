@@ -1812,10 +1812,3 @@ void PCSX::GUI::drawArchivedDiscsMenu() {
     }
     ImGui::EndMenu();
 }
-
-// Whatever runs waits for the lid to open and close again, a game and the BIOS alike.
-void PCSX::GUI::swapDisc(const std::filesystem::path& path) {
-    auto iso = g_emulator->m_cdrom->getIso();
-    if (g_system->running() || (iso && !iso->failed())) g_emulator->m_cdrom->scheduleCloseLid();
-    mountDisc(path);
-}

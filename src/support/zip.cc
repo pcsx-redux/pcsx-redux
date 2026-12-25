@@ -45,6 +45,11 @@ PCSX::ZipArchive::ZipArchive(IO<File> file) : m_file(file) {
         m_failed = !readLocalHeaders();
     }
     for (size_t i = 0; i < m_files.size(); i++) m_index.emplace(m_files[i].name, i);
+    // "./file" is also "file", when there is no other one with this name.
+    for (size_t i = 0; i < m_files.size(); i++) {
+        const auto normal = pathFromBytes(m_files[i].name).relative_path().lexically_normal().generic_u8string();
+        m_index.emplace(std::string(normal.begin(), normal.end()), i);
+    }
 }
 
 // The directory at the end of the file is what an archive holds. The headers in front of the members can
@@ -60,6 +65,7 @@ bool PCSX::ZipArchive::readCentralDirectory() {
     if (m_file->readAt(tail.data(), tailSize, size - tailSize) != ssize_t(tailSize)) return false;
     size_t pos = tailSize - c_endSize + 1;
     unsigned attempts = 8;
+    bool empty = false;
     while (pos--) {
         if ((tail[pos] != 0x50) || (tail[pos + 1] != 0x4b) || (tail[pos + 2] != 5) || (tail[pos + 3] != 6)) continue;
         // The comment comes last and can hold anything, these four bytes included.
@@ -68,9 +74,13 @@ bool PCSX::ZipArchive::readCentralDirectory() {
         if (std::any_of(tail.begin() + behind, tail.end(), [](uint8_t byte) { return byte != 0; })) continue;
         if (attempts-- == 0) break;
         m_files.clear();
-        if (readCentralDirectory(size - tailSize + pos)) return true;
+        if (!readCentralDirectory(size - tailSize + pos)) continue;
+        if (!m_files.empty()) return true;
+        // Or this is in the comment of the actual one, further ahead.
+        empty = true;
     }
-    return false;
+    m_files.clear();
+    return empty;
 }
 
 bool PCSX::ZipArchive::readCentralDirectory(size_t endPos) {

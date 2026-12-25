@@ -169,6 +169,34 @@ function TestDemoArchive:test_descriptions()
     lu.assertNil(item.seconds)
 end
 
+-- What was about to come next doesn't, when something else has started since.
+function TestDemoArchive:test_lateAdvance()
+    local output = directory .. 'late.zip'
+    DemoArchive.build(output, {
+        write('one.ps-exe', program(7)),
+        { file = write('two.ps-exe', program(8)), seconds = 0.1 },
+        write('three.ps-exe', program(9)),
+    })
+    Support.extra.addArchive(output)
+    local player = DemoPlayers.late
+    local nextTick, held = PCSX.nextTick, nil
+    PCSX.nextTick = function(callback) held = callback end
+    player.play(2)
+    local success, message = pcall(waitFor, 'the end of the second item', function() return held ~= nil end)
+    PCSX.nextTick = nextTick
+    if not success then error(message, 0) end
+    player.play(1)
+    held()
+    lu.assertEquals(player.current, 1)
+    waitFor('the first item', function() return marker() == 7 end)
+end
+
+-- Everything can be written to this one, and nothing ends up there.
+function TestDemoArchive:test_fullDisk()
+    if not luv.fs_stat('/dev/full') then return end
+    lu.assertErrorMsgContains("Can't write", DemoArchive.build, '/dev/full', { write('one.ps-exe', program(1)) })
+end
+
 function TestDemoArchive:test_refuses()
     local output = directory .. 'no.zip'
     local function refuse(items, message)
@@ -179,6 +207,7 @@ function TestDemoArchive:test_refuses()
     refuse({ directory .. 'nothing.exe' }, 'nothing.exe')
     refuse({ write('text.exe', 'hello, this is not a program') }, 'not a program')
     refuse({ write('far.exe', program(1, 0x9f000000)) }, 'outside of the RAM')
+    refuse({ write('kuseg.exe', program(1, 0x20020000)) }, 'outside of the RAM')
     refuse({ write('a.minipsf', psf(program(1), '_lib=nope.psflib')) }, 'nope.psflib')
     refuse({ write('b.minipsf', psf(program(1), '_lib=../a.minipsf')) }, 'outside')
 end

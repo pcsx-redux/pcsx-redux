@@ -211,8 +211,11 @@ function DemoArchive.build(output, items, options)
         local memory = Support.File.mem4g()
         local info = PCSX.Binary.load(Support.File.open(item.file), memory)
         if not info or not info.pc then error(item.file .. ' is not a program') end
-        local first = bit.band(memory:lowestAddress(), 0x1fffffff)
-        if first + memory:actualSize() > 8 * 1024 * 1024 then error(item.file .. ' loads outside of the RAM') end
+        local lowest = memory:lowestAddress()
+        -- The RAM is at 0, at 0x80000000 and at 0xa0000000.
+        local segment = bit.rshift(lowest, 29)
+        local first = bit.band(lowest, 0x1fffffff)
+        if (segment ~= 0 and segment ~= 4 and segment ~= 5) or first + memory:actualSize() > 8 * 1024 * 1024 then error(item.file .. ' loads outside of the RAM') end
         -- false is for no length, whatever the file says.
         local seconds = item.seconds
         if seconds == nil then seconds = described.seconds end
@@ -235,8 +238,15 @@ function DemoArchive.build(output, items, options)
     table.insert(state.members, 1, { name = 'autoexec.lua', data = autoexec })
     local file = Support.File.open(output, 'TRUNCATE')
     if file:failed() then error("Can't write to " .. output) end
-    file:write(makeZip(state.members))
+    local archive = makeZip(state.members)
+    file:write(archive)
     file:close()
+    -- A disk which is full only shows once it's closed.
+    local written = Support.File.open(output)
+    if written:failed() or written:size() ~= #archive or tostring(written:read(#archive)) ~= archive then
+        error("Can't write all of " .. output)
+    end
+    written:close()
 end
 
 if not imgui then return end

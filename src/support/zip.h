@@ -73,10 +73,11 @@ class ZipArchive {
         size_t size;
         bool deflated;
     };
-    // Nothing when there is no member with this exact name, or it can't be read.
+    // Nothing when there is no member with this name, or it can't be read. A member called "./file" is found as
+    // "file" too.
     std::optional<Location> locate(std::string path);
-    // The member with this exact name, a FailedFile when there is none or it can't be read. Its file name is
-    // a path as above.
+    // The member with this name, a FailedFile when there is none or it can't be read. Its file name is a path as
+    // above.
     File* openFile(std::string path);
 
     std::filesystem::path archiveFilename() { return m_file->filename(); }
@@ -108,7 +109,7 @@ class ZipArchive {
     };
 
     std::vector<CompressedFile> m_files;
-    std::unordered_map<std::string, size_t> m_index;  // by name, the first one of each
+    std::unordered_map<std::string, size_t> m_index;  // by name and by its normal form, the first one of each
     bool m_failed = false;
 };
 

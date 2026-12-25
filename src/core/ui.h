@@ -74,6 +74,7 @@ class UI {
 
   protected:
     static void mountDisc(const std::filesystem::path &path);
+    static void swapDisc(const std::filesystem::path &path);
     // Without anybody to ask, the first one it is.
     virtual void pickDisc(std::vector<std::filesystem::path> &&discs);
 
