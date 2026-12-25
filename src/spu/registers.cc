@@ -48,23 +48,13 @@ int PCSX::SPU::impl::takenCycle(uint32_t r) {
             return 744;
         case H_SPUrvolR:
             return 724;
-        case H_SPUReverbAddr:
-            return 588;
         // In the reverb input, SCPH-5501 and 7001.
         case H_CDLeft:
             return 552;
         case H_CDRight:
             return 576;
     }
-    // The unit runs after the voices, the left side in one sample and the right in the next, and reads each
-    // register when it comes to it (SCPH-1001, 5501 and 7001).
-    static constexpr int16_t c_cycles[32] = {
-        636, 636, 588, 612, 624, 636, 636, 588,  // dAPF1, dAPF2, vIIR, vCOMB1 to 4, vWALL
-        660, 660, 588, 588, 612, 612, 612, 612,  // vAPF1, vAPF2, mSAME, mCOMB1, mCOMB2
-        564, 564, 612, 612, 636, 636, 636, 636,  // dSAME, mDIFF, mCOMB3, mCOMB4
-        588, 588, 660, 660, 660, 660, 588, 588,  // dDIFF, mAPF1, mAPF2, vIN
-    };
-    return c_cycles[(r - H_Reverb) >> 1];
+    return 0;
 }
 
 uint64_t PCSX::SPU::impl::sampleToCycle(uint64_t sample) const { return sample * cyclesPerSample(); }
@@ -610,13 +600,18 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val, int phase) {
         m_late.push_back({m_mixPos + kMainHeardAfter + (taken ? 1 : 0), r, val});
         return;
     }
-    if (r == H_SPUrvolL || r == H_SPUrvolR || r == H_CDLeft || r == H_CDRight || r == H_SPUReverbAddr ||
-        (r >= H_Reverb && r < H_Reverb + 64)) {
-        LateWrite write{m_mixPos + 1, r, val};
-        const bool taken = phase >= takenCycle(r);
-        // After the right side the unit goes on to the next address, whatever has been written since.
-        write.voices = taken && phase < kReverbStepCycle && (m_mixPos & 1);
-        taken ? m_late.push_back(write) : applyLate(write);
+    if (r == H_SPUrvolL || r == H_SPUrvolR || r == H_CDLeft || r == H_CDRight) {
+        const LateWrite write{m_mixPos + 1, r, val};
+        phase >= takenCycle(r) ? m_late.push_back(write) : applyLate(write);
+        return;
+    }
+    if (r == H_SPUReverbAddr || (r >= H_Reverb && r < H_Reverb + 64)) {
+        // In the middle of the unit's turn or after it. The unit takes it when it comes to that place.
+        if (phase >= ReverbUnit::kFirstCycle) {
+            m_late.push_back({m_mixPos + 1, r, val, LateWrite::ToReverb, phase});
+        } else {
+            m_reverb.write(r, val);
+        }
         return;
     }
 
@@ -640,7 +635,11 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val, int phase) {
             put(LateWrite::Send, turns >= kAllTurns);
             put(LateWrite::MixLeft, phase >= kMixLeftCycle);
             put(LateWrite::MixRight, phase >= kMixRightCycle);
-            put(LateWrite::ReverbWrites, phase >= takenCycle(H_SPUReverbAddr));
+            if (phase >= ReverbUnit::kFirstCycle) {
+                m_late.push_back({m_mixPos + 1, r, val, LateWrite::ToReverb, phase});
+            } else {
+                m_reverb.write(r, val);
+            }
             m_ctrlWritesPending--;
             m_noise.setClock((spuCtrl & (ControlFlags::NoiseShiftMask | ControlFlags::NoiseStepMask)) >> 8);
             break;
@@ -1071,127 +1070,13 @@ void PCSX::SPU::impl::FModOnApply(int start, int end, uint16_t val, unsigned tur
     }
 }
 
-void PCSX::SPU::impl::applyReverbRegister(uint32_t r, uint16_t val) {
-    switch (r) {
-        case H_SPUReverbAddr:
-            // Any write restarts the sweep, one of the same value too. No value turns the unit off:
-            // it runs with a work area over the capture buffers, or one of 8 bytes.
-            m_reverb.rvb.StartAddr = m_reverb.rvb.CurrAddr = (uint32_t)val << 2;
-            break;
-
-        case H_SPUrvolL:
-            m_reverb.rvb.VolLeft = val;
-            break;
-
-        case H_SPUrvolR:
-            m_reverb.rvb.VolRight = val;
-            break;
-
-        case H_Reverb + 0:
-            m_reverb.rvb.FB_SRC_A = (int16_t)val;
-
-            // Fake reverb: depending on the effect, more or less delay and repeats are applied.
-            break;
-
-        case H_Reverb + 2:
-            m_reverb.rvb.FB_SRC_B = (int16_t)val;
-            break;
-        case H_Reverb + 4:
-            m_reverb.rvb.IIR_ALPHA = (int16_t)val;
-            break;
-        case H_Reverb + 6:
-            m_reverb.rvb.ACC_COEF_A = (int16_t)val;
-            break;
-        case H_Reverb + 8:
-            m_reverb.rvb.ACC_COEF_B = (int16_t)val;
-            break;
-        case H_Reverb + 10:
-            m_reverb.rvb.ACC_COEF_C = (int16_t)val;
-            break;
-        case H_Reverb + 12:
-            m_reverb.rvb.ACC_COEF_D = (int16_t)val;
-            break;
-        case H_Reverb + 14:
-            m_reverb.rvb.IIR_COEF = (int16_t)val;
-            break;
-        case H_Reverb + 16:
-            m_reverb.rvb.FB_ALPHA = (int16_t)val;
-            break;
-        case H_Reverb + 18:
-            m_reverb.rvb.FB_X = (int16_t)val;
-            break;
-        case H_Reverb + 20:
-            m_reverb.rvb.IIR_DEST_A0 = (int16_t)val;
-            break;
-        case H_Reverb + 22:
-            m_reverb.rvb.IIR_DEST_A1 = (int16_t)val;
-            break;
-        case H_Reverb + 24:
-            m_reverb.rvb.ACC_SRC_A0 = (int16_t)val;
-            break;
-        case H_Reverb + 26:
-            m_reverb.rvb.ACC_SRC_A1 = (int16_t)val;
-            break;
-        case H_Reverb + 28:
-            m_reverb.rvb.ACC_SRC_B0 = (int16_t)val;
-            break;
-        case H_Reverb + 30:
-            m_reverb.rvb.ACC_SRC_B1 = (int16_t)val;
-            break;
-        case H_Reverb + 32:
-            m_reverb.rvb.IIR_SRC_A0 = (int16_t)val;
-            break;
-        case H_Reverb + 34:
-            m_reverb.rvb.IIR_SRC_A1 = (int16_t)val;
-            break;
-        case H_Reverb + 36:
-            m_reverb.rvb.IIR_DEST_B0 = (int16_t)val;
-            break;
-        case H_Reverb + 38:
-            m_reverb.rvb.IIR_DEST_B1 = (int16_t)val;
-            break;
-        case H_Reverb + 40:
-            m_reverb.rvb.ACC_SRC_C0 = (int16_t)val;
-            break;
-        case H_Reverb + 42:
-            m_reverb.rvb.ACC_SRC_C1 = (int16_t)val;
-            break;
-        case H_Reverb + 44:
-            m_reverb.rvb.ACC_SRC_D0 = (int16_t)val;
-            break;
-        case H_Reverb + 46:
-            m_reverb.rvb.ACC_SRC_D1 = (int16_t)val;
-            break;
-        case H_Reverb + 48:
-            m_reverb.rvb.IIR_SRC_B1 = (int16_t)val;
-            break;
-        case H_Reverb + 50:
-            m_reverb.rvb.IIR_SRC_B0 = (int16_t)val;
-            break;
-        case H_Reverb + 52:
-            m_reverb.rvb.MIX_DEST_A0 = (int16_t)val;
-            break;
-        case H_Reverb + 54:
-            m_reverb.rvb.MIX_DEST_A1 = (int16_t)val;
-            break;
-        case H_Reverb + 56:
-            m_reverb.rvb.MIX_DEST_B0 = (int16_t)val;
-            break;
-        case H_Reverb + 58:
-            m_reverb.rvb.MIX_DEST_B1 = (int16_t)val;
-            break;
-        case H_Reverb + 60:
-            m_reverb.rvb.IN_COEF_L = (int16_t)val;
-            break;
-        case H_Reverb + 62:
-            m_reverb.rvb.IN_COEF_R = (int16_t)val;
-            break;
-    }
-}
-
 // The registers that decide what becomes of a sample that is about to be heard.
 void PCSX::SPU::impl::applyLate(const LateWrite& write) {
     const uint32_t r = write.reg;
+    if (write.voices == LateWrite::ToReverb || r == H_SPUrvolL || r == H_SPUrvolR) {
+        m_reverb.write(r, write.value);
+        return;
+    }
     if (r < 0x0d80) {
         const int ch = (r >> 4) - 0xc0;
         if ((r & 0x0f) >= 6) {
@@ -1204,18 +1089,12 @@ void PCSX::SPU::impl::applyLate(const LateWrite& write) {
     }
     if (r == H_SPUctrl) {
         const bool unmuted = write.value & ControlFlags::Mute;
-        if (write.voices & LateWrite::ReverbWrites) m_reverbWrites = write.value & ControlFlags::ReverbMasterEnable;
         if (write.voices & LateWrite::Send) m_sends = unmuted;
         if (write.voices & LateWrite::MixLeft) m_mixesLeft = unmuted;
         if (write.voices & LateWrite::MixRight) m_mixesRight = unmuted;
         return;
     }
     if (applyMixVolume(r, write.value)) return;
-    if (r != H_Noise1 && r != H_Noise2 && r != H_RVBon1 && r != H_RVBon2) {
-        applyReverbRegister(r, write.value);
-        if (r == H_SPUReverbAddr && write.voices) m_reverb.nextAddress();
-        return;
-    }
     const bool noise = r == H_Noise1 || r == H_Noise2;
     const unsigned first = r == H_Noise2 || r == H_RVBon2 ? 16 : 0;
     for (unsigned ch = first; ch < std::min(first + 16, unsigned(MAXCHAN)); ch++) {

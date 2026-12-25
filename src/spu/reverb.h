@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <span>
 
 #include "spu/types.h"
 #include "support/protobuf.h"
@@ -33,18 +34,15 @@ namespace SPU {
 // The SPU's single global reverb unit. Holds the register-mapped reverb work
 // state (REVERBInfo) and the reverb mixing buffer pointers. The unit was
 // extracted from the Pete/Neill implementation in the SPU impl, but the DSP is
-// no longer that code: it implements the reverb formula psx-spx documents. The
-// formerly-implicit impl state (the reverb mode setting, SPUCTRL, sound RAM,
-// NSSIZE) is passed in as parameters so the unit owns only reverb state.
+// no longer that code: it implements the reverb formula psx-spx documents. Sound
+// RAM and NSSIZE are passed in as parameters so the unit owns only reverb state.
 //
 // Like the noise generator this is a single per-SPU instance and lives in the
 // impl rather than in SPUCHAN. The `rvb`, `sRVB*` and `iReverb*` members keep
 // their original names.
 class ReverbUnit {
   public:
-    // SPUCTRL bit 7: reverb master enable (was impl::ControlFlags::ReverbMasterEnable).
-
-    // Reverb work state, written directly by the register handlers.
+    // Reverb work state, see write().
     REVERBInfo rvb;
 
     // Reverb mixing buffer (allocated/freed by the impl, which stores the pointer
@@ -61,8 +59,19 @@ class ReverbUnit {
         mixStart[ns << 1] += left;
         mixStart[(ns << 1) + 1] += right;
     }
-    // Produce the left/right wet-out sample, in half units. `position` counts samples like key-on does.
-    int mixLeft(int ns, uint64_t position, uint16_t *spuMem, bool writeEnabled);
+    // A register of the unit, SPUCNT for its bit 7, or an output volume.
+    void write(uint32_t reg, uint16_t value);
+    struct Write {
+        int cycle;
+        uint32_t reg;
+        uint16_t value;
+    };
+    // The unit takes nothing before this cycle of a sample, and goes to the next address at the other one.
+    static constexpr int kFirstCycle = 612;
+    static constexpr int kStepCycle = 764;
+    // Produce the left/right wet-out sample, in half units. `position` counts samples like key-on does. `writes` are
+    // those that come from kFirstCycle on in this sample, in order.
+    int mixLeft(int ns, uint64_t position, uint16_t *spuMem, std::span<const Write> writes);
     int mixRight();
     void nextAddress() {
         rvb.CurrAddr++;
@@ -121,6 +130,7 @@ class ReverbUnit {
     int m_h44R[kFirTaps] = {};
     int m_h22L[kFirOutTaps] = {};
     int m_h22R[kFirOutTaps] = {};
+    bool m_writes = false;       // SPUCNT bit 7, whether it writes to sound RAM
     bool m_altLeftTick = false;  // which half of the 22.05kHz iteration this 44.1kHz cycle runs
 
     void resetFilterState();

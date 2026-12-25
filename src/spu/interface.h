@@ -378,7 +378,6 @@ class impl final : public SPUInterface {
     // The mixer-side half of a register write: everything the voices and the mix see.
     // writeRegister is the CPU-side half, which stamps and queues it.
     void applyRegister(uint32_t reg, uint16_t val, int phase = kTooLate);
-    void applyReverbRegister(uint32_t r, uint16_t val);
     bool applyMixVolume(uint32_t r, uint16_t val);
     // CPU-side shadows of state the mixer owns, rebuilt from the mixer's state after a load.
     void rebuildShadows();
@@ -400,9 +399,8 @@ class impl final : public SPUInterface {
     // bit there, and MVOLX changes (SCPH-1001, 5501 and 7001).
     static constexpr int kMixLeftCycle = 736;
     static constexpr int kMixRightCycle = 704;
-    // The cycle the SPU takes a register of the reverb unit at, its output volume, or CD input volume.
+    // The cycle the SPU takes an output volume of the reverb unit or CD input volume at.
     static int takenCycle(uint32_t r);
-    static constexpr int kReverbStepCycle = 720;
     // The last sample whose mix has been made at a cycle.
     uint64_t mixedSample(uint64_t cycle, unsigned turn) const {
         const uint64_t sample = cycleToSample(cycle);
@@ -445,12 +443,16 @@ class impl final : public SPUInterface {
         uint64_t sample;
         uint32_t reg;
         uint16_t value;
-        // Of an EON or NON write, the voices it is for. Of one to mBASE, how many addresses to go on. Of one to
-        // SPUCNT, what of it.
+        // Of an EON or NON write, the voices it is for. Of one to SPUCNT, what of it.
         uint32_t voices;
-        enum : uint32_t { Send = 1, MixLeft = 2, MixRight = 4, ReverbWrites = 8 };
+        enum : uint32_t { Send = 1, MixLeft = 2, MixRight = 4 };
+        // For the reverb unit. mixChunk() hands it over with the sample before, and the unit takes it there, at this
+        // place.
+        static constexpr uint32_t ToReverb = 1u << 31;
+        int phase = 0;
     };
     std::vector<LateWrite> m_late;
+    std::vector<ReverbUnit::Write> m_reverbDue;
     void applyLate(const LateWrite& write);
     void applyAddress(int ch, uint32_t r, uint16_t val);
     void applyLateWrites();
@@ -464,8 +466,6 @@ class impl final : public SPUInterface {
     bool m_sends = false;
     bool m_mixesLeft = false;
     bool m_mixesRight = false;
-    // Bit 7, as the reverb unit goes by it.
-    bool m_reverbWrites = false;
 
     static constexpr unsigned kAllTurns = MAXCHAN + 1;
     // For the phase of a write that is too late to look back: it comes after the turns of all voices, and counts

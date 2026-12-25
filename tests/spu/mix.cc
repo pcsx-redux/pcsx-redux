@@ -2297,8 +2297,9 @@ TEST_F(SPUMix, ARepeatAddressWhileOffAndOnAgain) {
     EXPECT_NE(m_spu->readRegister(0x0cfc), 0);
 }
 
-// The reverb unit reads its registers after the turns of the voices, each when it comes to it, for the left side in
-// one sample and for the right one in the next (SCPH-1001, 5501 and 7001).
+// The reverb unit reads its registers after the turns of the voices, each every time it uses it, for the left side in
+// one sample and for the right one in the next. The order is that of SCPH-1001, 5501 and 7001, the places are those
+// that give the digital output of an SCPH-1001.
 TEST_F(SPUMix, WhenTheReverbTakesItsRegisters) {
     const auto writeAt = [&](uint32_t reg, uint16_t value, uint32_t cycles) {
         m_emulator->m_cpu->m_regs.cycle += cycles;
@@ -2336,9 +2337,9 @@ TEST_F(SPUMix, WhenTheReverbTakesItsRegisters) {
         uint32_t cycle;
     };
     constexpr Write c_writes[] = {
-        {H_Reverb + 4, 0, 0x7fff, 0, 588},           {H_Reverb + 4, 0, 0x7fff, 1, 588},
-        {H_Reverb + 20, at(0, 1), at(4, 0), 4, 588}, {H_Reverb + 22, at(1, 0), at(4, 0), 4, 588},
-        {H_Reverb + 52, at(2, 0), at(4, 0), 4, 660}, {H_Reverb + 54, at(3, 0), at(4, 0), 4, 660},
+        {H_Reverb + 4, 0, 0x7fff, 0, 632},           {H_Reverb + 4, 0, 0x7fff, 1, 632},
+        {H_Reverb + 20, at(0, 1), at(4, 0), 4, 642}, {H_Reverb + 22, at(1, 0), at(4, 0), 4, 642},
+        {H_Reverb + 52, at(2, 0), at(4, 0), 4, 704}, {H_Reverb + 54, at(3, 0), at(4, 0), 4, 704},
     };
     for (const auto& w : c_writes) {
         SCOPED_TRACE(testing::Message() << std::hex << w.reg << " region " << w.region);
@@ -2362,8 +2363,8 @@ TEST_F(SPUMix, WhenTheReverbTakesItsRegisters) {
         const auto cells = download(c_area + 2 * 2 * c_region, 2 * c_region);
         return std::count(cells.begin(), cells.end(), 0);
     };
-    EXPECT_EQ(stored(580), 40);
-    EXPECT_EQ(stored(600), 41);
+    EXPECT_EQ(stored(700), 40);
+    EXPECT_EQ(stored(708), 41);
     // A new work area starts with the next side, and goes on to the next address after the right one. That comes a
     // little after the right side itself.
     const auto first = [&](unsigned parity, uint32_t cycles) {
@@ -2387,13 +2388,15 @@ TEST_F(SPUMix, WhenTheReverbTakesItsRegisters) {
         return cells;
     };
     using Cells = std::array<int, 2>;
-    const unsigned left = first(0, 700) == Cells{1, 0} ? 0 : 1;
+    const unsigned left = first(0, 760) == Cells{1, 0} ? 0 : 1;
     EXPECT_EQ(first(left, 500), (Cells{0, 0}));
-    EXPECT_EQ(first(left, 700), (Cells{1, 0}));
-    EXPECT_EQ(first(left, 740), (Cells{1, 0}));
+    EXPECT_EQ(first(left, 650), (Cells{1, 0}));
+    EXPECT_EQ(first(left, 760), (Cells{1, 0}));
+    EXPECT_EQ(first(left, 767), (Cells{1, 0}));
     EXPECT_EQ(first(left ^ 1, 500), (Cells{1, 0}));
-    EXPECT_EQ(first(left ^ 1, 700), (Cells{1, 1}));
-    EXPECT_EQ(first(left ^ 1, 740), (Cells{0, 0}));
+    EXPECT_EQ(first(left ^ 1, 650), (Cells{1, 1}));
+    EXPECT_EQ(first(left ^ 1, 760), (Cells{1, 1}));
+    EXPECT_EQ(first(left ^ 1, 767), (Cells{0, 0}));
     // The output volumes come with the mix.
     write(H_SPUctrl, 0xc000);
     upload(c_area, std::vector<uint16_t>(c_areaSize, 0x4000));
@@ -2410,6 +2413,49 @@ TEST_F(SPUMix, WhenTheReverbTakesItsRegisters) {
     EXPECT_EQ(heard(0, 748), 2);
     EXPECT_EQ(heard(1, 720), 1);
     EXPECT_EQ(heard(1, 728), 2);
+}
+
+// vAPF2 is used twice: for what the unit stores, and after that for what it puts out (SCPH-1001, its digital output).
+TEST_F(SPUMix, TheReverbTakesItsLastFactorTwice) {
+    struct Result {
+        int stored, heard;
+    };
+    // The first cell and the first sample that go by the new factor, for a write on either sample of two.
+    const auto run = [&](uint32_t cycles) {
+        Result result = {};
+        for (unsigned parity = 0; parity < 2; parity++) {
+            write(H_SPUctrl, 0xc000);
+            for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, i >= 10 && i < 30 ? at(8, 0) : 0);
+            mix(100 + ((m_sample & 1) != parity));
+            upload(c_area, std::vector<uint16_t>(c_areaSize, 0x1000));
+            // The two all-pass filters write to regions of their own, and read from one that nothing writes to.
+            for (uint32_t i : {10, 11, 18, 19}) write(H_Reverb + i * 2, at(4, 0));
+            for (uint32_t i = 26; i < 30; i++) write(H_Reverb + i * 2, at(i - 26, 0));
+            write(H_Reverb + 0, uint16_t(at(0, 0) - at(8, 0)));
+            write(H_Reverb + 2, uint16_t(at(2, 0) - at(8, 0)));
+            write(H_SPUrvolL, 0x7fff);
+            write(H_SPUReverbAddr, c_area >> 3);
+            write(H_SPUctrl, 0xc080);
+            mix(60);
+            m_emulator->m_cpu->m_regs.cycle += cycles;
+            write(H_Reverb + 18, 0x4000);
+            m_emulator->m_cpu->m_regs.cycle -= cycles;
+            const auto out = side(mix(60), 0);
+            const auto changed = [](const std::vector<int16_t>& values) {
+                const auto differs = [&](int16_t v) { return std::abs(v - values[0]) > 0x100; };
+                return std::find_if(values.begin(), values.end(), differs) - values.begin();
+            };
+            result.heard += changed(out);
+            result.stored += changed(download(c_area + 2 * c_region * 2, c_region));
+        }
+        return result;
+    };
+    const Result early = run(700), between = run(720), late = run(732);
+    EXPECT_EQ(between.stored, early.stored + 1);
+    // Bigger for one step, as only one of the two uses has the new factor, and so over the threshold sooner.
+    EXPECT_LE(between.heard, early.heard);
+    EXPECT_EQ(late.stored, between.stored);
+    EXPECT_GT(late.heard, between.heard);
 }
 
 // SPUCNT bit 15 at 0 for a short while stops the voices whose turn comes in between, for the CPU and in the

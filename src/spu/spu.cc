@@ -866,8 +866,15 @@ void PCSX::SPU::impl::mixChunk(int n) {
     };
     const bool reverbIrq = irqEnabled(spuCtrl) && irqAddress;
     m_reverb.irqIndex = reverbIrq ? static_cast<int>((irqAddress - spuRamBase) >> 1) : -1;
+    // Those of this sample. With any there is only this one in the chunk (untilLateWrite).
+    m_reverbDue.clear();
+    std::erase_if(m_late, [this](const LateWrite& write) {
+        if (write.voices != LateWrite::ToReverb) return false;
+        m_reverbDue.push_back({write.phase, write.reg, write.value});
+        return true;
+    });
     for (ns = 0; ns < n; ns++) {
-        SSumL[ns] += m_reverb.mixLeft(ns, m_mixPos + ns, spuMem, m_reverbWrites);
+        SSumL[ns] += m_reverb.mixLeft(ns, m_mixPos + ns, spuMem, m_reverbDue);
         if (m_reverb.irqHit) {
             m_reverb.irqHit = false;
             triggerIrq();
@@ -1168,7 +1175,7 @@ bool PCSX::SPU::impl::openWith(bool startThread) {
     m_keySlot = {};
     m_ctrlWritesPending = 0;
     m_late.clear();
-    m_sends = m_mixesLeft = m_mixesRight = m_reverbWrites = false;
+    m_sends = m_mixesLeft = m_mixesRight = false;
     m_noiseTaken = 0;
     m_stopFrom = MAXCHAN;
     std::fill_n(noiseLevel, kHeardAfter, 0);
