@@ -27,9 +27,9 @@
 
 // The ADSR rate/level model derives from Neill Corlett's PlayStation SPU
 // envelope-timing notes; psx-spx (soundprocessingunitspu.md) is the
-// authoritative hardware reference. The live envelope level is a 15-bit value
-// (0..0x7fff). The volume factor handed to the mixer, and reported by voice
-// register 0xC, is that level shifted down to 10 bits (0..0x400).
+// authoritative hardware reference. The live envelope level goes from 0 to 0x7fff,
+// and is negative for a sample at the end of a fall, or when ENVX is written so. The
+// legacy volume factor is that level shifted down to 10 bits.
 
 namespace EnvelopeTables {
 // The rate tables are built at compile time (consteval; table math by Nic).
@@ -83,6 +83,9 @@ constexpr int kRateCount = 128;
 constexpr int kFrozenRate = 0x7f;
 constexpr int kFrozenCoarseRate = 0x1f;
 
+// An exponential rise is slower from this level on, on either side of zero: ENVX can be written negative.
+bool isPastKnee(int32_t level) { return (level ^ (level >> 31)) >= kExponentialKnee; }
+
 // An exponential rise goes on with a shift larger by 2 from the knee. Shifts 30 and 31 overflow
 // there and step like 16 and 17, far faster than below it (SCPH-1001, 5501, 7001).
 int pastKnee(int rateIndex) {
@@ -96,7 +99,7 @@ bool stepLands(int rateIndex, uint64_t sample) {
 }  // namespace
 
 // Write the freshly computed envelope state back and return the full 15-bit
-// (0..0x7fff) envelope volume. The mixer applies it as `sample * envelope >> 15`,
+// envelope volume, up to 0x7fff. The mixer applies it as `sample * envelope >> 15`,
 // matching the hardware SPU. The 0..0x400 `exVolume` mirror (envelope >> 5) is
 // still maintained for the voice register / debugger, but it is no longer the
 // value handed to the mixer (that lossy 10-bit gain + /1023 divide ran enveloped
@@ -113,10 +116,16 @@ int PCSX::SPU::AdsrEnvelope::Attack(uint64_t sample) {
     int32_t envelopeVol = m_adsrx.get<exEnvelopeVol>().value;
     const bool exponential = m_adsrx.get<exAttackModeExp>().value != 0;
 
+    // The top is noticed a sample after it is reached, or written to ENVX, and decays from there at once.
+    if (envelopeVol >= kEnvelopeMax) {
+        m_adsrx.get<exState>().value = ADSRState::Decay;
+        return Decay(sample);
+    }
+
     if (rateIndex == kFrozenRate) return commit(envelopeVol);
 
     // Past the knee the exponential attack curve flattens to a slower rate.
-    if (exponential && envelopeVol >= kExponentialKnee) {
+    if (exponential && isPastKnee(envelopeVol)) {
         rateIndex = pastKnee(rateIndex);
     }
 
@@ -124,12 +133,7 @@ int PCSX::SPU::AdsrEnvelope::Attack(uint64_t sample) {
         envelopeVol += EnvelopeTables::numerator_increase.data[rateIndex];
     }
 
-    if (envelopeVol >= kEnvelopeMax) {
-        envelopeVol = kEnvelopeMax;
-        m_adsrx.get<exState>().value = ADSRState::Decay;
-    }
-
-    return commit(envelopeVol);
+    return commit(std::min(envelopeVol, kEnvelopeMax));
 }
 
 int PCSX::SPU::AdsrEnvelope::Decay(uint64_t sample) {
@@ -138,16 +142,19 @@ int PCSX::SPU::AdsrEnvelope::Decay(uint64_t sample) {
 
     // Decay has no mode bit of its own: psx-spx lists it as "Fixed, always Exponential".
     // The release mode bit only governs Release.
-    // The sustain level is only checked on samples where a step lands: on silicon a slow
-    // decay with sustain level 15 holds 0x7fff until its first step, takes it (0x7ff7),
-    // and only then moves to Sustain.
-    if (stepLands(rateIndex, sample)) {
-        envelopeVol += (EnvelopeTables::numerator_decrease.data[rateIndex] * envelopeVol) >> kExponentialDecreaseShift;
-        envelopeVol = std::max(envelopeVol, 0);
+    // The sustain level is compared with four bits of the level on every sample, the sign left out,
+    // but 0x7fff never counts as there: a slow decay with sustain level 15 holds it until its first
+    // step, and moves to Sustain from 0x7ff7. All from ENVX writes on SCPH-1001, 5501 and 7001.
+    if (envelopeVol != kEnvelopeMax &&
+        ((envelopeVol >> kSustainLevelShift) & kSustainLevelMask) <= m_adsrx.get<exSustainLevel>().value) {
+        m_adsrx.get<exState>().value = ADSRState::Sustain;
+        return Sustain(sample);
+    }
 
-        if (((envelopeVol >> kSustainLevelShift) & kSustainLevelMask) <= m_adsrx.get<exSustainLevel>().value) {
-            m_adsrx.get<exState>().value = ADSRState::Sustain;
-        }
+    if (envelopeVol <= 0) {
+        envelopeVol = 0;
+    } else if (stepLands(rateIndex, sample)) {
+        envelopeVol += (EnvelopeTables::numerator_decrease.data[rateIndex] * envelopeVol) >> kExponentialDecreaseShift;
     }
 
     return commit(envelopeVol);
@@ -159,11 +166,15 @@ int PCSX::SPU::AdsrEnvelope::Sustain(uint64_t sample) {
     const bool exponential = m_adsrx.get<exSustainModeExp>().value != 0;
     const bool increase = m_adsrx.get<exSustainIncrease>().value != 0;
 
+    // A fall may go past zero with its last step, and is heard there for one sample, whatever the rate,
+    // all ones included (SCPH-1001, 5501, 7001; nugget tests/spu/sweep-steps).
+    if (!increase && envelopeVol <= 0) return commit(0);
+
     if (rateIndex == kFrozenRate) return commit(envelopeVol);
 
     if (increase) {
         // Past the knee the exponential rise flattens to a slower rate.
-        if (exponential && envelopeVol >= kExponentialKnee) {
+        if (exponential && isPastKnee(envelopeVol)) {
             rateIndex = pastKnee(rateIndex);
         }
 
@@ -178,8 +189,6 @@ int PCSX::SPU::AdsrEnvelope::Sustain(uint64_t sample) {
                                              kExponentialDecreaseShift
                                        : EnvelopeTables::numerator_decrease.data[rateIndex];
         }
-
-        envelopeVol = std::max(envelopeVol, 0);
     }
 
     return commit(envelopeVol);
@@ -190,18 +199,19 @@ int PCSX::SPU::AdsrEnvelope::Release(bool &channelOn, uint64_t sample) {
     int32_t envelopeVol = m_adsrx.get<exEnvelopeVol>().value;
     const bool exponential = m_adsrx.get<exReleaseModeExp>().value != 0;
 
+    // As in Sustain, the last step may go past zero for one sample.
+    if (envelopeVol <= 0) {
+        m_adsrx.get<exState>().value = ADSRState::Stopped;
+        channelOn = false;
+        return commit(0);
+    }
+
     if (m_adsrx.get<exReleaseRate>().value == kFrozenCoarseRate) return commit(envelopeVol);
 
     if (stepLands(rateIndex, sample)) {
         envelopeVol += exponential ? (EnvelopeTables::numerator_decrease.data[rateIndex] * envelopeVol) >>
                                          kExponentialDecreaseShift
                                    : EnvelopeTables::numerator_decrease.data[rateIndex];
-    }
-
-    if (envelopeVol < 0) {
-        m_adsrx.get<exState>().value = ADSRState::Stopped;
-        envelopeVol = 0;
-        channelOn = false;
     }
 
     return commit(envelopeVol);

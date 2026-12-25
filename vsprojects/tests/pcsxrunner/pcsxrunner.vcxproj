@@ -355,8 +355,10 @@
     <ClCompile Include="..\..\..\tests\spu\speed.cc" />
     <ClCompile Include="..\..\..\tests\spu\pitchmod.cc" />
     <ClCompile Include="..\..\..\tests\spu\syncmix.cc" />
+    <ClCompile Include="..\..\..\tests\spu\transfer.cc" />
     <ClCompile Include="..\..\..\tests\spu\transferaddr.cc" />
     <ClCompile Include="..\..\..\tests\spu\envelopeload.cc" />
+    <ClCompile Include="..\..\..\tests\spu\xa-resampler.cc" />
     <ClCompile Include="..\..\..\tests\spu\xastate.cc" />
     <ClCompile Include="..\..\..\tests\core\debugger-views.cc" />
     <ClCompile Include="..\..\..\tests\core\dma-ram-end.cc" />
