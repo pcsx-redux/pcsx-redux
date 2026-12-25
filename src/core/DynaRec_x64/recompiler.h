@@ -296,8 +296,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         (*m_dispatcher)();  // Jump to assembly dispatcher
     }
     // For the GUI dynarec disassembly widget
-    virtual const uint8_t* getBufferPtr() final { return gen.getCode<const uint8_t*>(); }
-    virtual const size_t getBufferSize() final { return gen.getSize(); }
+    std::vector<HostCode> getHostCode() final {
+        const auto* code = gen.getCode<const uint8_t*>();
+        return {{{code, gen.getSize()}, 0}, {{code + gen.coldStart, gen.getColdSize()}, gen.coldStart}};
+    }
 
     // TODO: Make it less slow and bad
     // Possibly clear blocks more aggressively
@@ -348,9 +350,13 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         }
     }
 
-    void dumpBuffer() const {
-        std::ofstream file("DynarecOutput.dump", std::ios::binary);  // Make a file for our dump
-        file.write(gen.getCode<const char*>(), gen.getSize());       // Write the code buffer to the dump
+    void dumpBuffer() {
+        std::ofstream file("DynarecOutput.dump", std::ios::binary);
+        // Each part goes where it is in the buffer. The file has a hole in between.
+        for (const auto& part : getHostCode()) {
+            file.seekp(part.offset);
+            file.write(reinterpret_cast<const char*>(part.code.data()), part.code.size());
+        }
     }
 
   private:

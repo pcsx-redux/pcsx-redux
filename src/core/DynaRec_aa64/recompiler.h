@@ -482,8 +482,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
 
     // For the GUI dynarec disassembly widget
-    virtual const uint8_t* getBufferPtr() final { return gen.getCode<const uint8_t*>(); }
-    virtual const size_t getBufferSize() final { return gen.getSize(); }
+    std::vector<HostCode> getHostCode() final { return {{{gen.getCode<const uint8_t*>(), gen.getSize()}, 0}}; }
 
   private:
     // Calculate the number of instructions between the current PC and the branch target

@@ -28,8 +28,10 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "core/kernel.h"
 #include "core/psxcounters.h"
@@ -346,9 +348,13 @@ class R3000Acpu {
     virtual void Shutdown() = 0;
     virtual void SetPGXPMode(uint32_t pgxpMode) = 0;
     virtual bool Implemented() = 0;
-    // For the GUI dynarec disassembly widget
-    virtual const uint8_t *getBufferPtr() = 0;
-    virtual const size_t getBufferSize() = 0;
+    // The host code a recompiler made, for the GUI dynarec disassembly widget: its parts, and how far each is from the
+    // start of the buffer, since jumps go from one to another.
+    struct HostCode {
+        std::span<const uint8_t> code;
+        uint64_t offset;
+    };
+    virtual std::vector<HostCode> getHostCode() { return {}; }
 
     // What runs the guest's code right now.
     virtual const std::string& getName() { return m_name; }
