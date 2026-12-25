@@ -169,41 +169,49 @@ Since the inception of this codebase, several people have contributed to it. Ple
 When Sony released the Playstation Classic recently, I came to realize two things: first, the state of the Playstation emulation isn't that great, and second, the only half-decent debugging tool still available for this console is that old telnet debugger I wrote eons ago, while other emulators out there for other consoles gained a lot of debugging superpowers. I think it was time for the Playstation emulation to get to better standards with regards to debuggability. I also felt I had a responsability to cleaning up some of the horrors I've introduced myself in the codebase long ago, and that made me cry a little looking at them. Hopefully, I got better at programming. Hopefully.
 
 ## Status?
-The codebase still requires a lot of cleanup, and while the product is usable in its current state and lots can be achieved with it, there is still ways to go for reaching the first stable release. If you want to help with localization, you can find the translation project [on transifex](https://explore.transifex.com/grumpycoders/pcsx-redux/).
+It is usable, for playing and above all for development. There is no stable release yet: the downloads above are built from the latest source. If you want to help with localization, you can find the translation project [on transifex](https://explore.transifex.com/grumpycoders/pcsx-redux/).
 
 ### A quick note on generative AI
 
 The current discourse around generative AI is quite frankly exhausting, and I do not wish to engage with it in any shape or form. Yes, generative AI is used extensively now. That's just how it is. However, I have seen a few calls to forking this repository to "pre-slop", so let me help people here quite directly: the earliest version of the codebase that didn't get touched by generative AI probably needs to be rolled back to when I got access to the technical preview of GitHub Copilot. According to my emails, this was on the 8th of July 2022, and I remember using it extensively from this moment forward. This means the earliest commit someone can fork the repository from that doesn't have any sort of generative AI influence is https://github.com/pcsx-redux/pcsx-redux/commit/ae52fa97695d99780c06f0a4db3541f9eda96ae1 - hope this helps.
 
 ### What works?
-- Dynamic Recompiler (x86-64, experimental arm64 support)
-- interpreted CPU
-- software GPU
-- OpenGL GPU (highly experimental, still in active development)
-- support for visual enhancements:
-  - Linear and nearest neighbour filtering (Software and OpenGL renderer)
-  - Rendering in true colour (Results in better colours, OpenGL renderer only)
-  - Antialiasing (Implemented via MSAA, OpenGL renderer only)
-  - Ability to optionally render polygons as wireframe or as vertices (Helps with debugging, OpenGL renderer only)
-  - Hopefully more to come in the feature, such as upscaling, integer scaling, PGXP, and more
-- VRAM viewer and debugger
-- fully featured MIPS debugger
-- memory cards
-- memory card manager
-- XBox controller support
-- digital and analog controller emulation, Playstation Mouse emulation
-- Lua scripting
-- SPU debugger
-- in-app shader editor and built-in crt-lottes shader
-- customizable UI
-- save states
+
+Playing:
+- Recompilers for x86-64, arm64 and WebAssembly, and an interpreter.
+- A software renderer, which is the default, and an OpenGL one, still marked as alpha. OpenGL adds antialiasing. Both have linear filtering, wireframe drawing, 4:3 and 16:9 output, and output shaders you can edit in the program, with crt-lottes built in.
+- Disc images: bin/cue, iso, img with ccd, mds, toc, pbp, cbin and ecm. The sbi and sub files that copy-protected games need are read too, and so are PPF patches.
+- Digital, analog and DualShock controllers with rumble, and the PlayStation Mouse, played with any gamepad SDL knows, the keyboard or a mouse.
+- Memory cards, with a manager to copy and move saves, and to import and export cards. A PocketStation can take the place of a card (experimental).
+- Save states with thumbnails, rewind (off by default), and link cable play [over the network](https://pcsx-redux.consoledev.net/sio1_networking/).
+- [OpenBIOS](https://pcsx-redux.consoledev.net/openbios/), a free BIOS, is included, so no BIOS dump is needed to start.
+
+Debugging and reverse engineering ([documentation](https://pcsx-redux.consoledev.net/Debugging/introduction/)):
+- A MIPS debugger with breakpoints on execution, reads and writes, call stacks, CPU traces, and a view of the program's structures and variables. These, the map of the RAM and the profiler need the CPU set to the interpreter, and `Enable Debugger`, both under Configuration > Emulation.
+- A [GDB server](https://pcsx-redux.consoledev.net/Debugging/gdb-server/), for IDEs and for [Ghidra](https://pcsx-redux.consoledev.net/Debugging/ghidra/). It can also run a program backwards.
+- Memory editors, a search for values that change, which can freeze them, and a map of what reads, writes and runs where in RAM.
+- [VRAM viewers](https://pcsx-redux.consoledev.net/Debugging/vram-viewer/), and a [GPU logger](https://pcsx-redux.consoledev.net/Debugging/gpu-logger/) that replays a frame command by command, and a recorder for whole sequences.
+- For sound, a debugger, scopes for the voices, a logger, and a [list of samples](https://pcsx-redux.consoledev.net/Debugging/spu-samples/) that can be exported or replaced.
+- A disc browser that extracts and replaces files, as a PPF patch, and a view of what the drive reads.
+- Hardware registers, a timeline of hardware events, and the kernel's calls, events and handlers.
+
+Making games:
+- Loads PS-EXE, ELF, CPE and PSF files directly.
+- PCdrv, so a program can read and write files on the computer, without making a disc.
+- A profiler, an allocation tracker, and a check for the use of uninitialized memory. For programs made with [psyqo](https://github.com/pcsx-redux/nugget/tree/main/psyqo), our C++ SDK, there is a heap viewer and a second profiler too.
+- 8 MB of RAM as in development kits, and flash cartridges on the parallel port.
+- [Command line options](https://pcsx-redux.consoledev.net/cli_flags/) to run tests without a window, and a [web server](https://pcsx-redux.consoledev.net/web_server/) to control the emulator from another program.
+
+[Lua scripts](https://pcsx-redux.consoledev.net/Lua/introduction/) reach nearly all of it: memory, breakpoints, controllers, discs, sound, rendering, windows of their own, and even [cartridges](https://pcsx-redux.consoledev.net/Lua/expansion-carts/).
 
 ### What still requires some work?
-- fix remaining OpenGL renderer bugs (No mask bit emulation, missing commands, etc) and add more graphics enhancements
-- proper SPU multithreaded code
-- better customization
-- more generic dynarec
-- hook more emulator functions to Lua
-- see [TODO](TODO.md) for more
+- OpenGL renderer: fewer games have been tried with it than with the software one. It draws at the console's resolution: [upscaling and PGXP](https://github.com/pcsx-redux/pcsx-redux/issues/2807) are planned.
+- Controllers: no light guns and no NeGcon. A multitap can be plugged in, but no gamepad or key can be assigned to its three extra controllers.
+- Discs: no CHD, no conversion from one format to another, no switching between the discs of a pbp file, and no lookup of a disc on redump.org.
+- Switching between the recompiler and the interpreter, or between the two renderers, needs a restart.
+- The browser build has [no OpenGL renderer](https://github.com/pcsx-redux/pcsx-redux/issues/2812), no GDB or web server and no link cable.
+- There is no build for [Windows on arm64](https://github.com/pcsx-redux/pcsx-redux/issues/2810) yet.
+
+The [roadmap](https://github.com/orgs/pcsx-redux/projects/1) has what is planned and what is being worked on.
 
 [![Redux definition](https://pbs.twimg.com/media/ENJhNwGWwAEbrGb?format=jpg)](https://twitter.com/MerriamWebster/status/1212357808026341376)
