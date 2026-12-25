@@ -15,6 +15,13 @@
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 local bit = require 'bit'
+local ffi = require 'ffi'
+local pb = require 'pb'
+local protoc = require 'protoc'
+
+assert(protoc.new():load(PCSX.getSaveStateProtoSchema(), 'savestate.proto'))
+pb.option('int64_as_string')
+
 local bytes = PCSX.getMemPtr()
 
 -- The pads in a multitap's slots B to D, with settings of their own and no host application: slot A a digital pad,
@@ -108,6 +115,27 @@ end
 -- The same one, cut in the middle of slot D's block.
 local cut, rest, state = {}, {}, nil
 for i, b in ipairs(longRead) do table.insert(i <= #longRead - 5 and cut or rest, b) end
+-- And cut before slot B's block, whose reply the pad has not made yet: it does so from what it sampled when the
+-- read started.
+local cutEarly, restEarly = {}, {}
+for i, b in ipairs(longRead) do table.insert(i <= #longRead - 24 and cutEarly or restEarly, b) end
+
+-- The state, with other input sampled by the pads in slots B and D: square, and the sticks off center.
+local function withOtherSamples(slice)
+    local decoded = pb.decode('SaveState', tostring(slice))
+    local tapPads = decoded.sio.tap_pads
+    if tapPads[1].sample ~= '\255\255\128\128\128\128\0\0' or #tapPads[3].sample ~= 8 then
+        print('unexpected samples in the state')
+        PCSX.quit(4)
+    end
+    tapPads[1].sample = '\255\127\128\128\128\128\0\0'
+    tapPads[3].sample = '\255\255\1\2\3\4\1\0'
+    local s = pb.encode('SaveState', decoded)
+    local ret = Support.File.createEmptySlice()
+    ret:resize(#s)
+    ffi.copy(ret.mutable, s, #s)
+    return ret
+end
 
 local steps = {
     function() setup(true) plant(read(1)) end,
@@ -136,8 +164,28 @@ local steps = {
     end,
     function() plant(rest, true) end,
     function()
-        return check('rest of the long read after a load', 'ff 80 80 80 80') and (setup(false) or plant(read(2)))
+        return check('rest of the long read after a load', 'ff 80 80 80 80') and plant(cutEarly)
     end,
+    function()
+        state = withOtherSamples(PCSX.createSaveState())
+        plant(restEarly, true)
+    end,
+    function()
+        return check('slots B to D of the long read', '41 5a ff bf ff ff ff ff ff ff ff ff ff ff ff ff ' ..
+                         '73 5a f7 ff 80 80 80 80') and PCSX.loadSaveState(state)
+    end,
+    function() plant(restEarly, true) end,
+    function()
+        return check('slots B to D of the long read after a load', '41 5a ff 3f ff ff ff ff ff ff ff ff ff ff ff ff ' ..
+                         '73 5a f7 ff 01 02 03 04') and plant(read(1))
+    end,
+    function()
+        -- A mouse, with no GUI to take the host's from.
+        pads[4].DeviceType, pads[4].Connected = 'Mouse', true
+        slots[3].map()
+        plant(read(3))
+    end,
+    function() return check('mouse in slot C', 'ff 12 5a ff fc') and (setup(false) or plant(read(2))) end,
     function() return check('slot B without a tap', 'ff ff ff ff ff') and PCSX.quit(0) end,
 }
 

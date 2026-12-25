@@ -81,6 +81,11 @@ class Pads {
         uint8_t motorMapping[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
         bool configCommandsUsed = false;
         uint8_t oldMethodLatch = 0;
+        // What the pad sampled when the access started, which it answers with once its reply begins: a
+        // multitap's slot D does that some 24 bytes later. Two bytes of buttons, 0 = pressed, then the sticks:
+        // right X and Y, left X and Y. Last the type in use and whether a host application plugged the pad in.
+        bool hasSample = false;
+        uint8_t sample[8] = {};
     };
     // Slot 0 is the pad on the port, or in slot A of a multitap there, and 1 to 3 are slots B to D.
     virtual void getTransferState(Port port, unsigned slot, TransferState& state) = 0;

@@ -181,7 +181,7 @@ class PadsImpl : public PCSX::Pads {
         uint16_t touchButtons = 0xffff;
 
         // Analog stick values in range (0 - 255) where 128 = center
-        uint8_t rightJoyX, rightJoyY, leftJoyX, leftJoyY;
+        uint8_t rightJoyX = 0x80, rightJoyY = 0x80, leftJoyX = 0x80, leftJoyY = 0x80;
     };
 
     enum class PadCommands : uint8_t {
@@ -630,6 +630,17 @@ void PadsImpl::getTransferState(Port port, unsigned slot, TransferState& state) 
     std::memcpy(state.motorMapping, pad.m_motorMapping, sizeof(state.motorMapping));
     state.configCommandsUsed = pad.m_configCommandsUsed;
     state.oldMethodLatch = pad.m_oldMethodLatch;
+    const PadData& data = pad.m_data;
+    const uint16_t buttons = data.buttonStatus & data.hostButtons;
+    state.hasSample = true;
+    state.sample[0] = buttons & 0xff;
+    state.sample[1] = buttons >> 8;
+    state.sample[2] = data.rightJoyX;
+    state.sample[3] = data.rightJoyY;
+    state.sample[4] = data.leftJoyX;
+    state.sample[5] = data.leftJoyY;
+    state.sample[6] = magic_enum::enum_integer(pad.m_activeType);
+    state.sample[7] = pad.m_hostConnected;
 }
 
 PCSX::Pads::TapState PadsImpl::getTapState(Port port) { return m_taps[magic_enum::enum_integer(port)]; }
@@ -653,6 +664,16 @@ void PadsImpl::setTransferState(Port port, unsigned slot, const TransferState& s
     std::memcpy(pad.m_motorMapping, state.motorMapping, sizeof(pad.m_motorMapping));
     pad.m_configCommandsUsed = state.configCommandsUsed;
     pad.m_oldMethodLatch = state.oldMethodLatch;
+    if (!state.hasSample) return;
+    PadData& data = pad.m_data;
+    data.buttonStatus = state.sample[0] | (state.sample[1] << 8);
+    data.hostButtons = 0xffff;
+    data.rightJoyX = state.sample[2];
+    data.rightJoyY = state.sample[3];
+    data.leftJoyX = state.sample[4];
+    data.leftJoyY = state.sample[5];
+    pad.m_activeType = magic_enum::enum_cast<PadType>(state.sample[6]).value_or(pad.m_type);
+    pad.m_hostConnected = state.sample[7];
 }
 
 void PadsImpl::Pad::reset() {
@@ -725,8 +746,11 @@ void PadsImpl::rescanGamepads() {
 int PadsImpl::portForController(int controllerId) {
     for (unsigned i = 0; i < c_allPads; i++) {
         auto& pad = padAt(i);
-        // A slot's settings say nothing while it is empty, or without a tap.
-        if (slotOf(i) != 0 && !(pad.isControllerConnected() && hasMultitap(static_cast<Port>(portOf(i))))) continue;
+        // The settings say nothing while the pad is not connected, nor a slot's without a tap. On a port, a device
+        // the host plugs in uses the settings' gamepad too.
+        const bool slot = slotOf(i) != 0;
+        if (!pad.isControllerConnected() && (slot || !pad.m_hostConnected)) continue;
+        if (slot && !hasMultitap(static_cast<Port>(portOf(i)))) continue;
         SDL_Gamepad* g = pad.m_gamepad;
         if (g && SDL_GetGamepadID(g) == static_cast<SDL_JoystickID>(controllerId)) return portOf(i) + 1;
     }
@@ -975,6 +999,8 @@ bool PadsImpl::startPoll(Port port, uint8_t address, uint8_t& reply) {
     // A device the host picks is plugged in, whatever the port's Connected setting says.
     const bool connected = pad.isControllerConnected() || hostDevice >= 0;
     pad.m_hostConnected = hostDevice >= 0;
+    // Nothing is held on a pad which is not there, whatever it sampled before it was unplugged.
+    if (!connected) pad.m_data.buttonStatus = pad.m_data.hostButtons = 0xffff;
 
     tap.present = hasMultitap(port);
     if (!tap.present) {
@@ -1274,9 +1300,12 @@ uint8_t PadsImpl::Pad::read() {
                 m_bufferLen = 6;
                 return 0x12;
             }
-            const int leftClick = ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 0 : 1;
-            const int rightClick = ImGui::IsMouseDown(ImGuiMouseButton_Right) ? 0 : 1;
-            const ImVec2 motion = PCSX::g_gui ? PCSX::g_gui->getMouseMotion() : ImGui::GetIO().MouseDelta;
+            // Without a GUI there is no host mouse: nothing pressed, no motion.
+            const bool hasMouse = ImGui::GetCurrentContext();
+            const int leftClick = hasMouse && ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 0 : 1;
+            const int rightClick = hasMouse && ImGui::IsMouseDown(ImGuiMouseButton_Right) ? 0 : 1;
+            ImVec2 motion;
+            if (hasMouse) motion = PCSX::g_gui ? PCSX::g_gui->getMouseMotion() : ImGui::GetIO().MouseDelta;
             const float scaleX = m_settings.get<SettingMouseSensitivityX>();
             const float scaleY = m_settings.get<SettingMouseSensitivityY>();
 
