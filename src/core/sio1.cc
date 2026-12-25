@@ -25,6 +25,8 @@
 
 #include "support/uvfile.h"
 
+using namespace std::chrono_literals;
+
 PCSX::SIOPayload PCSX::SIO1::makeFlowControlMessage() {
     return SIOPayload{
         DataTransfer{},
@@ -72,6 +74,10 @@ void PCSX::SIO1::sendFlowControlMessage() {
     m_prevFlowControl = m_flowControl;
 
     SIOPayload payload = makeFlowControlMessage();
+    if (initialMessage) {
+        updateClock();
+        payload.get<PeerClockField>().get<PeerClockValue>().value = m_clock;
+    }
     std::string message = encodeMessage(payload);
     transmitMessage(std::move(message));
 
@@ -101,6 +107,10 @@ void PCSX::SIO1::decodeMessage() {
 }
 
 void PCSX::SIO1::processMessage(SIOPayload payload) {
+    const auto &clock = payload.get<PeerClockField>();
+    if (clock.get<PeerClockValue>().value != 0) receiveClock(clock);
+    if (clock.get<PeerClockOnly>().value) return;
+    m_messages++;
     if (!payload.get<DataTransferField>().get<DataTransferData>().hasData()) {
         // It comes after the bytes sent before it, however many of those are still on their way.
         m_lineStates.push_back({m_lineCount + m_line.size(), g_emulator->m_cpu->m_regs.cycle,
@@ -238,6 +248,11 @@ void PCSX::SIO1::startConnection() {
     messageSize = 0;
     initialMessage = true;
     m_waitedInVain = true;
+    m_clock = 1;
+    m_clockUpdated = g_emulator->m_cpu->m_regs.cycle;
+    m_peerHasClock = false;
+    m_probe = 0;
+    m_roundTripCount = 0;
     m_line.clear();
     m_lineIdle = true;
     m_lineStates.clear();
@@ -264,6 +279,9 @@ void PCSX::SIO1::poll() {
     }
     // A new peer, a reset or a save state can leave the other side with old values.
     sendFlowControlMessage();
+    updateClock();
+    if (++m_linesSinceClock >= c_linesPerClock) sendClock();
+    waitForClock(allowedLead(), false);
     updateTransmitter();
     receiveFromLine();
     if (receiveInterruptPending() || dsrInterruptPending()) raiseInterrupt();
@@ -312,11 +330,16 @@ uint32_t PCSX::SIO1::readData32() {
 // and wait a few times at most for every byte that comes in and everything sent out: a peer that
 // only plays with its lines is no reason to stop.
 void PCSX::SIO1::waitForPeer() {
-    using namespace std::chrono_literals;
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
     const bool loop = (cycle - m_lastStatRead) < c_statLoopCycles;
     m_lastStatRead = cycle;
     if ((m_sio1Mode != SIO1Mode::Protobuf) || fifoError()) return;
+    if (m_peerHasClock && !m_peerSilent) {
+        sio1StateMachine();
+        updateClock();
+        waitForClock(allowedLead() / 8, true);
+        return;
+    }
     if (m_fifo->size() == 0) {
         m_statReads = loop ? m_statReads + 1 : 0;
         if (!m_line.empty() || !m_lineStates.empty()) return;
@@ -334,6 +357,85 @@ void PCSX::SIO1::waitForPeer() {
     }
     m_statReads = 0;
     sio1StateMachine();
+}
+
+void PCSX::SIO1::updateClock() {
+    const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+    // A save state moves the cycle counter either way.
+    if ((cycle > m_clockUpdated) && ((cycle - m_clockUpdated) < (g_emulator->m_psxClockSpeed / 10))) {
+        m_clock += cycle - m_clockUpdated;
+    }
+    m_clockUpdated = cycle;
+}
+
+void PCSX::SIO1::sendClock() {
+    m_linesSinceClock = 0;
+    if (!m_peerHasClock || fifoError()) return;
+    if (m_probe == 0) {
+        m_probe = m_clock;
+        m_probeSent = std::chrono::steady_clock::now();
+    }
+    SIOPayload payload;
+    auto &clock = payload.get<PeerClockField>();
+    clock.get<PeerClockValue>().value = m_clock;
+    clock.get<PeerClockEcho>().value = m_peerClock;
+    clock.get<PeerClockOnly>().value = true;
+    std::string message = encodeMessage(payload);
+    message.insert(message.begin(), char(message.size()));
+    m_fifo->write(std::move(message));
+}
+
+void PCSX::SIO1::receiveClock(const PeerClock &clock) {
+    m_peerClock = clock.get<PeerClockValue>().value;
+    if (!m_peerHasClock) {
+        // Both sides do this, and so start from the lower one of the two.
+        m_clock = std::min(m_clock, m_peerClock);
+        m_peerHasClock = true;
+        m_peerSilent = false;
+    } else if (m_peerSilent) {
+        // It was gone for a while. Go on side by side from where it is.
+        m_clock = std::min(m_clock, m_peerClock);
+        m_peerSilent = false;
+        m_probe = 0;
+    }
+    if ((m_probe != 0) && (clock.get<PeerClockEcho>().value >= m_probe)) {
+        m_roundTrips[m_roundTripCount++ % m_roundTrips.size()] = std::chrono::steady_clock::now() - m_probeSent;
+        m_probe = 0;
+    }
+}
+
+// A millisecond, or what the emulator runs through while a clock goes to the peer and back: with less than that a
+// slow connection would slow both sides down. The shortest of the last ones, since a peer can be slow to answer.
+uint64_t PCSX::SIO1::allowedLead() {
+    std::chrono::nanoseconds trip = 0ns;
+    const size_t count = std::min<size_t>(m_roundTripCount, m_roundTrips.size());
+    if (count != 0) trip = *std::min_element(m_roundTrips.begin(), m_roundTrips.begin() + count);
+    trip = std::clamp<std::chrono::nanoseconds>(trip * 3 / 2, 1ms, 50ms);
+    return g_emulator->m_psxClockSpeed / 1000 * std::chrono::duration_cast<std::chrono::microseconds>(trip).count() /
+           1000;
+}
+
+// Let the emulated time stand still until the peer is no more than this behind. With untilMessage, for a program
+// that looks at the state of the line, a byte or a change of the lines ends it too.
+void PCSX::SIO1::waitForClock(uint64_t lead, bool untilMessage) {
+    if (!m_peerHasClock || m_peerSilent || (m_clock <= (m_peerClock + lead))) return;
+    sendClock();
+    const uint64_t messages = m_messages;
+    uint64_t last = m_peerClock;
+    auto end = std::chrono::steady_clock::now() + 200ms;
+    while (!fifoError() && m_peerHasClock && (m_clock > (m_peerClock + lead))) {
+        if (untilMessage && (m_messages != messages)) return;
+        if (m_fifo->size() == 0) std::this_thread::sleep_for(20us);
+        sio1StateMachine();
+        const auto now = std::chrono::steady_clock::now();
+        if (m_peerClock != last) {
+            last = m_peerClock;
+            end = now + 200ms;
+        } else if (now > end) {
+            m_peerSilent = true;
+        }
+        if (m_peerSilent) return;
+    }
 }
 
 uint8_t PCSX::SIO1::readStat8() {

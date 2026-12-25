@@ -21,6 +21,8 @@
 
 #include <stdint.h>
 
+#include <array>
+#include <chrono>
 #include <compare>
 #include <deque>
 #include <optional>
@@ -55,7 +57,15 @@ typedef Protobuf::MessageField<FlowControl, TYPESTRING("flow_control"), 2> FlowC
 typedef Protobuf::Field<Protobuf::Bytes, TYPESTRING("data"), 1> DataTransferData;
 typedef Protobuf::Message<TYPESTRING("DataTransfer"), DataTransferData> DataTransfer;
 typedef Protobuf::MessageField<DataTransfer, TYPESTRING("data_transfer"), 1> DataTransferField;
-typedef Protobuf::Message<TYPESTRING("SIOPayload"), DataTransferField, FlowControlField> SIOPayload;
+// Where the sender is, in its own CPU cycles, and the last value it got from the other side. A message with "only"
+// set is nothing but that. Older versions take one for a change of the lines, so they get none: the first message
+// of a connection has a clock beside the lines, and whoever sees one there may send them.
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("value"), 1> PeerClockValue;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("echo"), 2> PeerClockEcho;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("only"), 3> PeerClockOnly;
+typedef Protobuf::Message<TYPESTRING("PeerClock"), PeerClockValue, PeerClockEcho, PeerClockOnly> PeerClock;
+typedef Protobuf::MessageField<PeerClock, TYPESTRING("peer_clock"), 3> PeerClockField;
+typedef Protobuf::Message<TYPESTRING("SIOPayload"), DataTransferField, FlowControlField, PeerClockField> SIOPayload;
 
 // SIO1Info Message for future use
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("version_number"), 1> SIO1Version;
@@ -227,6 +237,28 @@ class SIO1 {
     bool m_waitedInVain = true;
     static constexpr unsigned c_waits = 4;
     unsigned m_waitsLeft = 0;
+    // Two consoles on a cable run side by side, and games count on it. So both sides tell each other how far they
+    // are, and the one that is ahead waits. All of these are in cycles.
+    uint64_t m_clock = 0;
+    uint64_t m_clockUpdated = 0;
+    uint64_t m_peerClock = 0;
+    // The peer sends its clock; it has stopped doing so, being paused for instance, and isn't waited for.
+    bool m_peerHasClock = false;
+    bool m_peerSilent = false;
+    unsigned m_linesSinceClock = 0;
+    static constexpr unsigned c_linesPerClock = 8;
+    // A clock on its way to the peer and back, and how long the last ones took.
+    uint64_t m_probe = 0;
+    std::chrono::steady_clock::time_point m_probeSent;
+    std::array<std::chrono::nanoseconds, 16> m_roundTrips = {};
+    unsigned m_roundTripCount = 0;
+    // Counts the messages that were more than a clock.
+    uint64_t m_messages = 0;
+    void updateClock();
+    void sendClock();
+    void receiveClock(const PeerClock &clock);
+    uint64_t allowedLead();
+    void waitForClock(uint64_t lead, bool untilMessage);
     // The cycles at which STAT.0 and STAT.2 rise for the byte being sent.
     uint64_t m_transmitReady = 0;
     uint64_t m_transmitEnd = 0;
