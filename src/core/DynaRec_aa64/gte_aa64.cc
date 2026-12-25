@@ -363,6 +363,7 @@ void DynaRecCPU::recCFC2(uint32_t code) {
 
 void DynaRecCPU::recLWC2(uint32_t code) {
     emitCu2Check();
+    if (!emitAlignmentCheck(code, 4, Exception::LoadAddressError)) return;
     makeRoomForGTEWrite();
     if (m_gprs[_Rs_].isConst()) {  // Store address in arg1
         gen.Mov(arg1, m_gprs[_Rs_].val + _Imm_);
@@ -377,6 +378,7 @@ void DynaRecCPU::recLWC2(uint32_t code) {
 
 void DynaRecCPU::recSWC2(uint32_t code) {
     emitCu2Check();
+    if (!emitAlignmentCheck(code, 4, Exception::StoreAddressError)) return;
     gen.Mov(arg1, _Rt_);
     call(MFC2Wrapper);  // Fetch the COP2 data reg in w0
     gen.Mov(arg2, w0);  // Value to write in arg2

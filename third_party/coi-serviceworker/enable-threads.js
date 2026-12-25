@@ -7,6 +7,11 @@ if(typeof window === 'undefined') {
   self.addEventListener("install", () => self.skipWaiting());
   self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
+  // Chrome and Firefox isolate a page either way, and "credentialless" lets it load what other sites don't
+  // mark for sharing. Safari, and with it every browser on an iPhone or iPad, only knows "require-corp",
+  // and without isolation there is no SharedArrayBuffer.
+  const embedderPolicy = /Chrome|Firefox/.test(navigator.userAgent) ? "credentialless" : "require-corp";
+
   async function handleFetch(request) {
     if(request.cache === "only-if-cached" && request.mode !== "same-origin") {
       return;
@@ -30,13 +35,15 @@ if(typeof window === 'undefined') {
     }
     
     let r = await fetch(request).catch(e => console.error(e));
-    
+    if(!r) return Response.error();
+
     if(r.status === 0) {
       return r;
     }
 
     const headers = new Headers(r.headers);
-    headers.set("Cross-Origin-Embedder-Policy", "credentialless"); // or: require-corp
+    headers.set("Cross-Origin-Embedder-Policy", embedderPolicy);
+    if(embedderPolicy === "require-corp") headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     headers.set("Cross-Origin-Opener-Policy", "same-origin");
     
     return new Response(r.body, { status: r.status, statusText: r.statusText, headers });
@@ -50,14 +57,15 @@ if(typeof window === 'undefined') {
   (async function() {
     if(window.crossOriginIsolated !== false) return;
 
+    // Once a new worker is in charge, not once there is one: until then the old one still answers.
+    navigator.serviceWorker?.addEventListener("controllerchange", () => {
+      console.log("Reloading page to make use of updated COOP/COEP Service Worker.");
+      window.location.reload();
+    });
+
     let registration = await navigator.serviceWorker.register(window.document.currentScript.src).catch(e => console.error("COOP/COEP Service Worker failed to register:", e));
     if(registration) {
       console.log("COOP/COEP Service Worker registered", registration.scope);
-
-      registration.addEventListener("updatefound", () => {
-        console.log("Reloading page to make use of updated COOP/COEP Service Worker.");
-        window.location.reload();
-      });
 
       // If the registration is active, but it's not controlling the page
       if(registration.active && !navigator.serviceWorker.controller) {
