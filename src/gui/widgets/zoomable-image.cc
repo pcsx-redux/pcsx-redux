@@ -20,13 +20,25 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "gui/widgets/zoomable-image.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "imgui.h"
 #include "imgui_internal.h"
 
 void PCSX::Widgets::ZoomableImage::zoom(float factor, ImVec2 centerUV) {
+    // Between a sixteenth and 256 times the size of the default view. Without limits
+    // the size can get to 0 or infinity, and then no zoom step leads back.
+    static constexpr float c_smallest = 1.0f / 16.0f;
+    static constexpr float c_largest = 256.0f;
     ImVec2 dimensions = m_cornerBR - m_cornerTL;
+    const float current = dimensions.x / (defaultViewSize().x * m_DPI);
+    if (!std::isfinite(centerUV.x) || !std::isfinite(centerUV.y) || !(current > 0.0f) || !std::isfinite(current)) {
+        ZoomableImage::resetView();
+        return;
+    }
+    // The view can be past a limit already, after focusOn(). Then it only zooms back.
+    factor = std::clamp(factor, std::min(c_smallest / current, 1.0f), std::max(c_largest / current, 1.0f));
     ImVec2 newDimensions = dimensions * factor;
     ImVec2 dimensionsDiff = newDimensions - dimensions;
     m_cornerTL -= dimensionsDiff * centerUV;

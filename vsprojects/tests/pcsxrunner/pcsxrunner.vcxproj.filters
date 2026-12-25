@@ -252,6 +252,9 @@
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\spu\mix.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
