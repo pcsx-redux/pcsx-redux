@@ -643,4 +643,14 @@ TEST_F(GPULoggerHitTest, FifoResetDropsACutCommand) {
         EXPECT_EQ(std::count(cut.begin(), cut.end(), 0), std::ptrdiff_t(cut.size())) << std::hex << command[0];
         EXPECT_NE(whole[41 * 1024 + 41], 0) << std::hex << command[0];
     }
+    // A GP0(C0h) cut before its size doesn't lend its position to the next one.
+    clearVram();
+    gp0({0x02123456, xy(64, 8), xy(16, 1)});
+    gp0({0xc0000000, xy(0, 0)});
+    gpu()->writeStatus(0x01000000);
+    gp0({0xc0000000, xy(64, 8), xy(2, 1)});
+    EXPECT_TRUE(gpu()->isIdle());
+    const auto pixels = vram();
+    EXPECT_EQ(gpu()->readData(), pixels[8 * 1024 + 64] * 0x10001u);
+    EXPECT_NE(pixels[8 * 1024 + 64], 0);
 }

@@ -663,6 +663,7 @@ class GPU {
         void getVertices(AddTri &&, PixelOp) override;
         BlitVramRam(GPU *parent) : Command(parent) {}
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        void reset() override { m_state = READ_COMMAND; }
         TransferArea decoded() const { return decodeTransfer(x, y, w, h); }
 
         // The parameters as sent: the 16-bit halves of the two words. Decoded by decoded().
