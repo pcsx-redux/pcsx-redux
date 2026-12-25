@@ -191,6 +191,31 @@ function TestDemoArchive:test_lateAdvance()
     waitFor('the first item', function() return marker() == 7 end)
 end
 
+-- A listener of the reset can have its own idea of what to play.
+function TestDemoArchive:test_playDuringTheReset()
+    local output = directory .. 'reset.zip'
+    DemoArchive.build(output, { write('one.ps-exe', program(10)), write('two.ps-exe', program(11)) })
+    Support.extra.addArchive(output)
+    local player = DemoPlayers.reset
+    local listener
+    listener = PCSX.Events.createEventListener('ExecutionFlow::Reset', function()
+        listener:remove()
+        player.play(2)
+    end)
+    player.play(1)
+    lu.assertEquals(player.current, 2)
+    lu.assertTrue(player.playing)
+    waitFor('the second item', function() return marker() == 11 end)
+end
+
+-- The same RAM, at two addresses.
+function TestDemoArchive:test_twoSegments()
+    write('low.psflib', psf(program(12, 0xa0030000), ''))
+    local output = directory .. 'segments.zip'
+    DemoArchive.build(output, { write('a.minipsf', psf(program(13), '_lib=low.psflib')) })
+    lu.assertNotNil(luv.fs_stat(output))
+end
+
 -- Everything can be written to this one, and nothing ends up there.
 function TestDemoArchive:test_fullDisk()
     if not luv.fs_stat('/dev/full') then return end

@@ -28,18 +28,22 @@ local player = { current = 1 }
 local pending, endsAt
 -- Another number for each time something starts or ends.
 local playback = 0
--- Resets made here, as opposed to all others.
-local resetting = false
+-- How many of the resets going on were made here, as opposed to all others.
+local resets = 0
 
 local function reset()
-    resetting = true
+    resets = resets + 1
     PCSX.softResetEmulator()
-    resetting = false
+    resets = resets - 1
 end
 
 local function boot(index)
+    playback = playback + 1
+    local mine = playback
     reset()
-    pending, endsAt, playback = index, nil, playback + 1
+    -- A listener of the reset has started or stopped something else.
+    if mine ~= playback then return end
+    pending, endsAt = index, nil
     PCSX.resumeEmulator()
 end
 
@@ -54,8 +58,9 @@ local function over() pending, endsAt, player.playing, playback = nil, nil, fals
 
 function player.stop()
     over()
+    local mine = playback
     reset()
-    PCSX.pauseEmulator()
+    if mine == playback then PCSX.pauseEmulator() end
 end
 
 -- Goes around at both ends. When nothing plays, it only selects.
@@ -115,7 +120,7 @@ player.listeners = {
     end),
     -- Someone else's reset, or a save state: whatever runs from there on is something else.
     PCSX.Events.createEventListener('ExecutionFlow::Reset', function()
-        if not resetting then over() end
+        if resets == 0 then over() end
     end),
     PCSX.Events.createEventListener('ExecutionFlow::SaveStateLoaded', over),
 }

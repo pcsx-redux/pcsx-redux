@@ -482,7 +482,7 @@ class GUI final : public UI {
     std::vector<std::filesystem::path> m_discsToPickFrom;
     // The discs next to the one in the drive, and the archive this was read from.
     std::vector<std::filesystem::path> m_archivedDiscs;
-    std::filesystem::path m_archivedDiscsOf;
+    std::weak_ptr<CDRIso> m_archivedDiscsOf;
     Widgets::NamedSaveStates m_namedSaveStates = {settings.get<ShowNamedSaveStates>().value};
     Widgets::SaveStateThumbnail m_saveStateThumbnail;
     Widgets::Breakpoints m_breakpoints = {settings.get<ShowBreakpoints>().value};

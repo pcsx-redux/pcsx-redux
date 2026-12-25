@@ -90,6 +90,9 @@ TEST(ZipArchive, NormalFormOfNames) {
     EXPECT_EQ(contentsOf(archive, "./b.txt"), "dot");
     EXPECT_EQ(contentsOf(archive, "b.txt"), "plain");
     EXPECT_EQ(contentsOf(archive, "c.txt"), "c");
+    // In the archive, and not at the root of the disk.
+    IO<File> file(archive.openFile("/c.txt"));
+    EXPECT_EQ(file->filename(), archive.archiveFilename() / "c.txt");
 }
 
 // Written by "cat file | zip archive.zip -", for one: another end record with the same in 64 bits, and an extra

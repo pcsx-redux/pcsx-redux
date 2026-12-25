@@ -221,7 +221,7 @@ PCSX::File* PCSX::ZipArchive::openFile(std::string path) {
     auto location = locate(path);
     if (!location) return new FailedFile();
     std::replace(path.begin(), path.end(), '\\', '/');
-    const auto filename = archiveFilename() / pathFromBytes(path);
+    const auto filename = archiveFilename() / pathFromBytes(path).relative_path();
     auto sub = new SubFile(m_file, location->offset, location->compressedSize);
     if (!location->deflated) {
         sub->setFilename(filename);

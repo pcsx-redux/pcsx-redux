@@ -159,12 +159,16 @@ PCSX::ImageFiles::ImageFiles(const std::filesystem::path& image) {
     if (archive->failed()) return;
     m_archive = std::move(archive);
     m_archivePath = member->archive;
-    m_archive->listAllFiles([this](std::string_view name) {
-        const auto key = memberPath(name).generic_u8string();
-        const std::string bytes(key.begin(), key.end());
-        m_members.emplace(bytes, name);
-        m_lowerMembers.emplace(lower(bytes), name);
-    });
+    // When there also is a "./disc.bin", "disc.bin" is the one with exactly this name.
+    for (bool exact : {true, false}) {
+        m_archive->listAllFiles([this, exact](std::string_view name) {
+            const auto key = memberPath(name).generic_u8string();
+            const std::string bytes(key.begin(), key.end());
+            if (exact != (bytes == name)) return;
+            m_members.emplace(bytes, name);
+            m_lowerMembers.emplace(lower(bytes), name);
+        });
+    }
 }
 
 PCSX::File* PCSX::ImageFiles::open(const std::filesystem::path& path) const {

@@ -186,6 +186,12 @@ local function addFile(state, directory, name, inside, depth)
     return key
 end
 
+-- The RAM is at 0, at 0x80000000 and at 0xa0000000.
+local function inRAM(address)
+    local segment = bit.rshift(address, 29)
+    return (segment == 0 or segment == 4 or segment == 5) and bit.band(address, 0x1fffffff) < 8 * 1024 * 1024
+end
+
 -- Writes the archive. Raises an error, and writes nothing, when an item can't be loaded.
 function DemoArchive.build(output, items, options)
     if type(output) ~= 'string' or output == '' then error('A demo archive needs a file name') end
@@ -211,11 +217,10 @@ function DemoArchive.build(output, items, options)
         local memory = Support.File.mem4g()
         local info = PCSX.Binary.load(Support.File.open(item.file), memory)
         if not info or not info.pc then error(item.file .. ' is not a program') end
-        local lowest = memory:lowestAddress()
-        -- The RAM is at 0, at 0x80000000 and at 0xa0000000.
-        local segment = bit.rshift(lowest, 29)
-        local first = bit.band(lowest, 0x1fffffff)
-        if (segment ~= 0 and segment ~= 4 and segment ~= 5) or first + memory:actualSize() > 8 * 1024 * 1024 then error(item.file .. ' loads outside of the RAM') end
+        -- Both ends, as a library can use another one of these than the file which needs it.
+        if not inRAM(memory:lowestAddress()) or not inRAM(memory:highestAddress() - 1) then
+            error(item.file .. ' loads outside of the RAM')
+        end
         -- false is for no length, whatever the file says.
         local seconds = item.seconds
         if seconds == nil then seconds = described.seconds end

@@ -621,7 +621,8 @@ ssize_t PCSX::UvFile::rSeek(ssize_t pos, int wheel) {
         return 0;
     }
     waitDownload();
-    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
+    const size_t end = size();
+    m_ptrR = seekTarget(m_ptrR, end, pos, wheel, end);
     return m_ptrR;
 }
 

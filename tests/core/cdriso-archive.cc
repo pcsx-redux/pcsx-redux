@@ -190,6 +190,10 @@ TEST_F(CDRIsoArchive, UnusualNames) {
         EXPECT_EQ(iso.getIsoPath(), path / "disc.cue");
         EXPECT_EQ(sectorAt(iso, 20), 20u) << prefix;
     }
+    CDRIso both(
+        zip("both.zip",
+            {{"disc.cue", cueFor("disc.bin")}, {"./disc.bin", sectors(300, 7000)}, {"disc.bin", sectors(300)}}));
+    EXPECT_EQ(sectorAt(both, 20), 20u);
     CDRIso iso(zip("other.zip", {{"disc.cue", cueFor(outside)}}));
     EXPECT_NE(sectorAt(iso, 20), 9020u);
 }

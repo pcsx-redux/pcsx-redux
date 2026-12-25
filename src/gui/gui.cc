@@ -1776,10 +1776,13 @@ void PCSX::GUI::drawDiscPicker() {
     ImGui::TextUnformatted(_("There are several discs in this archive."));
     bool done = false;
     for (auto& disc : m_discsToPickFrom) {
+        // Two discs can have the same label.
+        ImGui::PushID(&disc);
         if (ImGui::Selectable(discLabel(disc).c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups)) {
             swapDisc(disc);
             done = true;
         }
+        ImGui::PopID();
     }
     ImGui::Separator();
     ImGui::TextUnformatted(_("The others are in the menu File, Discs."));
@@ -1795,8 +1798,9 @@ void PCSX::GUI::drawArchivedDiscsMenu() {
     auto iso = g_emulator->m_cdrom->getIso();
     if (!iso || !iso->getFiles().inArchive()) return;
     const auto& archive = iso->getFiles().archivePath();
-    if (m_archivedDiscsOf != archive) {
-        m_archivedDiscsOf = archive;
+    // The archive can be another one with the same path each time it gets opened.
+    if (m_archivedDiscsOf.lock() != iso) {
+        m_archivedDiscsOf = iso;
         m_archivedDiscs.clear();
         m_archivedDiscs = ImageFiles::findDiscs(archive);
     }
@@ -1805,10 +1809,12 @@ void PCSX::GUI::drawArchivedDiscsMenu() {
     const auto current = iso->getIsoPath();
     for (auto& disc : m_archivedDiscs) {
         const bool inDrive = disc == current;
+        ImGui::PushID(&disc);
         if (ImGui::MenuItem(discLabel(disc).c_str(), nullptr, inDrive) &&
             !inDrive) {
             swapDisc(disc);
         }
+        ImGui::PopID();
     }
     ImGui::EndMenu();
 }

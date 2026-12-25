@@ -127,6 +127,8 @@ TEST_F(DeflatedMember, Damaged) {
     EXPECT_EQ(half->readAt(bytes, sizeof(bytes), plain.size() - 200), -1);
     EXPECT_FALSE(half->failed());
     EXPECT_EQ(half->size(), plain.size());
+    half->rSeek(-4, SEEK_END);
+    EXPECT_EQ(half->read(bytes, 4), -1);
     EXPECT_EQ(half->readStringAt(1000, plain.size() / 4), plain.substr(plain.size() / 4, 1000));
     // Nothing in it.
     auto empty = member(Tests::deflated(""), 0);
