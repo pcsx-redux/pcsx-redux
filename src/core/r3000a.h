@@ -416,8 +416,8 @@ class R3000Acpu {
     }
 
     // How a COP0 opcode decodes. With bit 25 set only bits 0-4 count, and otherwise only the rs field. The commands
-    // of the TLB, which the PS1 doesn't have, are reserved, and so are CFC0 and CTC0. What is left does nothing,
-    // and needs no SR.CU0 for it.
+    // of the TLB, which the PS1 doesn't have, are reserved, and so are CFC0 and CTC0, and MFC0 and MTC0 for the TLB's
+    // registers. What is left does nothing, and needs no SR.CU0 for it: moves with registers 16 to 31 too.
     enum class COP0Op { MFC0, MTC0, RFE, BCz, Reserved, Nothing };
     static constexpr COP0Op decodeCOP0(uint32_t code) {
         if (code & 0x02000000) {
@@ -433,16 +433,13 @@ class R3000Acpu {
             return COP0Op::Nothing;
         }
         if (isBCz(code)) return COP0Op::BCz;
-        switch ((code >> 21) & 0x1f) {
-            case 0:
-                return COP0Op::MFC0;
-            case 2:
-            case 6:
-                return COP0Op::Reserved;
-            case 4:
-                return COP0Op::MTC0;
-        }
-        return COP0Op::Nothing;
+        const unsigned op = (code >> 21) & 0x1f;
+        if ((op == 2) || (op == 6)) return COP0Op::Reserved;
+        if ((op != 0) && (op != 4)) return COP0Op::Nothing;
+        const unsigned reg = (code >> 11) & 0x1f;
+        if (reg >= 16) return COP0Op::Nothing;
+        if ((reg <= 2) || (reg == 4) || (reg == 10)) return COP0Op::Reserved;
+        return op == 0 ? COP0Op::MFC0 : COP0Op::MTC0;
     }
     // Whether a coprocessor opcode is a branch: 8 or 0Ch in the rs field.
     static constexpr bool isBCz(uint32_t code) { return ((code >> 21) & 0x1b) == 8; }

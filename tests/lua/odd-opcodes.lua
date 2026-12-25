@@ -129,6 +129,18 @@ for cop = 0, 3 do
     add(0x42000001 + cop * 0x4000000, cop ~= 0 and unusable or RESERVED, options)
 end
 
+-- MFC0 and MTC0 are reserved for the registers of the TLB, and do nothing for those from 16 on.
+for reg = 0, 31 do
+    local missing = reg <= 2 or reg == 4 or reg == 10
+    if missing or reg >= 16 then
+        for _, opcode in ipairs { 0x40020000, 0x40820000 } do
+            for _, sr in ipairs { SR, SR - 2 ^ 28 } do
+                add(opcode + reg * 0x800, missing and RESERVED or {}, { SR = sr })
+            end
+        end
+    end
+end
+
 -- Bits 0-10 of the moves are ignored.
 local moves = {
     { 0x40021800, function() return { v0 = BPC } end }, -- mfc0
