@@ -33,7 +33,7 @@
 #include "support/file.h"
 #include "support/tool-args.h"
 #include "supportpsx/midi-converter.h"
-
+#include "supportpsx/reverb-presets.h"
 
 using namespace PCSX::MidiConverter;
 
@@ -196,65 +196,6 @@ struct VoiceAllocator {
 #define SPU_REVERB_BASE 0x1A2  // mBASE: reverb work area start address (in 8-byte units)
 #define SPU_SPUCNT 0x1AA       // SPU control register (bit 7 = reverb master enable)
 #define SPU_REVERB_CFG 0x1C0   // Start of 32 reverb configuration registers (0x1C0-0x1FE)
-
-// ============================================================================
-// SPU Reverb Presets
-// ============================================================================
-
-// Each preset has 32 configuration register values and a buffer size requirement.
-// The reverb buffer occupies the top of SPU RAM: mBASE*8 through 0x7FFFE.
-struct ReverbPreset {
-    const char* name;
-    uint32_t bufferSize;  // bytes needed at top of SPU RAM
-    uint16_t regs[32];    // dAPF1 through vRIN
-    uint16_t outVolL;     // reverb output volume left
-    uint16_t outVolR;     // reverb output volume right
-};
-
-// Presets from PS1 BIOS / psx-spx documentation
-static const ReverbPreset REVERB_PRESETS[] = {
-    {"off",
-     0x10,
-     {0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0001,
-      0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0000, 0x0000, 0x0001, 0x0001, 0x0001, 0x0001,
-      0x0001, 0x0001, 0x0000, 0x0000, 0x0001, 0x0001, 0x0001, 0x0001, 0x0000, 0x0000},
-     0x0000,
-     0x0000},
-    {"room",
-     0x1F40,
-     {// Studio Small
-      0x0033, 0x0025, 0x70F0, 0x4FA8, 0xBCE0, 0x4410, 0xC0F0, 0x9C00, 0x5280, 0x4EC0, 0x03E4,
-      0x031B, 0x03A4, 0x02AF, 0x0372, 0x0266, 0x031C, 0x025D, 0x025C, 0x018E, 0x022F, 0x0135,
-      0x01D2, 0x00B7, 0x018F, 0x00B5, 0x00B4, 0x0080, 0x004C, 0x0026, 0x8000, 0x8000},
-     0x3800,
-     0x3800},
-    {"studio",
-     0x4840,
-     {// Studio Medium
-      0x00B1, 0x007F, 0x70F0, 0x4FA8, 0xBCE0, 0x4510, 0xBEF0, 0xB4C0, 0x5280, 0x4EC0, 0x0904,
-      0x076B, 0x0824, 0x065F, 0x07A2, 0x0616, 0x076C, 0x05ED, 0x05EC, 0x042E, 0x050F, 0x0305,
-      0x0462, 0x02B7, 0x042F, 0x0265, 0x0264, 0x01B2, 0x0100, 0x0080, 0x8000, 0x8000},
-     0x3800,
-     0x3800},
-    {"hall",
-     0xADE0,
-     {// Hall
-      0x01A5, 0x0139, 0x6000, 0x5000, 0x4C00, 0xB800, 0xBC00, 0xC000, 0x6000, 0x5C00, 0x15BA,
-      0x11BB, 0x14C2, 0x10BD, 0x11BC, 0x0DC1, 0x11C0, 0x0DC3, 0x0DC0, 0x09C1, 0x0BC4, 0x07C1,
-      0x0A00, 0x06CD, 0x09C2, 0x05C1, 0x05C0, 0x041A, 0x0274, 0x013A, 0x8000, 0x8000},
-     0x3000,
-     0x3000},
-    {"space",
-     0xF6C0,
-     {// Space Echo
-      0x033D, 0x0231, 0x7E00, 0x5000, 0xB400, 0xB000, 0x4C00, 0xB000, 0x6000, 0x5400, 0x1ED6,
-      0x1A31, 0x1D14, 0x183B, 0x1BC2, 0x16B2, 0x1A32, 0x15EF, 0x15EE, 0x1055, 0x1334, 0x0F2D,
-      0x11F6, 0x0C5D, 0x1056, 0x0AE1, 0x0AE0, 0x07A2, 0x0464, 0x0232, 0x8000, 0x8000},
-     0x2800,
-     0x2800},
-};
-static constexpr int REVERB_PRESET_COUNT = sizeof(REVERB_PRESETS) / sizeof(REVERB_PRESETS[0]);
-static constexpr int REVERB_DEFAULT_PRESET = 3;  // hall
 
 // SPUDUMP packet types
 enum SpdPacket : uint8_t {
@@ -535,7 +476,7 @@ struct ConvertContext {
     }
 
     // Reverb
-    int reverbPreset;  // index into REVERB_PRESETS, 0 = off
+    int reverbPreset;  // index into PCSX::c_reverbPresets, 0 = off
 
     // Loop point detection
     int32_t loopPointTick;  // -1 = no loop point detected, use start
@@ -606,8 +547,8 @@ void ConvertContext::generateStream() {
 
     // Emit reverb setup registers if a reverb preset is active
     uint32_t reverbOnMask = 0;  // per-voice reverb enable bitmask
-    if (reverbPreset > 0 && reverbPreset < REVERB_PRESET_COUNT) {
-        auto& preset = REVERB_PRESETS[reverbPreset];
+    if (reverbPreset > 0 && reverbPreset < PCSX::c_reverbPresetCount) {
+        auto& preset = PCSX::c_reverbPresets[reverbPreset];
 
         StreamEvent ev;
         ev.type = StreamEvent::REG_WRITES;
@@ -1345,19 +1286,20 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
         ctx.loopPointTick = -1;
 
         // Select reverb preset
-        ctx.reverbPreset = REVERB_DEFAULT_PRESET;  // hall by default
+        ctx.reverbPreset = PCSX::c_reverbDefaultPreset;  // hall by default
         if (reverbOpt.has_value()) {
             std::string rv = reverbOpt.value();
             ctx.reverbPreset = -1;
-            for (int i = 0; i < REVERB_PRESET_COUNT; i++) {
-                if (rv == REVERB_PRESETS[i].name) {
+            for (int i = 0; i < PCSX::c_reverbPresetCount; i++) {
+                if (rv == PCSX::c_reverbPresets[i].name) {
                     ctx.reverbPreset = i;
                     break;
                 }
             }
             if (ctx.reverbPreset < 0) {
                 fmt::print(stderr, "Error: unknown reverb preset '{}'. Available:", rv);
-                for (int i = 0; i < REVERB_PRESET_COUNT; i++) fmt::print(stderr, " {}", REVERB_PRESETS[i].name);
+                for (int i = 0; i < PCSX::c_reverbPresetCount; i++)
+                    fmt::print(stderr, " {}", PCSX::c_reverbPresets[i].name);
                 fmt::print(stderr, "\n");
                 tsf_close(ctx.sf2);
                 return nullptr;
@@ -1365,11 +1307,11 @@ Usage: {} input.mid -s soundfont.sf2 -o output.spd [-i output.smp] [-v maxvoices
         }
 
         // Compute max SPU address: total RAM minus reverb buffer at top
-        if (ctx.reverbPreset > 0 && ctx.reverbPreset < REVERB_PRESET_COUNT) {
-            ctx.maxSpuAddr = SPU_RAM_SIZE - REVERB_PRESETS[ctx.reverbPreset].bufferSize;
+        if (ctx.reverbPreset > 0 && ctx.reverbPreset < PCSX::c_reverbPresetCount) {
+            ctx.maxSpuAddr = SPU_RAM_SIZE - PCSX::c_reverbPresets[ctx.reverbPreset].bufferSize;
             if (verbose) {
                 fmt::print("Reverb: {} (buffer: {} bytes, usable sample RAM: {} bytes)\n",
-                           REVERB_PRESETS[ctx.reverbPreset].name, REVERB_PRESETS[ctx.reverbPreset].bufferSize,
+                           PCSX::c_reverbPresets[ctx.reverbPreset].name, PCSX::c_reverbPresets[ctx.reverbPreset].bufferSize,
                            ctx.maxSpuAddr - SPU_RAM_BASE);
             }
         } else {
