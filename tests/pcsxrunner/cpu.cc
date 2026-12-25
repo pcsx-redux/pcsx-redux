@@ -17,6 +17,7 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <cctype>
 #include <string>
 
 #include "gtest/gtest.h"
@@ -48,6 +49,7 @@ static void putcharWithInterrupts(const char* cpu) {
     for (unsigned i = 0; i < 20000; i++) expected += char('0' + i % 10);
     auto start = output.find("0123456789");
     ASSERT_NE(start, std::string::npos) << output;
+    while ((start > 0) && std::isdigit(static_cast<unsigned char>(output[start - 1]))) start--;
     auto end = output.find_first_not_of("0123456789", start);
     auto digits = output.substr(start, end - start);
     EXPECT_EQ(digits.size(), expected.size());
