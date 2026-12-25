@@ -178,7 +178,6 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
         }
         delayedLoadRef(index, mask) = value;
     }
-    // For the GUI dynarec disassembly widget
 
     void psxTestSWInts();
 
