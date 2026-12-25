@@ -195,6 +195,12 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-texel16-semi.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-narrow-area.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-vram-copy-overlap.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-vram-move.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

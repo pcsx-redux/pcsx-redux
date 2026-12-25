@@ -669,78 +669,9 @@ void PCSX::SoftGPU::impl::exec(Rect<size, textured, blend, modulation> *prim) {
 void PCSX::SoftGPU::impl::write0(BlitVramVram *prim) { dispatch(prim); }
 
 void PCSX::SoftGPU::impl::exec(BlitVramVram *prim) {
-    int16_t imageY0, imageX0, imageY1, imageX1, imageSX, imageSY, i, j;
-
-    imageX0 = prim->sX;
-    imageY0 = prim->sY;
-    imageX1 = prim->dX;
-    imageY1 = prim->dY;
-    imageSX = prim->w;
-    imageSY = prim->h;
-
     // An in-place copy still rewrites every pixel, so it is only a no-op without set-mask.
-    if ((imageX0 == imageX1) && (imageY0 == imageY1) && !getSetMask16()) return;
-    if (imageSX <= 0) return;
-    if (imageSY <= 0) return;
-
-    // The copy honours the GP0(E6h) mask settings, per halfword. The masked case takes
-    // this per-pixel path, which walks in the same order as the fast paths below.
-    if ((imageY0 + imageSY) > VRAM_HEIGHT || (imageX0 + imageSX) > 1024 || (imageY1 + imageSY) > VRAM_HEIGHT ||
-        (imageX1 + imageSX) > 1024 || getCheckMask() || getSetMask16()) {
-        int i, j;
-        for (j = 0; j < imageSY; j++) {
-            // Drop rows written to an opened-but-unpopulated upper bank (1MB
-            // fitment): the destination floats and the write is lost. Source
-            // reads from such a region just return the prefilled 0xFFFF.
-            if (vramOpenBus(imageY1 + j)) continue;
-            for (i = 0; i < imageSX; i++) {
-                uint16_t &dst = m_vram16[(1024 * resolveVramY(imageY1 + j)) + ((imageX1 + i) & VRAM_X_MASK)];
-                if (getCheckMask() && (dst & 0x8000)) continue;
-                dst = m_vram16[(1024 * resolveVramY(imageY0 + j)) + ((imageX0 + i) & VRAM_X_MASK)] | getSetMask16();
-            }
-        }
-
-        m_doVSyncUpdate = true;
-
-        return;
-    }
-
-    if (imageSX & 1) {
-        // not dword aligned? slower func
-        uint16_t *SRCPtr, *DSTPtr;
-        uint16_t LineOffset;
-
-        SRCPtr = m_vram16 + (1024 * imageY0) + imageX0;
-        DSTPtr = m_vram16 + (1024 * imageY1) + imageX1;
-
-        LineOffset = 1024 - imageSX;
-
-        for (j = 0; j < imageSY; j++) {
-            for (i = 0; i < imageSX; i++) *DSTPtr++ = *SRCPtr++;
-            SRCPtr += LineOffset;
-            DSTPtr += LineOffset;
-        }
-    } else {
-        // dword aligned
-        uint32_t *SRCPtr, *DSTPtr;
-        uint16_t LineOffset;
-        int dx = imageSX >> 1;
-
-        SRCPtr = (uint32_t *)(m_vram16 + (1024 * imageY0) + imageX0);
-        DSTPtr = (uint32_t *)(m_vram16 + (1024 * imageY1) + imageX1);
-
-        LineOffset = 512 - dx;
-
-        for (j = 0; j < imageSY; j++) {
-            for (i = 0; i < dx; i++) *DSTPtr++ = *SRCPtr++;
-            SRCPtr += LineOffset;
-            DSTPtr += LineOffset;
-        }
-    }
-
-    imageSX += imageX1;
-    imageSY += imageY1;
-
+    if ((prim->sX == prim->dX) && (prim->sY == prim->dY) && !getSetMask16()) return;
+    copyVramRect(m_vram16, *prim, getSetMask16(), getCheckMask());
     m_doVSyncUpdate = true;
 }
 
