@@ -105,7 +105,9 @@ void PCSX::GUI::openUrl(std::string_view url) {
 #include <emscripten/emscripten.h>
 void PCSX::GUI::openUrl(std::string_view url) {
     std::string storage = std::string(url);
+    // clang-format off
     EM_ASM({ Module["pcsxOpenUrl"]?.(UTF8ToString($0)); }, storage.c_str());
+    // clang-format on
 }
 #else
 #include <stdlib.h>
@@ -757,7 +759,9 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
     ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
 #ifdef __EMSCRIPTEN__
     // The keys are the system's, not the ones of the system this was built on.
+    // clang-format off
     io.ConfigMacOSXBehaviors = EM_ASM_INT({ return /^(Mac|iP)/.test(navigator.platform) ? 1 : 0; });
+    // clang-format on
     // SDL has no clipboard in a browser, only a string of its own. clip's gets out of the page.
     platform_io.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { clip::set_text(text); };
     platform_io.Platform_GetClipboardTextFn = [](ImGuiContext*) -> const char* {
