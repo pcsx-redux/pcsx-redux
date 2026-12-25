@@ -103,8 +103,7 @@ void PCSX::SIO1::decodeMessage() {
 void PCSX::SIO1::processMessage(SIOPayload payload) {
     if (!payload.get<DataTransferField>().get<DataTransferData>().hasData()) {
         // It comes after the bytes sent before it, however many of those are still on their way.
-        m_lineMoved = g_emulator->m_cpu->m_regs.cycle;
-        m_lineStates.push_back({m_lineCount + m_line.size(),
+        m_lineStates.push_back({m_lineCount + m_line.size(), g_emulator->m_cpu->m_regs.cycle,
                                 payload.get<FlowControlField>().get<FlowControlDXR>().value,
                                 payload.get<FlowControlField>().get<FlowControlXTS>().value});
         applyLineStates(false);
@@ -133,7 +132,10 @@ void PCSX::SIO1::applyLineStates(bool all) {
     m_lineMoved = std::min(m_lineMoved, cycle);
     if (m_lineChanged > cycle) m_lineChanged = 0;
     while (!m_lineStates.empty()) {
-        const bool late = (cycle - m_lineMoved) > (characterCycles() + g_emulator->m_psxClockSpeed / 30);
+        auto &arrived = m_lineStates.front().arrived;
+        arrived = std::min(arrived, cycle);
+        const uint64_t limit = characterCycles() + g_emulator->m_psxClockSpeed / 30;
+        const bool late = (cycle - std::max(m_lineMoved, arrived)) > limit;
         if (!lineStateDue() && !late) return;
         const auto state = m_lineStates.front();
         const uint32_t lines = (state.dsr ? SR_DSR : 0) | (state.cts ? SR_CTS : 0);

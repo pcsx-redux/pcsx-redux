@@ -785,6 +785,7 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
     // The cycle counter jumps with the state.
     m_nextCharacter = m_lastRead = m_lineMoved = UINT64_MAX;
     m_regs.data = sio1.get<SIO1StateData>().value;
+    applyLineStates(true);
     const uint32_t lines = peerLines();
     m_regs.status = (sio1.get<SIO1StateStatus>().value & ~(SR_RXRDY | SR_DSR | SR_CTS)) | lines;
     m_regs.mode = sio1.get<SIO1StateMode>().value;

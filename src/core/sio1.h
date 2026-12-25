@@ -203,14 +203,14 @@ class SIO1 {
     // when no byte has moved for a while, for a game that waits for the change before it reads those bytes.
     struct LineState {
         uint64_t after;
+        uint64_t arrived;
         bool dsr;
         bool cts;
     };
     std::deque<LineState> m_lineStates;
     bool lineStateDue() { return !m_lineStates.empty() && (m_lineStates.front().after <= m_lineCount); }
     void applyLineStates(bool all);
-    // The last cycle at which a byte left m_line, or a line change came in, and the one of the last change of
-    // DSR or CTS.
+    // The last cycle at which a byte left m_line, and the one of the last change of DSR or CTS.
     uint64_t m_lineMoved = 0;
     uint64_t m_lineChanged = 0;
     // Nothing has been on the line, or nothing could be received, since the last byte.
