@@ -18,7 +18,6 @@
  ***************************************************************************/
 
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -34,6 +33,7 @@
 
 #include "gtest/gtest.h"
 #include "main/main.h"
+#include "test-report.h"
 #include "uv.h"
 
 static const char prefix[] = R"(
@@ -44,14 +44,14 @@ package.path = package.path
     .. ';./?.lua'
 )";
 
-// With PCSX_TEST_REPORT_DIR set, luaunit also writes a JUnit report named after
-// the running gtest into that directory, for the CI summary.
+// When gtest writes an XML report, luaunit also writes a JUnit one named after
+// the running gtest next to it, for the CI summary.
 static std::string suffix() {
     std::string options = "'--verbose'";
-    const char* dir = std::getenv("PCSX_TEST_REPORT_DIR");
+    auto dir = testReportDirectory();
     auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    if (dir && *dir && info) {
-        auto report = std::filesystem::path(dir) / "luaunit";
+    if (!dir.empty() && info) {
+        auto report = dir / "luaunit";
         std::filesystem::create_directories(report);
         report /= std::string(info->test_suite_name()) + "." + info->name() + ".xml";
         options += ", '-o', 'junit', '-n', [==[" + report.generic_string() + "]==]";
