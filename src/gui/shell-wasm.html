@@ -380,7 +380,7 @@
           touchPad();
           // Files picked or dropped while the runtime was still loading are opened now.
           window.pcsxReady = true;
-          (window.pcsxPending || []).splice(0).forEach((list) => loadFiles(list));
+          (window.pcsxPending || []).splice(0).forEach((pending) => loadFiles(...pending));
           // The window layout is only written out every few seconds, so a page about to go away
           // writes the settings once more, which persists them.
           var saveSettings = () => Module.ccall('pcsxSaveSettings', null, [], []);
@@ -1004,7 +1004,8 @@
         window.addEventListener('paste', (e) => {
           if (elsewhere(e)) return;
           var text = e.clipboardData.getData('text/plain');
-          if (text && !missing && globalThis.pcsxReady) Module.ccall('pcsxPaste', null, ['string'], [text]);
+          // Nothing to paste is what pastes then, not something older.
+          if (!missing && globalThis.pcsxReady) Module.ccall('pcsxPaste', null, ['string'], [text]);
           release();
         }, true);
       })();
@@ -1029,12 +1030,13 @@
         note.textContent = why;
         document.getElementById('controls').before(note);
       }
-      function loadFiles(files) {
+      // mayOpen is asked once more when the files are read, which can take a while.
+      function loadFiles(files, mayOpen = () => true) {
         var list = Array.from(files || []);
         if (!list.length) return;
         document.getElementById('loadError')?.remove();
         if (!window.pcsxReady) {
-          (window.pcsxPending = window.pcsxPending || []).push(list);
+          (window.pcsxPending = window.pcsxPending || []).push([list, mayOpen]);
           return;
         }
         var dir = '/tmp/load/' + (loadCount++);
@@ -1048,6 +1050,7 @@
               cueTracks(FS.readFile(dir + '/' + pick.name)).map((t) => t.split(/[\\/]/).pop())
                 .filter((t) => !list.some((f) => f.name.toLowerCase() === t.toLowerCase()));
             if (missing.length) return loadFailed(pick.name + ' also needs ' + missing.join(', ') + '. Pick or drop them together.');
+            if (!mayOpen(pick.name)) return list.forEach((f) => FS.unlink(dir + '/' + f.name));
             addressReplaced = true;
             Module.ccall('pcsxOpenFile', null, ['string'], [dir + '/' + pick.name]);
           })
@@ -1056,11 +1059,11 @@
       // As an installed app: links to this page and files from the system come to the window that is there.
       // Nothing takes the place of a program without asking.
       if (window.launchQueue) launchQueue.setConsumer((launch) => {
-        var started = window.pcsxReady && Module.ccall('pcsxGetCycles', 'number', [], []) > 0;
-        var mayOpen = (what) => !started || confirm('Stop what is running here and open ' + what + '?');
+        var started = () => window.pcsxReady && Module.ccall('pcsxGetCycles', 'number', [], []) > 0, answer;
+        var mayOpen = (what) => !started() || (answer ??= confirm('Stop what is running here and open ' + what + '?'));
         if (launch.files && launch.files.length) {
           Promise.all(launch.files.map((handle) => handle.getFile())).then((files) => {
-            if (mayOpen(files.map((f) => f.name).join(', '))) loadFiles(files);
+            if (mayOpen(files.map((f) => f.name).join(', '))) loadFiles(files, mayOpen);
           }).catch((e) => loadFailed('Could not open the file: ' + e.message));
           return;
         }

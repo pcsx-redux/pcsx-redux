@@ -101,7 +101,15 @@ await paste();
 if (!await until(() => box === 'from outside, \u00e9')) await quit(1, `Pasted: "${box}"`);
 await paste();
 if (!await until(() => box === 'from outside, \u00e9from outside, \u00e9')) await quit(1, `Pasted twice: "${box}"`);
-console.log('A text from outside pastes.');
+await page.send('Runtime.evaluate', { awaitPromise: true, userGesture: true, expression: `new Promise((resolve) => {
+  const canvas = document.createElement('canvas');
+  canvas.toBlob((blob) => navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(resolve));
+})` });
+box = '';
+await paste();
+await sleep(500);
+if (box) await quit(1, `A picture pasted as "${box}".`);
+console.log('A text from outside pastes, and only a text.');
 
 const asked = () => until(() => page.evaluate(`(() => {
   const act = document.querySelector('#ask[open] a, #ask[open] button');
