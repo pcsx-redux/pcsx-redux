@@ -216,6 +216,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\twomb-vram.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\unaligned.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\sstate-adpcm.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
