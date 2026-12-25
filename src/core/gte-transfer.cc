@@ -128,5 +128,5 @@ void PCSX::GTE::SWC2(uint32_t code) {
         g_emulator->m_cpu->exception(R3000Acpu::Exception::StoreAddressError, g_emulator->m_cpu->m_inDelaySlot);
         return;
     }
-    g_emulator->m_mem->write32(addr, MFC2(static_cast<int>(_Rt_)));
+    g_emulator->m_mem->write32(addr, MFC2(static_cast<int>(_Rt_)), true);
 }

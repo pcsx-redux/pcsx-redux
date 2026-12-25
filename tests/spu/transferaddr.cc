@@ -119,6 +119,14 @@ class SPUTransferAddress : public ::testing::Test {
         return ::testing::AssertionFailure() << diffs << " bytes differ, first at " << first;
     }
 
+    // c_new through the data port, and time for it to land.
+    void byHand() {
+        for (uint16_t v : c_new) m_spu->writeRegister(H_SPUdata, v);
+        m_spu->writeRegister(H_SPUctrl, 0x8010);
+        m_emulator->m_cpu->m_regs.cycle += 3 * 768;
+        m_spu->writeRegister(H_SPUctrl, 0x8000);
+    }
+
     TestSystem m_system;
     std::unique_ptr<PCSX::Emulator> m_emulator;
     std::unique_ptr<PCSX::SPU::impl> m_spu;
@@ -131,20 +139,12 @@ class SPUTransferAddress : public ::testing::Test {
 
 TEST_F(SPUTransferAddress, StartsAtZero) { EXPECT_EQ(m_spu->getTransferAddr(), 0u); }
 
-// Each of the next four checks the address before it moves sound RAM, so an address outside it
+// Each of the next three checks the address before it moves sound RAM, so an address outside it
 // fails the test instead of indexing past spuMem.
-TEST_F(SPUTransferAddress, DataPortReadsFromTheStart) {
-    ASSERT_EQ(m_spu->getTransferAddr(), 0u);
-    memcpy(m_ram, c_old, sizeof(c_old));
-    for (uint16_t v : c_old) EXPECT_EQ(m_spu->readRegister(H_SPUdata), v);
-    // Four halfwords on.
-    EXPECT_EQ(m_spu->getTransferAddr(), 8u);
-}
-
 TEST_F(SPUTransferAddress, DataPortWritesFromTheStart) {
     ASSERT_EQ(m_spu->getTransferAddr(), 0u);
     memcpy(m_ram, c_old, sizeof(c_old));
-    for (uint16_t v : c_new) m_spu->writeRegister(H_SPUdata, v);
+    byHand();
     EXPECT_EQ(memcmp(m_ram, c_new, sizeof(c_new)), 0);
     EXPECT_EQ(m_spu->getTransferAddr(), 8u);
 }
@@ -177,7 +177,9 @@ TEST_F(SPUTransferAddress, AnOldStateLoadsAtZero) {
     m_spu->load(*state);
     ASSERT_EQ(m_spu->getTransferAddr(), 0u);
     memcpy(m_ram, c_old, sizeof(c_old));
-    EXPECT_EQ(m_spu->readRegister(H_SPUdata), c_old[0]);
+    uint16_t out[4] = {};
+    m_spu->readDMAMem(out, 4);
+    EXPECT_EQ(memcmp(out, c_old, sizeof(c_old)), 0);
 }
 
 // A saved address inside sound RAM loads as it was saved, up to the last one the register can set.
@@ -193,11 +195,12 @@ TEST_F(SPUTransferAddress, AStateKeepsItsAddress) {
     }
 }
 
-// The data port moves the address on past the last one the register can set, up to 7FFFEh, and a
+// A transfer moves the address on past the last one the register can set, up to 7FFFEh, and a
 // state saved there loads as saved too.
-TEST_F(SPUTransferAddress, AStateKeepsADataPortAddress) {
+TEST_F(SPUTransferAddress, AStateKeepsATransferAddress) {
     m_spu->writeRegister(H_SPUaddr, 0xffff);
-    for (int i = 0; i < 3; i++) m_spu->readRegister(H_SPUdata);
+    uint16_t out[3];
+    m_spu->readDMAMem(out, 3);
     ASSERT_EQ(m_spu->getTransferAddr(), 0x7fffeu);
     auto state = std::make_unique<PCSX::SaveStates::SPU>();
     m_spu->save(*state);

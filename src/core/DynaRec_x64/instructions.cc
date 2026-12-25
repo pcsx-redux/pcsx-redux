@@ -769,10 +769,10 @@ void DynaRecCPU::recompileLoadWithDelay(uint32_t code, LoadDelayDependencyType t
 
     switch (size) {
         case 8:
-            callMemoryFunc(&PCSX::Memory::read8);
+            callRead8();
             break;
         case 16:
-            callMemoryFunc(&PCSX::Memory::read16);
+            callRead16();
             break;
         case 32:
             callRead32();
@@ -810,14 +810,13 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
         return;
     }
 
-    // If we won't emulate the load delay, make sure to cancel any pending loads that might trample the value
-    maybeCancelDelayedLoad(_Rt_);
-
     if (m_gprs[_Rs_].isConst()) {  // Store the address in arg2
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
         const auto pointer = directRead(addr);
 
         if (pointer != nullptr && (_Rt_) != 0 && !PCSX::g_emulator->m_mem->loadFillsScratchpad(addr)) {
+            // If we won't emulate the load delay, make sure to cancel any pending loads that might trample the value
+            maybeCancelDelayedLoad(_Rt_);
             allocateRegWithoutLoad(_Rt_);
             m_gprs[_Rt_].setWriteback(true);
             load<size, signExtend>(m_gprs[_Rt_].allocatedReg, pointer);
@@ -834,10 +833,10 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
 
     switch (size) {
         case 8:
-            callMemoryFunc(&PCSX::Memory::read8);
+            callRead8();
             break;
         case 16:
-            callMemoryFunc(&PCSX::Memory::read16);
+            callRead16();
             break;
         case 32:
             callRead32();
@@ -845,6 +844,7 @@ void DynaRecCPU::recompileLoad(uint32_t code) {
     }
 
     if (_Rt_) {
+        maybeCancelDelayedLoad(_Rt_);  // Not before the call: with a bus error, the pending load lands
         allocateRegWithoutLoad(_Rt_);  // Allocate $rt after calling the read function, otherwise call() might flush it.
         m_gprs[_Rt_].setWriteback(true);
 
@@ -876,8 +876,8 @@ void DynaRecCPU::recompileUnalignedLoad(uint32_t code) {
         allocateReg(_Rs_);                                       // Allocate address reg
         gen.moveAndAdd(arg1, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address in arg1
     }
-    call(left ? lwlReadWrapper : lwrReadWrapper);  // Read from the aligned address, result in eax
-    if (_Rt_ == 0) return;                         // The read is done for its side-effects only
+    callAccess(left ? lwlReadWrapper : lwrReadWrapper);  // Read from the aligned address, result in eax
+    if (_Rt_ == 0) return;                               // The read is done for its side-effects only
 
     // The mask to be applied to $rt (top 32 bits) and the shift to be applied to the read memory value (low 32 bits)
     // Depending on the low 2 bits of the unaligned address
@@ -986,7 +986,7 @@ void DynaRecCPU::recSB(uint32_t code) {
         }
 
         gen.mov(arg2, addr);  // Address to write to in arg2 TODO: Optimize
-        callMemoryFunc(&PCSX::Memory::write8);
+        callWrite(&PCSX::Memory::write8);
     }
 
     else {
@@ -999,7 +999,7 @@ void DynaRecCPU::recSB(uint32_t code) {
 
         allocateReg(_Rs_);
         gen.moveAndAdd(arg2, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address to write to in arg2   TODO: Optimize
-        callMemoryFunc(&PCSX::Memory::write8);
+        callWrite(&PCSX::Memory::write8);
     }
 }
 
@@ -1028,7 +1028,7 @@ void DynaRecCPU::recSH(uint32_t code) {
         }
 
         gen.mov(arg2, addr);  // Address to write to in arg2   TODO: Optimize
-        callMemoryFunc(&PCSX::Memory::write16);
+        callWrite(&PCSX::Memory::write16);
     }
 
     else {
@@ -1041,7 +1041,7 @@ void DynaRecCPU::recSH(uint32_t code) {
 
         allocateReg(_Rs_);
         gen.moveAndAdd(arg2, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address to write to in arg2   TODO: Optimize
-        callMemoryFunc(&PCSX::Memory::write16);
+        callWrite(&PCSX::Memory::write16);
     }
 }
 
@@ -1071,7 +1071,7 @@ void DynaRecCPU::recSW(uint32_t code) {
 
         gen.mov(arg2, addr);  // Address to write to in arg2   TODO: Optimize
         if (usesArgumentRegisters(addr, true)) syncArgumentRegisters();
-        callMemoryFunc(&PCSX::Memory::write32);
+        callWrite(&PCSX::Memory::write32);
     }
 
     else {
@@ -1085,7 +1085,7 @@ void DynaRecCPU::recSW(uint32_t code) {
         allocateReg(_Rs_);
         gen.moveAndAdd(arg2, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address to write to in arg2   TODO: Optimize
         syncArgumentRegisters();
-        callMemoryFunc(&PCSX::Memory::write32);
+        callWrite(&PCSX::Memory::write32);
     }
 }
 
@@ -1107,7 +1107,7 @@ void DynaRecCPU::recSWL(uint32_t code) {
 
         gen.mov(arg1, address);  // Unaligned address in arg1
         gen.mov(arg2, eax);      // Address to write to in arg2
-        call(swlWriteWrapper);
+        callAccess(swlWriteWrapper);
     } else if (m_gprs[_Rs_].isConst()) {  // Only address is constant
         const uint32_t address = m_gprs[_Rs_].val + _Imm_;
         const uint32_t alignedAddress = address & ~3;
@@ -1123,7 +1123,7 @@ void DynaRecCPU::recSWL(uint32_t code) {
         gen.mov(arg2, m_gprs[_Rt_].allocatedReg);                // Move rt to arg2
         gen.shr(arg2, shift);                                    // Shift rt value
         gen.or_(arg2, eax);                                      // Or with read value
-        call(swlWriteWrapper);                                   // Write back
+        callAccess(swlWriteWrapper);                             // Write back
     } else if (m_gprs[_Rt_].isConst()) {                         // Only previous rt value is constant
         allocateReg(_Rs_);                                       // Allocate address reg
         gen.moveAndAdd(arg1, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address in arg1
@@ -1155,7 +1155,7 @@ void DynaRecCPU::recSWL(uint32_t code) {
             gen.mov(arg1, arg4);
         }
 
-        call(swlWriteWrapper);
+        callAccess(swlWriteWrapper);
     } else {                                                     // Nothing is constant
         allocateReg(_Rs_);                                       // Allocate address reg
         gen.moveAndAdd(arg1, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address in arg1
@@ -1187,7 +1187,7 @@ void DynaRecCPU::recSWL(uint32_t code) {
             gen.mov(arg1, arg4);
         }
 
-        call(swlWriteWrapper);
+        callAccess(swlWriteWrapper);
     }
 }
 
@@ -1209,7 +1209,7 @@ void DynaRecCPU::recSWR(uint32_t code) {
 
         gen.mov(arg1, address);  // Unaligned address in arg1
         gen.mov(arg2, eax);      // Address to write to in arg2
-        call(swrWriteWrapper);
+        callAccess(swrWriteWrapper);
     } else if (m_gprs[_Rs_].isConst()) {  // Only address is constant
         const uint32_t address = m_gprs[_Rs_].val + _Imm_;
         const uint32_t alignedAddress = address & ~3;
@@ -1225,7 +1225,7 @@ void DynaRecCPU::recSWR(uint32_t code) {
         gen.mov(arg2, m_gprs[_Rt_].allocatedReg);                // Move rt to arg2
         gen.shlImm(arg2, shift);                                 // Shift rt value
         gen.or_(arg2, eax);                                      // Or with read value
-        call(swrWriteWrapper);                                   // Write back
+        callAccess(swrWriteWrapper);                             // Write back
     } else if (m_gprs[_Rt_].isConst()) {                         // Only previous rt value is constant
         allocateReg(_Rs_);                                       // Allocate address reg
         gen.moveAndAdd(arg1, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address in arg1
@@ -1257,7 +1257,7 @@ void DynaRecCPU::recSWR(uint32_t code) {
             gen.mov(arg1, arg4);
         }
 
-        call(swrWriteWrapper);
+        callAccess(swrWriteWrapper);
     } else {                                                     // Nothing is constant
         allocateReg(_Rs_);                                       // Allocate address reg
         gen.moveAndAdd(arg1, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address in arg1
@@ -1289,7 +1289,7 @@ void DynaRecCPU::recSWR(uint32_t code) {
             gen.mov(arg1, arg4);
         }
 
-        call(swrWriteWrapper);
+        callAccess(swrWriteWrapper);
     }
 }
 
@@ -1442,6 +1442,23 @@ bool DynaRecCPU::emitAlignmentCheck(uint32_t code, uint32_t size, Exception e) {
     emitExceptionExit(cause);
     gen.endCold();
     return true;
+}
+
+// This goes after the call for a guest load or store. It leaves the block if the access took a data bus error, and
+// keeps what the call returned otherwise. Nothing the instruction does to the registers may come before it, and the
+// load before the instruction still lands.
+void DynaRecCPU::emitBusErrorCheck() {
+    const auto takenOffset = (uintptr_t)&m_busErrorTaken - (uintptr_t)this;
+    Label fault;
+    gen.cmp(Xbyak::util::byte[contextPointer + takenOffset], 0);
+    gen.jne(fault, Xbyak::CodeGenerator::T_NEAR);
+
+    gen.beginCold();
+    gen.L(fault);
+    gen.mov(Xbyak::util::byte[contextPointer + takenOffset], 0);
+    syncRegisters(1, 31);
+    emitExceptionExit(static_cast<uint32_t>(Exception::DataBusError) << 2);
+    gen.endCold();
 }
 
 // Raises a coprocessor unusable exception, and leaves the block, if SR.CUz is clear, or with userModeOnly, if
@@ -2104,7 +2121,7 @@ void DynaRecCPU::recMTHI(uint32_t code) {
 void DynaRecCPU::recException(Exception e) {
     m_pcWrittenBack = true;
     m_stopCompiling = true;
-    m_linkedPC = std::nullopt;  // The exception replaces the PC that a branch before us linked to
+    m_linkedPC = std::nullopt;       // The exception replaces the PC that a branch before us linked to
     if (m_inDelaySlot) flushRegs();  // targetsNextInstruction may look at what the branch compared
     prepareForCall();
     emitExceptionCall(static_cast<uint32_t>(e) << 2);
@@ -2124,7 +2141,9 @@ void DynaRecCPU::emitExceptionCall(uint32_t cause) {
     loadThisPointer(arg1.cvt64());
     gen.moveImm(arg2, cause);
     gen.moveImm(arg3, m_inDelaySlot ? m_slotBranchPC | 1 : 0);
-    gen.mov(dword[contextPointer + PC_OFFSET], m_instructionPC);
+    // The PC of a data bus error is the instruction after it
+    const bool dbe = cause == (static_cast<uint32_t>(Exception::DataBusError) << 2);
+    gen.mov(dword[contextPointer + PC_OFFSET], m_instructionPC + (dbe ? 4 : 0));
     gen.callFunc(exceptionWrapper);
 }
 

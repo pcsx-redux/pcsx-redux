@@ -72,8 +72,8 @@ struct State {
     Queue commandexecuting;
     Queue responsefifo0;
     Queue responsefifo1;
-    int32_t xaleft[2] = {};
-    int32_t xaright[2] = {};
+    int32_t xaleft[3] = {};
+    int32_t xaright[3] = {};
     bool sectorreadsinceseek = false;
     bool scexcountersreset = false;
     uint64_t strictreadcount = 0;
@@ -87,6 +87,7 @@ struct State {
     uint64_t skipcommandcycle = 0;
     uint8_t unlockstep = 0;
     bool unlocked = false;
+    uint8_t xaHeader = 0;
     uint64_t spinupuntil = 0;
 };
 
@@ -156,8 +157,8 @@ CDRom bind(State& s) {
                                        CDQueueHasValue{s.responsefifo1.hasValue}, CDQueueHitMax{s.responsefifo1.hitMax},
                                        CDQueuePayloadSize{s.responsefifo1.payloadSize},
                                        CDQueuePayloadIndex{s.responsefifo1.payloadIndex}}},
-        CDXALeft{CDADPCM{CDADPCMY0{s.xaleft[0]}, CDADPCMY1{s.xaleft[1]}}},
-        CDXARight{CDADPCM{CDADPCMY0{s.xaright[0]}, CDADPCMY1{s.xaright[1]}}},
+        CDXALeft{CDADPCM{CDADPCMY0{s.xaleft[0]}, CDADPCMY1{s.xaleft[1]}, CDADPCMFraction{s.xaleft[2]}}},
+        CDXARight{CDADPCM{CDADPCMY0{s.xaright[0]}, CDADPCMY1{s.xaright[1]}, CDADPCMFraction{s.xaright[2]}}},
         CDSectorReadSinceSeek{s.sectorreadsinceseek},
         CDScexCountersReset{s.scexcountersreset},
         CDStrictReadCount{s.strictreadcount},
@@ -173,6 +174,7 @@ CDRom bind(State& s) {
         CDHasSkipCommands{},
         CDUnlockStep{s.unlockstep},
         CDUnlocked{s.unlocked},
+        CDXAHeader{s.xaHeader},
         CDSpinUpUntil{s.spinupuntil},
     };
 }
@@ -252,8 +254,10 @@ void fill(State& s) {
     s.responsefifo1.payloadIndex = 32;
     s.xaleft[0] = -332598;
     s.xaleft[1] = -340517;
+    s.xaleft[2] = -341003;
     s.xaright[0] = -348436;
     s.xaright[1] = -356355;
+    s.xaright[2] = -356841;
     s.sectorreadsinceseek = true;
     s.scexcountersreset = true;
     s.strictreadcount = 0x123456789abcdefull;
@@ -264,6 +268,7 @@ void fill(State& s) {
     s.skipplayed = 201;
     s.unlockstep = 5;
     s.unlocked = true;
+    s.xaHeader = 0x24;
     s.spinupuntil = 0x1122334455667788ull;
     s.firstsectorplayed = true;
     s.skipcommands = 300;
@@ -363,8 +368,10 @@ TEST(SaveStateCDRom, EveryFieldRoundTrips) {
     EXPECT_EQ(out.responsefifo1.payloadIndex, in.responsefifo1.payloadIndex) << "responsefifo1.payloadIndex";
     EXPECT_EQ(out.xaleft[0], in.xaleft[0]) << "xaleft[0]";
     EXPECT_EQ(out.xaleft[1], in.xaleft[1]) << "xaleft[1]";
+    EXPECT_EQ(out.xaleft[2], in.xaleft[2]) << "xaleft[2]";
     EXPECT_EQ(out.xaright[0], in.xaright[0]) << "xaright[0]";
     EXPECT_EQ(out.xaright[1], in.xaright[1]) << "xaright[1]";
+    EXPECT_EQ(out.xaright[2], in.xaright[2]) << "xaright[2]";
     EXPECT_EQ(out.sectorreadsinceseek, in.sectorreadsinceseek) << "sectorreadsinceseek";
     EXPECT_EQ(out.scexcountersreset, in.scexcountersreset) << "scexcountersreset";
     EXPECT_EQ(out.strictreadcount, in.strictreadcount) << "strictreadcount";
@@ -375,6 +382,7 @@ TEST(SaveStateCDRom, EveryFieldRoundTrips) {
     EXPECT_EQ(out.skipplayed, in.skipplayed) << "skipplayed";
     EXPECT_EQ(out.unlockstep, in.unlockstep) << "unlockstep";
     EXPECT_EQ(out.unlocked, in.unlocked) << "unlocked";
+    EXPECT_EQ(out.xaHeader, in.xaHeader) << "xaHeader";
     EXPECT_EQ(out.spinupuntil, in.spinupuntil) << "spinupuntil";
     EXPECT_EQ(out.firstsectorplayed, in.firstsectorplayed) << "firstsectorplayed";
     EXPECT_EQ(out.skipcommands, in.skipcommands) << "skipcommands";

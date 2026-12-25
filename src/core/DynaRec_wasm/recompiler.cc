@@ -226,8 +226,9 @@ int32_t DynaRecCPU::slowRead(uint32_t address, uint32_t width) {
         return int32_t(WasmJit::Result::CantStart);
     }
     InstructionScope inInstruction(cpu.m_inInstruction);
-    cpu.armBusError();
-    cpu.m_value = width == 1 ? mem.read8(address) : width == 2 ? mem.read16(address) : mem.read32(address);
+    cpu.m_value = width == 1   ? mem.read8(address, true)
+                  : width == 2 ? mem.read16(address, true)
+                               : mem.read32(address, PCSX::Memory::ReadType::Guest);
     if (!cpu.busError()) {
         // The fragment has it, and goes on.
         cpu.m_delayedLoadInfo[cpu.m_currentDelayedLoad ^ 1].active = false;
@@ -245,13 +246,12 @@ int32_t DynaRecCPU::slowWrite(uint32_t address, uint32_t width, uint32_t value) 
     cpu.m_clean = false;
     {
         InstructionScope inInstruction(cpu.m_inInstruction);
-        cpu.armBusError();
         if (width == 1) {
-            mem.write8(address, value);
+            mem.write8(address, value, true);
         } else if (width == 2) {
-            mem.write16(address, value);
+            mem.write16(address, value, true);
         } else {
-            mem.write32(address, value);
+            mem.write32(address, value, true);
         }
         cpu.busError();
     }

@@ -25,8 +25,10 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <vector>
 
+#include "core/decode_xa.h"
 #include "gtest/gtest.h"
 #include "spu/adpcm.h"
 #include "supportpsx/adpcm.h"
@@ -111,7 +113,7 @@ TEST(SPUAdpcmDecode, keyOnKeepsTheHistoryOfTheLastDecodedGroup) {
     History history = {};
     for (int block = 0; block < 4; block++) {
         old.resize(old.size() + 28);
-        PCSX::ADPCM::Decoder::decodeSPUSamples(ram + block * 16, history, &*old.end() - 28);
+        PCSX::ADPCM::Decoder::decodeSPUSamples(ram + block * 16, history, old.data() + old.size() - 28);
     }
 
     struct Case {
@@ -139,6 +141,64 @@ TEST(SPUAdpcmDecode, keyOnKeepsTheHistoryOfTheLastDecodedGroup) {
     }
 }
 
+// From the middle of a block there are three groups left, the first with the header it finds there (SCPH-1001,
+// 5501 and 7001, nugget tests/spu/mid-block).
+TEST(SPUAdpcmDecode, fromTheMiddleOfABlock) {
+    uint8_t ram[16 * 4] = {};
+    for (int block = 0; block < 4; block++) {
+        ram[block * 16] = 0x15 + block * 0x11;
+        for (int i = 0; i < 14; i++) ram[block * 16 + 2 + i] = kMixed[(i * 3 + block) % 14];
+        // A header with a loop start, and an end that does not count.
+        ram[block * 16 + 8] = 0x43 - block;
+        ram[block * 16 + 9] = 5;
+    }
+    ram[16 * 2 + 1] = 3;
+    History history = {};
+    std::vector<int32_t> expected;
+    const auto expect = [&](int block, uint8_t header, int first, int last) {
+        uint8_t data[16];
+        std::copy_n(ram + block * 16, 16, data);
+        data[0] = header;
+        for (int group = first; group <= last; group++) {
+            int32_t samples[4];
+            PCSX::ADPCM::Decoder::decodeSPUGroup(data, group, history, samples);
+            expected.insert(expected.end(), samples, samples + 4);
+        }
+    };
+    const auto expectMiddle = [&](int block) {
+        expect(block, ram[block * 16 + 8], 4, 4);
+        expect(block, ram[block * 16], 5, 6);
+    };
+    expectMiddle(1);
+    expect(2, ram[16 * 2], 0, 6);
+    expectMiddle(3);
+
+    AdpcmDecoder decoder;
+    decoder.setStart(ram + 16 + 8);
+    decoder.setLoop(ram);
+    decoder.keyOn();
+    decoder.enterFirstBlock(ram);
+    std::vector<int32_t> samples;
+    for (int group = 0; group < 3 + 7 + 3; group++) {
+        decoder.latchLoopStart(true);
+        if (group == 5) decoder.setLoop(ram + 16 * 3 + 8);
+        EXPECT_EQ(decoder.readGroup(ram, true), group == 2 || group == 9 || group == 12) << group;
+        EXPECT_EQ(decoder.block() - ram, group < 3 ? 16 : group < 10 ? 32 : 48) << group;
+        // The interrupt goes by the header that was read.
+        EXPECT_EQ(decoder.reads(ram + 16 * 3 + 8), group == 10) << group;
+        EXPECT_EQ(decoder.reads(ram + 16 * 3), group > 10) << group;
+        for (int i = 0; i < 4; i++) samples.push_back(decoder.takeSample());
+    }
+    EXPECT_EQ(samples, expected);
+    // The loop start found there is the block's.
+    decoder.setCurr(nullptr);
+    decoder.setLoop(ram + 16 * 3 + 8);
+    decoder.keyOn();
+    decoder.setCurr(AdpcmDecoder::kStopped);
+    decoder.readGroup(ram, false);
+    EXPECT_EQ(decoder.loop() - ram, 16 * 3);
+}
+
 // The decoder behind the sample player and Lua rounds like the voices do.
 TEST(SPUAdpcmDecode, sharedWithTheBlockDecoder) {
     PCSX::ADPCM::Decoder decoder;
@@ -153,4 +213,83 @@ TEST(SPUAdpcmDecode, sharedWithTheBlockDecoder) {
     decoder.decodeSPUBlock(block, samples);
     EXPECT_EQ(samples[0], 0);
     EXPECT_EQ(samples[1], -128);
+}
+
+// XA units keep six more bits in the feedback loop, look at two bits of the filter, and leave
+// -64 or 0 for shifts 13 to 15.
+TEST(XAAdpcmDecode, unitsRoundWithSixMoreBits) {
+    using Decoder = PCSX::ADPCM::Decoder;
+    auto decodeXA = [](uint8_t header) {
+        std::array<int32_t, 2> history = {};
+        std::vector<int32_t> samples(28);
+        auto expand = [](unsigned i) -> int32_t {
+            return static_cast<int16_t>(((kMixed[i / 2] >> ((i & 1) * 4)) & 15) << 12);
+        };
+        Decoder::decodeXASamples(header, expand, history, samples.data(), 1);
+        return samples;
+    };
+    const std::vector<int32_t> filter2 = {80,   47,   -28,  -24,  -117, -255, -490, -658, -705, -699,
+                                          -684, -613, -625, -706, -808, -863, -942, -895, -795, -686,
+                                          -650, -579, -544, -556, -460, -423, -339, -233};
+    EXPECT_EQ(decodeXA(0x28), filter2);
+    EXPECT_EQ(decodeXA(0x68), filter2);
+    EXPECT_EQ(decodeXA(0x18),
+              (std::vector<int32_t>{80,   -21,  -68,  0,    -96, -154, -272, -239, -145, -104, -97, -43, -120, -193,
+                                    -229, -199, -234, -124, -68, -48,  -109, -70,  -98,  -140, -35, -81, -28,  6}));
+    EXPECT_EQ(decodeXA(0x0e), (std::vector<int32_t>{0,   -64, -64, 0, -64, -64, -64, 0, 0,   0,   0, 0,   -64, -64,
+                                                    -64, 0,   -64, 0, 0,   0,   -64, 0, -64, -64, 0, -64, 0,   0}));
+}
+
+namespace {
+
+using Header = std::array<uint8_t, 16>;
+
+// A sector of noise. Its first sound group has 24h to 27h in every copy of its header, and the
+// second one `header`.
+std::vector<int16_t> decodeXASector(bool eightBits, const Header &header) {
+    std::vector<uint8_t> sector(8 + 2324);
+    sector[3] = sector[7] = eightBits ? 0x10 : 0x00;
+    uint32_t rng = 0x13579bdf;
+    for (size_t i = 8; i < sector.size(); i++) {
+        rng = rng * 1664525 + 1013904223;
+        sector[i] = rng >> 24;
+    }
+    for (unsigned i = 0; i < 16; i++) sector[8 + i] = 0x24 + (i & 3);
+    std::copy(header.begin(), header.end(), sector.begin() + 8 + 128);
+    auto xa = std::make_unique<xa_decode_t>();
+    EXPECT_EQ(xa_decode_sector(xa.get(), sector.data(), 1), 0);
+    return {xa->pcm, xa->pcm + 28 * (eightBits ? 4 : 8) * 2};
+}
+
+Header rows(std::array<uint8_t, 4> a, std::array<uint8_t, 4> b, std::array<uint8_t, 4> c, std::array<uint8_t, 4> d) {
+    Header header;
+    std::copy(a.begin(), a.end(), header.begin());
+    std::copy(b.begin(), b.end(), header.begin() + 4);
+    std::copy(c.begin(), c.end(), header.begin() + 8);
+    std::copy(d.begin(), d.end(), header.begin() + 12);
+    return header;
+}
+
+}  // namespace
+
+// Each damaged header and the one a SCPH-7001 decoded it as.
+TEST(XAAdpcmDecode, headerCopiesThatDisagree) {
+    const std::array<uint8_t, 4> a = {0x23, 0x24, 0x25, 0x26}, b = {0x11, 0x12, 0x13, 0x14};
+    const std::array<uint8_t, 4> c = {0x01, 0x02, 0x03, 0x04}, d = {0x31, 0x32, 0x33, 0x34};
+    const auto all = [](uint8_t v) { return std::array<uint8_t, 4>{v, v, v, v}; };
+    // 4-bit audio: two copies each, for the first four blocks and for the last four.
+    EXPECT_EQ(decodeXASector(false, rows(c, b, a, d)),
+              decodeXASector(false, rows(all(0x27), all(0x27), all(0x27), all(0x27))));
+    EXPECT_EQ(decodeXASector(false, rows(a, a, b, d)), decodeXASector(false, rows(a, a, all(0x26), all(0x26))));
+    EXPECT_EQ(decodeXASector(false, rows(b, c, a, a)), decodeXASector(false, rows(all(0x27), all(0x27), a, a)));
+    EXPECT_EQ(decodeXASector(false, rows(a, a, a, {0x23, 0x32, 0x25, 0x26})),
+              decodeXASector(false, rows(a, a, {0x23, 0x23, 0x25, 0x26}, {0x23, 0x23, 0x25, 0x26})));
+    // 8-bit audio: four copies.
+    EXPECT_EQ(decodeXASector(true, rows(c, b, a, d)),
+              decodeXASector(true, rows(all(0x27), all(0x27), all(0x27), all(0x27))));
+    EXPECT_EQ(decodeXASector(true, rows(a, a, b, d)), decodeXASector(true, rows(a, a, a, a)));
+    EXPECT_EQ(decodeXASector(true, rows(c, b, a, a)), decodeXASector(true, rows(a, a, a, a)));
+    EXPECT_EQ(decodeXASector(true, rows(b, b, a, a)),
+              decodeXASector(true, rows(all(0x27), all(0x27), all(0x27), all(0x27))));
+    EXPECT_EQ(decodeXASector(true, rows({0x01, 0x24, 0x25, 0x26}, a, a, a)), decodeXASector(true, rows(a, a, a, a)));
 }

@@ -841,8 +841,9 @@ runner.init({
                         return;
                     }
                     const double frameSamples = c_sampleRate / 60.0;
-                    hidden = !hidden && !emulator->frameStepPending() && ahead + frameSamples <= lead &&
-                             ahead >= -realign && now - callbackStart + 2.0 * s_frameMs <= c_maxPairMs;
+                    hidden = !hidden && frame + 1 < c_maxFramesPerCallback && !emulator->frameStepPending() &&
+                             ahead + frameSamples <= lead && ahead >= -realign &&
+                             now - callbackStart + 2.0 * s_frameMs <= c_maxPairMs;
                     emulator->hideFrames(hidden);
                     oneIteration();
                     emulator->hideFrames(false);

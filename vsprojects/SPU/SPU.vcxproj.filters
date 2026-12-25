@@ -18,6 +18,9 @@
     <ClCompile Include="..\..\src\spu\xa.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\spu\xa-resampler.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\spu\spu.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -83,6 +86,9 @@
     <ClInclude Include="..\..\src\spu\interface.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\spu\transfer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\spu\types.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -99,6 +105,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\spu\noise.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\spu\xa-resampler.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\spu\overlay.h">
