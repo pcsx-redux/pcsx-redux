@@ -1,5 +1,5 @@
 /***************************************************************************
- *   Copyright (C) 2023 PCSX-Redux authors                                 *
+ *   Copyright (C) 2026 PCSX-Redux authors                                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -312,16 +312,12 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     void psxNULL(uint32_t code);
     void psxUserFetchError(uint32_t code);
     bool userAddressError(uint32_t addr, Exception e);
-    // A load or store arms the memory map for a data bus error just before its access; busError()
-    // disarms it and raises DBE if the access took one. EPC is the instruction after the access, as
-    // on silicon, and nothing is loaded or stored.
-    void armBusError() { PCSX::g_emulator->m_mem->m_busErrorArmed = true; }
+    // After every load or store: raises DBE if the access took a data bus error. EPC is the instruction after the
+    // access, as on silicon, and nothing is loaded or stored.
     bool busError() {
-        auto& mem = *PCSX::g_emulator->m_mem;
-        mem.m_busErrorArmed = false;
-        if (!mem.m_busErrorTaken) [[likely]]
+        if (!m_busErrorTaken) [[likely]]
             return false;
-        mem.m_busErrorTaken = false;
+        m_busErrorTaken = false;
         PCSX::g_system->log(PCSX::LogClass::CPU, _("Data bus error from 0x%08x\n"), m_regs.pc - 4);
         exception(Exception::DataBusError, m_inDelaySlot);
         return true;
@@ -373,7 +369,6 @@ class InterpretedCPU : public PCSX::R3000Acpu {
         gteStall();
         // An unaligned store faults in GTE::SWC2 before it reads the register.
         if (((m_regs.GPR.r[_Rs_] + _Imm_) & 3) == 0) gteCheckStaleRead("SWC2", false, _Rt_);
-        armBusError();
         PCSX::g_emulator->m_gte->SWC2(code);
         busError();
     }
@@ -428,8 +423,7 @@ class InterpretedCPU : public PCSX::R3000Acpu {
             PCSX::g_emulator->m_gte->LWC2(code);
             return;
         }
-        armBusError();
-        const uint32_t value = PCSX::g_emulator->m_mem->read32(addr);
+        const uint32_t value = PCSX::g_emulator->m_mem->read32(addr, PCSX::Memory::ReadType::Guest);
         if (busError()) return;
         gteQueueWrite(false, _Rt_, value);
     }

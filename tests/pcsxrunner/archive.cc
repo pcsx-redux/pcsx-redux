@@ -548,6 +548,27 @@ PCSX.quit(0)
     EXPECT_EQ(run(), 0);
 }
 
+// One package's file gives a false, which is no module and runs again: the other package keeps its own.
+TEST_F(ArchiveFilesTest, RequireSiblingOfAFalseOne) {
+    const char* main = "return function() local child = require('child') return child end\n";
+    writeZip("files.zip", {{"pkgA/main.lua", main},
+                           {"pkgA/child.lua", "return { name = 'A' }\n"},
+                           {"pkgB/main.lua", main},
+                           {"pkgB/child.lua", "runs = (runs or 0) + 1\nreturn false\n"},
+                           {"autoexec.lua", R"(
+local a, b = require('pkgA.main'), require('pkgB.main')
+local childA = a()
+assert(b() == false and runs == 1)
+assert(a() == childA)
+assert(b() == false and b() == false and runs == 3)
+assert(a() == childA)
+package.loaded.child = nil
+assert(a() ~= childA)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
 // A package's own file does not replace a module of the same name from elsewhere for others.
 TEST_F(ArchiveFilesTest, RequireStockModuleOfTheSameName) {
     writeZip("files.zip", {{"pkg/main.lua", "return function() local lu = require('common') return lu end\n"},
