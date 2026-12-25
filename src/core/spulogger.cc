@@ -19,6 +19,8 @@
 
 #include "core/spulogger.h"
 
+#include <algorithm>
+
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/spu.h"
