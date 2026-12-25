@@ -302,6 +302,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\report-scratchpad.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\rumble.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sio1-misc.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\sio1-rx.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\srwrite.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\icache.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\irq-branch-slot.cc" />
