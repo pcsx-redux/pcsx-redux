@@ -179,8 +179,6 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
         delayedLoadRef(index, mask) = value;
     }
     // For the GUI dynarec disassembly widget
-    virtual const uint8_t* getBufferPtr() final { return nullptr; }
-    virtual const size_t getBufferSize() final { return 0; }
 
     void psxTestSWInts();
 
