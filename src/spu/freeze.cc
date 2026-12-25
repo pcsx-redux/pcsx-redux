@@ -50,6 +50,7 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     applyDueEvents();
     // The state has the registers as they are written.
     flushLateWrites();
+    settleKeys(PCSX::g_emulator->m_cpu->m_regs.cycle);
     for (unsigned ch = 0; ch < MAXCHAN; ch++) {
         auto& cp = m_envelopeCheckpoint[ch];
         const bool starts = readsStartAddress(ch);
@@ -143,7 +144,6 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     m_noise.saveTo(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
                    spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
 
-    settleKeys(PCSX::g_emulator->m_cpu->m_regs.cycle);
     saveEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
     const Keys keys = m_keysPending ? m_keys : m_keySlot.pending ? m_keySlot.keys : Keys{};
     spu.get<SaveStates::SPUKeysOn>().value = keys.on[0] | uint32_t(keys.on[1] & 0xff) << 16;

@@ -935,6 +935,7 @@ TEST_F(SPUMix, EnvelopeAndSoundAgreeOnAddresses) {
         const int writes[] = {int(random() % 16), int(random() % 16), int(random() % 40)};
         // Reading ENVX brings it up to date, so some rounds do without for a while. Saving a state changes nothing.
         const int from = round % 2 ? 12 : 44, save = round % 3 ? -1 : int(random() % 40);
+        const int off = round % 5 ? -1 : int(8 + random() % 32);
         std::string reads, sounds;
         for (int i = 0; i < 80; i++) {
             // The mixer is where the CPU is, as it is with its thread.
@@ -951,6 +952,7 @@ TEST_F(SPUMix, EnvelopeAndSoundAgreeOnAddresses) {
                 phase = later;
                 write(base + (j ? 14 : 6), address());
             }
+            if (i == off) write(H_SPUoff1, 1 << voice);
             if (i == save) m_spu->save(*state);
             follow();
         }
