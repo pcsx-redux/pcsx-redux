@@ -245,6 +245,8 @@ class SIO1 {
     // The peer sends its clock; it has stopped doing so, being paused for instance, and isn't waited for.
     bool m_peerHasClock = false;
     bool m_peerSilent = false;
+    // It has spoken again: once everything it sent is read, both go on from the clock of the one behind.
+    bool m_alignClocks = false;
     unsigned m_linesSinceClock = 0;
     // Where the last byte or change of a line went either way. For a while after that both stay closer together.
     uint64_t m_lastTraffic = 0;
@@ -259,8 +261,9 @@ class SIO1 {
     void updateClock();
     void sendClock();
     void receiveClock(const PeerClock &clock);
-    uint64_t allowedLead();
-    void waitForClock(uint64_t lead, bool untilMessage);
+    void receiveMessages();
+    uint64_t allowedLead(bool forStat);
+    void waitForClock(bool forStat);
     // The cycles at which STAT.0 and STAT.2 rise for the byte being sent.
     uint64_t m_transmitReady = 0;
     uint64_t m_transmitEnd = 0;

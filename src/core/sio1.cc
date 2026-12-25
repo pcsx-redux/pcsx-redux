@@ -259,6 +259,8 @@ void PCSX::SIO1::startConnection() {
     // A client starts before there is a CPU.
     m_clockUpdated = 0;
     m_peerHasClock = false;
+    m_peerSilent = false;
+    m_alignClocks = false;
     m_probe = 0;
     m_roundTripCount = 0;
     m_line.clear();
@@ -277,7 +279,7 @@ void PCSX::SIO1::poll() {
         return;
     }
     const bool gone = m_fifo && fifoError();
-    sio1StateMachine();
+    receiveMessages();
     if (gone) {
         // What the peer sent before it left still has to reach the program.
         std::string line = std::move(m_line);
@@ -288,8 +290,9 @@ void PCSX::SIO1::poll() {
     // A new peer, a reset or a save state can leave the other side with old values.
     sendFlowControlMessage();
     updateClock();
-    if (++m_linesSinceClock >= (inTraffic() ? 2 : 8)) sendClock();
-    waitForClock(allowedLead(), false);
+    // One in a frame for a peer that may not read them.
+    if (++m_linesSinceClock >= (m_peerSilent ? 300 : inTraffic() ? 2 : 8)) sendClock();
+    waitForClock(false);
     updateTransmitter();
     receiveFromLine();
     if (receiveInterruptPending() || dsrInterruptPending()) raiseInterrupt();
@@ -343,9 +346,9 @@ void PCSX::SIO1::waitForPeer() {
     m_lastStatRead = cycle;
     if ((m_sio1Mode != SIO1Mode::Protobuf) || fifoError()) return;
     if (m_peerHasClock && !m_peerSilent) {
-        sio1StateMachine();
+        receiveMessages();
         updateClock();
-        waitForClock(allowedLead() / 4, true);
+        waitForClock(true);
         return;
     }
     if (m_fifo->size() == 0) {
@@ -401,15 +404,23 @@ void PCSX::SIO1::receiveClock(const PeerClock &clock) {
         m_peerHasClock = true;
         m_peerSilent = false;
     } else if (m_peerSilent) {
-        // It was gone for a while. Go on side by side from where it is.
-        m_clock = std::min(m_clock, m_peerClock);
         m_peerSilent = false;
-        m_probe = 0;
+        m_alignClocks = true;
     }
-    if ((m_probe != 0) && (clock.get<PeerClockEcho>().value >= m_probe)) {
+    // An echo from before the clocks were aligned can be ahead of ours.
+    const uint64_t echo = clock.get<PeerClockEcho>().value;
+    if ((m_probe != 0) && (echo >= m_probe) && (echo <= m_clock)) {
         m_roundTrips[m_roundTripCount++ % m_roundTrips.size()] = std::chrono::steady_clock::now() - m_probeSent;
         m_probe = 0;
     }
+}
+
+void PCSX::SIO1::receiveMessages() {
+    sio1StateMachine();
+    if (!m_alignClocks) return;
+    m_alignClocks = false;
+    m_clock = std::min(m_clock, m_peerClock);
+    m_probe = 0;
 }
 
 // Raging Skies answers a packet at once, and sends its own again after half a millisecond without an answer.
@@ -420,36 +431,56 @@ bool PCSX::SIO1::inTraffic() {
 
 // A millisecond, a fifth of it while there is traffic, or what the emulator runs through while a clock goes to the
 // peer and back: with less than that a slow connection would slow both sides down. The shortest of the last ones,
-// since a peer can be slow to answer.
-uint64_t PCSX::SIO1::allowedLead() {
+// since a peer can be slow to answer. A read of STAT is what a program answers to, so that gets less.
+uint64_t PCSX::SIO1::allowedLead(bool forStat) {
     std::chrono::nanoseconds trip = 0ns;
     const size_t count = std::min<size_t>(m_roundTripCount, m_roundTrips.size());
     if (count != 0) trip = *std::min_element(m_roundTrips.begin(), m_roundTrips.begin() + count);
-    trip = std::clamp<std::chrono::nanoseconds>(trip * 3 / 2, inTraffic() ? 200us : 1000us, 50ms);
+    std::chrono::nanoseconds least = inTraffic() ? 200us : 1000us;
+    trip = trip * 3 / 2;
+    if (forStat) {
+        trip /= 2;
+        least /= 4;
+    }
+    trip = std::clamp<std::chrono::nanoseconds>(trip, least, 50ms);
     return g_emulator->m_psxClockSpeed / 1000 * std::chrono::duration_cast<std::chrono::microseconds>(trip).count() /
            1000;
 }
 
-// Let the emulated time stand still until the peer is no more than this behind. With untilMessage, for a program
-// that looks at the state of the line, a byte or a change of the lines ends it too.
-void PCSX::SIO1::waitForClock(uint64_t lead, bool untilMessage) {
-    if (!m_peerHasClock || m_peerSilent || (m_clock <= (m_peerClock + lead))) return;
+// Let the emulated time stand still until the peer is close enough. For a program that looks at STAT, a byte or a
+// change of the lines ends it too.
+void PCSX::SIO1::waitForClock(bool forStat) {
+    if (!m_peerHasClock || m_peerSilent || (m_clock <= m_peerClock)) return;
+    const uint64_t lead = allowedLead(forStat);
+    if (m_clock <= (m_peerClock + lead)) return;
     sendClock();
     const uint64_t messages = m_messages;
     uint64_t last = m_peerClock;
-    auto end = std::chrono::steady_clock::now() + 200ms;
+    const auto begin = std::chrono::steady_clock::now();
+    auto now = begin;
+    auto lastNews = begin;
     while (!fifoError() && m_peerHasClock && (m_clock > (m_peerClock + lead))) {
-        if (untilMessage && (m_messages != messages)) return;
-        if (m_fifo->size() == 0) std::this_thread::sleep_for(20us);
-        sio1StateMachine();
-        const auto now = std::chrono::steady_clock::now();
+        if (forStat && (m_messages != messages)) return;
+        if (m_fifo->size() == 0) {
+            // Most waits are over sooner than Windows comes back from its shortest sleep.
+            if ((now - begin) < 1ms) {
+                std::this_thread::yield();
+            } else {
+                std::this_thread::sleep_for(20us);
+            }
+        }
+        receiveMessages();
+        now = std::chrono::steady_clock::now();
         if (m_peerClock != last) {
             last = m_peerClock;
-            end = now + 200ms;
-        } else if (now > end) {
-            m_peerSilent = true;
+            lastNews = now;
         }
-        if (m_peerSilent) return;
+        if ((now - lastNews) > 200ms) {
+            m_peerSilent = true;
+            return;
+        }
+        // Too far apart, after a pause on both sides for instance. This also stops the user interface.
+        if ((now - begin) > 500ms) m_clock = m_peerClock;
     }
 }
 

@@ -30,6 +30,13 @@ local RESULTS = 0x110000
 local function peer(port)
     local luv = require('luv')
     local client = luv.new_tcp()
+    -- The emulator ends the connection, but not while it waits for this thread.
+    local timer = luv.new_timer()
+    local function close()
+        if not timer:is_closing() then timer:close() end
+        if not client:is_closing() then client:close() end
+    end
+    timer:start(30000, 0, close)
     local received, answered = '', false
     -- SIOPayload.peer_clock, value and only
     local function clock(value)
@@ -56,12 +63,13 @@ local function peer(port)
             answered = true
             luv.sleep(50)
             client:write('\x05\x0a\x03\x0a\x01b', function() client:shutdown() end)
+            timer:start(3000, 0, close)
         end
     end
     client:connect('127.0.0.1', port, function(err)
-        if err then return client:close() end
+        if err then return close() end
         client:read_start(function(_, chunk)
-            if not chunk then return client:close() end
+            if not chunk then return close() end
             received = received .. chunk
             while #received > 0 and #received > received:byte() do
                 local size = received:byte()
