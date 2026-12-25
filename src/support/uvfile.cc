@@ -1251,6 +1251,7 @@ void PCSX::UvHttpRequest::start(Request &&request, uv_loop_t *loop, std::functio
     op->m_async->data = op;
     uv_async_init(loop, op->m_async, [](uv_async_t *handle) -> void {
         auto *op = reinterpret_cast<UvHttpRequest *>(handle->data);
+        if (!op->m_finished.load(std::memory_order_acquire)) return;
         uv_close(reinterpret_cast<uv_handle_t *>(handle),
                  [](uv_handle_t *handle_) { delete reinterpret_cast<uv_async_t *>(handle_); });
         auto done = std::move(op->m_done);
@@ -1275,7 +1276,7 @@ void PCSX::UvHttpRequest::cancelAll() {
 void PCSX::UvHttpRequest::begin() {
     if (s_httpCancelled) {
         m_response.error = "Cancelled";
-        uv_async_send(m_async);
+        wakeCaller();
         return;
     }
     s_httpInFlight.insert(this);
@@ -1329,8 +1330,14 @@ void PCSX::UvHttpRequest::finish() {
     curl_slist_free_all(m_headers);
     m_curlHandle = nullptr;
     m_headers = nullptr;
-    // The loop thread owns this object from here on.
-    uv_async_send(m_async);
+    wakeCaller();
+}
+
+// The loop thread owns this object from here on.
+void PCSX::UvHttpRequest::wakeCaller() {
+    auto *async = m_async;
+    m_finished.store(true, std::memory_order_release);
+    uv_async_send(async);
 }
 
 #endif

@@ -382,6 +382,9 @@ typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("rx_fifo"), 86> SIOR
 typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("rx_fifo_count"), 87> SIORxFifoCount;
 // The byte written last: it is still to be sent while the transmitter is disabled.
 typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("data_reg"), 88> SIODataReg;
+// The byte each memory card answers with at its next exchange: port 1, port 2, then the multitap slots in the
+// order of SIO::m_tapMemoryCard. A state without them leaves the cards at FFh, their answer when idle.
+typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("mcd_replies"), 91> SIOMCDReplies;
 
 typedef Protobuf::Message<
     TYPESTRING("SIO"), SIOBuffer, SIOStatusReg, SIOModeReg, SIOCtrlReg, SIOBaudReg, SIOBufferMaxIndex, SIOBufferIndex,
@@ -398,7 +401,8 @@ typedef Protobuf::Message<
     SIOMCD2CDirectoryFlag, SIOMCD2CChecksumIn, SIOMCD2CChecksumOut, SIOMCD2CCommandTicks, SIOMCD2CCurrentCommand,
     SIOMCD2CSector, SIOMCD2CDataOffset, SIOMCD2DTempBuffer, SIOMCD2DDirectoryFlag, SIOMCD2DChecksumIn,
     SIOMCD2DChecksumOut, SIOMCD2DCommandTicks, SIOMCD2DCurrentCommand, SIOMCD2DSector, SIOMCD2DDataOffset, SIOPad1,
-    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg>
+    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg,
+    SIOMCDReplies>
     SIO;
 typedef Protobuf::MessageField<SIO, TYPESTRING("sio"), 7> SIOField;
 // skip id 8

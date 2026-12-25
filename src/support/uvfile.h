@@ -472,12 +472,16 @@ class UvHttpRequest : public UvThreadOp {
     virtual void downloadDone(CURLMsg* message) override;
     void begin();
     void finish();
+    void wakeCaller();
     static size_t writeTrampoline(char* ptr, size_t size, size_t nmemb, void* userdata);
 
     Request m_request;
     Response m_response;
     std::function<void(Response&&)> m_done;
     uv_async_t* m_async = nullptr;
+    // Set by the uv thread before it wakes the caller's loop, and read there first. uv_async_send() orders the two
+    // threads by itself, but in a system libuv the thread sanitizer can't see that.
+    std::atomic<bool> m_finished = false;
     CURL* m_curlHandle = nullptr;
     curl_slist* m_headers = nullptr;
 };
