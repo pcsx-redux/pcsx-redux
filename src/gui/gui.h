@@ -316,6 +316,8 @@ class GUI final : public UI {
     // Back to the size the window has by default.
     void resetWindowSize();
     bool isMenuShown() const { return m_showMenu; }
+    // What Esc does.
+    void toggleMenu();
 
   private:
     void centreWindow();

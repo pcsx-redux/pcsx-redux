@@ -97,6 +97,16 @@
       #pad .select, #pad .start, #pad .menu { bottom:calc(var(--u) * .1); height:calc(var(--u) * .5); width:calc(var(--u) * .9); }
       #pad .select b, #pad .start b, #pad .menu b { font-size:calc(var(--u) * .19); }
       #pad .select { right:calc(50% + var(--u) * .5); } #pad .menu { left:calc(50% - var(--u) * .45); } #pad .start { left:calc(50% + var(--u) * .5); }
+      /* A screen much wider than the picture leaves bars beside it, which have room for all the buttons. MENU is on
+         the right, as the emulator's menus open on the left. */
+      @media (min-aspect-ratio:21/10) {
+        .frame:fullscreen #pad { --u:min(4.4rem, 15vh, calc((100vw - 134vh) / 6.8)); }
+        .frame:fullscreen #pad :is(.select, .menu, .start) { bottom:calc(var(--u) * (4.7 + var(--low))); height:calc(var(--u) * .62); width:calc(var(--u) * 1.15); }
+        .frame:fullscreen #pad .menu { right:calc(var(--u) * .3); left:auto; }
+        .frame:fullscreen #pad .select { left:calc(var(--u) * 1.65); right:auto; }
+        .frame:fullscreen #pad .start { right:calc(var(--u) * 1.65); left:auto; }
+        .frame:fullscreen #pad :is(.select, .menu, .start) b { font-size:calc(var(--u) * .22); }
+      }
       details { margin-top:1rem; color:#8b9299; }
       code { color:#b9bfc6; overflow-wrap:anywhere; }
       textarea { width:100%; box-sizing:border-box; background:#0f1113; color:#b9bfc6; border:1px solid #2c3136;
@@ -501,11 +511,7 @@
         pad.addEventListener('contextmenu', (e) => e.preventDefault());
         window.addEventListener('blur', () => press(0));
         // What Esc does on a keyboard.
-        pad.querySelector('.menu').addEventListener('touchstart', () => {
-          var key = (type) => window.dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
-          key('keydown');
-          setTimeout(() => key('keyup'), 100);
-        });
+        pad.querySelector('.menu').addEventListener('touchstart', () => Module.ccall('pcsxToggleMenu', null, [], []));
       }
 
       // Android gives the buttons of a headset, and the "play" many speakers send when they connect, to
