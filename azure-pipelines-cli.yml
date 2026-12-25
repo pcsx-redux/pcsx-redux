@@ -197,7 +197,10 @@ jobs:
       targetType: 'inline'
       script: |
         vsprojects\x64\ReleaseWithClangCL\pcsxrunner.exe --gtest_output=xml:$(Agent.TempDirectory)\pcsxrunner.xml
-        exit $LASTEXITCODE
+        $code = $LASTEXITCODE
+        # The psyqo suite reports its failures in its XML file only.
+        if ($code) { Get-Content $(Agent.TempDirectory)\guest\psyqo-tests.*.xml }
+        exit $code
 
   - task: PublishTestResults@2
     condition: succeededOrFailed()

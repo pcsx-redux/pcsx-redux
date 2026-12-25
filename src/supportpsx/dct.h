@@ -204,6 +204,11 @@ class Encoder {
     // Which kernel lane the runtime probe selected, for logs. Not a correctness
     // knob: lanes of one Transform agree bit for bit.
     const char *lane() const;
+
+    // Drops the vectorized lane, so the scalar one stays testable on a machine
+    // that has AVX2. Call it while no submitted frame is pending.
+    void useScalarLane();
+
     Transform transform() const { return m_transform; }
 
     unsigned threadCount() const { return m_threadCount; }

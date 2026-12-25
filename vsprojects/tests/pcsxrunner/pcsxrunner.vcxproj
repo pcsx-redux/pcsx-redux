@@ -296,7 +296,6 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\pcdrv.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\pcdrv-args.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\psyqo.cc" />
-    <ClCompile Include="..\..\..\tests\pcsxrunner\report-scratchpad.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\rumble.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sio1-misc.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\srwrite.cc" />
@@ -403,6 +402,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\tapcard.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\uncached-code.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\ram-remap.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\test-report.cc" />
     <ClCompile Include="..\..\..\tests\spu\adsr.cc" />
     <ClCompile Include="..\..\..\tests\spu\adpcm-decode.cc" />
     <ClCompile Include="..\..\..\tests\spu\reverbstate.cc" />

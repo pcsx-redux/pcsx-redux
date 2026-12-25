@@ -27,7 +27,6 @@
 
 #include <algorithm>
 #include <csignal>
-#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -37,7 +36,6 @@
 #include "core/callprofiler.h"
 #include "core/cdrom.h"
 #include "core/gpu.h"
-#include "core/guest-command.h"
 #include "core/logger.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
@@ -462,7 +460,8 @@ int pcsxMain(int argc, char **argv) {
             debugSettings.get<PCSX::Emulator::DebugSettings::PCdrv>() = false;
         }
         if (argPCdrvBase.has_value()) {
-            debugSettings.get<PCSX::Emulator::DebugSettings::PCdrvBase>() = argPCdrvBase.value();
+            debugSettings.get<PCSX::Emulator::DebugSettings::PCdrvBase>() =
+                std::filesystem::path(PCSX::u8string(MAKEU8(argPCdrvBase.value().c_str())));
         }
         applyPCdrvNetArgs(args, debugSettings);
 
@@ -583,21 +582,6 @@ runner.init({
     if (s_ui->m_exeToLoad.empty()) s_ui->m_exeToLoad.set(MAKEU8(args.value("exe", "").c_str()));
     s_ui->m_exeToLoad.forcePsExe = args.has("forcepsexe");
 
-    // A test run with PCSX_TEST_REPORT_DIR set keeps what the guest writes through
-    // PCSX_CMD_REPORT_WRITE, named after the executable and the CPU core.
-    if (const char *reportDir = std::getenv("PCSX_TEST_REPORT_DIR"); reportDir && *reportDir && args.has("testmode")) {
-        std::filesystem::path exe = args.value("loadexe", "");
-        if (exe.empty()) exe = args.value("exe", "");
-        std::string name = exe.empty() ? "pcsx-redux" : exe.stem().string();
-        name += emuSettings.get<PCSX::Emulator::SettingDynarec>() ? ".dynarec" : ".interpreter";
-        std::filesystem::path dir = std::filesystem::path(reportDir) / "guest";
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        auto report = dir / (name + ".xml");
-        for (unsigned n = 2; std::filesystem::exists(report, ec); n++) report = dir / fmt::format("{}.{}.xml", name, n);
-        PCSX::GuestCommand::setReportPath(report);
-    }
-
     // And finally, let's run things.
     int exitCode = 0;
     {
@@ -634,7 +618,6 @@ runner.init({
                 L.load("(require 'luacov.runner').shutdown()", "internal:luacov-shutdown.lua");
             }
 
-            PCSX::GuestCommand::closeReport();
             delete emulator;
             PCSX::g_emulator = nullptr;
 

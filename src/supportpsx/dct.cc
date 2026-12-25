@@ -27,7 +27,6 @@ SOFTWARE.
 #include "supportpsx/dct.h"
 
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
@@ -366,10 +365,7 @@ PCSX::DCT::Encoder::Encoder(unsigned threads, Transform transform, Basis basis)
     }
     m_threadCount = threads ? threads : std::max(1u, std::thread::hardware_concurrency());
 #ifdef DCT_X86
-    // The override exists so the scalar lane stays reachable and therefore
-    // testable on a machine that has AVX2, and so a lane can be bisected out in
-    // the field without a rebuild. It can only ever turn features off.
-    m_useAvx2 = CPUFeatures::get().avx2 && (getenv("PCSX_DCT_NO_SIMD") == nullptr);
+    m_useAvx2 = CPUFeatures::get().avx2;
 #endif
     m_threads.reserve(m_threadCount);
     try {
@@ -394,6 +390,11 @@ PCSX::DCT::Encoder::~Encoder() {
     }
     m_cv.notify_all();
     for (auto &t : m_threads) t.join();
+}
+
+void PCSX::DCT::Encoder::useScalarLane() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_useAvx2 = false;
 }
 
 const char *PCSX::DCT::Encoder::lane() const { return m_useAvx2 ? "avx2" : "scalar"; }
