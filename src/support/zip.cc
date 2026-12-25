@@ -38,7 +38,14 @@ static constexpr uint32_t c_endOfDirectory = 0x06054b50;
 static constexpr uint32_t c_endOfDirectory64 = 0x06064b50;
 static constexpr uint32_t c_endOfDirectory64Locator = 0x07064b50;
 
+static std::string normalName(const std::filesystem::path& path) {
+    const auto name = path.lexically_normal().generic_u8string();
+    return {name.begin(), name.end()};
+}
+
 PCSX::ZipArchive::ZipArchive(IO<File> file) : m_file(file) {
+    m_failed = file->failed();
+    if (m_failed) return;
     if (!readCentralDirectory()) {
         // No directory, or a damaged one: the members may still be there.
         m_files.clear();
@@ -47,8 +54,7 @@ PCSX::ZipArchive::ZipArchive(IO<File> file) : m_file(file) {
     for (size_t i = 0; i < m_files.size(); i++) m_index.emplace(m_files[i].name, i);
     // "./file" is also "file", when there is no other one with this name.
     for (size_t i = 0; i < m_files.size(); i++) {
-        const auto normal = pathFromBytes(m_files[i].name).relative_path().lexically_normal().generic_u8string();
-        m_index.emplace(std::string(normal.begin(), normal.end()), i);
+        m_index.emplace(normalName(pathFromBytes(m_files[i].name).relative_path()), i);
     }
 }
 
@@ -203,7 +209,7 @@ std::optional<PCSX::ZipArchive::Location> PCSX::ZipArchive::locate(std::string p
     auto found = m_index.find(path);
     if (found == m_index.end()) return {};
     auto& file = m_files[found->second];
-    if (file.encrypted || ((file.method != 0) && (file.method != 8))) return {};
+    if (file.isDirectory() || file.encrypted || ((file.method != 0) && (file.method != 8))) return {};
     // Its name and extra field can differ from the ones in the directory.
     if (file.header >= m_file->size()) return {};
     m_file->rSeek(file.header);
@@ -232,6 +238,11 @@ PCSX::File* PCSX::ZipArchive::openFile(std::string path) {
     return inflated;
 }
 
+bool PCSX::ZipArchive::hasDirectory(std::string_view path) {
+    return path.empty() || std::any_of(m_index.begin(), m_index.end(),
+                                       [path](const auto& file) { return file.first.starts_with(path); });
+}
+
 std::optional<PCSX::MemberPath> PCSX::splitMemberPath(const std::filesystem::path& path) {
     std::error_code ec;
     for (auto parent = path.parent_path(); !parent.empty() && parent != parent.parent_path();
@@ -239,7 +250,7 @@ std::optional<PCSX::MemberPath> PCSX::splitMemberPath(const std::filesystem::pat
         const auto status = std::filesystem::status(parent, ec);
         if (std::filesystem::is_directory(status)) return {};
         if (!std::filesystem::is_regular_file(status)) continue;
-        return MemberPath{parent, path.lexically_relative(parent).lexically_normal().generic_string()};
+        return MemberPath{parent, normalName(path.lexically_relative(parent))};
     }
     return {};
 }
@@ -250,4 +261,24 @@ PCSX::File* PCSX::openFileOrMember(const std::filesystem::path& path) {
     ZipArchive archive(IO<File>(new PosixFile(member->archive)));
     if (archive.failed()) return new FailedFile();
     return archive.openFile(member->name);
+}
+
+PCSX::ArchiveDirectory::ArchiveDirectory(MemberPath path)
+    : m_archive(IO<File>(new PosixFile(path.archive))), m_directory(std::move(path.name)) {
+    if (m_directory == ".") m_directory.clear();
+    if (!m_directory.empty() && !m_directory.ends_with('/')) m_directory += '/';
+}
+
+std::optional<PCSX::ArchiveDirectory> PCSX::ArchiveDirectory::open(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec)) return ArchiveDirectory({path, ""});
+    if (auto member = splitMemberPath(path)) return ArchiveDirectory(std::move(*member));
+    return {};
+}
+
+PCSX::File* PCSX::ArchiveDirectory::openFile(std::string name) {
+    if (m_archive.failed()) return new FailedFile();
+    std::replace(name.begin(), name.end(), '\\', '/');
+    name.erase(0, name.find_first_not_of('/'));
+    return m_archive.openFile(normalName(pathFromBytes(m_directory + name)));
 }

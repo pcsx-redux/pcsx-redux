@@ -34,6 +34,7 @@
 
 #include "gtest/gtest.h"
 #include "main/main.h"
+#include "tests/core/make-zip.h"
 #include "uv.h"
 
 static const char prefix[] = R"(
@@ -254,7 +255,16 @@ TEST(LuaGdbReverseShell, LoadExe) { EXPECT_EQ(runGdbReverseShellExe(false), 0); 
 TEST(LuaGdbReverseShell, LoadExeDynarec) { EXPECT_EQ(runGdbReverseShellExe(true), 0); }
 TEST(LuaGdbReverseShell, ShellHalt) { EXPECT_EQ(runGdbReverseShell(false, "shellhalt"), 0); }
 TEST(LuaGdbReverseShell, ShellHaltLeave) { EXPECT_EQ(runGdbReverseShell(false, "shellhalt-leave"), 0); }
-TEST(LuaPCdrv, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcdrv"), 0); }
+TEST(LuaPCdrv, Interpreter) {
+    std::string lines;
+    for (char letter = 'A'; letter <= 'Z'; letter++) lines += std::string(3999, letter) + '\n';
+    auto zip = PCSX::Tests::makeZip(
+        {{"stored.txt", lines}, {"dir/", ""}, {"dir/deflated.txt", lines, true}, {"./dotted.txt", "dotted"}});
+    const std::string bytes = zip->readStringAt(zip->size(), 0);
+    std::ofstream("pcdrv-archive.zip", std::ios::binary) << bytes;
+    EXPECT_EQ(runLuaIntTest("tests.lua.pcdrv"), 0);
+    std::filesystem::remove("pcdrv-archive.zip");
+}
 TEST(LuaPCWrite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcwrite"), 0); }
 TEST(LuaSaveStateBranchSlot, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-branchslot"), 0); }
 TEST(LuaSaveStateSIOFifo, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-sio-fifo"), 0); }

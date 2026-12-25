@@ -54,6 +54,7 @@
 #include "support/binpath.h"
 #include "support/uvfile.h"
 #include "support/version.h"
+#include "support/zip.h"
 #include "tracy/Tracy.hpp"
 
 static PCSX::UI *s_ui;
@@ -198,6 +199,18 @@ struct Cleaner {
 
 void handleSignal(int signal) { PCSX::g_system->quit(-1); }
 
+// A file in a zip archive, as in "game.zip/game.cue". A directory can also be the archive itself.
+static bool isInArchive(const std::filesystem::path &path, bool directory) {
+    if (directory) {
+        auto archive = PCSX::ArchiveDirectory::open(path);
+        return archive && archive->exists();
+    }
+    auto member = PCSX::splitMemberPath(path);
+    if (!member) return false;
+    PCSX::ZipArchive archive(PCSX::IO<PCSX::File>(new PCSX::PosixFile(member->archive)));
+    return !archive.failed() && archive.locate(member->name);
+}
+
 // Files given on the command line are otherwise only opened much later, and a missing one
 // is either silently replaced (bios), or merely logged (iso, exe). Check them up front instead.
 // Memory cards are created on demand, and dofile goes through the archive lookup, so neither
@@ -205,7 +218,7 @@ void handleSignal(int signal) { PCSX::g_system->quit(-1); }
 static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
     bool ok = true;
     std::string messages;
-    auto checkPath = [&args, &ok, &messages](const char *name, bool directory) {
+    auto checkPath = [&args, &ok, &messages](const char *name, bool directory, bool inArchives) {
         for (auto value : args.values(name)) {
             if (value.empty()) continue;
             std::string str(value);
@@ -213,7 +226,7 @@ static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
             std::filesystem::path path = PCSX::u8string(MAKEU8(str.c_str()));
             bool found =
                 directory ? std::filesystem::is_directory(path, ec) : std::filesystem::is_regular_file(path, ec);
-            if (found) continue;
+            if (found || (inArchives && isInArchive(path, directory))) continue;
             ok = false;
             std::string message;
             if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory) {
@@ -225,8 +238,9 @@ static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
             messages += message;
         }
     };
-    for (auto name : {"bios", "iso", "loadiso", "disk", "loadexe", "exe", "archive"}) checkPath(name, false);
-    checkPath("pcdrvbase", true);
+    for (auto name : {"bios", "archive"}) checkPath(name, false, false);
+    for (auto name : {"iso", "loadiso", "disk", "loadexe", "exe"}) checkPath(name, false, true);
+    checkPath("pcdrvbase", true, true);
 #if defined(_WIN32) || defined(_WIN64)
     // A plain GUI launch (no -stdout / -no-ui / -cli) has no console, so the stderr output above
     // goes nowhere and the process would otherwise just exit with no visible trace of why.

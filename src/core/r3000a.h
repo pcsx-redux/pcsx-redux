@@ -40,6 +40,7 @@
 #include "mips-common/util/mips.hh"
 #include "support/file.h"
 #include "support/hashtable.h"
+#include "support/zip.h"
 
 #if defined(__i386__) || defined(_M_IX86)
 #define DYNAREC_NONE  // Hahano
@@ -890,11 +891,13 @@ Formula One 2001
         // A TCP stream (tcp://host:port), the networking probe (probe:net), or a read-only
         // buffer the host fills (args://, about://). None is a real file: they are not saved
         // in save states. lseek fails on the first two; a buffer reads to 0 at its end.
-        enum class Kind { File, Socket, Probe, Buffer };
+        // A member of the archive PCdrv is in reads as a buffer does, and is saved as a file is.
+        enum class Kind { File, Socket, Probe, Buffer, Member };
         PCdrvFile(IO<File> file, Kind kind) : IO<File>(std::move(file)), m_kind(kind) {}
         virtual ~PCdrvFile();
+        bool isBuffer() const { return (m_kind == Kind::Buffer) || (m_kind == Kind::Member); }
         bool refusesWrite() {
-            if ((m_kind == Kind::Probe) || (m_kind == Kind::Buffer)) return true;
+            if ((m_kind == Kind::Probe) || isBuffer()) return true;
             return (m_kind == Kind::Socket) && (*this)->failed();
         }
         std::string m_relativeFilename;
@@ -902,6 +905,15 @@ Formula One 2001
     };
     PCdrvFiles m_pcdrvFiles;
     std::list<uint16_t> m_availableFDs;
+    // What the PCdrv directory is, looked at once until everything gets closed: listing an archive for each file
+    // opened takes long, and every file in it is read through the same one here.
+    struct PCdrvArchive {
+        std::filesystem::path base;
+        std::optional<ArchiveDirectory> directory;  // nothing when it isn't in an archive
+    };
+    std::optional<PCdrvArchive> m_pcdrvArchive;
+    // nullptr when the PCdrv directory isn't in an archive.
+    PCdrvFile *openPCdrvMember(const std::string &filename, bool writable);
     // PCopen and PCread on network names. Both set v0 and v1.
     void pcdrvOpenNet(const std::string &filename);
     void pcdrvReadNet(PCdrvFile &file, IO<File> &memFile);
@@ -909,6 +921,7 @@ Formula One 2001
   public:
     void closeAllPCdrvFiles() {
         m_pcdrvFiles.destroyAll();
+        m_pcdrvArchive.reset();
         m_availableFDs.clear();
         for (unsigned i = 0; i < 65536; i++) {
             m_availableFDs.push_back(i);
@@ -916,8 +929,10 @@ Formula One 2001
     }
     void listAllPCdrvFiles(std::function<void(uint16_t, std::filesystem::path, bool, size_t, size_t)> walker) {
         for (auto iter = m_pcdrvFiles.begin(); iter != m_pcdrvFiles.end(); iter++) {
-            if (iter->m_kind != PCdrvFile::Kind::File) continue;
-            walker(iter->getKey(), iter->m_relativeFilename, (*iter)->writable(), (*iter)->rTell(), (*iter)->wTell());
+            const bool member = iter->m_kind == PCdrvFile::Kind::Member;
+            if (!member && (iter->m_kind != PCdrvFile::Kind::File)) continue;
+            walker(iter->getKey(), iter->m_relativeFilename, (*iter)->writable(), (*iter)->rTell(),
+                   member ? 0 : (*iter)->wTell());
         }
     }
     // A negative position means the end of the file.

@@ -116,6 +116,28 @@ ssize_t PCSX::ZReader::read(void *dest_, size_t size) {
     return ret;
 }
 
+ssize_t PCSX::ZCache::read(void *dest_, size_t size) {
+    uint8_t *dest = reinterpret_cast<uint8_t *>(dest_);
+    const size_t end = m_ptr + std::min(size, m_size - m_ptr);
+    // Nothing comes after a short block: it's the last one, or the data ends too early.
+    while ((m_cached < end) && (m_cached % c_blockSize == 0)) {
+        auto block = std::make_unique<uint8_t[]>(c_blockSize);
+        const ssize_t got = m_file->read(block.get(), std::min(c_blockSize, m_size - m_cached));
+        if (got <= 0) break;
+        m_blocks.push_back(std::move(block));
+        m_cached += got;
+    }
+    ssize_t ret = 0;
+    while (m_ptr < std::min(end, m_cached)) {
+        const size_t offset = m_ptr % c_blockSize;
+        const size_t count = std::min(std::min(end, m_cached) - m_ptr, c_blockSize - offset);
+        memcpy(dest + ret, m_blocks[m_ptr / c_blockSize].get() + offset, count);
+        m_ptr += count;
+        ret += count;
+    }
+    return ret;
+}
+
 ssize_t PCSX::ZWriter::write(const void *dest, size_t size) {
     m_zstream.avail_in = size;
     m_zstream.next_in = static_cast<Bytef *>(const_cast<void *>(dest));

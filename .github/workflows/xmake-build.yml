@@ -171,6 +171,8 @@ jobs:
           path: guest-tests
       - name: Boot the bundle in Chrome
         run: node tests/wasm/boot.mjs dist
+      - name: Boot out of a zip
+        run: node tests/wasm/bundle.mjs dist
       - name: Check the picture on screens of several sizes
         run: node tests/wasm/size.mjs dist
       - name: Tap to play
@@ -189,6 +191,8 @@ jobs:
         run: node tests/wasm/wake-lock.mjs dist
       - name: Be a media player on Android
         run: node tests/wasm/player.mjs dist
+      - name: Read a disc image from where it is
+        run: node tests/wasm/disc.mjs dist
       - name: Compare the interpreter with compiled code
         run: node tests/wasm/cpus.mjs dist
       - name: Run the CPU and GTE test programs as compiled code

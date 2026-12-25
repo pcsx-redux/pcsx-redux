@@ -28,6 +28,9 @@ SOFTWARE.
 
 #include <zlib.h>
 
+#include <memory>
+#include <vector>
+
 #include "support/file.h"
 
 namespace PCSX {
@@ -88,6 +91,39 @@ class ZReader : public File {
     bool m_hitEOF = false;
     bool m_raw = false;
     uint8_t m_inBuffer[1024];
+};
+
+// Keeps what was decompressed, and decompresses no further than what gets read: a ZReader starts over each
+// time it has to go back.
+class ZCache : public File {
+  public:
+    ZCache(IO<ZReader> file) : File(RO_SEEKABLE), m_file(file), m_size(file->size()) {}
+    virtual ssize_t rSeek(ssize_t pos, int wheel) final override {
+        m_ptr = seekTarget(m_ptr, m_size, pos, wheel, m_size);
+        return m_ptr;
+    }
+    virtual ssize_t rTell() final override { return m_ptr; }
+    virtual ssize_t read(void* dest, size_t size) final override;
+    virtual size_t size() final override { return m_size; }
+    virtual File* dup() final override { return new ZCache(IO<ZReader>(static_cast<ZReader*>(m_file->dup()))); }
+    virtual bool failed() final override { return m_file->failed(); }
+    virtual std::optional<bool> isEquivalent(IO<File> other) final override {
+        if (other.holds(this)) return true;
+        return m_file->isEquivalent(other);
+    }
+    virtual std::optional<bool> isEquivalent(std::filesystem::path path) final override {
+        return m_file->isEquivalent(path);
+    }
+    virtual std::optional<Identity> identity() final override { return m_file->identity(); }
+    virtual std::filesystem::path filename() final override { return m_file->filename(); }
+
+  private:
+    static constexpr size_t c_blockSize = 65536;
+    IO<ZReader> m_file;
+    const size_t m_size;
+    size_t m_ptr = 0;
+    size_t m_cached = 0;
+    std::vector<std::unique_ptr<uint8_t[]>> m_blocks;
 };
 
 class ZWriter : public File {

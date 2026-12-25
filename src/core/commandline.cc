@@ -114,7 +114,7 @@ constexpr Option c_options[] = {
     {"sio1-port", Kind::Number, "Port for the SIO1 server."},
     {"pcdrv", Kind::Switch, "Enable the PCdrv host filesystem."},
     {"no-pcdrv", Kind::Switch, "Disable the PCdrv host filesystem."},
-    {"pcdrvbase", Kind::Value, "Root directory for PCdrv."},
+    {"pcdrvbase", Kind::Value, "Root directory for PCdrv, or a zip archive, which is read-only."},
     {"pcdrvnet", Kind::Switch, "Let PCdrv open tcp://host:port network connections."},
     {"pcdrvnetallow", Kind::Value,
      "Comma separated host:port list that -pcdrvnet may connect to. Empty allows any destination."},
