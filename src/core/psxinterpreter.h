@@ -176,9 +176,6 @@ class InterpretedCPU : public PCSX::R3000Acpu {
         }
         delayedLoadRef(index, mask) = value;
     }
-    // For the GUI dynarec disassembly widget
-    virtual const uint8_t* getBufferPtr() final { return nullptr; }
-    virtual const size_t getBufferSize() final { return 0; }
 
     void psxTestSWInts();
 
@@ -324,7 +321,9 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     void psxLSCz(uint32_t code);
     bool copUsable(unsigned z);
     void psxBCz(uint32_t code, unsigned z);
-    void gteMove(uint32_t code);
+    // The GTE has no command by this number. It is no reserved opcode: on silicon, the end of some other command
+    // runs, which isn't emulated.
+    void gteNone(uint32_t code) {}
     void gteCommand(uint32_t code);
 
     /* GTE wrappers */
@@ -372,15 +371,6 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     void gteQueueWrite(bool ctrl, unsigned reg, uint32_t value) {
         if (m_gtePendingCount == 3) gteCommitOldest();
         m_gtePending[m_gtePendingCount++] = {value, reg, ctrl, 3};
-    }
-    void gteCommitOldest() {
-        gteCommit(m_gtePending[0]);
-        for (unsigned i = 1; i < m_gtePendingCount; i++) m_gtePending[i - 1] = m_gtePending[i];
-        m_gtePendingCount--;
-    }
-    void gteTickWrites() {
-        for (unsigned i = 0; i < m_gtePendingCount; i++) m_gtePending[i].countdown--;
-        while (m_gtePendingCount && m_gtePending[0].countdown == 0) gteCommitOldest();
     }
     // An access that waits for a running GTE command gives queued writes time to complete.
     void gteDrainIfStalling() {
@@ -433,7 +423,7 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     static const intFunc_t s_psxBSC[64];
     static const intFunc_t s_psxSPC[64];
     static const intFunc_t s_psxREG[32];
-    static const intFunc_t s_psxCP0[32];
+    static const intFunc_t s_psxCP0[3];
     static const intFunc_t s_psxCP2[64];
     static const intFunc_t s_psxCP2BSC[32];
 
@@ -494,7 +484,7 @@ class InterpretedCPU : public PCSX::R3000Acpu {
 
     static const intFunc_t s_pgxpPsxBSC[64];
     static const intFunc_t s_pgxpPsxSPC[64];
-    static const intFunc_t s_pgxpPsxCP0[32];
+    static const intFunc_t s_pgxpPsxCP0[3];
     static const intFunc_t s_pgxpPsxCP2BSC[32];
     static const intFunc_t s_pgxpPsxBSCMem[64];
 };
@@ -523,13 +513,11 @@ inline bool InterpretedCPU::execBlock() {
         m_inBranchSlot = m_nextIsBranchSlot;
         m_slotBranchPC = m_nextSlotBranchPC;
         m_nextIsBranchSlot = false;
-        // TODO: throw an exception here if pc is out of range
         const uint32_t pc = m_regs.pc;
-        // TODO: throw an exception here if we don't have a pointer
         const bool userFetchError = (pc & 0x80000000) && (m_regs.CP0.n.Status & 2);
         uint32_t code = userFetchError ? 0 : readICache(pc);
 
-        m_regs.code = code;
+        if (!userFetchError) m_regs.code = code;
 
         if constexpr (trace) {
             PCSX::g_emulator->m_cpuTrace->capture(pc, code);
@@ -590,6 +578,18 @@ inline bool InterpretedCPU::execBlock() {
                no scheduled interrupts, and in particular no Counters::update() -> SPU
                waitForGoal(), which is a real-time sleep. RunUntil() wants the cpu alone. */
             if constexpr (!detached) branchTest();
+            // JR and JALR take any address. The error is that of the fetch, once the jump and its slot are done. If
+            // the slot had a branch too, the fetch is for that one's slot.
+            if (m_regs.pc & 3) [[unlikely]] {
+                m_slotBranchPC = m_nextSlotBranchPC;
+                const bool inSlot = m_nextIsBranchSlot;
+                m_nextIsBranchSlot = false;
+                m_nextIsDelaySlot = false;
+                fromLink = false;
+                m_inBranchSlot = inSlot;
+                misalignedFetch(inSlot);
+                m_inBranchSlot = false;
+            }
         }
         if constexpr (debug) {
             uint32_t newPC = m_regs.pc;

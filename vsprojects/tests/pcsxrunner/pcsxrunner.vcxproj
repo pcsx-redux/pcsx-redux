@@ -281,6 +281,8 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\binloader-symbols.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\profiler.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\openbios-fallback.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\fetch-faults.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\odd-opcodes.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\overflow.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\hwevents.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpudump.cc" />
@@ -340,6 +342,7 @@
     <ClCompile Include="..\..\..\tests\spu-volume.cc" />
     <ClCompile Include="..\..\..\tests\modconv-layout.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc" />
+    <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />
     <ClCompile Include="..\..\..\tests\spu\mix.cc" />
     <ClCompile Include="..\..\..\tests\spu\overlay.cc" />
@@ -352,8 +355,11 @@
     <ClCompile Include="..\..\..\tests\spu\xastate.cc" />
     <ClCompile Include="..\..\..\tests\core\debugger-views.cc" />
     <ClCompile Include="..\..\..\tests\core\dma-ram-end.cc" />
+    <ClCompile Include="..\..\..\tests\core\gpu-dma-rates.cc" />
     <ClCompile Include="..\..\..\tests\core\dynarec-clear.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\dma-breakpoint-wrap.cc" />
+    <ClCompile Include="..\..\..\tests\core\narrow-stores.cc" />
+    <ClCompile Include="..\..\..\tests\core\counters.cc" />
     <ClCompile Include="..\..\..\tests\core\sstate-bounds.cc" />
     <ClCompile Include="..\..\..\tests\core\guest-values.cc" />
     <ClCompile Include="..\..\..\tests\core\pad-config.cc" />

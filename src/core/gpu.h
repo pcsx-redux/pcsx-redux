@@ -115,6 +115,11 @@ class GPU {
     std::pair<uint32_t, uint32_t> verticalRange() const {
         return {m_statusControl[7] & 0x3ff, (m_statusControl[7] >> 10) & 0x3ff};
     }
+    // GP1(06h) X1 and X2, in video cycles. GP1(00h) sets X1=200h, X2=C00h.
+    std::pair<uint32_t, uint32_t> horizontalRange() const {
+        return {m_statusControl[6] & 0xfff, (m_statusControl[6] >> 12) & 0xfff};
+    }
+    static constexpr uint32_t kDefaultHorizontalRange = 0x06000000 | (0xc00 << 12) | 0x200;
     static constexpr uint32_t kDefaultVerticalRange = 0x07000000 | (0x100 << 10) | 0x10;
     // GP1(08h) bits 2 and 5. PAL skips rows the same way as NTSC (nugget tests/gpu/dfe-modes: SCPH-1000,
     // SCPH-5501 and SCPH-7001).
@@ -165,15 +170,13 @@ class GPU {
     // Draws the primitives that are still batched, before a register they depend on changes.
     virtual void flushBatch() {}
 
-    // These set and clear the IRQ1 flag, which readStatus mirrors into GPUSTAT.24.
+    // These set and clear the IRQ1 flag, which readStatus mirrors into GPUSTAT.24. The interrupt is raised by
+    // the flag going up, and clearing the flag leaves I_STAT alone (nugget tests/gpu/irq).
     void requestIRQ1() {
+        if (!m_irq1Flag && !m_detached) g_emulator->m_mem->setIRQ(2);
         m_irq1Flag = true;
-        if (!m_detached) g_emulator->m_mem->setIRQ(2);
     }
-    void acknowledgeIRQ1() {
-        m_irq1Flag = false;
-        if (!m_detached) g_emulator->m_mem->clearIRQ(2);
-    }
+    void acknowledgeIRQ1() { m_irq1Flag = false; }
 
     // A detached GPU is an extra instance that is not wired to the emulated machine, such as the one
     // used to play back GPU dumps. It raises no interrupts, touches no emulator settings, and logs
@@ -223,7 +226,9 @@ class GPU {
     void restoreState(uint32_t status, const uint16_t *vram, unsigned vramRows, const uint8_t *env);
     uint32_t s_usedAddr[3];
     bool CheckForEndlessLoop(uint32_t laddr);
-    uint32_t gpuDmaChainSize(uint32_t addr);
+    uint32_t gpuDmaChainSize(uint32_t addr, bool oneNode = false);
+    static uint32_t dmaUploadCycles(uint64_t blocks, uint32_t blockSize);
+    static uint32_t dmaDownloadCycles(uint64_t blocks, uint32_t blockSize);
     virtual void resetBackend() = 0;
 
   public:
@@ -235,7 +240,7 @@ class GPU {
     void writeData(uint32_t gdata);
     void directDMAWrite(const uint32_t *feed, int transferSize, uint32_t hwAddr);
     void directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr);
-    void chainedDMAWrite(uint32_t hwAddr);
+    uint32_t chainedDMAWrite(uint32_t hwAddr, bool oneNode = false);
     void writeStatus(uint32_t gdata);
     virtual void setOpenGLContext() {}
 
@@ -273,6 +278,7 @@ class GPU {
         m_fieldFlag = true;
         m_resetHoldUntil = 0;
         m_statusControl[7] = kDefaultVerticalRange;
+        m_statusControl[6] = kDefaultHorizontalRange;
         m_statusControl[5] = 0x05000000;
         m_statusControl[3] = 0x03000001;
         m_statusControl[4] = 0x04000000;
@@ -669,6 +675,7 @@ class GPU {
         void getVertices(AddTri &&, PixelOp) override;
         BlitVramRam(GPU *parent) : Command(parent) {}
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
+        void reset() override { m_state = READ_COMMAND; }
         TransferArea decoded() const { return decodeTransfer(x, y, w, h); }
 
         // The parameters as sent: the 16-bit halves of the two words. Decoded by decoded().
@@ -1297,7 +1304,7 @@ class GPU {
     uint32_t m_drawingOffsetRaw = 0;
     bool m_vram2MBGateOpen = false;  // GP1(09h).0: 1 opens the upper 1MB bank
     uint32_t m_dmaDirection = 0;     // GP1(04h).0-1
-    // DMA2 sync-1 holding its remaining blocks in MADR/BCR until GP1(04h) gives it a DREQ.
+    // DMA2 busy without a DREQ: what is left of it is in MADR and BCR until GP1(04h) gives it one.
     bool m_dma2Waiting = false;
     // With SettingGpuDrawTiming on, the CPU cycle at which the GPU finishes drawing what it has
     // been sent. GPUSTAT.26 reads 0 until then. Commands are still executed at once; only the
@@ -1322,12 +1329,17 @@ class GPU {
     uint64_t m_copyBusyUntil = 0;
 
   public:
-    // CHCR bit 24 was cleared: a sync-1 DMA2 waiting between blocks is over.
+    // CHCR bit 24 was cleared: a DMA2 waiting for the GPU's request is over.
     void dmaStopped() { m_dma2Waiting = false; }
 
   private:
-    // Sync-1 DMA2 from the MADR/BCR and CHCR the registers hold now. True while the channel waits.
+    // DMA2 in the three sync modes, from the MADR/BCR and CHCR the registers hold now. They write the
+    // registers back themselves, and return true for dma() to say so.
+    bool dmaBurst(uint32_t chcr);
     bool dmaSync1(uint32_t chcr);
+    bool dmaList(uint32_t chcr);
+    static uint32_t dmaPhysical(uint32_t addr);
+    void dmaWord(uint32_t addr, bool toGpu, bool noRequest);
 
     // Writes GPUSTAT.31 to the dump ahead of GP0 traffic, in 480i.
     void dumpField();

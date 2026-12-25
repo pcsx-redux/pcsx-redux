@@ -408,6 +408,7 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDHasSkipCommands{},
             CDUnlockStep{cd->m_unlock.m_step},
             CDUnlocked{cd->m_unlock.m_unlocked},
+            CDSpinUpUntil{cd->m_spinUpUntil},
         },
         PocketStationSlot{},
         PocketStationSlot{},
@@ -693,7 +694,7 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     for (unsigned i = 0; i < 6; i++) {
         setU32(env + i * 4, m_envRaw[i + 1]);
     }
-    gpu.get<GPUFieldFlags>() = (m_fieldFlag ? 0 : 1) | (m_dma2Waiting ? 4 : 0);
+    gpu.get<GPUFieldFlags>() = (m_fieldFlag ? 0 : 1) | (m_dma2Waiting ? 4 : 0) | 8;
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
     gpu.get<GPUCopyBusyCycles>() = int64_t(m_copyBusyUntil - cycle) > 0 ? uint32_t(m_copyBusyUntil - cycle) : 0;
     const auto left = [cycle](uint64_t until) {
@@ -749,7 +750,7 @@ void PCSX::Counters::serialize(SaveStateWrapper* w) {
         counters.get<Rcnts>().value[i].get<RcntGateStarted>().value = m_rcnts[i].gateStarted;
         counters.get<Rcnts>().value[i].get<RcntRateDen>().value = m_rcnts[i].rateDen;
         counters.get<Rcnts>().value[i].get<RcntStartFrac>().value = m_rcnts[i].startFrac;
-        counters.get<Rcnts>().value[i].get<RcntPauseUntil>().value = m_rcnts[i].pauseUntil;
+        counters.get<Rcnts>().value[i].get<RcntBlankEnd>().value = m_rcnts[i].blankEnd;
         counters.get<Rcnts>().value[i].get<RcntHoldFrom>().value = m_rcnts[i].holdFrom;
     }
     counters.get<HSyncCount>().value = m_hSyncCount;
@@ -1090,6 +1091,8 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     const uint32_t fieldFlags = gpu.get<GPUFieldFlags>().value;
     m_fieldFlag = !(fieldFlags & 1);
     m_dma2Waiting = fieldFlags & 4;
+    // A GP1(06h) never written is zero in states from before its default was stored.
+    if (!(fieldFlags & 8) && (m_statusControl[6] == 0x06000000)) m_statusControl[6] = kDefaultHorizontalRange;
     m_copyBusyUntil = g_emulator->m_cpu->m_regs.cycle + gpu.get<GPUCopyBusyCycles>().value;
     // Also after the GP1 replay, whose GP1(00h) clears them. Older states carry 0: not drawing.
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
@@ -1218,7 +1221,7 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     for (unsigned i = 0; i < CounterQuantity; i++) {
         m_rcnts[i].mode = counters.get<Rcnts>().value[i].get<RcntMode>().value;
         m_rcnts[i].target = counters.get<Rcnts>().value[i].get<RcntTarget>().value;
-        m_rcnts[i].rate = counters.get<Rcnts>().value[i].get<RcntRate>().value;
+        m_rcnts[i].rate = std::max<uint32_t>(counters.get<Rcnts>().value[i].get<RcntRate>().value, 1);
         m_rcnts[i].irq = counters.get<Rcnts>().value[i].get<RcntIRQ>().value;
         m_rcnts[i].counterState = counters.get<Rcnts>().value[i].get<RcntCounterState>().value;
         m_rcnts[i].irqState = counters.get<Rcnts>().value[i].get<RcntIRQState>().value;
@@ -1228,7 +1231,7 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
         // Older states carry no denominator: their rates are whole cycles.
         m_rcnts[i].rateDen = std::max<uint32_t>(counters.get<Rcnts>().value[i].get<RcntRateDen>().value, 1);
         m_rcnts[i].startFrac = counters.get<Rcnts>().value[i].get<RcntStartFrac>().value;
-        m_rcnts[i].pauseUntil = counters.get<Rcnts>().value[i].get<RcntPauseUntil>().value;
+        m_rcnts[i].blankEnd = counters.get<Rcnts>().value[i].get<RcntBlankEnd>().value;
         m_rcnts[i].holdFrom = counters.get<Rcnts>().value[i].get<RcntHoldFrom>().value;
     }
     m_hSyncCount = counters.get<HSyncCount>().value;
@@ -1277,6 +1280,15 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     // so a restored state replays the same hblank times. A state saved before the remainder was
     // stored loads it as 0.
     m_lineRemainder = counters.get<LineRemainder>().value % m_lineDen;
+    const uint64_t lineStart = m_rcnts[3].cycleStart;
+    const uint64_t blankEnd = hblankEnd(lineStart);
+    m_noHblankFrom = ((blankEnd == lineStart) || (blankEnd == kEndlessBlank)) ? lineStart : 0;
+    // Older states stopped a counter waiting for its gate with an infinite rate instead of a hold.
+    for (unsigned i = 0; i < 2; i++) {
+        if ((m_rcnts[i].rate != 0xffffffff) || m_rcnts[i].holdFrom) continue;
+        m_rcnts[i].holdFrom = std::max<uint64_t>(m_rcnts[i].cycleStart, 1);
+        m_rcnts[i].rate = 1;
+    }
     // Recalculate rates from mode registers (handles overclock changes and dotclock). A state saved
     // without a rate denominator keeps its whole-cycle timer 0 rate, which its saved timing uses.
     const bool legacyTimer0 = counters.get<Rcnts>().value[0].get<RcntRateDen>().value == 0;
