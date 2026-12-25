@@ -389,7 +389,7 @@ local function checkTextureOff(path)
     local a = player.getVRAM()
     -- The frame ends on another texture page than it starts from, and replay starts from the first.
     local replayed = countDiffs(played, a)
-    local nodes, changed, doubled, tinted, refused, inherited = 0, 0, 0, 0, 0, 0
+    local nodes, changed, doubled, undoubled, tinted, refused, inherited = 0, 0, 0, 0, 0, 0, 0
     for i = 0, count - 1 do
         if player.setNodeTextured(i, false) then
             nodes = nodes + 1
@@ -399,6 +399,11 @@ local function checkTextureOff(path)
             player.setNodeDoubleColors(i, true)
             player.replay()
             if countDiffs(off, player.getVRAM()) > 0 then doubled = doubled + 1 end
+            -- Turning the texture on drops the doubling, as in the editor.
+            player.setNodeTextured(i, true)
+            player.setNodeTextured(i, false)
+            player.replay()
+            if countDiffs(off, player.getVRAM()) == 0 then undoubled = undoubled + 1 end
             player.setNodeDoubleColors(i, false)
             if player.setNodeColor(i, 0, 0xff0000) then
                 player.replay()
@@ -425,9 +430,9 @@ local function checkTextureOff(path)
     local reverted = countDiffs(a, player.getVRAM())
     player.setLogging(false)
     print(string.format(
-              '%s: texture off frame %d: %d textured nodes, %d changed, %d changed again doubled, %d took a colour, %d untextured refused, %d flat made raw and Gouraud kept its colour, %d pixels after revert, %d pixels between the frame played and replayed',
-              path, busiestFrame, nodes, changed, doubled, tinted, refused, inherited, reverted, replayed))
-    return replayed == 0 and nodes > 0 and changed == nodes and doubled == nodes and tinted == nodes and refused > 0 and inherited > 0 and
+              '%s: texture off frame %d: %d textured nodes, %d changed, %d changed again doubled, %d back after texture on and off, %d took a colour, %d untextured refused, %d flat made raw and Gouraud kept its colour, %d pixels after revert, %d pixels between the frame played and replayed',
+              path, busiestFrame, nodes, changed, doubled, undoubled, tinted, refused, inherited, reverted, replayed))
+    return replayed == 0 and nodes > 0 and changed == nodes and doubled == nodes and undoubled == nodes and tinted == nodes and refused > 0 and inherited > 0 and
                reverted == 0
 end
 
@@ -672,6 +677,40 @@ local function checkFirstFrame(path)
     return countDiffs(played, last) > 0 and replayed == 0 and saved == 0
 end
 
+-- A frame can end in the middle of an upload, whose finished rows are in VRAM but not in the log yet. The mask
+-- setting of the disabled command still holds for them.
+local function checkUnfinishedUpload(path)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    packet(0x00, { 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023 })
+    packet(0x05, {})
+    packet(0x00, { 0xe6000001, 0x600000ff, xy(10, 10), xy(20, 20) })
+    packet(0x00, { 0xa0000000, xy(200, 20), xy(3, 4), 0x11111111, 0x22221111, 0x22222222, 0x33333333 })
+    packet(0x02, {})
+    save()
+    local player = PCSX.GPU.DumpPlayer
+    if not player.load(path) then return false end
+    player.setLogging(true)
+    player.seek(1)
+    player.setNodeEnabled(0, false)
+    player.replay()
+    local replayed = player.getVRAM()
+    local file = path .. '-saved'
+    local saved = -1
+    if player.saveFrame(file) and player.load(file) then
+        player.step()
+        saved = countDiffs(replayed, player.getVRAM())
+    end
+    player.setLogging(false)
+    os.remove(file)
+    os.remove(path)
+    local pixels = ffi.cast('const uint16_t*', replayed.data)
+    local rows = pixels[20 * 1024 + 200] == 0x9111 and pixels[21 * 1024 + 202] == 0xa222 and pixels[22 * 1024 + 200] == 0
+    print(string.format('%s: unfinished upload, finished rows %s, %d pixels differ in the saved frame', path,
+                        rows and 'drawn' or 'missing', saved))
+    return rows and saved == 0
+end
+
 -- In 480i a command skips the rows of the field it was sent in, and the field can change inside a frame.
 local function checkFields(path)
     local packet, save = dumpWriter(path)
@@ -897,6 +936,7 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkFirstFrame(tmp .. '-8.gpd') and ok
         ok = checkSaveRefused(tmp .. '-5.gpd') and ok
         ok = checkDisabledDrawMode(tmp .. '-9.gpd') and ok
+        ok = checkUnfinishedUpload(tmp .. '-10.gpd') and ok
         ok = checkSaveFrame(first) and ok
         ok = checkSaveFrame(synthetic, {}) and ok
         writeCommandsDump(synthetic)

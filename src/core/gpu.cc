@@ -2634,6 +2634,20 @@ void PCSX::GPU::BlitRamVram::encode(GPUDumper &out) const {
     out.gp0LE(data.data<uint32_t>(), data.size() / 4);
 }
 
+void PCSX::GPU::BlitRamVram::encodeLandedRows(GPUDumper &out, uint32_t mask) const {
+    if (m_rowsLanded == 0) return;
+    // The dump may lack the last GP0(E6h), which the upload obeys.
+    out.gp0(mask);
+    out.gp0(0xa0000000);
+    out.gp0(halves(x, y));
+    out.gp0(halves(w, m_rowsLanded));
+    out.gp0LE(reinterpret_cast<const uint32_t *>(m_data.data()), (m_stride * m_rowsLanded + 1) / 2);
+}
+
+void PCSX::GPU::encodeUnfinishedUpload(GPUDumper &out) const {
+    m_blitRamVram.encodeLandedRows(out, m_envRaw[6]);
+}
+
 void PCSX::GPU::BlitVramRam::encode(GPUDumper &out) const {
     out.gp0(0xc0000000);
     out.gp0(halves(x, y));

@@ -612,6 +612,7 @@ bool PCSX::GPULogger::saveFrame(const std::filesystem::path& path) {
             node.encode(out);
         }
     }
+    gpu()->encodeUnfinishedUpload(out);
     // Data still buffered can fail to be written at the close.
     const bool written = out.endFrame();
     return (posix->closeChecked() == 0) && written;

@@ -244,6 +244,8 @@ class GPU {
     // Puts back what a replay changed. display is false when none of its GP1 commands ran, which leaves the
     // display alone. The rows of an unfinished GP0(A0h) aren't in the log, so they are written again.
     void endReplay(const DrawEnvironment &live, bool display);
+    // Writes the rows of an unfinished GP0(A0h) to a dump as an upload of their own.
+    void encodeUnfinishedUpload(GPUDumper &) const;
 
   private:
     void restoreState(uint32_t status, const uint16_t *vram, unsigned vramRows, const uint8_t *env);
@@ -737,6 +739,7 @@ class GPU {
         void flushHeldRow();
         // Writes the rows an unfinished upload has completed once more.
         void landRowsAgain();
+        void encodeLandedRows(GPUDumper &, uint32_t mask) const;
         bool isInside(unsigned x, unsigned y) override {
             const auto a = decoded();
             return inTransferColumns(x, a.x, a.w) && rows.contains(y, a.y, a.h);

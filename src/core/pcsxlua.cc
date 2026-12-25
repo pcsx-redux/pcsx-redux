@@ -368,18 +368,19 @@ bool setGPUDumpPlayerNodeRawTexture(unsigned index, bool raw) {
                                     &PCSX::GPU::Logged::Overlay::modulation,
                                     raw ? PCSX::GPU::Modulation::Off : PCSX::GPU::Modulation::On);
 }
-bool setGPUDumpPlayerNodeTextured(unsigned index, bool textured) {
-    auto node = getGPUDumpPlayerNode(index);
-    return setGPUDumpPlayerNodeType(index, node ? node->texturedType() : std::nullopt,
-                                    &PCSX::GPU::Logged::Overlay::textured,
-                                    textured ? PCSX::GPU::Textured::Yes : PCSX::GPU::Textured::No);
-}
 bool setGPUDumpPlayerNodeDoubleColors(unsigned index, bool doubleColors) {
     auto node = getGPUDumpPlayerNode(index);
     if (!node || !node->editable() || !node->texturedType()) return false;
     if (!node->overlay) node->overlay = std::make_unique<PCSX::GPU::Logged::Overlay>();
     node->overlay->doubleColors = doubleColors;
     return true;
+}
+bool setGPUDumpPlayerNodeTextured(unsigned index, bool textured) {
+    auto node = getGPUDumpPlayerNode(index);
+    return setGPUDumpPlayerNodeType(index, node ? node->texturedType() : std::nullopt,
+                                    &PCSX::GPU::Logged::Overlay::textured,
+                                    textured ? PCSX::GPU::Textured::Yes : PCSX::GPU::Textured::No) &&
+           (!textured || setGPUDumpPlayerNodeDoubleColors(index, false));
 }
 bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled) {
     auto node = getGPUDumpPlayerNode(index);
