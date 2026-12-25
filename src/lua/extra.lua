@@ -204,7 +204,7 @@ end
 
 require = function(name)
     if type(name) ~= 'string' then return stockRequire(name) end
-    local current = loaded[name]
+    local current = loaded[name] or nil -- A false there is no module, as in the stock require.
     if current ~= nil and current == stockLoading then return stockRequire(name) end
     if current ~= nil and current ~= placed[name] then
         if loadingFile[name] then
@@ -221,13 +221,13 @@ require = function(name)
     local caller = requireCaller()
     local where = (caller or '') .. '\n' .. name
     local key = files[where]
-    if key == nil or current == nil or (key and loaded[key] == nil) then
+    if key == nil or current == nil or (key and not loaded[key]) then
         local file, actualName
         key = nil
         if not foundBefore(name) then file, actualName, key = openModule(name, caller) end
         if file then
             local cleared = current == nil and placed[name] ~= nil
-            if cleared or loaded[key] == nil then loadModule(name, file, actualName, key) end
+            if cleared or not loaded[key] then loadModule(name, file, actualName, key) end
         end
         files[where] = key or false
     end

@@ -482,6 +482,9 @@ TEST(UvFile, EmptyWriteAtKeepsSize) {
     file->writeAt(Slice(), 8);
     EXPECT_EQ(file->size(), 0u);
     EXPECT_EQ(file->writeAt("ab", 2, 0), 2);
+    ASSERT_EQ(file->closeAndWait(), 0);
+    file.setFile(new UvFile(path, FileOps::READWRITE));
+    ASSERT_FALSE(file->failed());
     file->startCaching();
     file->waitCache();
     EXPECT_EQ(file->writeAt("", 0, 4), 0);
