@@ -82,6 +82,9 @@ void serializePads(PCSX::SaveStates::SaveState& state) {
     uint8_t fifo[PCSX::SIO::c_rxFifoSize] = {};
     sio.get<SIORxFifoCount>().value = PCSX::g_emulator->m_sio->getRxFifo(fifo);
     sio.get<SIORxFifo>().copyFrom(fifo);
+    uint8_t replies[PCSX::SIO::c_allCardCount];
+    PCSX::g_emulator->m_sio->getCardReplies(replies);
+    sio.get<SIOMCDReplies>().copyFrom(replies);
 }
 
 void deserializePads(const PCSX::SaveStates::SaveState& state) {
@@ -92,6 +95,10 @@ void deserializePads(const PCSX::SaveStates::SaveState& state) {
     uint8_t fifo[PCSX::SIO::c_rxFifoSize] = {};
     sio.get<SIORxFifo>().copyTo(fifo);
     PCSX::g_emulator->m_sio->setRxFifo(fifo, sio.get<SIORxFifoCount>().value);
+    uint8_t replies[PCSX::SIO::c_allCardCount];
+    memset(replies, 0xff, sizeof(replies));
+    if (sio.get<SIOMCDReplies>().hasData()) sio.get<SIOMCDReplies>().copyTo(replies);
+    PCSX::g_emulator->m_sio->setCardReplies(replies);
 }
 
 }  // namespace
@@ -303,6 +310,7 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             SIORxFifo{},
             SIORxFifoCount{},
             SIODataReg{g_emulator->m_sio->m_regs.data},
+            SIOMCDReplies{},
         },
         Hardware{},
         Counters{},
