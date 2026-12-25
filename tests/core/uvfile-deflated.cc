@@ -119,6 +119,15 @@ TEST_F(DeflatedMember, Damaged) {
     auto file = member(packed, plain.size());
     EXPECT_EQ(file->readAt(bytes, sizeof(bytes), 0), -1);
     EXPECT_TRUE(file->failed());
+    EXPECT_EQ(file->isEquivalent(m_dir / "member.bin"), std::optional<bool>(true));
+    // Good up to somewhere.
+    packed = Tests::deflated(plain);
+    packed.replace(packed.size() / 2, 1000, std::string(1000, '\xff'));
+    auto half = member(packed, plain.size());
+    EXPECT_EQ(half->readAt(bytes, sizeof(bytes), plain.size() - 200), -1);
+    EXPECT_FALSE(half->failed());
+    EXPECT_EQ(half->size(), plain.size());
+    EXPECT_EQ(half->readStringAt(1000, plain.size() / 4), plain.substr(plain.size() / 4, 1000));
     // Nothing in it.
     auto empty = member(Tests::deflated(""), 0);
     EXPECT_FALSE(empty->failed());

@@ -455,14 +455,15 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
 std::optional<bool> PCSX::UvFile::isEquivalent(PCSX::IO<PCSX::File> other) {
     if (other.holds(this)) return true;
     // A download's bytes come from the network, and its name is a URL, not a path.
-    if (m_failed || m_download || !other) return std::nullopt;
+    if ((m_failed && !(m_inflater && m_identity)) || m_download || !other) return std::nullopt;
     auto theirs = other->identity();
     if (m_identity && theirs) return *m_identity == *theirs;
     return other->isEquivalent(m_filename);
 }
 
 std::optional<bool> PCSX::UvFile::isEquivalent(std::filesystem::path path) {
-    if (m_failed) return std::nullopt;
+    // A damaged member still is in its archive.
+    if (m_failed && !(m_inflater && m_identity)) return std::nullopt;
     if (m_download) return false;
     if (!m_identity) return equivalentPaths(m_filename, path);
     if (path.empty()) return std::nullopt;
@@ -636,6 +637,8 @@ void PCSX::UvFile::waitDownload() {
 }
 
 size_t PCSX::UvFile::size() {
+    // What the archive says, and not how much of it is good, which is only known at the end.
+    if (m_inflater && !m_failed) return m_inflater->member.size;
     waitDownload();
     return m_size;
 }
@@ -914,9 +917,10 @@ void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
 }
 
 // This runs on the uv thread, where a throw is std::terminate. The cache ends at what was read, so a
-// file shorter than its stat size reads to its real end, and a read error also fails the file.
+// file shorter than its stat size reads to its real end, and a read error also fails the file. A damaged member
+// is a file which is too short, unless nothing of it is good.
 void PCSX::UvFile::stopCaching(uv_loop_t *loop, bool error) {
-    if (error) m_failed = true;
+    if (error && (!m_inflater || (m_cachePtr == 0))) m_failed = true;
     m_size = m_cachePtr;
     readCacheChunk(loop);
 }

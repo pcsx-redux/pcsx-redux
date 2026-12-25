@@ -2254,7 +2254,10 @@ void PCSX::CDRom::parseIso() {
 
     if (!systemcnf->failed()) {
         while (!systemcnf->eof()) {
+            const auto before = systemcnf->rTell();
             std::string lineStorage = systemcnf->gets();
+            // It can't be read: the image is damaged, or too short.
+            if (systemcnf->rTell() == before) break;
             auto line = StringsHelpers::trim(lineStorage);
             if (!StringsHelpers::startsWith(line, "BOOT")) continue;
             auto pathLoc = line.find("cdrom:");

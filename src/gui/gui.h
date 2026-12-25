@@ -479,7 +479,6 @@ class GUI final : public UI {
     void pickDisc(std::vector<std::filesystem::path> &&discs) override;
     void drawDiscPicker();
     void drawArchivedDiscsMenu();
-    static void swapDisc(const std::filesystem::path &path);
     std::vector<std::filesystem::path> m_discsToPickFrom;
     // The discs next to the one in the drive, and the archive this was read from.
     std::vector<std::filesystem::path> m_archivedDiscs;

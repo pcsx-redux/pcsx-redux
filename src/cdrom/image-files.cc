@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -87,6 +88,51 @@ bool looksLikeImage(PCSX::IO<PCSX::File>& file, std::string_view extension) {
     static constexpr std::string_view sync = "\0\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\0"sv;
     if ((size % 2352) == 0 && startsWith(file, 0, sync)) return true;
     return ((size % 2048) == 0) && startsWith(file, 16 * 2048 + 1, "CD001");
+}
+
+// To compare names with: sheets get written on systems where neither the case nor the kind of slash matters.
+std::string normalName(std::string name) {
+    std::replace(name.begin(), name.end(), '\\', '/');
+    const auto normal = memberPath(name).generic_u8string();
+    return lower(std::string(normal.begin(), normal.end()));
+}
+
+// The files a sheet is for, by their normal names from the root of the archive.
+struct Sheet {
+    std::set<std::string> files;
+    bool hasDatafile = false;
+};
+Sheet readSheet(PCSX::IO<PCSX::File> sheet, const std::string& sheetName, bool isToc) {
+    Sheet ret;
+    const std::string text = sheet->readString(std::min<size_t>(sheet->size(), 1024 * 1024));
+    const std::string directory = sheetName.substr(0, sheetName.rfind('/') + 1);
+    std::string_view rest = text;
+    if (rest.starts_with("\xef\xbb\xbf")) rest.remove_prefix(3);
+    while (!rest.empty()) {
+        auto line = rest.substr(0, rest.find_first_of("\r\n"));
+        rest.remove_prefix(std::min(line.size() + 1, rest.size()));
+        line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+        const auto command = line.substr(0, line.find_first_of(" \t\""));
+        if (isToc) {
+            if ((command != "FILE") && (command != "DATAFILE") && (command != "AUDIOFILE")) continue;
+            if (command == "DATAFILE") ret.hasDatafile = true;
+        } else if (lower(command) != "file") {
+            continue;
+        }
+        line.remove_prefix(command.size());
+        std::string_view name;
+        if (const auto quote = line.find('"'); quote != std::string_view::npos) {
+            name = line.substr(quote + 1);
+            name = name.substr(0, name.find('"'));
+        } else if (!isToc) {
+            line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+            line = line.substr(0, line.find_last_not_of(" \t") + 1);
+            // What kind of file it is comes last.
+            name = line.substr(0, line.find_last_of(" \t"));
+        }
+        if (!name.empty()) ret.files.insert(normalName(directory + std::string(name)));
+    }
+    return ret;
 }
 
 // Decompressed from its start to its end, in the background. Jumping around in a deflated file isn't possible.
@@ -168,8 +214,8 @@ std::vector<std::filesystem::path> PCSX::ImageFiles::findDiscs(const std::filesy
     if (!looksLikeArchive(path)) return {};
     ZipArchive archive(IO<File>(new PosixFile(path)));
     if (archive.failed()) return {};
-    std::vector<std::string> cues, images;
-    std::set<std::string> names;
+    std::vector<std::string> cues, tocs, images;
+    std::map<std::string, std::string> names;
     archive.listAllFiles([&](std::string_view name) {
         const auto slash = name.rfind('/');
         const auto filename = slash == std::string_view::npos ? name : name.substr(slash + 1);
@@ -177,33 +223,68 @@ std::vector<std::filesystem::path> PCSX::ImageFiles::findDiscs(const std::filesy
         if (const auto inside = memberPath(name); inside.empty() || (*inside.begin() == "..")) return;
         // What macOS adds to the archives it makes.
         if (name.starts_with("__MACOSX/") || filename.starts_with("._")) return;
-        names.insert(lower(name));
+        names.emplace(normalName(std::string(name)), name);
         const auto dot = filename.rfind('.');
         if (dot == std::string_view::npos) return;
         const auto extension = lower(filename.substr(dot));
         if (extension == ".cue") cues.emplace_back(name);
+        if (extension == ".toc") tocs.emplace_back(name);
         for (std::string_view known : {".iso", ".img", ".bin", ".mdf", ".pbp", ".ecm"}) {
             if (extension == known) images.emplace_back(name);
         }
     });
-    if (cues.empty()) {
-        // Without a cue, an image can have a sheet of another kind. On its own, it has to be a disc: programs
-        // come with .bin files too.
-        std::vector<std::string> lone;
-        for (auto& image : images) {
-            const auto name = lower(image);
-            const auto stem = name.substr(0, name.rfind('.') + 1);
-            if (names.contains(stem + "ccd") || names.contains(stem + "mds") || names.contains(stem + "toc")) {
-                cues.push_back(image);
-                continue;
-            }
-            IO<File> file(archive.openFile(image));
-            if (!file->failed() && looksLikeImage(file, name.substr(name.rfind('.')))) lone.push_back(image);
+    std::vector<std::string> discs;
+    auto stemOf = [](const std::string& name) { return name.substr(0, name.rfind('.') + 1); };
+    // An image which belongs to a sheet isn't another disc. One which doesn't has to look like a disc: programs come
+    // with .bin files too.
+    std::set<std::string> cueStems, tocStems, used;
+    for (auto& cue : cues) {
+        // Encrypted, for one.
+        if (!archive.locate(cue)) continue;
+        auto files = readSheet(archive.openFile(cue), cue, false).files;
+        // Or the image is what can't be read.
+        if (std::any_of(files.begin(), files.end(), [&](const std::string& file) {
+                const auto found = names.find(file);
+                return (found != names.end()) && !archive.locate(found->second);
+            })) {
+            continue;
         }
-        if (cues.empty()) cues = std::move(lone);
+        used.merge(files);
+        cueStems.insert(stemOf(normalName(cue)));
+        discs.push_back(cue);
     }
-    std::sort(cues.begin(), cues.end(), naturalLess);
+    for (auto& toc : tocs) {
+        const auto stem = stemOf(normalName(toc));
+        if (cueStems.contains(stem) || !archive.locate(toc)) continue;
+        auto [files, hasDatafile] = readSheet(archive.openFile(toc), toc, true);
+        // Other programs write .toc files too, and this can be the sheet of a disc which has a cue.
+        if (std::includes(used.begin(), used.end(), files.begin(), files.end())) continue;
+        // Through its image when that one has the same name, as audio tracks are only read from there.
+        const auto image = std::find_if(images.begin(), images.end(), [&](const std::string& name) {
+            return (stemOf(normalName(name)) == stem) && archive.locate(name);
+        });
+        if (image != images.end()) {
+            files.erase(normalName(*image));
+            tocStems.insert(stem);
+        } else if (hasDatafile) {
+            discs.push_back(toc);
+        }
+        used.merge(files);
+    }
+    for (auto& image : images) {
+        const auto name = normalName(image);
+        const auto stem = stemOf(name);
+        const auto extension = name.substr(name.rfind('.'));
+        if (cueStems.contains(stem) || used.contains(name)) continue;
+        // "disc.bin.ecm", for a sheet with "disc.bin" in it.
+        if ((extension == ".ecm") && used.contains(name.substr(0, name.size() - 4))) continue;
+        // These sheets are found through their image.
+        const bool hasSheet = names.contains(stem + "ccd") || names.contains(stem + "mds") || tocStems.contains(stem);
+        IO<File> file(archive.openFile(image));
+        if (!file->failed() && (hasSheet || looksLikeImage(file, extension))) discs.push_back(image);
+    }
+    std::sort(discs.begin(), discs.end(), naturalLess);
     std::vector<std::filesystem::path> ret;
-    for (auto& name : cues) ret.push_back(path / memberPath(name));
+    for (auto& name : discs) ret.push_back(path / memberPath(name));
     return ret;
 }

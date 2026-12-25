@@ -71,7 +71,27 @@ TEST(ZipArchive, SomethingInFrontAndAComment) {
     EXPECT_EQ(contentsOf(archive, "a.txt"), "text");
 }
 
-// One member nothing can be done with doesn't take the others with it.
+// A whole end record in the comment, of an archive with nothing in it.
+TEST(ZipArchive, EndRecordInTheComment) {
+    const std::string end = "PK\5\6" + std::string(18, '\0');
+    ZipArchive archive(makeZip({{"a.txt", "text"}}, "", "comment " + end));
+    ASSERT_FALSE(archive.failed());
+    EXPECT_EQ(contentsOf(archive, "a.txt"), "text");
+    ZipArchive empty(makeZip({}));
+    EXPECT_FALSE(empty.failed());
+    EXPECT_TRUE(names(empty).empty());
+}
+
+// The name it has comes first.
+TEST(ZipArchive, NormalFormOfNames) {
+    ZipArchive archive(makeZip({{"./dir/a.txt", "a"}, {"./b.txt", "dot"}, {"b.txt", "plain"}, {"/c.txt", "c"}}));
+    EXPECT_EQ(contentsOf(archive, "./dir/a.txt"), "a");
+    EXPECT_EQ(contentsOf(archive, "dir/a.txt"), "a");
+    EXPECT_EQ(contentsOf(archive, "./b.txt"), "dot");
+    EXPECT_EQ(contentsOf(archive, "b.txt"), "plain");
+    EXPECT_EQ(contentsOf(archive, "c.txt"), "c");
+}
+
 // Written by "cat file | zip archive.zip -", for one: another end record with the same in 64 bits, and an extra
 // field with the sizes. Then padded, as tar does.
 TEST(ZipArchive, Zip64AndPadding) {
@@ -116,6 +136,7 @@ TEST(ZipArchive, ArchiveInACutArchive) {
     EXPECT_EQ(names(archive), (std::vector<std::string>{"a.txt", "inner.zip", "z.txt"}));
 }
 
+// One member nothing can be done with doesn't take the others with it.
 TEST(ZipArchive, UnreadableMembers) {
     ZipArchive archive(makeZip(
         {{"secret.txt", "text", false, false, 1}, {"bzip2.txt", "text", false, false, 0, 12}, {"a.txt", "text"}}));

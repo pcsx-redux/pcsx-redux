@@ -29,8 +29,12 @@
 
 #include "cdrom/cdriso.h"
 #include "cdrom/image-files.h"
+#include "core/cdrom.h"
 #include "core/psxemulator.h"
+#include "core/psxmem.h"
+#include "core/r3000a.h"
 #include "core/system.h"
+#include "core/ui.h"
 #include "gtest/gtest.h"
 #include "support/uvfile.h"
 #include "tests/core/make-zip.h"
@@ -305,4 +309,163 @@ TEST_F(CDRIsoArchive, OnDisk) {
     EXPECT_EQ(sectorAt(iso, 7), 7u);
     CDRIso missing(m_dir / "nothing.cue");
     EXPECT_TRUE(missing.failed());
+}
+
+// A sheet can have any name.
+TEST_F(CDRIsoArchive, TocSheets) {
+    const std::string toc = "CD_ROM_XA\n\n// The data\nTRACK MODE2_RAW\nDATAFILE \"track01.bin\"\n";
+    const auto path = zip("a.zip", {{"cd/game.toc", toc}, {"cd/track01.bin", sectors(300), true}});
+    EXPECT_EQ(discs(path), Names{"cd/game.toc"});
+    CDRIso iso(path);
+    EXPECT_EQ(sectorAt(iso, 20), 20u);
+    // The same disc has a cue, or this isn't a sheet.
+    EXPECT_EQ(discs(zip("b.zip", {{"game.toc", toc}, {"game.cue", cueFor("track01.bin")}, {"manual.toc", "Page 1"}})),
+              Names{"game.cue"});
+    EXPECT_EQ(discs(zip("c.zip", {{"cdrdao.toc", toc}, {"game.cue", cueFor("track01.bin")}, {"track01.bin", ""}})),
+              Names{"game.cue"});
+    EXPECT_EQ(discs(zip("d.zip", {{"game.iso", volume(20)}, {"docs/manual.toc", "File formats 12\n"}})),
+              Names{"game.iso"});
+    // Only audio, which is read through the image.
+    const auto audio =
+        zip("e.zip", {{"cd.toc", "CD_DA\nTRACK AUDIO\nFILE \"cd.bin\" 0 00:04:00\n"}, {"cd.bin", sectors(300), true}});
+    EXPECT_EQ(discs(audio), Names{"cd.bin"});
+    EXPECT_EQ(discs(zip("f.zip", {{"disc.toc", "CD_DA\nTRACK AUDIO\nFILE \"cd.bin\" 0 00:04:00\n"},
+                                  {"cd.bin", sectors(300), true}})),
+              Names{});
+    CDRIso cd(audio);
+    EXPECT_EQ(sectorAt(cd, 10), 10u);
+}
+
+// A disc without a sheet next to ones which have theirs.
+TEST_F(CDRIsoArchive, SheetsAndLoneImages) {
+    std::string raw = sectors(20);
+    raw.replace(0, 12, std::string("\0\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\0", 12));
+    EXPECT_EQ(discs(zip("a.zip", {{"disc1.cue", cueFor("CD\\Track 1.BIN")},
+                                  {"cd/track 1.bin", raw},
+                                  {"disc2.iso", volume(20), true},
+                                  {"disc3.img", ""},
+                                  {"disc3.ccd", ""}})),
+              (Names{"disc1.cue", "disc2.iso", "disc3.img"}));
+    // The names of these don't have to be quoted, and what has the name of a sheet belongs to it.
+    EXPECT_EQ(discs(zip("b.zip", {{"disc.cue", "  file my track.bin binary \r\n  TRACK 01 MODE2/2352\r\n"},
+                                  {"my track.bin", raw},
+                                  {"disc.iso", volume(20)},
+                                  {"disc.img", raw},
+                                  {"disc.ccd", ""}})),
+              Names{"disc.cue"});
+    EXPECT_EQ(discs(zip("c.zip", {{"a.cue", cueFor("disc.bin")}, {"disc.bin.ecm", std::string("ECM\0", 4)}})),
+              Names{"a.cue"});
+    // The same names in two directories.
+    EXPECT_EQ(discs(zip("d.zip", {{"CD1/image.cue", cueFor("image.img")},
+                                  {"CD1/image.img", raw},
+                                  {"CD2/image.ccd", ""},
+                                  {"CD2/image.img", raw}})),
+              (Names{"CD1/image.cue", "CD2/image.img"}));
+}
+
+// Nothing can be read of these, so there is no disc.
+TEST_F(CDRIsoArchive, EncryptedDisc) {
+    ZipMember cue = {"disc.cue", cueFor("disc.bin")}, bin = {"disc.bin", sectors(20)};
+    ZipMember image = {"other.img", ""}, sheet = {"other.ccd", ""};
+    cue.flags = bin.flags = image.flags = sheet.flags = 1;
+    const auto path = zip("a.zip", {cue, bin, image, sheet});
+    EXPECT_EQ(discs(path), Names{});
+    cue.flags = 0;
+    EXPECT_EQ(discs(zip("b.zip", {cue, bin})), Names{});
+    // The archive itself isn't one either.
+    EXPECT_TRUE(CDRIso(path).failed());
+}
+
+// What is good of a damaged image can be read, however far it has been decompressed.
+TEST_F(CDRIsoArchive, DamagedImage) {
+    auto file = makeZip({{"disc.cue", cueFor("disc.bin")}, {"disc.bin", sectors(3000), true}});
+    auto bytes = file->readStringAt(file->size(), 0);
+    const size_t end = bytes.find("PK\1\2");
+    ASSERT_GT(end, 1000000u);
+    // In the last tenth of the deflated data.
+    bytes.replace(end - end / 20, 100, std::string(100, '\xff'));
+    const auto path = write("damaged.zip", bytes);
+    CDRIso iso(path);
+    ASSERT_FALSE(iso.failed());
+    EXPECT_EQ(sectorAt(iso, 2999), 0xffffffff);
+    for (uint32_t lba : {0, 20, 1000}) EXPECT_EQ(sectorAt(iso, lba), lba);
+    // Still the archive, which nothing may write over.
+    EXPECT_EQ(iso.isEquivalent(path), std::optional<bool>(true));
+}
+
+// The directory has a file which is behind the end of the image.
+TEST_F(CDRIsoArchive, FileBehindTheEnd) {
+    auto image = volume(20);
+    auto both = [](uint32_t value) {
+        std::string ret(8, '\0');
+        for (unsigned i = 0; i < 4; i++) ret[i] = ret[7 - i] = char(value >> (i * 8));
+        return ret;
+    };
+    auto entry = [&both](uint32_t lba, uint32_t size, char flags, std::string_view name) {
+        std::string ret(33, '\0');
+        ret.replace(2, 8, both(lba));
+        ret.replace(10, 8, both(size));
+        ret[25] = flags;
+        ret[28] = ret[31] = 1;
+        ret[32] = char(name.size());
+        ret += name;
+        if (ret.size() & 1) ret += '\0';
+        ret[0] = char(ret.size());
+        return ret;
+    };
+    const std::string self(1, '\0');
+    image[16 * 2048 + 6] = 1;
+    image.replace(17 * 2048, 7,
+                  "\xff"
+                  "CD001\1");
+    image.replace(16 * 2048 + 156, 34, entry(18, 2048, 2, self));
+    std::string root = entry(18, 2048, 2, self) + entry(18, 2048, 2, "\1");
+    std::string near = root + entry(19, 34, 0, "SYSTEM.CNF;1"), far = root + entry(100, 34, 0, "SYSTEM.CNF;1");
+    const std::string cnf = "BOOT = cdrom:\\SLUS_123.45;1\r\n";
+    image.replace(19 * 2048, cnf.size(), cnf);
+    auto& cdrom = *g_emulator->m_cdrom;
+    auto idWith = [&](const std::string& directory) {
+        image.replace(18 * 2048, directory.size(), directory);
+        cdrom.setIso(new CDRIso(write("disc.iso", image)));
+        cdrom.parseIso();
+        return cdrom.getCDRomID();
+    };
+    EXPECT_EQ(idWith(near), "SLUS12345");
+    EXPECT_EQ(idWith(far), "");
+}
+
+namespace {
+
+class ArchiveUI : public UI {
+  public:
+    void addNotification(const std::string&) override {}
+    bool addLog(LogClass, const std::string&) override { return true; }
+    void addLuaLog(const std::string&, bool) override {}
+    void init(std::function<void()>) override {}
+    void setLua(Lua) override {}
+    void close() override {}
+    void update(bool) override {}
+};
+
+}  // namespace
+
+// A game which waits for its next disc looks at the lid.
+TEST_F(CDRIsoArchive, LidWhenADiscReplacesAnother) {
+    ArchiveUI ui;
+    auto& cdrom = *g_emulator->m_cdrom;
+    const auto path = zip("game.zip", {{"disc.cue", cueFor("disc.bin")}, {"disc.bin", sectors(300), true}});
+    ui.openDiscImage(path);
+    ASSERT_FALSE(cdrom.getIso()->failed());
+    EXPECT_FALSE(cdrom.isLidOpen());
+    g_emulator->settings.get<Emulator::SettingDynarec>().value = false;
+    ASSERT_NE(g_emulator->m_mem->init(), -1);
+    ASSERT_TRUE(R3000Acpu::psxInit());
+    memset(&g_emulator->m_cpu->m_regs, 0, sizeof(g_emulator->m_cpu->m_regs));
+    ASSERT_TRUE(ui.openArchivedDisc(path));
+    EXPECT_FALSE(cdrom.isLidOpen());
+    g_emulator->m_cpu->m_regs.cycle = 1000;
+    EXPECT_TRUE(ui.openArchivedDisc(path));
+    EXPECT_TRUE(cdrom.isLidOpen());
+    g_emulator->m_cpu->psxShutdown();
+    g_emulator->m_mem->shutdown();
 }

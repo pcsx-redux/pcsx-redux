@@ -613,7 +613,14 @@ bool PCSX::CDRIso::failed() { return !m_cdHandle && !m_ecm_savetable && !m_decod
 
 PCSX::CDRIso::CDRIso(const std::filesystem::path &path) : CDRIso() {
     m_isoPath = path;
-    if (auto discs = ImageFiles::findDiscs(path); !discs.empty()) m_isoPath = discs[0];
+    if (ImageFiles::looksLikeArchive(path)) {
+        auto discs = ImageFiles::findDiscs(path);
+        if (discs.empty()) {
+            g_system->printf(_("There is no disc in %s, or none that can be read.\n"), path.string());
+            return;
+        }
+        m_isoPath = discs[0];
+    }
     m_files = ImageFiles(m_isoPath);
     open(m_files.open(m_isoPath));
 }
