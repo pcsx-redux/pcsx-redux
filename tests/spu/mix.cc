@@ -279,6 +279,47 @@ TEST_F(SPUMix, ReverbStagesMatchConsoles) {
 
 // The sum of the sends has one clamp, after all the voices, and the filter down to 22.05 kHz has
 // its own. With vIIR at 7FFFh the first reflection stores the input as it comes.
+// Where a tap reads the very cell that the unit writes in the same step, the order counts (SCPH-1001, 5501 and 7001,
+// nugget tests/spu/reverb-core).
+TEST_F(SPUMix, ReverbReadsBeforeItWrites) {
+    const auto run = [&](std::array<uint16_t, 32> registers, int region) {
+        write(H_SPUctrl, 0xc000);
+        upload(c_area, std::vector<uint16_t>(c_areaSize, 0x1000));
+        for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, registers[i]);
+        write(H_SPUReverbAddr, c_area >> 3);
+        write(H_SPUctrl, 0xc080);
+        mix(200);
+        return int16_t(download(c_area + region * c_region * 2, 50)[49]);
+    };
+    std::array<uint16_t, 32> registers = {};
+    registers[2] = 0x7fff;
+    for (int i = 10; i < 30; i++) registers[i] = at(8, 0);
+    registers[10] = at(0, 0);
+    registers[11] = at(1, 0);
+    registers[18] = at(2, 0);
+    registers[19] = at(3, 0);
+    for (int i = 0; i < 4; i++) registers[26 + i] = at(28 + i, 0);
+    // The first comb tap on the second reflection, which writes 0.
+    auto comb = registers;
+    comb[3] = 0x7fff;
+    comb[12] = at(2, 0);
+    comb[13] = at(3, 0);
+    EXPECT_EQ(run(comb, 2), 0);
+    EXPECT_EQ(run(comb, 28), 0xfff);
+    EXPECT_EQ(run(comb, 29), 0xfff);
+    // The second one is read after it.
+    std::swap(comb[3], comb[4]);
+    comb[14] = at(2, 0);
+    comb[15] = at(3, 0);
+    EXPECT_EQ(run(comb, 28), 0);
+    // The tap of the second all-pass on what the first one writes, 0 again. That gives 1000h without the tap.
+    registers[1] = at(2, 0);
+    registers[9] = 0x4000;
+    EXPECT_EQ(run(registers, 28), 0);
+    EXPECT_EQ(run(registers, 30), 0x800);
+    EXPECT_EQ(run(registers, 31), 0x800);
+}
+
 TEST_F(SPUMix, ReverbInputMatchesAConsole) {
     static constexpr Readings c_four = {-16996, -17247, -22921, -13906, -9115,  -32767, 25160, -17880,
                                         8505,   22423,  -32767, -8072,  -13310, -28258, 2049,  -12744};

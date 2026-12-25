@@ -162,20 +162,24 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, 
         touch(dDiff, 0);
     } else {
         setBuffer<0>(dSame, reflect(inSame, at(dSame, -1), rvb.IIR_ALPHA), spuMem);
-        setBuffer<0>(dDiff, reflect(inDiff, at(dDiff, -1), rvb.IIR_ALPHA), spuMem);
     }
+    // The order of reads and writes counts where two addresses are the same: the first comb tap is read before the
+    // second reflection is written, and the tap of the second all-pass before the first one is written
+    // (SCPH-5501 and 7001).
+    const int comb1 = getBuffer(c1, spuMem);
+    if (writeEnabled) setBuffer<0>(dDiff, reflect(inDiff, at(dDiff, -1), rvb.IIR_ALPHA), spuMem);
     // psx-spx "SPU Reverb Formula", the four comb taps, then APF1 and APF2. What an all-pass
     // stage hands on is never clamped by itself: it is a part of the next stage's sum.
-    const int comb = product(getBuffer(c1, spuMem), rvb.ACC_COEF_A) + product(getBuffer(c2, spuMem), rvb.ACC_COEF_B) +
+    const int comb = product(comb1, rvb.ACC_COEF_A) + product(getBuffer(c2, spuMem), rvb.ACC_COEF_B) +
                      product(getBuffer(c3, spuMem), rvb.ACC_COEF_C) + product(getBuffer(c4, spuMem), rvb.ACC_COEF_D);
     const int tapA = getBuffer(mA - rvb.FB_SRC_A, spuMem);
+    const int tapB = getBuffer(mB - rvb.FB_SRC_B, spuMem);
     int out = finish(comb + product(tapA, negated(rvb.FB_ALPHA)));
     if (writeEnabled) {
         setBuffer<0>(mA, out, spuMem);
     } else {
         touch(mA, 0);
     }
-    const int tapB = getBuffer(mB - rvb.FB_SRC_B, spuMem);
     out = finish(product(out, rvb.FB_ALPHA) + 2 * tapA + product(tapB, negated(rvb.FB_X)));
     if (writeEnabled) {
         setBuffer<0>(mB, out, spuMem);
