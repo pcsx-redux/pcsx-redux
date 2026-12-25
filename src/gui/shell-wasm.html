@@ -672,6 +672,125 @@
         };
       };
 
+      // Puts a file the browser holds, a File or another Blob, into the emulator's file system. A large one isn't
+      // copied into this page's memory, where a disc takes 700 MB: a worker reads parts of it into shared memory
+      // when they are asked for, and the emulator, which runs in this thread, waits for them. Safari's workers
+      // can't read a file while this thread waits, so there it goes into memory as a whole.
+      var addFile = (() => {
+        var partSize = 1 << 18, partCount = 8, headerSize = 8 * partCount;
+        // For each part: whether it is there (0 not yet, 1 yes, 2 it can't be read), and how many bytes it has.
+        var shared = null, states = null, parts = [], worker = null, nextId = 0, clock = 0;
+        // What to call when the worker ends before it has answered.
+        var refused = new Set();
+        var work = () => {
+          var blobs = new Map();
+          onmessage = ({ data }) => {
+            if (data.blob) {
+              blobs.set(data.id, data.blob);
+              return postMessage(data.id);
+            }
+            var states = new Int32Array(data.shared, 0, 2 * data.partCount), state = 2;
+            try {
+              var bytes = new FileReaderSync().readAsArrayBuffer(blobs.get(data.id).slice(data.from, data.from + data.partSize));
+              new Uint8Array(data.shared, data.at, bytes.byteLength).set(new Uint8Array(bytes));
+              states[2 * data.slot + 1] = bytes.byteLength;
+              state = 1;
+            } catch (e) {
+              console.error('A part of a file could not be read: ' + e);
+            }
+            Atomics.store(states, 2 * data.slot, state);
+          };
+        };
+        var start = () => {
+          shared = new SharedArrayBuffer(headerSize + partCount * partSize);
+          states = new Int32Array(shared, 0, 2 * partCount);
+          parts = Array.from({ length: partCount }, () => ({ id: -1, index: -1, used: 0 }));
+          worker = new Worker(URL.createObjectURL(new Blob(['(' + work + ')()'], { type: 'text/javascript' })));
+        };
+        var stop = () => {
+          worker?.terminate();
+          worker = null;
+          refused.forEach((reject) => reject(new Error('the browser does not read it')));
+          refused.clear();
+        };
+        // The slot this part is in, or will be. -1 when each is still being read into.
+        var request = (id, index) => {
+          var slot = parts.findIndex((p) => p.id === id && p.index === index);
+          if (slot < 0) {
+            parts.forEach((p, i) => {
+              if (p.id >= 0 && !Atomics.load(states, 2 * i)) return;
+              if (slot < 0 || p.used < parts[slot].used) slot = i;
+            });
+            if (slot < 0) return slot;
+            Object.assign(parts[slot], { id, index });
+            Atomics.store(states, 2 * slot, 0);
+            worker.postMessage({ id, from: index * partSize, partSize, partCount, slot, shared, at: headerSize + slot * partSize });
+          }
+          parts[slot].used = ++clock;
+          return slot;
+        };
+        // Copies from one part, then has the one after it read ahead.
+        var read = (id, name, size, target, position) => {
+          var index = Math.floor(position / partSize), offset = position - index * partSize, slot, state = 0;
+          for (var since = performance.now(); worker && !state;) {
+            slot = request(id, index);
+            if (slot >= 0) state = Atomics.load(states, 2 * slot);
+            // Then it won't answer any more, and nothing waits for it again.
+            if (!state && performance.now() - since > 20000) stop();
+          }
+          if (state !== 1 || states[2 * slot + 1] <= offset) {
+            // Asked for again next time.
+            if (worker) parts[slot].id = -1;
+            loadFailed('A part of ' + name + ' could not be read.' + (worker ? '' : ' Reload this page to use it again.'));
+            throw new FS.ErrnoError(29);
+          }
+          var count = Math.min(target.length, states[2 * slot + 1] - offset);
+          target.set(new Uint8Array(shared, headerSize + slot * partSize + offset, count));
+          if ((index + 1) * partSize < size) request(id, index + 1);
+          return count;
+        };
+        var isSafari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
+        return async (path, blob) => {
+          var slash = path.lastIndexOf('/'), name = path.slice(slash + 1);
+          FS.mkdirTree(path.slice(0, slash));
+          // A cue sheet can name a file twice.
+          var remove = () => FS.analyzePath(path).exists && FS.unlink(path);
+          // The emulator counts positions in 32 bits here, one of them for the sign.
+          if (blob.size >= 2 ** 31) throw new Error(name + ' is larger than 2 GB');
+          if (blob.size < 8 * partSize || isSafari) {
+            var data = new Uint8Array(await blob.arrayBuffer());
+            remove();
+            return FS.writeFile(path, data, { canOwn: true });
+          }
+          if (!worker) start();
+          var id = nextId++, size = blob.size, mine = worker;
+          // A worker needs this thread to start, so nothing may wait for it before it has answered.
+          await new Promise((resolve, reject) => {
+            refused.add(reject);
+            mine.addEventListener('message', ({ data }) => {
+              if (data !== id) return;
+              refused.delete(reject);
+              resolve();
+            });
+            mine.addEventListener('error', () => mine === worker && stop());
+            mine.postMessage({ id, blob });
+          });
+          remove();
+          var node = FS.createFile(path.slice(0, slash), name, {}, true, false);
+          // What the rest of the file system takes for the size.
+          Object.defineProperty(node, 'usedBytes', { get: () => size });
+          node.stream_ops = {
+            llseek: node.stream_ops.llseek,
+            read: (stream, buffer, offset, length, position) => {
+              var done = 0;
+              length = Math.min(length, size - position);
+              while (done < length) done += read(id, name, size, buffer.subarray(offset + done, offset + length), position + done);
+              return done;
+            },
+          };
+        };
+      })();
+
       // The files a cue sheet names.
       var cueTracks = (sheet) => Array.from(
         new TextDecoder().decode(sheet).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim), (m) => m[1]);
@@ -777,7 +896,7 @@
         // The flags are in it from the start, so they apply even if the program cannot be fetched.
         var argv = Module.arguments = applied;
 
-        var fetchBytes = (url) => {
+        var fetchBlob = (url) => {
           var where;
           try {
             where = new URL(url, location.href).href;
@@ -786,29 +905,26 @@
           }
           var fail = (why) => { throw new Error('Could not load ' + where + ': ' + why); };
           return fetch(where).then(
-            (r) => r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : fail('HTTP ' + r.status + ' ' + r.statusText),
+            (r) => r.ok ? r.blob() : fail('HTTP ' + r.status + ' ' + r.statusText),
             () => fail('network error, or the server does not allow cross-origin requests'));
-        };
-        var write = (path, data) => {
-          FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
-          // The file system keeps this array itself, and not a copy.
-          FS.writeFile(path, data, { canOwn: true });
         };
 
         // A .cue brings the track files it names, fetched from next to it.
-        var fetchDisc = (url) => fetchBytes(url).then((data) => {
+        var fetchDisc = (url) => fetchBlob(url).then((data) => {
           var base = new URL(url, location.href);
           var name = base.pathname.split('/').pop() || 'disc.iso';
-          write('/web/disc/' + name, data);
-          if (!/\.cue$/i.test(name)) return '/web/disc/' + name;
-          var tracks = cueTracks(data);
+          var path = '/web/disc/' + name;
+          return addFile(path, data).then(() => /\.cue$/i.test(name) ? fetchTracks(path, base) : path);
+        });
+        var fetchTracks = (path, base) => {
+          var tracks = cueTracks(FS.readFile(path));
           var outside = tracks.find((t) => t.split(/[\\/]/).some((part) => part === '..' || part === ''));
           if (outside) throw new Error('The cue sheet names a file outside its own directory: ' + outside);
           // Track names are file names: a '#', a '%' or an 'https:' in one means nothing special.
           var trackURL = (t) => new URL(t.split(/[\\/]/).map(encodeURIComponent).join('/'), base).href;
-          return Promise.all(tracks.map((t) => fetchBytes(trackURL(t)).then((b) => write('/web/disc/' + t, b))))
-            .then(() => '/web/disc/' + name);
-        });
+          return Promise.all(tracks.map((t) => fetchBlob(trackURL(t)).then((b) => addFile('/web/disc/' + t, b))))
+            .then(() => path);
+        };
         // The names of the files in a zip, without a "./" or "/" in front, as the emulator takes them. One that
         // isn't UTF-8 has U+FFFD in it here, and couldn't be named to the emulator.
         var listZip = (path) => {
@@ -827,7 +943,7 @@
                                             '. A bundle= goes alone, and a page takes one iso= or cue=.'));
           var pcdrvBase = null, tasks = [];
           if (params.get('bundle')) {
-            tasks.push(fetchBytes(params.get('bundle')).then((data) => write('/web/bundle.zip', data)).then(() => () => {
+            tasks.push(fetchBlob(params.get('bundle')).then((data) => addFile('/web/bundle.zip', data)).then(() => () => {
               var names = listZip('/web/bundle.zip');
               var pick = params.get('boot');
               if (!pick) {
@@ -844,16 +960,14 @@
             }));
           }
           if (params.get('exe')) {
-            tasks.push(fetchBytes(params.get('exe')).then((data) => {
-              write('/web/boot.ps-exe', data);
-              return () => ['-loadexe', '/web/boot.ps-exe'];
-            }));
+            tasks.push(fetchBlob(params.get('exe')).then((data) => addFile('/web/boot.ps-exe', data))
+              .then(() => () => ['-loadexe', '/web/boot.ps-exe']));
           }
           if (params.get('iso') || params.get('cue')) {
             tasks.push(fetchDisc(params.get('cue') || params.get('iso')).then((path) => () => ['-iso', path]));
           }
           if (params.get('pcdrv')) {
-            tasks.push(fetchBytes(params.get('pcdrv')).then((data) => write('/web/pcdrv.zip', data)).then(() => () => {
+            tasks.push(fetchBlob(params.get('pcdrv')).then((data) => addFile('/web/pcdrv.zip', data)).then(() => () => {
               listZip('/web/pcdrv.zip');
               pcdrvBase = '/web/pcdrv.zip';
               return [];
@@ -1040,7 +1154,7 @@
         var dir = '/tmp/load/' + (loadCount++);
         try { FS.mkdir('/tmp/load'); } catch (e) {}
         FS.mkdir(dir);
-        Promise.all(list.map((f) => f.arrayBuffer().then((b) => FS.writeFile(dir + '/' + f.name, new Uint8Array(b)))))
+        Promise.all(list.map((f) => addFile(dir + '/' + f.name, f)))
           .then(() => {
             var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
             // A page can't reach the files next to the one it was given.
@@ -1051,6 +1165,8 @@
             if (!mayOpen(pick.name)) return list.forEach((f) => FS.unlink(dir + '/' + f.name));
             addressReplaced = true;
             opened++;
+            // What the disc before this one still had to say.
+            document.getElementById('loadError')?.remove();
             Module.ccall('pcsxOpenFile', null, ['string'], [dir + '/' + pick.name]);
           })
           .catch((e) => loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message));
