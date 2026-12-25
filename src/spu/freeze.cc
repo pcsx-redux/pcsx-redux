@@ -43,6 +43,7 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     applyDueEvents();
     // The state has the registers as they are written.
     flushLateWrites();
+    for (auto& cp : m_envelopeCheckpoint) takeLateAddresses(cp, UINT64_MAX - 1);
 
     // Capture buffer.
     spu.get<SaveStates::CBCDLeft>().copyFrom(reinterpret_cast<uint8_t *>(captureBuffer.CDCapLeft));
@@ -252,8 +253,9 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
         s_chan[i].adpcm.loadFrom(data.get<Chan::s_1>(), data.get<Chan::s_2>(), data.get<Chan::StartPtr>(),
                                  data.get<Chan::CurrPtr>(), data.get<Chan::LoopPtr>(), spuRamBase,
                                  data.get<Chan::SB>().value.data(), data.get<Chan::SBPos>());
-        // Older states have no start address for a voice that was never given one.
-        if (!s_chan[i].adpcm.start()) s_chan[i].adpcm.setStart(spuRamBase + startAddress(i));
+        // Older states have none for a voice that was never given one, and the start of the block for one that
+        // starts in the middle.
+        s_chan[i].adpcm.setStart(spuRamBase + startAddress(i));
         // A voice that is starting has a block to look at.
         auto &adpcm = s_chan[i].adpcm;
         if (adpcm.startupDelayActive() && (!adpcm.curr() || adpcm.stopped())) adpcm.setCurr(adpcm.start());

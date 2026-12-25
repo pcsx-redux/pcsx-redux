@@ -299,6 +299,9 @@ class impl final : public SPUInterface {
     // mute bit after the last (SCPH-1001 and 7001).
     unsigned turnsTaken(uint64_t cycle) const { return turnsTakenAt(phaseOf(cycle)); }
     static unsigned turnsTakenAt(unsigned phase) { return std::min<unsigned>((phase + 8) / 24, kAllTurns); }
+    // A voice takes its start and repeat address shortly before its turn. For voices 0 and 1 that is at cycles 568
+    // and 592 of the sample before, and a later write waits for the next sample (SCPH-1001, 5501 and 7001).
+    static bool isAddressLate(uint32_t voice, unsigned phase) { return voice < 2 && phase >= 568 + voice * 24; }
     unsigned phaseOf(uint64_t cycle) const { return cycle - sampleToCycle(cycleToSample(cycle)); }
     // The last sample of which ENVX and VOLX show the voice's step. A step of the envelope or of a sweep
     // shows from its turn on (SCPH-1001, 5501 and 7001).
@@ -449,6 +452,7 @@ class impl final : public SPUInterface {
     };
     std::vector<LateWrite> m_late;
     void applyLate(const LateWrite& write);
+    void applyAddress(int ch, uint32_t r, uint16_t val);
     void applyLateWrites();
     void flushLateWrites();
     // The volume for what is heard at a sample.
@@ -711,6 +715,12 @@ class impl final : public SPUInterface {
         bool endsNext = false;        // AdpcmDecoder::endsNext()
         bool ended = false;           // an end block without repeat stopped the voice
         bool untracked = false;       // pitch-modulated since key-on, so the cursor is unknown
+        // An address the voice does not take before this sample (isAddressLate).
+        struct Late {
+            uint64_t sample = UINT64_MAX;
+            uint32_t address = 0;
+        };
+        Late lateStart, lateLoop;
         // Where the cursor and the repeat address were at KEY ON, for a walk rebuilt from it.
         uint32_t keyOnBlock = 0;
         uint32_t keyOnLoop = kNoLoop;
@@ -746,9 +756,17 @@ class impl final : public SPUInterface {
     std::array<Started, MAXCHAN> m_started = {};
     bool keysLookedAt(uint64_t cycle) const;
     void readRepeatAddresses();
+    // The repeat address of the voice's next sample, or kNoLoop.
+    uint32_t repeatAddress(int ch) const;
+    // The sample from which on a voice goes by an address written at `cycle`.
+    uint64_t addressTaken(int ch, uint64_t cycle) const {
+        return sampleAfter(cycle) + (isAddressLate(ch, phaseOf(cycle)) ? 1 : 0);
+    }
     void moveKeyOn(int ch, uint64_t cycle);
+    void moveLoop(int ch, uint64_t cycle, uint32_t address);
+    static void takeLateAddresses(EnvelopeCheckpoint &cp, uint64_t sample);
     // The start address register, in bytes.
-    uint32_t startAddress(int ch) const { return (uint32_t(regArea[(ch * 0x10 + 6) >> 1]) << 3) & ~0xf; }
+    uint32_t startAddress(int ch) const { return uint32_t(regArea[(ch * 0x10 + 6) >> 1]) << 3; }
     void resetReadoutWalk(int ch);
     bool walkReadout(EnvelopeCheckpoint &cp);
 

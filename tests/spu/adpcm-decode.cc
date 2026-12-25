@@ -141,6 +141,64 @@ TEST(SPUAdpcmDecode, keyOnKeepsTheHistoryOfTheLastDecodedGroup) {
     }
 }
 
+// From the middle of a block there are three groups left, the first with the header it finds there (SCPH-1001,
+// 5501 and 7001, nugget tests/spu/mid-block).
+TEST(SPUAdpcmDecode, fromTheMiddleOfABlock) {
+    uint8_t ram[16 * 4] = {};
+    for (int block = 0; block < 4; block++) {
+        ram[block * 16] = 0x15 + block * 0x11;
+        for (int i = 0; i < 14; i++) ram[block * 16 + 2 + i] = kMixed[(i * 3 + block) % 14];
+        // A header with a loop start, and an end that does not count.
+        ram[block * 16 + 8] = 0x43 - block;
+        ram[block * 16 + 9] = 5;
+    }
+    ram[16 * 2 + 1] = 3;
+    History history = {};
+    std::vector<int32_t> expected;
+    const auto expect = [&](int block, uint8_t header, int first, int last) {
+        uint8_t data[16];
+        std::copy_n(ram + block * 16, 16, data);
+        data[0] = header;
+        for (int group = first; group <= last; group++) {
+            int32_t samples[4];
+            PCSX::ADPCM::Decoder::decodeSPUGroup(data, group, history, samples);
+            expected.insert(expected.end(), samples, samples + 4);
+        }
+    };
+    const auto expectMiddle = [&](int block) {
+        expect(block, ram[block * 16 + 8], 4, 4);
+        expect(block, ram[block * 16], 5, 6);
+    };
+    expectMiddle(1);
+    expect(2, ram[16 * 2], 0, 6);
+    expectMiddle(3);
+
+    AdpcmDecoder decoder;
+    decoder.setStart(ram + 16 + 8);
+    decoder.setLoop(ram);
+    decoder.keyOn();
+    decoder.enterFirstBlock(ram);
+    std::vector<int32_t> samples;
+    for (int group = 0; group < 3 + 7 + 3; group++) {
+        decoder.latchLoopStart(true);
+        if (group == 5) decoder.setLoop(ram + 16 * 3 + 8);
+        EXPECT_EQ(decoder.readGroup(ram, true), group == 2 || group == 9 || group == 12) << group;
+        EXPECT_EQ(decoder.block() - ram, group < 3 ? 16 : group < 10 ? 32 : 48) << group;
+        // The interrupt goes by the header that was read.
+        EXPECT_EQ(decoder.reads(ram + 16 * 3 + 8), group == 10) << group;
+        EXPECT_EQ(decoder.reads(ram + 16 * 3), group > 10) << group;
+        for (int i = 0; i < 4; i++) samples.push_back(decoder.takeSample());
+    }
+    EXPECT_EQ(samples, expected);
+    // The loop start found there is the block's.
+    decoder.setCurr(nullptr);
+    decoder.setLoop(ram + 16 * 3 + 8);
+    decoder.keyOn();
+    decoder.setCurr(AdpcmDecoder::kStopped);
+    decoder.readGroup(ram, false);
+    EXPECT_EQ(decoder.loop() - ram, 16 * 3);
+}
+
 // The decoder behind the sample player and Lua rounds like the voices do.
 TEST(SPUAdpcmDecode, sharedWithTheBlockDecoder) {
     PCSX::ADPCM::Decoder decoder;

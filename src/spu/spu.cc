@@ -70,8 +70,8 @@ inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
     if (voice->adpcm.wantsGroup(takeOwed(voice))) voice->adpcm.readGroup(spuRamBase, ignoreLoop);
     watchVoiceIrq(voice);
     ignoreLoop = false;
-    const uint8_t *loop = voice->adpcm.loop();
-    m_started[voice - s_chan] = {m_mixPos, loop ? uint32_t(loop - spuRamBase) : EnvelopeCheckpoint::kNoLoop};
+    const int ch = voice - s_chan;
+    m_started[ch] = {m_mixPos, repeatAddress(ch)};
     voice->adpcm.keyOn();
     // Key-on reaches the mixer at the head of this chunk; see AdpcmDecoder::startKeyOn.
     voice->adpcm.startKeyOn(m_mixPos);
@@ -91,7 +91,8 @@ void PCSX::SPU::impl::startOverlay(SPUCHAN *voice) {
     voice->overlay.reset();
     auto overlay = getOverlay();
     uint8_t *start = voice->adpcm.start();
-    if (!overlay || !start) return;
+    // A sample that starts in the middle of a block is not one of the pack's.
+    if (!overlay || !start || AdpcmDecoder::isMidway(start, spuRamBase)) return;
     const auto extent = SPUSample::walk(spuRamBase, uint32_t(start - spuRamBase));
     if (extent.truncated) return;
     // The walk is cheap and the hash is not: a size no record carries cannot match.
@@ -356,8 +357,13 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN* voice, int n) {
                     voice->adpcm.setCurr(voice->adpcm.start());
                     startOverlay(voice);
                 }
-                const uint8_t *first = voice->adpcm.curr();
-                voice->adpcm.setBlock(voice->adpcm.curr());
+                uint8_t *first = voice->adpcm.curr();
+                if (fetch < AdpcmDecoder::kKeyOnStartReads) {
+                    voice->adpcm.setBlock(first);
+                } else {
+                    voice->adpcm.enterFirstBlock(spuRamBase);
+                    first = voice->adpcm.block();
+                }
                 // These reads raise the interrupt too, three samples before the envelope's first step at
                 // the earliest (SCPH-1001, 5501, 7001). From the third on it is up to readVoice().
                 if (!voice->adpcm.readoutLeads()) {
@@ -365,7 +371,7 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN* voice, int n) {
                     watchVoiceIrq(voice);
                 }
                 if ((first[1] & 4) && !voice->data.get<Chan::IgnoreLoop>().value) {
-                    voice->adpcm.setLoop(voice->adpcm.curr());
+                    voice->adpcm.setLoop(AdpcmDecoder::blockOf(first, spuRamBase));
                 }
             }
             if (voice->adpcm.readoutLeads()) {
