@@ -461,6 +461,7 @@ void DynaRecCPU::execBlocks() {
         m_clean = false;
         if (execBlock<false, false, true, true>()) {
             branchTest();
+            checkJumpTarget();
             InterceptBIOS<true>(m_regs.pc);
             return;
         }

@@ -179,6 +179,20 @@ class InterpretedCPU : public PCSX::R3000Acpu {
 
     void psxTestSWInts();
 
+    // JR and JALR take any address. The error is that of the fetch, once the jump and its slot are done. If
+    // the slot had a branch too, the fetch is for that one's slot.
+    bool checkJumpTarget() {
+        if (!(m_regs.pc & 3)) [[likely]] return false;
+        m_slotBranchPC = m_nextSlotBranchPC;
+        const bool inSlot = m_nextIsBranchSlot;
+        m_nextIsBranchSlot = false;
+        m_nextIsDelaySlot = false;
+        m_inBranchSlot = inSlot;
+        misalignedFetch(inSlot);
+        m_inBranchSlot = false;
+        return true;
+    }
+
     typedef void (InterpretedCPU::*intFunc_t)(uint32_t code);
     typedef const intFunc_t cIntFunc_t;
 
@@ -577,21 +591,12 @@ inline bool InterpretedCPU::execBlock() {
                no scheduled interrupts, and in particular no Counters::update() -> SPU
                waitForGoal(), which is a real-time sleep. RunUntil() wants the cpu alone. */
             if constexpr (!detached) branchTest();
-            // JR and JALR take any address. The error is that of the fetch, once the jump and its slot are done. If
-            // the slot had a branch too, the fetch is for that one's slot.
-            if (m_regs.pc & 3) [[unlikely]] {
-                m_slotBranchPC = m_nextSlotBranchPC;
-                const bool inSlot = m_nextIsBranchSlot;
-                m_nextIsBranchSlot = false;
-                m_nextIsDelaySlot = false;
-                fromLink = false;
-                m_inBranchSlot = inSlot;
-                misalignedFetch(inSlot);
-                m_inBranchSlot = false;
+            // After the interrupts: one taken here comes back to this address, and the error or the
+            // call is seen then. A detached bare block leaves all three to its caller.
+            if constexpr (!(detached && bare)) {
+                if (checkJumpTarget()) fromLink = false;
+                InterceptBIOS<true>(m_regs.pc);
             }
-            // After the interrupts: one taken here comes back to this address, and the call is
-            // seen then. A detached bare block leaves both to its caller.
-            if constexpr (!(detached && bare)) InterceptBIOS<true>(m_regs.pc);
         }
         if constexpr (debug) {
             uint32_t newPC = m_regs.pc;
