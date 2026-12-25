@@ -471,6 +471,33 @@ TEST(UvFile, WriteAtGrowsSize) {
     std::filesystem::remove(path);
 }
 
+// libuv's threads take file operations in any order. What is written last stays, and reads and caches see it.
+TEST(UvFile, OperationsInOrder) {
+    UvThreadOp::UvThread uvThread;
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-uvfile-in-order.bin";
+    for (unsigned round = 0; round < 20; round++) {
+        IO<UvFile> file(new UvFile(path, FileOps::TRUNCATE));
+        ASSERT_FALSE(file->failed());
+        std::string data(50000, ' ');
+        for (char c = 'a'; c <= 'z'; c++) {
+            std::fill(data.begin(), data.end(), c);
+            ASSERT_EQ(file->writeAt(data.data(), data.size(), 0), data.size());
+        }
+        std::string got(data.size(), ' ');
+        ASSERT_EQ(file->readAt(got.data(), got.size(), 0), got.size());
+        EXPECT_TRUE(got == data);
+        std::fill(data.begin(), data.end(), '-');
+        ASSERT_EQ(file->writeAt(data.data(), data.size(), 0), data.size());
+        file->startCaching();
+        file->waitCache();
+        ASSERT_EQ(file->size(), data.size());
+        ASSERT_EQ(file->readAt(got.data(), got.size(), 0), got.size());
+        EXPECT_TRUE(got == data);
+        EXPECT_EQ(file->closeAndWait(), 0);
+    }
+    std::filesystem::remove(path);
+}
+
 // A zero-byte writeAt past the end writes nothing, so it leaves the size alone, for both overloads.
 TEST(UvFile, EmptyWriteAtKeepsSize) {
     UvThreadOp::UvThread uvThread;

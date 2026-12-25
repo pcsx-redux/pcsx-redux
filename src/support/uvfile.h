@@ -35,6 +35,7 @@ SOFTWARE.
 #include <uv.h>
 
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -264,7 +265,10 @@ class UvFile : public File, public UvThreadOp {
     // What m_cache can hold while a download fills it. Only touched from the uv thread.
     size_t m_cacheCapacity = 0;
     struct PendingCloseInfo {
-        unsigned pendingWrites = 0;
+        // libuv's threads run file operations in any order, so there is one write at a time, and what was asked for
+        // after it waits here.
+        bool writing = false;
+        std::deque<std::function<void()>> waiting;
         bool closePending = false;
         // First error from a queued write, or 0.
         int error = 0;
@@ -278,8 +282,9 @@ class UvFile : public File, public UvThreadOp {
         uv_file handle;
         PendingCloseInfo* pendingCloseInfo;
     };
+    static void afterWrites(PendingCloseInfo* pendingCloseInfo, std::function<void()>&& operation);
     static void queueWrite(uv_loop_s* loop, WriteInfo* info, size_t offset);
-    static void writeDone(WriteInfo* info, uv_loop_s* loop, ssize_t result);
+    static void writeDone(WriteInfo* info, ssize_t result);
     static void closeUVHandle(uv_file handle, uv_loop_s* loop, PendingCloseInfo* pendingCloseInfo);
     PendingCloseInfo* m_pendingCloseInfo = nullptr;
     std::promise<int>* m_closeWaiter = nullptr;
