@@ -430,14 +430,15 @@ bool PCSX::SIO1::inTraffic() {
 }
 
 // A millisecond, a fifth of it while there is traffic, or what the emulator runs through while a clock goes to the
-// peer and back: with less than that a slow connection would slow both sides down. The shortest of the last ones,
+// peer and back: with less than that a slow connection would slow both sides down. This is also how late an answer
+// can seem to come, so a round trip of less than half a millisecond doesn't count. The shortest of the last ones,
 // since a peer can be slow to answer. A read of STAT is what a program answers to, so that gets less.
 uint64_t PCSX::SIO1::allowedLead(bool forStat) {
     std::chrono::nanoseconds trip = 0ns;
     const size_t count = std::min<size_t>(m_roundTripCount, m_roundTrips.size());
     if (count != 0) trip = *std::min_element(m_roundTrips.begin(), m_roundTrips.begin() + count);
+    trip = std::max<std::chrono::nanoseconds>(trip - 500us, 0ns) * 3 / 2;
     std::chrono::nanoseconds least = inTraffic() ? 200us : 1000us;
-    trip = trip * 3 / 2;
     if (forStat) {
         trip /= 2;
         least /= 4;
