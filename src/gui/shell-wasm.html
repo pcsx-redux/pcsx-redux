@@ -1021,7 +1021,7 @@
       // .cue finds the .bin files it names, then the cue (or the only file) is opened the way a
       // desktop drop is. This replaces SDL's own drop handling, which puts every dropped file in
       // a directory of its own.
-      var loadCount = 0, addressReplaced = false;
+      var loadCount = 0, opened = 0, addressReplaced = false;
       // Names of files are only ever shown through textContent.
       function loadFailed(why) {
         var note = document.getElementById('loadError') || document.createElement('p');
@@ -1052,6 +1052,7 @@
             if (missing.length) return loadFailed(pick.name + ' also needs ' + missing.join(', ') + '. Pick or drop them together.');
             if (!mayOpen(pick.name)) return list.forEach((f) => FS.unlink(dir + '/' + f.name));
             addressReplaced = true;
+            opened++;
             Module.ccall('pcsxOpenFile', null, ['string'], [dir + '/' + pick.name]);
           })
           .catch((e) => loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message));
@@ -1059,8 +1060,14 @@
       // As an installed app: links to this page and files from the system come to the window that is there.
       // Nothing takes the place of a program without asking.
       if (window.launchQueue) launchQueue.setConsumer((launch) => {
-        var started = () => window.pcsxReady && Module.ccall('pcsxGetCycles', 'number', [], []) > 0, answer;
-        var mayOpen = (what) => !started() || (answer ??= confirm('Stop what is running here and open ' + what + '?'));
+        var started = () => window.pcsxReady && Module.ccall('pcsxGetCycles', 'number', [], []) > 0;
+        // One answer is for what ran then.
+        var answer, answeredFor;
+        var mayOpen = (what) => {
+          if (!started() || (answer && answeredFor === opened)) return true;
+          answeredFor = opened;
+          return answer = confirm('Stop what is running here and open ' + what + '?');
+        };
         if (launch.files && launch.files.length) {
           Promise.all(launch.files.map((handle) => handle.getFile())).then((files) => {
             if (mayOpen(files.map((f) => f.name).join(', '))) loadFiles(files, mayOpen);
