@@ -435,11 +435,12 @@ bool PCSX::SIO1::inTraffic() {
 // peer and back: with less than that a slow connection would slow both sides down. This is also how late an answer
 // can seem to come, so a round trip of less than half a millisecond doesn't count. The shortest of the last ones,
 // since a peer can be slow to answer. A read of STAT is what a program answers to, so that gets less, and before a
-// byte is written every change of the lines up to then has to be known.
+// byte is written every change of the lines up to then has to be known, on a local network at least.
 uint64_t PCSX::SIO1::allowedLead(Pace pace) {
     std::chrono::nanoseconds trip = 0ns;
     const size_t count = std::min<size_t>(m_roundTripCount, m_roundTrips.size());
     if (count != 0) trip = *std::min_element(m_roundTrips.begin(), m_roundTrips.begin() + count);
+    if ((pace == Pace::Data) && (trip < 5ms)) return 0;
     trip = std::max<std::chrono::nanoseconds>(trip - 500us, 0ns) * 3 / 2;
     std::chrono::nanoseconds least = inTraffic() ? 200us : 1000us;
     if (pace != Pace::Line) {
@@ -692,7 +693,15 @@ void PCSX::SIO1::writeData8(uint8_t v) {
     updateTransmitter();
     if (m_sio1Mode == SIO1Mode::Raw) {
         // A file or a plain socket, not a line: it takes bytes as fast as they come.
-        if ((m_regs.control & CR_TXEN) && (m_regs.status & SR_CTS)) transmitByte(v);
+        if ((m_regs.control & CR_TXEN) && (m_regs.status & SR_CTS)) {
+            transmitByte(v);
+            if (m_regs.control & CR_TXIRQEN) {
+                // One that waits for interrupts has to see the transmitter get busy, or it never gets the next one.
+                m_regs.status &= ~(SR_TXRDY | SR_TXRDY2);
+                m_transmitReady = m_transmitEnd = g_emulator->m_cpu->m_regs.cycle + m_cycleCount;
+                updateTransmitter();
+            }
+        }
     } else {
         // It waits here until TXEN and CTS let it start and the byte before it is out.
         m_heldByte = v;
