@@ -44,12 +44,15 @@ class HW {
     void dmaServed(unsigned channel);
 
   private:
+    // The CHCR bits that DMA0 to DMA5 keep (SCPH-1001, 5501, 7001).
+    static constexpr uint32_t c_chcrMask = 0x71770703;
     uint32_t readGPUPort(uint32_t hwadd);
     void writeSerial(uint32_t hwadd, uint32_t bus);
     uint32_t readDMAArbitration();
     bool cdromAutoIncrement();
     uint32_t readWideCDRom(uint32_t add, unsigned size);
     void writeWideCDRom(uint32_t add, uint32_t value, unsigned size);
+    void writeDPCR(uint32_t value);
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
     bool dma0Waits() const;
     bool dma1(uint32_t madr, uint32_t bcr, uint32_t chcr);
@@ -65,6 +68,8 @@ class HW {
         if constexpr (n == 6) {
             // Only bits 24, 28 and 30 of DMA6 CHCR are writable; bit 1 (step backwards) always reads 1.
             chcr = (chcr & 0x51000000) | 0x00000002;
+        } else {
+            chcr &= c_chcrMask;
         }
         mem->setCHCR<n>(chcr);
         if (!(chcr & 0x01000000)) dmaBusyCleared(n);

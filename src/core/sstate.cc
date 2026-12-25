@@ -399,8 +399,10 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
                 CDQueuePayloadSize{cd->m_responseFifo[1].payloadSize},
                 CDQueuePayloadIndex{cd->m_responseFifo[1].payloadIndex},
             }},
-            CDXALeft{CDADPCM{CDADPCMY0{cd->m_xa.left.y0}, CDADPCMY1{cd->m_xa.left.y1}}},
-            CDXARight{CDADPCM{CDADPCMY0{cd->m_xa.right.y0}, CDADPCMY1{cd->m_xa.right.y1}}},
+            CDXALeft{CDADPCM{CDADPCMY0{cd->m_xa.left.y0}, CDADPCMY1{cd->m_xa.left.y1},
+                             CDADPCMFraction{cd->m_xa.left.fraction}}},
+            CDXARight{CDADPCM{CDADPCMY0{cd->m_xa.right.y0}, CDADPCMY1{cd->m_xa.right.y1},
+                              CDADPCMFraction{cd->m_xa.right.fraction}}},
             CDSectorReadSinceSeek{cd->m_sectorReadSinceSeek},
             CDScexCountersReset{cd->m_scexCountersReset},
             CDStrictReadCount{cd->m_strictReadCount},
@@ -416,6 +418,7 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDHasSkipCommands{},
             CDUnlockStep{cd->m_unlock.m_step},
             CDUnlocked{cd->m_unlock.m_unlocked},
+            CDXAHeader{cd->m_xa.header},
             CDSpinUpUntil{cd->m_spinUpUntil},
         },
         PocketStationSlot{},
@@ -576,6 +579,8 @@ void PCSX::SaveStates::capture(SaveState& state) {
 static void restoreDevices(PCSX::SaveStates::SaveState& state, PCSX::SaveStateWrapper& wrapper) {
     using namespace PCSX;
     using namespace PCSX::SaveStates;
+    // The state does not say what format an XA stream has: its next sector does.
+    g_emulator->m_cdrom->forgetXAFormat();
     if (state.get<MemoryField>().get<HasBIU>().value)
         g_emulator->m_mem->setBIU(state.get<MemoryField>().get<BIU>().value);
     if (state.get<MemoryField>().get<HasBIUWritten>().value)

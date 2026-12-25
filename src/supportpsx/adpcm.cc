@@ -324,36 +324,32 @@ void PCSX::ADPCM::Encoder::processXABlock(const int16_t* input, uint8_t* output,
     }
 }
 
-void PCSX::ADPCM::Decoder::reset() { m_history = {}; }
-
-void PCSX::ADPCM::Decoder::decodeUnit(uint8_t header, const int32_t* expanded, int16_t* output, unsigned outputStride,
-                                      unsigned channel) {
-    // Reserved shift values 13..15 behave the same as 9.
-    unsigned shift = header & 0x0f;
-    if (shift > 12) shift = 9;
-    // XA headers only have 2 bits of filter.
-    const unsigned filter = (header >> 4) & 0x03;
-    const int32_t f0 = c_filters[filter][0];
-    const int32_t f1 = c_filters[filter][1];
-    auto& history = m_history[channel];
-    int32_t old = history[0];
-    int32_t older = history[1];
-    for (unsigned i = 0; i < 28; i++) {
-        // Right shifts of negative values are arithmetic, which is well defined as of C++20. The division
-        // by 64 of the filter contribution is thus rounding towards negative infinity, after the +32 bias.
-        int32_t sample = (expanded[i] >> shift) + ((old * f0 + older * f1 + 32) >> 6);
-        sample = std::clamp(sample, -32768, 32767);
-        output[i * outputStride] = static_cast<int16_t>(sample);
-        older = old;
-        old = sample;
-    }
-    history[0] = old;
-    history[1] = older;
+void PCSX::ADPCM::Decoder::reset() {
+    m_history = {};
+    m_xaHeader = 0;
 }
 
 void PCSX::ADPCM::Decoder::decodeSPUBlock(const uint8_t* block, int16_t* output, uint8_t* flagsOut) {
     if (flagsOut) *flagsOut = block[1];
     decodeSPUSamples(block, m_history[0], output);
+}
+
+uint8_t PCSX::ADPCM::Decoder::xaHeader(const uint8_t* group, unsigned unit, bool eightBits, uint8_t last) {
+    if (!eightBits) {
+        const uint8_t* copies = group + (unit & 3) + (unit & 4) * 2;
+        return copies[0] == copies[4] ? copies[0] : last;
+    }
+    const uint8_t copies[4] = {group[unit], group[unit + 4], group[unit + 8], group[unit + 12]};
+    int found = 0;
+    uint8_t value = last;
+    for (int i = 0; i < 4; i++) {
+        const int count = std::count(copies, copies + 4, copies[i]);
+        if (count < 2 || (found && copies[i] == value)) continue;
+        if (found) return last;
+        found = count;
+        value = copies[i];
+    }
+    return value;
 }
 
 unsigned PCSX::ADPCM::Decoder::decodeXASoundGroup(const uint8_t* group, int16_t* output, unsigned bitsPerSample,
@@ -365,29 +361,22 @@ unsigned PCSX::ADPCM::Decoder::decodeXASoundGroup(const uint8_t* group, int16_t*
         throw std::invalid_argument("Channels must be 1 or 2");
     }
     // A sound group is a 16-byte header, followed by 28 little endian 32-bit data words. Each data word
-    // holds one sample of each of the 8 units (4-bit) or 4 units (8-bit) of the sound group. The header
-    // of unit N is at offset 4 + N, and is repeated elsewhere in the 16-byte header. In stereo, even
+    // holds one sample of each of the 8 units (4-bit) or 4 units (8-bit) of the sound group. In stereo, even
     // units are the left channel, and odd units are the right channel.
     const bool eightBits = bitsPerSample == 8;
     const unsigned units = eightBits ? 4 : 8;
     for (unsigned unit = 0; unit < units; unit++) {
-        int32_t expanded[28];
-        for (unsigned i = 0; i < 28; i++) {
+        auto expand = [&](unsigned i) -> int32_t {
             const uint8_t* word = group + 16 + i * 4;
-            if (eightBits) {
-                expanded[i] = static_cast<int32_t>(static_cast<int8_t>(word[unit])) * 256;
-            } else {
-                int32_t nibble = (word[unit / 2] >> ((unit & 1) * 4)) & 0x0f;
-                if (nibble >= 8) nibble -= 16;
-                expanded[i] = nibble * 4096;
-            }
-        }
-        const uint8_t header = group[4 + unit];
+            if (eightBits) return static_cast<int16_t>(word[unit] << 8);
+            return static_cast<int16_t>(((word[unit / 2] >> ((unit & 1) * 4)) & 0x0f) << 12);
+        };
+        const uint8_t header = m_xaHeader = xaHeader(group, unit, eightBits, m_xaHeader);
         if (channels == 1) {
-            decodeUnit(header, expanded, output + unit * 28, 1, 0);
+            decodeXASamples(header, expand, m_history[0], output + unit * 28, 1);
         } else {
             const unsigned channel = unit & 1;
-            decodeUnit(header, expanded, output + (unit / 2) * 56 + channel, 2, channel);
+            decodeXASamples(header, expand, m_history[channel], output + (unit / 2) * 56 + channel, 2);
         }
     }
     return units * 28;

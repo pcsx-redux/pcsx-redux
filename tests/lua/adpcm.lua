@@ -385,9 +385,10 @@ local function packXAFilter0(samples, bits, channels, groups, expected)
                 end
             end
         end
-        -- Header copies, as per psx-spx.
+        -- Header copies, as per psx-spx: two of each unit's for 4-bit audio, four for 8-bit.
         for i = 0, 3 do
             group[i] = group[4 + i]
+            if bits == 8 then group[8 + i] = group[4 + i] end
             group[12 + i] = group[8 + i]
         end
     end

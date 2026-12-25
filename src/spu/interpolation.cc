@@ -135,6 +135,7 @@ void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType) {
     // range, and clamping one short of it shaves an LSB that then rides into every
     // interpolation window the sample appears in.
     fa = std::clamp(fa, -32768, 32767);
+    m_history[m_historyAt++ % kHistory] = fa;
 
     if (interpolationType >= 2) {
         // Gauss/cubic interpolation.
@@ -156,28 +157,57 @@ void PCSX::SPU::Interpolator::storeVal(int fa, int interpolationType) {
         m_state[1] = fa;
 }
 
+void PCSX::SPU::Interpolator::loadedAdvanced(int count, int interpolationType) {
+    // The oldest of them do not say when the key-on was. A position that is not one step after a sample is
+    // the one the key-on set.
+    const int32_t before = m_spos - m_sinc;
+    if (m_advanced[0] != kNotAdvanced || count == 0 || before < 0 || before >= kUnity) return;
+    m_advanced[0] = m_sinc;
+    if (count > 1) m_advanced[1] = m_sinc;
+    for (int i = 0; i < 4; i++) {
+        m_history[(m_historyAt - 4 + i) % kHistory] = interpolationType >= 2   ? gaussWindow(m_state[0] + i)
+                                                      : interpolationType == 0 ? m_state[1]
+                                                                               : m_state[std::max(i, 1)];
+    }
+}
+
+int PCSX::SPU::Interpolator::valueBefore(int count, int interpolationType) {
+    // The ramp of the simple one has no way back.
+    if (interpolationType == 1) return m_state[1];
+    const int32_t now = m_spos;
+    for (int i = 0; i < count && m_advanced[i] != kNotAdvanced; i++) m_spos -= m_advanced[i];
+    const int value = getVal(interpolationType);
+    m_spos = now;
+    return value;
+}
+
 ////////////////////////////////////////////////////////////////////////
 
 int PCSX::SPU::Interpolator::getVal(int interpolationType) {
     int fa;
+    // How far a pitch write put the position back before the window (advanceAgain).
+    const int back = m_spos < 0 ? -(m_spos >> 16) : 0;
+    // Oldest to newest, 0 to 3.
+    const auto tap = [this, back](int t) -> int {
+        return back ? m_history[(m_historyAt - 4 - back + t) % kHistory] : gaussWindow(m_state[0] + t);
+    };
 
     switch (interpolationType) {
         //--------------------------------------------------//
         case 3:  // cubic interpolation
         {
-            const int gpos = m_state[0];
-            const int64_t xd = (m_spos >> 1) + 1;
+            const int64_t xd = ((m_spos & 0xffff) >> 1) + 1;
 
-            fa = gaussWindow(gpos + 3) - 3 * gaussWindow(gpos + 2) + 3 * gaussWindow(gpos + 1) - gaussWindow(gpos);
+            fa = tap(3) - 3 * tap(2) + 3 * tap(1) - tap(0);
             fa *= (xd - (2 << 15)) / 6;
             fa >>= 15;
-            fa += gaussWindow(gpos + 2) - gaussWindow(gpos + 1) - gaussWindow(gpos + 1) + gaussWindow(gpos);
+            fa += tap(2) - tap(1) - tap(1) + tap(0);
             fa *= (xd - (1 << 15)) >> 1;
             fa >>= 15;
-            fa += gaussWindow(gpos + 1) - gaussWindow(gpos);
+            fa += tap(1) - tap(0);
             fa *= xd;
             fa >>= 15;
-            fa = fa + gaussWindow(gpos);
+            fa = fa + tap(0);
         } break;
         //--------------------------------------------------//
         case 2:  // gauss interpolation
@@ -193,17 +223,18 @@ int PCSX::SPU::Interpolator::getVal(int interpolationType) {
             // `& ~2047` quantize then `>> 11` over the over-unity SNES-logged
             // table), which ran ~0.4% hot; gauss512's four coefficients sum to
             // ~0x7F80, matching hardware's slight attenuation.
-            const int gpos = m_state[0];
             const int i = (m_spos >> 8) & 0xFF;
-            int vr = (Gauss::gauss512[0x0FF - i] * gaussWindow(gpos)) >> 14;
-            vr += (Gauss::gauss512[0x1FF - i] * gaussWindow(gpos + 1)) >> 14;
-            vr += (Gauss::gauss512[0x100 + i] * gaussWindow(gpos + 2)) >> 14;
-            vr += (Gauss::gauss512[0x000 + i] * gaussWindow(gpos + 3)) >> 14;
+            int vr = (Gauss::gauss512[0x0FF - i] * tap(0)) >> 14;
+            vr += (Gauss::gauss512[0x1FF - i] * tap(1)) >> 14;
+            vr += (Gauss::gauss512[0x100 + i] * tap(2)) >> 14;
+            vr += (Gauss::gauss512[0x000 + i] * tap(3)) >> 14;
             fa = vr >> 1;
         } break;
         //--------------------------------------------------//
         case 1:  // simple interpolation
         {
+            // The current sample is the third from the newest. One before it is held as it was.
+            if (back) return m_history[(m_historyAt - 3 - back) % kHistory];
             // Upsampling, or else downsampling.
             if (m_sinc < 0x10000L)
                 interpolateUp();
@@ -214,7 +245,7 @@ int PCSX::SPU::Interpolator::getVal(int interpolationType) {
         //--------------------------------------------------//
         default:  // no interpolation
         {
-            fa = m_state[1];
+            fa = back ? m_history[(m_historyAt - 1 - back) % kHistory] : m_state[1];
         } break;
             //--------------------------------------------------//
     }

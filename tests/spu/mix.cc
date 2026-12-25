@@ -277,6 +277,47 @@ TEST_F(SPUMix, ReverbStagesMatchConsoles) {
     }
 }
 
+// Where a tap reads the very cell that the unit writes in the same step, the order counts (SCPH-1001, 5501 and 7001,
+// nugget tests/spu/reverb-core).
+TEST_F(SPUMix, ReverbReadsBeforeItWrites) {
+    const auto run = [&](std::array<uint16_t, 32> registers, int region) {
+        write(H_SPUctrl, 0xc000);
+        upload(c_area, std::vector<uint16_t>(c_areaSize, 0x1000));
+        for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, registers[i]);
+        write(H_SPUReverbAddr, c_area >> 3);
+        write(H_SPUctrl, 0xc080);
+        mix(200);
+        return int16_t(download(c_area + region * c_region * 2, 50)[49]);
+    };
+    std::array<uint16_t, 32> registers = {};
+    registers[2] = 0x7fff;
+    for (int i = 10; i < 30; i++) registers[i] = at(8, 0);
+    registers[10] = at(0, 0);
+    registers[11] = at(1, 0);
+    registers[18] = at(2, 0);
+    registers[19] = at(3, 0);
+    for (int i = 0; i < 4; i++) registers[26 + i] = at(28 + i, 0);
+    // The first comb tap on the second reflection, which writes 0.
+    auto comb = registers;
+    comb[3] = 0x7fff;
+    comb[12] = at(2, 0);
+    comb[13] = at(3, 0);
+    EXPECT_EQ(run(comb, 2), 0);
+    EXPECT_EQ(run(comb, 28), 0xfff);
+    EXPECT_EQ(run(comb, 29), 0xfff);
+    // The second one is read after it.
+    std::swap(comb[3], comb[4]);
+    comb[14] = at(2, 0);
+    comb[15] = at(3, 0);
+    EXPECT_EQ(run(comb, 28), 0);
+    // The tap of the second all-pass on what the first one writes, 0 again. That gives 1000h without the tap.
+    registers[1] = at(2, 0);
+    registers[9] = 0x4000;
+    EXPECT_EQ(run(registers, 28), 0);
+    EXPECT_EQ(run(registers, 30), 0x800);
+    EXPECT_EQ(run(registers, 31), 0x800);
+}
+
 // The sum of the sends has one clamp, after all the voices, and the filter down to 22.05 kHz has
 // its own. With vIIR at 7FFFh the first reflection stores the input as it comes.
 TEST_F(SPUMix, ReverbInputMatchesAConsole) {
@@ -537,7 +578,8 @@ TEST_F(SPUMix, WritingEnvx) {
     const int fading = envx();
     EXPECT_GT(fading, 0x1000);
     EXPECT_LT(fading, 0x5f00);
-    EXPECT_NEAR(mix(1)[0], full * fading / 0x7ff7, 100);
+    // What ENVX shows is heard two samples after the one that it belongs to.
+    EXPECT_NEAR(mix(2)[2], full * fading / 0x7ff7, 100);
     mix(2000);
     EXPECT_EQ(envx(), 0);
     EXPECT_EQ(mix(20)[2 * 19], 0);
@@ -782,12 +824,160 @@ TEST_F(SPUMix, AStartAddressRightAfterAKeyOnCounts) {
     }
 }
 
+// Voices 0 and 1 take it at an earlier place in the sample than the others: a write in its last quarter
+// waits for the next one (SCPH-1001, 5501, 7001).
+TEST_F(SPUMix, TheFirstTwoVoicesTakeAddressesEarly) {
+    std::vector<uint16_t> ends(8, 0x7777);
+    ends[0] = 0x0100;
+    upload(0x3000, ends);
+    const auto last = [&](int voice, int phase) {
+        const uint32_t base = 0x0c00 + voice * 0x10;
+        playLevel(voice);  // a loop at 1080h
+        int last = -1;
+        for (int after = 0; after < 7; after++) {
+            write(base + 6, 0x3000 >> 3);
+            mix(20);
+            if (m_sample & 1) mix(1);
+            write(H_SPUon1, 1 << voice);
+            if (after) mix(after);
+            m_emulator->m_cpu->m_regs.cycle += phase;
+            write(base + 6, 0x1080 >> 3);
+            m_emulator->m_cpu->m_regs.cycle -= phase;
+            mix(200);
+            const bool plays = m_spu->readRegister(base + 12) != 0;
+            EXPECT_EQ(mix(1)[0] != 0, plays);
+            if (plays) last = after;
+        }
+        write(base + 6, 0x3000 >> 3);
+        write(H_SPUon1, 1 << voice);
+        mix(200);
+        return last;
+    };
+    const int usual = last(2, 0);
+    EXPECT_GE(usual, 2);
+    for (int voice : {0, 1, 2, 12}) {
+        SCOPED_TRACE(voice);
+        EXPECT_EQ(last(voice, 0), usual);
+        EXPECT_EQ(last(voice, 540), usual);
+        EXPECT_EQ(last(voice, 700), voice < 2 ? usual - 1 : usual);
+    }
+}
+
+// An address in the middle of a block leaves 12 samples of it. ENVX and the mixer agree on where that ends.
+TEST_F(SPUMix, AddressesInTheMiddleOfABlock) {
+    std::vector<uint16_t> data(4 * 8, 0x7777);
+    for (int block = 0; block < 4; block++) data[block * 8] = 0;
+    data[0] = 0x0300;
+    // An end flag in the middle is not one.
+    data[4] = 0x0100;
+    data[2 * 8 + 4] = 0x0100;
+    data[3 * 8] = 0x0100;
+    upload(0x3000, data);
+    write(0x0c10, 0x3fff);
+    const auto length = [&](uint32_t start, uint32_t repeat) {
+        silence(start, 0x1000);
+        write(0x0c1e, repeat >> 3);
+        mix(4);
+        if (m_sample & 1) mix(1);
+        write(H_SPUon1, 2);
+        write(0x0c1e, repeat >> 3);
+        mix(6);
+        write(0x0c1e, repeat >> 3);
+        EXPECT_EQ(m_spu->readRegister(0x0c1e), repeat >> 3);
+        for (int i = 0; i < 10 && !m_spu->readRegister(0x0c1c); i++) mix(1);
+        int count = 0;
+        while (m_spu->readRegister(0x0c1c) && count < 1000) {
+            mix(1);
+            count++;
+        }
+        // Heard two samples later, and silent from then on.
+        mix(3);
+        EXPECT_EQ(mix(1)[0], 0);
+        return count;
+    };
+    const int whole = length(0x3010, 0x3010);
+    EXPECT_EQ(length(0x3018, 0x3010), whole - 16);
+    EXPECT_EQ(length(0x3020, 0x3010), whole - 28);
+    EXPECT_EQ(length(0x3028, 0x3010), whole - 28 - 16);
+    // One block, and from the end of it to the repeat address.
+    EXPECT_EQ(length(0x3000, 0x3020), whole);
+    EXPECT_EQ(length(0x3000, 0x3028), whole - 16);
+    EXPECT_EQ(length(0x3008, 0x3028), whole - 16 - 16);
+}
+
+// ENVX is worked out apart from the mixer. Both have to go by the same address in every sample, or a voice reads as
+// ended that is heard, or the other way round.
+TEST_F(SPUMix, EnvelopeAndSoundAgreeOnAddresses) {
+    Random random{0x2468ace1};
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    int ended = 0, on = 0;
+    for (int round = 0; round < 3000; round++) {
+        const uint32_t voice = random() % 3, base = 0x0c00 + voice * 0x10;
+        const auto address = [&] { return uint16_t((0x3000 >> 3) + random() % 16); };
+        std::vector<uint16_t> data(9 * 8, 0x7777);
+        for (int half = 0; half < 18; half++) {
+            constexpr uint16_t flags[] = {0, 0, 0x0100, 0x0300, 0x0300, 0x0400, 0x0700};
+            // The one in the middle of a block is also data, and has to be heard.
+            data[half * 4] = flags[random() % std::size(flags)] | (half & 1 ? 0x1011 : 0);
+        }
+        // The last one keeps a voice in here.
+        data[8 * 8] = 0x0300;
+        upload(0x3000, data);
+        write(base, 0x3fff);
+        write(base + 2, 0x3fff);
+        write(base + 4, 0x800 + random() % 0x3000);
+        write(base + 6, address());
+        write(base + 8, 0x00ff);
+        write(base + 10, 0x1fc0);
+        write(base + 14, address());
+        mix(20 + random() % 2);
+        const int key = random() % 4;
+        const int writes[] = {int(random() % 16), int(random() % 16), int(random() % 40)};
+        // Reading ENVX brings it up to date, so some rounds do without for a while. Saving a state changes nothing.
+        const int from = round % 2 ? 12 : 44, save = round % 3 ? -1 : int(random() % 40);
+        const int off = round % 5 ? -1 : int(8 + random() % 32);
+        std::string reads, sounds;
+        for (int i = 0; i < 80; i++) {
+            // The mixer is where the CPU is, as it is with its thread.
+            int16_t out[2];
+            m_spu->mixSynchronous(out, 1);
+            sounds += out[0] ? '*' : '.';
+            reads += i >= from && m_spu->readRegister(base + 12) ? '*' : '.';
+            if (i == key) write(H_SPUon1, 1 << voice);
+            for (int j = 0, phase = 0; j < 3; j++) {
+                if (writes[j] != i) continue;
+                constexpr int phases[] = {0, 300, 560, 580, 600, 700};
+                const int later = std::max(phase, phases[random() % std::size(phases)]);
+                m_emulator->m_cpu->m_regs.cycle += later - phase;
+                phase = later;
+                write(base + (j ? 14 : 6), address());
+            }
+            if (i == off) write(H_SPUoff1, 1 << voice);
+            if (i == save) m_spu->save(*state);
+            follow();
+        }
+        // From where the note is on. ENVX shows a level one sample before it is heard.
+        ASSERT_EQ(reads.substr(from, 80 - from - 1), sounds.substr(from + 1)) << "round " << round;
+        reads.back() == '*' ? on++ : ended++;
+        write(base, 0);
+        write(base + 2, 0);
+        write(H_SPUoff1, 7);
+        mix(10);
+    }
+    EXPECT_GT(ended, 300);
+    EXPECT_GT(on, 300);
+}
+
 // Other writes to a voice between two key writes of one slot are not lost, and until the SPU looks
 // at the keys, ENVX is the old note's.
 TEST_F(SPUMix, WritesBetweenTwoKeyWrites) {
     const auto agree = [&](int voice) {
+        // After the voice's turn, where its level changes.
+        m_emulator->m_cpu->m_regs.cycle += 700;
         const int level = static_cast<int16_t>(m_spu->readRegister(0x0c0c + voice * 0x10));
-        EXPECT_NEAR(mix(1)[0], level * 0x7000 / 0x8000 * 0x3fff / 0x4000, 0x200) << voice;
+        m_emulator->m_cpu->m_regs.cycle -= 700;
+        // It is heard two samples after this one.
+        EXPECT_NEAR(mix(3)[4], level * 0x7000 / 0x8000 * 0x3fff / 0x4000, 0x200) << voice;
         return level;
     };
     write(H_SPUmvolL, 0x3fff);
@@ -815,8 +1005,8 @@ TEST_F(SPUMix, WritesBetweenTwoKeyWrites) {
         if ((m_sample ^ parity) & 1) mix(1);
         write(0x0c1c, 0x2000);
         write(H_SPUon1, 2);
-        // The sample being made still has the old level.
-        mix(1);
+        // The samples being made still have the old level.
+        mix(2);
         for (int i = 0; i < 12; i++) agree(1);
         mix(100);
         EXPECT_GT(agree(1), 0x7000);
@@ -966,12 +1156,16 @@ TEST_F(SPUMix, SweepsStepTogether) {
     write(0x0c20, 0x8000 | (0x11 << 2));
     mix(29);
     write(H_SPUmvolL, 0);
+    mix(2);
     write(H_SPUmvolL, 0x8000 | (0x11 << 2));
     mix(100);
     const auto levels = [&] {
         std::array<uint16_t, 4> now;
         size_t i = 0;
+        // After the turns of the voices and the mix, where their registers change.
+        m_emulator->m_cpu->m_regs.cycle += 750;
         for (uint32_t r : {0x0e04, 0x0e08, 0x0c3c, 0x0db8}) now[i++] = m_spu->readRegister(r);
+        m_emulator->m_cpu->m_regs.cycle -= 750;
         return now;
     };
     int steps = 0;
@@ -1016,6 +1210,72 @@ TEST_F(SPUMix, TheInterruptComparesTheHalfwordBeingRead) {
     EXPECT_NEAR(start.second - start.first, 28 * 16, 6);
     EXPECT_NEAR(middle.first - start.first, 12 * 16, 6);
     EXPECT_NEAR(middle.second - middle.first, 4 * 16, 6);
+}
+
+// The CPU goes by samplesWithoutIrq() to take an interrupt of the mixer's on time. No interrupt may come
+// earlier than it says, and it should not take many looks to get to one.
+TEST_F(SPUMix, TheNextInterruptIsKnown) {
+    Random random{0x13579bdf};
+    unsigned hits = 0, looks = 0, never = 0;
+    for (int round = 0; round < 300; round++) {
+        SCOPED_TRACE(::testing::Message() << "round " << round);
+        const bool modulated = round % 4 == 3, reverbOnly = round % 4 == 2, reverbWrites = round % 8 >= 6;
+        write(H_SPUctrl, 0xc000);
+        std::vector<uint16_t> data(0x2000);
+        for (size_t i = 0; i < data.size(); i++) data[i] = random();
+        for (size_t block = 0; block < data.size(); block += 8) {
+            const uint32_t dice = random() >> 24;
+            data[block] = (dice < 16 ? 0x0100 : dice < 48 ? 0x0300 : dice < 96 ? 0x0400 : 0) | 2;
+        }
+        upload(0x4000, data);
+        // Where it writes, it also writes over the blocks, and with large offsets below its area.
+        const int offsetShift = reverbWrites ? 16 : 20;
+        for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, i < 2 || i > 9 ? random() >> offsetShift : 0);
+        write(H_SPUReverbAddr, reverbWrites ? 0x400 + (random() >> 19) : 0x10000 - 0x400 - (random() >> 20));
+        for (uint32_t ch = 0; ch < 24; ch++) {
+            const uint32_t reg = 0x0c00 + ch * 16;
+            write(reg, 0);
+            write(reg + 2, 0);
+            write(reg + 4, reverbOnly ? 0 : random() >> (17 + random() % 4));
+            write(reg + 6, (0x4000 >> 3) + random() % 0x7e0);
+            write(reg + 8, 0x00ff);
+            write(reg + 10, 0x1fc0);
+        }
+        write(H_FMod1, modulated ? random() : 0);
+        write(H_FMod2, modulated ? random() : 0);
+        write(H_SPUon1, 0xffff);
+        write(H_SPUon2, 0x00ff);
+        mix(20 + random() % 1000);
+        if (round % 3 == 0) {
+            for (uint32_t ch = 0; ch < 24; ch++) write(0x0c0e + ch * 16, (0x4000 >> 3) + random() % 0x7e0);
+        }
+        mix(random() % 1000);
+        write(H_SPUirqAddr, reverbOnly ? 0xf000 + (random() >> 20) : (0x4000 >> 3) + (random() >> 21));
+        write(H_SPUctrl, reverbWrites ? 0xc0c0 : 0xc040);
+        mix(2);
+        const auto raised = [&] { return (m_spu->readRegister(H_SPUstat) & 0x40) != 0; };
+        unsigned here = 0;
+        for (uint64_t passed = 0; !raised() && passed < 20000;) {
+            uint64_t none = m_spu->samplesWithoutIrq();
+            if (none == UINT64_MAX) {
+                never++;
+                none = 20000;
+            }
+            for (uint64_t left = none; left; left -= std::min<uint64_t>(left, 500)) mix(std::min<uint64_t>(left, 500));
+            ASSERT_FALSE(raised()) << "within " << none << " samples";
+            mix(1);
+            passed += none + 1;
+            here++;
+        }
+        if (!raised() || !here) continue;
+        hits++;
+        looks += here;
+    }
+    EXPECT_GT(hits, 80);
+    EXPECT_GT(never, 0);
+    EXPECT_LT(looks, hits * 10);
+    RecordProperty("hits", hits);
+    RecordProperty("looks", looks);
 }
 
 // A voice reads 4 to 8 samples ahead of what it plays. In output samples from the first envelope step, times
@@ -1136,6 +1396,65 @@ TEST_F(SPUMix, AHeaderChangedWhileItsBlockIsRead) {
     check(0x0000, 0x0400, 1225, {-1, -1, -1, 1215});
 }
 
+// A voice keyed on again reads on in its old sample up to the slot of the key-on, that one included. A
+// loop start read there still moves the repeat address, unless that was written (SCPH-1001, 5501, 7001).
+TEST_F(SPUMix, AKeyOnWhileTheOldSampleReadsItsLoopStart) {
+    write(H_SPUReverbAddr, 0xffff);
+    write(0x0c10, 0x3fff);
+    write(0x0c18, 0x00ff);
+    write(0x0c1a, 0x1fdf);
+    std::vector<uint16_t> data(4 * 8, 0x1111);
+    for (int block = 0; block < 4; block++) data[block * 8] = 0;
+    data[3 * 8] = 0x0300;
+    upload(0x4000, data);
+    data[8] = 0x0400;
+    upload(0x3000, data);
+    // Where the second note goes on at its end: the loop of the first one, or this, which ends.
+    data[0] = 0x0100;
+    upload(0x5000, data);
+    const auto play = [&](int again, uint16_t before, uint16_t after, uint16_t second = 0x4000) {
+        silence(0x3000, 0x1000);
+        write(0x0c16, 0x3000 >> 3);
+        write(0x0c1e, 0x5000 >> 3);
+        mix(4);
+        if (m_sample & 1) mix(1);
+        write(H_SPUon1, 2);
+        while (!m_spu->readRegister(0x0c1c)) mix(1);
+        write(0x0c16, second >> 3);
+        if (before) write(0x0c1e, before);
+        mix(again);
+        write(H_SPUon1, 2);
+        if (after) write(0x0c1e, after);
+        // The last sample the old note was heard in, counted like `again`.
+        int gone = again;
+        while (true) {
+            // Read with the mixer level with the CPU, as its thread is.
+            catchUp();
+            const bool on = m_spu->readRegister(0x0c1c) != 0;
+            follow();
+            if (!on) break;
+            gone++;
+        }
+        mix(8);
+        return std::make_pair(gone, m_spu->readRegister(0x0c1e));
+    };
+    // Undisturbed, the repeat address moves at 18.
+    for (int again = 10; again < 30; again++) {
+        SCOPED_TRACE(::testing::Message() << "again after " << again);
+        const auto seen = play(again, 0, 0);
+        EXPECT_EQ(seen.second, (seen.first >= 18 ? 0x3010 : 0x5000) >> 3) << seen.first;
+        // ENVX goes by the same address as the mixer.
+        mix(300);
+        const bool on = m_spu->readRegister(0x0c1c) != 0;
+        EXPECT_EQ(on, seen.first >= 18);
+        EXPECT_EQ(mix(1)[0] != 0, on);
+        EXPECT_EQ(play(again, 0x0a10, 0).second, 0x0a10);
+        EXPECT_EQ(play(again, 0, 0x0a20).second, 0x0a20);
+        // The new note's own loop start is not held off by a write that early.
+        EXPECT_EQ(play(again, 0, 0x0a20, 0x3010).second, 0x3010 >> 3);
+    }
+}
+
 // A header, or a start address, that changes while a key-on reads it. Where the note goes on is the same
 // for the mixer and for ENVX.
 TEST_F(SPUMix, ChangesWhileAKeyOnReadsTheHeader) {
@@ -1224,6 +1543,9 @@ TEST_F(SPUMix, AnUploadOverAFinishedVoice) {
         } else {
             write(H_SPUaddr, 0x3000 >> 3);
             for (const uint16_t halfword : loops) write(H_SPUdata, halfword);
+            write(H_SPUctrl, 0xc010);
+            mix(3);
+            write(H_SPUctrl, 0xc000);
         }
         EXPECT_EQ(m_spu->readRegister(0x0c1c), 0);
         mix(100);
@@ -1383,7 +1705,7 @@ TEST_F(SPUMix, SwitchingTheSpuOffEndsTheVoices) {
     mix(100);
     EXPECT_GT(envx(), 0x7000);
     write(H_SPUctrl, 0x4000);
-    mix(1);
+    mix(3);
     auto out = mix(100);
     EXPECT_EQ(out[0], 0);
     EXPECT_EQ(out[2 * 99 + 1], 0);
@@ -1404,22 +1726,52 @@ TEST_F(SPUMix, SwitchingTheSpuOffEndsTheVoices) {
     EXPECT_GT(envx(), 0x7000);
 }
 
-// A key-on takes hold on an odd sample, one to three after the write. The SPU has to be on by then.
-// What ENVX says is what is heard.
+// A write of anything to one half of ENDX clears it, and leaves the other one.
+TEST_F(SPUMix, AWriteClearsEndx) {
+    playNoise({0x3fff}, {0x3fff}, false);
+    const auto endx = [&](uint32_t reg) { return static_cast<uint16_t>(m_spu->readRegister(reg)); };
+    for (uint16_t value : {0x0000, 0xffff, 0x0001}) {
+        for (int half = 0; half < 2; half++) {
+            const uint32_t here = half ? H_SPUMute2 : H_SPUMute1, there = half ? H_SPUMute1 : H_SPUMute2;
+            for (int ch : {1, 17}) {
+                write(0x0c06 + ch * 16, (0x1080 + 63 * 16) >> 3);
+                write(0x0c04 + ch * 16, 0x1000);
+            }
+            write(H_SPUon1, 2);
+            write(H_SPUon2, 2);
+            mix(60);
+            for (int ch : {1, 17}) write(0x0c04 + ch * 16, 0);
+            mix(4);
+            ASSERT_EQ(endx(here) & 2, 2);
+            ASSERT_EQ(endx(there) & 2, 2);
+            write(here, value);
+            mix(2);
+            EXPECT_EQ(endx(here), 0);
+            EXPECT_EQ(endx(there) & 2, 2);
+        }
+    }
+}
+
+// A key-on takes hold on an odd sample, one to three after the write. The SPU has to be on by the voice's turn in
+// it. What ENVX says is what is heard.
 TEST_F(SPUMix, AKeyOnNeedsTheSpuOn) {
     playLevel(1);
     for (int phase = 0; phase < 2; phase++) {
-        for (int late = 0; late < 5; late++) {
-            SCOPED_TRACE(testing::Message() << phase << " " << late);
-            write(H_SPUctrl, 0x4000);
-            mix(20 + ((m_sample & 1) != static_cast<unsigned>(phase)));
-            write(H_SPUon1, 2);
-            if (late) mix(late);
-            write(H_SPUctrl, 0xc000);
-            const bool heard = mix(100)[2 * 99] != 0;
-            EXPECT_EQ(m_spu->readRegister(0x0c1c) != 0, heard);
-            if (late < 2) EXPECT_TRUE(heard);
-            if (late > 2) EXPECT_FALSE(heard);
+        for (const bool after : {false, true}) {
+            for (int late = 0; late < 6; late++) {
+                SCOPED_TRACE(testing::Message() << phase << " " << after << " " << late);
+                write(H_SPUctrl, 0x4000);
+                mix(20 + ((m_sample & 1) != static_cast<unsigned>(phase)));
+                write(H_SPUon1, 2);
+                if (late) mix(late);
+                if (after) m_emulator->m_cpu->m_regs.cycle += 400;
+                write(H_SPUctrl, 0xc000);
+                if (after) m_emulator->m_cpu->m_regs.cycle -= 400;
+                const bool heard = mix(100)[2 * 99] != 0;
+                EXPECT_EQ(m_spu->readRegister(0x0c1c) != 0, heard);
+                if (late + after < 3) EXPECT_TRUE(heard);
+                if (late + after > 3) EXPECT_FALSE(heard);
+            }
         }
     }
 }
@@ -1455,4 +1807,710 @@ TEST_F(SPUMix, MuteLeavesTheReverb) {
     const auto out = mix(100);
     EXPECT_GT(out[2 * 99], 0x5000);
     EXPECT_GT(out[2 * 99 + 1], 0x5000);
+}
+
+// A pitch counts from the voice's turn in the sample on, 24 cycles for each voice after voice 0. ENVX, which the
+// CPU side works out by itself, has to see the same end of the sample as is heard.
+TEST_F(SPUMix, APitchCountsFromTheTurnOfItsVoice) {
+    // Sixteen blocks of a level, and no repeat.
+    std::vector<uint16_t> blocks(16 * 8, 0x7777);
+    for (int b = 0; b < 16; b++) blocks[b * 8] = b == 0 ? 0x0400 : b == 15 ? 0x0100 : 0;
+    // Samples from the write to the last one heard, and to the first one where ENVX is 0.
+    const auto run = [&](int voice, uint32_t cycles) {
+        // The key-on is taken on every other sample.
+        mix(20 + (m_sample & 1));
+        upload(0x1080, blocks);
+        const uint32_t base = 0x0c00 + voice * 0x10;
+        write(base + 0, 0x3fff);
+        write(base + 2, 0x3fff);
+        write(base + 4, 0x3fff);
+        write(base + 6, 0x1080 >> 3);
+        write(base + 8, 0x000f);
+        write(base + 10, 0x1fc0);
+        write(H_SPUon1, 1 << voice);
+        mix(60);
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(base + 4, 0x1000);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+        int heard = 0, envelope = 0;
+        for (int i = 1; i < 600; i++) {
+            const auto out = mix(1);
+            if (out[0]) heard = i;
+            if (m_spu->readRegister(base + 12)) envelope = i;
+        }
+        EXPECT_GT(heard, 50);
+        // ENVX is read before the voice's turn, and is 0 two samples before the first silent one.
+        EXPECT_EQ(envelope + 2, heard);
+        return heard;
+    };
+    EXPECT_EQ(run(1, 170), run(1, 700));
+    EXPECT_EQ(run(15, 170), run(15, 700) + 3);
+    EXPECT_EQ(run(15, 170), run(1, 170) + 3);
+    EXPECT_EQ(run(0, 8), run(0, 170) + 3);
+    EXPECT_EQ(run(0, 170), run(1, 170));
+}
+
+// A voice stopped by pitch 0 holds what the pitch counter had got to. That runs ahead of the sound: written after the
+// voice's turn it is the last sample heard, and before it the one before that.
+TEST_F(SPUMix, PitchZeroHoldsTheLastSampleHeard) {
+    // A saw of sixteen levels.
+    std::vector<uint16_t> blocks(16 * 8, 0);
+    for (int b = 0; b < 16; b++) {
+        blocks[b * 8] = b == 0 ? 0x0400 : b == 15 ? 0x0300 : 0;
+        for (int h = 1; h < 8; h++) {
+            for (int n = 0; n < 4; n++) blocks[b * 8 + h] |= ((b * 28 + (h - 1) * 4 + n) & 15) << (4 * n);
+        }
+    }
+    for (const uint32_t pitch : {0x1000, 0x0400, 0x2c00}) {
+        for (const uint32_t cycles : {170, 700}) {
+            mix(20 + (m_sample & 1));
+            upload(0x1080, blocks);
+            constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+            write(base + 0, 0x3fff);
+            write(base + 2, 0x3fff);
+            write(base + 4, pitch);
+            write(base + 6, 0x1080 >> 3);
+            write(base + 8, 0x000f);
+            write(base + 10, 0x1fc0);
+            write(H_SPUon1, 1 << 15);
+            mix(100);
+            m_emulator->m_cpu->m_regs.cycle += cycles;
+            write(base + 4, 0);
+            m_emulator->m_cpu->m_regs.cycle -= cycles;
+            const auto after = mix(50);
+            // after[2] is what the voice had for the sample of the write.
+            const int last = cycles == 170 ? 1 : 2, held = after[2 * last];
+            EXPECT_NE(after[2 * (last - 1)], held);
+            for (int i = last + 1; i < 50; i++) EXPECT_EQ(after[2 * i], held) << pitch << " " << cycles << " " << i;
+        }
+    }
+}
+
+// A pitch written before the voice's turn is the same as one written after its turn a sample earlier, but for the
+// sample in between, which is out already. Steps of up to 3FFFh take more than the four samples that are read at
+// a time, and going back takes samples the voice is past already. A state taken in between changes nothing.
+TEST_F(SPUMix, APitchBeforeTheTurnCatchesUp) {
+    std::vector<uint16_t> blocks(24 * 8, 0);
+    uint32_t noise = 1;
+    for (int b = 0; b < 24; b++) {
+        blocks[b * 8] = b == 0 ? 0x0400 : b == 23 ? 0x0300 : 0;
+        for (int h = 1; h < 8; h++) blocks[b * 8 + h] = (noise = noise * 1664525 + 1013904223) >> 16;
+    }
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+    const auto play = [&](uint16_t from, uint16_t to, int at, bool before, bool reload) {
+        mix(20 + (m_sample & 1));
+        upload(0x1080, blocks);
+        write(base + 0, 0x3fff);
+        write(base + 2, 0x3fff);
+        write(base + 4, from);
+        write(base + 6, 0x1080 >> 3);
+        write(base + 8, 0x000f);
+        write(base + 10, 0x1fc0);
+        write(H_SPUon1, 1 << 15);
+        mix(40 + at - (before ? 0 : 1));
+        const uint32_t cycles = before ? 170 : 700;
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(base + 4, to);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+        if (!before) mix(1);
+        if (reload) {
+            mix(1);
+            catchUp();
+            m_spu->save(*state);
+            // Another voice's worth of samples in between.
+            mix(100);
+            m_spu->load(*state);
+            follow();
+            // catchUp() has had the first sample.
+            return mix(59);
+        }
+        auto out = mix(61);
+        out.erase(out.begin(), out.begin() + 2);
+        return out;
+    };
+    constexpr uint16_t pitches[][2] = {
+        {0x0400, 0x3fff}, {0x1000, 0x3800}, {0x2000, 0}, {0x3fff, 0x0100}, {0x3000, 0x2c00}};
+    // The simple interpolation has no way back for its ramp.
+    for (const int mode : {2, 3, 0}) {
+        m_spu->setCfg(nlohmann::json{{"SPU", {{"Interp", mode}}}});
+        for (const auto& pitch : pitches) {
+            for (int at = 0; at < 16; at++) {
+                const auto wanted = play(pitch[0], pitch[1], at, false, false);
+                EXPECT_EQ(play(pitch[0], pitch[1], at, true, false), wanted)
+                    << mode << " " << pitch[0] << " " << pitch[1] << " " << at;
+                if (at < 4) {
+                    const std::vector<int16_t> rest(wanted.begin() + 2, wanted.end());
+                    EXPECT_EQ(play(pitch[0], pitch[1], at, true, true), rest) << "reloaded " << pitch[1] << " " << at;
+                }
+            }
+        }
+    }
+}
+
+// Right after a key-on there is nothing to go back to but silence, whatever the voice played before.
+TEST_F(SPUMix, APitchBeforeTheTurnAfterAKeyOn) {
+    constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+    upload(0x2000, {0x0700, 0x7777, 0x7777, 0x7777, 0x7777, 0x7777, 0x7777, 0x7777});
+    for (const int mode : {0, 1, 2, 3}) {
+        m_spu->setCfg(nlohmann::json{{"SPU", {{"Interp", mode}}}});
+        for (int at = 0; at < 12; at++) {
+            std::vector<int16_t> out[2];
+            for (const bool loud : {false, true}) {
+                playLevel(15);
+                // One that plays nothing but 0 has nothing to leave behind.
+                if (!loud) upload(0x1080, {0x0700, 0, 0, 0, 0, 0, 0, 0});
+                mix(200 + (m_sample & 1));
+                write(base + 6, 0x2000 >> 3);
+                write(H_SPUon1, 1 << 15);
+                mix(at);
+                write(base + 4, 0);
+                out[loud] = mix(30);
+                write(base + 4, 0x1000);
+            }
+            // The old note is heard until the SPU looks at the key-on, and the envelopes are a few steps apart.
+            for (size_t i = 2 * std::max(0, 4 - at); i < out[0].size(); i++) {
+                EXPECT_NEAR(out[0][i], out[1][i], 64) << mode << " " << at << " " << i;
+            }
+        }
+    }
+}
+
+// An older state has no steps to go back on, but the one the voice takes all the time.
+TEST_F(SPUMix, APitchAfterAnOlderState) {
+    using namespace PCSX::SPU;
+    std::vector<uint16_t> blocks(24 * 8, 0);
+    uint32_t noise = 1;
+    for (int b = 0; b < 24; b++) {
+        blocks[b * 8] = b == 0 ? 0x0400 : b == 23 ? 0x0300 : 0;
+        for (int h = 1; h < 8; h++) blocks[b * 8 + h] = (noise = noise * 1664525 + 1013904223) >> 16;
+    }
+    playLevel(15);
+    upload(0x1080, blocks);
+    write(0x0cf0, 0x3fff);
+    write(0x0cf4, 0x1000);
+    mix(100);
+    catchUp();
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    m_spu->save(*state);
+    std::vector<int16_t> out[2];
+    for (const bool older : {false, true}) {
+        auto& voice = state->get<PCSX::SaveStates::Channels>().value[15].get<PCSX::SaveStates::Data>();
+        for (unsigned i = 0; older && i < 2 + Interpolator::kSavedHistory; i++) {
+            voice.get<Chan::SB>().value[Interpolator::kSteppedSlot + i].value = 0;
+        }
+        m_spu->load(*state);
+        follow();
+        write(0x0cf4, 0x3800);
+        out[older] = mix(40);
+    }
+    EXPECT_EQ(out[0], out[1]);
+}
+
+// Values no SPU has saved do not take the mixer out of its buffers, nor out of sound RAM.
+TEST_F(SPUMix, ADamagedState) {
+    using namespace PCSX::SPU;
+    playLevel(15);
+    write(0x0cf4, 0x1000);
+    write(H_SPUon1, 1 << 15);
+    mix(3);
+    catchUp();
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
+    const auto damaged = [&](auto change) {
+        m_spu->save(*state);
+        change(state->get<PCSX::SaveStates::Channels>().value[15].get<PCSX::SaveStates::Data>());
+        m_spu->load(*state);
+        follow();
+        mix(300);
+        write(H_SPUon1, 1 << 15);
+        mix(300);
+        catchUp();
+    };
+    for (const int32_t value : {0x7fff0000, -0x7fff0000}) {
+        damaged([&](auto& voice) { voice.template get<Chan::spos>().value = value; });
+        damaged([&](auto& voice) { voice.template get<Chan::sinc>().value = value; });
+    }
+    for (const int32_t value : {-2, 0x80000, 0x7ffff}) {
+        damaged([&](auto& voice) { voice.template get<Chan::StartPtr>().value = value; });
+        damaged([&](auto& voice) { voice.template get<Chan::CurrPtr>().value = value; });
+        damaged([&](auto& voice) {
+            voice.template get<Chan::CurrPtr>().value = value;
+            voice.template get<Chan::SB>().value[AdpcmDecoder::kKeyOnAgeSlot].value = 4;
+        });
+        damaged([&](auto& voice) { voice.template get<Chan::SB>().value[AdpcmDecoder::kBlockSlot].value = value + 1; });
+    }
+    // A manual write that is still moving, in a mode for DMA.
+    write(H_SPUctrl, 0xc020);
+    damaged([&](auto&) {
+        const uint64_t now = m_emulator->m_cpu->m_regs.cycle;
+        state->get<PCSX::SaveStates::SPUTransferKind>().value = static_cast<uint32_t>(Transfer::Kind::Manual);
+        state->get<PCSX::SaveStates::SPUTransferStart>().value = now + 100;
+        state->get<PCSX::SaveStates::SPUTransferCount>().value = 32;
+        state->get<PCSX::SaveStates::SPUTransferBlock>().value = 0;
+        state->get<PCSX::SaveStates::SPUFifoCount>().value = 32;
+    });
+    write(H_SPUctrl, 0xc000);
+    // And it still plays.
+    playLevel(15);
+    mix(200);
+    EXPECT_GT(m_spu->readRegister(0x0cfc), 0x7000);
+}
+
+// It moves what the voice reads like one written after the turn in the sample before: ENDX, the end of the
+// sample and IRQ9 come when they come then.
+TEST_F(SPUMix, APitchBeforeTheTurnMovesTheReads) {
+    // Four blocks, no repeat.
+    std::vector<uint16_t> blocks(4 * 8, 0x5555);
+    for (int b = 0; b < 4; b++) blocks[b * 8] = b == 0 ? 0x0400 : b == 3 ? 0x0100 : 0;
+    // The reverb reads its area whatever SPUCNT says, and would raise the interrupt too.
+    write(H_SPUReverbAddr, 0xffff);
+    constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+    // What the CPU sees after each sample.
+    const auto play = [&](uint16_t from, uint16_t to, int at, uint32_t irq, bool before) {
+        mix(20 + (m_sample & 1));
+        write(H_SPUctrl, 0xc000);
+        upload(0x1080, blocks);
+        write(H_SPUirqAddr, irq >> 3);
+        write(base + 0, 0x3fff);
+        write(base + 4, from);
+        write(base + 6, 0x1080 >> 3);
+        write(base + 8, 0x000f);
+        write(base + 10, 0x1fc0);
+        write(H_SPUon1, 1 << 15);
+        mix(14);
+        write(H_SPUctrl, 0xc040);
+        mix(at + (before ? 1 : 0));
+        const uint32_t cycles = before ? 170 : 700;
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(base + 4, to);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+        if (!before) mix(1);
+        std::vector<uint32_t> seen;
+        for (int i = 0; i < 130; i++) {
+            mix(1);
+            seen.push_back((m_spu->readRegister(H_SPUstat) & 0x40) | (m_spu->readRegister(H_SPUMute1) >> 15) |
+                           uint32_t(m_spu->readRegister(base + 12)) << 16);
+        }
+        // Ends the voice, wherever it is.
+        write(H_SPUctrl, 0);
+        return seen;
+    };
+    struct Write {
+        uint16_t from, to;
+        int until;
+    };
+    // The last one goes on past the end of the sample.
+    constexpr Write writes[] = {{0x1000, 0, 40}, {0x3000, 0x0100, 40}, {0x1000, 0x3800, 125}};
+    int late = 0;
+    for (const int mode : {2, 0}) {
+        m_spu->setCfg(nlohmann::json{{"SPU", {{"Interp", mode}}}});
+        for (const auto& w : writes) {
+            for (int at = 0; at < w.until; at++) {
+                for (const uint32_t irq : {0x1098, 0x10a0}) {
+                    const auto wanted = play(w.from, w.to, at, irq, false);
+                    EXPECT_EQ(play(w.from, w.to, at, irq, true), wanted)
+                        << mode << " " << w.from << " " << w.to << " " << at << " " << irq;
+                    late += !(wanted.front() & 0x40) && (wanted.back() & 0x40);
+                }
+            }
+        }
+    }
+    // The interrupt came after the write in some.
+    EXPECT_GT(late, 20);
+}
+
+// From which sample on a write is heard, by whether the voice's turn in the sample of the write is still to
+// come (SCPH-1001, 5501, 7001; nugget tests/spu/voice-turns).
+TEST_F(SPUMix, WritesCountFromTheTurnOfTheVoice) {
+    constexpr int c_voice = 15;
+    constexpr uint32_t base = 0x0c00 + c_voice * 0x10;
+    // 0 is the sample the write is made in.
+    const auto heard = [&](uint32_t reg, uint16_t value, uint32_t cycles, int which = 0) {
+        write(H_SPUctrl, 0xc000);
+        write(H_SPUmvolL, 0x3fff);
+        write(H_SPUmvolR, 0x3fff);
+        write(H_Noise1, 0);
+        playLevel(c_voice);
+        mix(100);
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(reg, value);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+        const auto out = side(mix(20), which);
+        return static_cast<int>(std::find_if(out.begin(), out.end(), [&](int16_t v) { return v != out[0]; }) -
+                                out.begin());
+    };
+    struct Write {
+        uint32_t reg;
+        uint16_t value;
+        int before, after;
+    };
+    constexpr Write c_writes[] = {
+        {H_Noise1, 1 << c_voice, 1, 2},
+        {base + 12, 0x1000, 1, 2},
+        {base + 0, 0x1000, 2, 3},
+        {base + 10, 0x4000, 2, 3},  // a sustain that falls at once
+    };
+    for (const auto& w : c_writes) {
+        EXPECT_EQ(heard(w.reg, w.value, 0), w.before) << std::hex << w.reg;
+        EXPECT_EQ(heard(w.reg, w.value, 370), w.before) << std::hex << w.reg;
+        EXPECT_EQ(heard(w.reg, w.value, 380), w.after) << std::hex << w.reg;
+        EXPECT_EQ(heard(w.reg, w.value, 760), w.after) << std::hex << w.reg;
+    }
+    // Bit 15 of SPUCNT stops a voice at its turn.
+    EXPECT_EQ(heard(H_SPUctrl, 0x4000, 0), 2);
+    EXPECT_EQ(heard(H_SPUctrl, 0x4000, 370), 2);
+    EXPECT_EQ(heard(H_SPUctrl, 0x4000, 380), 3);
+    // Main volume and the mute bit are taken late in the sample, on the right at cycle 704 and on the left at
+    // 736.
+    EXPECT_EQ(heard(H_SPUctrl, 0x8000, 720), 1);
+    EXPECT_EQ(heard(H_SPUctrl, 0x8000, 736), 2);
+    EXPECT_EQ(heard(H_SPUmvolL, 0x1000, 720), 2);
+    EXPECT_EQ(heard(H_SPUmvolL, 0x1000, 736), 3);
+    EXPECT_EQ(heard(H_SPUctrl, 0x8000, 700, 1), 1);
+    EXPECT_EQ(heard(H_SPUctrl, 0x8000, 708, 1), 2);
+    EXPECT_EQ(heard(H_SPUmvolR, 0x1000, 700, 1), 2);
+    EXPECT_EQ(heard(H_SPUmvolR, 0x1000, 708, 1), 3);
+}
+
+// A volume register is looked at once per sample: a fixed level does not show before that, and is lost when a sweep
+// comes after it in the same sample (SCPH-5501 and 7001).
+TEST_F(SPUMix, AVolumeIsTakenOncePerSample) {
+    struct Volume {
+        uint32_t reg, level;
+        uint32_t turn;
+    };
+    constexpr Volume c_volumes[] = {
+        {0x0c00, 0x0e00, 16}, {0x0c12, 0x0e06, 40}, {0x0d70, 0x0e5c, 568}, {H_SPUmvolL, H_SPUmvolxL, 736}};
+    playLevel(1);
+    for (const auto& [reg, level, turn] : c_volumes) {
+        SCOPED_TRACE(testing::Message() << std::hex << reg);
+        const auto at = [&](uint32_t cycle, auto what) {
+            m_emulator->m_cpu->m_regs.cycle += cycle;
+            const uint16_t result = what();
+            m_emulator->m_cpu->m_regs.cycle -= cycle;
+            return result;
+        };
+        const auto put = [&](uint16_t value) {
+            write(reg, value);
+            return 0;
+        };
+        const auto get = [&] { return m_spu->readRegister(level); };
+        for (const bool apart : {false, true}) {
+            write(reg, 0x1000);
+            mix(10);
+            EXPECT_EQ(get(), 0x2000);
+            at(0, [&] { return put(0); });
+            EXPECT_EQ(at(turn - 12, get), 0x2000);
+            if (apart) {
+                EXPECT_EQ(at(turn + 12, get), 0);
+                mix(1);
+            }
+            at(0, [&] { return put(0x802c); });  // up 7 a sample
+            const auto out = mix(100);
+            EXPECT_NEAR(get(), (apart ? 0 : 0x2000) + 700, 7);
+            if (reg == H_SPUmvolL) EXPECT_EQ(out[2 * 90] > 0x1000, !apart);
+        }
+    }
+}
+
+// Writes that wait for their sample are applied in order when there is no mixing in between: before a state is saved,
+// and when the clock jumps.
+TEST_F(SPUMix, WaitingWritesKeepTheirOrder) {
+    const auto at = [&](uint32_t cycles, uint32_t reg, uint16_t value) {
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(reg, value);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+    };
+    for (const bool jump : {false, true}) {
+        SCOPED_TRACE(jump);
+        write(H_SPUctrl, 0xc000);
+        write(H_SPUmvolL, 0x3fff);
+        playLevel(0);
+        mix(100);
+        // A fixed level, and a slow sweep from there a sample later.
+        write(0x0c00, 0);
+        mix(1);
+        at(100, 0x0c00, 0x8050);
+        // The mute bit, and off again a sample later.
+        at(750, H_SPUctrl, 0x8000);
+        mix(1);
+        at(100, H_SPUctrl, 0xc000);
+        if (jump) {
+            m_sample += 60000;
+            m_emulator->m_cpu->m_regs.cycle = m_sample * (PCSX::Emulator::m_psxClockSpeed / 44100);
+            write(H_SPUmvolR, 0x3fff);
+        } else {
+            auto state = std::make_unique<PCSX::SaveStates::SPU>();
+            m_spu->save(*state);
+        }
+        const auto out = mix(40);
+        EXPECT_LT(out[2 * 39], 0x100);
+        EXPECT_GT(out[2 * 39 + 1], 0x4000);
+    }
+}
+
+// A sweep of main volume is heard two samples after MVOLX shows it, on both sides.
+TEST_F(SPUMix, MainSweepsAreHeardAsTheyRead) {
+    playLevel(1);
+    const auto full = mix(100);
+    const int dry[2] = {full[2 * 99], full[2 * 99 + 1]};
+    write(H_SPUmvolL, 0);
+    write(H_SPUmvolR, 0);
+    mix(10);
+    for (int cycles : {0, 720, 750}) {
+        for (uint32_t r : {H_SPUmvolL, H_SPUmvolR}) write(r, 0);
+        mix(10);
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        for (uint32_t r : {H_SPUmvolL, H_SPUmvolR}) write(r, 0x8014);  // 448 a sample
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+        std::vector<int> shown, heard;
+        for (int i = 0; i < 40; i++) {
+            m_emulator->m_cpu->m_regs.cycle += 767;
+            for (uint32_t r : {H_SPUmvolxL, H_SPUmvolxR}) shown.push_back(m_spu->readRegister(r));
+            m_emulator->m_cpu->m_regs.cycle -= 767;
+            for (int16_t v : mix(1)) heard.push_back(v);
+        }
+        for (size_t i = 0; i + 4 < heard.size(); i++) {
+            EXPECT_NEAR(heard[i + 4], dry[i & 1] * shown[i] / 0x7ffe, 2) << cycles << " " << i;
+        }
+        EXPECT_GT(shown.back(), 10000);
+    }
+}
+
+// A repeat address written while the SPU is off, before the voice's turn, leaves alone what the voice has read.
+TEST_F(SPUMix, ARepeatAddressWhileOffAndOnAgain) {
+    playLevel(15);
+    upload(0x3000, {0x0100, 0, 0, 0, 0, 0, 0, 0});
+    mix(300);
+    const auto at = [&](uint32_t cycles, uint32_t reg, uint16_t value) {
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(reg, value);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+    };
+    at(700, H_SPUctrl, 0x4000);
+    mix(1);
+    at(100, 0x0cfe, 0x3000 >> 3);
+    at(200, 0x0cfe, 0x1080 >> 3);
+    at(300, H_SPUctrl, 0xc000);
+    const auto out = mix(200);
+    EXPECT_NE(out[2 * 199], 0);
+    EXPECT_NE(m_spu->readRegister(0x0cfc), 0);
+}
+
+// The reverb unit reads its registers after the turns of the voices, each every time it uses it, for the left side in
+// one sample and for the right one in the next. The order is that of SCPH-1001, 5501 and 7001, the places are those
+// that give the digital output of an SCPH-1001.
+TEST_F(SPUMix, WhenTheReverbTakesItsRegisters) {
+    const auto writeAt = [&](uint32_t reg, uint16_t value, uint32_t cycles) {
+        m_emulator->m_cpu->m_regs.cycle += cycles;
+        write(reg, value);
+        m_emulator->m_cpu->m_regs.cycle -= cycles;
+    };
+    // The step of the unit from which on a write counts, for one made on either sample of two.
+    const auto step = [&](uint32_t reg, uint16_t before, uint16_t after, int region, uint32_t cycles) {
+        int sum = 0;
+        for (int parity = 0; parity < 2; parity++) {
+            write(H_SPUctrl, 0xc000);
+            mix(10 + ((m_sample & 1) != static_cast<unsigned>(parity)));
+            upload(c_area, std::vector<uint16_t>(c_areaSize, 0x1000));
+            for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, i >= 10 && i < 30 ? at(8 + i / 2, 0) : 0);
+            write(H_Reverb + 4, 0x7fff);
+            write(H_Reverb + 20, at(0, 1));
+            write(H_Reverb + 22, at(1, 0));
+            write(H_Reverb + 52, at(2, 0));
+            write(H_Reverb + 54, at(3, 0));
+            write(reg, before);
+            write(H_SPUReverbAddr, c_area >> 3);
+            write(H_SPUctrl, 0xc080);
+            mix(40);
+            writeAt(reg, after, cycles);
+            mix(40);
+            const auto cells = download(c_area + region * c_region * 2, c_region);
+            sum += std::find_if(cells.begin(), cells.end(), [](int16_t v) { return v < 0x800; }) - cells.begin();
+        }
+        return sum;
+    };
+    struct Write {
+        uint32_t reg;
+        uint16_t before, after;
+        int region;
+        uint32_t cycle;
+    };
+    constexpr Write c_writes[] = {
+        {H_Reverb + 4, 0, 0x7fff, 0, 632},           {H_Reverb + 4, 0, 0x7fff, 1, 632},
+        {H_Reverb + 20, at(0, 1), at(4, 0), 4, 640}, {H_Reverb + 22, at(1, 0), at(4, 0), 4, 640},
+        {H_Reverb + 52, at(2, 0), at(4, 0), 4, 704}, {H_Reverb + 54, at(3, 0), at(4, 0), 4, 704},
+    };
+    for (const auto& w : c_writes) {
+        SCOPED_TRACE(testing::Message() << std::hex << w.reg << " region " << w.region);
+        const int early = step(w.reg, w.before, w.after, w.region, 0);
+        EXPECT_EQ(step(w.reg, w.before, w.after, w.region, w.cycle - 4), early);
+        EXPECT_EQ(step(w.reg, w.before, w.after, w.region, w.cycle + 4), early + 1);
+        EXPECT_EQ(step(w.reg, w.before, w.after, w.region, 767), early + 1);
+    }
+    // Bit 7 of SPUCNT, off and on again.
+    const auto stored = [&](uint32_t cycles) {
+        write(H_SPUctrl, 0xc000);
+        mix(10);
+        upload(c_area, std::vector<uint16_t>(c_areaSize, 0x1000));
+        write(H_Reverb + 52, at(2, 0));
+        write(H_Reverb + 54, at(3, 0));
+        write(H_SPUReverbAddr, c_area >> 3);
+        write(H_SPUctrl, 0xc080);
+        mix(40);
+        writeAt(H_SPUctrl, 0xc000, cycles);
+        mix(40);
+        const auto cells = download(c_area + 2 * 2 * c_region, 2 * c_region);
+        return std::count(cells.begin(), cells.end(), 0);
+    };
+    EXPECT_EQ(stored(700), 40);
+    EXPECT_EQ(stored(708), 41);
+    // A new work area starts with the next side, and goes on to the next address after the right one. That comes a
+    // little after the right side itself.
+    const auto first = [&](unsigned parity, uint32_t cycles) {
+        write(H_SPUctrl, 0xc000);
+        mix(10 + ((m_sample & 1) != parity));
+        upload(c_area, std::vector<uint16_t>(c_areaSize, 0x1000));
+        write(H_Reverb + 4, 0x7fff);
+        write(H_Reverb + 20, at(0, 1));
+        write(H_Reverb + 22, at(1, 1));
+        write(H_SPUReverbAddr, c_area >> 3);
+        write(H_SPUctrl, 0xc080);
+        mix(40);
+        writeAt(H_SPUReverbAddr, (c_area >> 3) + at(8, 0), cycles);
+        mix(40);
+        std::array<int, 2> cells;
+        for (int i = 0; i < 2; i++) {
+            const auto region = download(c_area + (8 + i) * c_region * 2, c_region);
+            cells[i] =
+                std::find_if(region.begin(), region.end(), [](int16_t v) { return v < 0x800; }) - region.begin() - 4;
+        }
+        return cells;
+    };
+    using Cells = std::array<int, 2>;
+    const unsigned left = first(0, 760) == Cells{1, 0} ? 0 : 1;
+    EXPECT_EQ(first(left, 500), (Cells{0, 0}));
+    EXPECT_EQ(first(left, 650), (Cells{1, 0}));
+    EXPECT_EQ(first(left, 760), (Cells{1, 0}));
+    EXPECT_EQ(first(left, 767), (Cells{1, 0}));
+    EXPECT_EQ(first(left ^ 1, 500), (Cells{1, 0}));
+    EXPECT_EQ(first(left ^ 1, 650), (Cells{1, 1}));
+    EXPECT_EQ(first(left ^ 1, 760), (Cells{1, 1}));
+    EXPECT_EQ(first(left ^ 1, 767), (Cells{0, 0}));
+    // The output volumes come with the mix.
+    write(H_SPUctrl, 0xc000);
+    upload(c_area, std::vector<uint16_t>(c_areaSize, 0x4000));
+    const auto heard = [&](int which, uint32_t cycles) {
+        const uint32_t reg = which ? H_SPUrvolR : H_SPUrvolL;
+        write(reg, 0x7fff);
+        mix(100);
+        writeAt(reg, 0, cycles);
+        const auto out = side(mix(20), which);
+        return std::find(out.begin(), out.end(), 0) - out.begin();
+    };
+    EXPECT_EQ(heard(0, 0), 1);
+    EXPECT_EQ(heard(0, 740), 1);
+    EXPECT_EQ(heard(0, 748), 2);
+    EXPECT_EQ(heard(1, 720), 1);
+    EXPECT_EQ(heard(1, 728), 2);
+}
+
+// vAPF2 is used twice: for what the unit stores, and after that for what it puts out (SCPH-1001, its digital output).
+TEST_F(SPUMix, TheReverbTakesItsLastFactorTwice) {
+    struct Result {
+        int stored, heard;
+    };
+    // The first cell and the first sample that go by the new factor, for a write on either sample of two.
+    const auto run = [&](uint32_t cycles) {
+        Result result = {};
+        for (unsigned parity = 0; parity < 2; parity++) {
+            write(H_SPUctrl, 0xc000);
+            for (uint32_t i = 0; i < 32; i++) write(H_Reverb + i * 2, i >= 10 && i < 30 ? at(8, 0) : 0);
+            mix(100 + ((m_sample & 1) != parity));
+            upload(c_area, std::vector<uint16_t>(c_areaSize, 0x1000));
+            // The two all-pass filters write to regions of their own, and read from one that nothing writes to.
+            for (uint32_t i : {10, 11, 18, 19}) write(H_Reverb + i * 2, at(4, 0));
+            for (uint32_t i = 26; i < 30; i++) write(H_Reverb + i * 2, at(i - 26, 0));
+            write(H_Reverb + 0, uint16_t(at(0, 0) - at(8, 0)));
+            write(H_Reverb + 2, uint16_t(at(2, 0) - at(8, 0)));
+            write(H_SPUrvolL, 0x7fff);
+            write(H_SPUReverbAddr, c_area >> 3);
+            write(H_SPUctrl, 0xc080);
+            mix(60);
+            m_emulator->m_cpu->m_regs.cycle += cycles;
+            write(H_Reverb + 18, 0x4000);
+            m_emulator->m_cpu->m_regs.cycle -= cycles;
+            const auto out = side(mix(60), 0);
+            const auto changed = [](const std::vector<int16_t>& values) {
+                const auto differs = [&](int16_t v) { return std::abs(v - values[0]) > 0x100; };
+                return std::find_if(values.begin(), values.end(), differs) - values.begin();
+            };
+            result.heard += changed(out);
+            result.stored += changed(download(c_area + 2 * c_region * 2, c_region));
+        }
+        return result;
+    };
+    const Result early = run(700), between = run(720), late = run(732);
+    EXPECT_EQ(between.stored, early.stored + 1);
+    // Bigger for one step, as only one of the two uses has the new factor, and so over the threshold sooner.
+    EXPECT_LE(between.heard, early.heard);
+    EXPECT_EQ(late.stored, between.stored);
+    EXPECT_GT(late.heard, between.heard);
+}
+
+// SPUCNT bit 15 at 0 for a short while stops the voices whose turn comes in between, for the CPU and in the
+// mix alike.
+TEST_F(SPUMix, OffAndOnAroundATurn) {
+    constexpr int c_voice = 15;
+    struct Gap {
+        int off, on;
+        bool stops;
+    };
+    constexpr Gap c_gaps[] = {{0, 300, false},         {300, 440, true},       {440, 700, false},
+                              {700, 768 + 300, false}, {700, 768 + 440, true}, {0, 768 + 300, true}};
+    for (const auto& [off, on, stops] : c_gaps) {
+        SCOPED_TRACE(::testing::Message() << off << " " << on);
+        write(H_SPUctrl, 0xc000);
+        playLevel(c_voice);
+        mix(100);
+        m_emulator->m_cpu->m_regs.cycle += off;
+        write(H_SPUctrl, 0x4000);
+        m_emulator->m_cpu->m_regs.cycle -= off;
+        if (on >= 768) mix(1);
+        m_emulator->m_cpu->m_regs.cycle += on % 768;
+        write(H_SPUctrl, 0xc000);
+        m_emulator->m_cpu->m_regs.cycle -= on % 768;
+        mix(10);
+        EXPECT_EQ(m_spu->readRegister(0x0c0c + c_voice * 0x10) == 0, stops);
+        EXPECT_EQ(mix(1)[0] == 0, stops);
+    }
+}
+
+// Writes to ENVX and to the rates on either side of the turn leave the CPU and the mixer with one envelope.
+TEST_F(SPUMix, EnvelopeWritesAroundTheTurn) {
+    constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+    playLevel(15);
+    const int loudest = mix(100)[2 * 99];
+    for (const uint32_t cycles : {0, 170, 500}) {
+        for (int after = 4; after < 40; after++) {
+            SCOPED_TRACE(::testing::Message() << cycles << " after " << after);
+            playLevel(15);
+            // Up by a quarter each sample, down a little each sample, held.
+            write(base + 8, 0x047c);
+            write(base + 10, 0x1fdf);
+            write(H_SPUon1, 1 << 15);
+            mix(after);
+            m_emulator->m_cpu->m_regs.cycle += cycles;
+            write(base + 12, 0x7fff);
+            write(base + 12, 0x1000);
+            write(base + 8, 0x2c7c);
+            m_emulator->m_cpu->m_regs.cycle -= cycles;
+            for (int i = 0; i < 6; i++) {
+                mix(37);
+                const int level = static_cast<int16_t>(m_spu->readRegister(base + 12));
+                // A step is 7, or 6 as it is heard.
+                EXPECT_NEAR(mix(2)[2], level * loudest / 0x7fff, 3);
+            }
+        }
+    }
 }

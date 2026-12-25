@@ -22,8 +22,11 @@
 #include <string.h>
 
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <iterator>
+
+#include "spu/registers.h"
 
 ////////////////////////////////////////////////////////////////////////
 
@@ -121,10 +124,132 @@ void PCSX::SPU::ReverbUnit::firPushIn(int l, int r) {
 // The FIR histories are reverb-unit state too; a reset that left them would replay the previous tail through h22[9].
 void PCSX::SPU::ReverbUnit::reset() {
     memset((void*)&rvb, 0, sizeof(REVERBInfo));
+    m_writes = false;
     resetFilterState();
 }
 
-int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, uint16_t spuCtrl) {
+void PCSX::SPU::ReverbUnit::write(uint32_t r, uint16_t val) {
+    switch (r) {
+        case H_SPUctrl:
+            // Reverb master enable.
+            m_writes = val & 0x80;
+            break;
+
+        case H_SPUReverbAddr:
+            // Any write restarts the sweep, one of the same value too. No value turns the unit off:
+            // it runs with a work area over the capture buffers, or one of 8 bytes.
+            rvb.StartAddr = rvb.CurrAddr = (uint32_t)val << 2;
+            break;
+
+        case H_SPUrvolL:
+            rvb.VolLeft = val;
+            break;
+
+        case H_SPUrvolR:
+            rvb.VolRight = val;
+            break;
+
+        case H_Reverb + 0:
+            rvb.FB_SRC_A = (int16_t)val;
+            break;
+
+        case H_Reverb + 2:
+            rvb.FB_SRC_B = (int16_t)val;
+            break;
+        case H_Reverb + 4:
+            rvb.IIR_ALPHA = (int16_t)val;
+            break;
+        case H_Reverb + 6:
+            rvb.ACC_COEF_A = (int16_t)val;
+            break;
+        case H_Reverb + 8:
+            rvb.ACC_COEF_B = (int16_t)val;
+            break;
+        case H_Reverb + 10:
+            rvb.ACC_COEF_C = (int16_t)val;
+            break;
+        case H_Reverb + 12:
+            rvb.ACC_COEF_D = (int16_t)val;
+            break;
+        case H_Reverb + 14:
+            rvb.IIR_COEF = (int16_t)val;
+            break;
+        case H_Reverb + 16:
+            rvb.FB_ALPHA = (int16_t)val;
+            break;
+        case H_Reverb + 18:
+            rvb.FB_X = (int16_t)val;
+            break;
+        case H_Reverb + 20:
+            rvb.IIR_DEST_A0 = (int16_t)val;
+            break;
+        case H_Reverb + 22:
+            rvb.IIR_DEST_A1 = (int16_t)val;
+            break;
+        case H_Reverb + 24:
+            rvb.ACC_SRC_A0 = (int16_t)val;
+            break;
+        case H_Reverb + 26:
+            rvb.ACC_SRC_A1 = (int16_t)val;
+            break;
+        case H_Reverb + 28:
+            rvb.ACC_SRC_B0 = (int16_t)val;
+            break;
+        case H_Reverb + 30:
+            rvb.ACC_SRC_B1 = (int16_t)val;
+            break;
+        case H_Reverb + 32:
+            rvb.IIR_SRC_A0 = (int16_t)val;
+            break;
+        case H_Reverb + 34:
+            rvb.IIR_SRC_A1 = (int16_t)val;
+            break;
+        case H_Reverb + 36:
+            rvb.IIR_DEST_B0 = (int16_t)val;
+            break;
+        case H_Reverb + 38:
+            rvb.IIR_DEST_B1 = (int16_t)val;
+            break;
+        case H_Reverb + 40:
+            rvb.ACC_SRC_C0 = (int16_t)val;
+            break;
+        case H_Reverb + 42:
+            rvb.ACC_SRC_C1 = (int16_t)val;
+            break;
+        case H_Reverb + 44:
+            rvb.ACC_SRC_D0 = (int16_t)val;
+            break;
+        case H_Reverb + 46:
+            rvb.ACC_SRC_D1 = (int16_t)val;
+            break;
+        case H_Reverb + 48:
+            rvb.IIR_SRC_B1 = (int16_t)val;
+            break;
+        case H_Reverb + 50:
+            rvb.IIR_SRC_B0 = (int16_t)val;
+            break;
+        case H_Reverb + 52:
+            rvb.MIX_DEST_A0 = (int16_t)val;
+            break;
+        case H_Reverb + 54:
+            rvb.MIX_DEST_A1 = (int16_t)val;
+            break;
+        case H_Reverb + 56:
+            rvb.MIX_DEST_B0 = (int16_t)val;
+            break;
+        case H_Reverb + 58:
+            rvb.MIX_DEST_B1 = (int16_t)val;
+            break;
+        case H_Reverb + 60:
+            rvb.IN_COEF_L = (int16_t)val;
+            break;
+        case H_Reverb + 62:
+            rvb.IN_COEF_R = (int16_t)val;
+            break;
+    }
+}
+
+int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, std::span<const Write> writes) {
     // This function is called at 44.1 kHz.
     // psx-spx: the unit spends "one 44100h cycle on left calculations, and the next on
     // right". A complete 22.05kHz iteration is therefore two 44.1kHz cycles, each half
@@ -133,72 +258,140 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, 
     // The unit keeps reading the work area and producing output even when the
     // master enable bit is clear. That bit only gates writes into the buffer.
     // Games that stream audio into the work area depend on this.
-    const bool writeEnabled = (spuCtrl & kReverbMasterEnable) != 0;
     firPushIn(finish(mixStart[ns << 1]), finish(mixStart[(ns << 1) + 1]));
     // Consoles take a voice keyed on into the left side on the same one of its samples every time:
     // the turns and the key-on service run off one clock (nugget tests/spu/reverb-core).
     m_altLeftTick = (position & 1) == 0;
     const int in = firDecimate(m_altLeftTick ? m_h44L : m_h44R);
-    const int sSame = m_altLeftTick ? rvb.IIR_SRC_A0 : rvb.IIR_SRC_A1;
-    const int dSame = m_altLeftTick ? rvb.IIR_DEST_A0 : rvb.IIR_DEST_A1;
-    const int sDiff = m_altLeftTick ? rvb.IIR_SRC_B0 : rvb.IIR_SRC_B1;
-    const int dDiff = m_altLeftTick ? rvb.IIR_DEST_B0 : rvb.IIR_DEST_B1;
-    const int inCoef = m_altLeftTick ? rvb.IN_COEF_L : rvb.IN_COEF_R;
-    const int c1 = m_altLeftTick ? rvb.ACC_SRC_A0 : rvb.ACC_SRC_A1;
-    const int c2 = m_altLeftTick ? rvb.ACC_SRC_B0 : rvb.ACC_SRC_B1;
-    const int c3 = m_altLeftTick ? rvb.ACC_SRC_C0 : rvb.ACC_SRC_C1;
-    const int c4 = m_altLeftTick ? rvb.ACC_SRC_D0 : rvb.ACC_SRC_D1;
-    const int mA = m_altLeftTick ? rvb.MIX_DEST_A0 : rvb.MIX_DEST_A1;
-    const int mB = m_altLeftTick ? rvb.MIX_DEST_B0 : rvb.MIX_DEST_B1;
-    auto at = [&](int off, int extra) { return (int)reinterpret_cast<int16_t*>(spuMem)[wrapOffset(off, extra)]; };
-    const int inSame = finish(product(in, inCoef) + product(getBuffer(sSame, spuMem), rvb.IIR_COEF));
-    const int inDiff = finish(product(in, inCoef) + product(getBuffer(sDiff, spuMem), rvb.IIR_COEF));
+    // Nothing is taken together: a register is read each time it is used, so a write in here counts for the rest of
+    // the formula. The cycles are from the start of the sample (the order on SCPH-1001, 5501 and 7001, the places to
+    // about 4 cycles on the digital output of an SCPH-1001).
+    const auto until = [&](int cycle) {
+        for (; !writes.empty() && writes.front().cycle < cycle; writes = writes.subspan(1)) {
+            write(writes.front().reg, writes.front().value);
+        }
+    };
+    const auto side = [this](int left, int right) { return m_altLeftTick ? left : right; };
+    const auto read = [&](int offset) { return getBuffer(offset, spuMem); };
     // psx-spx stores the IIR result at [mLSAME] and reads the previous value back
     // from [mLSAME-2], i.e. the destination cell itself one 16-bit sample earlier -
     // hence the -1 extraSample on the read and none on the store.
-    if (!writeEnabled) {
-        touch(dSame, -1);
-        touch(dSame, 0);
-        touch(dDiff, -1);
-        touch(dDiff, 0);
-    } else {
-        setBuffer<0>(dSame, reflect(inSame, at(dSame, -1), rvb.IIR_ALPHA), spuMem);
-        setBuffer<0>(dDiff, reflect(inDiff, at(dDiff, -1), rvb.IIR_ALPHA), spuMem);
-    }
+    const auto store = [&](int offset, int value) {
+        m_writes ? setBuffer<0>(offset, value, spuMem) : touch(offset, 0);
+    };
+    const auto readPrevious = [&](int offset) {
+        return reinterpret_cast<const int16_t*>(spuMem)[wrapOffset(offset, -1)];
+    };
+    until(kFirstCycle);
+    const int tapSame = read(side(rvb.IIR_SRC_A0, rvb.IIR_SRC_A1));
+    until(620);
+    const int previousSame = readPrevious(side(rvb.IIR_DEST_A0, rvb.IIR_DEST_A1));
+    until(628);
+    const int tapDiff = read(side(rvb.IIR_SRC_B0, rvb.IIR_SRC_B1));
+    until(632);
+    const auto input = [&](int tap) {
+        return finish(product(in, side(rvb.IN_COEF_L, rvb.IN_COEF_R)) + product(tap, rvb.IIR_COEF));
+    };
+    const int same = reflect(input(tapSame), previousSame, rvb.IIR_ALPHA);
+    until(640);
+    store(side(rvb.IIR_DEST_A0, rvb.IIR_DEST_A1), same);
+    until(642);
+    const int previousDiff = readPrevious(side(rvb.IIR_DEST_B0, rvb.IIR_DEST_B1));
+    until(648);
+    const int inDiff = input(tapDiff);
+    // The order of reads and writes counts where two addresses are the same: the first comb tap is read before the
+    // second reflection is written, and the tap of the second all-pass before the first one is written
+    // (SCPH-5501 and 7001).
+    until(656);
+    const int comb1 = read(side(rvb.ACC_SRC_A0, rvb.ACC_SRC_A1));
+    store(side(rvb.IIR_DEST_B0, rvb.IIR_DEST_B1), reflect(inDiff, previousDiff, rvb.IIR_ALPHA));
     // psx-spx "SPU Reverb Formula", the four comb taps, then APF1 and APF2. What an all-pass
     // stage hands on is never clamped by itself: it is a part of the next stage's sum.
-    const int comb = product(getBuffer(c1, spuMem), rvb.ACC_COEF_A) + product(getBuffer(c2, spuMem), rvb.ACC_COEF_B) +
-                     product(getBuffer(c3, spuMem), rvb.ACC_COEF_C) + product(getBuffer(c4, spuMem), rvb.ACC_COEF_D);
-    const int tapA = getBuffer(mA - rvb.FB_SRC_A, spuMem);
-    int out = finish(comb + product(tapA, negated(rvb.FB_ALPHA)));
-    if (writeEnabled) {
-        setBuffer<0>(mA, out, spuMem);
-    } else {
-        touch(mA, 0);
-    }
-    const int tapB = getBuffer(mB - rvb.FB_SRC_B, spuMem);
+    until(668);
+    const int comb2 = read(side(rvb.ACC_SRC_B0, rvb.ACC_SRC_B1));
+    until(676);
+    const int comb3 = read(side(rvb.ACC_SRC_C0, rvb.ACC_SRC_C1));
+    int out = product(comb1, rvb.ACC_COEF_A);
+    until(688);
+    const int comb4 = read(side(rvb.ACC_SRC_D0, rvb.ACC_SRC_D1));
+    out += product(comb2, rvb.ACC_COEF_B);
+    until(692);
+    const int tapA = read(side(rvb.MIX_DEST_A0, rvb.MIX_DEST_A1) - rvb.FB_SRC_A);
+    out += product(comb3, rvb.ACC_COEF_C);
+    until(700);
+    const int tapB = read(side(rvb.MIX_DEST_B0, rvb.MIX_DEST_B1) - rvb.FB_SRC_B);
+    until(704);
+    out = finish(out + product(comb4, rvb.ACC_COEF_D) + product(tapA, negated(rvb.FB_ALPHA)));
+    store(side(rvb.MIX_DEST_A0, rvb.MIX_DEST_A1), out);
+    until(708);
     out = finish(product(out, rvb.FB_ALPHA) + 2 * tapA + product(tapB, negated(rvb.FB_X)));
-    if (writeEnabled) {
-        setBuffer<0>(mB, out, spuMem);
-    } else {
-        touch(mB, 0);
-    }
+    until(724);
+    store(side(rvb.MIX_DEST_B0, rvb.MIX_DEST_B1), out);
+    until(728);
     out = finish(product(out, rvb.FB_X) + 2 * tapB);
     int* const history = m_altLeftTick ? m_h22L : m_h22R;
     for (int i = kFirOutTaps - 1; i > 0; i--) history[i] = history[i - 1];
     history[0] = out;
-    if (!m_altLeftTick) {
-        // Address advances once per COMPLETE 22.05kHz iteration, after both halves.
-        rvb.CurrAddr++;
-        if (rvb.CurrAddr > 0x3ffff) rvb.CurrAddr = rvb.StartAddr;
-    }
+    until(kStepCycle);
+    // Address advances once per COMPLETE 22.05kHz iteration, after both halves.
+    if (!m_altLeftTick) nextAddress();
+    until(INT_MAX);
     // Emit the even (interpolating) polyphase on this channel's own compute cycle
     // and the centre-tap passthrough on the other one, which puts the wet output one
     // phase earlier than pairing them the obvious way round. h22[9] and not h22[10]:
     // on the off cycle h22[10] is 21 ticks old, so the parity swap on its own would
     // jitter the group delay between 19 and 21. The output volume comes after the filter.
-    // registers.cc assigns it from a uint16_t with no cast, unlike the coefficients.
+    // write() assigns it from a uint16_t with no cast, unlike the coefficients.
     return product(m_altLeftTick ? firInterp(m_h22L) : m_h22L[9], static_cast<int16_t>(rvb.VolLeft));
+}
+
+////////////////////////////////////////////////////////////////////////
+
+// The addresses are those of mixLeft(), left and right. Each comes by the index once per lap of CurrAddr
+// that it can reach it, from above or from below the top of RAM.
+uint64_t PCSX::SPU::ReverbUnit::samplesUntil(int index, uint64_t position) const {
+    constexpr int kRamSamples = 0x40000;
+    constexpr int kMask = kRamSamples - 1;
+    const struct {
+        int offset, extraSample;
+    } taps[] = {
+        {rvb.IIR_SRC_A0, 0},   {rvb.IIR_SRC_A1, 0},   {rvb.IIR_SRC_B0, 0},   {rvb.IIR_SRC_B1, 0},
+        {rvb.IIR_DEST_A0, 0},  {rvb.IIR_DEST_A1, 0},  {rvb.IIR_DEST_B0, 0},  {rvb.IIR_DEST_B1, 0},
+        {rvb.IIR_DEST_A0, -1}, {rvb.IIR_DEST_A1, -1}, {rvb.IIR_DEST_B0, -1}, {rvb.IIR_DEST_B1, -1},
+        {rvb.ACC_SRC_A0, 0},   {rvb.ACC_SRC_A1, 0},   {rvb.ACC_SRC_B0, 0},   {rvb.ACC_SRC_B1, 0},
+        {rvb.ACC_SRC_C0, 0},   {rvb.ACC_SRC_C1, 0},   {rvb.ACC_SRC_D0, 0},   {rvb.ACC_SRC_D1, 0},
+        {rvb.MIX_DEST_A0, 0},  {rvb.MIX_DEST_A1, 0},  {rvb.MIX_DEST_B0, 0},  {rvb.MIX_DEST_B1, 0},
+        {rvb.MIX_DEST_A0 - rvb.FB_SRC_A, 0},          {rvb.MIX_DEST_A1 - rvb.FB_SRC_A, 0},
+        {rvb.MIX_DEST_B0 - rvb.FB_SRC_B, 0},          {rvb.MIX_DEST_B1 - rvb.FB_SRC_B, 0},
+    };
+    uint64_t least = UINT64_MAX;
+    const auto reaches = [&](int address) {
+        int steps = address - rvb.CurrAddr;
+        if (steps < 0) {
+            if (address < rvb.StartAddr) return;
+            steps += kRamSamples - rvb.StartAddr;
+        }
+        least = std::min<uint64_t>(least, steps);
+    };
+    for (const auto& tap : taps) {
+        const int offset = (tap.offset * 4 + tap.extraSample) & kMask;
+        if (index >= offset) reaches(index - offset);
+        const int wrapped = (index - rvb.StartAddr - offset) & kMask;
+        if (wrapped + offset >= kRamSamples) reaches(wrapped);
+    }
+    if (least == UINT64_MAX) return least;
+    // Two samples make a step, and the first of this one may be gone.
+    const uint64_t gone = position & 1;
+    return least ? least * 2 - gone : 0;
+}
+
+bool PCSX::SPU::ReverbUnit::writesInArea() const {
+    constexpr int kRamSamples = 0x40000;
+    const int heads[] = {rvb.IIR_DEST_A0, rvb.IIR_DEST_A1, rvb.IIR_DEST_B0, rvb.IIR_DEST_B1,
+                         rvb.MIX_DEST_A0, rvb.MIX_DEST_A1, rvb.MIX_DEST_B0, rvb.MIX_DEST_B1};
+    return std::all_of(std::begin(heads), std::end(heads), [this](int offset) {
+        return ((offset * 4) & (kRamSamples - 1)) < kRamSamples - rvb.StartAddr;
+    });
 }
 
 ////////////////////////////////////////////////////////////////////////

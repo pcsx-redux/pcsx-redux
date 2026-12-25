@@ -131,6 +131,7 @@
     <ClCompile Include="..\..\src\spu\spu.cc" />
     <ClCompile Include="..\..\src\spu\volume.cc" />
     <ClCompile Include="..\..\src\spu\xa.cc" />
+    <ClCompile Include="..\..\src\spu\xa-resampler.cc" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\src\spu\adpcm.h" />
@@ -140,6 +141,7 @@
     <ClInclude Include="..\..\src\spu\externals.h" />
     <ClInclude Include="..\..\src\spu\interpolation.h" />
     <ClInclude Include="..\..\src\spu\noise.h" />
+    <ClInclude Include="..\..\src\spu\xa-resampler.h" />
     <ClInclude Include="..\..\src\spu\registers.h" />
     <ClInclude Include="..\..\src\spu\overlay.h" />
     <ClInclude Include="..\..\src\spu\samplepitch.h" />
@@ -147,6 +149,7 @@
     <ClInclude Include="..\..\src\spu\rounding-probe.h" />
     <ClInclude Include="..\..\src\spu\sdlaudio.h" />
     <ClInclude Include="..\..\src\spu\settings.h" />
+    <ClInclude Include="..\..\src\spu\transfer.h" />
     <ClInclude Include="..\..\src\spu\types.h" />
     <ClInclude Include="..\..\src\spu\volume.h" />
   </ItemGroup>

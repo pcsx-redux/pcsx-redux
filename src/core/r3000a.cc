@@ -696,7 +696,7 @@ void PCSX::R3000Acpu::branchTestEvents() {
             // Scripts can write to the i-cache.
             memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
         });
-        checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->captureIrqDue(); });
+        checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->eventDue(); });
     }
     auto& mem = g_emulator->m_mem;
     auto istat = mem->readHardwareRegister<Memory::ISTAT>();
