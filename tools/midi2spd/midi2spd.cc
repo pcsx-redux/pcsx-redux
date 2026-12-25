@@ -35,45 +35,7 @@
 #include "supportpsx/midi-converter.h"
 
 
-using PCSX::MidiConverter::MIDI_CHANNEL_PRESSURE;
-using PCSX::MidiConverter::MIDI_CONTROL_CHANGE;
-using PCSX::MidiConverter::MIDI_CC_ALL_NOTES_OFF;
-using PCSX::MidiConverter::MIDI_CC_ALL_SOUND_OFF;
-using PCSX::MidiConverter::MIDI_CC_BANK_LSB;
-using PCSX::MidiConverter::MIDI_CC_BANK_MSB;
-using PCSX::MidiConverter::MIDI_CC_DATA_ENTRY_LSB;
-using PCSX::MidiConverter::MIDI_CC_DATA_ENTRY_MSB;
-using PCSX::MidiConverter::MIDI_CC_EXPRESSION;
-using PCSX::MidiConverter::MIDI_CC_LOOP_POINT;
-using PCSX::MidiConverter::MIDI_CC_MODULATION;
-using PCSX::MidiConverter::MIDI_CC_PAN;
-using PCSX::MidiConverter::MIDI_CC_RESET_ALL;
-using PCSX::MidiConverter::MIDI_CC_REVERB_SEND;
-using PCSX::MidiConverter::MIDI_CC_RPN_LSB;
-using PCSX::MidiConverter::MIDI_CC_RPN_MSB;
-using PCSX::MidiConverter::MIDI_CC_SUSTAIN;
-using PCSX::MidiConverter::MIDI_CC_VOLUME;
-using PCSX::MidiConverter::MIDI_DRUM_CHANNEL;
-using PCSX::MidiConverter::MIDI_META;
-using PCSX::MidiConverter::MIDI_META_COPYRIGHT;
-using PCSX::MidiConverter::MIDI_META_MARKER;
-using PCSX::MidiConverter::MIDI_META_TRACK_NAME;
-using PCSX::MidiConverter::MIDI_META_TEMPO;
-using PCSX::MidiConverter::MIDI_NOTE_OFF;
-using PCSX::MidiConverter::MIDI_NOTE_ON;
-using PCSX::MidiConverter::MIDI_PITCH_BEND;
-using PCSX::MidiConverter::MIDI_PROGRAM_CHANGE;
-using PCSX::MidiConverter::MidiFile;
-using PCSX::MidiConverter::SampleKey;
-using PCSX::MidiConverter::SPU_RAM_BASE;
-using PCSX::MidiConverter::SPU_RAM_SIZE;
-using PCSX::MidiConverter::SpuSample;
-using PCSX::MidiConverter::extractAndEncode;
-using PCSX::MidiConverter::extractMidiMetadata;
-using PCSX::MidiConverter::findLoopPointTick;
-using PCSX::MidiConverter::findRegions;
-using PCSX::MidiConverter::midiNoteToFreq;
-using PCSX::MidiConverter::sf2RegionToSpuADSR;
+using namespace PCSX::MidiConverter;
 
 // ============================================================================
 // Voice Allocator
@@ -597,7 +559,6 @@ struct ConvertContext {
 void ConvertContext::generateStream() {
     allocator.init(maxVoices);
     initRegCache();
-    loopPointTick = -1;
 
     // Initialize all channel states
     for (int i = 0; i < 16; i++) {
@@ -607,31 +568,8 @@ void ConvertContext::generateStream() {
     // (preset number under SF2 bank 128), defaulting to 0 (Standard) and updated by program
     // changes like any other channel.
 
-    // Pre-scan for loop markers (CC#111 and text markers)
-    for (auto& mev : midi.events) {
-        if (mev.type == MIDI_CONTROL_CHANGE && mev.data1 == MIDI_CC_LOOP_POINT) {
-            loopPointTick = (int32_t)mev.absoluteTick;
-            break;
-        }
-        if (mev.type == MIDI_META && mev.data1 == MIDI_META_MARKER) {
-            // Check for common loop marker text
-            if (mev.textData == "loopStart" || mev.textData == "LoopStart" || mev.textData == "loop") {
-                loopPointTick = (int32_t)mev.absoluteTick;
-                break;
-            }
-        }
-    }
-
-    // Pre-scan for metadata
-    for (auto& mev : midi.events) {
-        if (mev.type == MIDI_META) {
-            if (mev.data1 == MIDI_META_TRACK_NAME && trackName.empty()) {
-                trackName = mev.textData;
-            } else if (mev.data1 == MIDI_META_COPYRIGHT && copyright.empty()) {
-                copyright = mev.textData;
-            }
-        }
-    }
+    loopPointTick = findLoopPointTick(midi);
+    extractMidiMetadata(midi, trackName, copyright);
 
     uint32_t lastTick = 0;
     bool loopPointEmitted = false;
@@ -988,17 +926,8 @@ void ConvertContext::generateStream() {
             auto& chanState = channels[ch];
             bool isDrum = (ch == MIDI_DRUM_CHANNEL);
 
-            // Find the SF2 preset and all matching regions for this note
-            // Drums live in SF2 bank 128 with the preset number selecting the kit; melodic
-            // channels use bank MSB (SF2/GM fonts don't use bank LSB, so it is ignored here).
-            int bank = isDrum ? 128 : (int)chanState.bankMSB;
-            int prog = chanState.program;
-            int presetIndex = tsf_get_presetindex(sf2, bank, prog);
-            if (presetIndex < 0) {
-                // Fall back to the default bank/kit when the requested one is absent.
-                presetIndex = tsf_get_presetindex(sf2, isDrum ? 128 : 0, isDrum ? 0 : prog);
-                if (presetIndex < 0) continue;
-            }
+            int presetIndex = findPreset(sf2, isDrum, chanState.bankMSB, chanState.program);
+            if (presetIndex < 0) continue;
 
             auto regions = findRegions(sf2, presetIndex, note, velocity);
             if (regions.empty()) continue;

@@ -107,11 +107,11 @@ TEST_F(LuaCompletionTest, RunsNoneOfTheUsersCode) {
 
 TEST_F(LuaCompletionTest, NothingInCommentsAndStrings) {
     for (const auto* code : {"-- zo", "x = 1 --[[ a\n zo", "s = 'zo", "s = \"a\\\" zo", "s = [==[ ]] zo", "s = [[\nzo",
-                             "s = 'a\\z\n  zo"}) {
+                             "s = 'a\\z\n  zo", "s = 'a\\\r\nzo", "s = 'a\\\n\rzo"}) {
         EXPECT_TRUE(complete(code).candidates.empty()) << code;
     }
     for (const auto* code : {"-- a\nzo", "--[[ a ]] zo", "s = 'a' .. zo", "s = [==[ ]] ]==] zo", "s = 'unfinished\nzo",
-                             "t[zo", "a - zo"}) {
+                             "t[zo", "a - zo", "-- a\rzo", "s = 'unfinished\rzo"}) {
         EXPECT_EQ(complete(code).candidates.size(), 2) << code;
     }
 }

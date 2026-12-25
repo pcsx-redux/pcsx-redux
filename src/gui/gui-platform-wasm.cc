@@ -34,8 +34,11 @@ SOFTWARE.
 #include <deque>
 #include <string>
 
+#include "core/pad.h"
 #include "core/psxemulator.h"
+#include "core/r3000a.h"
 #include "core/spu.h"
+#include "core/system.h"
 #include "gui/gui-platform.h"
 #include "gui/gui.h"
 
@@ -94,6 +97,46 @@ extern "C" EMSCRIPTEN_KEEPALIVE int pcsxGetLatencyMargin() { return PCSX::g_emul
 extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetLatencyMargin(int ms) {
     PCSX::g_emulator->m_spu->setLatencyMargin(ms);
     if (PCSX::g_gui) PCSX::g_gui->saveCfg();
+}
+
+// Starts the emulation, for a page that waited for a tap first.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxResume() {
+    // The tap can come before the program is loaded.
+    if (PCSX::g_gui) PCSX::g_gui->m_exeToLoad.dontPause();
+    PCSX::g_system->resume();
+}
+
+// Stops it, and says why on the screen if there is something to say.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxPause(const char* why) {
+    PCSX::g_system->pause();
+    if (PCSX::g_gui && *why) PCSX::g_gui->addNotice(why, PCSX::NoticeKind::Info);
+}
+
+// Gives the window its size in the page back, after full screen. SDL takes the space the canvas has on
+// the page for it, which is less where the page is narrow, and the canvas then has another size.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxRestoreWindow() {
+    if (PCSX::g_gui) PCSX::g_gui->resetWindowSize();
+}
+
+// Whether a program runs, which is not yet so while the BIOS only does to load one that will wait.
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsRunning() {
+    return PCSX::g_system->running() && !(PCSX::g_gui && PCSX::g_gui->m_exeToLoad.loadingToPause());
+}
+
+// The emulated CPU's clock, for the page to tell how fast the emulation goes. A number in JavaScript holds it
+// exactly for eight years of play.
+extern "C" EMSCRIPTEN_KEEPALIVE double pcsxGetCycles() {
+    return double(uint64_t(PCSX::g_emulator->m_cpu->m_regs.cycle));
+}
+
+// Whether the menu bar is there, which Esc and the touch pad's MENU switch.
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsMenuShown() {
+    return PCSX::g_gui && PCSX::g_gui->isMenuShown();
+}
+
+// The buttons held on the page's touch pad, see Pads::setTouchButtons.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetTouchButtons(int pressed) {
+    PCSX::g_emulator->m_pads->setTouchButtons(pressed);
 }
 
 // Called by the page when it is hidden or about to go away. The settings file lives in the

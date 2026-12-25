@@ -46,7 +46,9 @@ PCSX::Debug::Debug() : m_listener(g_system->m_eventBus) {
     m_listener.listen<PCSX::Events::ExecutionFlow::Reset>([this](auto&) {
         m_checkKernel = false;
         clearMaps();
+        releaseGPUChains();
     });
+    m_listener.listen<PCSX::Events::ExecutionFlow::SaveStateLoaded>([this](auto&) { releaseGPUChains(); });
 }
 
 uint32_t PCSX::Debug::normalizeAddress(uint32_t address) {
@@ -387,7 +389,7 @@ bool PCSX::Debug::triggerBP(Breakpoint* bp, uint32_t address, unsigned width, co
     if (bp) {
         name = bp->name();
         keepBP = bp->trigger(address, width, cause);
-        if (keepBP) m_lastBP = bp;
+        if (keepBP && !bp->m_dead) m_lastBP = bp;
     } else {
         g_system->pause();
     }
@@ -475,8 +477,14 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
     auto end = m_breakpoints.end();
     uint32_t normalizedAddress = normalizeAddress(address & ~0xe0000000);
 
+    // An isolated store goes to the i-cache and leaves the list in RAM alone. A DMA, which has a cause, doesn't.
+    const bool hitsChain = (type == BreakpointType::Write) && !m_chainNodes.empty() &&
+                           (*cause || !g_emulator->m_mem->isolatedStore(address));
+
     if (m_replay) {
         noteReplayHit(normalizedAddress, type, width);
+        // A store that runs again takes its node out again, without a second report.
+        if (hitsChain) removeChainNodes(address, width);
         return;
     }
 
@@ -491,8 +499,104 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
         auto it = torun.begin();
         auto bp = &*it;
         torun.erase(it);
-        if (!triggerBP(bp, address, width, cause)) delete bp;
+        bp->m_running++;
+        const bool keepBP = triggerBP(bp, address, width, cause);
+        bp->m_running--;
+        if (!keepBP || bp->m_dead) removeBreakpoint(bp);
     }
+
+    if (hitsChain) checkChainNodes(address, width, cause);
+}
+
+bool PCSX::Debug::protectsGPUChains() const {
+    const auto& settings = g_emulator->settings.get<Emulator::SettingDebugSettings>();
+    return settings.get<Emulator::DebugSettings::Debug>() &&
+           settings.get<Emulator::DebugSettings::ProtectGPUChains>();
+}
+
+std::optional<uint32_t> PCSX::Debug::chainKey(uint32_t address) {
+    if (g_emulator->m_mem->msanInitialized() && Memory::inMsanRange(address)) return address;
+    const uint32_t physical = address & 0x1fffffff;
+    if (physical >= Memory::c_dmaWindow) return std::nullopt;
+    return physical & (g_emulator->m_mem->ramSize() - 1);
+}
+
+void PCSX::Debug::protectChainNode(uint32_t address, uint32_t words) {
+    const auto low = chainKey(address);
+    if (!low) return;
+    const uint32_t high = *low + words * 4 + 3;
+    // The store that started the DMA. The program counter is already on the next instruction.
+    const uint32_t sender = g_emulator->m_cpu->m_regs.pc - 4;
+    auto insert = [&](uint32_t low, uint32_t high) {
+        // A list sent again before the flip.
+        for (auto it = m_chainNodes.find(low, low); it != m_chainNodes.end(); it++) {
+            if ((it->getLow() != low) || (it->getHigh() != high)) continue;
+            it->header = address;
+            it->sender = sender;
+            return;
+        }
+        auto* node = new ChainNode();
+        node->header = address;
+        node->sender = sender;
+        m_chainNodes.insert(low, high, node);
+    };
+    const uint32_t ramSize = g_emulator->m_mem->ramSize();
+    // A node across the end of RAM goes on at its start.
+    if ((*low < ramSize) && (high >= ramSize)) {
+        insert(*low, ramSize - 1);
+        insert(0, high - ramSize);
+    } else {
+        insert(*low, high);
+    }
+}
+
+std::optional<PCSX::Debug::ChainNodeInfo> PCSX::Debug::removeChainNodes(uint32_t address, uint32_t width) {
+    const auto low = chainKey(address);
+    if (!low || (width == 0)) return std::nullopt;
+    const uint32_t high = *low + width - 1;
+    std::optional<ChainNodeInfo> first;
+    for (auto it = m_chainNodes.find(*low, high); it != m_chainNodes.end(); it = m_chainNodes.find(*low, high)) {
+        const ChainNodeInfo node = *it;
+        if (!first) first = node;
+        delete &*it;
+        // The other part of a node across the end of RAM.
+        for (const uint32_t end : {0u, g_emulator->m_mem->ramSize() - 1}) {
+            for (auto part = m_chainNodes.find(end, end); part != m_chainNodes.end(); part++) {
+                if (part->header != node.header) continue;
+                delete &*part;
+                break;
+            }
+        }
+    }
+    return first;
+}
+
+void PCSX::Debug::checkChainNodes(uint32_t address, uint32_t width, const char* cause) {
+    if (!protectsGPUChains()) {
+        releaseGPUChains();
+        return;
+    }
+    // Each node reports once: what overwrites one goes on with its next words.
+    const auto node = removeChainNodes(address, width);
+    if (!node) return;
+    const auto message = fmt::format(f_("Write to a GPU linked list before the flip: {:08x}, in the node at {:08x}, "
+                                        "sent from {:08x}{}{}"),
+                                     address, node->header, node->sender, *cause ? ", " : "", cause);
+    triggerBP(nullptr, address, width, message.c_str());
+}
+
+void PCSX::Debug::removeBreakpoint(const Breakpoint* bp_) {
+    auto bp = const_cast<Breakpoint*>(bp_);
+    if (m_lastBP == bp) m_lastBP = nullptr;
+    if (!bp->m_running) {
+        delete bp;
+        return;
+    }
+    // Out of every list, so nothing finds, triggers or removes it again.
+    bp->m_dead = true;
+    bp->BreakpointTreeType::Node::unlink();
+    bp->BreakpointUserListType::Node::unlink();
+    bp->BreakpointTemporaryListType::Node::unlink();
 }
 
 std::string PCSX::Debug::generateFlowIDC() {

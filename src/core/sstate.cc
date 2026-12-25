@@ -79,6 +79,12 @@ void serializePads(PCSX::SaveStates::SaveState& state) {
     auto& sio = state.get<SIOField>();
     serializePad(sio.get<SIOPad1>(), PCSX::Pads::Port::Port1);
     serializePad(sio.get<SIOPad2>(), PCSX::Pads::Port::Port2);
+    uint8_t fifo[PCSX::SIO::c_rxFifoSize] = {};
+    sio.get<SIORxFifoCount>().value = PCSX::g_emulator->m_sio->getRxFifo(fifo);
+    sio.get<SIORxFifo>().copyFrom(fifo);
+    uint8_t replies[PCSX::SIO::c_allCardCount];
+    PCSX::g_emulator->m_sio->getCardReplies(replies);
+    sio.get<SIOMCDReplies>().copyFrom(replies);
 }
 
 void deserializePads(const PCSX::SaveStates::SaveState& state) {
@@ -86,6 +92,13 @@ void deserializePads(const PCSX::SaveStates::SaveState& state) {
     const auto& sio = state.get<SIOField>();
     deserializePad(sio.get<SIOPad1>(), PCSX::Pads::Port::Port1);
     deserializePad(sio.get<SIOPad2>(), PCSX::Pads::Port::Port2);
+    uint8_t fifo[PCSX::SIO::c_rxFifoSize] = {};
+    sio.get<SIORxFifo>().copyTo(fifo);
+    PCSX::g_emulator->m_sio->setRxFifo(fifo, sio.get<SIORxFifoCount>().value);
+    uint8_t replies[PCSX::SIO::c_allCardCount];
+    memset(replies, 0xff, sizeof(replies));
+    if (sio.get<SIOMCDReplies>().hasData()) sio.get<SIOMCDReplies>().copyTo(replies);
+    PCSX::g_emulator->m_sio->setCardReplies(replies);
 }
 
 }  // namespace
@@ -115,6 +128,24 @@ void announceBiosMismatch(const std::optional<PCSX::Events::ExecutionFlow::SaveS
 }
 
 }  // namespace
+
+// A damaged state must not push these out of the buffers they index.
+void PCSX::SaveStates::Access::boundIndices() {
+    auto& cdrom = *g_emulator->m_cdrom;
+    cdrom.m_dataFIFOPending = std::min<uint32_t>(cdrom.m_dataFIFOPending, sizeof(cdrom.m_dataFIFO));
+    cdrom.m_dataFIFOSize = std::min<uint32_t>(cdrom.m_dataFIFOSize, sizeof(cdrom.m_dataFIFO));
+    cdrom.m_dataFIFOIndex = std::min(cdrom.m_dataFIFOIndex, cdrom.m_dataFIFOSize);
+    auto& sio = *g_emulator->m_sio;
+    sio.m_maxBufferIndex = std::min<uint32_t>(sio.m_maxBufferIndex, sizeof(sio.m_buffer) - 1);
+    sio.m_bufferIndex = std::min(sio.m_bufferIndex, sio.m_maxBufferIndex);
+    auto& cpu = *g_emulator->m_cpu;
+    cpu.m_currentDelayedLoad &= 1;
+    for (auto& delayedLoad : cpu.m_delayedLoadInfo) {
+        if (delayedLoad.index < 32) continue;
+        delayedLoad.index = 0;
+        delayedLoad.active = false;
+    }
+}
 
 PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
     auto* cd = g_emulator->m_cdrom.get();
@@ -276,6 +307,10 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             SIOBaudTimerStart{g_emulator->m_sio->m_baudTimer.m_start},
             SIOBaudTimerRemaining{g_emulator->m_sio->m_baudTimer.m_remaining},
             SIOBaudTimerFirstRunning{g_emulator->m_sio->m_baudTimer.m_firstRunning},
+            SIORxFifo{},
+            SIORxFifoCount{},
+            SIODataReg{g_emulator->m_sio->m_regs.data},
+            SIOMCDReplies{},
         },
         Hardware{},
         Counters{},
@@ -381,6 +416,7 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDHasSkipCommands{},
             CDUnlockStep{cd->m_unlock.m_step},
             CDUnlocked{cd->m_unlock.m_unlocked},
+            CDSpinUpUntil{cd->m_spinUpUntil},
         },
         PocketStationSlot{},
         PocketStationSlot{},
@@ -536,22 +572,10 @@ void PCSX::SaveStates::capture(SaveState& state) {
     state.capture();
 }
 
-void PCSX::SaveStates::restore(SaveState& state) {
-    SaveStateWrapper wrapper(state);
-    g_emulator->m_allocTracker->reset();
-
-    /* load() gets code-cache correctness for free by resetting the whole cpu first. We don't
-       reset, so we owe it explicitly: without this a recompiler happily runs blocks it
-       translated from memory we just rewound out from under it. It also wipes the emulated
-       instruction cache, which is part of the snapshot, so it has to run before commit()
-       writes the saved one back. */
-    g_emulator->m_cpu->invalidateCache();
-    auto biosMismatch = checkBiosMismatch(state);
-    state.commit();
-    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
-    g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
-    g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
-    g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
+// What load() and restore() both do once commit() has written the plain fields back.
+static void restoreDevices(PCSX::SaveStates::SaveState& state, PCSX::SaveStateWrapper& wrapper) {
+    using namespace PCSX;
+    using namespace PCSX::SaveStates;
     if (state.get<MemoryField>().get<HasBIU>().value)
         g_emulator->m_mem->setBIU(state.get<MemoryField>().get<BIU>().value);
     if (state.get<MemoryField>().get<HasBIUWritten>().value)
@@ -565,6 +589,7 @@ void PCSX::SaveStates::restore(SaveState& state) {
 
     g_emulator->m_counters->deserialize(&wrapper);
     g_emulator->m_mdec->deserialize(&wrapper);
+    g_emulator->m_cdrom->headRestored();
     deserializePads(state);
     g_emulator->m_sio->getMemoryCard(0)->loadPocketstationState(state.get<PocketStation1Field>());
     g_emulator->m_sio->getMemoryCard(1)->loadPocketstationState(state.get<PocketStation2Field>());
@@ -605,6 +630,25 @@ void PCSX::SaveStates::restore(SaveState& state) {
     g_emulator->m_cpu->clearStackBounds();
 
     g_emulator->m_sio1->deserialize(&wrapper);
+}
+
+void PCSX::SaveStates::restore(SaveState& state) {
+    SaveStateWrapper wrapper(state);
+    g_emulator->m_allocTracker->reset();
+
+    /* load() gets code-cache correctness for free by resetting the whole cpu first. We don't
+       reset, so we owe it explicitly: without this a recompiler happily runs blocks it
+       translated from memory we just rewound out from under it. It also wipes the emulated
+       instruction cache, which is part of the snapshot, so it has to run before commit()
+       writes the saved one back. */
+    g_emulator->m_cpu->invalidateCache();
+    auto biosMismatch = checkBiosMismatch(state);
+    state.commit();
+    g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
+    g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
+    g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
+    g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
+    restoreDevices(state, wrapper);
 
     g_system->m_eventBus->signal(Events::ExecutionFlow::SaveStateLoaded{});
     announceBiosMismatch(biosMismatch);
@@ -628,6 +672,10 @@ void PCSX::CallStacks::serialize(SaveStateWrapper* w) {
         callstacks.emplace_back(sscallstack);
     }
     w->state.get<SaveStates::CallStacksField>().get<CallStacksCurrentSP>().value = m_currentSP;
+    // The native recompilers follow no calls, and don't say so.
+    const bool complete = m_complete && !g_emulator->m_cpu->isDynarec();
+    w->state.get<SaveStates::CallStacksField>().get<CallStacksComplete>().value = complete;
+    w->state.get<SaveStates::CallStacksField>().get<HasCallStacksComplete>().value = true;
 }
 
 static void setU32(uint8_t* ptr, uint32_t value) {
@@ -654,7 +702,7 @@ void PCSX::GPU::serialize(SaveStateWrapper* w) {
     for (unsigned i = 0; i < 6; i++) {
         setU32(env + i * 4, m_envRaw[i + 1]);
     }
-    gpu.get<GPUFieldFlags>() = (m_fieldFlag ? 0 : 1) | (m_dma2Waiting ? 4 : 0);
+    gpu.get<GPUFieldFlags>() = (m_fieldFlag ? 0 : 1) | (m_dma2Waiting ? 4 : 0) | 8;
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
     gpu.get<GPUCopyBusyCycles>() = int64_t(m_copyBusyUntil - cycle) > 0 ? uint32_t(m_copyBusyUntil - cycle) : 0;
     const auto left = [cycle](uint64_t until) {
@@ -710,7 +758,7 @@ void PCSX::Counters::serialize(SaveStateWrapper* w) {
         counters.get<Rcnts>().value[i].get<RcntGateStarted>().value = m_rcnts[i].gateStarted;
         counters.get<Rcnts>().value[i].get<RcntRateDen>().value = m_rcnts[i].rateDen;
         counters.get<Rcnts>().value[i].get<RcntStartFrac>().value = m_rcnts[i].startFrac;
-        counters.get<Rcnts>().value[i].get<RcntPauseUntil>().value = m_rcnts[i].pauseUntil;
+        counters.get<Rcnts>().value[i].get<RcntBlankEnd>().value = m_rcnts[i].blankEnd;
         counters.get<Rcnts>().value[i].get<RcntHoldFrom>().value = m_rcnts[i].holdFrom;
     }
     counters.get<HSyncCount>().value = m_hSyncCount;
@@ -723,6 +771,8 @@ void PCSX::SIO1::serialize(SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& sio1 = w->state.get<SIO1StateField>();
     auto status = m_regs.status & ~SR_RXRDY;
+    // A byte that waits or is going out isn't saved, so the transmitter is saved as idle.
+    status |= SR_TXRDY | SR_TXRDY2;
     sio1.get<SIO1StateVersion>().value = 1;
     sio1.get<SIO1StateData>().value = m_regs.data;
     sio1.get<SIO1StateStatus>().value = status;
@@ -744,8 +794,13 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
         loadResetValues();
         return;
     }
+    m_heldByte.reset();
+    // The cycle counter jumps with the state.
+    m_nextCharacter = m_lastRead = m_lineMoved = UINT64_MAX;
     m_regs.data = sio1.get<SIO1StateData>().value;
-    m_regs.status = sio1.get<SIO1StateStatus>().value & ~SR_RXRDY;
+    applyLineStates(true);
+    const uint32_t lines = peerLines();
+    m_regs.status = (sio1.get<SIO1StateStatus>().value & ~(SR_RXRDY | SR_DSR | SR_CTS)) | lines;
     m_regs.mode = sio1.get<SIO1StateMode>().value;
     m_regs.control = sio1.get<SIO1StateControl>().value;
     m_regs.baud = sio1.get<SIO1StateBaud>().value;
@@ -759,15 +814,14 @@ void PCSX::SIO1::deserialize(const SaveStateWrapper* w) {
 
 static bool parseSaveState(std::string_view data, PCSX::SaveStates::SaveState& state) {
     using namespace PCSX::SaveStates;
-    // Every field is optional for the parser, so a file cut between two of them reads fine. The main RAM is the
-    // first big one.
-    if (data.size() < 0x200000) return false;
     PCSX::Protobuf::InSlice slice(reinterpret_cast<const uint8_t*>(data.data()), data.size());
     try {
         state.deserialize(&slice, 0);
     } catch (...) {
         return false;
     }
+    // Every field is optional for the parser, so a file cut between two of them reads fine.
+    if (!state.get<MemoryField>().get<RAM>().pending().value) return false;
     // v4 is v5 with 1MB of VRAM; GPU::deserialize restores it into the first 512 rows.
     const auto version = state.get<SaveStateInfoField>().get<Version>().value;
     if ((version != 4) && (version != 5)) {
@@ -786,6 +840,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_allocTracker->reset();
     auto biosMismatch = checkBiosMismatch(state);
     state.commit();
+    Access::boundIndices();
     g_emulator->m_cpu->importDelayedLoad(state.get<RegistersField>().get<HasLoadInFlight>().value);
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
@@ -796,59 +851,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     // So we just force-align it here, since it's never meant to be misaligned
     g_emulator->m_cpu->m_regs.pc.raw() &= ~3;
     if (g_emulator->m_cpu->m_gtePendingCount > 3) g_emulator->m_cpu->m_gtePendingCount = 0;
-    if (state.get<MemoryField>().get<HasBIU>().value)
-        g_emulator->m_mem->setBIU(state.get<MemoryField>().get<BIU>().value);
-    if (state.get<MemoryField>().get<HasBIUWritten>().value)
-        g_emulator->m_mem->setBIUWritten(state.get<MemoryField>().get<BIUWritten>().value);
-    if (!state.get<RegistersField>().get<ICacheLineTags>().value) g_emulator->m_cpu->convertLegacyICache();
-    g_emulator->m_gpu->deserialize(&wrapper);
-    g_emulator->m_spu->load(state.get<SPUField>());
-#if 0
-    g_emulator->m_cdrom->load();
-#endif
-
-    g_emulator->m_counters->deserialize(&wrapper);
-    g_emulator->m_mdec->deserialize(&wrapper);
-    deserializePads(state);
-    g_emulator->m_sio->getMemoryCard(0)->loadPocketstationState(state.get<PocketStation1Field>());
-    g_emulator->m_sio->getMemoryCard(1)->loadPocketstationState(state.get<PocketStation2Field>());
-
-    auto& xa = state.get<SPUField>().get<SaveStates::XAField>();
-
-#if 0
-    g_emulator->m_cdrom->m_xa.freq = xa.get<SaveStates::XAFrequency>().value;
-    g_emulator->m_cdrom->m_xa.nbits = xa.get<SaveStates::XANBits>().value;
-    g_emulator->m_cdrom->m_xa.nsamples = xa.get<SaveStates::XANSamples>().value;
-    g_emulator->m_cdrom->m_xa.stereo = xa.get<SaveStates::XAStereo>().value;
-    auto& left = xa.get<SaveStates::XAADPCMLeft>();
-    g_emulator->m_cdrom->m_xa.left.y0 = left.get<SaveStates::ADPCMDecodeY0>().value;
-    g_emulator->m_cdrom->m_xa.left.y1 = left.get<SaveStates::ADPCMDecodeY1>().value;
-    auto& right = xa.get<SaveStates::XAADPCMRight>();
-    g_emulator->m_cdrom->m_xa.right.y0 = right.get<SaveStates::ADPCMDecodeY0>().value;
-    g_emulator->m_cdrom->m_xa.right.y1 = right.get<SaveStates::ADPCMDecodeY1>().value;
-    xa.get<SaveStates::XAPCM>().copyTo(reinterpret_cast<uint8_t*>(g_emulator->m_cdrom->m_xa.pcm));
-    g_emulator->m_spu->playADPCMchannel(&g_emulator->m_cdrom->m_xa);
-#endif
-
-    g_emulator->m_cpu->closeAllPCdrvFiles();
-    for (auto& file : state.get<PCdrvFilesField>().value) {
-        uint16_t fd = file.get<PCdrvFD>().value;
-        std::string filename = file.get<PCdrvFilename>().value;
-        bool create = file.get<PCdrvCreate>().value;
-        ssize_t readPosition = 0;
-        ssize_t writePosition = -1;
-        if (file.get<PCdrvHasPositions>().value) {
-            readPosition = file.get<PCdrvReadPosition>().value;
-            writePosition = file.get<PCdrvWritePosition>().value;
-        }
-        g_emulator->m_cpu->restorePCdrvFile(filename, fd, create, readPosition, writePosition);
-    }
-    g_emulator->m_callStacks->deserialize(&wrapper);
-    // Stack bounds are not saved: a guest that uses them sets them again on
-    // its next context switch, and until then nothing is checked.
-    g_emulator->m_cpu->clearStackBounds();
-
-    g_emulator->m_sio1->deserialize(&wrapper);
+    restoreDevices(state, wrapper);
 
     g_system->m_eventBus->signal(Events::ExecutionFlow::SaveStateLoaded{});
     announceBiosMismatch(biosMismatch);
@@ -1043,6 +1046,15 @@ void PCSX::CallStacks::deserialize(const SaveStateWrapper* w) {
     }
 
     m_currentSP = w->state.get<SaveStates::CallStacksField>().get<CallStacksCurrentSP>().value;
+    const bool hasComplete = w->state.get<CallStacksField>().get<HasCallStacksComplete>().value;
+    m_complete = hasComplete ? w->state.get<CallStacksField>().get<CallStacksComplete>().value : !callstacks.empty();
+    // A state from compiled code has neither call stacks nor their $sp.
+    if (!m_complete && callstacks.empty()) m_currentSP = g_emulator->m_cpu->m_regs.GPR.n.sp;
+    if (!m_tracking) {
+        m_callstacks.destroyAll();
+        m_current = nullptr;
+        m_complete = false;
+    }
     if (m_pathTracking) rechainAll();
 }
 
@@ -1094,6 +1106,8 @@ void PCSX::GPU::deserialize(const SaveStateWrapper* w) {
     const uint32_t fieldFlags = gpu.get<GPUFieldFlags>().value;
     m_fieldFlag = !(fieldFlags & 1);
     m_dma2Waiting = fieldFlags & 4;
+    // A GP1(06h) never written is zero in states from before its default was stored.
+    if (!(fieldFlags & 8) && (m_statusControl[6] == 0x06000000)) m_statusControl[6] = kDefaultHorizontalRange;
     m_copyBusyUntil = g_emulator->m_cpu->m_regs.cycle + gpu.get<GPUCopyBusyCycles>().value;
     // Also after the GP1 replay, whose GP1(00h) clears them. Older states carry 0: not drawing.
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
@@ -1222,7 +1236,7 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     for (unsigned i = 0; i < CounterQuantity; i++) {
         m_rcnts[i].mode = counters.get<Rcnts>().value[i].get<RcntMode>().value;
         m_rcnts[i].target = counters.get<Rcnts>().value[i].get<RcntTarget>().value;
-        m_rcnts[i].rate = counters.get<Rcnts>().value[i].get<RcntRate>().value;
+        m_rcnts[i].rate = std::max<uint32_t>(counters.get<Rcnts>().value[i].get<RcntRate>().value, 1);
         m_rcnts[i].irq = counters.get<Rcnts>().value[i].get<RcntIRQ>().value;
         m_rcnts[i].counterState = counters.get<Rcnts>().value[i].get<RcntCounterState>().value;
         m_rcnts[i].irqState = counters.get<Rcnts>().value[i].get<RcntIRQState>().value;
@@ -1232,7 +1246,7 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
         // Older states carry no denominator: their rates are whole cycles.
         m_rcnts[i].rateDen = std::max<uint32_t>(counters.get<Rcnts>().value[i].get<RcntRateDen>().value, 1);
         m_rcnts[i].startFrac = counters.get<Rcnts>().value[i].get<RcntStartFrac>().value;
-        m_rcnts[i].pauseUntil = counters.get<Rcnts>().value[i].get<RcntPauseUntil>().value;
+        m_rcnts[i].blankEnd = counters.get<Rcnts>().value[i].get<RcntBlankEnd>().value;
         m_rcnts[i].holdFrom = counters.get<Rcnts>().value[i].get<RcntHoldFrom>().value;
     }
     m_hSyncCount = counters.get<HSyncCount>().value;
@@ -1281,6 +1295,15 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     // so a restored state replays the same hblank times. A state saved before the remainder was
     // stored loads it as 0.
     m_lineRemainder = counters.get<LineRemainder>().value % m_lineDen;
+    const uint64_t lineStart = m_rcnts[3].cycleStart;
+    const uint64_t blankEnd = hblankEnd(lineStart);
+    m_noHblankFrom = ((blankEnd == lineStart) || (blankEnd == kEndlessBlank)) ? lineStart : 0;
+    // Older states stopped a counter waiting for its gate with an infinite rate instead of a hold.
+    for (unsigned i = 0; i < 2; i++) {
+        if ((m_rcnts[i].rate != 0xffffffff) || m_rcnts[i].holdFrom) continue;
+        m_rcnts[i].holdFrom = std::max<uint64_t>(m_rcnts[i].cycleStart, 1);
+        m_rcnts[i].rate = 1;
+    }
     // Recalculate rates from mode registers (handles overclock changes and dotclock). A state saved
     // without a rate denominator keeps its whole-cycle timer 0 rate, which its saved timing uses.
     const bool legacyTimer0 = counters.get<Rcnts>().value[0].get<RcntRateDen>().value == 0;

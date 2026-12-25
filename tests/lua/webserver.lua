@@ -100,6 +100,9 @@ function TestWebServer:test_non_numeric_query_is_bad_request()
     lu.assertEquals(ram:sub(1, 22), 'HTTP/1.1 400 Bad Reque')
     local vram = plain('POST', '/api/v1/gpu/vram/raw?x=a&y=0&width=1&height=1', 'xx')
     lu.assertEquals(vram:sub(1, 22), 'HTTP/1.1 400 Bad Reque')
+    -- Both the far corner and the byte count wrap around in 32 bits.
+    vram = plain('POST', '/api/v1/gpu/vram/raw?x=1&y=1&width=2147483647&height=2147483647', 'xx')
+    lu.assertEquals(vram:sub(1, 22), 'HTTP/1.1 400 Bad Reque')
     local after = plain('GET', '/api/v1/gpu/vram/raw')
     lu.assertEquals(after:sub(1, 15), 'HTTP/1.1 200 OK')
 end
@@ -116,6 +119,13 @@ function TestWebServer:test_post_body_reaches_handler()
     lu.assertEquals(seen.method, 'POST')
     lu.assertEquals(seen.body, 'a=1&b=two%20words')
     lu.assertNotNil(reply:find('POST:a=1&b=two%20words:END', 1, true))
+end
+
+-- A body past the cap is refused off its Content-Length, before any of it is sent.
+function TestWebServer:test_oversized_body_is_refused()
+    local reply = exchange('POST /api/v1/lua/echo HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n' ..
+                               'Content-Length: 4294967296\r\n\r\n')
+    lu.assertEquals(reply:sub(1, 12), 'HTTP/1.1 413')
 end
 
 -- A GET request reaches a Lua handler with the plain method name.

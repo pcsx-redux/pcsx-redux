@@ -20,7 +20,9 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -85,6 +87,8 @@ struct PolygonModeOp final : SoftOp {
 // Single producer (the emulation thread), single consumer (the renderer
 // thread). The renderer is the only thread touching VRAM and render state
 // while it runs; the producer calls sync() before anything that reads them.
+// Ops go over in batches: a lock and a wakeup for each would cost more than
+// many of them take to draw.
 class OpQueue {
   public:
     ~OpQueue() { stop(); }
@@ -96,6 +100,7 @@ class OpQueue {
     }
     void stop() {
         if (!running()) return;
+        publish();
         {
             std::lock_guard<std::mutex> l(m_mutex);
             m_quit = true;
@@ -104,23 +109,34 @@ class OpQueue {
         m_thread.join();
     }
     void push(std::unique_ptr<SoftOp> &&op) {
-        bool wake;
-        {
-            std::lock_guard<std::mutex> l(m_mutex);
-            wake = m_pending.empty();
-            m_pending.push_back(std::move(op));
-            m_pushed++;
-        }
-        if (wake) m_workCV.notify_one();
+        m_unpublished.push_back(std::move(op));
+        if (m_unpublished.size() >= c_batch) publish();
     }
     // Blocks until every op pushed so far has run.
     void sync() {
         if (!running()) return;
+        publish();
         std::unique_lock<std::mutex> l(m_mutex);
         m_doneCV.wait(l, [this]() { return m_done == m_pushed; });
     }
 
+    // Has everything pushed so far run soon, without a full batch.
+    void publish() {
+        if (m_unpublished.empty()) return;
+        bool wake;
+        {
+            std::lock_guard<std::mutex> l(m_mutex);
+            wake = m_pending.empty();
+            m_pending.insert(m_pending.end(), std::make_move_iterator(m_unpublished.begin()),
+                             std::make_move_iterator(m_unpublished.end()));
+            m_pushed += m_unpublished.size();
+        }
+        m_unpublished.clear();
+        if (wake) m_workCV.notify_one();
+    }
+
   private:
+    static constexpr size_t c_batch = 32;
     void loop(impl &r) {
         std::vector<std::unique_ptr<SoftOp>> batch;
         while (true) {
@@ -141,6 +157,7 @@ class OpQueue {
         }
     }
 
+    std::vector<std::unique_ptr<SoftOp>> m_unpublished;  // Only the producer's
     std::thread m_thread;
     std::mutex m_mutex;
     std::condition_variable m_workCV;

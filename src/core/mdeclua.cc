@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "core/mdec-decoder.h"
+#include "lua/register-symbol.h"
 #include "supportpsx/dct.h"
 #include "supportpsx/str.h"
 
@@ -106,15 +107,6 @@ const char* mdecEncodedError(const Encoded* encoded) {
 const uint8_t* mdecEncodedData(const Encoded* encoded) { return encoded->bs.data(); }
 uint32_t mdecEncodedSize(const Encoded* encoded) { return static_cast<uint32_t>(encoded->bs.size()); }
 int mdecEncodedQScale(const Encoded* encoded) { return encoded->qScale; }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

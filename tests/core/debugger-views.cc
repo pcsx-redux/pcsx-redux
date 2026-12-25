@@ -24,8 +24,6 @@
 #include <memory>
 #include <string>
 
-#include "core/arguments.h"
-#include "core/commandline.h"
 #include "core/gpu.h"
 #include "core/patchmanager.h"
 #include "core/psxcounters.h"
@@ -35,31 +33,11 @@
 #include "core/system.h"
 #include "gtest/gtest.h"
 #include "spu/interface.h"
+#include "tests/test-system.h"
 
 namespace {
 
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public PCSX::System {
-  public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    PCSX::CommandLine m_commandLine;
-    PCSX::Arguments m_args;
-};
+using PCSX::Tests::TestSystem;
 
 class DebuggerViews : public ::testing::Test {
   protected:
@@ -146,6 +124,54 @@ TEST_F(DebuggerViews, ReactivatingAPatchKeepsTheNewCode) {
     EXPECT_EQ(read(0x80010000), 0);
     patches.deletePatch(0);
     EXPECT_EQ(read(0x80010000), 0x44444444);
+}
+
+TEST_F(DebuggerViews, OverlappingPatchesPutTheCodeBack) {
+    // A Return covers two words. Each of these patches the second or the first of them again.
+    for (const uint32_t nop : {0x80010004u, 0x80010000u, 0xa0010004u}) {
+        for (const bool nopFirst : {false, true}) {
+            for (const bool deleteNopFirst : {false, true}) {
+                write(0x80010000, 0x11111111);
+                write(0x80010004, 0x22222222);
+                const auto expectOriginal = [&]() {
+                    EXPECT_EQ(read(0x80010000), 0x11111111) << nop << nopFirst << deleteNopFirst;
+                    EXPECT_EQ(read(0x80010004), 0x22222222) << nop << nopFirst << deleteNopFirst;
+                };
+                PCSX::PatchManager patches;
+                if (nopFirst) patches.registerPatch(nop, Type::NOP);
+                patches.registerPatch(0x80010000, Type::Return);
+                if (!nopFirst) patches.registerPatch(nop, Type::NOP);
+                patches.deactivateAll();
+                expectOriginal();
+                patches.activateAll();
+                EXPECT_EQ(read(0x80010004), 0);
+                const auto find = [&](Type type) { return patches.getPatch(0).type == type ? 0 : 1; };
+                patches.deletePatch(find(deleteNopFirst ? Type::NOP : Type::Return));
+                EXPECT_EQ(patches.getNumPatches(), 1);
+                EXPECT_EQ(read(nop), deleteNopFirst && nop == 0x80010000 ? 0x03e00008 : 0);
+                patches.deletePatch(0);
+                expectOriginal();
+            }
+        }
+    }
+}
+
+TEST_F(DebuggerViews, OverlappingPatchesShowTheNewest) {
+    write(0x80010000, 0x11111111);
+    PCSX::PatchManager patches;
+    EXPECT_EQ(patches.registerPatch(0x80010000, Type::Return), 0);
+    EXPECT_EQ(patches.registerPatch(0x80010000, Type::NOP), 1);
+    EXPECT_EQ(patches.registerPatch(0x80000000, Type::NOP), 0);
+    EXPECT_EQ(read(0x80010000), 0);
+    // The Return goes off and on again, over the NOP.
+    patches.undoPatch(1);
+    EXPECT_EQ(read(0x80010000), 0);
+    patches.doPatch(1);
+    EXPECT_EQ(read(0x80010000), 0x03e00008);
+    patches.undoPatch(1);
+    EXPECT_EQ(read(0x80010000), 0);
+    patches.deleteAllPatches();
+    EXPECT_EQ(read(0x80010000), 0x11111111);
 }
 
 TEST_F(DebuggerViews, FindsThePatchThroughEverySegment) {

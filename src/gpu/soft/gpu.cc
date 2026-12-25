@@ -79,7 +79,8 @@ int32_t PCSX::SoftGPU::impl::initBackend(UI *ui) {
 
     // device initialised already !
 
-    setThreaded(g_emulator->settings.get<Emulator::SettingSoftGPUThreaded>());
+    // A dump player shares the dithering table, which either of the two can rebuild, with the emulated machine.
+    setThreaded(!isDetached() && g_emulator->settings.get<Emulator::SettingSoftGPUThreaded>());
     latchPolygonMode();
 
     return 0;
@@ -281,7 +282,7 @@ bool PCSX::SoftGPU::impl::configure() {
     ImGui::SetNextWindowPos(ImVec2(60, 60), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(300, 200), ImGuiCond_FirstUseEver);
     const char *ditherValues[] = {_("No dithering (fastest)"), _("Game-dependent dithering (slow)"),
-                                  _("Always dither g-shaded polygons (slowest)")};
+                                  _("Always dither (slowest)")};
 
     if (ImGui::Begin(_("Soft GPU configuration"), &m_showCfg)) {
         if (ImGui::Combo(_("Dithering"), &m_useDither, ditherValues, 3)) {
@@ -447,11 +448,16 @@ void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs,
             colors[i] = prim->colors[i];
         }
     }
+    // The lines drawn here are dithered if the filled polygon would be.
+    constexpr bool dithered = textured == Textured::Yes ? modulation == Modulation::On : shading == Shading::Gouraud;
+    const bool ditherMode = m_ditherMode;
+    m_ditherMode = ditherMode && dithered;
     const auto drawn = prim->drawnVertices();
     if (m_polygonMode == 2) {
         for (unsigned i = drawn.first; i < drawn.end; i++) {
             drawLine<Shading::Flat>(xs[i], ys[i], xs[i], ys[i], colors[i], colors[i]);
         }
+        m_ditherMode = ditherMode;
         return;
     }
     // Triangle edges, then for a quad the two outer edges of its second triangle (1,3,2).
@@ -462,6 +468,7 @@ void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs,
         if (!drawn.hasVertex(a) || !drawn.hasVertex(b)) continue;
         drawLine<shading>(xs[a], ys[a], xs[b], ys[b], colors[a], colors[b]);
     }
+    m_ditherMode = ditherMode;
 }
 
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
@@ -509,9 +516,11 @@ void PCSX::SoftGPU::impl::exec(Poly<shading, shape, textured, blend, modulation>
             if constexpr (textured == Textured::Yes) {
                 if (!m_disableTexturesInPolygons) {
                     const auto drawTextured = [&]<TexMode Tex>(int16_t clutX, int16_t clutY) {
-                        if constexpr (shading == Shading::Flat) {
+                        // A texture without modulation has one colour, whatever the shading bit says.
+                        if constexpr (shading == Shading::Flat || modulation == Modulation::Off) {
                             drawPoly3T<Tex>(x[a], y[a], x[b], y[b], x[c], y[c], prim->u[a], prim->v[a], prim->u[b],
-                                            prim->v[b], prim->u[c], prim->v[c], clutX, clutY);
+                                            prim->v[b], prim->u[c], prim->v[c], clutX, clutY,
+                                            modulation == Modulation::On);
                         } else {
                             drawPoly3TG<Tex>(x[a], y[a], x[b], y[b], x[c], y[c], prim->u[a], prim->v[a], prim->u[b],
                                              prim->v[b], prim->u[c], prim->v[c], clutX, clutY, prim->colors[a],
@@ -666,78 +675,9 @@ void PCSX::SoftGPU::impl::exec(Rect<size, textured, blend, modulation> *prim) {
 void PCSX::SoftGPU::impl::write0(BlitVramVram *prim) { dispatch(prim); }
 
 void PCSX::SoftGPU::impl::exec(BlitVramVram *prim) {
-    int16_t imageY0, imageX0, imageY1, imageX1, imageSX, imageSY, i, j;
-
-    imageX0 = prim->sX;
-    imageY0 = prim->sY;
-    imageX1 = prim->dX;
-    imageY1 = prim->dY;
-    imageSX = prim->w;
-    imageSY = prim->h;
-
     // An in-place copy still rewrites every pixel, so it is only a no-op without set-mask.
-    if ((imageX0 == imageX1) && (imageY0 == imageY1) && !getSetMask16()) return;
-    if (imageSX <= 0) return;
-    if (imageSY <= 0) return;
-
-    // The copy honours the GP0(E6h) mask settings, per halfword. The masked case takes
-    // this per-pixel path, which walks in the same order as the fast paths below.
-    if ((imageY0 + imageSY) > VRAM_HEIGHT || (imageX0 + imageSX) > 1024 || (imageY1 + imageSY) > VRAM_HEIGHT ||
-        (imageX1 + imageSX) > 1024 || getCheckMask() || getSetMask16()) {
-        int i, j;
-        for (j = 0; j < imageSY; j++) {
-            // Drop rows written to an opened-but-unpopulated upper bank (1MB
-            // fitment): the destination floats and the write is lost. Source
-            // reads from such a region just return the prefilled 0xFFFF.
-            if (vramOpenBus(imageY1 + j)) continue;
-            for (i = 0; i < imageSX; i++) {
-                uint16_t &dst = m_vram16[(1024 * resolveVramY(imageY1 + j)) + ((imageX1 + i) & VRAM_X_MASK)];
-                if (getCheckMask() && (dst & 0x8000)) continue;
-                dst = m_vram16[(1024 * resolveVramY(imageY0 + j)) + ((imageX0 + i) & VRAM_X_MASK)] | getSetMask16();
-            }
-        }
-
-        m_doVSyncUpdate = true;
-
-        return;
-    }
-
-    if (imageSX & 1) {
-        // not dword aligned? slower func
-        uint16_t *SRCPtr, *DSTPtr;
-        uint16_t LineOffset;
-
-        SRCPtr = m_vram16 + (1024 * imageY0) + imageX0;
-        DSTPtr = m_vram16 + (1024 * imageY1) + imageX1;
-
-        LineOffset = 1024 - imageSX;
-
-        for (j = 0; j < imageSY; j++) {
-            for (i = 0; i < imageSX; i++) *DSTPtr++ = *SRCPtr++;
-            SRCPtr += LineOffset;
-            DSTPtr += LineOffset;
-        }
-    } else {
-        // dword aligned
-        uint32_t *SRCPtr, *DSTPtr;
-        uint16_t LineOffset;
-        int dx = imageSX >> 1;
-
-        SRCPtr = (uint32_t *)(m_vram16 + (1024 * imageY0) + imageX0);
-        DSTPtr = (uint32_t *)(m_vram16 + (1024 * imageY1) + imageX1);
-
-        LineOffset = 512 - dx;
-
-        for (j = 0; j < imageSY; j++) {
-            for (i = 0; i < dx; i++) *DSTPtr++ = *SRCPtr++;
-            SRCPtr += LineOffset;
-            DSTPtr += LineOffset;
-        }
-    }
-
-    imageSX += imageX1;
-    imageSY += imageY1;
-
+    if ((prim->sX == prim->dX) && (prim->sY == prim->dY) && !getSetMask16()) return;
+    copyVramRect(m_vram16, *prim, getSetMask16(), getCheckMask());
     m_doVSyncUpdate = true;
 }
 

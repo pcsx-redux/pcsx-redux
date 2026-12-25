@@ -22,12 +22,14 @@
 #include "core/debug.h"
 #include "core/gpu.h"
 #include "core/mdec.h"
+#include "core/psxhw.h"
 #include "core/spulogger.h"
 #include "spu/interface.h"
 
 void spuInterrupt() {
     auto &mem = PCSX::g_emulator->m_mem;
     mem->clearDMABusy<4>();
+    PCSX::g_emulator->m_hw->dmaServed(4);
     mem->dmaInterrupt<4>();
 }
 
@@ -129,7 +131,10 @@ static bool dma4Sync1(uint32_t chcr) {
 
 void dmaBusyCleared(unsigned n) {
     if (n <= 1) PCSX::g_emulator->m_mdec->dmaStopped(n);
-    if (n == 2) PCSX::g_emulator->m_gpu->dmaStopped();
+    if (n == 2) {
+        PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::GPUDMA);
+        PCSX::g_emulator->m_gpu->dmaStopped();
+    }
     if (n == 4) {
         // A transfer that software stops does not complete later: drop its pending completion so it
         // cannot end the next transfer on this channel.
@@ -219,7 +224,8 @@ void dma6(uint32_t madr, uint32_t bcr, uint32_t chcr) {
     // The OTC never raises a DMA request, so bit 28 (start/trigger) is required: with bit 24 alone the
     // channel stays busy until software clears bit 24.
     if ((chcr & 0x11000000) == 0x11000000) {
-        if (!mem->getPointer<uint32_t>(madr)) {
+        if (!mem->dmaReaches(madr) || !mem->getPointer<uint32_t>(madr)) {
+            if (!mem->dmaReaches(madr)) mem->dmaInterruptError();
             gpuotcInterrupt();
             return;
         }

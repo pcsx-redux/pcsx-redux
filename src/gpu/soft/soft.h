@@ -125,7 +125,7 @@ struct SoftRenderer {
                     int32_t rgb3);
     template <TexMode Tex>
     void drawPoly3T(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int16_t tx1, int16_t ty1,
-                    int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t clX, int16_t clY);
+                    int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t clX, int16_t clY, bool modulated);
     template <TexMode Tex>
     void drawPoly3TG(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int16_t tx1, int16_t ty1,
                      int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t clX, int16_t clY, int32_t col1,
@@ -243,10 +243,14 @@ struct SoftRenderer {
     void applyShadeDither(uint16_t *pdest, int32_t m1, int32_t m2, int32_t m3, bool semiTrans, uint16_t sM);
     template <bool useCachedDither>
     void getShadeTransColDither(uint16_t *pdest, int32_t m1, int32_t m2, int32_t m3);
+    // One pixel of a line. rgb is an 8-bit colour as in a GP0 command.
+    void plotDithered(uint16_t *pdest, uint32_t rgb);
+    template <typename Walker>
+    void plotLinePixel(const RasterState &rs, int x, int y, const Walker &walker);
     template <bool useCachedDither>
     void getTextureTransColShadeDither(uint16_t *pdest, uint16_t color, int32_t m1, int32_t m2, int32_t m3);
 
-    template <bool HasUV, PCSX::GPU::Shading Shading, TexMode Tex, bool useCachedDither>
+    template <bool HasUV, PCSX::GPU::Shading Shading, TexMode Tex, bool useCachedDither, bool ditherFlat = false>
     void drawPoly3Raster(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int16_t tx1,
                          int16_t ty1, int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t clX, int16_t clY,
                          int32_t rgb1, int32_t rgb2, int32_t rgb3);
@@ -275,16 +279,16 @@ struct SoftRenderer {
   private:
     // Primitive draw-area rejection. Returns true when the primitive should
     // be skipped: either every vertex sits past one edge of the draw rect
-    // (so nothing inside the rect can be covered), or the rect itself is
-    // degenerate. The caller passes parallel arrays of the primitive's
+    // (so nothing inside the rect can be covered), or the rect itself has
+    // no pixels. The caller passes parallel arrays of the primitive's
     // vertex x and y coordinates; N is the vertex count (3 for triangles,
     // 4 for quads). The comparisons use the renderer's m_drawX/Y/W/H rect
     // members directly - the per-primitive bodies that captured these into
     // locals are unaffected because the compiler folds the loads back.
     template <size_t N>
     inline bool primitiveOutsideDrawArea(const int16_t (&xs)[N], const int16_t (&ys)[N]) const {
-        if (m_drawY >= m_drawH) return true;
-        if (m_drawX >= m_drawW) return true;
+        if (m_drawY > m_drawH) return true;
+        if (m_drawX > m_drawW) return true;
         bool allR = true, allD = true, allL = true, allA = true;
         for (size_t i = 0; i < N; i++) {
             if (xs[i] <= m_drawW) allR = false;

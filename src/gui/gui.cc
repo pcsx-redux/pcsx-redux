@@ -101,6 +101,12 @@ void PCSX::GUI::openUrl(std::string_view url) {
     auto cmd = fmt::format("open {}", url);
     system(cmd.c_str());
 }
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+void PCSX::GUI::openUrl(std::string_view url) {
+    std::string storage = std::string(url);
+    EM_ASM({ Module["pcsxOpenUrl"]?.(UTF8ToString($0)); }, storage.c_str());
+}
 #else
 #include <stdlib.h>
 void PCSX::GUI::openUrl(std::string_view url) {
@@ -201,6 +207,8 @@ void PCSX::GUI::setFullscreen(bool fullscreen) {
     }
 }
 
+void PCSX::GUI::resetWindowSize() { SDL_SetWindowSize(m_window, WindowSizeX().value, WindowSizeY().value); }
+
 void PCSX::GUI::centreWindow() {
     // Centre once sized, as resizing keeps the top-left corner. Read the result back so that
     // setFullscreen() restores this position instead of the unset 0, 0.
@@ -210,6 +218,7 @@ void PCSX::GUI::centreWindow() {
 }
 
 ImVec2 PCSX::GUI::getMouseMotion() {
+    if (m_mouseMotionSpent) return {};
     // While the mouse is captured, SDL still keeps its position inside the window, so the difference between
     // two positions stops at the edges.
     return SDL_GetWindowRelativeMouseMode(m_window) ? m_capturedMotion : ImGui::GetIO().MouseDelta;
@@ -329,11 +338,11 @@ void PCSX::GUI::glErrorCallback(GLenum source, GLenum type, GLuint id, GLenum se
     std::string fullmessage =
         fmt::format("Got OpenGL callback from \"{}\", type \"{}\", severity {}: {}\n", sourceToString(source),
                     typeToString(type), severityToString(severity), message);
-    if (m_onlyLogGLErrors) {
+    if (m_onlyLogGLErrors && (type == GL_DEBUG_TYPE_ERROR)) {
         m_glErrors.push_back(std::move(fullmessage));
     } else {
 #ifdef _WIN32
-        if (IsDebuggerPresent()) __debugbreak();
+        if (!m_onlyLogGLErrors && IsDebuggerPresent()) __debugbreak();
 #endif
         g_system->log(LogClass::UI, std::move(fullmessage));
         if (type == GL_DEBUG_TYPE_ERROR) throw std::runtime_error("Got an OpenGL error");
@@ -690,6 +699,14 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
             if (windowSizeY <= 0 || g_system->getArgs().isUIResetRequested()) {
                 windowSizeY.reset();
             }
+#ifdef __EMSCRIPTEN__
+            // The window can't be resized in a page, but older versions saved the size of the screen
+            // when the page was left while full-screen.
+            windowSizeX.reset();
+            windowSizeY.reset();
+            // Full screen needs a tap or a key. Asking for it here fails, and keeps SDL from asking again.
+            settings.get<Fullscreen>().reset();
+#endif
             if (g_system->getArgs().isUIResetRequested()) {
                 settings.get<WindowPosX>().reset();
                 settings.get<WindowPosY>().reset();
@@ -738,12 +755,16 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
 
     ImGui_ImplSDL3_InitForOpenGL(m_window, m_glContext);
     ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
-    io.SetClipboardTextFn = [](void*, const char* text) -> void { clip::set_text(text); };
-    io.GetClipboardTextFn = [](void*) -> const char* {
+#ifdef __EMSCRIPTEN__
+    // The keys are the system's, not the ones of the system this was built on.
+    io.ConfigMacOSXBehaviors = EM_ASM_INT({ return /^(Mac|iP)/.test(navigator.platform) ? 1 : 0; });
+    // SDL has no clipboard in a browser, only a string of its own. clip's gets out of the page.
+    platform_io.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { clip::set_text(text); };
+    platform_io.Platform_GetClipboardTextFn = [](ImGuiContext*) -> const char* {
         static std::string clipboard;
-        clip::get_text(clipboard);
-        return clipboard.c_str();
+        return clip::get_text(clipboard) ? clipboard.c_str() : nullptr;
     };
+#endif
     m_onChangedViewportOldCallback = platform_io.Platform_OnChangedViewport;
     platform_io.Platform_OnChangedViewport = [](ImGuiViewport* viewport) {
         if (g_gui->m_onChangedViewportOldCallback) g_gui->m_onChangedViewportOldCallback(viewport);
@@ -891,7 +912,7 @@ void PCSX::GUI::saveCfg() {
         json j;
 
         const SDL_WindowFlags flags = SDL_GetWindowFlags(m_window);
-        if (m_fullscreen || (flags & SDL_WINDOW_MINIMIZED)) {
+        if (m_fullscreen || (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN))) {
             m_windowPosX = settings.get<WindowPosX>();
             m_windowPosY = settings.get<WindowPosY>();
             m_windowSizeX = settings.get<WindowSizeX>();
@@ -988,6 +1009,7 @@ void PCSX::GUI::startFrame() {
         hasPendingWheel = false;
     };
     m_capturedMotion = {};
+    m_mouseMotionSpent = false;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_MOUSE_WHEEL) {
             if (hasPendingWheel &&
@@ -1192,7 +1214,7 @@ void PCSX::GUI::endFrame() {
     const int h = m_framebufferSize.y;
 
     auto& io = ImGui::GetIO();
-    if (ImGui::IsKeyDown(ImGuiKey_PrintScreen) && io.KeyCtrl) {
+    if (ImGui::IsKeyPressed(ImGuiKey_PrintScreen, false) && io.KeyCtrl) {
         auto screenshot = g_emulator->m_gpu->takeScreenShot();
         clip::image img = PCSX::ScreenShot::convertScreenshotToImage(std::move(screenshot));
         clip::set_image(img);
@@ -1472,21 +1494,24 @@ void PCSX::GUI::endFrame() {
     auto L = *g_emulator->m_lua;
     L.getfield("DrawImguiFrame", LUA_GLOBALSINDEX);
     if (!L.isnil()) {
-        ScopedOnlyLog(this);
-        try {
-            L.pcall();
-            bool gotGLerror = false;
-            for (const auto& error : m_glErrors) {
+        ScopedOnlyLog scopedOnlyLog(this);
+        auto reportGLErrors = [this]() {
+            const auto errors = getGLerrors();
+            for (const auto& error : errors) {
                 m_luaConsole.addError(error);
                 if (g_system->getArgs().isLuaStdoutEnabled()) {
                     fputs(error.c_str(), stderr);
                     fputc('\n', stderr);
                 }
-                gotGLerror = true;
             }
-            m_glErrors.clear();
-            if (gotGLerror) throw("OpenGL error while running Lua code");
+            return !errors.empty();
+        };
+        try {
+            L.pcall();
+            if (reportGLErrors()) throw("OpenGL error while running Lua code");
         } catch (...) {
+            // Those that came before a Lua error, or the next shader callback gets them.
+            reportGLErrors();
             L.push("DrawImguiFrame");
             L.push();
             L.settable(LUA_GLOBALSINDEX);

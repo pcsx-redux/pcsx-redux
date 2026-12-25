@@ -28,8 +28,10 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "core/kernel.h"
 #include "core/psxcounters.h"
@@ -49,6 +51,8 @@
 #define DYNAREC_NONE  // Placeholder for AA32
 #elif defined(__powerpc__) || defined(_M_PPC)
 #define DYNAREC_NONE  // Placeholder for PPC
+#elif defined(__wasm32__)
+#define DYNAREC_WASM
 #else
 #define DYNAREC_NONE
 #endif
@@ -335,6 +339,8 @@ class R3000Acpu {
         clean = true;
         return RunSliceResult::Unsupported;
     }
+    // True inside RunUntil and RunSlice, which run guest code at the caller's request, not in real time.
+    bool isRunningOnDemand() const { return m_inRunUntil; }
     // Asks the running RunSlice to end at its next clean boundary. A no-op outside one.
     void stopSlice() {
         if (m_inRunSlice) m_stopSlice = true;
@@ -344,11 +350,16 @@ class R3000Acpu {
     virtual void Shutdown() = 0;
     virtual void SetPGXPMode(uint32_t pgxpMode) = 0;
     virtual bool Implemented() = 0;
-    // For the GUI dynarec disassembly widget
-    virtual const uint8_t *getBufferPtr() = 0;
-    virtual const size_t getBufferSize() = 0;
+    // The host code a recompiler made, for the GUI dynarec disassembly widget: its parts, and how far each is from the
+    // start of the buffer, since jumps go from one to another.
+    struct HostCode {
+        std::span<const uint8_t> code;
+        uint64_t offset;
+    };
+    virtual std::vector<HostCode> getHostCode() { return {}; }
 
-    const std::string &getName() { return m_name; }
+    // What runs the guest's code right now.
+    virtual const std::string& getName() { return m_name; }
 
     std::map<uint32_t, std::string> m_symbols;
 
@@ -411,6 +422,40 @@ class R3000Acpu {
         unsigned s = static_cast<unsigned>(s_);
         return (m_regs.scheduleMask & (1 << s)) != 0;
     }
+
+    // How a COP0 opcode decodes. With bit 25 set only bits 0-4 count, and otherwise only the rs field. The commands
+    // of the TLB, which the PS1 doesn't have, are reserved, and so are CFC0 and CTC0. What is left does nothing,
+    // and needs no SR.CU0 for it.
+    enum class COP0Op { MFC0, MTC0, RFE, BCz, Reserved, Nothing };
+    static constexpr COP0Op decodeCOP0(uint32_t code) {
+        if (code & 0x02000000) {
+            switch (code & 0x1f) {
+                case 0x01:
+                case 0x02:
+                case 0x06:
+                case 0x08:
+                    return COP0Op::Reserved;
+                case 0x10:
+                    return COP0Op::RFE;
+            }
+            return COP0Op::Nothing;
+        }
+        if (isBCz(code)) return COP0Op::BCz;
+        switch ((code >> 21) & 0x1f) {
+            case 0:
+                return COP0Op::MFC0;
+            case 2:
+            case 6:
+                return COP0Op::Reserved;
+            case 4:
+                return COP0Op::MTC0;
+        }
+        return COP0Op::Nothing;
+    }
+    // Whether a coprocessor opcode is a branch: 8 or 0Ch in the rs field.
+    static constexpr bool isBCz(uint32_t code) { return ((code >> 21) & 0x1b) == 8; }
+    // Whether a COP2 opcode is MFC2, CFC2, MTC2 or CTC2. Bits 0-10 are ignored, and the odd rs values do nothing.
+    static constexpr bool isGTEMove(uint32_t code) { return ((code >> 21) & 0x19) == 0; }
 
     // GTE command execution time, indexed by the command's function field.
     // Zero for the function codes that aren't documented commands.
@@ -475,6 +520,10 @@ class R3000Acpu {
         m_regs.scheduleMask = 0;
         m_gtePendingCount = 0;
     }
+    static constexpr uint32_t c_noFetch = 1;
+    uint32_t m_faultedFetch = c_noFetch;  // address of the last fetch that raised a bus error, see fetchFaulted
+    uint32_t m_codeBeforeFault = 0;       // the opcode that ran before it, whose bits 26-27 are in Cause.CE
+
     bool m_inISR = false;
     bool m_inRunUntil = false;
     bool m_inRunSlice = false;
@@ -535,6 +584,21 @@ class R3000Acpu {
     uint32_t m_gtePendingCount = 0;
     // Lands a write through GTE::MTC2 / GTE::CTC2.
     void gteCommit(const GTEPendingWrite &w);
+    void gteCommitOldest() {
+        gteCommit(m_gtePending[0]);
+        for (unsigned i = 1; i < m_gtePendingCount; i++) m_gtePending[i - 1] = m_gtePending[i];
+        m_gtePendingCount--;
+    }
+    // Runs after each instruction.
+    void gteTickWrites() {
+        for (unsigned i = 0; i < m_gtePendingCount; i++) m_gtePending[i].countdown--;
+        while (m_gtePendingCount && m_gtePending[0].countdown == 0) gteCommitOldest();
+    }
+    // Adds a write after the ones in flight.
+    void gteQueueWrite(const GTEPendingWrite &w) {
+        if (m_gtePendingCount == 3) gteCommitOldest();
+        m_gtePending[m_gtePendingCount++] = w;
+    }
     // Runs a GTE command with the writes in m_gtePending, which it empties. execute runs the
     // command itself on the registers as the command reads them.
     void gteRunCommand(uint32_t code, void (*execute)(R3000Acpu *cpu, uint32_t code));
@@ -693,6 +757,7 @@ Formula One 2001
     virtual void invalidateCache() {
         memset(m_regs.iCacheAddr, 0xff, sizeof(m_regs.iCacheAddr));
         memset(m_regs.iCacheCode, 0xff, sizeof(m_regs.iCacheCode));
+        memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
     }
 
     /* The i-cache is 256 lines of four words. Each line has one tag holding the physical page
@@ -708,19 +773,13 @@ Formula One 2001
        (rom_is_cached in the same suite, SCPH-1000, 5501 and 7001). */
     static constexpr uint32_t c_iCachePageMask = 0x1ffff000;
     uint32_t *iCacheTag(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheAddr) + (addr & 0xff0) / 4; }
+    // Which code each line holds, for whoever compiles code that has to know, see WasmJit::known(), or 0.
+    // Everything that changes a line while the guest runs sets it to 0.
+    uint32_t& iCacheKnown(uint32_t addr) { return m_iCacheKnown[(addr >> 4) & 0xff]; }
     uint32_t *iCacheLine(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheCode) + (addr & 0xff0) / 4; }
 
     // The BIOS ROM through KUSEG or KSEG0. KSEG1 is not cached.
     static bool isCachedROM(uint32_t pc) { return (pc & 0x7ff80000) == 0x1fc00000; }
-
-    // Used by DMA into RAM, which drops the lines it overwrites. CPU stores do not get here.
-    inline void flushICacheLine(uint32_t pc) {
-        uint32_t pcBank = pc >> 24;
-        if (pcBank == 0x00 || pcBank == 0x80) {
-            uint32_t *tag = iCacheTag(pc);
-            *tag = SWAP_LE32(SWAP_LE32(*tag) & ~0xf);
-        }
-    }
 
     inline uint32_t readICache(uint32_t pc) {
         uint32_t pcBank = pc >> 24;
@@ -740,16 +799,38 @@ Formula One 2001
             const uint32_t last = rom ? word : (g_emulator->m_mem->getBIU() & 0x100) ? 3 : (word | 1);
             const uint32_t base = pc & ~0xf;
             for (uint32_t w = word; w <= last; w++) {
-                line[w] = SWAP_LE32(g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr));
+                const uint32_t opcode = g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr);
+                if (m_faultedFetch == pc) [[unlikely]]
+                    return opcode;  // the line keeps what it has
+                line[w] = SWAP_LE32(opcode);
                 tag |= 1 << w;
             }
             *tagPtr = SWAP_LE32(tag);
+            iCacheKnown(pc) = 0;
             return SWAP_LE32(line[word]);
         }
 
         // default
         return g_emulator->m_mem->read32(pc, Memory::ReadType::Instr);
     }
+    // The memory map calls this for a fetch that raises a bus error, which then reads a reserved opcode. That way the
+    // interpreter only has to ask when it runs one.
+    void fetchFaulted(uint32_t address) {
+        m_faultedFetch = address;
+        m_codeBeforeFault = m_regs.code;
+    }
+
+    // The PC is not word aligned: raises the address error of its fetch.
+    void misalignedFetch(bool bd) {
+        const uint32_t pc = m_regs.pc;
+        landDelayedLoads();
+        g_system->log(LogClass::CPU, _("Jump to unaligned address 0x%08x\n"), pc);
+        m_regs.CP0.n.BadVAddr = pc;
+        exception(Exception::LoadAddressError, bd);
+    }
+    // For the recompilers, when there is nothing to compile at the PC. Raises the exception of running it, or returns
+    // false if it is code after all.
+    bool failedFetch();
 
     /* A load or store isolated by COP0 SR.IsC with BIU_CONFIG.IS1 set reaches the i-cache instead
        of memory. With BIU_CONFIG.TAG (bit 2) set it reaches the line's tag: a store of any width sets
@@ -767,6 +848,7 @@ Formula One 2001
         return match | (tag & 0xf);
     }
     void writeICacheIsolated(uint32_t addr, uint32_t value, bool tagMode) {
+        iCacheKnown(addr) = 0;
         if (tagMode) {
             *iCacheTag(addr) = SWAP_LE32((addr & c_iCacheIsolatedPageMask) | (value & 0xf));
         } else {
@@ -842,6 +924,9 @@ Formula One 2001
     // A negative position means the end of the file.
     void restorePCdrvFile(const std::string &filename, uint16_t fd, bool writable, ssize_t readPosition,
                           ssize_t writePosition);
+
+  protected:
+    uint32_t m_iCacheKnown[256] = {};
 };
 
 class Cpus {

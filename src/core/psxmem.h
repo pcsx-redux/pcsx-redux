@@ -67,7 +67,9 @@ class Memory {
     // Returns whether any RAM address reads other memory than before.
     bool setLuts();
 
-    enum class ReadType { Data, Instr };
+    // Preserved is the emulator's read of the bytes SWL and SWR keep. It is a data read which, like the
+    // stores, leaves the scratchpad alone in data cache mode.
+    enum class ReadType { Data, Instr, Preserved };
 
     uint8_t read8(uint32_t address);
     uint16_t read16(uint32_t address);
@@ -80,6 +82,8 @@ class Memory {
     uint32_t read32Masked(uint32_t address, uint32_t byteMask);
     uint32_t read32Preserved(uint32_t address);
     void write32Masked(uint32_t address, uint32_t value, uint32_t byteMask);
+    // FFFE0130h
+    void writeBIU(uint32_t value);
     // Bytes of the aligned word touched by LWL/SWL and LWR/SWR, for the unaligned address
     static constexpr uint32_t leftByteMask(uint32_t address) { return (2 << (address & 3)) - 1; }
     static constexpr uint32_t rightByteMask(uint32_t address) { return (0xf << (address & 3)) & 0xf; }
@@ -166,6 +170,20 @@ class Memory {
 
     static inline bool inMsanRange(uint32_t addr) { return addr >= c_msanStart && addr < c_msanEnd; }
 
+    // Raises a channel's interrupt. Its enable bit alone sets the flag; the master enable, bit 23, only
+    // feeds bit 31 and the IRQ (SCPH-1000, 5501 and 7001, nugget tests/dma/edges).
+    template <unsigned n>
+    void dmaSetFlag() {
+        uint32_t icr = readHardwareRegister<DMA_ICR>();
+        if ((icr & (1 << (16 + n))) == 0) return;
+        const bool raise = (icr & 0x80800000) == 0x00800000;
+        icr |= 1 << (24 + n);
+        if (raise) icr |= 0x80000000;
+        writeHardwareRegister<DMA_ICR>(icr);
+        if (raise) setIRQ(8);
+    }
+
+    // The channel's transfer is over.
     template <unsigned n>
     void dmaInterrupt() {
         uint32_t icr = readHardwareRegister<DMA_ICR>();
@@ -173,24 +191,15 @@ class Memory {
         if (events.armed(HWEvents::Source::DMA)) [[unlikely]] {
             events.record(HWEvents::DMAComplete, n, icr);
         }
-        if ((icr & 0x00800000) == 0) return;
-        bool triggeredIRQ = false;
-        if (icr & (1 << (16 + n))) {
-            icr |= (1 << (24 + n));
-            triggeredIRQ = true;
-        }
-        if (triggeredIRQ) {
-            writeHardwareRegister<DMA_ICR>(icr | 0x80000000);
-            if ((icr & 0x80000000) == 0) {
-                setIRQ(8);
-            }
-        }
+        dmaSetFlag<n>();
     }
 
+    // A bus error needs no enable bit, and sets bit 31 along with bit 15 (SCPH-1000, 1001, 5501 and 7001,
+    // nugget tests/dma/ram-edge). The IRQ comes from bit 31 going up.
     void dmaInterruptError() {
         uint32_t icr = readHardwareRegister<DMA_ICR>();
-        writeHardwareRegister<DMA_ICR>(icr | 0x00008000);
-        setIRQ(8);
+        writeHardwareRegister<DMA_ICR>(icr | 0x80008000);
+        if ((icr & 0x80000000) == 0) setIRQ(8);
     }
 
     template <unsigned n>
@@ -364,6 +373,8 @@ class Memory {
     bool m_busErrorArmed = false;
     bool m_busErrorTaken = false;
     bool decodesBusError(uint32_t address) const;
+    // Where an instruction fetch raises a bus error (IBE).
+    bool fetchFaults(uint32_t address) const;
     // A Lua UnknownMemoryRead/UnknownMemoryWrite handler is a device the script puts in the gap,
     // so it answers instead of the fault.
     bool luaHandlesUnknown(bool write) const;
@@ -543,6 +554,8 @@ class Memory {
     // DMA channels only reach the first 8MB, where the RAM window is. The first address past it stops
     // the channel with a bus error (nugget tests/dma/ram-edge, SCPH-1000, 1001, 5501 and 7001).
     static constexpr uint32_t c_dmaWindow = 0x00800000;
+    // A zero in BCR's block count or block size is 10000h.
+    static constexpr uint32_t dmaCount(uint32_t field) { return field ? field : 0x10000; }
     bool dmaReaches(uint32_t address) const {
         return (address < c_dmaWindow) || (msanInitialized() && inMsanRange(address));
     }

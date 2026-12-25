@@ -166,13 +166,15 @@ class Emulator {
         typedef Setting<bool, TYPESTRING("Modchip"), false> Modchip;
         // Logs accesses to the expansion port with nothing plugged in, and pauses when the debugger is on.
         typedef Setting<bool, TYPESTRING("EmptyExpansion"), false> EmptyExpansion;
+        // Pauses on a write to a node of a GPU linked list between its DMA and the next display flip.
+        typedef Setting<bool, TYPESTRING("ProtectGPUChains"), false> ProtectGPUChains;
         typedef Settings<Debug, Trace, KernelLog, FirstChanceException, SkipISR, LoggingCDROM, LoggingHWCDROM,
                          GdbServer, GdbManifest, GdbLogSetting, GdbServerPort, GdbServerTrace, WebServer, WebServerPort,
                          KernelCallA0_00_1f, KernelCallA0_20_3f, KernelCallA0_40_5f, KernelCallA0_60_7f,
                          KernelCallA0_80_9f, KernelCallA0_a0_bf, KernelCallB0_00_1f, KernelCallB0_20_3f,
                          KernelCallB0_40_5f, KernelCallC0_00_1f, DemangledSymbols, PCdrv, PCdrvBase, PCdrvNet,
                          PCdrvNetAllow, SIO1Server, SIO1ServerPort, SIO1Client, SIO1ClientHost, SIO1ClientPort,
-                         SIO1ModeSetting, GTEStaleReads, Modchip, EmptyExpansion>
+                         SIO1ModeSetting, GTEStaleReads, Modchip, EmptyExpansion, ProtectGPUChains>
             type;
     };
     typedef SettingNested<TYPESTRING("Debug"), DebugSettings::type> SettingDebugSettings;
@@ -231,7 +233,13 @@ class Emulator {
     typedef Setting<int, TYPESTRING("GUITheme"), 0> SettingGUITheme;
     typedef Setting<int, TYPESTRING("Dither"), 1> SettingDither;
     typedef Setting<bool, TYPESTRING("UseCachedDithering"), false> SettingCachedDithering;
+#ifdef __EMSCRIPTEN__
+    // Phones have cores to spare, and the main thread has everything else to do. Under a name of its own, as the
+    // other one is in what visitors have saved, and is off there.
+    typedef Setting<bool, TYPESTRING("SoftGPUThread"), true> SettingSoftGPUThreaded;
+#else
     typedef Setting<bool, TYPESTRING("SoftGPUThreaded"), false> SettingSoftGPUThreaded;
+#endif
     // Draw every row in 480i, ignoring the GP0(E1h).10 field skip. Display only: GPUSTAT and timing are unchanged.
     typedef Setting<bool, TYPESTRING("Deinterlace"), false> SettingDeinterlace;
     typedef Setting<bool, TYPESTRING("ReportGLErrors"), false> SettingGLErrorReporting;
@@ -294,6 +302,7 @@ class Emulator {
 
     // Vsyncs raised by vsync() and not yet dispatched by dispatchVSync().
     uint32_t m_vsyncPending = 0;
+    bool m_hideFrames = false, m_pictureOwed = false;
 
     // In-memory rewind ring; defined in psxemulator.cc so this header does not pull in sstate.h.
     struct RewindRing;
@@ -336,6 +345,11 @@ class Emulator {
     // before that vsync, such as a breakpoint, cancels it.
     void frameStep();
     bool frameStepPending() const { return m_frameStepPending; }
+    // For a caller of Execute() that runs several frames before anything can reach the screen: those that come
+    // while this is on are neither presented nor followed by an update of the UI.
+    void hideFrames(bool hide) { m_hideFrames = hide; }
+    // Presents the last one of them, if the emulation stopped before one that is.
+    void presentHiddenFrame();
     void setPGXPMode(uint32_t pgxpMode);
 
     // Rewind: ring of in-memory snapshots taken every RewindInterval frames, bounded to

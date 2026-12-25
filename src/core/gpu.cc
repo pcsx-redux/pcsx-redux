@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <magic_enum/magic_enum_all.hpp>
 
 #include "core/debug.h"
@@ -262,12 +263,17 @@ uint32_t GPU::Poly<shading, shape, textured, blend, modulation>::drawCycles() co
     if constexpr (quad) {
         if (drawn.hasTriangle(1)) twiceArea += std::abs(area2(x[1], y[1], x[2], y[2], x[3], y[3]));
     }
-    const uint64_t box = uint64_t(xmax - xmin + 1) * uint64_t(ymax - ymin + 1);
+    // The bottom row and the right column are not drawn and cost nothing. In 480i with the field skip a
+    // polygon one row high costs its setup on one field and the whole row on the other (SCPH-1000,
+    // SCPH-1001 and SCPH-5501). The setup costs were fitted with one row more, hence the + 1.
+    if (ymax == ymin) return cost.setup;
+    if (xmax == xmin) xmax++;
+    const uint64_t box = uint64_t(xmax - xmin) * uint64_t(ymax - ymin);
     uint32_t rows;
-    const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x + 1,
-                                                      ymax + offset.y + 1, &rows, m_gpu->fieldSkipParity());
+    const uint32_t clipped = m_gpu->clipToDrawingArea(xmin + offset.x, ymin + offset.y, xmax + offset.x,
+                                                      ymax + offset.y, &rows, m_gpu->fieldSkipParity());
     const float pixels = float(twiceArea) * 0.5f * float(clipped) / float(box);
-    return cost.setup + uint32_t(cost.perRow * rows + cost.perPixel * pixels);
+    return cost.setup + uint32_t(cost.perRow * (rows + 1) + cost.perPixel * pixels);
 }
 
 template <GPU::Shading shading, GPU::LineType lineType, GPU::Blend blend>
@@ -495,6 +501,7 @@ PCSX::GPU::GPU() {
     for (unsigned i = 0; i < 256; i++) m_statusControl[i] = i << 24;
     m_statusControl[3] = 0x03000001;
     m_statusControl[7] = kDefaultVerticalRange;
+    m_statusControl[6] = kDefaultHorizontalRange;
     for (unsigned i = 0; i < 7; i++) m_envRaw[i] = (0xe0 + i) << 24;
     [&]<size_t... Is>(std::index_sequence<Is...>) {
         ((m_polygons[Is] = polyCommand<Is>()), ...);
@@ -535,7 +542,7 @@ inline bool PCSX::GPU::CheckForEndlessLoop(uint32_t laddr) {
     return false;
 }
 
-uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr) {
+uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr, bool oneNode) {
     uint32_t size;
     uint32_t DMACommandCounter = 0;
     bool usingMsan = g_emulator->m_mem->msanInitialized();
@@ -583,7 +590,7 @@ uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr) {
             continue;
         }
         addr = nextAddr;
-    } while (!(addr & 0x800000));  // contrary to some documentation, the end-of-linked-list marker is not actually
+    } while (!oneNode && !(addr & 0x800000));  // contrary to some documentation, the end-of-linked-list marker is not actually
     return size;  // 0xFF'FFFF any pointer with bit 23 set will do.
 }
 
@@ -621,7 +628,7 @@ uint32_t PCSX::GPU::readStatus() {
     // Bit 25 is the DMA request, picked by the GP1(04h) direction. With 1 it means the GP0 FIFO is not
     // full, and Redux's FIFO never fills. With 2 it follows bit 28, so it is set whenever bit 28 is:
     // after a command, during an unfinished GP0(A0h), and after a DMA2 list (SCPH-1001,
-    // gpu-transfer-edges).
+    // gpu-transfer-edges). With 3 it is bit 27 (SCPH-1000 and 5501, gpustat-cmd-ready).
     switch ((ret >> 29) & 3) {
         case 1:
             ret |= GPUSTATUS_MODE;
@@ -629,6 +636,9 @@ uint32_t PCSX::GPU::readStatus() {
         case 2:
             ret &= ~GPUSTATUS_MODE;
             if (ret & GPUSTATUS_READYFORCOMMANDS) ret |= GPUSTATUS_MODE;
+            break;
+        case 3:
+            if (ret & GPUSTATUS_READYFORVRAM) ret |= GPUSTATUS_MODE;
             break;
     }
     return ret;
@@ -679,18 +689,51 @@ uint32_t PCSX::GPU::readStatusFromBus() {
     return ret;
 }
 
+// How long DMA2 takes to move blocks to and from VRAM (nugget's tests/gpu/dma-rates, up to 16 words per block). An
+// upload costs the same on all GPUs, and so does a download in small blocks. Larger ones wait for the GPU, here the v2
+// one. A v0 GPU needs up to 45% more for them.
+uint32_t PCSX::GPU::dmaUploadCycles(uint64_t blocks, uint32_t blockSize) {
+    const uint64_t cycles = (blocks * 1040 + blocks * blockSize * 105) / 100;
+    return std::clamp<uint64_t>(cycles, 1, INT32_MAX);
+}
+
+uint32_t PCSX::GPU::dmaDownloadCycles(uint64_t blocks, uint32_t blockSize) {
+    const int64_t words = blocks * blockSize;
+    const int64_t cycles = std::max<int64_t>(blocks * 810 + words * 104, words * 238 - int64_t(blocks) * 300) / 100;
+    return std::clamp<int64_t>(cycles, 1, INT32_MAX);
+}
+
 bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
     uint32_t *ptr;
-    uint32_t size, bs;
+    uint32_t bs;
+    uint64_t size;
+    // What a transfer that runs off the window can have moved, for the completion delay.
+    auto busyBlocks = [](uint64_t words, uint32_t bs) {
+        return (std::min<uint64_t>(words, Memory::c_dmaWindow / 4) + bs - 1) / bs;
+    };
 
-    // A CHCR write that keeps bit 24 while the channel waits between blocks does not start a new
-    // transfer: the remaining blocks take its direction and step when DREQ resumes them.
-    if (m_dma2Waiting) return true;
-    // Sync-1 RAM to VRAM that is forced (bit 28), steps backwards (bit 1), or starts with
-    // GP1(04h)=0 and so has no DREQ.
-    if ((chcr & 0x00000601) == 0x00000201 && ((chcr & 0x10000002) || (m_dmaDirection == 0))) {
-        return dmaSync1(chcr);
+    // The end of a transfer that this one replaces must not end this one.
+    g_emulator->m_cpu->unschedule(Schedule::GPUDMA);
+    // With GP1(04h)=0 the GPU has no DREQ, and a transfer to it waits: before the burst, or before each
+    // block or list node. CHCR bit 28 sends the next of these anyway. A CHCR write that keeps
+    // bit 24 while the channel waits does not start a new transfer: what is left takes its direction and
+    // step.
+    const bool toGpu = chcr & 1;
+    const bool noRequest = m_dmaDirection == 0;
+    const bool special =
+        m_dma2Waiting || (toGpu ? ((chcr & 0x30000000) || noRequest) : ((chcr & 0x30000000) && !noRequest));
+    switch ((chcr >> 9) & 3) {
+        case 0:
+            return dmaBurst(chcr);
+        case 1:
+            if (special || ((chcr & 3) == 3)) return dmaSync1(chcr);
+            break;
+        case 2:
+            if (special && toGpu) return dmaList(chcr);
+            break;
     }
+    if (m_dma2Waiting && noRequest) return true;
+    m_dma2Waiting = false;
 
     switch (chcr) {
         case 0x01000200:  // vram2mem
@@ -698,46 +741,43 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             if (ptr == nullptr) {
                 break;
             }
+            g_emulator->m_hw->dmaServed(2);
             // BA blocks * BS words (word = 32-bits)
-            size = (bcr >> 16) * (bcr & 0xffff);
+            bs = Memory::dmaCount(bcr & 0xffff);
+            size = uint64_t(Memory::dmaCount(bcr >> 16)) * bs;
             g_emulator->m_mem->forEachDMARun(madr, size, [this](uint32_t *p, uint32_t addr, uint32_t words) {
                 directDMARead(p, words, addr);
                 g_emulator->m_cpu->Clear(addr, words);
             });
-            g_emulator->m_mem->msanDmaWrite(madr, uint64_t(size) * 4);
+            g_emulator->m_mem->msanDmaWrite(madr, size * 4);
             if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-                g_emulator->m_debug->checkDMA(2, madr, uint64_t(size) * 4, true);
+                g_emulator->m_debug->checkDMA(2, madr, size * 4, true);
             }
-#if 1
-            // already 32-bit word size ((size * 4) / 4)
-            scheduleGPUDMAIRQ(size);
-#else
-            // Experimental burst dma transfer (0.333x max)
-            scheduleGPUDMAIRQ(size / 3);
-#endif
+            scheduleGPUDMAIRQ(dmaDownloadCycles(busyBlocks(size, bs), bs));
             return false;
 
         case 0x01000201:  // mem2vram
-            bs = (bcr & 0xffff);
-            size = (bcr >> 16) * bs;  // BA blocks * BS words (word = 32-bits)
+            bs = Memory::dmaCount(bcr & 0xffff);
+            size = uint64_t(Memory::dmaCount(bcr >> 16)) * bs;  // BA blocks * BS words (word = 32-bits)
             ptr = g_emulator->m_mem->getPointer<uint32_t>(madr);
             if (ptr == nullptr) {
                 break;
             }
             if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-                g_emulator->m_debug->checkDMA(2, madr, uint64_t(size) * 4, false);
+                g_emulator->m_debug->checkDMA(2, madr, size * 4, false);
             }
             pgxpMemory(PGXP_ConvertAddress(madr), PGXP_GetMem());
             // Each block waits for GPUSTAT.28. With GP1(04h)=2 it stays low while a polygon or line
             // command is partially received, and only DMA could deliver the rest, so a block boundary
             // inside one stops the channel for good: CHCR stays busy and no IRQ is raised.
-            for (uint32_t done = 0; done < size; done += bs) {
+            for (uint64_t done = 0; done < size; done += bs) {
                 if (dmaBlockRequestLow()) {
                     auto &mem = g_emulator->m_mem;
                     mem->setMADR<2>(madr + done * 4);
-                    mem->setBCR<2>((((size - done) / bs) << 16) | bs);
+                    mem->setBCR<2>((uint32_t((size - done) / bs) << 16) | (bcr & 0xffff));
                     return true;
                 }
+                if (done == 0) g_emulator->m_hw->dmaServed(2);
                 if (!g_emulator->m_mem->forEachDMARun(
                         madr + done * 4, bs,
                         [this](uint32_t *p, uint32_t addr, uint32_t words) { directDMAWrite(p, words, addr); })) {
@@ -745,20 +785,15 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                 }
             }
 
-#if 0
-            // already 32-bit word size ((size * 4) / 4)
-            scheduleGPUDMAIRQ(size);
-#else
-            // X-Files video interlace. Experimental delay depending of BS.
-            scheduleGPUDMAIRQ(bs ? (7 * size) / bs : 1);
-#endif
+            scheduleGPUDMAIRQ(dmaUploadCycles(busyBlocks(size, bs), bs));
             return false;
 
         case 0x00000401:  // Vampire Hunter D: title screen linked list update (see psxhw.c)
         case 0x01000401:  // dma chain
-
+            g_emulator->m_hw->dmaServed(2);
             size = gpuDmaChainSize(madr);
             chainedDMAWrite(madr);
+            endOfList();
 
             // Tekken 3 = use 1.0 only (not 1.5x)
 
@@ -788,21 +823,107 @@ bool PCSX::GPU::dmaBlockRequestLow() const {
     return false;
 }
 
+// Sync 0: the words of BCR's low half in one go. Bit 28 starts it without a DREQ, bit 29 holds such a
+// forced one back until it is cleared, and does nothing to one that has its DREQ. Only a chopped burst
+// moves MADR and BCR (SCPH-1000, 5501, 7001, nugget tests/dma/edges and tests/dma/chopping).
+bool PCSX::GPU::dmaBurst(uint32_t chcr) {
+    auto &mem = g_emulator->m_mem;
+    const bool forced = chcr & 0x10000000;
+    m_dma2Waiting = forced ? (chcr & 0x20000000) != 0 : (m_dmaDirection == 0) || dmaBlockRequestLow();
+    if (m_dma2Waiting) return true;
+    g_emulator->m_hw->dmaServed(2);
+
+    mem->setCHCR<2>(chcr & ~0x10000000);
+    const uint32_t start = dmaPhysical(mem->getMADR<2>());
+    const uint32_t bcr = mem->getBCR<2>();
+    const uint32_t words = Memory::dmaCount(bcr & 0xffff);
+    const uint32_t step = (chcr & 2) ? uint32_t(-4) : 4u;
+    const bool toGpu = chcr & 1;
+    const bool chopped = chcr & 0x100;
+    uint32_t moved = 0;
+    for (; moved < words; moved++) {
+        const uint32_t addr = start + moved * step;
+        if (!mem->dmaReaches(addr)) break;
+        dmaWord(addr, toGpu, m_dmaDirection == 0);
+    }
+    if (moved && g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
+        g_emulator->m_debug->checkDMA(2, (chcr & 2) ? start - (moved - 1) * 4 : start, moved * 4, !toGpu);
+    }
+    if (moved != words) {
+        mem->dmaInterruptError();
+    } else if (chopped) {
+        mem->setMADR<2>(start + words * step);
+        mem->setBCR<2>(bcr & 0xffff0000);
+    }
+    // 1024 words take about 1103 cycles. Chopped, each run of 1 << N words takes 6 more, and the cycles the
+    // CPU gets after it (SCPH-5501 and 7001, nugget tests/dma/chopping).
+    uint32_t cycles = moved + moved / 13 + 1;
+    if (chopped) {
+        const uint32_t run = 1 << ((chcr >> 16) & 7);
+        cycles = (moved + run - 1) / run * (run + 6 + (1 << ((chcr >> 20) & 7))) + 1;
+    }
+    scheduleGPUDMAIRQ(cycles);
+    return true;
+}
+
+// A linked list that is forced, or that starts without a DREQ and so waits at its first header. Without a
+// DREQ bit 28 sends one node, and bits 28 and 29 together send the rest of the list.
+bool PCSX::GPU::dmaList(uint32_t chcr) {
+    auto &mem = g_emulator->m_mem;
+    const bool forced = chcr & 0x10000000;
+    const bool paced = m_dmaDirection != 0;
+    m_dma2Waiting = !paced && !forced;
+    if (m_dma2Waiting) return true;
+    g_emulator->m_hw->dmaServed(2);
+
+    mem->setCHCR<2>(chcr & ~0x10000000);
+    const bool one = !paced && !(chcr & 0x20000000);
+    const uint32_t madr = mem->getMADR<2>();
+    const uint32_t size = gpuDmaChainSize(madr, one);
+    const uint32_t next = chainedDMAWrite(madr, one);
+    mem->setMADR<2>(next);
+    if (one && !(next & 0x800000)) {
+        m_dma2Waiting = true;
+        // As for a block below: DICR bit n asks for the interrupt after every node.
+        if (mem->readHardwareRegister<Memory::DMA_ICR>() & (1 << 2)) mem->dmaSetFlag<2>();
+        return true;
+    }
+    if ((next & 0x800000) && ((next & 0xffffff) != 0xffffff)) mem->dmaInterruptError();
+    scheduleGPUDMAIRQ(size);
+    return true;
+}
+
+// MSAN addresses stay as they are, anything else has 24 bits.
+uint32_t PCSX::GPU::dmaPhysical(uint32_t addr) {
+    auto &mem = g_emulator->m_mem;
+    return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0xfffffc);
+}
+
+// Without a DREQ, only the words at addresses with bit 2 set reach the GPU (SCPH-1000, 1001, 5501, 7001).
+void PCSX::GPU::dmaWord(uint32_t addr, bool toGpu, bool noRequest) {
+    if (noRequest && !(addr & 4)) return;
+    auto &mem = g_emulator->m_mem;
+    uint32_t *p = mem->getPointer<uint32_t>(addr);
+    if (!p) return;
+    if (toGpu) {
+        directDMAWrite(p, 1, addr);
+    } else {
+        directDMARead(p, 1, addr);
+        mem->msanDmaWrite(addr, 4);
+        g_emulator->m_cpu->Clear(addr, 1);
+    }
+}
+
 // Moves the blocks left in BCR from MADR one at a time, re-reading direction and step from CHCR,
 // so registers rewritten while the channel waited between blocks take effect. With GP1(04h)=0
-// there is no DREQ: a forced block (CHCR bit 28) still goes, and of its words only the ones at
-// addresses with bit 2 set reach the GPU, while MADR moves past the whole block (SCPH-1000, 1001,
-// 5501, 7001).
+// there is no DREQ: a forced block (CHCR bit 28) still goes, or with bit 29 as well all of them, and MADR
+// moves past the words the GPU does not take.
 bool PCSX::GPU::dmaSync1(uint32_t chcr) {
     auto &mem = g_emulator->m_mem;
-    // MSAN addresses stay as they are, anything else has 24 bits.
-    auto physical = [&](uint32_t addr) -> uint32_t {
-        return (mem->msanInitialized() && PCSX::Memory::inMsanRange(addr)) ? (addr & 0xfffffffc) : (addr & 0xfffffc);
-    };
-    uint32_t madr = physical(mem->getMADR<2>());
+    uint32_t madr = dmaPhysical(mem->getMADR<2>());
     const uint32_t bcr = mem->getBCR<2>();
-    const uint32_t bs = bcr & 0xffff;
-    uint32_t blocks = bcr >> 16;
+    const uint32_t bs = Memory::dmaCount(bcr & 0xffff);
+    uint32_t blocks = Memory::dmaCount(bcr >> 16);
     const uint32_t step = (chcr & 2) ? uint32_t(-4) : 4u;
     const bool toVram = chcr & 1;
     uint32_t moved = 0;
@@ -810,54 +931,57 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
 
     // Returns false if the block runs out of the window, which stops the channel at that block.
     auto block = [&](bool forced) {
+        g_emulator->m_hw->dmaServed(2);
         for (uint32_t i = 0; i < bs; i++) {
             const uint32_t addr = madr + i * step;
-            if (forced && !(addr & 4)) continue;
             if (!mem->dmaReaches(addr)) return false;
-            uint32_t *p = mem->getPointer<uint32_t>(addr);
-            if (!p) continue;
-            if (toVram) {
-                directDMAWrite(p, 1, addr);
-            } else {
-                directDMARead(p, 1, addr);
-                mem->msanDmaWrite(addr, 4);
-                g_emulator->m_cpu->Clear(addr, 1);
-            }
+            dmaWord(addr, toVram, forced);
+        }
+        if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
+            g_emulator->m_debug->checkDMA(2, (chcr & 2) ? madr - (bs - 1) * 4 : madr, bs * 4, !toVram);
         }
         madr += bs * step;
         blocks--;
         moved++;
         return true;
     };
+    auto cycles = [&]() { return toVram ? dmaUploadCycles(moved, bs) : dmaDownloadCycles(moved, bs); };
     auto stop = [&]() {
         mem->setMADR<2>(madr);
-        mem->setBCR<2>((blocks << 16) | bs);
+        mem->setBCR<2>((blocks << 16) | (bcr & 0xffff));
         mem->dmaInterruptError();
-        scheduleGPUDMAIRQ(7 * (moved ? moved : 1));
+        scheduleGPUDMAIRQ(cycles());
         return true;
     };
 
     if (chcr & 0x10000000) {
         mem->setCHCR<2>(chcr & ~0x10000000);
-        if ((m_dmaDirection == 0) && blocks && bs && !block(true)) return stop();
+        if (m_dmaDirection == 0) {
+            do {
+                if (!block(true)) return stop();
+            } while (blocks && (chcr & 0x20000000));
+        }
     }
-    while (blocks && bs) {
+    while (blocks) {
         if (m_dmaDirection == 0) {
             mem->setMADR<2>(madr);
-            mem->setBCR<2>((blocks << 16) | bs);
+            mem->setBCR<2>((blocks << 16) | (bcr & 0xffff));
             m_dma2Waiting = true;
+            // DICR bit n asks for the channel's interrupt after every block. Blocks that run without a
+            // pause here all end at the same cycle, so only a wait raises it before the last one.
+            if (moved && (mem->readHardwareRegister<Memory::DMA_ICR>() & (1 << 2))) mem->dmaSetFlag<2>();
             return true;
         }
         if (dmaBlockRequestLow()) {
             mem->setMADR<2>(madr);
-            mem->setBCR<2>((blocks << 16) | bs);
+            mem->setBCR<2>((blocks << 16) | (bcr & 0xffff));
             return true;
         }
         if (!block(false)) return stop();
     }
     mem->setMADR<2>(madr);
-    mem->setBCR<2>(bs);
-    scheduleGPUDMAIRQ(7 * (moved ? moved : 1));
+    mem->setBCR<2>(bcr & 0xffff);
+    scheduleGPUDMAIRQ(cycles());
     return true;
 }
 
@@ -882,6 +1006,35 @@ unsigned PCSX::GPU::resolveVramY(unsigned y) const {
     if (!m_vram2MBGateOpen) return y & 0x1ff;
     // Gate open: full 10-bit Y honored.
     return y & 0x3ff;
+}
+
+// The rows go from top to bottom, and each row from left to right in pieces, counted from
+// the left edge of the rectangle. The GPU reads a whole piece before it writes it, so a copy that overlaps
+// itself towards the right is only wrong from the second piece on.
+void PCSX::GPU::copyVramRect(uint16_t *vram, const BlitVramVram &copy, uint16_t setMask, bool checkMask) const {
+    static constexpr unsigned c_width = 1024;
+    const unsigned width = copy.w, height = copy.h;
+    const unsigned srcX = copy.sX, dstX = copy.dX;
+    const bool plain = !setMask && !checkMask && (srcX + width <= c_width) && (dstX + width <= c_width);
+    uint16_t piece[c_vramCopyPiece];
+    for (unsigned j = 0; j < height; j++) {
+        // Rows written to an open but unpopulated upper bank are lost.
+        if (vramOpenBus(copy.dY + j)) continue;
+        const uint16_t *src = vram + c_width * resolveVramY(copy.sY + j);
+        uint16_t *dst = vram + c_width * resolveVramY(copy.dY + j);
+        for (unsigned x = 0; x < width; x += c_vramCopyPiece) {
+            const unsigned count = std::min(width - x, c_vramCopyPiece);
+            if (plain) {
+                memmove(dst + dstX + x, src + srcX + x, count * sizeof(uint16_t));
+                continue;
+            }
+            for (unsigned i = 0; i < count; i++) piece[i] = src[(srcX + x + i) % c_width] | setMask;
+            for (unsigned i = 0; i < count; i++) {
+                uint16_t &pixel = dst[(dstX + x + i) % c_width];
+                if (!checkMask || !(pixel & 0x8000)) pixel = piece[i];
+            }
+        }
+    }
 }
 
 bool PCSX::GPU::vramOpenBus(unsigned y) const {
@@ -915,6 +1068,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_defaultProcessor.setActive();
             m_dmaDirection = 0;
             if (!m_detached && !m_replayingGP1) {
+                g_emulator->m_debug->releaseGPUChains();
                 m_resetHoldStatus = readStatusFromBus();
                 g_emulator->m_counters->gpuReset();
                 m_resetHoldUntil = g_emulator->m_cpu->m_regs.cycle + 2 * g_emulator->m_counters->cyclesPerLine();
@@ -930,6 +1084,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_statusControl[3] = 0x03000001;
             m_statusControl[4] = 0x04000000;
             m_statusControl[7] = kDefaultVerticalRange;
+            m_statusControl[6] = kDefaultHorizontalRange;
             // And display Y, which GPUSTAT.31 follows: after GP1(05h) Y=1, bit 31 reads 0 in the
             // vblank lines that follow GP1(00h) (measured on v2), as the backends' display origin.
             m_statusControl[5] = 0x05000000;
@@ -950,12 +1105,11 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_copyBusyUntil = 0;
         } break;
         case 1: {
-            // GP1(01h) ends an unfinished GP0(A0h) upload; a v2 GPU writes the row it was holding.
-            if (m_processor == &m_blitRamVram) {
-                m_blitRamVram.flushHeldRow();
-                m_processor->reset();
-                m_defaultProcessor.setActive();
-            }
+            // GP1(01h) drops a command whose words haven't all come yet (nugget's tests/gpu/cache-flush), and ends an
+            // unfinished GP0(A0h) upload; a v2 GPU writes the row it was holding.
+            if (m_processor == &m_blitRamVram) m_blitRamVram.flushHeldRow();
+            m_processor->reset();
+            m_defaultProcessor.setActive();
             // It also ends a GP0(C0h) with words left to read; bit 27 clears (SCPH-1000, 5501, 7001).
             m_readFifo->reset();
             m_readLatchPending = false;
@@ -988,11 +1142,12 @@ void PCSX::GPU::writeStatus(uint32_t value) {
                 if (!(chcr & 0x01000000)) {
                     m_dma2Waiting = false;
                 } else if (mem->isDMAEnabled<2>()) {
-                    dmaSync1(chcr);
+                    dma(mem->getMADR<2>(), mem->getBCR<2>(), chcr);
                 }
             }
         } break;
         case 5: {
+            if (!m_detached && !m_replayingGP1) g_emulator->m_debug->releaseGPUChains();
             CtrlDisplayStart ctrl(value);
             m_logger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -1127,9 +1282,12 @@ void PCSX::GPU::directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr)
     }
 }
 
-void PCSX::GPU::chainedDMAWrite(uint32_t hwAddr) {
+// Returns the address the list goes on at, or its end marker.
+uint32_t PCSX::GPU::chainedDMAWrite(uint32_t hwAddr, bool oneNode) {
+    const bool noRequest = m_dmaDirection == 0;
     uint32_t addr = hwAddr;
     uint32_t DMACommandCounter = 0;
+    const bool protect = g_emulator->m_debug->protectsGPUChains();
     bool usingMsan = g_emulator->m_mem->msanInitialized();
 
     s_usedAddr[0] = s_usedAddr[1] = s_usedAddr[2] = 0xffffff;
@@ -1144,11 +1302,11 @@ void PCSX::GPU::chainedDMAWrite(uint32_t hwAddr) {
                     g_system->log(LogClass::GPU, _("GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"),
                                   addr);
                     g_system->testQuit(PCSX::Memory::c_msanExitCode);
-                    return;
+                    return addr;
                 case PCSX::MsanStatus::UNUSABLE:
                     g_system->log(LogClass::GPU, _("GPU DMA went into unusable msan memory: %8.8lx\n"), addr);
                     g_system->testQuit(PCSX::Memory::c_msanExitCode);
-                    return;
+                    return addr;
                 case PCSX::MsanStatus::OK:
                     break;
             }
@@ -1156,7 +1314,7 @@ void PCSX::GPU::chainedDMAWrite(uint32_t hwAddr) {
         } else {
             addr &= g_emulator->getRamMask<4>();
             const uint32_t *headerPtr = g_emulator->m_mem->getPointer<uint32_t>(addr);
-            if (!headerPtr) return;
+            if (!headerPtr) return addr;
             header = SWAP_LEu32(*headerPtr);
         }
 
@@ -1166,11 +1324,19 @@ void PCSX::GPU::chainedDMAWrite(uint32_t hwAddr) {
         // # 32-bit blocks to transfer
         uint32_t transferWords = header >> 24;
         if (m_dumper && transferWords) dumpField();
-        g_emulator->m_mem->forEachDMARun(addr + 4, transferWords, [&](uint32_t *feed, uint32_t, uint32_t words) {
+        if (protect) g_emulator->m_debug->protectChainNode(addr, transferWords);
+        auto send = [&](const uint32_t *feed, uint32_t words) {
             if (m_dumper) m_dumper->gp0LE(feed, words);
             Buffer buf(feed, words);
             while (!buf.isEmpty()) {
                 m_processor->processWrite(buf, Logged::Origin::CHAIN_DMA, addr, transferWords);
+            }
+        };
+        g_emulator->m_mem->forEachDMARun(addr + 4, transferWords, [&](uint32_t *feed, uint32_t from, uint32_t words) {
+            if (!noRequest) return send(feed, words);
+            // As in dmaWord.
+            for (uint32_t i = 0; i < words; i++) {
+                if ((from + i * 4) & 4) send(feed + i, 1);
             }
         });
 
@@ -1178,11 +1344,13 @@ void PCSX::GPU::chainedDMAWrite(uint32_t hwAddr) {
         uint32_t nextAddr = header & 0xffffff;
         if (usingMsan && nextAddr == PCSX::Memory::c_msanChainMarker) {
             addr = g_emulator->m_mem->msanGetChainPtr(addr);
-            continue;
+        } else {
+            addr = nextAddr;
         }
-        addr = nextAddr;
-    } while (!(addr & 0x800000));  // contrary to some documentation, the end-of-linked-list marker is not actually
-}  // 0xFF'FFFF any pointer with bit 23 set will do.
+        // Contrary to some documentation, any pointer with bit 23 set ends the list, not only FFFFFFh.
+    } while (!oneNode && !(addr & 0x800000));
+    return addr;
+}
 
 void PCSX::GPU::Command::processWrite(Buffer &buf, Logged::Origin origin, uint32_t originValue, uint32_t length) {
     while (!buf.isEmpty()) {
@@ -1612,7 +1780,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             const unsigned x = area.x, y = area.y, w = area.w, h = area.h;
             // The read's words are copied now: on silicon a VRAM write issued before the CPU has read
             // them all waits for the read to drain, so the read never returns the new data.
-            m_gpu->m_vramReadSlice = m_gpu->getVRAM();
+            const Slice vram = m_gpu->peekVRAM();
             // Silicon: a read of two words or more leaves its first word in GPUREAD once drained.
             // A one-word read leaves an older word there instead, which is not modelled.
             uint8_t first[4];
@@ -1640,11 +1808,11 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                 // Columns past 1023 wrap to the start of the same row.
                 const size_t row = size_t(m_gpu->resolveVramY(l)) * 1024;
                 const unsigned cols = std::min(w, 1024 - x);
-                slice.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + (row + x) * 2, cols * 2);
+                slice.copy(vram.data<uint8_t>() + (row + x) * 2, cols * 2);
                 push(std::move(slice));
                 if (cols < w) {
                     Slice rest;
-                    rest.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + row * 2, (w - cols) * 2);
+                    rest.copy(vram.data<uint8_t>() + row * 2, (w - cols) * 2);
                     push(std::move(rest));
                 }
             }
@@ -1659,7 +1827,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
                     pad.copy(&openBus, sizeof(openBus));
                 } else {
                     const size_t at = size_t(m_gpu->resolveVramY(l)) * 1024 + ((x + w) & c_Coord10Mask);
-                    pad.copy(m_gpu->m_vramReadSlice.data<uint8_t>() + at * 2, 2);
+                    pad.copy(vram.data<uint8_t>() + at * 2, 2);
                 }
                 push(std::move(pad));
             }
@@ -2323,6 +2491,7 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::getVertices(AddTri &&ad
             const unsigned firstV = tpage.yflip ? (v + 1 - h) & 0xff : v;
             // Both are 8 bits, so past 255 they go on from 0.
             auto spans = [](unsigned first, unsigned count, auto &&f) {
+                if (count == 0) return;
                 if (count >= 256) {
                     f(0u, 256u);
                 } else {
@@ -2332,7 +2501,9 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::getVertices(AddTri &&ad
             };
             spans(firstV, h, [&](unsigned minV, unsigned maxV) {
                 spans(firstU, w, [&](unsigned minU, unsigned maxU) {
-                    const int x0 = (minU >> shift) + tx, x1 = (maxU >> shift) + tx, y0 = minV + ty, y1 = maxV + ty;
+                    const unsigned roundUp = (1 << shift) - 1;
+                    const int x0 = (minU >> shift) + tx, x1 = ((maxU + roundUp) >> shift) + tx, y0 = minV + ty,
+                              y1 = maxV + ty;
                     add({x0, y0}, {x1, y0}, {x1, y1});
                     add({x1, y1}, {x0, y1}, {x0, y0});
                 });

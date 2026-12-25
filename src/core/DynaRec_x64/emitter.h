@@ -18,6 +18,8 @@
  ***************************************************************************/
 
 #pragma once
+#include <algorithm>
+
 #include "core/r3000a.h"
 
 #ifdef DYNAREC_X86_64
@@ -32,7 +34,12 @@ using namespace Xbyak::util;
 
 // Allocate 32MB for the code cache. This might be big, but better safe than sorry
 constexpr size_t codeCacheSize = 32 * 1024 * 1024;
-constexpr size_t allocSize = codeCacheSize + 0x1000;
+// Room for the block which goes over that size, before the cache is flushed
+constexpr size_t blockMargin = 0x10000;
+// Code which hardly ever runs, such as the exceptions memory accesses can raise, is kept away from the blocks, at the
+// end of the buffer
+constexpr size_t coldCacheSize = 32 * 1024 * 1024;
+constexpr size_t allocSize = codeCacheSize + blockMargin + coldCacheSize + blockMargin;
 
 // Allocate a bit more memory to be safe.
 // This has to be static so JIT code will be close enough to the executable to address stuff with rip-relative accesses
@@ -50,6 +57,21 @@ struct Emitter final : public CodeGenerator {
         hasBMI2 = cpu.has(Xbyak::util::Cpu::tBMI2);
         hasLZCNT = cpu.has(Xbyak::util::Cpu::tLZCNT);
     }
+
+    // Between these two, code goes to the cold part of the buffer
+    void beginCold() {
+        m_hotSize = getSize();
+        setSize(m_coldSize);
+    }
+    void endCold() {
+        m_coldSize = getSize();
+        setSize(m_hotSize);
+    }
+    void resetAll() {
+        reset();
+        m_coldSize = coldStart;
+    }
+    bool isFull() const { return getRemainingSize() < 0; }
 
     template <typename T>
     void callFunc(T& func) {
@@ -221,8 +243,13 @@ struct Emitter final : public CodeGenerator {
         jmpSafe(&func);
     }
 
-    // Returns a signed integer that shows how many bytes of free space are left in the code buffer
-    int64_t getRemainingSize() { return (int64_t)codeCacheSize - (int64_t)getSize(); }
+    // Returns a signed integer that shows how many bytes of free space are left in the part of the code buffer which
+    // is closest to being full
+    int64_t getRemainingSize() const {
+        const int64_t hot = (int64_t)codeCacheSize - (int64_t)getSize();
+        const int64_t cold = (int64_t)(coldStart + coldCacheSize) - (int64_t)m_coldSize;
+        return std::min(hot, cold);
+    }
 
     // Emit a trap instruction that gdb/lldb/Visual Studio can interpret as a breakpoint
     void breakpoint() { int3(); }
@@ -237,5 +264,12 @@ struct Emitter final : public CodeGenerator {
         return setProtectMode(PROTECT_RWE, false);
 #endif
     }
+
+    static constexpr size_t coldStart = codeCacheSize + blockMargin;
+    size_t getColdSize() const { return m_coldSize - coldStart; }
+
+  private:
+    size_t m_hotSize = 0;
+    size_t m_coldSize = coldStart;
 };
 #endif  // DYNAREC_X86_64

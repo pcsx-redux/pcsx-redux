@@ -254,11 +254,12 @@ class GUI final : public UI {
     void setOnlyLogGLErrors(bool value) { m_onlyLogGLErrors = value; }
     class ScopedOnlyLog {
       public:
-        ScopedOnlyLog(GUI *gui) : m_gui(gui) { gui->setOnlyLogGLErrors(true); }
-        ~ScopedOnlyLog() { m_gui->setOnlyLogGLErrors(false); }
+        ScopedOnlyLog(GUI *gui) : m_gui(gui), m_previous(gui->m_onlyLogGLErrors) { gui->setOnlyLogGLErrors(true); }
+        ~ScopedOnlyLog() { m_gui->setOnlyLogGLErrors(m_previous); }
 
       private:
         GUI *m_gui = nullptr;
+        const bool m_previous;
     };
     std::vector<std::string> getGLerrors() { return std::move(m_glErrors); }
     GUI(std::vector<std::string> &favorites);
@@ -276,6 +277,8 @@ class GUI final : public UI {
     void setRawMouseMotion();
     // How far the mouse moved this frame, without the window's edges getting in the way of a captured mouse.
     ImVec2 getMouseMotion();
+    // For a frame of the emulation that comes without an update(): it must not see the same motion again.
+    void spendMouseMotion() { m_mouseMotionSpent = true; }
     bool addLog(LogClass logClass, const std::string &msg) {
         return m_log.addLog(magic_enum::enum_integer(logClass), msg);
     }
@@ -310,6 +313,9 @@ class GUI final : public UI {
     }
 
     void saveCfg();
+    // Back to the size the window has by default.
+    void resetWindowSize();
+    bool isMenuShown() const { return m_showMenu; }
 
   private:
     void centreWindow();
@@ -336,6 +342,7 @@ class GUI final : public UI {
   private:
     SDL_Window *m_window = nullptr;
     ImVec2 m_capturedMotion;
+    bool m_mouseMotionSpent = false;
     bool m_captureChordHeld = false;
     std::vector<std::string> m_droppedFiles;
     bool m_dropping = false;

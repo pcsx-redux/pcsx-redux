@@ -39,6 +39,7 @@
 #include "core/sstate.h"
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 
 namespace {
 
@@ -82,20 +83,20 @@ LuaBreakpoint* addBreakpoint(uint32_t address, PCSX::Debug::BreakpointType type,
     return ret;
 }
 void enableBreakpoint(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return;
+    if (!wrapper || wrapper->wrapper.empty()) return;
     wrapper->wrapper.begin()->enable();
 }
 void disableBreakpoint(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return;
+    if (!wrapper || wrapper->wrapper.empty()) return;
     wrapper->wrapper.begin()->disable();
 }
 bool breakpointEnabled(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return false;
+    if (!wrapper || wrapper->wrapper.empty()) return false;
     return wrapper->wrapper.begin()->enabled();
 }
 void removeBreakpoint(LuaBreakpoint* wrapper) {
     if (!wrapper) return;
-    wrapper->wrapper.destroyAll();
+    PCSX::g_emulator->m_debug->removeBreakpoints(wrapper->wrapper);
     delete wrapper;
 }
 void pauseEmulator() { PCSX::g_system->pause(); }
@@ -488,15 +489,6 @@ PCSX::SaveStates::SaveState& guestState() {
 
 }  // namespace
 
-template <typename T, size_t S>
-static void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
-
 static void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);
     L.push("PCSX");
@@ -744,6 +736,14 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
             const uint32_t savedPC = regs.pc;
             const uint32_t savedCode = regs.code;
             const uint64_t savedCycle = regs.cycle;
+            // Points on the same clock: left behind, they would stall the next access for as long as the call took.
+            const uint64_t savedMuldivReady = regs.muldivReady;
+            const uint64_t savedGteReady = regs.gteReady;
+            const auto rewindClock = [&]() {
+                regs.cycle = savedCycle;
+                regs.muldivReady = savedMuldivReady;
+                regs.gteReady = savedGteReady;
+            };
             /* Read-only peek at the callstack monitor. We deliberately don't drive it: a frame
                is opened by the callee spilling $ra, not by us, and CallStacks::setSP has a
                branch that destroys non-matching stacks, so a naive save/restore is unsafe. */
@@ -877,7 +877,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 undoInputs();
                 regs.GPR = savedGPR;
                 regs.pc.raw() = savedPC;
-                regs.cycle = savedCycle;
+                rewindClock();
                 return L.error(
                     "callGuest can't be nested: this one was called from inside another guest call, or from a Lua "
                     "handler run by a guest access, such as a PCSX.execSlots function. An ExecutionFlow event "
@@ -887,7 +887,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 undoInputs();
                 regs.GPR = savedGPR;
                 regs.pc.raw() = savedPC;
-                regs.cycle = savedCycle;
+                rewindClock();
                 return L.error(
                     "callGuest needs the interpreter: the recompilers emit no per-instruction checks, so they can't "
                     "be stopped on an arbitrary pc. Start with -interpreter, or turn the dynarec off in Emulation "
@@ -940,7 +940,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
             regs.CP2C = savedCP2C;
             regs.pc.raw() = savedPC;
             regs.code = savedCode;
-            regs.cycle = savedCycle;
+            rewindClock();
 
             L.newtable();
             L.push("status");

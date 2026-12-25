@@ -102,6 +102,18 @@ class impl final : public GPU, private SoftRenderer {
         return ret;
     }
 
+    // Nothing draws after the sync until this thread hands over more to draw.
+    Slice peekVRAM() override {
+        m_queue.sync();
+        Slice ret;
+        ret.borrow(m_vram16, 1024 * 1024 * 2);
+        return ret;
+    }
+
+    void endOfList() override {
+        if (m_queue.running()) m_queue.publish();
+    }
+
     void partialUpdateVRAM(int x, int y, int w, int h, const uint16_t *pixels, PartialUpdateVram) override {
         if (m_queue.running()) {
             m_queue.push(std::make_unique<VramWriteOp>(x, y, w, h, pixels));

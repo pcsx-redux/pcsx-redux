@@ -214,12 +214,15 @@ std::optional<std::string> pcdrvBufferContents(std::string_view name) {
 void PCSX::R3000Acpu::psxShutdown() { Shutdown(); }
 
 // CE holds bits 27-26 of the opcode that raised the exception, or that an interrupt was taken on. A data bus
-// error leaves those of the next opcode. When the fetch itself faults there is none, and CE keeps its value.
+// error leaves those of the next opcode. When the fetch itself faults there is none, and they are from the last one
+// that ran.
 uint32_t PCSX::R3000Acpu::exceptionCE(Exception e) const {
     const uint32_t old = m_regs.CP0.n.Cause & 0x30000000;
     const uint32_t pc = m_regs.pc;
-    if (e == Exception::InstructionBusError) return old;
-    if ((e == Exception::LoadAddressError) && (m_regs.CP0.n.BadVAddr == pc)) return old;
+    if ((e == Exception::InstructionBusError) ||
+        ((e == Exception::LoadAddressError) && (m_regs.CP0.n.BadVAddr == pc))) {
+        return (m_regs.code << 2) & 0x30000000;
+    }
     const auto* opcode =
         g_emulator->m_mem->getPointer<uint32_t>((e == Exception::DataBusError ? pc + 4 : pc) & 0xfffffffc);
     return opcode ? (*opcode << 2) & 0x30000000 : old;
@@ -255,9 +258,9 @@ bool PCSX::R3000Acpu::targetsNextInstruction(uint32_t branch) const {
         case 0x05:
             return rs != rt;
         case 0x06:
-            return rs <= 0;
+            return rs < 0 || rs == rt;
         case 0x07:
-            return rs > 0;
+            return rs >= 0 && rs != rt;
         default:  // BCzF always branches, BCzT never
             return ((code >> 16) & 1) == 0;
     }
@@ -608,6 +611,32 @@ void PCSX::R3000Acpu::branchTest() {
     g_emulator->flushRewindCapture();
 }
 
+bool PCSX::R3000Acpu::failedFetch() {
+    const uint32_t pc = m_regs.pc;
+    if (pc & 3) {
+        m_regs.code = 0;  // as below
+        misalignedFetch(false);
+        return true;
+    }
+    const uint32_t opcode = g_emulator->m_mem->read32(pc, Memory::ReadType::Instr);
+    const bool faulted = m_faultedFetch == pc;
+    m_faultedFetch = c_noFetch;
+    // An open bus reads as a reserved opcode
+    if (!faulted && (opcode != 0xffffffff)) return false;
+    m_regs.code = 0;  // for Cause.CE: what ran last isn't known here, take a nop
+    landDelayedLoads();
+    if (faulted) {
+        g_system->log(LogClass::CPU, _("Instruction bus error from 0x%08x\n"), pc);
+        exception(Exception::InstructionBusError, false);
+    } else {
+        g_system->log(LogClass::CPU, _("Encountered reserved opcode from 0x%08x, firing an exception\n"), pc);
+        exception(Exception::ReservedInstruction, false);
+    }
+    // It took an instruction's time, as in the interpreter: an MTC2 in the delay slot before it is that much closer.
+    if (m_gtePendingCount) gteTickWrites();
+    return true;
+}
+
 void PCSX::R3000Acpu::branchTestEvents() {
     const uint64_t cycle = m_regs.cycle;
 
@@ -660,7 +689,11 @@ void PCSX::R3000Acpu::branchTestEvents() {
         checkAndUpdate(Schedule::MDECINDMA, g_emulator->m_mdec->scheduledCallback0);
         checkAndUpdate(Schedule::GPUOTCDMA, gpuotcInterrupt);
         checkAndUpdate(Schedule::CDRDMA, g_emulator->m_cdrom->scheduledDmaCallback);
-        checkAndUpdate(Schedule::LUA, g_emulator->m_lua->interrupt);
+        checkAndUpdate(Schedule::LUA, [this] {
+            g_emulator->m_lua->interrupt();
+            // Scripts can write to the i-cache.
+            memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
+        });
         checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->captureIrqDue(); });
     }
     auto& mem = g_emulator->m_mem;
@@ -673,6 +706,7 @@ void PCSX::R3000Acpu::branchTestEvents() {
         // the GTE instruction. To deal with this, we do not fire IRQs if the next instruction is a GTE instruction
         // https://psx-spx.consoledev.net/cpuspecifications/#interrupts-vs-gte-commands
         uint32_t next = mem->read32(m_regs.pc, Memory::ReadType::Instr);
+        m_faultedFetch = c_noFetch;           // that was no fetch
         if (((next >> 24) & 0xfe) == 0x4a) {  // Return if it's a GTE instruction
             return;
         }

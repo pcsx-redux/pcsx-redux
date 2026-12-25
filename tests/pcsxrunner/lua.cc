@@ -130,6 +130,7 @@ TEST(LuaMdec, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.mdec"), 0); }
 TEST(LuaAudioPlayback, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.audioplayback"), 0); }
 TEST(LuaBIUCache, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.biucache"), 0); }
 TEST(LuaBIUCache, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.biucache"), 0); }
+TEST(LuaGPUChainProtect, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-chain-protect"), 0); }
 TEST(LuaCallGuest, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.callguest"), 0); }
 TEST(LuaCallGuest, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.callguest"), 0); }
 TEST(LuaRunSlice, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.runslice"), 0); }
@@ -149,7 +150,11 @@ TEST(LuaRewind, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.rewind"), 0); }
 TEST(LuaFrameStep, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.framestep"), 0); }
 TEST(LuaFrameStep, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.framestep"), 0); }
 TEST(LuaHttpRequest, Interpreter) {
-    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", "18197", "-exec", "require 'tests.lua.http-request'"), 0);
+    auto port = freePort(18197);
+    auto global = testPortGlobal(port);
+    EXPECT_EQ(runLuaInt("-webserver", "-webserver-port", port.c_str(), "-exec", global.c_str(), "-exec",
+                        "require 'tests.lua.http-request'"),
+              0);
 }
 // A startup script starts a request that never gets an answer and has no timeout, then fails. The failed startup must
 // cancel it, or the join of the uv thread waits on the transfer forever.
@@ -252,6 +257,7 @@ TEST(LuaGdbReverseShell, ShellHaltLeave) { EXPECT_EQ(runGdbReverseShell(false, "
 TEST(LuaPCdrv, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcdrv"), 0); }
 TEST(LuaPCWrite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcwrite"), 0); }
 TEST(LuaSaveStateBranchSlot, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-branchslot"), 0); }
+TEST(LuaSaveStateSIOFifo, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-sio-fifo"), 0); }
 TEST(LuaSaveStateSPUCnt, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-spucnt"), 0); }
 TEST(LuaSIO1TxIrq, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sio1-txirq"), 0); }
 TEST(LuaSIOBaudTimer, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sio-baud-timer"), 0); }
@@ -297,3 +303,14 @@ TEST(LuaEvents, ReentryFromCompiledFFI) {
                         "-dofile", "tests/lua/ffi-event-reentry.lua");
     EXPECT_EQ(invoker.invoke(), 0);
 }
+
+// A thorvg resolver, which is a Lua callback, called from a compiled setFrame. The tvg API only
+// exists with the GUI, so this needs a display: CI runs the suite under xvfb on Linux.
+#if defined(__linux__)
+TEST(LuaEvents, TvgResolverFromCompiledFFI) {
+    if (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY")) GTEST_SKIP() << "no display";
+    MainInvoker invoker("-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter", "-dofile",
+                        "tests/lua/tvg-resolver-reentry.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
+#endif

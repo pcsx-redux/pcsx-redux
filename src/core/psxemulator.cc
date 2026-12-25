@@ -276,13 +276,19 @@ void PCSX::Emulator::shutdown() {
 
 void PCSX::Emulator::vsync() {
     m_gpuDumper->vsync(m_gpu.get(), m_cpu->m_regs.cycle);
-    m_gpu->vblank();
+    m_pictureOwed = m_hideFrames;
+    if (!m_hideFrames) m_gpu->vblank();
     // vsync() can be reached from inside an instruction, through a root counter read or write
     // calling Counters::update(). There, the recompilers haven't written back m_regs.pc yet, and
     // the end of the block overwrites whatever a listener puts in it. The listeners and everything
     // else that may touch the cpu state run from branchTest() instead, between blocks. Linked
     // blocks skip branchTest(), so more than one vsync can be pending by the time it runs.
     m_vsyncPending++;
+}
+
+void PCSX::Emulator::presentHiddenFrame() {
+    if (m_pictureOwed) m_gpu->vblank();
+    m_pictureOwed = false;
 }
 
 void PCSX::Emulator::dispatchVSync() {
@@ -294,7 +300,7 @@ void PCSX::Emulator::dispatchVSync() {
         // cancel the step under way and ask for another before this vsync ends.
         const uint64_t frameStep = m_frameStepPending ? m_frameStepGeneration : 0;
         g_system->m_eventBus->signal<Events::GPU::VSync>({});
-        g_system->update(true);
+        if (!m_hideFrames) g_system->update(true);
         // A frame has been produced, so let Execute() unwind at the next block
         // boundary. Unconditional rather than wasm-only: on desktop this costs one
         // extra return and re-entry per frame against a few million instruction

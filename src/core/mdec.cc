@@ -31,6 +31,7 @@
 #include "core/logger.h"
 #include "core/mdec-decoder.h"
 #include "core/psxemulator.h"
+#include "core/psxhw.h"
 #include "core/system.h"
 
 // MDEC1, read.
@@ -343,6 +344,9 @@ bool PCSX::MDEC::runDMA1() {
         dma.active = 0;
         return false;
     }
+    const bool debug = g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>();
+    // MADR and BCR are kept at the block that goes out, so that is where they are if it leaves the window.
+    const uint32_t dmaBlock = mem->getBCR<1>() & 0xffff;
     bool moved = false;
     uint32_t from = wordOffset(s.outIndex);
     while (dma.left) {
@@ -350,19 +354,25 @@ bool PCSX::MDEC::runDMA1() {
         const bool over = (s.outCount == 0) && (dma.left != dma.words) && (s.kind == Decode) && inputEnded() &&
                           !s.waiting && !s.rowsPending;
         if ((s.outCount == 0) && !over) return moved;
-        const uint32_t to = over ? from + 1 : wordOffset(s.outIndex + 1);
-        const uint32_t word = popWord();
         if (!mem->dmaReaches(dma.address)) {
-            dma.stopped = 1;
+            mem->dmaInterruptError();
             break;
         }
+        const uint32_t to = over ? from + 1 : wordOffset(s.outIndex + 1);
+        const uint32_t word = popWord();
         if (auto *p = mem->getPointer<uint32_t>(dma.address)) *p = SWAP_LE32(word);
         mem->msanDmaWrite(dma.address, 4);
+        if (debug) g_emulator->m_debug->checkDMA(1, dma.address, 4, true);
         dma.address += (to - from) * 4;
         if (!over && isColour()) from = s.outIndex ? to : 0;
         dma.left--;
         moved = true;
+        if (dmaBlock && ((dma.left % dmaBlock) == 0)) {
+            mem->setMADR<1>(dma.address);
+            mem->setBCR<1>(((dma.left / dmaBlock) << 16) | dmaBlock);
+        }
     }
+    if (dma.words == 0) mem->setBCR<1>(0);
     dma.active = 0;
     dma.finishing = 1;
     const double bytes = dma.words * 4.0;
@@ -442,8 +452,8 @@ uint32_t PCSX::MDEC::read1(void) {
 void PCSX::MDEC::dma0(uint32_t adr, uint32_t bcr, uint32_t chcr) {
     if (chcr != 0x01000201) return;
 
-    const uint32_t blocks = (bcr >> 16) ? bcr >> 16 : 0x10000;
-    const uint32_t blockSize = (bcr & 0xffff) ? bcr & 0xffff : 0x10000;
+    const uint32_t blocks = Memory::dmaCount(bcr >> 16);
+    const uint32_t blockSize = Memory::dmaCount(bcr & 0xffff);
     const uint64_t words = uint64_t(blocks) * blockSize;
     if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
         g_emulator->m_debug->checkDMA(0, adr, words * 4, false);
@@ -476,40 +486,22 @@ void PCSX::MDEC::dmaStopped(unsigned channel) {
 void PCSX::MDEC::scheduledCallback0() {
     auto &mem = g_emulator->m_mem;
     mem->clearDMABusy<0>();
+    g_emulator->m_hw->dmaServed(0);
     mem->dmaInterrupt<0>();
 }
 
-uint32_t PCSX::MDEC::dma1Blocks(uint32_t adr, uint32_t bcr) const {
-    const uint32_t blocks = bcr >> 16;
-    const uint32_t blockSize = bcr & 0xffff;
-    if ((adr >= Memory::c_dmaWindow) || (adr + uint64_t(blocks) * blockSize * 4 <= Memory::c_dmaWindow)) return blocks;
-    const uint32_t room = (Memory::c_dmaWindow - adr) / 4;
-    const uint32_t start = wordOffset(m_dma1Start);
-    for (uint32_t n = 0; n < blocks * blockSize; n++) {
-        const uint32_t to = wordOffset(m_dma1Start + n) - start;
-        if (to >= room) return n / blockSize;
-    }
-    return blocks;
-}
+bool PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
+    if (chcr != 0x01000200) return false;
 
-void PCSX::MDEC::dma1(uint32_t adr, uint32_t bcr, uint32_t chcr) {
-    if (chcr != 0x01000200) return;
+    auto &dma = m_state.dma1;
+    // CHCR written again in the middle of a transfer that waits for output does not start it over.
+    if (dma.active && (dma.left != dma.words)) return true;
 
-    const uint32_t words = (bcr >> 16) * (bcr & 0xffff);
-    const uint64_t bytes = uint64_t(words) * 4;
-    if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-        g_emulator->m_debug->checkDMA(1, adr, bytes, true);
-    }
-
-    m_dma1Start = m_state.outIndex;
+    const uint32_t words = Memory::dmaCount(bcr >> 16) * (bcr & 0xffff);
     // With no output yet, it waits for the next decode.
-    m_state.dma1 = {1, adr, words, words, 0, 0};
+    dma = {1, adr, words, words, 0};
     run();
-}
-
-uint32_t PCSX::MDEC::dma1End(uint32_t madr) const {
-    const auto &dma = m_state.dma1;
-    return (dma.finishing && !dma.stopped) ? dma.address : madr;
+    return true;
 }
 
 void PCSX::MDEC::scheduledCallback1() {
@@ -517,9 +509,8 @@ void PCSX::MDEC::scheduledCallback1() {
     auto &dma = m_state.dma1;
     if (!dma.finishing) return;
     dma.finishing = 0;
-    // Inside a macroblock it stops where the next word goes, not at the end of what it moved.
-    if (!dma.stopped) mem->setMADR<1>(dma.address);
     mem->clearDMABusy<1>();
+    g_emulator->m_hw->dmaServed(1);
     mem->dmaInterrupt<1>();
     run();
 }
@@ -576,10 +567,12 @@ void PCSX::MDEC::restoreOldState(uint32_t reg0, uint32_t reg1, uint32_t rl, uint
         }
     }
     if (pendingAddress) {
-        const uint32_t words = (pendingBcr >> 16) * (pendingBcr & 0xffff);
-        s.dma1 = {1, pendingAddress & ~3, words, words, 0, 0};
+        const uint32_t words = Memory::dmaCount(pendingBcr >> 16) * (pendingBcr & 0xffff);
+        s.dma1 = {1, pendingAddress & ~3, words, words, 0};
+        // Those versions moved them before the transfer had run.
+        g_emulator->m_mem->setMADR<1>(s.dma1.address);
+        g_emulator->m_mem->setBCR<1>(pendingBcr);
     } else {
         s.dma1.finishing = g_emulator->m_mem->isDMABusy<1>();
-        s.dma1.stopped = 1;
     }
 }

@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <initializer_list>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -37,24 +36,11 @@
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
+#include "tests/test-system.h"
 
 namespace {
 
-class TestSystem final : public PCSX::System {
-  public:
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-};
+using PCSX::Tests::TestSystem;
 
 constexpr uint32_t xy(int x, int y) { return (uint32_t(y & 0xffff) << 16) | uint32_t(x & 0xffff); }
 constexpr uint32_t c_white = 0xffffff;
@@ -902,4 +888,73 @@ TEST_F(GPULoggerHitTest, FlippedRectangleReadsBothEndsOfThePage) {
         for (int x : {2, 249, 256}) EXPECT_FALSE(reads(x, y)) << x << ", " << y;
     }
     for (int y : {1, 248, 256}) EXPECT_FALSE(reads(0, y)) << y;
+}
+
+// Two texels of a 4-bit page are less than a word of VRAM, and still a read of it.
+TEST_F(GPULoggerHitTest, FlippedRectangleReadsPartOfAWord) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0xe1001000});                            // X flip, 4-bit texels, page at 0, 0
+    gp0({0x75808080, xy(100, 100), 0x00000000});  // 8x8 from U = 0, V = 0
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
+    auto reads = [&](int x) {
+        bool found = false;
+        rect->getVertices(
+            [&](auto a, auto b, auto c) {
+                const auto [x0, x1] = std::minmax({int(a.x()), int(b.x()), int(c.x())});
+                const auto [y0, y1] = std::minmax({int(a.y()), int(b.y()), int(c.y())});
+                found |= (x >= x0) && (x < x1) && (y0 <= 0) && (y1 > 0);
+            },
+            PCSX::GPU::Logged::PixelOp::READ);
+        return found;
+    };
+    // U goes 1, 0, 255 to 250.
+    for (int x : {0, 62, 63}) EXPECT_TRUE(reads(x)) << x;
+    for (int x : {1, 61, 64}) EXPECT_FALSE(reads(x)) << x;
+}
+
+TEST_F(GPULoggerHitTest, RectangleWithoutWidthReadsNothing) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0xe1001000});                                       // X flip, 4-bit texels, page at 0, 0
+    gp0({0x65808080, xy(100, 100), 0x00000001, 8u << 16});  // 0x8 from U = 1
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
+    int triangles = 0;
+    rect->getVertices([&](auto, auto, auto) { triangles++; }, PCSX::GPU::Logged::PixelOp::READ);
+    EXPECT_EQ(triangles, 0);
+}
+
+// Measured with nugget's tests/gpu/cache-flush for the rectangle.
+TEST_F(GPULoggerHitTest, FifoResetDropsACutCommand) {
+    const std::vector<std::vector<uint32_t>> commands = {
+        {0x600000ff, xy(40, 40), xy(16, 16)},
+        {0x200000ff, xy(40, 40), xy(56, 40), xy(40, 56)},
+        {0x400000ff, xy(40, 40), xy(56, 56)},
+        {0x020000ff, xy(32, 40), xy(16, 16)},
+    };
+    for (const auto& command : commands) {
+        clearVram();
+        for (size_t i = 0; i + 1 < command.size(); i++) gpu()->writeData(command[i]);
+        gpu()->writeStatus(0x01000000);
+        EXPECT_TRUE(gpu()->isIdle());
+        const auto cut = vram();
+        for (auto w : command) gpu()->writeData(w);
+        const auto whole = vram();
+        EXPECT_EQ(std::count(cut.begin(), cut.end(), 0), std::ptrdiff_t(cut.size())) << std::hex << command[0];
+        EXPECT_NE(whole[41 * 1024 + 41], 0) << std::hex << command[0];
+    }
+    // A GP0(C0h) cut before its size doesn't lend its position to the next one.
+    clearVram();
+    gp0({0x02123456, xy(64, 8), xy(16, 1)});
+    gp0({0xc0000000, xy(0, 0)});
+    gpu()->writeStatus(0x01000000);
+    gp0({0xc0000000, xy(64, 8), xy(2, 1)});
+    EXPECT_TRUE(gpu()->isIdle());
+    const auto pixels = vram();
+    EXPECT_EQ(gpu()->readData(), pixels[8 * 1024 + 64] * 0x10001u);
+    EXPECT_NE(pixels[8 * 1024 + 64], 0);
 }

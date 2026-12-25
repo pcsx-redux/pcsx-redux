@@ -8,7 +8,9 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # On main, let a running build finish: it takes about 5 hours, and only a finished one publishes the dev build.
+  # A newer commit still replaces a run that is only pending.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build-openbios:
@@ -63,7 +65,8 @@ jobs:
     - name: Fetch submodules
       run: ./.github/scripts/update-submodules.sh
     - name: Build PCSX-Redux
-      run: make -j $(sysctl -n hw.ncpu) all pcsx-redux-tests tools
+      # The runner has 7 GB of memory: with a job per core the build runs into the 6-hour limit.
+      run: make -j 2 all pcsx-redux-tests tools
     - name: Download OpenBIOS build
       uses: actions/download-artifact@v8
       with:
