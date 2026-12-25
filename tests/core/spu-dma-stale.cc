@@ -25,8 +25,6 @@
 #include <memory>
 #include <string>
 
-#include "core/arguments.h"
-#include "core/commandline.h"
 #include "core/psxdma.h"
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
@@ -35,31 +33,11 @@
 #include "core/system.h"
 #include "gtest/gtest.h"
 #include "spu/interface.h"
+#include "tests/test-system.h"
 
 namespace {
 
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public PCSX::System {
-  public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    PCSX::CommandLine m_commandLine;
-    PCSX::Arguments m_args;
-};
+using PCSX::Tests::TestSystem;
 
 constexpr uint32_t c_chcr = 0x1f8010c8;
 constexpr uint32_t c_dicr = 0x1f8010f4;
@@ -130,7 +108,7 @@ class SPUDMAStale : public ::testing::Test {
 }  // namespace
 
 TEST_F(SPUDMAStale, ClearedWriteDoesNotEndTheNextTransfer) {
-    m_hw->write16(c_spucnt, 0x0020);  // DMA write: the SPU asks
+    m_hw->write16(c_spucnt, 0x8020);  // DMA write: the SPU asks
     start(c_blocks);
     EXPECT_TRUE(chcr() & c_busy);
 
@@ -147,7 +125,7 @@ TEST_F(SPUDMAStale, ClearedWriteDoesNotEndTheNextTransfer) {
     EXPECT_FALSE(dicr() & c_dma4Flag);
 
     // Asked for, the waiting transfer moves its 4 blocks and completes on its own schedule.
-    m_hw->write16(c_spucnt, 0x0020);
+    m_hw->write16(c_spucnt, 0x8020);
     EXPECT_FALSE(m_spu->getDMAWaiting());
     EXPECT_TRUE(chcr() & c_busy);
     runTo(c_oldCompletion + 1000 + 150 + 3 * 1109);
@@ -156,7 +134,7 @@ TEST_F(SPUDMAStale, ClearedWriteDoesNotEndTheNextTransfer) {
 }
 
 TEST_F(SPUDMAStale, RestartedChannelDropsTheOldCompletion) {
-    m_hw->write16(c_spucnt, 0x0020);
+    m_hw->write16(c_spucnt, 0x8020);
     start(c_blocks);
     runTo(5000);
     // A new start without clearing bit 24 first.

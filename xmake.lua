@@ -318,6 +318,8 @@ target("pcsx-redux", function()
                     -- the generated pcsx-redux.html instead would work until
                     -- the next build overwrote it.
                     "--shell-file", "src/gui/shell-wasm.html",
+                    -- Runs before the module, so it is in place when SDL creates the WebGL context.
+                    "--pre-js", "src/gui/webgl-state-cache.js",
                     -- The shell copies picked and dropped files into the virtual
                     -- filesystem and calls pcsxOpenFile on them, and its Fullscreen
                     -- button calls Module.requestFullscreen.

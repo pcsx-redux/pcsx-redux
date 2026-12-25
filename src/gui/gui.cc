@@ -30,6 +30,7 @@
 #include <assert.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <ctime>
 #include <exception>
@@ -79,6 +80,7 @@
 #include "spu/overlay.h"
 #include "support/imgui-helpers.h"
 #include "support/mem4g.h"
+#include "support/strings-helpers.h"
 #include "supportpsx/binloader.h"
 #include "thorvg/inc/thorvg.h"
 #include "tracy/Tracy.hpp"
@@ -151,8 +153,8 @@ extern "C" void pcsxStaticImguiAssert(int exp, const char* msg) {
 }
 
 static SDL_Window* getSDLWindowFromImGuiViewport(ImGuiViewport* viewport) {
-    // imgui_impl_sdl3 stores the SDL_Window* directly in PlatformHandle.
-    return static_cast<SDL_Window*>(viewport->PlatformHandle);
+    // imgui_impl_sdl3 stores the window's ID in PlatformHandle, not its pointer.
+    return SDL_GetWindowFromID(static_cast<SDL_WindowID>(reinterpret_cast<intptr_t>(viewport->PlatformHandle)));
 }
 
 PCSX::GUI* PCSX::g_gui = nullptr;
@@ -182,6 +184,8 @@ void pcsxThorVGLog(bool error, const char* tag, const char* file, int line, cons
 void PCSX::GUI::setFullscreen(bool fullscreen) {
     m_fullscreen = fullscreen;
     if (fullscreen) {
+        // At startup, the window manager may still be placing the window.
+        SDL_SyncWindow(m_window);
         // Snapshot windowed pos/size before the transition so we can restore them.
         SDL_GetWindowPosition(m_window, &m_windowPosX, &m_windowPosY);
         SDL_GetWindowSize(m_window, &m_windowSizeX, &m_windowSizeY);
@@ -196,12 +200,52 @@ void PCSX::GUI::setFullscreen(bool fullscreen) {
     }
 }
 
+void PCSX::GUI::resetWindowSize() { SDL_SetWindowSize(m_window, WindowSizeX().value, WindowSizeY().value); }
+
 void PCSX::GUI::centreWindow() {
     // Centre once sized, as resizing keeps the top-left corner. Read the result back so that
     // setFullscreen() restores this position instead of the unset 0, 0.
     SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     SDL_SyncWindow(m_window);
     SDL_GetWindowPosition(m_window, &m_windowPosX, &m_windowPosY);
+}
+
+ImVec2 PCSX::GUI::getMouseMotion() {
+    // While the mouse is captured, SDL still keeps its position inside the window, so the difference between
+    // two positions stops at the edges.
+    return SDL_GetWindowRelativeMouseMode(m_window) ? m_capturedMotion : ImGui::GetIO().MouseDelta;
+}
+
+void PCSX::GUI::openDroppedFiles() {
+    if (m_droppedFiles.empty()) return;
+    // One file is opened. Of several, that is the sheet that names the others. A .ccd isn't one: Redux finds it
+    // from the .img.
+    const std::string* toOpen = &m_droppedFiles.front();
+    for (auto extension : {".toc", ".mds", ".cue"}) {
+        for (const auto& file : m_droppedFiles) {
+            auto lowerCase = file;
+            for (auto& c : lowerCase) c = std::tolower(static_cast<unsigned char>(c));
+            if (StringsHelpers::endsWith(lowerCase, extension)) toOpen = &file;
+        }
+    }
+    magicOpen(toOpen->c_str());
+    m_droppedFiles.clear();
+}
+
+void PCSX::GUI::updateScreenSaver() {
+    // Blocking it can take a round trip to the desktop, so not at each step of a debugging session.
+    constexpr uint64_t c_settleTime = 1000;
+    const auto now = SDL_GetTicks();
+    if (g_system->running() == m_screenSaverBlocked) {
+        m_screenSaverTime = now;
+    } else if (now - m_screenSaverTime > c_settleTime) {
+        m_screenSaverBlocked = !m_screenSaverBlocked;
+        if (m_screenSaverBlocked) {
+            SDL_DisableScreenSaver();
+        } else {
+            SDL_EnableScreenSaver();
+        }
+    }
 }
 
 void PCSX::GUI::setRawMouseMotion() {
@@ -286,11 +330,11 @@ void PCSX::GUI::glErrorCallback(GLenum source, GLenum type, GLuint id, GLenum se
     std::string fullmessage =
         fmt::format("Got OpenGL callback from \"{}\", type \"{}\", severity {}: {}\n", sourceToString(source),
                     typeToString(type), severityToString(severity), message);
-    if (m_onlyLogGLErrors) {
+    if (m_onlyLogGLErrors && (type == GL_DEBUG_TYPE_ERROR)) {
         m_glErrors.push_back(std::move(fullmessage));
     } else {
 #ifdef _WIN32
-        if (IsDebuggerPresent()) __debugbreak();
+        if (!m_onlyLogGLErrors && IsDebuggerPresent()) __debugbreak();
 #endif
         g_system->log(LogClass::UI, std::move(fullmessage));
         if (type == GL_DEBUG_TYPE_ERROR) throw std::runtime_error("Got an OpenGL error");
@@ -455,6 +499,7 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
         m_imguiUserError = msg;
     };
     bool luaStdout = g_system->getArgs().isLuaStdoutEnabled();
+    m_luaConsole.setCompleter([](std::string_view code) { return completeLua(*g_emulator->m_lua, code); });
     m_luaConsole.setCmdExec([this, luaStdout](const std::string& cmd) {
         ScopedOnlyLog scopedOnlyLog(this);
         try {
@@ -478,9 +523,13 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
         }
     });
 
+    // SDL asks X11 compositors to step aside for every window, not only a fullscreen one.
+    SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         throw std::runtime_error(std::string("Failed to initialize SDL: ") + SDL_GetError());
     }
+    // It also blocks the screensaver from the start. updateScreenSaver() does it only while a game runs.
+    SDL_EnableScreenSaver();
 
     m_listener.listen<Events::Quitting>([this](const auto& event) { saveCfg(); });
     m_listener.listen<Events::ExecutionFlow::Pause>([this](const auto& event) {
@@ -642,6 +691,14 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
             if (windowSizeY <= 0 || g_system->getArgs().isUIResetRequested()) {
                 windowSizeY.reset();
             }
+#ifdef __EMSCRIPTEN__
+            // The window can't be resized in a page, but older versions saved the size of the screen
+            // when the page was left while full-screen.
+            windowSizeX.reset();
+            windowSizeY.reset();
+            // Full screen needs a tap or a key. Asking for it here fails, and keeps SDL from asking again.
+            settings.get<Fullscreen>().reset();
+#endif
             if (g_system->getArgs().isUIResetRequested()) {
                 settings.get<WindowPosX>().reset();
                 settings.get<WindowPosY>().reset();
@@ -843,7 +900,7 @@ void PCSX::GUI::saveCfg() {
         json j;
 
         const SDL_WindowFlags flags = SDL_GetWindowFlags(m_window);
-        if (m_fullscreen || (flags & SDL_WINDOW_MINIMIZED)) {
+        if (m_fullscreen || (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN))) {
             m_windowPosX = settings.get<WindowPosX>();
             m_windowPosY = settings.get<WindowPosY>();
             m_windowSizeX = settings.get<WindowSizeX>();
@@ -862,7 +919,23 @@ void PCSX::GUI::saveCfg() {
         j["loggers"] = m_log.serialize();
         j["pads"] = PCSX::g_emulator->m_pads->getCfg();
         cfg << std::setw(2) << j << std::endl;
+        if (!cfg) {
+            g_system->log(LogClass::UI, "Couldn't write %s, the settings aren't saved\n", cfgTmpPath.string());
+            return;
+        }
     }
+#ifndef __EMSCRIPTEN__
+    // Renaming can't leave half a file behind. A symbolic link or a read-only file goes through the copy below.
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(cfgPath, ec);
+    const bool exists = std::filesystem::exists(status);
+    const bool writable = (status.permissions() & std::filesystem::perms::owner_write) != std::filesystem::perms::none;
+    if (!exists || (std::filesystem::is_regular_file(status) && writable)) {
+        if (exists) std::filesystem::permissions(cfgTmpPath, status.permissions(), ec);
+        std::filesystem::rename(cfgTmpPath, cfgPath, ec);
+        if (!ec) return;
+    }
+#endif
     if (std::filesystem::copy_file(cfgTmpPath, cfgPath, std::filesystem::copy_options::overwrite_existing)) {
         std::filesystem::remove(cfgTmpPath);
     }
@@ -923,6 +996,7 @@ void PCSX::GUI::startFrame() {
         ImGui_ImplSDL3_ProcessEvent(&pendingWheel);
         hasPendingWheel = false;
     };
+    m_capturedMotion = {};
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_MOUSE_WHEEL) {
             if (hasPendingWheel &&
@@ -966,10 +1040,19 @@ void PCSX::GUI::startFrame() {
                     m_setupScreenSize = true;
                 }
                 break;
+            case SDL_EVENT_MOUSE_MOTION:
+                m_capturedMotion.x += event.motion.xrel;
+                m_capturedMotion.y += event.motion.yrel;
+                break;
+            case SDL_EVENT_DROP_BEGIN:
+                m_droppedFiles.clear();
+                m_dropping = true;
+                break;
             case SDL_EVENT_DROP_FILE:
-                // SDL hands us a UTF-8 path that's owned by SDL and freed when
-                // the event is consumed; magicOpen copies what it needs.
-                if (event.drop.data) magicOpen(event.drop.data);
+                if (event.drop.data) m_droppedFiles.emplace_back(event.drop.data);
+                break;
+            case SDL_EVENT_DROP_COMPLETE:
+                m_dropping = false;
                 break;
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP: {
@@ -1000,6 +1083,9 @@ void PCSX::GUI::startFrame() {
         }
     }
     flushWheel();
+    // The web page's file picker sends a single file, with nothing around it.
+    if (!m_dropping) openDroppedFiles();
+    updateScreenSaver();
 
     if (m_setupScreenSize) {
         const float renderRatio = settings.get<WidescreenRatio>() ? 9.0f / 16.0f : 3.0f / 4.0f;
@@ -1023,7 +1109,8 @@ void PCSX::GUI::startFrame() {
 
     auto& io = ImGui::GetIO();
 
-    m_fonts.reloadIfNeeded(settings.get<MainFontSize>().value, settings.get<MonoFontSize>().value);
+    m_fonts.reloadIfNeeded(std::max(settings.get<MainFontSize>().value, 1),
+                           std::max(settings.get<MonoFontSize>().value, 1));
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -1039,16 +1126,19 @@ void PCSX::GUI::startFrame() {
     if (g_emulator->settings.get<Emulator::SettingKioskMode>().value) return;
 
     // Check hotkeys (TODO: Make configurable)
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    // Not when a text box or an editor has a use for the key.
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner)) {
         m_showMenu = !m_showMenu;
     }
     if (io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Enter)) setFullscreen(!m_fullscreen);
-        if (io.KeyCtrl && allowMouseCaptureToggle()) {
-            isRawMouseMotionEnabled() = !isRawMouseMotionEnabled();
-            setRawMouseMotion();
-        }
     }
+    const bool captureChord = io.KeyAlt && io.KeyCtrl;
+    if (captureChord && !m_captureChordHeld && allowMouseCaptureToggle()) {
+        isRawMouseMotionEnabled() = !isRawMouseMotionEnabled();
+        setRawMouseMotion();
+    }
+    m_captureChordHeld = captureChord;
 
     if (ImGui::IsKeyPressed(ImGuiKey_F1)) {  // Save to quick-save slot
         saveSaveState(buildSaveStateFilename(0));
@@ -1391,21 +1481,24 @@ void PCSX::GUI::endFrame() {
     auto L = *g_emulator->m_lua;
     L.getfield("DrawImguiFrame", LUA_GLOBALSINDEX);
     if (!L.isnil()) {
-        ScopedOnlyLog(this);
-        try {
-            L.pcall();
-            bool gotGLerror = false;
-            for (const auto& error : m_glErrors) {
+        ScopedOnlyLog scopedOnlyLog(this);
+        auto reportGLErrors = [this]() {
+            const auto errors = getGLerrors();
+            for (const auto& error : errors) {
                 m_luaConsole.addError(error);
                 if (g_system->getArgs().isLuaStdoutEnabled()) {
                     fputs(error.c_str(), stderr);
                     fputc('\n', stderr);
                 }
-                gotGLerror = true;
             }
-            m_glErrors.clear();
-            if (gotGLerror) throw("OpenGL error while running Lua code");
+            return !errors.empty();
+        };
+        try {
+            L.pcall();
+            if (reportGLErrors()) throw("OpenGL error while running Lua code");
         } catch (...) {
+            // Those that came before a Lua error, or the next shader callback gets them.
+            reportGLErrors();
             L.push("DrawImguiFrame");
             L.push();
             L.settable(LUA_GLOBALSINDEX);
@@ -1496,9 +1589,24 @@ void PCSX::GUI::announceConnectedControllers() {
     SDL_free(ids);
 }
 
+void PCSX::GUI::paceIdleFrame() {
+    if (m_idleSwapInterval <= 0) return;
+    const auto mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(m_window));
+    const float refreshRate = (mode && (mode->refresh_rate > 0.0f)) ? mode->refresh_rate : 60.0f;
+    const auto period = static_cast<uint64_t>(m_idleSwapInterval * 1000000000.0 / refreshRate);
+    const uint64_t elapsed = SDL_GetTicksNS() - m_lastIdleFrame;
+    // A swap that does wait can return a little early, and sleeping then could miss the next refresh.
+    if (elapsed < (period * 9 / 10)) SDL_DelayNS(period - elapsed);
+    m_lastIdleFrame = SDL_GetTicksNS();
+}
+
 void PCSX::GUI::update(bool vsync) {
     glDisable(GL_SCISSOR_TEST);
     endFrame();
+#ifndef __EMSCRIPTEN__
+    // A queued save state load also reads as not running, in the middle of the emulation.
+    if (!g_system->running() && !g_system->hasPendingSaveStateLoad()) paceIdleFrame();
+#endif
     // Pads init after GUI::init, so the first update() is when already-connected
     // controllers can be announced. Flush the ADDED events SDL queued at subsystem
     // init so startFrame doesn't notice them again.

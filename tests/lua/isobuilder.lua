@@ -991,7 +991,7 @@ local function audioDisc(out)
     local builder = PCSX.isoBuilder(out)
     builder:writeLicense()
     local root = builder:createRoot(1)
-    root:setXA {}
+    root:setXA{}
     builder:createFile(root, 'DATA.BIN', generateTestContent(5000))
     return builder, root
 end
@@ -1015,7 +1015,7 @@ function TestIsoBuilder:test_audioTracks()
     local entry3 = builder:createAudioFile(root, 'SECOND.DA', track3)
     local entry2 = builder:createAudioFile(root, 'FIRST.DA', track2)
     lu.assertEquals(entry2:getXAAttribs(), 0x4555)
-    entry2:setXA {}
+    entry2:setXA{}
     lu.assertEquals(entry2:getXAAttribs(), 0x4555)
     builder:close()
 
@@ -1076,8 +1076,7 @@ function TestIsoBuilder:test_audioTracks()
         lu.assertEquals(data:sub(1, 8), string.char(0, 0, 0, tag, 1, 0, 0, tag))
         lu.assertEquals(data:byte(bytes), tag)
         lu.assertEquals(data:sub(bytes + 1), string.rep('\0', size - bytes))
-        -- As in cuepregap.lua, audio sectors are read by their absolute position, 150 past the LBA.
-        local audio = iso:open(track:getLBA() + 150, size, 'RAW')
+        local audio = iso:open(track:getLBA(), size, 'RAW')
         lu.assertTrue(tostring(audio:read(size)) == data, 'audio read off the disc')
     end
     os.remove(base)
@@ -1102,7 +1101,10 @@ function TestIsoBuilder:test_audioDecoded()
                   le(44100, 4) .. le(2, 2) .. le(16, 2) .. 'data' .. le(#pcm, 4) .. pcm)
     local function decoder()
         return Support.File.ffmpegAudioFile(wav, {
-            channels = 'Stereo', endianness = 'Little', sampleFormat = 'S16', frequency = 44100,
+            channels = 'Stereo',
+            endianness = 'Little',
+            sampleFormat = 'S16',
+            frequency = 44100,
         })
     end
     local reference, chunks = decoder(), {}
@@ -1143,7 +1145,7 @@ function TestIsoBuilder:test_audioErrors()
     -- An output with something in it already would keep its tail.
     builder = audioDisc(Support.File.buffer())
     builder:addAudioTrack(audioContent(2352, 1), audioContent(2352 * 500, 2))
-    lu.assertErrorMsgContains("isn't empty", function() builder:close() end)
+    lu.assertErrorMsgContains('isn\'t empty', function() builder:close() end)
 end
 
 function TestIsoBuilder:test_audioOutputsAreTheirOwn()
@@ -1162,8 +1164,10 @@ function TestIsoBuilder:test_audioOutputsAreTheirOwn()
     -- Refusing a track must not have emptied its output.
     local data = Support.File.buffer()
     local builder = audioDisc(data)
-    for _, arguments in ipairs({ { nil, {} }, { audioContent(2352, 1), { pregap = -1 } },
-                                 { audioContent(2352, 1), { name = 'a"b' } }, { Support.File.open(path), {} } }) do
+    for _, arguments in ipairs({
+        { nil, {} }, { audioContent(2352, 1), { pregap = -1 } }, { audioContent(2352, 1), { name = 'a"b' } },
+        { Support.File.open(path), {} },
+    }) do
         lu.assertError(function() builder:addAudioTrack(arguments[1], path, arguments[2]) end)
         check()
     end
@@ -1227,12 +1231,9 @@ function TestIsoBuilder:test_audioChecksComeFirst()
         builder:addAudioTrack(audioContent(2352, 1), second)
         builder:createFile(root, 'FILE.BIN', Support.File.open(second))
     end)
-    refused("isn't empty", function(builder)
-        builder:addAudioTrack(audioContent(2352, 1), audioContent(2352, 2))
-    end)
-    refused('anchor', function(builder, root)
-        builder:createFile(root, 'FILE.BIN', audioContent(2048, 1)):setAnchorLBA(1)
-    end)
+    refused('isn\'t empty', function(builder) builder:addAudioTrack(audioContent(2352, 1), audioContent(2352, 2)) end)
+    refused('anchor',
+            function(builder, root) builder:createFile(root, 'FILE.BIN', audioContent(2048, 1)):setAnchorLBA(1) end)
     os.remove(first)
     os.remove(second)
 end
@@ -1240,16 +1241,20 @@ end
 -- A read-only output passes the emptiness check but can't be written; it is caught before anything is.
 function TestIsoBuilder:test_audioOutputMustBeWritable()
     local first, second = os.tmpname(), os.tmpname()
-    local keep = Support.File.open(first, 'TRUNCATE'); keep:write('precious'); keep:close()
-    local empty = Support.File.open(second, 'TRUNCATE'); empty:close()
+    local keep = Support.File.open(first, 'TRUNCATE');
+    keep:write('precious');
+    keep:close()
+    local empty = Support.File.open(second, 'TRUNCATE');
+    empty:close()
     local builder = audioDisc(Support.File.buffer())
     builder:addAudioTrack(audioContent(2352, 1), first)
-    builder:addAudioTrack(audioContent(2352, 2), Support.File.open(second))  -- read-only
+    builder:addAudioTrack(audioContent(2352, 2), Support.File.open(second)) -- read-only
     lu.assertErrorMsgContains('writable', function() builder:close() end)
     local check = Support.File.open(first)
     lu.assertEquals(tostring(check:read(100)), 'precious')
     check:close()
-    os.remove(first); os.remove(second)
+    os.remove(first);
+    os.remove(second)
 end
 
 -- A dangling symlink output and its target name are the same destination, and that shows before writing.
@@ -1263,11 +1268,10 @@ function TestIsoBuilder:test_audioOutputFollowsSymlinks()
     local builder = audioDisc(Support.File.buffer())
     builder:addAudioTrack(audioContent(2352, 1), link)
     -- The link and the name it points at are one destination, caught when the second track is added.
-    lu.assertErrorMsgContains('of its own', function()
-        builder:addAudioTrack(audioContent(2352, 2), target)
-    end)
+    lu.assertErrorMsgContains('of its own', function() builder:addAudioTrack(audioContent(2352, 2), target) end)
     lu.assertNil(io.open(target))
-    os.remove(link); os.remove(target)
+    os.remove(link);
+    os.remove(target)
 end
 
 -- An output can be empty and still be about to write somewhere else than at its start.
@@ -1284,7 +1288,7 @@ end
 function TestIsoBuilder:test_audioLayoutMustFit()
     local builder = audioDisc(Support.File.buffer())
     builder:addAudioTrack(audioContent(2352, 1), Support.File.buffer(), { pregap = 0xfffffff0 })
-    lu.assertErrorMsgContains("don't fit", function() builder:close() end)
+    lu.assertErrorMsgContains('don\'t fit', function() builder:close() end)
 end
 
 function TestIsoBuilder:test_audioIOErrors()
@@ -1297,4 +1301,29 @@ function TestIsoBuilder:test_audioIOErrors()
     builder = audioDisc(Support.File.buffer())
     builder:addAudioTrack(audioContent(2352, 1), '/dev/full')
     lu.assertErrorMsgContains('failed writing', function() builder:close() end)
+end
+
+function TestIsoBuilder:test_treeKeepsBuilderAlive()
+    local weak = setmetatable({}, { __mode = 'v' })
+    local function build()
+        local builder = PCSX.isoBuilder(Support.File.buffer())
+        weak.builder = builder
+        local root = builder:createRoot(1)
+        builder:createFile(root, 'A.BIN', Support.File.buffer())
+        return root:firstChild()
+    end
+    local file = build()
+    local name = file:getName()
+    collectgarbage()
+    collectgarbage()
+    lu.assertNotNil(weak.builder)
+    file:setHidden(true)
+    lu.assertTrue(file:isHidden())
+    lu.assertEquals(file:getName(), name)
+end
+
+function TestIsoBuilder:test_toBCD()
+    lu.assertEquals(PCSX.isoTools.toBCD(0), 0)
+    lu.assertEquals(PCSX.isoTools.toBCD(59), 0x59)
+    for _, value in ipairs({ -1, math.huge, 0 / 0 }) do lu.assertFalse((pcall(PCSX.isoTools.toBCD, value))) end
 end

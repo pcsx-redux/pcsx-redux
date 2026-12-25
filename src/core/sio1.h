@@ -109,6 +109,9 @@ class SIO1 {
             startConnection();
             m_fifo = newFifo;
             m_sio1fifo.setFile(new Fifo());
+            // The last peer may have left in the middle of a message.
+            m_decodeState = READ_SIZE;
+            messageSize = 0;
         }
     }
 

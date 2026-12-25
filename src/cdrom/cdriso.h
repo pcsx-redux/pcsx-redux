@@ -65,8 +65,8 @@ class CDRIso {
     bool readCDDA(const IEC60908b::MSF msf, unsigned char* buffer);
     PPF* getPPF() { return &m_ppf; }
 
-    unsigned m_cdrIsoMultidiskCount;
-    unsigned m_cdrIsoMultidiskSelect;
+    unsigned m_cdrIsoMultidiskCount = 1;
+    unsigned m_cdrIsoMultidiskSelect = 0;
 
     bool CheckSBI(const uint8_t* time);
     bool hasSBI() const { return sbicount != 0; }
@@ -137,6 +137,7 @@ class CDRIso {
     struct compr_img_t {
         unsigned char buff_raw[16][2352];
         unsigned char buff_compressed[2352 * 16 + 100];
+        uint64_t base;  // what the offsets in index_table count from
         unsigned int* index_table;
         unsigned int index_len;
         unsigned int block_shift;
@@ -166,6 +167,7 @@ class CDRIso {
     };
 
     ECMFILELUT* m_ecm_savetable = nullptr;
+    static constexpr uint32_t ECM_SAVETABLE_SIZE = 75 * 80 * 60;  // 80MIN CD
 
     static inline const size_t ECM_SECTOR_SIZE[4] = {1, 2352, 2336, 2336};
 
@@ -191,6 +193,15 @@ class CDRIso {
     PPF m_ppf;
 
     void decodeRawSubData();
+    // Forgets what a sidecar parser that gives up left behind.
+    void clearTracks() {
+        m_numtracks = 0;
+        for (auto& i : m_ti) i = {};
+        m_subChanMixed = false;
+        m_subChanRaw = false;
+        m_cddaBigEndian = false;
+        m_pregapOffset = 0;
+    }
     bool parsetoc(const char* isofile);
     bool parsecue(const char* isofile);
     bool parseccd(const char* isofile);
@@ -198,16 +209,17 @@ class CDRIso {
     bool handlepbp(const char* isofile);
     bool handlecbin(const char* isofile);
     bool handleecm(const char* isoname, IO<File> cdh, int32_t* accurate_length);
-    bool opensubfile(const char* isoname);
-    bool opensbifile(const char* isoname);
+    bool opensubfile(const std::filesystem::path& isoname);
+    bool opensbifile(std::filesystem::path isoname);
 
-    bool LoadSBI(const char* filename);
+    bool LoadSBI(const std::filesystem::path& filename);
 
     ssize_t cdread_normal(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t cdread_sub_mixed(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t cdread_compressed(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t cdread_2048(IO<File> f, unsigned int base, void* dest, int sector);
     ssize_t ecmDecode(IO<File> f, unsigned int base, void* dest, int sector);
+    uint32_t ecmLength(IO<File> f);
 
     void printTracks();
     void UnloadSBI();

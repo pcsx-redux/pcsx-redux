@@ -56,8 +56,7 @@ typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("loop"), 9> LoopPtr;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("on"), 10> On;
 // Is the channel stopped? A sample can still be playing, in the ADSR release phase.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("stop"), 11> Stop;
-// Can reverb be applied to this channel? The control register bit must be set for it to become
-// active.
+// Does this channel feed the reverb? Its EON bit, as last written.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("reverb"), 12> Reverb;
 // Current PSX pitch.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("act_freq"), 13> ActFreq;
@@ -75,15 +74,14 @@ typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("mute"), 18> Mute;
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("right_volume"), 19> RightVolume;
 // Right PSX volume value (savestate mirror of VoiceVolume).
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("right_vol_raw"), 20> RightVolRaw;
-// Raw pitch (0...3fff).
+// Pitch register, as written.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("raw_pitch"), 21> RawPitch;
 // Debug IRQ-done flag.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("irq_done"), 22> IrqDone;
 // Last decoding info.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("s_1"), 23> s_1;
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("s_2"), 24> s_2;
-// Reverb active flag.
-typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("rvb_active"), 25> RVBActive;
+// Skip ID 25, a reverb flag latched at key-on.
 // Reverb offset.
 // Reverb repeat.
 // Noise active flag.
@@ -96,7 +94,7 @@ typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("solo"), 31> Solo;
 // Skip ID 32.
 typedef Protobuf::Message<TYPESTRING("ChannelData"), New, SBPos, spos, sinc, SB, sval, StartPtr, CurrPtr, LoopPtr, On,
                           Stop, Reverb, ActFreq, UsedFreq, LeftVolume, LeftVolRaw, IgnoreLoop, Mute, RightVolume,
-                          RightVolRaw, RawPitch, IrqDone, s_1, s_2, RVBActive, Noise, FMod, Solo>
+                          RightVolRaw, RawPitch, IrqDone, s_1, s_2, Noise, FMod, Solo>
     Data;
 }  // namespace Chan
 
@@ -115,10 +113,6 @@ struct REVERBInfo {
 
     int VolLeft;
     int VolRight;
-    int lastWetLeft;
-    int lastWetRight;
-    int wetLeft;
-    int wetRight;
 
     int FB_SRC_A;     // (offset)
     int FB_SRC_B;     // (offset)

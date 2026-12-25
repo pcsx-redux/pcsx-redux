@@ -25,9 +25,13 @@
 #include <cmath>
 
 #include "GL/gl3w.h"
+#include "cdrom/cdriso.h"
+#include "cdrom/iso9660-reader.h"
+#include "core/cdrom.h"
 #include "core/cdromlogger.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
+#include "fmt/format.h"
 #include "gui/gui.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -345,6 +349,139 @@ void PCSX::Widgets::CDRomViewer::drawDisc(GUI *gui) {
     handlePanZoom(io, dimensions);
 }
 
+void PCSX::Widgets::CDRomViewer::drawDriveStatus() {
+    auto *cdrom = g_emulator->m_cdrom.get();
+    auto iso = cdrom->getIso();
+    if (iso != m_indexedIso.lock()) {
+        m_index = {};
+        m_indexedIso = iso;
+        if (iso && !iso->failed()) {
+            ISO9660Reader reader(iso);
+            m_index = ISO9660Index(reader);
+        }
+    }
+
+    if (!ImGui::BeginTable("Drive", 2, ImGuiTableFlags_SizingFixedFit)) return;
+    ImGui::TableSetupColumn("name");
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+    auto row = [](const char *name, const std::string &value) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("%s", name);
+        ImGui::TableNextColumn();
+        ImGui::TextWrapped("%s", value.c_str());
+    };
+    // Positions count from 00:00:00. The filesystem counts from 00:02:00.
+    auto position = [](const IEC60908b::MSF &msf) {
+        const int lba = int(msf.toLBA()) - 150;
+        return fmt::format("{:02}:{:02}:{:02}  LBA {}", msf.m, msf.s, msf.f, lba);
+    };
+
+    row(_("Disc"), !iso || iso->failed()         ? std::string(_("None"))
+                   : cdrom->getCDRomID().empty() ? std::string(_("Mounted"))
+                   : cdrom->getCDRomLabel().empty()
+                       ? cdrom->getCDRomID()
+                       : fmt::format("{} ({})", cdrom->getCDRomID(), cdrom->getCDRomLabel()));
+    // The core notices that a scheduled close is due on its next access, which isn't ours to make.
+    const bool lidCloseDue = cdrom->m_lidCloseScheduled &&
+                             (int32_t(cdrom->m_lidCloseAtCycles - uint32_t(g_emulator->m_cpu->m_regs.cycle)) <= 0);
+    const bool lidOpen = cdrom->m_lidOpen && !lidCloseDue;
+    // Playing and seeking don't need the motor flag set.
+    const bool active = (cdrom->m_status != CDRom::Status::Idle) ||
+                        (cdrom->m_readingType != CDRom::ReadingType::None) ||
+                        (cdrom->m_readingState != CDRom::ReadingState::None);
+    const bool motorOn = cdrom->m_motorOn || active || (lidCloseDue && iso && !iso->failed());
+    row(_("Lid"), lidOpen ? _("Open") : _("Closed"));
+    row(_("Motor"), !motorOn                                 ? _("Off")
+                    : cdrom->m_speed == CDRom::Speed::Double ? _("On, double speed")
+                                                             : _("On, single speed"));
+
+    const char *activity = _("Idle");
+    switch (cdrom->m_status) {
+        case CDRom::Status::Idle:
+            // A read or a play has been asked for, and its seek hasn't started.
+            if (cdrom->m_readingState != CDRom::ReadingState::None) activity = _("Starting");
+            break;
+        case CDRom::Status::ReadingData:
+            activity =
+                cdrom->m_readingType == CDRom::ReadingType::Streaming ? _("Reading (ReadS)") : _("Reading (ReadN)");
+            break;
+        case CDRom::Status::Seeking:
+            activity = cdrom->m_strictStalled ? _("Stuck on an unreadable sector") : _("Seeking");
+            break;
+        case CDRom::Status::PlayingCDDA:
+            activity = _("Playing audio");
+            break;
+        case CDRom::Status::Skipping:
+            activity = cdrom->m_skipBackward ? _("Skipping backward") : _("Skipping forward");
+            break;
+    }
+    row(_("Activity"), activity);
+
+    auto command = [cdrom](const CDRom::QueueElement &element) {
+        auto text = fmt::format("{:02X}h {}", element.value, cdrom->commandName(element.value));
+        for (unsigned i = 0; i < element.payloadSize; i++)
+            text += fmt::format("{}{:02X}", i ? "," : " ", element.payload[i]);
+        return text;
+    };
+    // The element stays behind once the command is done.
+    const bool executing =
+        !cdrom->m_commandExecuting.empty() && g_emulator->m_cpu->isScheduled(PCSX::Schedule::CDRCOMMANDS);
+    row(_("Command"), executing ? command(cdrom->m_commandExecuting) : _("None in progress"));
+    row(_("Queued"), cdrom->m_commandFifo.hasValue ? command(cdrom->m_commandFifo) : _("None"));
+    row(_("Last started"), cdrom->m_lastCommand.hasValue ? command(cdrom->m_lastCommand) : _("None"));
+
+    const auto &response = cdrom->m_responseFifo[0];
+    if (response.valueEmpty()) {
+        row(_("Interrupt"), _("None pending"));
+    } else {
+        auto text = fmt::format("INT{}", response.value & 7);
+        for (unsigned i = 0; i < response.payloadSize; i++) text += fmt::format(" {:02X}", response.payload[i]);
+        row(_("Interrupt"), text);
+    }
+
+    // Once a sector has been read or played, the position is the one after it. During the seek of a read or a
+    // play, it is already where the seek ends.
+    auto head = cdrom->m_currentPosition;
+    if (cdrom->m_pastSector && (head.toLBA() != 0)) head = IEC60908b::MSF(head.toLBA() - 1);
+    row(_("Head"),
+        fmt::format("{}{}", position(head), cdrom->m_status == CDRom::Status::Seeking ? _(" (seeking)") : ""));
+    const uint32_t sector = head.toLBA() - 150;
+    const auto *file = head.toLBA() >= 150 ? m_index.find(sector) : nullptr;
+    row(_("File"),
+        file ? fmt::format(f_("{}, sector {} of {}"), file->path, sector - file->lba + 1, file->sectors) : _("None"));
+    row(_("Seek target"), fmt::format("{}{}", position(cdrom->m_seekPosition),
+                                      cdrom->m_setLocPending ? _(" (set, not sought yet)") : ""));
+
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::TextDisabled("%s", _("Mode"));
+    ImGui::TableNextColumn();
+    ImGui::Text("%02Xh", cdrom->m_mode);
+    static const std::pair<uint8_t, std::function<const char *()>> c_modeBits[] = {
+        {0x80, l_("Double speed")},
+        {0x40, l_("XA-ADPCM to the SPU")},
+        {0x20, l_("Sectors of 924h bytes")},
+        {0x10, l_("Sectors of 918h bytes")},
+        {0x08, l_("XA filter")},
+        {0x04, l_("Report while playing")},
+        {0x02, l_("Pause at the end of a track")},
+        {0x01, l_("Read audio sectors")},
+    };
+    for (const auto &[bit, name] : c_modeBits) {
+        const bool set = cdrom->m_mode & bit;
+        ImGui::BeginDisabled(!set);
+        ImGui::TextWrapped("%02Xh %s", bit, name());
+        ImGui::EndDisabled();
+    }
+    row(_("XA filter"), fmt::format(f_("file {}, channel {}"), cdrom->m_filterFile, cdrom->m_filterChannel));
+    row(_("Data FIFO"), fmt::format(f_("{} of {} bytes read"), cdrom->m_dataFIFOIndex, cdrom->m_dataFIFOSize));
+    row(_("Secret unlock"), cdrom->m_unlock.m_unlocked ? std::string(_("Unlocked"))
+                            : cdrom->m_unlock.m_step ? fmt::format(f_("Step {} of 7"), unsigned(cdrom->m_unlock.m_step))
+                                                     : std::string(_("Locked")));
+    ImGui::EndTable();
+}
+
 void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
     bool openDataColorPicker = false;
     bool openAudioColorPicker = false;
@@ -362,6 +499,7 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
                 if (ImGui::MenuItem(_("Reset view"))) resetView();
                 ImGui::Separator();
                 ImGui::MenuItem(_("Polar disc layout"), nullptr, &m_polarMode);
+                ImGui::MenuItem(_("Show drive status"), nullptr, &m_showDriveStatus);
                 ImGui::Separator();
                 ImGui::MenuItem(_("Show data reads"), nullptr, &m_showData);
                 ImGui::MenuItem(_("Show audio (CDDA)"), nullptr, &m_showAudio);
@@ -396,6 +534,14 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
                 }
             }
             ImGui::EndMenuBar();
+        }
+        if (m_showDriveStatus) {
+            if (ImGui::BeginChild("DriveStatus", ImVec2(ImGui::GetFontSize() * 26.0f, 0.0f),
+                                  ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX)) {
+                drawDriveStatus();
+            }
+            ImGui::EndChild();
+            ImGui::SameLine();
         }
         drawDisc(gui);
     }

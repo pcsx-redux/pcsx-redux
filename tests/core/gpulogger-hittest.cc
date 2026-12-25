@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <initializer_list>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -36,24 +35,11 @@
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
+#include "tests/test-system.h"
 
 namespace {
 
-class TestSystem final : public PCSX::System {
-  public:
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-};
+using PCSX::Tests::TestSystem;
 
 constexpr uint32_t xy(int x, int y) { return (uint32_t(y & 0xffff) << 16) | uint32_t(x & 0xffff); }
 constexpr uint32_t c_white = 0xffffff;
@@ -569,4 +555,71 @@ TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
     auto nop = dynamic_cast<PCSX::GPU::Nop*>(&*it);
     ASSERT_NE(nop, nullptr);
     EXPECT_EQ(nop->raw, 0x03123456u);
+}
+
+// U and V are 8 bits: a flipped rectangle counts down through 0, and reads from both ends of its page.
+TEST_F(GPULoggerHitTest, FlippedRectangleReadsBothEndsOfThePage) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0xe1003100});                            // X and Y flip, 15-bit texels, page at 0, 0
+    gp0({0x75808080, xy(100, 100), 0x00000000});  // 8x8 from U = 0, V = 0
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
+    auto reads = [&](int x, int y) {
+        bool found = false;
+        rect->getVertices(
+            [&](auto a, auto b, auto c) {
+                // Two triangles make a rectangle, so each has its bounds.
+                const auto [x0, x1] = std::minmax({int(a.x()), int(b.x()), int(c.x())});
+                const auto [y0, y1] = std::minmax({int(a.y()), int(b.y()), int(c.y())});
+                found |= (x >= x0) && (x < x1) && (y >= y0) && (y < y1);
+            },
+            PCSX::GPU::Logged::PixelOp::READ);
+        return found;
+    };
+    // U goes 1, 0, 255 to 250, and V goes 0, 255 to 249.
+    for (int y : {0, 249, 255}) {
+        for (int x : {0, 1, 250, 255}) EXPECT_TRUE(reads(x, y)) << x << ", " << y;
+        for (int x : {2, 249, 256}) EXPECT_FALSE(reads(x, y)) << x << ", " << y;
+    }
+    for (int y : {1, 248, 256}) EXPECT_FALSE(reads(0, y)) << y;
+}
+
+// Two texels of a 4-bit page are less than a word of VRAM, and still a read of it.
+TEST_F(GPULoggerHitTest, FlippedRectangleReadsPartOfAWord) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0xe1001000});                            // X flip, 4-bit texels, page at 0, 0
+    gp0({0x75808080, xy(100, 100), 0x00000000});  // 8x8 from U = 0, V = 0
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
+    auto reads = [&](int x) {
+        bool found = false;
+        rect->getVertices(
+            [&](auto a, auto b, auto c) {
+                const auto [x0, x1] = std::minmax({int(a.x()), int(b.x()), int(c.x())});
+                const auto [y0, y1] = std::minmax({int(a.y()), int(b.y()), int(c.y())});
+                found |= (x >= x0) && (x < x1) && (y0 <= 0) && (y1 > 0);
+            },
+            PCSX::GPU::Logged::PixelOp::READ);
+        return found;
+    };
+    // U goes 1, 0, 255 to 250.
+    for (int x : {0, 62, 63}) EXPECT_TRUE(reads(x)) << x;
+    for (int x : {1, 61, 64}) EXPECT_FALSE(reads(x)) << x;
+}
+
+TEST_F(GPULoggerHitTest, RectangleWithoutWidthReadsNothing) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0xe1001000});                                       // X flip, 4-bit texels, page at 0, 0
+    gp0({0x65808080, xy(100, 100), 0x00000001, 8u << 16});  // 0x8 from U = 1
+    PCSX::GPU::Logged* rect = nullptr;
+    for (auto& n : logger()->frameLog()) rect = &n;
+    ASSERT_NE(rect, nullptr);
+    int triangles = 0;
+    rect->getVertices([&](auto, auto, auto) { triangles++; }, PCSX::GPU::Logged::PixelOp::READ);
+    EXPECT_EQ(triangles, 0);
 }

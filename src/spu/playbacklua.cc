@@ -26,6 +26,7 @@
 #include <string>
 
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 #include "spu/sdlaudio.h"
 
 namespace {
@@ -105,15 +106,6 @@ void spuDestroySound(LuaSound* sound) { delete sound; }
 void spuStopSound(LuaSound* sound) { sound->sound->stop(); }
 bool spuSoundIsPlaying(LuaSound* sound) { return sound->sound->isPlaying(); }
 void spuSetSoundGain(LuaSound* sound, float gain) { sound->sound->setGain(gain); }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

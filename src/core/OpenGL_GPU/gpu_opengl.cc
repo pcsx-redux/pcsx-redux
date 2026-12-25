@@ -35,7 +35,6 @@
 std::unique_ptr<PCSX::GPU> PCSX::GPU::getOpenGL() { return std::unique_ptr<PCSX::GPU>(new PCSX::OpenGL_GPU()); }
 
 void PCSX::OpenGL_GPU::resetBackend() {
-    m_gpustat = 0x14802000;
     m_setMask = false;
     m_checkMask = false;
     m_maskDirty = true;
@@ -197,11 +196,6 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
         // We always apply a 0.5 offset in addition to the drawing offsets, to cover up OpenGL inaccuracies
         uniform vec2 u_vertexOffsets = vec2(+0.5, +0.5);
 
-        // 1 when 2MB of VRAM is fitted, in which case texpage bit 11 is the
-        // high bit of the texture page Y instead of the (unused) texture
-        // disable bit.
-        uniform int u_texpage2MB = 0;
-
         void main() {
            // Normalize coords to [0, 2]. The VRAM is 1024x1024, so the halves
            // are 512 and 512.
@@ -235,7 +229,7 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
            } else {
                texMode = (inTexpage >> 7) & 3;
                texCoords = inUV;
-               int texpageY = ((inTexpage >> 4) & 0x1) | (((inTexpage >> 11) & u_texpage2MB) << 1);
+               int texpageY = ((inTexpage >> 4) & 0x1) | (((inTexpage >> 11) & 1) << 1);
                texpageBase = ivec2((inTexpage & 0xf) * 64, texpageY * 256);
                clutBase = ivec2((inClut & 0x3f) * 16, inClut >> 6);
            }
@@ -299,10 +293,11 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
         uniform sampler2D u_vramTex;
         uniform vec4 u_blendFactors;
         uniform vec4 u_blendFactorsIfOpaque = vec4(1.0, 1.0, 1.0, 0.0);
-        // 511 when only the lower bank is addressable (1MB, or 2MB with the
-        // GP1(09h) gate closed - the upper rows then mirror onto the lower
-        // ones), 1023 when the full 2MB is reachable.
+        // 511 with the GP1(09h) gate closed, where the upper rows mirror onto
+        // the lower ones, and 1023 with it open.
         uniform int u_vramMaskY = 511;
+        // 1 with the gate open and only 1MB fitted: the upper half reads as all ones.
+        uniform int u_openBus = 0;
         // 480i with GP0(E1h).10 clear: the VRAM row parity not to write, or -1.
         uniform int u_skipParity = -1;
         // GP0(E6h). The mask bit is stored in alpha. With check-mask on, u_maskTex holds the
@@ -317,6 +312,7 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
 
         vec4 sampleVRAM(ivec2 coords) {
             coords &= ivec2(1023, u_vramMaskY); // Out-of-bounds VRAM accesses wrap
+            if (u_openBus != 0 && coords.y > 511) return vec4(1.0);
             return texelFetch(u_vramTex, coords, 0);
         }
 
@@ -402,6 +398,24 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
             return ret;
         }
 
+        ivec2 window(ivec2 uv) {
+            return (uv & u_texWindow.xy) | u_texWindow.zw;
+        }
+
+        // The texel of a rectangle's pixel, texture window included. affine1 is the rectangle's position and
+        // its first U and V, affine2.xy its flips. See SoftRenderer::drawSprite for the pairs of pixels.
+        ivec2 rectUV() {
+            ivec2 p = ivec2(gl_FragCoord.xy) - drawOffset - affine1.xy;
+            int u = affine2.x != 0 ? (affine1.z | 1) - p.x : affine1.z + p.x;
+            int v = affine2.y != 0 ? affine1.w - p.y : affine1.w + p.y;
+            bool second = affine2.x == 0 && (affine1.z & p.x & 1) != 0;
+            if (second) u--;
+            ivec2 uv = window(ivec2(u, v) & ivec2(0xff));
+            int cacheLineMask = (16 >> min(texMode, 2)) - 1;
+            if (second && ((uv.x + 1) & cacheLineMask) != 0) uv.x++;
+            return uv;
+        }
+
         void main() {
            if ((int(gl_FragCoord.y) & 1) == u_skipParity) discard;
            if (u_checkMask != 0 && texelFetch(u_maskTex, ivec2(gl_FragCoord.xy), 0).a >= 0.5) discard;
@@ -412,9 +426,14 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
            }
 
            // Fix up UVs and apply texture window
-           // Triangles walk their UVs like the GPU; rectangles map texels to pixels one to one.
-           ivec2 UV = affine0.y > 0 ? affineUV() : ivec2(floor(texCoords + vec2(0.0001, 0.0001))) & ivec2(0xff);
-           UV = (UV & u_texWindow.xy) | u_texWindow.zw;
+           ivec2 UV;
+           if (affine0.y > 0) { // Triangles walk their UVs like the GPU
+               UV = window(affineUV());
+           } else if (affine0.y < 0) {
+               UV = rectUV();
+           } else {
+               UV = window(ivec2(floor(texCoords + vec2(0.0001, 0.0001))) & ivec2(0xff));
+           }
 
            if (texMode == 0) { // 4bpp texture
                ivec2 texelCoord = ivec2(UV.x >> 2, UV.y) + texpageBase;
@@ -471,7 +490,7 @@ int PCSX::OpenGL_GPU::initBackend(UI *ui) {
     m_blendFactorsLoc = OpenGL::uniformLocation(m_program, "u_blendFactors");
     m_blendFactorsIfOpaqueLoc = OpenGL::uniformLocation(m_program, "u_blendFactorsIfOpaque");
     m_vramMaskYLoc = OpenGL::uniformLocation(m_program, "u_vramMaskY");
-    m_texpage2MBLoc = OpenGL::uniformLocation(m_program, "u_texpage2MB");
+    m_openBusLoc = OpenGL::uniformLocation(m_program, "u_openBus");
     m_skipParityLoc = OpenGL::uniformLocation(m_program, "u_skipParity");
     m_skipParity = s_skipParityUnknown;
     m_vramConfigDirty = true;
@@ -606,11 +625,6 @@ void PCSX::OpenGL_GPU::setLinearFiltering() {
 
 int PCSX::OpenGL_GPU::shutdown() { return 0; }
 
-uint32_t PCSX::OpenGL_GPU::readStatusInternal() {
-    return 0b01011110100000000000000000000000;
-    // return m_gpustat;
-}
-
 bool PCSX::OpenGL_GPU::configure() {
     bool changed = false;
 
@@ -626,7 +640,7 @@ bool PCSX::OpenGL_GPU::configure() {
             m_blendFactorsLoc = OpenGL::uniformLocation(m_program, "u_blendFactors");
             m_blendFactorsIfOpaqueLoc = OpenGL::uniformLocation(m_program, "u_blendFactorsIfOpaque");
             m_vramMaskYLoc = OpenGL::uniformLocation(m_program, "u_vramMaskY");
-            m_texpage2MBLoc = OpenGL::uniformLocation(m_program, "u_texpage2MB");
+            m_openBusLoc = OpenGL::uniformLocation(m_program, "u_openBus");
             m_skipParityLoc = OpenGL::uniformLocation(m_program, "u_skipParity");
             m_skipParity = s_skipParityUnknown;
             m_vramConfigDirty = true;
@@ -700,8 +714,8 @@ bool PCSX::OpenGL_GPU::configure() {
               "field being displayed, which makes moving images comb. Timing is unchanged."));
 
         ImGui::Checkbox(_("Edit OpenGL GPU shaders"), &m_shaderEditor.m_show);
-        ImGui::End();
     }
+    ImGui::End();
 
     return changed;
 }
@@ -829,6 +843,10 @@ void PCSX::OpenGL_GPU::vblank(bool fromGui) {
     if (!fromGui) m_gui->flip();  // Set up offscreen framebuffer before rendering
 
     m_gui->m_offscreenShaderEditor.render(m_gui, texture, {startX, startY}, {width, height}, m_gui->getRenderSize());
+
+    // A vsync can come in the middle of a block, and the program goes on writing to the GPU until the block ends.
+    // The GUI only takes over then.
+    if (!fromGui) setOpenGLContext();
 }
 
 // Push the VRAM fitment / bank gate state down to the shaders. Called from
@@ -838,13 +856,11 @@ void PCSX::OpenGL_GPU::pushVRAMConfig() {
     if (!m_vramConfigDirty) return;
     m_vramConfigDirty = false;
 
-    const bool fitted = vram2MBFitted();
     m_program.use();
-    // The upper bank is only addressable with 2MB fitted and the gate open.
-    // Otherwise Y folds back into the lower 512 rows, which is what silicon
-    // does and what resolveVramY() applies on the transfer paths.
-    glUniform1i(m_vramMaskYLoc, (fitted && vram2MBGateOpen()) ? 1023 : 511);
-    glUniform1i(m_texpage2MBLoc, fitted ? 1 : 0);
+    // With the gate closed Y folds back into the lower 512 rows, which is what
+    // silicon does and what resolveVramY() applies on the transfer paths.
+    glUniform1i(m_vramMaskYLoc, vram2MBGateOpen() ? 1023 : 511);
+    glUniform1i(m_openBusLoc, (vram2MBGateOpen() && !vram2MBFitted()) ? 1 : 0);
 }
 
 void PCSX::OpenGL_GPU::pushMaskConfig() {
@@ -1314,12 +1330,23 @@ void PCSX::OpenGL_GPU::drawRectTextured(int x, int y, int w, int h, uint32_t col
     maybeRenderBatch<6>();
     // Bits 14 and 15 of the vertex texpage are our own flags: rectangles are textured and never dithered.
     const uint32_t texpage = m_rectTexpage & ~(Vertex::c_untexturedPrimitiveTexpage | Vertex::c_ditherTexpage);
+    const unsigned first = m_vertexCount;
     m_vertices[m_vertexCount++] = Vertex(x, y, color, clut, texpage, u, v);
     m_vertices[m_vertexCount++] = Vertex(x + w, y, color, clut, texpage, u + w, v);
     m_vertices[m_vertexCount++] = Vertex(x + w, y + h, color, clut, texpage, u + w, v + h);
     m_vertices[m_vertexCount++] = Vertex(x + w, y + h, color, clut, texpage, u + w, v + h);
     m_vertices[m_vertexCount++] = Vertex(x, y + h, color, clut, texpage, u, v + h);
     m_vertices[m_vertexCount++] = Vertex(x, y, color, clut, texpage, u, v);
+    for (unsigned i = first; i < m_vertexCount; i++) {
+        auto &affine = m_vertices[i].affine;
+        affine[1] = -1;  // affine0.y, see rectUV() in the fragment shader
+        affine[4] = x;
+        affine[5] = y;
+        affine[6] = u;
+        affine[7] = v;
+        affine[8] = (m_rectTexpage >> 12) & 1;
+        affine[9] = (m_rectTexpage >> 13) & 1;
+    }
 }
 
 void PCSX::OpenGL_GPU::drawPixel(int x, int y, uint32_t color) {
@@ -1764,6 +1791,12 @@ void PCSX::OpenGL_GPU::write1(CtrlReset *) {
     // TODO: This should perform some more operations
     // GP1(00h) clears GP0(E1h), DFE included.
     m_drawToDisplay = false;
+    m_rectTexpage = 0;
+    setTexWindow(0);
+    m_drawAreaLeft = m_drawAreaTop = m_drawAreaRight = m_drawAreaBottom = 0;
+    updateDrawArea();
+    DrawingOffset offset(0);
+    write0(&offset);
     setMaskBits(false, false);
     m_display.reset();
     setDisplayEnable(false);

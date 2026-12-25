@@ -173,6 +173,7 @@
     <ClInclude Include="..\..\src\support\ansi-sgr.h" />
     <ClInclude Include="..\..\src\support\strings-helpers.h" />
     <ClInclude Include="..\..\src\support\tool-args.h" />
+    <ClInclude Include="..\..\src\support\tool-output.h" />
     <ClInclude Include="..\..\src\support\protobuf.h" />
     <ClInclude Include="..\..\src\support\settings.h" />
     <ClInclude Include="..\..\src\support\sharedmem.h" />

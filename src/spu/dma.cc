@@ -31,7 +31,7 @@
 void PCSX::SPU::impl::armCaptureIrq() {
     auto& cpu = PCSX::g_emulator->m_cpu;
     const uint32_t addr = static_cast<uint32_t>(spuIrq) << 3;
-    if (!(m_ctrlShadow & ControlFlags::IRQEnable) || addr == 0 || addr >= 0x1000) {
+    if (!irqEnabled(m_ctrlShadow) || addr == 0 || addr >= 0x1000) {
         cpu->unschedule(Schedule::SPUIRQ);
         return;
     }
@@ -104,6 +104,7 @@ void PCSX::SPU::impl::writeDMAMem(uint16_t* mainMem, int size) {
     // The mixer reads sound RAM as it plays: it has to have played everything before this
     // cycle from the old contents.
     catchUp(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    settleWalks(PCSX::g_emulator->m_cpu->m_regs.cycle);
     std::lock_guard<std::mutex> lock(cbMtx);
 
     for (int i = 0; i < size; i++) {

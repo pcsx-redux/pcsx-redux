@@ -109,10 +109,12 @@ typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("next_slot_branch_pc"), 
 // Set by every save made since the i-cache keeps one tag per line. Without it, icache_addr holds the
 // older per-word addresses and is converted on load.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("icache_line_tags"), 27> ICacheLineTags;
+// Set by every save made since the recompilers keep their load in flight in delay_slot_info_1 and 2 too.
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("has_load_in_flight"), 28> HasLoadInFlight;
 typedef Protobuf::Message<TYPESTRING("Registers"), GPR, CP0, CP2D, CP2C, PC, Code, Cycle, ScheduleMask, ICacheAddr,
                           ICacheCode, NextIsDelaySlot, DelaySlotInfo1, DelaySlotInfo2, CurrentDelayedLoad,
                           ScheduleTargetsField, InISR, MulDivReady, GteReady, GtePending1, GtePending2, GtePending3,
-                          GtePendingCount, NextIsBranchSlot, NextSlotBranchPC, ICacheLineTags>
+                          GtePendingCount, NextIsBranchSlot, NextSlotBranchPC, ICacheLineTags, HasLoadInFlight>
     Registers;
 typedef Protobuf::MessageField<Registers, TYPESTRING("registers"), 4> RegistersField;
 
@@ -215,21 +217,23 @@ typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("ended"), 16> ECPEnded;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("untracked"), 17> ECPUntracked;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keyOnBlock"), 18> ECPKeyOnBlock;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keyOnLoop"), 19> ECPKeyOnLoop;
+// Where the walk is in the block: halfwords read in bits 0 to 7, output samples before the
+// first envelope step in 16 to 23. Bit 24 marks the field present, bit 25 a voice about to end.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("readout"), 20> ECPReadout;
 typedef Protobuf::Message<TYPESTRING("EnvelopeCheckpoint"), ECPKeyOnCycle, ECPServiceSample, ECPKeyOffCycle, ECPKeyedOn,
                           ECPCachedSample, ECPCachedState, ECPCachedVol, ECPCachedFraction, ECPCachedOn, ECPBlock,
                           ECPLoop, ECPIgnoreLoop, ECPLeft, ECPPos, ECPPitchStep, ECPEnded, ECPUntracked, ECPKeyOnBlock,
-                          ECPKeyOnLoop>
+                          ECPKeyOnLoop, ECPReadout>
     EnvelopeCheckpoint;
 typedef Protobuf::RepeatedField<EnvelopeCheckpoint, 24, TYPESTRING("envelopeCheckpoint"), 21> EnvelopeCheckpoints;
 
-// The reverb resampling FIR (SPU::ReverbUnit): the 39-tap input history, the 20-tap output
-// history, and the L/R parity. A state saved without them loads all zeroes, a reset filter.
+// The reverb resampling FIR (SPU::ReverbUnit): the 39-tap input history and the 20-tap output
+// history. A state saved without them loads all zeroes, a reset filter.
 typedef Protobuf::RepeatedField<Protobuf::Int32, 39, TYPESTRING("reverbFirInL"), 22> SPUReverbFirInL;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 39, TYPESTRING("reverbFirInR"), 23> SPUReverbFirInR;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 20, TYPESTRING("reverbFirOutL"), 24> SPUReverbFirOutL;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 20, TYPESTRING("reverbFirOutR"), 25> SPUReverbFirOutR;
-typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("reverbAltLeftTick"), 26> SPUReverbAltLeftTick;
-typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("reverbCallCount"), 27> SPUReverbCallCount;
+// Skip IDs 26 and 27, which side of the reverb was next: that follows from the sample position.
 // The reverb work-area address (REVERBInfo::CurrAddr), in samples. Zero in a state saved without it.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("reverbCurrAddr"), 28> SPUReverbCurrAddr;
 // The noise clock's position in its period, in samples. Older states carry noiseCount instead.
@@ -251,13 +255,23 @@ typedef Protobuf::Field<Protobuf::Int16, TYPESTRING("xaLastR"), 36> SPUXALastR;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("cdFeedCycle"), 37> SPUCDFeedCycle;
 // A sync-1 DMA4 waiting between blocks for SPUCNT's transfer mode. False in a state saved without it.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("dmaWaiting"), 38> SPUDMAWaiting;
+// ids 39 to 44 are taken by the XA resampler
+// Main volume's level, for a sweep. A state saved without it starts the sweep over from 0.
+typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelL"), 45> SPUMainLevelL;
+typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelR"), 46> SPUMainLevelR;
+// KON (bits 0 to 23) and KOFF as written, if the SPU has yet to look at them, and the CPU cycle of the
+// last of these writes.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keysOn"), 47> SPUKeysOn;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keysOff"), 48> SPUKeysOff;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("keysCycle"), 49> SPUKeysCycle;
 
 typedef Protobuf::Message<
     TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
     CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx,
     SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR,
-    SPUReverbAltLeftTick, SPUReverbCallCount, SPUReverbCurrAddr, SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL,
-    SPUXARingR, SPUXARingPos, SPUXAInputsTaken, SPUXALastL, SPUXALastR, SPUCDFeedCycle, SPUDMAWaiting>
+    SPUReverbCurrAddr, SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL, SPUXARingR, SPUXARingPos, SPUXAInputsTaken,
+    SPUXALastL, SPUXALastR, SPUCDFeedCycle, SPUDMAWaiting, SPUMainLevelL, SPUMainLevelR,
+    SPUKeysOn, SPUKeysOff, SPUKeysCycle>
     SPU;
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;
 
@@ -363,6 +377,11 @@ typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad2"), 82> SIOPad2;
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("baud_timer_start"), 83> SIOBaudTimerStart;
 typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("baud_timer_remaining"), 84> SIOBaudTimerRemaining;
 typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("baud_timer_first_running"), 85> SIOBaudTimerFirstRunning;
+// The bytes received and not read yet, oldest first. States without them load with an empty FIFO.
+typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("rx_fifo"), 86> SIORxFifo;
+typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("rx_fifo_count"), 87> SIORxFifoCount;
+// The byte written last: it is still to be sent while the transmitter is disabled.
+typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("data_reg"), 88> SIODataReg;
 
 typedef Protobuf::Message<
     TYPESTRING("SIO"), SIOBuffer, SIOStatusReg, SIOModeReg, SIOCtrlReg, SIOBaudReg, SIOBufferMaxIndex, SIOBufferIndex,
@@ -379,7 +398,7 @@ typedef Protobuf::Message<
     SIOMCD2CDirectoryFlag, SIOMCD2CChecksumIn, SIOMCD2CChecksumOut, SIOMCD2CCommandTicks, SIOMCD2CCurrentCommand,
     SIOMCD2CSector, SIOMCD2CDataOffset, SIOMCD2DTempBuffer, SIOMCD2DDirectoryFlag, SIOMCD2DChecksumIn,
     SIOMCD2DChecksumOut, SIOMCD2DCommandTicks, SIOMCD2DCurrentCommand, SIOMCD2DSector, SIOMCD2DDataOffset, SIOPad1,
-    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning>
+    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg>
     SIO;
 typedef Protobuf::MessageField<SIO, TYPESTRING("sio"), 7> SIOField;
 // skip id 8
@@ -431,17 +450,19 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("bcr"), 8> MDECDMABCR;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("chcr"), 9> MDECDMACHCR;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("iq_y"), 10> MDECIQY;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("iq_uv"), 11> MDECIQUV;
-// Added with MDEC(3) support. The raw quant tables are needed because the general
-// IDCT path must not use the AAN-prescaled ones, and the scale matrix is needed
-// because the hardware does not initialise it: a state restored without it would
-// decode every subsequent macroblock against a zero matrix.
+// The quant tables and the scale matrix as they were uploaded. The two fields above, the quant tables times a
+// constant of each position, are only read when these are missing. custom_scale is no longer used.
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("qt_y"), 12> MDECQTY;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("qt_uv"), 13> MDECQTUV;
 typedef Protobuf::RepeatedField<Protobuf::Int32, 64, TYPESTRING("scaletable"), 14> MDECScaleTable;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("custom_scale"), 15> MDECCustomScale;
+// Everything else in the chip, as MDEC::State has it. It replaces fields 1 to 9, which are only read when the
+// version is zero.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("chip_version"), 16> MDECChipVersion;
+typedef Protobuf::Field<Protobuf::FixedBytes<2560>, TYPESTRING("chip"), 17> MDECChip;
 typedef Protobuf::Message<TYPESTRING("MDEC"), MDECReg0, MDECReg1, MDECRl, MDECRlEnd, MDECBlockBufferPos,
                           MDECBlockBuffer, MDECDMAADR, MDECDMABCR, MDECDMACHCR, MDECIQY, MDECIQUV, MDECQTY, MDECQTUV,
-                          MDECScaleTable, MDECCustomScale>
+                          MDECScaleTable, MDECCustomScale, MDECChipVersion, MDECChip>
     MDEC;
 typedef Protobuf::MessageField<MDEC, TYPESTRING("mdec"), 11> MDECField;
 
@@ -559,6 +580,8 @@ typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("hasFirstSectorPlayed"), 59> 
 typedef Protobuf::FieldRef<Protobuf::UInt16, TYPESTRING("skipCommands"), 60> CDSkipCommands;
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("skipCommandCycle"), 61> CDSkipCommandCycle;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("hasSkipCommands"), 62> CDHasSkipCommands;
+typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("unlockStep"), 63> CDUnlockStep;
+typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("unlocked"), 64> CDUnlocked;
 typedef Protobuf::Message<
     TYPESTRING("CDRom"), CDDataFIFO, CDDataFIFOIndex, CDDataFIFOSize, CDDataFIFOPending, CDRegisterAddress, CDMotorOn,
     CDSpeedChanged, CDInvalidLocL, CDDataRequested, CDSubheaderFilter, CDRealtime, CDReadingState, CDStartPlaying,
@@ -568,7 +591,8 @@ typedef Protobuf::Message<
     CDLidOpen, CDWasLidOpened, CDLidCloseScheduled, CDLidCloseAtCycles, CDCommandFifo, CDCommandExecuting,
     CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset,
     CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending, CDSkipBackward, CDSkipPlayed,
-    CDFirstSectorPlayed, CDHasFirstSectorPlayed, CDSkipCommands, CDSkipCommandCycle, CDHasSkipCommands>
+    CDFirstSectorPlayed, CDHasFirstSectorPlayed, CDSkipCommands, CDSkipCommandCycle, CDHasSkipCommands, CDUnlockStep,
+    CDUnlocked>
     CDRom;
 typedef Protobuf::MessageField<CDRom, TYPESTRING("cdrom"), 15> CDRomField;
 
@@ -630,6 +654,7 @@ SaveState constructSaveState();
 // rather than this whole schema.
 struct Access {
     static SaveState constructSaveState();
+    static void boundIndices();
 };
 
 std::string save();
@@ -643,9 +668,12 @@ bool load(std::string_view data);
 // if the data does not parse as a save state, or if a load done right away
 // failed. A queued load that parsed fine is applied by the main loop.
 bool loadSafe(std::string &&data);
-// True when the file is a save state as written by the GUI: gzip-compressed, and
-// carrying the "PCSX-Redux SaveState v" version string near the start.
+// True when the file is a save state, compressed or not: what the GUI writes is, and what
+// PCSX.createSaveState() returns to Lua isn't.
 bool looksLikeSaveState(IO<File> file);
+// The contents of a save state file for load() or loadSafe(), decompressed if needed. Empty
+// if it can't be read. This doesn't check that it is a save state.
+std::optional<std::string> readFile(IO<File> file);
 
 // The picture of the screen a save state carries, as packed RGB bytes.
 struct Picture {

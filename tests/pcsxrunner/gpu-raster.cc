@@ -78,4 +78,5 @@ GPU_RASTER_BOTH(RowWalkDrift, row-walk-drift)
 GPU_RASTER_BOTH(UvOverflow, uv-overflow)
 GPU_RASTER_BOTH(SlantedGouraud, slanted-gouraud)
 GPU_RASTER_BOTH(CullDisambiguation, cull-disambiguation)
+GPU_RASTER_BOTH(DitherSemi, dither-semi)
 // clang-format on

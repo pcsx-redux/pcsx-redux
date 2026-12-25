@@ -33,7 +33,7 @@ jobs:
     - name: Build OpenPSK
       run: |
         apt update
-        apt install -y gcc-arm-none-eabi
+        apt install -y --no-install-recommends gcc-arm-none-eabi
         make -C src/pocketstation/openpsk
     - name: Upload OpenPSK for MacOS build job
       uses: actions/upload-artifact@v7
@@ -63,7 +63,8 @@ jobs:
     - name: Fetch submodules
       run: ./.github/scripts/update-submodules.sh
     - name: Build PCSX-Redux
-      run: make -j $(sysctl -n hw.ncpu) all pcsx-redux-tests tools
+      # The runner has 7 GB of memory: with a job per core the build runs into the 6-hour limit.
+      run: make -j 2 all pcsx-redux-tests tools
     - name: Download OpenBIOS build
       uses: actions/download-artifact@v8
       with:

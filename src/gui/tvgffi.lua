@@ -19,13 +19,26 @@ local C = ffi.load 'THORVG'
 
 local function camelCase(name) return (name:gsub('_(%a)', function(c) return c:upper() end)) end
 
+-- Loading a picture or moving an animation runs the Lottie builder, which calls the Lua
+-- asset and audio resolvers before returning. LuaJIT refuses a callback entered from a
+-- compiled FFI call with a "bad callback" panic, which kills the process, so these wrappers
+-- are kept out of traces. jit.off works on the prototype, hence the separate function.
+local function noJit(f)
+    if type(rawget(_G, 'jit')) == 'table' and jit.off then jit.off(f) end
+    return f
+end
+
 -- Methods are generated from the C API, so e.g. tvg_shape_append_rect(shape, ...)
 -- becomes shape:appendRect(...). They return the raw Tvg_Result, where 0 means success.
-local function makeMethods(prefix, names, methods)
+local function makeMethods(prefix, names, methods, callsBack)
     methods = methods or {}
     for _, name in ipairs(names) do
         local f = C[prefix .. name]
-        methods[camelCase(name)] = function(self, ...) return f(self, ...) end
+        if callsBack then
+            methods[camelCase(name)] = noJit(function(self, ...) return f(self, ...) end)
+        else
+            methods[camelCase(name)] = function(self, ...) return f(self, ...) end
+        end
     end
     return methods
 end
@@ -53,7 +66,7 @@ local sceneMethods = makeMethods('tvg_scene_', {
 local pictureMethods = makeMethods('tvg_picture_', {
     'get_origin', 'get_paint', 'get_size', 'load', 'load_data', 'load_raw', 'set_accessible', 'set_asset_resolver',
     'set_filter', 'set_origin', 'set_size',
-})
+}, nil, true)
 
 local textMethods = makeMethods('tvg_text_', {
     'align', 'get_glyph_metrics', 'get_text', 'get_text_metrics', 'layout', 'line_count', 'set_color', 'set_font',
@@ -119,11 +132,20 @@ ffi.metatype('struct _Tvg_Gradient', { __index = gradientMethods })
 
 local animationMethods = makeMethods('tvg_animation_', {
     'get_duration', 'get_frame', 'get_picture', 'get_segment', 'get_total_frame', 'set_frame', 'set_segment',
-})
+}, nil, true)
 makeMethods('tvg_lottie_animation_', {
     'apply_slot', 'del_slot', 'expressions_supported', 'gen_slot', 'get_marker', 'get_marker_info', 'get_markers_cnt',
     'get_volume', 'set_audio_resolver', 'set_marker', 'set_quality', 'set_volume', 'tween', 'tween_go', 'tween_to',
-}, animationMethods)
+}, animationMethods, true)
+
+-- The picture belongs to its animation, which therefore has to live as long as the picture is in use. Not ownPaint:
+-- dropping a reference also takes the picture out of its scene, and each call would drop one when collected.
+local pictureAnimations = setmetatable({}, { __mode = 'k' })
+function animationMethods:getPicture()
+    local picture = C.tvg_animation_get_picture(self)
+    if picture ~= nil then pictureAnimations[picture] = self end
+    return picture
+end
 ffi.metatype('struct _Tvg_Animation', { __index = animationMethods })
 
 -- Lua holds one reference on the paints it creates, and releases it when collected.

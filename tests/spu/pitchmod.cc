@@ -28,7 +28,6 @@
 
 #include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <vector>
 
 #include "core/psxemulator.h"
@@ -36,25 +35,13 @@
 #include "core/system.h"
 #include "gtest/gtest.h"
 #include "spu/interface.h"
+#include "spu/interpolation.h"
 #include "spu/registers.h"
+#include "tests/test-system.h"
 
 namespace {
 
-class TestSystem final : public PCSX::System {
-  public:
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-};
+using PCSX::Tests::TestSystem;
 
 struct Voice {
     uint16_t pitch;
@@ -193,6 +180,102 @@ TEST_F(SPUPitchMod, SilentModulatorLeavesTargetUntouched) {
             ASSERT_FALSE(silent(plain));
             EXPECT_EQ(mix(voices, 0x0002, 0, 0, 0x0002, interpolation), plain)
                 << "interpolation " << interpolation << " pitch " << pitch;
+        }
+    }
+}
+
+// The step arithmetic, by hand from the formula that reproduces the silicon captures.
+TEST(SPUPitchModStep, Arithmetic) {
+    using PCSX::SPU::Interpolator;
+    // A silent modulator leaves the pitch alone.
+    EXPECT_EQ(Interpolator::modulatedPitch(0x1235, 0), 0x1235);
+    // Bit 0 of the modulator does not count: 3000h * 8003h would give 3001h.
+    EXPECT_EQ(Interpolator::modulatedPitch(0x3000, 3), 0x3000);
+    EXPECT_EQ(Interpolator::modulatedPitch(0x3000, 4), 0x3001);
+    EXPECT_EQ(Interpolator::modulatedPitch(0x3000, -1), 0x2fff);
+    // The pitch register saturates after the multiplication, not before.
+    EXPECT_EQ(Interpolator::modulatedPitch(0x7fff, -0x4000), 0x3fff);
+    EXPECT_EQ(Interpolator::modulatedPitch(0x7fff, -0x6000), 0x1fff);
+    EXPECT_EQ(Interpolator::modulatedPitch(0x3fff, 0x7fff), 0x3fff);
+    // From 8000h up it is negative, and the product keeps 16 bits.
+    EXPECT_EQ(Interpolator::modulatedPitch(0x8000, 0), 0x3fff);
+    EXPECT_EQ(Interpolator::modulatedPitch(0x8000, 0x5000), 0x3000);
+    EXPECT_EQ(Interpolator::modulatedPitch(0x8000, 0x7000), 0x1000);
+    EXPECT_EQ(Interpolator::modulatedPitch(0x8000, -0x8000), 0);
+    EXPECT_EQ(Interpolator::modulatedPitch(0xffff, 0x7fff), 0x3fff);
+}
+
+// A pitch above 3FFFh is still there for the modulator to scale down. Voice 0 plays a slow
+// square wave: its low half slows voice 1 down, less so when voice 1's pitch is higher.
+TEST_F(SPUPitchMod, PitchAboveTheMaximumIsScaled) {
+    const auto at3fff = mix({{0x0040, 0x0000}, {0x3fff, 0x2000}}, 0x0002);
+    const auto at7fff = mix({{0x0040, 0x0000}, {0x7fff, 0x2000}}, 0x0002);
+    ASSERT_FALSE(silent(at3fff));
+    EXPECT_GT(crossings(at7fff, 0, c_frames), crossings(at3fff, 0, c_frames) + 10);
+    // Without modulation both are the maximum.
+    EXPECT_EQ(mix({{0x0040, 0x0000}, {0x7fff, 0x2000}}, 0), mix({{0x0040, 0x0000}, {0x3fff, 0x2000}}, 0));
+}
+
+// A step of 0 stops the readout for good.
+TEST(SPUPitchModStep, ZeroStopsTheReadout) {
+    PCSX::SPU::Interpolator interpolator;
+    interpolator.keyOn(2);
+    while (interpolator.owesSample()) interpolator.tookSample();
+    interpolator.setStep(0);
+    for (int i = 0; i < 100000; i++) interpolator.advance();
+    EXPECT_FALSE(interpolator.owesSample());
+}
+
+// ENVX drops to 0 on the sample the mixer stops a one-shot voice, also when the pitch is written
+// between the KEY ON and the voice's first audible sample.
+TEST_F(SPUPitchMod, PitchWriteAfterKeyOnMovesTheEnd) {
+    auto endGap = [&](int writeAt, uint16_t pitch) {
+        m_emulator->m_cpu->m_regs.cycle = 0;
+        auto spu = std::make_unique<PCSX::SPU::impl>();
+        spu->init();
+        spu->setCfg(nlohmann::json{{"SPU", {{"Interp", 2}}}});
+        EXPECT_TRUE(spu->openSynchronous());
+        spu->writeRegister(H_SPUctrl, 0xc000);
+        spu->writeRegister(H_SPUmvolL, 0x3fff);
+        spu->writeRegister(H_SPUmvolR, 0x3fff);
+        // Two blocks at +7 << 12, the second one ends the voice.
+        uint8_t blocks[32];
+        memset(blocks, 0x77, sizeof(blocks));
+        blocks[0] = blocks[1] = blocks[16] = 0;
+        blocks[17] = 1;
+        std::vector<uint16_t> words(16);
+        memcpy(words.data(), blocks, sizeof(blocks));
+        spu->writeRegister(H_SPUaddr, 0x1000 >> 3);
+        spu->writeDMAMem(words.data(), static_cast<int>(words.size()));
+        spu->writeRegister(0x0c00, 0x3fff);
+        spu->writeRegister(0x0c02, 0x3fff);
+        spu->writeRegister(0x0c04, 0x1000);
+        spu->writeRegister(0x0c06, 0x1000 >> 3);
+        spu->writeRegister(0x0c08, 0x000f);
+        spu->writeRegister(0x0c0a, 0x0000);
+        // The key-on takes the start address from the mixer, which has to have seen it.
+        int16_t before[8 * 2];
+        spu->mixSynchronous(before, 8);
+        m_emulator->m_cpu->m_regs.cycle = 8 * (PCSX::Emulator::m_psxClockSpeed / 44100);
+        spu->writeRegister(H_SPUon1, 1);
+        int lastHeard = -1, lastEnvelope = -1;
+        for (int n = 0; n < 128; n++) {
+            m_emulator->m_cpu->m_regs.cycle = (8 + n) * (PCSX::Emulator::m_psxClockSpeed / 44100);
+            if (n == writeAt) spu->writeRegister(0x0c04, pitch);
+            if (spu->readRegister(0x0c0c) != 0) lastEnvelope = n;
+            int16_t out[2] = {};
+            spu->mixSynchronous(out, 1);
+            if (out[0] != 0) lastHeard = n;
+        }
+        spu->close();
+        EXPECT_GT(lastHeard, 10);
+        EXPECT_LT(lastEnvelope, 127);
+        return lastEnvelope - lastHeard;
+    };
+    const int reference = endGap(1000, 0x1000);
+    for (int writeAt = 1; writeAt < 9; writeAt++) {
+        for (uint16_t pitch : {0x0800, 0x2000, 0x3000}) {
+            EXPECT_EQ(endGap(writeAt, pitch), reference) << "write at " << writeAt << " pitch " << pitch;
         }
     }
 }

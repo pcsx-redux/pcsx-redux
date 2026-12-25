@@ -54,6 +54,8 @@ bool PCSX::Update::getDownloadUrl(const VersionInfo &, std::function<void(std::s
     return false;
 }
 
+bool PCSX::Update::downloadChangelog(const VersionInfo&, std::function<void(Changelog&&)>, uv_loop_t*) { return false; }
+
 // The platform half, which on every other target lives in version-<os>.cc.
 bool PCSX::Update::canFullyApply() { return false; }
 bool PCSX::Update::applyUpdate(const std::filesystem::path &) { return false; }

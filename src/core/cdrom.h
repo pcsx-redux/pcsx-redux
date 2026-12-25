@@ -24,6 +24,7 @@
 #include <string_view>
 
 #include "cdrom/cdriso.h"
+#include "core/cdrom-unlock.h"
 #include "core/decode_xa.h"
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
@@ -39,8 +40,9 @@ struct Access;
 }
 
 namespace Widgets {
+class CDRomViewer;
 class IsoBrowser;
-}
+}  // namespace Widgets
 
 class CDRom {
   public:
@@ -57,6 +59,10 @@ class CDRom {
     // Save states without firstSectorPlayed: a play under way has played its first sector.
     void defaultFirstSectorPlayed() {
         if (m_status == Status::PlayingCDDA) m_firstSectorPlayed = true;
+    }
+    // Save states don't have m_pastSector, which only the drive status window reads.
+    void headRestored() {
+        m_pastSector = m_sectorReadSinceSeek || ((m_status == Status::PlayingCDDA) && m_firstSectorPlayed);
     }
     // Save states without skipCommands: a pending jump is a single command's.
     void defaultSkipCommands() {
@@ -137,6 +143,7 @@ class CDRom {
     virtual void write3(uint8_t rt) = 0;
 
     virtual void dma(uint32_t madr, uint32_t bcr, uint32_t chcr) = 0;
+    virtual std::string_view commandName(uint8_t command) = 0;
 
     std::shared_ptr<CDRIso> getIso() const { return m_iso; }
 
@@ -188,7 +195,10 @@ class CDRom {
     bool m_invalidLocL = false;
     // Set once a data sector has been read since the last seek; m_currentPosition is then one past it.
     bool m_sectorReadSinceSeek = false;
+    // The same for data and audio, and whether or not the drive has stopped since. For the drive status window.
+    bool m_pastSector = false;
     bool m_scexCountersReset = false;
+    CDRomUnlock m_unlock;
     bool m_dataRequested = false;
     bool m_subheaderFilter = false;
     bool m_realtime = false;
@@ -255,7 +265,10 @@ class CDRom {
     uint8_t m_lastLocP[8] = {0};
     uint8_t m_lastLocL[8] = {0};
 
+    // The parameter and result FIFOs hold 16 bytes, but count to 32: past the end they wrap around, and their
+    // full and empty flags follow the count.
     struct QueueElement {
+        static constexpr uint8_t c_payloadWrap = 32;
         uint8_t payload[16];
         uint8_t value;
         bool valueRead = false;
@@ -280,7 +293,8 @@ class CDRom {
         }
         void setValue(Cause cause) { setValue(static_cast<uint8_t>(cause)); }
         void pushPayloadData(uint8_t value) {
-            if (payloadSize < sizeof(payload)) payload[payloadSize++] = value;
+            payload[payloadSize % sizeof(payload)] = value;
+            payloadSize = (payloadSize + 1) % c_payloadWrap;
         }
         void pushPayloadData(std::string_view values) {
             for (auto value : values) {
@@ -289,12 +303,13 @@ class CDRom {
         }
         uint8_t getValue() const { return valueRead ? 0 : value; }
         uint8_t readPayloadByte() {
-            while (payloadIndex >= 16) payloadIndex -= 16;
+            const uint8_t index = payloadIndex % sizeof(payload);
             uint8_t r = 0;
-            if (payloadIndex < payloadSize) {
-                r = payload[payloadIndex];
+            if (index < payloadSize) {
+                r = payload[index];
             }
-            if (++payloadIndex == payloadSize) hitMax = true;
+            payloadIndex = (payloadIndex + 1) % c_payloadWrap;
+            if (payloadIndex == payloadSize) hitMax = true;
             return r;
         }
     };
@@ -302,9 +317,12 @@ class CDRom {
     QueueElement m_commandFifo;
     QueueElement m_commandExecuting;
     QueueElement m_responseFifo[2];
+    // For the drive status panel only: the last command started, refused ones included. Not saved.
+    QueueElement m_lastCommand;
     bool responseFifoFull() { return !m_responseFifo[0].valueEmpty() && !m_responseFifo[1].empty(); }
 
   private:
+    friend class Widgets::CDRomViewer;
     friend class Widgets::IsoBrowser;
     std::string m_cdromId;
     std::string m_cdromLabel;

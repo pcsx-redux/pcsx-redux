@@ -59,6 +59,7 @@
 #include "fmt/format.h"
 #include "json.hpp"
 #include "support/tool-args.h"
+#include "support/tool-output.h"
 #include "supportpsx/dct.h"
 #include "core/mdec-decoder.h"
 
@@ -85,7 +86,8 @@ struct Tables {
     }
 };
 
-bool loadArray(const nlohmann::json &j, const char *key, int *out, unsigned n, std::string &err) {
+bool loadArray(const nlohmann::json &j, const char *key, int *out, unsigned n, int lowest, int highest,
+               std::string &err) {
     if (!j.contains(key)) return false;
     const auto &a = j[key];
     if (!a.is_array() || a.size() != n) {
@@ -97,7 +99,12 @@ bool loadArray(const nlohmann::json &j, const char *key, int *out, unsigned n, s
             err = fmt::format("'{}'[{}] is not an integer", key, i);
             return false;
         }
-        out[i] = a[i].get<int>();
+        const double value = a[i].get<double>();
+        if (value < lowest || value > highest) {
+            err = fmt::format("'{}'[{}] is out of range, {} to {}", key, i, lowest, highest);
+            return false;
+        }
+        out[i] = static_cast<int>(value);
     }
     return true;
 }
@@ -128,24 +135,25 @@ bool loadTables(const std::string &path, Tables &t, std::string &err) {
         return false;
     }
     if (j.contains("quant")) {
-        if (loadArray(j["quant"], "y", tmp, 64, err)) {
-            for (int i = 0; i < 64; i++) t.quantY[i] = static_cast<uint8_t>(std::clamp(tmp[i], 0, 255));
+        if (loadArray(j["quant"], "y", tmp, 64, 0, 255, err)) {
+            for (int i = 0; i < 64; i++) t.quantY[i] = static_cast<uint8_t>(tmp[i]);
         } else if (!err.empty()) {
             return false;
         }
-        if (loadArray(j["quant"], "uv", tmp, 64, err)) {
-            for (int i = 0; i < 64; i++) t.quantUV[i] = static_cast<uint8_t>(std::clamp(tmp[i], 0, 255));
+        if (loadArray(j["quant"], "uv", tmp, 64, 0, 255, err)) {
+            for (int i = 0; i < 64; i++) t.quantUV[i] = static_cast<uint8_t>(tmp[i]);
         } else if (!err.empty()) {
             return false;
         }
     }
-    if (loadArray(j, "scale", tmp, 64, err)) {
+    // The 16-bit entries can be written signed or unsigned.
+    if (loadArray(j, "scale", tmp, 64, INT16_MIN, UINT16_MAX, err)) {
         for (int i = 0; i < 64; i++) t.scale[i] = static_cast<int16_t>(tmp[i]);
         t.scaleFromFile = true;
     } else if (!err.empty()) {
         return false;
     }
-    if (loadArray(j, "forward", tmp, 64, err)) {
+    if (loadArray(j, "forward", tmp, 64, INT16_MIN, UINT16_MAX, err)) {
         for (int i = 0; i < 64; i++) t.forward[i] = static_cast<int16_t>(tmp[i]);
         t.forwardFromFile = true;
     } else if (!err.empty()) {
@@ -268,9 +276,8 @@ Usage: mdec rawdecode -i input.bin -o output.png -width W -height H [options]
               (rawencode -order).
 
   The stream carries no dimensions, which is why they are mandatory rather than
-  guessed. This is the emulator's MDEC decoder, byte for byte: the standard
-  matrix runs its AAN IDCT, any other "scale" runs psx-spx's real_idct_core, so
-  a custom matrix is honoured the way the hardware honours it.
+  guessed. This is the emulator's MDEC decoder, byte for byte, and
+  gives the pixels a console gives, with a custom "scale" too.
 )");
 }
 
@@ -309,9 +316,16 @@ int cmdEncode(Options &opts, bool asksForHelp, PCSX::DCT::Container container) {
         fmt::print(stderr, "-quality and -qscale set the same thing. Pass one.\n");
         return -1;
     }
-    const int quality = std::clamp(qualityOpt.value_or(50), 1, 100);
-    const int qscale =
-        qscaleOpt.has_value() ? std::clamp(qscaleOpt.value(), 1, 63) : PCSX::DCT::qualityToQScale(quality);
+    const int quality = qualityOpt.value_or(50);
+    if (quality < 1 || quality > 100) {
+        fmt::print(stderr, "-quality takes 1 to 100, got {}.\n", quality);
+        return -1;
+    }
+    const int qscale = qscaleOpt.has_value() ? qscaleOpt.value() : PCSX::DCT::qualityToQScale(quality);
+    if (qscale < 1 || qscale > 63) {
+        fmt::print(stderr, "-qscale takes 1 to 63, got {}.\n", qscale);
+        return -1;
+    }
     const std::string which = PCSX::ToolArgs::get(opts.transform).value_or("exact");
 
     PCSX::DCT::Transform transform;
@@ -613,10 +627,16 @@ int cmdRawDecode(Options &opts, bool asksForHelp) {
             return -1;
     }
     const size_t pos = frame.consumed;
-    if (!stbi_write_png(out.value().c_str(), w, h, 3, image.data(), w * 3)) {
-        fmt::print(stderr, "cannot write {}\n", out.value());
+    std::vector<uint8_t> png;
+    auto append = [](void *context, void *data, int size) {
+        auto &bytes = *static_cast<std::vector<uint8_t> *>(context);
+        bytes.insert(bytes.end(), static_cast<uint8_t *>(data), static_cast<uint8_t *>(data) + size);
+    };
+    if (!stbi_write_png_to_func(append, &png, w, h, 3, image.data(), w * 3)) {
+        fmt::print(stderr, "cannot encode {}\n", out.value());
         return -1;
     }
+    if (!PCSX::ToolOutput::write(out.value(), png.data(), png.size())) return -1;
     fmt::print("{}x{}, {} macroblocks, {} halfwords consumed of {}\n", w, h, mbx * mby, pos, stream.size());
     return 0;
 }

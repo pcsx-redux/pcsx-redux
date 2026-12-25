@@ -27,12 +27,18 @@
 #include "spu/interface.h"
 #include "spu/registers.h"
 
+// Set in ECPReadout by every state that has it.
+static constexpr uint32_t c_readoutPresent = 1 << 24;
+static constexpr uint32_t c_readoutEndsNext = 1 << 25;
+
 void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     // Mix up to the CPU's cycle so every queued write is applied: the saved voice state is
     // then the state at that cycle, and the queue itself never needs saving.
     catchUp(PCSX::g_emulator->m_cpu->m_regs.cycle);
     const bool running = m_mixerRunning;
     if (running) RemoveThread();
+    // Without a mixer thread the writes that are due are still queued.
+    applyDueEvents();
 
     // Capture buffer.
     spu.get<SaveStates::CBCDLeft>().copyFrom(reinterpret_cast<uint8_t *>(captureBuffer.CDCapLeft));
@@ -84,15 +90,21 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     spu.get<SaveStates::SPUWriteDMALandedCycle>().value = m_writeDMALandedCycle;
     spu.get<SaveStates::SPUDMAWaiting>().value = m_dmaWaiting;
     spu.get<SaveStates::SPUMainVolWritten>().value = mixVolumeWrittenMask();
+    spu.get<SaveStates::SPUMainLevelL>().value = m_mainVolume.leftLevel();
+    spu.get<SaveStates::SPUMainLevelR>().value = m_mainVolume.rightLevel();
 
     m_noise.saveTo(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
                    spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
 
+    settleKeys(PCSX::g_emulator->m_cpu->m_regs.cycle);
     saveEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
+    const Keys keys = m_keysPending ? m_keys : m_keySlot.pending ? m_keySlot.keys : Keys{};
+    spu.get<SaveStates::SPUKeysOn>().value = keys.on[0] | uint32_t(keys.on[1] & 0xff) << 16;
+    spu.get<SaveStates::SPUKeysOff>().value = keys.off[0] | uint32_t(keys.off[1] & 0xff) << 16;
+    spu.get<SaveStates::SPUKeysCycle>().value = m_keySlot.cycle;
 
     m_reverb.saveTo(spu.get<SaveStates::SPUReverbFirInL>(), spu.get<SaveStates::SPUReverbFirInR>(),
-                    spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>(),
-                    spu.get<SaveStates::SPUReverbAltLeftTick>(), spu.get<SaveStates::SPUReverbCallCount>());
+                    spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>());
     spu.get<SaveStates::SPUReverbCurrAddr>().value = m_reverb.rvb.CurrAddr;
 
     // The state holds the 32 entries of each ring.
@@ -126,8 +138,8 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     spu.get<SaveStates::CBCDLeft>().copyTo(reinterpret_cast<uint8_t *>(captureBuffer.CDCapLeft));
     spu.get<SaveStates::CBCDRight>().copyTo(reinterpret_cast<uint8_t *>(captureBuffer.CDCapRight));
     captureBuffer.currIndex = spu.get<SaveStates::CBCurrIndex>().value;
-    captureBuffer.endIndex = spu.get<SaveStates::CBEndIndex>().value;
-    captureBuffer.startIndex = spu.get<SaveStates::CBStartIndex>().value;
+    captureBuffer.endIndex = uint32_t(spu.get<SaveStates::CBEndIndex>().value) % CaptureBuffer::CB_SIZE;
+    captureBuffer.startIndex = uint32_t(spu.get<SaveStates::CBStartIndex>().value) % CaptureBuffer::CB_SIZE;
     capBufVoiceIndex = spu.get<SaveStates::CBVoiceIndex>().value;
 
     spu.get<SaveStates::SPURam>().copyTo(reinterpret_cast<uint8_t *>(spuMem));
@@ -145,7 +157,8 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
 
     spuIrq = spu.get<SaveStates::SPUIrq>().value;
     const auto &pSpuIrqIn = spu.get<SaveStates::SPUIrqPtr>().value;
-    irqAddress = pSpuIrqIn ? pSpuIrqIn + spuRamBase : nullptr;
+    // 0 is an address like any other.
+    irqAddress = spuRamBase + pSpuIrqIn;
 
     for (unsigned i = 0; i < MAXCHAN; i++) {
         const auto &channel = spu.get<SaveStates::Channels>().value[i];
@@ -168,9 +181,15 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
         s_chan[i].adpcm.loadFrom(data.get<Chan::s_1>(), data.get<Chan::s_2>(), data.get<Chan::StartPtr>(),
                                  data.get<Chan::CurrPtr>(), data.get<Chan::LoopPtr>(), spuRamBase,
                                  data.get<Chan::SB>().value.data(), data.get<Chan::SBPos>());
+        // Older states have no start address for a voice that was never given one.
+        if (!s_chan[i].adpcm.start()) s_chan[i].adpcm.setStart(spuRamBase + startAddress(i));
         s_chan[i].volume.loadFrom(data.get<Chan::LeftVolume>(), data.get<Chan::RightVolume>(),
                                   data.get<Chan::LeftVolRaw>(), data.get<Chan::RightVolRaw>());
         s_chan[i].interp.loadFrom(data.get<Chan::SB>().value.data(), data.get<Chan::spos>(), data.get<Chan::sinc>());
+        // Older states hold the pitch saturated at 3FFFh. The register file has it as written.
+        const uint16_t pitch = regArea[(i * 0x10 + 4) >> 1];
+        auto &rawPitch = s_chan[i].data.get<Chan::RawPitch>().value;
+        if (rawPitch == Interpolator::kMaxPitch && pitch > Interpolator::kMaxPitch) rawPitch = pitch;
         s_chan[i].data.get<Chan::Mute>().value = false;
         s_chan[i].data.get<Chan::Solo>().value = false;
         s_chan[i].data.get<Chan::IrqDone>().value = 0;
@@ -205,12 +224,11 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
                      spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
 
     // Repair some globals. The reverb unit is reset first so nothing from before the load
-    // survives; the filter history and L/R parity come from the state (zero, a reset filter, when
+    // survives; the filter history comes from the state (zero, a reset filter, when
     // it predates them) and the register replay below rebuilds its configuration.
     m_reverb.reset();
     m_reverb.loadFrom(spu.get<SaveStates::SPUReverbFirInL>(), spu.get<SaveStates::SPUReverbFirInR>(),
-                      spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>(),
-                      spu.get<SaveStates::SPUReverbAltLeftTick>(), spu.get<SaveStates::SPUReverbCallCount>());
+                      spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>());
     for (unsigned i = 0; i <= 62; i += 2) writeRegister(H_Reverb + i, regArea[(H_Reverb + i - 0xc00) >> 1]);
     writeRegister(H_SPUReverbAddr, regArea[(H_SPUReverbAddr - 0xc00) >> 1]);
     writeRegister(H_SPUrvolL, regArea[(H_SPUrvolL - 0xc00) >> 1]);
@@ -223,15 +241,33 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
 
     // The replays above were queued: apply them now, with the mixer stopped.
     drainEventsNow();
+    m_mainVolume.resumeSweeps(static_cast<int16_t>(spu.get<SaveStates::SPUMainLevelL>().value),
+                              static_cast<int16_t>(spu.get<SaveStates::SPUMainLevelR>().value));
     // The reverb address replay moved the work-area address back to the start of the area. A
-    // state that saved the address puts it back; one from before that field carries zero, never
-    // a valid address while reverb is on, and keeps the start.
+    // state that saved the address puts it back; one from before that field carries zero, and
+    // keeps the start.
     const int currAddr = spu.get<SaveStates::SPUReverbCurrAddr>().value;
-    if (m_reverb.rvb.StartAddr && currAddr >= m_reverb.rvb.StartAddr && currAddr <= 0x3ffff) {
+    if (currAddr >= m_reverb.rvb.StartAddr && currAddr <= 0x3ffff) {
         m_reverb.rvb.CurrAddr = currAddr;
     }
+    // The sweeps the CPU side reads go on from here.
+    const uint64_t now = cycleToSample(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    for (auto &voice : s_chan) {
+        voice.volume.currentLeft(now);
+        voice.volume.currentRight(now);
+    }
+    m_mainVolume.currentLeft(now);
+    m_mainVolume.currentRight(now);
     rebuildShadows();
     loadEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
+    const uint32_t on = spu.get<SaveStates::SPUKeysOn>().value, off = spu.get<SaveStates::SPUKeysOff>().value;
+    m_keys = {{uint16_t(on), uint16_t(on >> 16)}, {uint16_t(off), uint16_t(off >> 16)}};
+    m_keysPending = on || off;
+    m_keySlot = {};
+    m_keySlot.cycle = spu.get<SaveStates::SPUKeysCycle>().value;
+    m_keySlot.keys = m_keys;
+    m_keySlot.pending = m_keysPending && !keysLookedAt(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    readRepeatAddresses();
 
     // Start sound processing again.
     if (running) SetupThread();
@@ -258,11 +294,16 @@ void PCSX::SPU::impl::reset() {
 }
 
 void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoints &checkpoints) {
+    // Offsets into sound RAM, or the value that says there is none: a damaged state must not point past it.
+    auto offset = [](uint32_t value, uint32_t none) { return value < c_spuRamSize ? value & ~1 : none; };
     const uint64_t now = cycleToSample(PCSX::g_emulator->m_cpu->m_regs.cycle);
     for (unsigned i = 0; i < MAXCHAN; i++) {
         auto &cp = m_envelopeCheckpoint[i];
         cp = EnvelopeCheckpoint{};
-        if (checkpoints.count == MAXCHAN) {
+        // Older states count whole blocks in the walk. Theirs only serves for a voice that is about to start.
+        const bool present = checkpoints.count == MAXCHAN;
+        const uint32_t readout = present ? checkpoints.value[i].get<SaveStates::ECPReadout>().value : 0;
+        if (present && ((readout & c_readoutPresent) || s_chan[i].data.get<Chan::New>().value)) {
             const auto &in = checkpoints.value[i];
             cp.keyOnCycle = in.get<SaveStates::ECPKeyOnCycle>().value;
             cp.serviceSample = in.get<SaveStates::ECPServiceSample>().value;
@@ -272,30 +313,55 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.cachedState = in.get<SaveStates::ECPCachedState>().value;
             cp.cachedVol = in.get<SaveStates::ECPCachedVol>().value;
             cp.cachedOn = in.get<SaveStates::ECPCachedOn>().value;
-            cp.block = in.get<SaveStates::ECPBlock>().value;
-            cp.loop = in.get<SaveStates::ECPLoop>().value;
+            cp.block = offset(in.get<SaveStates::ECPBlock>().value, 0);
+            cp.loop = offset(in.get<SaveStates::ECPLoop>().value, 0);
             cp.ignoreLoop = in.get<SaveStates::ECPIgnoreLoop>().value;
-            cp.left = in.get<SaveStates::ECPLeft>().value;
+            cp.queued = in.get<SaveStates::ECPLeft>().value;
             cp.pos = in.get<SaveStates::ECPPos>().value;
             cp.pitchStep = in.get<SaveStates::ECPPitchStep>().value;
             cp.ended = in.get<SaveStates::ECPEnded>().value;
             cp.untracked = in.get<SaveStates::ECPUntracked>().value;
-            cp.keyOnBlock = in.get<SaveStates::ECPKeyOnBlock>().value;
-            cp.keyOnLoop = in.get<SaveStates::ECPKeyOnLoop>().value;
+            cp.keyOnBlock = offset(in.get<SaveStates::ECPKeyOnBlock>().value, 0);
+            cp.keyOnLoop = offset(in.get<SaveStates::ECPKeyOnLoop>().value, EnvelopeCheckpoint::kNoLoop);
+            cp.group = std::min<int>(readout & 0xff, AdpcmDecoder::kGroupsPerBlock);
+            cp.lead = std::min<int>((readout >> 16) & 0xff, AdpcmDecoder::kKeyOnSilentSamples);
+            cp.endsNext = readout & c_readoutEndsNext;
+            if (!(readout & c_readoutPresent)) {
+                cp.cachedSample = 0;
+                cp.cachedState = cp.cachedVol = 0;
+                cp.cachedOn = true;
+                resetReadoutWalk(i);
+            }
             continue;
         }
-        // A state saved without the walk: re-anchor it on the restored mixer envelope, one step
-        // taken at the load sample. The ADPCM cursor is unknown, so the voice is not walked for
-        // its end block until the next KEY ON.
-        if (!s_chan[i].data.get<Chan::On>().value) continue;
+        // A state saved without the walk: re-anchor it on the restored voice, one step taken at the load
+        // sample.
+        const bool on = s_chan[i].data.get<Chan::On>().value;
+        // A voice released down to 0 is still keyed: a write to ENVX brings it back.
+        if (!on && !(present && checkpoints.value[i].get<SaveStates::ECPKeyedOn>().value)) continue;
         const auto &ex = s_chan[i].adsr.ex();
         cp.keyedOn = true;
         cp.serviceSample = now >= AdpcmDecoder::kKeyOnSilentSamples ? now - AdpcmDecoder::kKeyOnSilentSamples : 0;
         cp.cachedSample = 1;
         cp.cachedState = ex.get<exState>().value;
         cp.cachedVol = ex.get<exEnvelopeVol>().value;
-        cp.cachedOn = true;
-        cp.untracked = true;
+        cp.cachedOn = on;
+        cp.ended = s_chan[i].adsr.killed();
+        cp.untracked = m_fmodShadow[i] == 1;
+        const auto &adpcm = s_chan[i].adpcm;
+        const auto offset = [this](const uint8_t *p) {
+            return p && p != AdpcmDecoder::kStopped ? static_cast<uint32_t>(p - spuRamBase) : 0;
+        };
+        cp.loop = offset(adpcm.loop());
+        cp.block = adpcm.group() ? offset(adpcm.block()) : adpcm.stopped() ? cp.loop : offset(adpcm.curr());
+        cp.group = adpcm.group();
+        cp.queued = adpcm.queued();
+        cp.endsNext = adpcm.endsNext();
+        cp.ignoreLoop = s_chan[i].data.get<Chan::IgnoreLoop>().value;
+        cp.pos = s_chan[i].interp.position();
+        cp.pitchStep = m_pitchShadow[i] << 4;
+        cp.keyOnBlock = cp.block;
+        cp.keyOnLoop = cp.loop;
     }
 }
 
@@ -314,7 +380,8 @@ void PCSX::SPU::impl::saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &c
         out.get<SaveStates::ECPBlock>().value = cp.block;
         out.get<SaveStates::ECPLoop>().value = cp.loop;
         out.get<SaveStates::ECPIgnoreLoop>().value = cp.ignoreLoop;
-        out.get<SaveStates::ECPLeft>().value = cp.left;
+        out.get<SaveStates::ECPLeft>().value = cp.queued;
+        out.get<SaveStates::ECPReadout>().value = c_readoutPresent | (cp.endsNext ? c_readoutEndsNext : 0) | cp.lead << 16 | cp.group;
         out.get<SaveStates::ECPPos>().value = cp.pos;
         out.get<SaveStates::ECPPitchStep>().value = cp.pitchStep;
         out.get<SaveStates::ECPEnded>().value = cp.ended;

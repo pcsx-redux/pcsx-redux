@@ -571,12 +571,7 @@ PCSX = {
         end
         local ss = C.readSaveStateThumbnail(file._wrapper)
         if ss.data == nil then return nil end
-        return {
-            data = Support.File._createSliceWrapper(ss.data),
-            width = ss.width,
-            height = ss.height,
-            bpp = ss.bpp,
-        }
+        return { data = Support.File._createSliceWrapper(ss.data), width = ss.width, height = ss.height, bpp = ss.bpp }
     end,
     getMemoryAsFile = function() return Support.File._createFileWrapper(C.getMemoryAsFile()) end,
     createRewindState = function() C.createRewindState() end,

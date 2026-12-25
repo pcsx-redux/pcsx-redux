@@ -54,6 +54,16 @@ local function createSliceWrapper(wrapper)
     return setmetatable(slice, sliceMeta)
 end
 
+-- A pb.Slice only points into the memory of its source, which has to live as long as it does.
+local pbSliceSources = setmetatable({}, { __mode = 'k' })
+local function anchorPBSlice(pbSlice, source)
+    pbSliceSources[pbSlice] = source
+    return pbSlice
+end
+
+local sliceToPBSlice = Support.sliceToPBSlice
+Support.sliceToPBSlice = function(slice) return anchorPBSlice(sliceToPBSlice(slice), slice) end
+
 local bufferMeta = {
     __tostring = function(buffer) return ffi.string(buffer.data, buffer.size) end,
     __len = function(buffer) return buffer.size end,
@@ -68,7 +78,7 @@ local bufferMeta = {
                 buffer.size = size
             end
         elseif index == 'pbSlice' then
-            return Support._internal.createPBSliceFromBuffer(buffer)
+            return anchorPBSlice(Support._internal.createPBSliceFromBuffer(buffer), buffer)
         elseif index == 'cast' then
             return function(buffer, ctype) return ffi.cast(ctype, buffer.data) end
         end

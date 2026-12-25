@@ -75,11 +75,12 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
 
     auto createFile = [](CueFile *file, CueScheduler *scheduler, const char *filename) -> CueFile * {
         Context *context = reinterpret_cast<Context *>(scheduler->opaque);
+        const auto name = pathFromBytes(filename);
         // A FILE entry is relative to the cue sheet's directory; only fall back to the current directory.
-        UvFile *fi = new UvFile(context->filepath / filename);
+        UvFile *fi = new UvFile(context->filepath / name);
         if (fi->failed()) {
             delete fi;
-            fi = new UvFile(filename);
+            fi = new UvFile(name);
         }
         if (!fi->failed()) {
             if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
@@ -117,7 +118,7 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
                 File_schedule_read(file, scheduler, 0, 0, nullptr, cb);
             } else {
                 auto r = fi->readAt(buffer, amount, cursor);
-                File_schedule_read(file, scheduler, r < 0 ? 1 : 0, r, buffer, cb);
+                File_schedule_read(file, scheduler, r < 0 ? 1 : 0, r < 0 ? 0 : r, buffer, cb);
             }
         };
         file->write = [](CueFile *file, CueScheduler *scheduler, uint32_t amount, uint64_t cursor,
@@ -131,8 +132,8 @@ bool PCSX::CDRIso::parsecue(const char *isofileString) {
     };
 
     CueFile cue;
-    CueParser parser;
-    CueDisc disc;
+    CueParser parser = {};
+    CueDisc disc = {};
     bool success = createFile(&cue, &scheduler, cuename.string().c_str());
     if (!success) {
         throw std::runtime_error("Couldn't open cue file twice...");

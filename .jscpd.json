@@ -1,0 +1,21 @@
+{
+  "ignore": [
+    "**/third_party/**",
+    "**/vendor/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/*.json",
+    "**/*.md",
+    "**/*.yml",
+    "**/*.yaml",
+    "**/*.txt",
+    "**/*.svg",
+    "**/*.log",
+    "**/i18n/**",
+    "**/sjis-table.h",
+    "**/sjis-encode-table.h",
+    "**/src/gui/splash.cc",
+    "**/sf3-fixture.h"
+  ]
+}

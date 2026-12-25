@@ -21,7 +21,17 @@
 
 #include <GL/gl3w.h>
 
+#include <algorithm>
+#include <cctype>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "fmt/format.h"
 #include "gui/gui.h"
+#include "imgui.h"
+#include "imgui_internal.h"
 #include "zep/regress.h"
 
 static float dpi_pixel_height_from_point_size(float pointSize, float pixelScaleY) {
@@ -57,7 +67,7 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
     auto dpiScale = ImGui::GetWindowDpiScale();
     if (dpiScale <= 0.0f) return;
     auto font = gui->getMonoFont();
-    if (!font) return;
+    if (!font) font = ImGui::GetFont();  // The font files are missing
 
     if (!m_dpiScale.has_value() || (m_dpiScale.value() != dpiScale) || m_font != font) {
         m_dpiScale = dpiScale;
@@ -134,7 +144,21 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
         }
     }
 
+    if (m_completer) updateCompletion();
+
     if (ImGui::IsWindowFocused()) {
+        // SDL only sends characters while something asks for them, and this isn't an ImGui text box. It also keeps the
+        // keys away from the emulated pads.
+        ImGui::GetCurrentContext()->PlatformImeData.WantTextInput = true;
+
+        const auto* mode = m_editor->GetActiveTabWindow()->GetActiveWindow()->GetBuffer().GetMode();
+        // Vim and the list of names need Escape, which otherwise takes the focus away and toggles the menu.
+        if (m_completion || std::string_view(mode->Name()) == Zep::ZepMode_Vim::StaticName()) {
+            ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##zep"));
+        }
+
+        if (m_completer && completionKeys()) return;
+
         bool handled = false;
 
         uint32_t mod = 0;
@@ -204,7 +228,7 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
         } else if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) {
             buffer.GetMode()->AddKeyPress(Zep::ExtKeys::PAGEUP, mod);
             return;
-        } else if (io.KeyCtrl) {
+        } else if (io.KeyCtrl && !io.KeyAlt) {
             if (ImGui::IsKeyPressed(ImGuiKey_1)) {
                 m_editor->SetGlobalMode(Zep::ZepMode_Standard::StaticName());
                 handled = true;
@@ -212,8 +236,8 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
                 m_editor->SetGlobalMode(Zep::ZepMode_Vim::StaticName());
                 handled = true;
             } else {
-                for (const auto ch : {ImGuiKey_A, ImGuiKey_Z}) {
-                    if (ImGui::IsKeyPressed(ch)) {
+                for (int ch = ImGuiKey_A; ch <= ImGuiKey_Z; ch++) {
+                    if (ImGui::IsKeyPressed(ImGuiKey(ch))) {
                         buffer.GetMode()->AddKeyPress(ch - ImGuiKey_A + 'a', mod);
                         handled = true;
                     }
@@ -227,14 +251,150 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
         }
 
         if (!handled) {
+            // Windows reports AltGr as Ctrl and Alt: this is text, not a command.
+            if (io.KeyCtrl && io.KeyAlt) mod &= ~Zep::ModifierKey::Ctrl;
             for (int n = 0; n < io.InputQueueCharacters.Size && io.InputQueueCharacters[n]; n++) {
                 // Ignore '\r' - sometimes ImGui generates it!
                 if (io.InputQueueCharacters[n] == '\r') continue;
 
                 buffer.GetMode()->AddKeyPress(io.InputQueueCharacters[n], mod);
+                m_typed = true;
             }
         }
     }
+}
+
+void PCSX::Widgets::ZepEditor::updateCompletion() {
+    auto* window = m_editor->GetActiveTabWindow()->GetActiveWindow();
+    const long cursor = window->GetBufferCursor().Index();
+    const long size = window->GetBuffer().GetWorkingBuffer().size();
+    const long moved = cursor - m_completionCursor;
+    if (m_completionBuffer != &window->GetBuffer()) {
+        m_completionBuffer = &window->GetBuffer();
+        m_completionCursor = cursor;
+        m_completionSize = size;
+        m_completion.reset();
+        m_typed = false;
+        return;
+    }
+    if (moved != 0 || size != m_completionSize) {
+        // Follows what is typed, and what is erased with the popup open. After anything else, the cursor is
+        // elsewhere in the text.
+        const bool follow = moved == size - m_completionSize && (moved > 0 ? m_typed : m_completion.has_value());
+        m_completionCursor = cursor;
+        m_completionSize = size;
+        m_completion.reset();
+        if (follow) openCompletion(false);
+    }
+    m_typed = false;
+    if (!ImGui::IsWindowFocused()) m_completion.reset();
+    if (m_completion) drawCompletion();
+}
+
+void PCSX::Widgets::ZepEditor::openCompletion(bool forced) {
+    m_completion.reset();
+    auto* window = m_editor->GetActiveTabWindow()->GetActiveWindow();
+    auto& buffer = window->GetBuffer();
+    if (buffer.GetMode()->GetEditorMode() != Zep::EditorMode::Insert) return;
+    const auto& bytes = buffer.GetWorkingBuffer();
+    if (!forced) {
+        const auto cursor = window->GetBufferCursor().Index();
+        const char last = cursor > 0 ? char(bytes[size_t(cursor - 1)]) : ' ';
+        if (!std::isalnum(static_cast<unsigned char>(last)) && last != '_' && last != '.' && last != ':') return;
+    }
+    // The buffer ends with a null character of its own.
+    std::string text(bytes.begin(), bytes.end());
+    while (!text.empty() && text.back() == '\0') text.pop_back();
+    const auto cursor = std::min(size_t(window->GetBufferCursor().Index()), text.size());
+    auto completion = m_completer(std::string_view(text).substr(0, cursor), text);
+    if (completion.candidates.empty()) return;
+    if (completion.candidates.size() == 1 && completion.candidates[0] == completion.word) return;
+    // A single letter starts too many names.
+    if (!forced && !completion.isField && completion.word.size() < 2) return;
+    m_completion.emplace();
+    m_completion->completion = std::move(completion);
+}
+
+void PCSX::Widgets::ZepEditor::acceptCompletion() {
+    auto* window = m_editor->GetActiveTabWindow()->GetActiveWindow();
+    auto& buffer = window->GetBuffer();
+    const auto& completion = m_completion->completion;
+    const auto& name = completion.candidates[m_completion->selected];
+    const auto end = window->GetBufferCursor();
+    const long start = end.Index() - long(completion.word.size());
+    const auto startIterator = Zep::GlyphIterator(&buffer, start);
+    if (completion.word != name) {
+        if (!completion.word.empty()) {
+            buffer.GetMode()->AddCommand(
+                std::make_shared<Zep::ZepCommand_DeleteRange>(buffer, startIterator, end, end, startIterator));
+        }
+        buffer.GetMode()->AddCommand(
+            std::make_shared<Zep::ZepCommand_Insert>(buffer, startIterator, name, startIterator));
+    }
+    m_completionCursor = start + long(name.size());
+    window->SetBufferCursor(Zep::GlyphIterator(&buffer, m_completionCursor));
+    m_completionSize = buffer.GetWorkingBuffer().size();
+    m_completion.reset();
+}
+
+bool PCSX::Widgets::ZepEditor::completionKeys() {
+    const auto mods = ImGui::GetIO().KeyMods;
+    if (mods == ImGuiMod_Ctrl && ImGui::IsKeyPressed(ImGuiKey_Space)) {
+        openCompletion(true);
+        return true;
+    }
+    // With a modifier, these keys select text, switch windows, and so on.
+    if (!m_completion || mods != ImGuiMod_None) return false;
+    auto& popup = *m_completion;
+    const auto count = popup.completion.candidates.size();
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+        popup.selected = (popup.selected + 1) % count;
+        popup.moved = true;
+    } else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+        popup.selected = (popup.selected + count - 1) % count;
+        popup.moved = true;
+    } else if (ImGui::IsKeyPressed(ImGuiKey_Tab) || (popup.moved && ImGui::IsKeyPressed(ImGuiKey_Enter))) {
+        acceptCompletion();
+    } else {
+        // The editor gets this one as well: it leaves the insert mode of Vim.
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) m_completion.reset();
+        return false;
+    }
+    return true;
+}
+
+void PCSX::Widgets::ZepEditor::drawCompletion() {
+    static constexpr size_t c_rows = 10;
+    const auto& popup = *m_completion;
+    const auto& candidates = popup.completion.candidates;
+
+    Zep::NVec2f pos, size;
+    m_editor->GetActiveTabWindow()->GetActiveWindow()->GetCursorInfo(pos, size);
+    // The cursor can be scrolled out of the editor, which is the last item.
+    if (pos.y < ImGui::GetItemRectMin().y || pos.y > ImGui::GetItemRectMax().y) return;
+    const auto* viewport = ImGui::GetWindowViewport();
+    const bool above = pos.y > viewport->GetCenter().y;
+    const float right = viewport->Pos.x + viewport->Size.x - m_completionWidth;
+    const float x = std::max(viewport->Pos.x, std::min(pos.x, right));
+    ImGui::SetNextWindowPos(ImVec2(x, above ? pos.y : pos.y + size.y), ImGuiCond_Always, ImVec2(0, above ? 1 : 0));
+    // A tooltip goes to the viewport of the mouse otherwise.
+    ImGui::SetNextWindowViewport(viewport->ID);
+    static constexpr auto c_flags = ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoDecoration |
+                                    ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings |
+                                    ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoDocking |
+                                    ImGuiWindowFlags_AlwaysAutoResize;
+    if (ImGui::Begin(fmt::format("##Completion{}", fmt::ptr(this)).c_str(), nullptr, c_flags)) {
+        const auto first = popup.selected < c_rows ? 0 : popup.selected - c_rows + 1;
+        const auto last = std::min(first + c_rows, candidates.size());
+        for (auto i = first; i < last; i++) {
+            ImGui::PushID(int(i));
+            ImGui::Selectable(candidates[i].c_str(), i == popup.selected);
+            ImGui::PopID();
+        }
+        if (last < candidates.size()) ImGui::TextDisabled(_("%d more"), int(candidates.size() - last));
+        m_completionWidth = ImGui::GetWindowWidth();
+    }
+    ImGui::End();
 }
 
 std::string PCSX::Widgets::ZepEditor::ReplParse(Zep::ZepBuffer& buffer, const Zep::GlyphIterator& cursorOffset,
