@@ -1658,6 +1658,13 @@ void PCSX::GPU::BlitRamVram::landRows(const uint16_t *src, size_t pixels) {
     for (; m_rowsLanded < rows; m_rowsLanded++) writeRow(m_gpu, m_rowsLanded, src, a.w);
 }
 
+void PCSX::GPU::BlitRamVram::landRowsAgain() {
+    const unsigned width = m_rowsLanded ? decoded().w : 0;
+    for (unsigned row = 0; row < m_rowsLanded; row++) {
+        writeRow(m_gpu, row, reinterpret_cast<const uint16_t *>(m_data.data()), width);
+    }
+}
+
 void PCSX::GPU::BlitRamVram::reset() {
     if (m_state == READ_PIXELS) m_gpu->m_logger->uploadEnded(false);
     m_state = READ_COMMAND;
@@ -1870,6 +1877,7 @@ PCSX::GPU::DrawEnvironment PCSX::GPU::drawEnvironment() const {
                            m_envRaw[5] & c_PacketInfoMask,     m_envRaw[6] & c_PacketInfoMask};
     for (unsigned i = 0; i < 6; i++) env.display[i] = m_statusControl[DrawEnvironment::c_displayCommands[i]];
     env.bankOpen = m_vram2MBGateOpen;
+    env.irq1 = m_irq1Flag;
     return env;
 }
 
@@ -1886,6 +1894,25 @@ void PCSX::GPU::restoreDrawEnvironment(const DrawEnvironment &env) {
     write0(&offset);
     MaskBit mask(env.mask);
     write0(&mask);
+}
+
+void PCSX::GPU::endReplay(const DrawEnvironment &live, bool display) {
+    restoreDrawEnvironment(live);
+    setReplayDisplayMode(live.displayMode());
+    if (display) {
+        CtrlDisplayEnable enable(live.display[0]);
+        write1(&enable);
+        CtrlDisplayMode mode(live.display[1]);
+        write1(&mode);
+        CtrlHorizontalDisplayRange horizontal(live.display[2]);
+        write1(&horizontal);
+        CtrlVerticalDisplayRange vertical(live.display[3]);
+        write1(&vertical);
+        CtrlDisplayStart start(live.display[4]);
+        write1(&start);
+    }
+    m_irq1Flag = live.irq1;
+    m_blitRamVram.landRowsAgain();
 }
 
 PCSX::GPU::TWindow::TWindow(uint32_t value) {

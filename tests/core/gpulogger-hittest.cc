@@ -958,3 +958,39 @@ TEST_F(GPULoggerHitTest, FifoResetDropsACutCommand) {
     EXPECT_EQ(gpu()->readData(), pixels[8 * 1024 + 64] * 0x10001u);
     EXPECT_NE(pixels[8 * 1024 + 64], 0);
 }
+
+// The GPU goes on after a replay as if there had been none.
+TEST_F(GPULoggerHitTest, ReplayKeepsIrqFlagAndDisplay) {
+    // GP0(1Fh) raises an interrupt.
+    ASSERT_NE(m_emulator->m_mem->init(), -1);
+    gpu()->writeStatus(0x08000008);  // PAL
+    gpu()->writeStatus(0x05000000 | (16 << 10) | 64);
+    gp0({0x1f000000});
+    logger()->clearFrameLog();
+    // Logged only: sending GP1(00h) moves the counters to vblank, which takes a whole machine.
+    logger()->addNode(PCSX::GPU::CtrlReset(), PCSX::GPU::Logged::Origin::CTRLWRITE, 0, 1);
+    ASSERT_EQ(logger()->frameLog().size(), 1u);
+    logger()->replay(gpu());
+    EXPECT_NE(gpu()->readStatus() & 0x01000000, 0u);
+    EXPECT_EQ(gpu()->m_display.info.mode, PCSX::GPU::CtrlDisplayMode::VM_PAL);
+    EXPECT_EQ(gpu()->m_display.start.x(), 64);
+    EXPECT_EQ(gpu()->m_display.start.y(), 16);
+    m_emulator->m_mem->shutdown();
+}
+
+TEST_F(GPULoggerHitTest, ReplayKeepsTheRowsOfAnUnfinishedUpload) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0x02123456, xy(64, 8), xy(16, 1)});
+    gp0({0xa0000000, xy(200, 20), xy(2, 3), 0x11111111, 0x22222222});
+    const auto before = vram();
+    ASSERT_EQ(before[20 * 1024 + 200], 0x1111);
+    ASSERT_EQ(before[21 * 1024 + 201], 0x2222);
+    logger()->replay(gpu());
+    EXPECT_EQ(vram(), before);
+    gp0({0x33333333});
+    EXPECT_TRUE(gpu()->isIdle());
+    const auto after = vram();
+    EXPECT_EQ(after[20 * 1024 + 200], 0x1111);
+    EXPECT_EQ(after[22 * 1024 + 201], 0x3333);
+}

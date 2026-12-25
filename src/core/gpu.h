@@ -204,7 +204,6 @@ class GPU {
     uint32_t getDrawingStartRaw() const { return m_drawingStartRaw; }
     uint32_t getDrawingEndRaw() const { return m_drawingEndRaw; }
     uint32_t getDrawingOffsetRaw() const { return m_drawingOffsetRaw; }
-    // Words that bring a freshly reset GPU to the current state, VRAM excluded.
 
     bool m_showCfg = false;
     bool m_showDebug = false;
@@ -232,15 +231,19 @@ class GPU {
     // GPU logger can replay a frame from its own start rather than from wherever the last pass left them.
     struct DrawEnvironment {
         uint32_t tpage, twindow, areaStart, areaEnd, offset, mask;
-        // The GP1 words for the display, in the order a dump sends them. Replay leaves the display alone.
+        // The GP1 words for the display, in the order a dump sends them.
         static constexpr unsigned c_displayCommands[6] = {3, 8, 6, 7, 5, 4};
         uint32_t display[6];
         uint32_t displayMode() const { return display[1]; }
         // Whether the GP1(09h) gate to the second bank of VRAM is open.
         bool bankOpen = false;
+        bool irq1 = false;
     };
     DrawEnvironment drawEnvironment() const;
     void restoreDrawEnvironment(const DrawEnvironment &);
+    // Puts back what a replay changed. display is false when none of its GP1 commands ran, which leaves the
+    // display alone. The rows of an unfinished GP0(A0h) aren't in the log, so they are written again.
+    void endReplay(const DrawEnvironment &live, bool display);
 
   private:
     void restoreState(uint32_t status, const uint16_t *vram, unsigned vramRows, const uint8_t *env);
@@ -732,6 +735,8 @@ class GPU {
         void reset() override;
         // GP1(01h) during an unfinished upload: writes the partial row, then the upload ends.
         void flushHeldRow();
+        // Writes the rows an unfinished upload has completed once more.
+        void landRowsAgain();
         bool isInside(unsigned x, unsigned y) override {
             const auto a = decoded();
             return inTransferColumns(x, a.x, a.w) && rows.contains(y, a.y, a.h);

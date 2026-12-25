@@ -573,9 +573,11 @@ void PCSX::GPULogger::replay(GPU* gpu) {
     }
     // Each command draws in the field it was logged in, not in the one the GPU is in now.
     const int8_t oldField = gpu->m_fieldOverride;
+    bool display = false;
     for (auto& node : m_list) {
         if (!node.enabled) continue;
         if (node.field >= 0) gpu->m_fieldOverride = node.field;
+        if (dynamic_cast<GPU::LoggedControl*>(&node)) display = true;
         if (dynamic_cast<GPU::CtrlDisplayMode*>(&node)) gpu->setReplayDisplayMode(node.value);
         if (dynamic_cast<GPU::CtrlReset*>(&node)) gpu->setReplayDisplayMode(0x08000000);
         if (node.overlay && !node.overlay->empty()) {
@@ -585,8 +587,7 @@ void PCSX::GPULogger::replay(GPU* gpu) {
         }
     }
     gpu->m_fieldOverride = oldField;
-    gpu->restoreDrawEnvironment(live);
-    gpu->setReplayDisplayMode(live.displayMode());
+    gpu->endReplay(live, display);
     gpu->vblank(true);
 }
 
