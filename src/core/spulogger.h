@@ -75,19 +75,27 @@ class SPULogger {
 
     void log(Kind kind, uint32_t address, uint32_t length, uint32_t value, uint8_t voice = c_noVoice) {
         if (m_enabled) logInternal(kind, address, length, value, voice);
+        if ((kind == Kind::DMAWrite || kind == Kind::PIOWrite) && length && m_seen) noteWrite(address, length);
     }
     void logKeyOn(uint32_t address, uint16_t pitch, uint32_t loop, uint8_t voice) {
         if (m_enabled) logInternal(Kind::KeyOn, address, 0, pitch, voice, loop);
     }
 
     bool enabled() const { return m_enabled; }
-    // Turning the logger back on after a pause leaves a hole in the register history, see interrupt().
+    // Turning the logger back on after a pause leaves a hole in the register history, see lastSpan().
     void setEnabled(bool enabled);
     void clear();
 
-    // What gets logged from now on doesn't follow from what was logged before: the registers changed
-    // on their own, as a state load does. An export then covers one side of it only, or refuses.
-    void interrupt() { m_interrupted = m_baselineValid; }
+    // A state is about to replace the registers and sound RAM: what gets logged from now on doesn't
+    // follow from what was logged before. An export then covers one side of it only, or refuses.
+    void stateLoaded() {
+        interrupt();
+        m_loaded = m_baselineValid;
+        if (m_seen) noteWrite(0, SPD::c_spuRamSize);
+    }
+    // How many events had been seen when these bytes of sound RAM were last written, or 0. Knows of the
+    // writes made while the logger was paused too. Goes by blocks of 16 bytes.
+    uint64_t writtenAt(uint32_t start, uint32_t end) const;
 
     // Called by the SPU before it applies a register write, so the first write after a clear
     // can snapshot the register file it is about to change.
@@ -114,7 +122,7 @@ class SPULogger {
     };
     Span lastSpan() const {
         const uint64_t oldest = m_seen - m_count;
-        if (m_gap && m_resumedAt > oldest) return {size_t(m_resumedAt - oldest), m_registersAtResume};
+        if (m_gap && m_resumedAt >= oldest) return {size_t(m_resumedAt - oldest), m_registersAtResume};
         return {0, m_registersAtStart};
     }
 
@@ -133,12 +141,17 @@ class SPULogger {
     static bool isVoiceScoped(Kind kind);
 
   private:
+    // The registers changed with nothing logged.
+    void interrupt() { m_interrupted = m_baselineValid; }
     void logInternal(Kind kind, uint32_t address, uint32_t length, uint32_t value, uint8_t voice,
                      uint32_t loop = c_noLoop);
+    void noteWrite(uint32_t address, uint32_t length);
     void captureBaseline(const uint16_t *registers);
     void resume(const uint16_t* registers);
 
+    static constexpr uint32_t c_writeBlocks = SPD::c_spuRamSize / 16;
     std::vector<Event> m_events;
+    std::vector<uint64_t> m_writtenAt;  // m_seen after the last write to each block, or empty
     size_t m_head = 0;
     size_t m_count = 0;
     uint64_t m_seen = 0;
@@ -147,6 +160,7 @@ class SPULogger {
     bool m_baselineValid = false;
     bool m_interrupted = false;  // and nothing was logged since
     bool m_gap = false;
+    bool m_loaded = false;  // a state was loaded during the capture
     uint64_t m_resumedAt = 0;  // m_seen after the last gap
     std::array<uint16_t, 0x100> m_baseline{};
     std::array<uint16_t, 0x100> m_registersAtStart{};

@@ -307,6 +307,9 @@ TEST(SPUSamplePitch, SilentSamples) {
     EXPECT_TRUE(silent());
     fill(1, 0x00, 0x07, 0x07);  // the same block at full volume is a wave
     EXPECT_FALSE(silent());
+    fill(1, 0x17, 0x07, 0x00);  // quiet at first, and the filter makes it louder on every pass
+    std::fill_n(ram.data() + 0x1000 + 11, 5, 0x22);
+    EXPECT_FALSE(silent());
     fill(2, 0x07, 0x03, 0x07);  // quiet, but not a block looping on itself
     EXPECT_FALSE(silent());
     fill(1, 0x07, 0x01, 0x07);  // nor is a one-shot

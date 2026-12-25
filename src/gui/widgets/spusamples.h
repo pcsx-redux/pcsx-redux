@@ -67,7 +67,7 @@ class SPUSamples {
         uint32_t voiceMask = 0;        // voices seen keying it on
         RootKey::PitchCounts pitches;  // key-ons by pitch register, for the content in pitchesSignature
         uint64_t pitchesSignature = 0;
-        uint64_t since = 0;           // the logger's count when this content was first seen, if it replaced another
+        uint64_t since = 0;  // the logger's count when this content got there, if there was something else before
         bool pitchesDropped = false;  // key-ons were discarded as ambiguous since the last kept one
         // Loop address the voice held at each key-on, for the content in pitchesSignature.
         std::map<uint32_t, uint32_t> keyOnLoops;

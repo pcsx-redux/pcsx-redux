@@ -213,7 +213,7 @@ void PCSX::SPU::impl::loadUnheard(int ch, const Protobuf::Int32* sb) {
 }
 
 void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
-    PCSX::g_emulator->m_spuLogger->interrupt();
+    PCSX::g_emulator->m_spuLogger->stateLoaded();
     // Processing is stopped while the state is restored.
     const bool running = m_mixerRunning;
     if (running) RemoveThread();
@@ -374,6 +374,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     m_mainVolume.currentLeft(stepped);
     m_mainVolume.currentRight(stepped);
     rebuildShadows();
+    for (unsigned ch = 0; ch < MAXCHAN; ch++) publishVoiceStart(ch);
     loadEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
     // Older states have the start of the block for a voice that is about to start in the middle of it.
     for (unsigned ch = 0; ch < MAXCHAN; ch++) {
@@ -431,7 +432,6 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     armEvents();
     for (unsigned i = 0; i < MAXCHAN; i++) {
         publishVoicePosition(i);
-        publishVoiceStart(i);
     }
 
     // Start sound processing again.
@@ -488,6 +488,8 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.untracked = in.get<SaveStates::ECPUntracked>().value;
             cp.keyOnBlock = offset(in.get<SaveStates::ECPKeyOnBlock>().value, 0);
             cp.keyOnLoop = offset(in.get<SaveStates::ECPKeyOnLoop>().value, EnvelopeCheckpoint::kNoLoop);
+            // A voice plays the sample of its key-on, wherever its start register points by now.
+            if (cp.keyedOn && cp.keyOnBlock) m_voiceStarts[i].store(cp.keyOnBlock, std::memory_order_relaxed);
             cp.group = std::min<int>(readout & 0xff, AdpcmDecoder::kGroupsPerBlock);
             cp.lead = std::min<int>((readout >> 16) & 0xff, AdpcmDecoder::kKeyOnSilentSamples);
             cp.endsNext = readout & c_readoutEndsNext;

@@ -66,6 +66,8 @@ bool PCSX::SPU::isSilentSample(const uint8_t* spuRam, const SPUSample::Extent& e
     if (extent.blocks() != 1 || !extent.repeats || !extent.hasLoop || extent.loop != extent.start) return false;
     // 36 dB below full scale.
     constexpr int c_quiet = 512;
-    const auto pcm = decodeSample(spuRam, extent);
+    // The filter carries its history round the loop, and has settled after this many blocks.
+    constexpr size_t c_settled = 16 * SPUSample::c_samplesPerBlock;
+    const auto pcm = decodeSample(spuRam, extent, c_settled);
     return std::all_of(pcm.begin(), pcm.end(), [](int v) { return std::abs(v) < c_quiet; });
 }

@@ -291,3 +291,106 @@ TEST_F(SPUSamplesLoops, ReplacedSamplesTakeNoOldNotes) {
     put(m_spu->getSpuRam(), c_b, 0x04, 0x60);
     EXPECT_EQ(rebuild().since, m_logger->seen());
 }
+
+// The same when the list only looks afterwards: the notes from before the last write there are another sample's.
+TEST_F(SPUSamplesLoops, SamplesReplacedBeforeTheFirstLookTakeNoOldNotes) {
+    using Kind = PCSX::SPULogger::Kind;
+    keyOn(c_a);
+    keyOn(c_b);
+    m_logger->log(Kind::DMAWrite, c_b + 0x20, 0x40, 0);
+    const auto written = m_logger->seen();
+    m_logger->log(Kind::PIOWrite, c_b + c_blocks * 16, 2, 0);
+    write(0x0c04, 0x0800);
+    keyOn(c_b);
+    const auto& s = rebuild();
+    EXPECT_EQ(s.since, written);
+    EXPECT_EQ(s.keyOns, 2u);
+    EXPECT_EQ(s.pitches, (PCSX::RootKey::PitchCounts{{0x0800, 1}}));
+    EXPECT_EQ(m_widget.samples().at(c_a).since, 0u);
+}
+
+// Writes made while the logger is paused count as well.
+TEST_F(SPUSamplesLoops, SamplesReplacedInAPauseTakeNoOldNotes) {
+    keyOn(c_a);
+    keyOn(c_b);
+    m_logger->setEnabled(false);
+    m_logger->log(PCSX::SPULogger::Kind::DMAWrite, c_b, 0, 0);
+    EXPECT_EQ(m_logger->writtenAt(c_b, c_b + 16), 0u);
+    m_logger->log(PCSX::SPULogger::Kind::DMAWrite, c_b, c_blocks * 16, 0);
+    EXPECT_EQ(rebuild().since, m_logger->seen());
+    EXPECT_EQ(m_widget.samples().at(c_a).since, 0u);
+}
+
+// A key-on at an address with no end after it doesn't belong to the sample uploaded there later.
+TEST_F(SPUSamplesLoops, ASampleThatHadNoEndTakesNoOldNotes) {
+    uint8_t* ram = m_spu->getSpuRam();
+    constexpr uint32_t c_open = 0x7f000;
+    memset(ram + c_open, 0, 0x1000);
+    keyOn(c_open);
+    keyOn(c_b);
+    rebuild();
+    ASSERT_TRUE(m_widget.samples().at(c_open).truncated);
+    put(ram, c_open, 0x04, 0x60);
+    write(0x0c00, 0x1111);
+    rebuild();
+    EXPECT_EQ(m_widget.samples().at(c_open).since, m_logger->seen());
+}
+
+// After the ring has dropped events before the first look, the notes it still has count, except those from
+// before a write.
+TEST_F(SPUSamplesLoops, ALongLogKeepsTheNotesItHas) {
+    for (size_t i = 0; i < PCSX::SPULogger::c_capacity; i++) m_logger->log(PCSX::SPULogger::Kind::DMARead, 0, 2, 0);
+    keyOn(c_b);
+    EXPECT_EQ(rebuild().since, 0u);
+}
+
+// Once the ring has dropped everything from before a pause, its oldest entry still follows from the
+// registers at the end of it.
+TEST_F(SPUSamplesLoops, TheFirstEntryAfterAPauseKeepsItsRegisters) {
+    write(0x0c00, 0x1111);
+    m_logger->setEnabled(false);
+    write(0x0c00, 0x2222);
+    m_logger->setEnabled(true);
+    write(0x0c02, 0x3333);
+    for (size_t i = 1; i < PCSX::SPULogger::c_capacity; i++) m_logger->log(PCSX::SPULogger::Kind::DMARead, 0, 2, 0);
+    ASSERT_EQ((*m_logger)[0].value, 0x3333u);
+    EXPECT_EQ(m_logger->lastSpan().first, 0u);
+    EXPECT_EQ(m_logger->lastSpan().registers[0], 0x2222);
+    m_logger->log(PCSX::SPULogger::Kind::DMARead, 0, 2, 0);
+    EXPECT_EQ(m_logger->lastSpan().registers[0], 0x2222);
+    EXPECT_EQ(m_logger->lastSpan().registers[1], 0x3333);
+}
+
+// A state load replaces sound RAM, so the dump would not have the samples of the capture. Pausing
+// to end a capture doesn't.
+TEST_F(SPUSamplesLoops, AStateLoadEndsAnSPDCapture) {
+    m_emulator->m_spu->init();
+    keyOn(c_a);
+    std::vector<uint8_t> out;
+    m_logger->setEnabled(false);
+    write(0x0c00, 0x2222);
+    EXPECT_EQ(m_logger->exportSPD(out, {}), "");
+    PCSX::SaveStates::SaveState state = PCSX::SaveStates::constructSaveState();
+    auto& saved = state.get<PCSX::SaveStates::SPUField>();
+    m_spu->save(saved);
+    m_spu->load(saved);
+    EXPECT_NE(m_logger->exportSPD(out, {}), "");
+    m_logger->clear();
+    m_logger->setEnabled(true);
+    write(0x0c00, 0x3333);
+    EXPECT_EQ(m_logger->exportSPD(out, {}), "");
+}
+
+// A voice goes on with the sample it was keyed on with, whatever its start register says since.
+TEST_F(SPUSamplesLoops, AStateKeepsTheSampleAVoicePlays) {
+    keyOn(c_a);
+    EXPECT_EQ(m_spu->voiceStart(0), c_a);
+    write(0x0c06, uint16_t(c_b >> 3));
+    mix(8);
+    EXPECT_EQ(m_spu->voiceStart(0), c_a);
+    PCSX::SaveStates::SaveState state = PCSX::SaveStates::constructSaveState();
+    auto& saved = state.get<PCSX::SaveStates::SPUField>();
+    m_spu->save(saved);
+    m_spu->load(saved);
+    EXPECT_EQ(m_spu->voiceStart(0), c_a);
+}

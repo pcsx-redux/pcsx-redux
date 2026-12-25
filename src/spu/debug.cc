@@ -755,7 +755,7 @@ void impl::clearScopeChunk(int n) {
 
 // The note a voice's sample sounds at pitch 1000h, if it has one.
 std::optional<double> impl::scopeRoot(unsigned ch) {
-    const uint32_t start = m_voiceStarts[ch].load(std::memory_order_relaxed);
+    const uint32_t start = voiceStart(ch);
     if (start >= c_spuRamSize) return std::nullopt;
     // Hashing 24 samples on every frame adds up, and what is at an address rarely changes.
     auto& root = m_scopeRoots[ch];
@@ -764,14 +764,20 @@ std::optional<double> impl::scopeRoot(unsigned ch) {
     root.start = start;
     root.expires = now + std::chrono::milliseconds(500);
     root.note = std::nullopt;
-    const auto extent = SPUSample::walk(spuRamBase, start);
-    if (extent.truncated || isSilentSample(spuRamBase, extent)) return std::nullopt;
-    const std::pair<uint64_t, uint32_t> key{SPUSample::signature(spuRamBase, extent),
+    // The mixer writes the capture areas.
+    {
+        std::lock_guard<std::mutex> lock(cbMtx);
+        m_scopeRam.assign(spuRamBase, spuRamBase + c_spuRamSize);
+    }
+    const uint8_t* ram = m_scopeRam.data();
+    const auto extent = SPUSample::walk(ram, start);
+    if (extent.truncated || isSilentSample(ram, extent)) return std::nullopt;
+    const std::pair<uint64_t, uint32_t> key{SPUSample::signature(ram, extent),
                                             extent.hasLoop ? extent.loop - extent.start : ~0u};
     if (m_scopeFundamentals.size() > 4096) m_scopeFundamentals.clear();  // streamed samples never come back
     auto it = m_scopeFundamentals.find(key);
     if (it == m_scopeFundamentals.end()) {
-        it = m_scopeFundamentals.emplace(key, sampleFundamental(spuRamBase, extent)).first;
+        it = m_scopeFundamentals.emplace(key, sampleFundamental(ram, extent)).first;
     }
     const auto result = RootKey::fromFundamental(it->second);
     if (result.key != RootKey::c_unpitched) root.note = result.note;
@@ -923,11 +929,11 @@ void impl::drawScopes() {
                     info.silent = false;
                     info.pan = static_cast<float>(aR - aL) / static_cast<float>(aL + aR);
                 }
-                const int rawPitch = chan.data.get<Chan::RawPitch>().value;
+                const int pitch = Interpolator::clampPitch(chan.data.get<Chan::RawPitch>().value);
                 const bool tonal = chan.data.get<Chan::On>().value && !chan.data.get<Chan::Noise>().value;
                 const auto root = tonal ? scopeRoot(ch) : std::nullopt;
-                if (root && rawPitch > 0) {
-                    const double played = *root + 12.0 * std::log2(rawPitch / 4096.0);
+                if (root && pitch > 0) {
+                    const double played = *root + 12.0 * std::log2(pitch / 4096.0);
                     const int key = std::clamp(static_cast<int>(std::lround(played)), 0, 127);
                     const int cents = std::clamp(static_cast<int>(std::lround((played - key) * 100.0)), -99, 99);
                     info.note = RootKey::noteName(static_cast<uint8_t>(key));

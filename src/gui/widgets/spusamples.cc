@@ -369,6 +369,16 @@ void PCSX::Widgets::SPUSamples::rebuild(PCSX::SPULogger* logger, const uint8_t* 
     const size_t fresh = size_t(std::min<uint64_t>(seen - m_lastSeen, count));
     // Events dropped by the ring since the last refresh hide any content swaps they covered.
     const bool gap = seen - m_lastSeen > count;
+    // The first time an address shows up, its content may be younger than its key-ons. The ones before the last
+    // write there belong to another sample.
+    std::map<uint32_t, uint64_t> firstSeen;
+    for (size_t i = count - fresh; i < count; i++) {
+        const auto& ev = (*logger)[i];
+        if (ev.kind != PCSX::SPULogger::Kind::KeyOn || firstSeen.contains(ev.address)) continue;
+        const auto known = m_samples.find(ev.address);
+        if (known != m_samples.end() && known->second.pitchesSignature != 0) continue;
+        firstSeen[ev.address] = logger->writtenAt(ev.address, SPUSample::walk(spuRam, ev.address).end);
+    }
     std::map<uint32_t, RootKey::PitchCounts> freshPitches;
     std::map<uint32_t, std::map<uint32_t, uint32_t>> freshLoops;
     for (size_t i = count - fresh; i < count; i++) {
@@ -376,8 +386,15 @@ void PCSX::Widgets::SPUSamples::rebuild(PCSX::SPULogger* logger, const uint8_t* 
         if (ev.kind != PCSX::SPULogger::Kind::KeyOn) continue;
         auto& s = m_samples[ev.address];
         s.keyOns++;
-        freshPitches[ev.address][uint16_t(ev.value)]++;
         if (ev.voice < 32) s.voiceMask |= 1u << ev.voice;
+        if (const auto first = firstSeen.find(ev.address); first != firstSeen.end()) {
+            s.since = std::max(s.since, first->second);
+            if (seen - count + i < first->second) {
+                s.pitchesDropped = true;
+                continue;
+            }
+        }
+        freshPitches[ev.address][uint16_t(ev.value)]++;
         if (ev.loop != PCSX::SPULogger::c_noLoop) freshLoops[ev.address][ev.loop]++;
     }
     m_lastSeen = seen;
@@ -395,8 +412,14 @@ void PCSX::Widgets::SPUSamples::rebuild(PCSX::SPULogger* logger, const uint8_t* 
         // last refresh may have played either the old content or the new one, so they are dropped
         // rather than credited to the wrong sample. After a gap in the log, every address may have
         // changed and changed back, so all histories restart.
-        const bool replaced = gap || (s.pitchesSignature != 0 && s.pitchesSignature != s.signature);
-        if (replaced) s.since = seen;
+        // One that had no end before is new content too.
+        const bool swapped = s.pitchesSignature != s.signature && !firstSeen.contains(start);
+        const bool replaced = gap || swapped;
+        if (swapped) {
+            s.since = seen;
+        } else if (gap) {
+            s.since = std::max(s.since, logger->writtenAt(start, s.end));
+        }
         if (gap || s.pitchesSignature != s.signature) {
             s.pitches.clear();
             s.keyOnLoops.clear();

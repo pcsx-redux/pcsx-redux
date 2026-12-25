@@ -88,6 +88,8 @@ class impl final : public SPUInterface {
     std::shared_ptr<Preview> previewSample(const SPUSample::Extent& extent, std::string& error) final;
     std::shared_ptr<Preview> previewReplacement(uint64_t signature, uint32_t bytes, std::string& error) final;
     std::optional<VoicePosition> getVoicePosition(unsigned voice) final;
+    // Where in sound RAM the sample a voice plays, or played last, starts. UINT32_MAX if there is none.
+    uint32_t voiceStart(unsigned voice) const { return m_voiceStarts[voice].load(std::memory_order_relaxed); }
     uint32_t getTransferAddr() final { return spuAddr; }
     uint16_t getCtrl() final { return readCtrl(); }
     bool getDMAWaiting() final { return m_dmaWaiting; }
@@ -869,6 +871,7 @@ class impl final : public SPUInterface {
         std::optional<double> note;
     };
     ScopeRoot m_scopeRoots[MAXCHAN];
+    std::vector<uint8_t> m_scopeRam;  // a copy of sound RAM to look samples up in
     // Fundamentals, by signature and loop offset, or ~0u when there is no loop.
     std::map<std::pair<uint64_t, uint32_t>, std::optional<double>> m_scopeFundamentals;
 };
