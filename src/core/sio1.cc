@@ -31,6 +31,7 @@ PCSX::SIOPayload PCSX::SIO1::makeFlowControlMessage() {
     return SIOPayload{
         DataTransfer{},
         FlowControl{m_flowControl.dxr, m_flowControl.xts},
+        PeerClock{},
     };
 }
 
@@ -40,6 +41,7 @@ PCSX::SIOPayload PCSX::SIO1::makeDataMessage(std::string &&data) {
             DataTransferData{std::move(data)},
         },
         FlowControl{},
+        PeerClock{},
     };
 }
 
@@ -53,6 +55,8 @@ bool PCSX::SIO1::connecting() {
 void PCSX::SIO1::transmitMessage(std::string &&message) {
     if (fifoError()) return;
     m_waitsLeft = c_waits;
+    updateClock();
+    m_lastTraffic = m_clock;
 
     message.insert(message.begin(), char(message.size()));
     m_fifo->write(std::move(message));
@@ -111,6 +115,8 @@ void PCSX::SIO1::processMessage(SIOPayload payload) {
     if (clock.get<PeerClockValue>().value != 0) receiveClock(clock);
     if (clock.get<PeerClockOnly>().value) return;
     m_messages++;
+    updateClock();
+    m_lastTraffic = m_clock;
     if (!payload.get<DataTransferField>().get<DataTransferData>().hasData()) {
         // It comes after the bytes sent before it, however many of those are still on their way.
         m_lineStates.push_back({m_lineCount + m_line.size(), g_emulator->m_cpu->m_regs.cycle,
@@ -249,7 +255,9 @@ void PCSX::SIO1::startConnection() {
     initialMessage = true;
     m_waitedInVain = true;
     m_clock = 1;
-    m_clockUpdated = g_emulator->m_cpu->m_regs.cycle;
+    m_lastTraffic = 0;
+    // A client starts before there is a CPU.
+    m_clockUpdated = 0;
     m_peerHasClock = false;
     m_probe = 0;
     m_roundTripCount = 0;
@@ -280,7 +288,7 @@ void PCSX::SIO1::poll() {
     // A new peer, a reset or a save state can leave the other side with old values.
     sendFlowControlMessage();
     updateClock();
-    if (++m_linesSinceClock >= c_linesPerClock) sendClock();
+    if (++m_linesSinceClock >= (inTraffic() ? 2 : 8)) sendClock();
     waitForClock(allowedLead(), false);
     updateTransmitter();
     receiveFromLine();
@@ -337,7 +345,7 @@ void PCSX::SIO1::waitForPeer() {
     if (m_peerHasClock && !m_peerSilent) {
         sio1StateMachine();
         updateClock();
-        waitForClock(allowedLead() / 8, true);
+        waitForClock(allowedLead() / 4, true);
         return;
     }
     if (m_fifo->size() == 0) {
@@ -404,13 +412,20 @@ void PCSX::SIO1::receiveClock(const PeerClock &clock) {
     }
 }
 
-// A millisecond, or what the emulator runs through while a clock goes to the peer and back: with less than that a
-// slow connection would slow both sides down. The shortest of the last ones, since a peer can be slow to answer.
+// Raging Skies answers a packet at once, and sends its own again after half a millisecond without an answer.
+bool PCSX::SIO1::inTraffic() {
+    m_lastTraffic = std::min(m_lastTraffic, m_clock);
+    return (m_clock - m_lastTraffic) < (g_emulator->m_psxClockSpeed / 200);
+}
+
+// A millisecond, a fifth of it while there is traffic, or what the emulator runs through while a clock goes to the
+// peer and back: with less than that a slow connection would slow both sides down. The shortest of the last ones,
+// since a peer can be slow to answer.
 uint64_t PCSX::SIO1::allowedLead() {
     std::chrono::nanoseconds trip = 0ns;
     const size_t count = std::min<size_t>(m_roundTripCount, m_roundTrips.size());
     if (count != 0) trip = *std::min_element(m_roundTrips.begin(), m_roundTrips.begin() + count);
-    trip = std::clamp<std::chrono::nanoseconds>(trip * 3 / 2, 1ms, 50ms);
+    trip = std::clamp<std::chrono::nanoseconds>(trip * 3 / 2, inTraffic() ? 200us : 1000us, 50ms);
     return g_emulator->m_psxClockSpeed / 1000 * std::chrono::duration_cast<std::chrono::microseconds>(trip).count() /
            1000;
 }

@@ -246,7 +246,9 @@ class SIO1 {
     bool m_peerHasClock = false;
     bool m_peerSilent = false;
     unsigned m_linesSinceClock = 0;
-    static constexpr unsigned c_linesPerClock = 8;
+    // Where the last byte or change of a line went either way. For a while after that both stay closer together.
+    uint64_t m_lastTraffic = 0;
+    bool inTraffic();
     // A clock on its way to the peer and back, and how long the last ones took.
     uint64_t m_probe = 0;
     std::chrono::steady_clock::time_point m_probeSent;
