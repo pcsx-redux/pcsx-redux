@@ -294,9 +294,9 @@ int PCSX::SPU::ReverbUnit::mixLeft(int ns, uint64_t position, uint16_t* spuMem, 
     };
     const int same = reflect(input(tapSame), previousSame, rvb.IIR_ALPHA);
     until(640);
-    const int previousDiff = readPrevious(side(rvb.IIR_DEST_B0, rvb.IIR_DEST_B1));
-    until(642);
     store(side(rvb.IIR_DEST_A0, rvb.IIR_DEST_A1), same);
+    until(642);
+    const int previousDiff = readPrevious(side(rvb.IIR_DEST_B0, rvb.IIR_DEST_B1));
     until(648);
     const int inDiff = input(tapDiff);
     // The order of reads and writes counts where two addresses are the same: the first comb tap is read before the

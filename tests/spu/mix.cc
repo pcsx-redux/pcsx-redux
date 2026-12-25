@@ -2338,7 +2338,7 @@ TEST_F(SPUMix, WhenTheReverbTakesItsRegisters) {
     };
     constexpr Write c_writes[] = {
         {H_Reverb + 4, 0, 0x7fff, 0, 632},           {H_Reverb + 4, 0, 0x7fff, 1, 632},
-        {H_Reverb + 20, at(0, 1), at(4, 0), 4, 642}, {H_Reverb + 22, at(1, 0), at(4, 0), 4, 642},
+        {H_Reverb + 20, at(0, 1), at(4, 0), 4, 640}, {H_Reverb + 22, at(1, 0), at(4, 0), 4, 640},
         {H_Reverb + 52, at(2, 0), at(4, 0), 4, 704}, {H_Reverb + 54, at(3, 0), at(4, 0), 4, 704},
     };
     for (const auto& w : c_writes) {
