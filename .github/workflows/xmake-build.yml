@@ -171,6 +171,8 @@ jobs:
           path: guest-tests
       - name: Boot the bundle in Chrome
         run: node tests/wasm/boot.mjs dist
+      - name: Boot out of a zip
+        run: node tests/wasm/bundle.mjs dist
       - name: Check the picture on screens of several sizes
         run: node tests/wasm/size.mjs dist
       - name: Tap to play

@@ -41,6 +41,7 @@ SOFTWARE.
 #include "core/system.h"
 #include "gui/gui-platform.h"
 #include "gui/gui.h"
+#include "support/zip.h"
 
 namespace PCSX {
 namespace GUIPlatform {
@@ -88,6 +89,20 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxOpenFile(const char* path) {
     event.type = SDL_EVENT_DROP_FILE;
     event.drop.data = s_paths.emplace_back(path).c_str();
     SDL_PushEvent(&event);
+}
+
+// The files in a zip archive that can be read, a line for each, and nothing at all when it isn't one. For the page to
+// say what to boot in it, so this gets called before main().
+extern "C" EMSCRIPTEN_KEEPALIVE const char* pcsxListArchive(const char* path) {
+    static std::string s_names;
+    PCSX::ZipArchive archive(PCSX::IO<PCSX::File>(new PCSX::PosixFile(path)));
+    s_names.clear();
+    if (archive.failed()) return "";
+    archive.listAllFiles([&archive](std::string_view name) {
+        if ((name.find('\n') == name.npos) && archive.locate(std::string(name))) s_names += std::string(name) + '\n';
+    });
+    if (s_names.empty()) s_names = "\n";
+    return s_names.c_str();
 }
 
 // The page's audio latency control: the SPU's LatencyMargin setting, in milliseconds, the same
