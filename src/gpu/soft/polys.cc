@@ -180,6 +180,15 @@ void PCSX::SoftGPU::SoftRenderer::getShadeTransColDither(uint16_t *pdest, int32_
     applyShadeDither<useCachedDither>(pdest, m1, m2, m3, m_drawSemiTrans, m_setMask16);
 }
 
+void PCSX::SoftGPU::SoftRenderer::plotDithered(uint16_t *pdest, uint32_t rgb) {
+    const int32_t r = rgb & 0xff, g = (rgb >> 8) & 0xff, b = (rgb >> 16) & 0xff;
+    if (s_ditherLUT) {
+        getShadeTransColDither<true>(pdest, r, g, b);
+    } else {
+        getShadeTransColDither<false>(pdest, r, g, b);
+    }
+}
+
 template <bool useCachedDither>
 void PCSX::SoftGPU::SoftRenderer::getTextureTransColShadeDither(uint16_t *pdest, uint16_t color, int32_t m1, int32_t m2,
                                                                 int32_t m3) {
@@ -434,7 +443,7 @@ bool PCSX::SoftGPU::SoftRenderer::setupSections3(const TriInput &in) {
     return true;
 }
 
-template <bool HasUV, PCSX::GPU::Shading Shading, PCSX::SoftGPU::TexMode Tex, bool useCachedDither>
+template <bool HasUV, PCSX::GPU::Shading Shading, PCSX::SoftGPU::TexMode Tex, bool useCachedDither, bool ditherFlat>
 void PCSX::SoftGPU::SoftRenderer::drawPoly3Raster(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3,
                                                   int16_t y3, int16_t tx1, int16_t ty1, int16_t tx2, int16_t ty2,
                                                   int16_t tx3, int16_t ty3, int16_t clX, int16_t clY, int32_t rgb1,
@@ -557,7 +566,7 @@ void PCSX::SoftGPU::SoftRenderer::drawPoly3Raster(int16_t x1, int16_t y1, int16_
         }
     };
 
-    if (!m_checkMask && !m_drawSemiTrans && (Shading == GPU::Shading::Flat || !m_ditherMode)) {
+    if (!m_checkMask && !m_drawSemiTrans && (Shading == GPU::Shading::Flat ? !ditherFlat : !m_ditherMode)) {
         for (i = ymin; i <= ymax; i++) {
             xmin = (m_leftX + 0xffff) >> 16;
             xmax = (m_rightX - 1) >> 16;
@@ -627,7 +636,16 @@ void PCSX::SoftGPU::SoftRenderer::drawPoly3Raster(int16_t x1, int16_t y1, int16_
                 advanceSpan(j);
             }
 
-            if constexpr (Shading == GPU::Shading::Flat) {
+            if constexpr (ditherFlat) {
+                static_assert(HasUV && (Shading == GPU::Shading::Flat));
+                if (!rs.rowSkipped(i)) {
+                    for (j = xmin; j <= xmax; j++) {
+                        getTextureTransColShadeDither<useCachedDither>(
+                            &vram16[(i << 10) + j], Sampler<Tex>::scalar(rs, yAdj, posX, posY), m_m1, m_m2, m_m3);
+                        advanceSpan(1);
+                    }
+                }
+            } else if constexpr (Shading == GPU::Shading::Flat) {
                 for (j = xmin; j < xmax; j += 2) {
                     if constexpr (HasUV) {
                         const uint32_t sampled = Sampler<Tex>::packed(rs, yAdj, posX, posY, difX, difY);
@@ -701,9 +719,17 @@ void PCSX::SoftGPU::SoftRenderer::drawPoly3G(int16_t x0, int16_t y0, int16_t x1,
 template <PCSX::SoftGPU::TexMode Tex>
 void PCSX::SoftGPU::SoftRenderer::drawPoly3T(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3,
                                              int16_t tx1, int16_t ty1, int16_t tx2, int16_t ty2, int16_t tx3,
-                                             int16_t ty3, int16_t clX, int16_t clY) {
-    drawPoly3Raster<true, GPU::Shading::Flat, Tex, false>(x1, y1, x2, y2, x3, y3, tx1, ty1, tx2, ty2, tx3, ty3, clX,
-                                                          clY, 0, 0, 0);
+                                             int16_t ty3, int16_t clX, int16_t clY, bool modulated) {
+    if (!modulated || !m_ditherMode) {
+        drawPoly3Raster<true, GPU::Shading::Flat, Tex, false>(x1, y1, x2, y2, x3, y3, tx1, ty1, tx2, ty2, tx3, ty3, clX,
+                                                              clY, 0, 0, 0);
+    } else if (s_ditherLUT) {
+        drawPoly3Raster<true, GPU::Shading::Flat, Tex, true, true>(x1, y1, x2, y2, x3, y3, tx1, ty1, tx2, ty2, tx3, ty3,
+                                                                   clX, clY, 0, 0, 0);
+    } else {
+        drawPoly3Raster<true, GPU::Shading::Flat, Tex, false, true>(x1, y1, x2, y2, x3, y3, tx1, ty1, tx2, ty2, tx3,
+                                                                    ty3, clX, clY, 0, 0, 0);
+    }
 }
 
 // Explicit instantiations of drawPoly3T<TexMode> so polyExec in soft/gpu.cc
@@ -712,16 +738,16 @@ void PCSX::SoftGPU::SoftRenderer::drawPoly3T(int16_t x1, int16_t y1, int16_t x2,
 template void PCSX::SoftGPU::SoftRenderer::drawPoly3T<PCSX::SoftGPU::TexMode::Clut4>(int16_t, int16_t, int16_t, int16_t,
                                                                                      int16_t, int16_t, int16_t, int16_t,
                                                                                      int16_t, int16_t, int16_t, int16_t,
-                                                                                     int16_t, int16_t);
+                                                                                     int16_t, int16_t, bool);
 template void PCSX::SoftGPU::SoftRenderer::drawPoly3T<PCSX::SoftGPU::TexMode::Clut8>(int16_t, int16_t, int16_t, int16_t,
                                                                                      int16_t, int16_t, int16_t, int16_t,
                                                                                      int16_t, int16_t, int16_t, int16_t,
-                                                                                     int16_t, int16_t);
+                                                                                     int16_t, int16_t, bool);
 template void PCSX::SoftGPU::SoftRenderer::drawPoly3T<PCSX::SoftGPU::TexMode::Direct15>(int16_t, int16_t, int16_t,
                                                                                         int16_t, int16_t, int16_t,
                                                                                         int16_t, int16_t, int16_t,
                                                                                         int16_t, int16_t, int16_t,
-                                                                                        int16_t, int16_t);
+                                                                                        int16_t, int16_t, bool);
 
 template <PCSX::SoftGPU::TexMode Tex, bool useCachedDither>
 void PCSX::SoftGPU::SoftRenderer::drawPoly3TGi(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3,

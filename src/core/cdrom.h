@@ -192,7 +192,9 @@ class CDRom {
     uint32_t m_dataFIFOSize = 0;
     uint32_t m_dataFIFOPending = 0;
     uint8_t m_registerAddress = 0;
+    // Set by the command that starts the motor. Until m_spinUpUntil it isn't at speed, and GetStat reads 00.
     bool m_motorOn = false;
+    uint64_t m_spinUpUntil = 0;
     bool m_speedChanged = false;
     bool m_invalidLocL = false;
     // Set once a data sector has been read since the last seek; m_currentPosition is then one past it.

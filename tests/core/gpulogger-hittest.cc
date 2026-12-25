@@ -623,3 +623,34 @@ TEST_F(GPULoggerHitTest, RectangleWithoutWidthReadsNothing) {
     rect->getVertices([&](auto, auto, auto) { triangles++; }, PCSX::GPU::Logged::PixelOp::READ);
     EXPECT_EQ(triangles, 0);
 }
+
+// Measured with nugget's tests/gpu/cache-flush for the rectangle.
+TEST_F(GPULoggerHitTest, FifoResetDropsACutCommand) {
+    const std::vector<std::vector<uint32_t>> commands = {
+        {0x600000ff, xy(40, 40), xy(16, 16)},
+        {0x200000ff, xy(40, 40), xy(56, 40), xy(40, 56)},
+        {0x400000ff, xy(40, 40), xy(56, 56)},
+        {0x020000ff, xy(32, 40), xy(16, 16)},
+    };
+    for (const auto& command : commands) {
+        clearVram();
+        for (size_t i = 0; i + 1 < command.size(); i++) gpu()->writeData(command[i]);
+        gpu()->writeStatus(0x01000000);
+        EXPECT_TRUE(gpu()->isIdle());
+        const auto cut = vram();
+        for (auto w : command) gpu()->writeData(w);
+        const auto whole = vram();
+        EXPECT_EQ(std::count(cut.begin(), cut.end(), 0), std::ptrdiff_t(cut.size())) << std::hex << command[0];
+        EXPECT_NE(whole[41 * 1024 + 41], 0) << std::hex << command[0];
+    }
+    // A GP0(C0h) cut before its size doesn't lend its position to the next one.
+    clearVram();
+    gp0({0x02123456, xy(64, 8), xy(16, 1)});
+    gp0({0xc0000000, xy(0, 0)});
+    gpu()->writeStatus(0x01000000);
+    gp0({0xc0000000, xy(64, 8), xy(2, 1)});
+    EXPECT_TRUE(gpu()->isIdle());
+    const auto pixels = vram();
+    EXPECT_EQ(gpu()->readData(), pixels[8 * 1024 + 64] * 0x10001u);
+    EXPECT_NE(pixels[8 * 1024 + 64], 0);
+}

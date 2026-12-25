@@ -139,38 +139,27 @@ class SIO1 {
     uint8_t readBaud8() { return m_regs.baud; }
     uint16_t readBaud16() { return m_regs.baud; }
 
-    uint8_t readCtrl8() { return m_regs.control; }
-    uint16_t readCtrl16() { return m_regs.control; }
+    uint16_t readCtrl16() { return m_regs.control & 0x1f2f; }
 
     uint8_t readData8();
     uint16_t readData16();
     uint32_t readData32();
 
-    uint8_t readMode8() { return m_regs.mode; }
-    uint16_t readMode16() { return m_regs.mode; }
+    uint16_t readMode16() { return m_regs.mode & 0x00ff; }
 
     uint8_t readStat8();
     uint16_t readStat16();
     uint32_t readStat32();
 
-    uint8_t readGuizmo8() { return m_regs.guizmo; }
     uint16_t readGuizmo16() { return m_regs.guizmo; }
-    uint32_t readGuizmo32() { return ((uint32_t)m_regs.guizmo) | ((uint32_t)m_regs.baud << 16); }
 
-    void writeBaud8(uint8_t v) { writeBaud16(v); }
     void writeBaud16(uint16_t v);
 
-    void writeCtrl8(uint8_t v) { writeCtrl16(v); }
     void writeCtrl16(uint16_t v);
 
     void writeData8(uint8_t v);
 
-    void writeMode8(uint8_t v) { writeMode16(v); };
     void writeMode16(uint16_t v);
-
-    void writeStat8(uint8_t v) { writeStat32(v); }
-    void writeStat16(uint16_t v) { writeStat32(v); }
-    void writeStat32(uint32_t v);
 
     void writeGuizmo(uint16_t v);
 

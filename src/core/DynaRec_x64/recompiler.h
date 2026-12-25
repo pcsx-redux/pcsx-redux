@@ -188,6 +188,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     } m_gteQueue;
     uint32_t m_gteWriteValues[3];  // Values of the queued writes, captured at issue
     uint8_t m_gteWriteLive;        // Bit n set: the write in slot n is still in flight
+    // Writes in m_gtePending land while the first two instructions of a block run. When one of the two uses the GTE,
+    // they land one instruction at a time, otherwise all of them at the start. Instructions left to go.
+    unsigned m_gteEntryWindow;
+    static bool usesGTE(uint32_t code) {
+        if ((code >> 26) == 0x3a) return true;  // SWC2
+        // Commands, MFC2 and CFC2
+        return ((code >> 26) == 0x12) && ((code & 0x02000000) || (((code >> 21) & 0x1d) == 0));
+    }
 
     const int MAX_BLOCK_SIZE = 50;
 
@@ -569,9 +577,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         if (!((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return false;
         const unsigned rs = (code >> 21) & 0x1f;
         // Uncached code runs what it has just stored, from the third instruction after the store at the latest, so
-        // a block of it stops at a store that may hit the rest. Not with a GTE write in flight, which would land
-        // early.
-        if (!m_gprs[rs].isConst()) return m_uncachedBlock && m_gteQueue.count == 0;
+        // a block of it stops at a store that may hit the rest.
+        if (!m_gprs[rs].isConst()) return m_uncachedBlock;
         const uint32_t window = (MAX_BLOCK_SIZE + 8) * 4;
         const uint32_t address = m_gprs[rs].val + (int16_t)code;
         // BIU_CONFIG decides how the loads after it compile (Memory::loadFillsScratchpad).
@@ -580,7 +587,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         // store through a RAM mirror or another segment.
         const uint32_t addr = address & 0x1fffffff;
         // RAM_SIZE: the rest of the block may read other memory at the same address.
-        if (addr == 0x1f801060) return true;
+        if ((addr & ~3) == 0x1f801060) return true;
         // The same for code in a cartridge, which can change banks or answer with something else after a write.
         if (isCartridge(addr) && isCartridge(m_pc)) return true;
         const uint32_t next = m_pc & 0x1fffffff;
@@ -714,7 +721,18 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void tickGTEWrites();
     static void gteCommandWrapper(DynaRecCPU* that, uint32_t code, uint32_t liveBits);
     void drainGTEWrites();
-    static void drainGTEWritesWrapper(DynaRecCPU* that) { that->drainGTEWrites(); }
+    void emitGTEPendingCall(void (*func)(DynaRecCPU* that, uint32_t cycles));
+    static void drainGTEPendingWrapper(DynaRecCPU* that, uint32_t) { that->drainGTEWrites(); }
+    static void tickGTEPendingWrapper(DynaRecCPU* that, uint32_t) { that->gteTickWrites(); }
+    void emitGTESpill(const GTEQueuedWrite& write, unsigned i);
+    void emitGTEAppendPending(const GTEQueuedWrite& write);
+    // info is the register, with bit 5 set for control registers, and the countdown from bit 8 on.
+    static void appendGTEPendingWrapper(DynaRecCPU* that, uint32_t value, uint32_t info) {
+        that->gteQueueWrite({value, info & 31, (info & 32) != 0, info >> 8});
+    }
+    static void stallGTEPendingWrapper(DynaRecCPU* that, uint32_t cycles) {
+        if (that->m_regs.cycle + cycles < that->m_regs.gteReady) that->drainGTEWrites();
+    }
     void emitMuldivStall();
     void emitMuldivNow();
     void emitMuldivStart(uint32_t latency);

@@ -353,14 +353,6 @@ void PCSX::SIO1::writeData8(uint8_t v) {
 
 void PCSX::SIO1::writeMode16(uint16_t v) { m_regs.mode = v; }
 
-void PCSX::SIO1::writeStat32(uint32_t v) {
-    m_regs.status = v;
-    if (isTransmitReady()) {
-        transmitData();
-    }
-    g_emulator->m_mem->writeHardwareRegister<0x1054>(m_regs.status);
-}
-
 void PCSX::SIO1::writeGuizmo(uint16_t v) {
     unsigned charWidth = ((m_regs.mode >> 2) & 0x3) + 5;
     uint8_t highByte = (v >> 8) & 0xff;

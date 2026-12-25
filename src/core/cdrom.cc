@@ -133,6 +133,7 @@ class CDRomImpl final : public PCSX::CDRom {
         // With a disc in, the motor is on when a program starts (SCPH-7001 / SCPH-9002: the first
         // GetStat reports bit 1 set).
         m_motorOn = m_iso && !m_iso->failed() && !isLidOpen();
+        m_spinUpUntil = 0;
         m_dataFIFOIndex = 0;
         m_dataFIFOSize = 0;
         m_registerAddress = 0;
@@ -529,11 +530,13 @@ class CDRomImpl final : public PCSX::CDRom {
 
     uint8_t getStatus(bool resetLid = false) {
         bool lidOpen = isLidOpen();
-        uint8_t v1 = m_motorOn && !lidOpen ? 0x02 : 0;
+        const bool spinning = isSpinning();
+        uint8_t v1 = spinning && !lidOpen ? 0x02 : 0;
         // The shell-open bit is reported by the GetStat that clears it (SCPH-9002).
         uint8_t v4 = m_wasLidOpened ? 0x10 : 0;
         if (resetLid && !lidOpen) m_wasLidOpened = false;
         uint8_t v567 = 0;
+        if (m_motorOn && !spinning) return v4;
         switch (m_status) {
             case Status::ReadingData:
                 v567 = 0x20;
@@ -944,8 +947,7 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Opening the shell under a spinning disc stops the drive with an unsolicited error. On
     // hardware, after a completed SeekP: stat 16h (shell open, spindle, error), code 08h.
-    // Play, ReadN, ReadS and the seeks leave m_motorOn alone after a Stop, so an active read,
-    // play or seek counts as a spinning disc too.
+    // An active read, play or seek counts as a spinning disc too.
     bool discActive() const {
         return (m_status != Status::Idle) || (m_readingType != ReadingType::None) ||
                (m_readingState != ReadingState::None);
@@ -1162,11 +1164,17 @@ class CDRomImpl final : public PCSX::CDRom {
         }
         abandonStall();
         m_readingType = ReadingType::Play;
+        if (!m_setLocPending && !isSpinning()) {
+            // From where the head was, or from the target of the command that started the motor. The drive
+            // reports a seek once the motor is up.
+            if (!m_motorOn) m_seekPosition = m_currentPosition;
+            m_setLocPending = true;
+        }
         if (m_setLocPending) {
             m_setLocPending = false;
             m_status = Status::Idle;
             m_readingState = ReadingState::Seeking;
-            scheduleRead(20ms);
+            scheduleRead(20ms + spinUp());
         } else {
             m_readingState = ReadingState::None;
             startPlaying();
@@ -1452,14 +1460,23 @@ class CDRomImpl final : public PCSX::CDRom {
         return false;
     }
 
-    // A read on a stopped drive spins the motor up first, and the sectors then report it.
-    // SCPH-7001 / SCPH-9002: Stop then ReadN acknowledges with stat 00, and the first INT1
-    // comes 1.6 s / 2.1-2.9 s later with stat 22.
+    // SeekL, SeekP, Play, the reads, Init, SetSession and ReadTOC on a stopped drive spin the motor up
+    // first. GetStat reads 00 for 1.37 to 1.47 s after the command, then 02, then the seek bit 20 ms
+    // later, on a SCPH-7001 and a SCPH-9002 alike. The SCPH-9002 then takes half a second longer to find
+    // its place on a CD-R than the SCPH-7001 on a pressed disc.
     std::chrono::nanoseconds spinUp() {
-        if (m_motorOn) return 0ns;
-        m_motorOn = true;
-        return jitter(1500ms, 10);
+        const auto &regs = PCSX::g_emulator->m_cpu->m_regs;
+        const uint64_t now = regs.cycle;
+        if (!m_motorOn) {
+            m_motorOn = true;
+            m_spinUpUntil = now + PCSX::psxRegisters::durationToCycles(jitter(1430ms, 3));
+        }
+        if (m_spinUpUntil <= now) return 0ns;
+        return regs.getFutureTime(uint32_t(m_spinUpUntil));
     }
+
+    // The motor has reached its speed.
+    bool isSpinning() const { return m_motorOn && (PCSX::g_emulator->m_cpu->m_regs.cycle >= m_spinUpUntil); }
 
     // Command 7. Spins the motor up from stopped; on a spinning drive it is an error.
     // SCPH-9002: completes about 2 s after the acknowledge.
@@ -1527,6 +1544,8 @@ class CDRomImpl final : public PCSX::CDRom {
                 maybeScheduleNextCommand();
                 return false;
             }
+            if (!m_motorOn && !m_setLocPending) m_seekPosition = m_currentPosition;  // For a Play before the motor is up.
+            spinUp();
             schedule(2600ms);
             return true;
         } else {
@@ -1562,13 +1581,14 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     // Command 30. Re-reads the table of contents. SCPH-9002: completes about 760 ms
-    // after the acknowledge, with the motor still on.
+    // after the acknowledge, with the motor still on. From a stopped drive 2.1 to 4.2 s.
     bool cdlReadTOC(const QueueElement &command, bool start) {
         if (start) {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
-            schedule(760ms);
+            if (!m_motorOn && !m_setLocPending) m_seekPosition = m_currentPosition;  // As in cdlSetSession.
+            schedule(760ms + spinUp());
             abandonStall();
             m_status = Status::Idle;
             m_readingState = ReadingState::None;
@@ -1840,7 +1860,7 @@ class CDRomImpl final : public PCSX::CDRom {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
-            schedule(15ms);
+            schedule(15ms + spinUp());
             abandonStall();
             return true;
         } else if (m_status != Status::Seeking) {
@@ -1881,7 +1901,7 @@ class CDRomImpl final : public PCSX::CDRom {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
-            schedule(15ms);
+            schedule(15ms + spinUp());
             abandonStall();
             return true;
         } else if (m_status != Status::Seeking) {
