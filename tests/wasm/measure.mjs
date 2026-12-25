@@ -3,34 +3,16 @@
 // as this machine goes and once with the page slowed down.
 //   node tests/wasm/measure.mjs <bundle directory> [seconds]
 // Exits with 0 if the numbers are right.
-import { startChrome } from './page.mjs';
+import { program, sleep, startTest } from './page.mjs';
 
-const seconds = Number(process.argv[3] ?? 300);
-const page = await startChrome(process.argv[2]);
-
-let timer;
-const quit = async (code, message) => {
-  clearTimeout(timer);
-  console.log(message);
-  await page.close();
-  process.exit(code);
-};
-timer = setTimeout(() => quit(1, `Not done after ${seconds} seconds.`), seconds * 1000);
-page.onDeath = (why) => quit(1, why);
+const { page, quit } = await startTest();
 await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A PS-X EXE that jumps to itself forever.
-const exe = new DataView(new ArrayBuffer(4096));
-[...'PS-X EXE'].forEach((c, i) => exe.setUint8(i, c.charCodeAt(0)));
-exe.setUint32(0x10, 0x80010000, true);
-exe.setUint32(0x18, 0x80010000, true);
-exe.setUint32(0x1c, 2048, true);
-exe.setUint32(0x30, 0x801ff000, true);
-exe.setUint32(2048, 0x08004000, true);
+const exe = program([0x08004000, 0]);
 
 const measure = async (slowdown) => {
-  await page.load(null, { '/loop.ps-exe': new Uint8Array(exe.buffer) }, '?exe=/loop.ps-exe&measure&fastboot');
+  await page.load(null, { '/loop.ps-exe': exe }, '?exe=/loop.ps-exe&measure&fastboot');
   while (!(await page.evaluate(`!!globalThis.emulatorStarted && !document.getElementById('play').disabled`))) await sleep(100);
   // Full screen and sound take a real touch.
   const { x, y } = await page.evaluate(`(() => {

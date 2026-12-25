@@ -2,11 +2,10 @@
 // opened with then: nothing takes the place of a running program without asking.
 //   node tests/wasm/app.mjs <bundle directory>
 // Exits with 0 if all is well.
-import { startChrome } from './page.mjs';
+import { program, sleep, startChrome } from './page.mjs';
 
 const seconds = 240;
 const page = await startChrome(process.argv[2]);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let doing = 'loading the page';
 const quit = async (code, message) => {
   console.log(message);
@@ -27,14 +26,8 @@ await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
   window.asked = [];
   window.confirm = (question) => { asked.push(question); return !!window.answer; };` });
 
-const spin = new DataView(new ArrayBuffer(4096));
-[...'PS-X EXE'].forEach((c, i) => spin.setUint8(i, c.charCodeAt(0)));
-spin.setUint32(0x10, 0x80010000, true);
-spin.setUint32(0x18, 0x80010000, true);
-spin.setUint32(0x1c, 2048, true);
-spin.setUint32(0x30, 0x801ff000, true);
-[0x08004000, 0].forEach((word, i) => spin.setUint32(2048 + 4 * i, word, true));
-const files = { '/spin.ps-exe': new Uint8Array(spin.buffer), '/other.ps-exe': new Uint8Array(spin.buffer) };
+const spin = program([0x08004000, 0]);
+const files = { '/spin.ps-exe': spin, '/other.ps-exe': spin };
 
 const started = () => page.evaluate('!!globalThis.emulatorStarted && !!window.launch && !!window.pcsxReady').catch(() => false);
 const running = () => page.evaluate(`!!Module.ccall('pcsxIsRunning', 'number', [], []) && Module.ccall('pcsxGetCycles', 'number', [], []) > 1e6`);

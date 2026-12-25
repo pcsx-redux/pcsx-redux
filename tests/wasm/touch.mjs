@@ -2,21 +2,9 @@
 // the program through the emulated pad, also in full screen, and leave when a gamepad is there.
 //   node tests/wasm/touch.mjs <bundle directory> [seconds]
 // Exits with 0 if they do.
-import { startChrome } from './page.mjs';
+import { program, sleep, startTest } from './page.mjs';
 
-const seconds = Number(process.argv[3] ?? 300);
-const page = await startChrome(process.argv[2]);
-
-let timer;
-const quit = async (code, message) => {
-  clearTimeout(timer);
-  console.log(message);
-  await page.close();
-  process.exit(code);
-};
-timer = setTimeout(() => quit(1, `Not done after ${seconds} seconds.`), seconds * 1000);
-page.onDeath = (why) => quit(1, why);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { page, quit } = await startTest();
 const until = async (what, ready, tries = 60) => {
   for (; tries > 0; tries--) {
     if (await ready()) return;
@@ -39,13 +27,7 @@ const code = [
   0x3c048002, 0x24050022, 0x3c068002, 0x24c60100, 0x24070022, 0x240a00b0, 0x01400000 | 0xf809, 0x24090012,
   0x240a00b0, 0x01400000 | 0xf809, 0x24090013, 0x24040002, 0x0000000c, 0x0800400d, 0,
 ];
-const exe = new DataView(new ArrayBuffer(4096));
-[...'PS-X EXE'].forEach((c, i) => exe.setUint8(i, c.charCodeAt(0)));
-exe.setUint32(0x10, 0x80010000, true);
-exe.setUint32(0x18, 0x80010000, true);
-exe.setUint32(0x1c, 2048, true);
-exe.setUint32(0x30, 0x801ff000, true);
-code.forEach((word, i) => exe.setUint32(2048 + 4 * i, word, true));
+const exe = program(code);
 
 // Shows the page what the program has read.
 const script = `function DrawImguiFrame()
@@ -55,7 +37,7 @@ const script = `function DrawImguiFrame()
   f:close()
 end`;
 await page.load(['-fastboot', '-dofile', '/pad.lua', '-loadexe', '/pad.ps-exe', '-run'],
-  { '/pad.lua': script, '/pad.ps-exe': new Uint8Array(exe.buffer) });
+  { '/pad.lua': script, '/pad.ps-exe': exe });
 const answer = () => page.evaluate(`FS.analyzePath('/pad.txt').exists ? FS.readFile('/pad.txt', { encoding: 'utf8' }) : ''`);
 await until('the program reads a pad', async () => await page.evaluate('!!globalThis.emulatorStarted') && await answer() === '0041ffff', Infinity);
 const shown = () => page.evaluate(`(() => {
