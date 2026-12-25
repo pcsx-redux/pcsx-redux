@@ -22,9 +22,9 @@ jobs:
 
 - job: build
   dependsOn: openpsk
-  # The VS build alone takes ~40 minutes, so the default 60 is not enough
+  # The VS build alone takes about an hour, so the default 60 is not enough
   # for the MIPS build and pcsxrunner on top of it.
-  timeoutInMinutes: 120
+  timeoutInMinutes: 180
   pool:
     vmImage: 'windows-2025-vs2026'
 
@@ -192,7 +192,7 @@ jobs:
 
   - task: PowerShell@2
     displayName: 'Run pcsxrunner'
-    timeoutInMinutes: 45
+    timeoutInMinutes: 75
     inputs:
       targetType: 'inline'
       script: |
