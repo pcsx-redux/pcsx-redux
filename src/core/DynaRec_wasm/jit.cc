@@ -17,7 +17,9 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#include "core/wasm-jit.h"
+#include "core/r3000a.h"
+
+#ifdef DYNAREC_WASM
 
 #include <string.h>
 
@@ -27,7 +29,7 @@
 #include <optional>
 #include <string>
 
-#include "core/r3000a.h"
+#include "core/DynaRec_wasm/jit.h"
 
 namespace {
 
@@ -2029,3 +2031,5 @@ void PCSX::WasmJit::installed(uint32_t number, bool worked) {
     }
     batch = {};
 }
+
+#endif  // DYNAREC_WASM

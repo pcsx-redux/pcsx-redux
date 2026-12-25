@@ -49,6 +49,8 @@
 #define DYNAREC_NONE  // Placeholder for AA32
 #elif defined(__powerpc__) || defined(_M_PPC)
 #define DYNAREC_NONE  // Placeholder for PPC
+#elif defined(__wasm32__)
+#define DYNAREC_WASM
 #else
 #define DYNAREC_NONE
 #endif

@@ -61,7 +61,7 @@ class WasmJit {
         uint32_t multLatency;   // (rs, signed) -> cycles
         uint32_t leaveLoading;  // (register, value): a load by the last instruction, for the way out
         uint32_t leaveInSlot;   // (branch pc, links, taken, target): the way out in front of a delay slot
-        uint32_t gte;           // (code, value, cycles, ticks): a GTE instruction, see jitGte
+        uint32_t gte;           // (code, value, cycles, ticks): a GTE instruction, see DynaRecCPU::gteInstruction()
         uint32_t gteTicks;      // (ticks): that many more instructions ran
         uint32_t checkLine;     // (pc, line number, words) -> whether they are in the i-cache, once fetched
     };
@@ -95,8 +95,6 @@ class WasmJit {
     // The most of them in one module.
     static constexpr size_t c_batch = 64;
 
-    // Whether this build can run fragments.
-    static bool available();
     explicit WasmJit(const Layout& layout);
     // Whether the browser took any so far. It may not allow it.
     bool works() const { return m_works; }
