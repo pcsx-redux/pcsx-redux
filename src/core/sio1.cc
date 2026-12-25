@@ -247,10 +247,7 @@ void PCSX::SIO1::sio1StateMachine() {
     }
 }
 
-void PCSX::SIO1::scheduledCallback() {
-    waitForHeldByte();
-    updateTransmitter();
-}
+void PCSX::SIO1::scheduledCallback() { updateTransmitter(); }
 
 void PCSX::SIO1::startConnection() {
     m_decodeState = READ_SIZE;
@@ -491,10 +488,13 @@ void PCSX::SIO1::waitForClock(Pace pace) {
     }
 }
 
-// A byte that waited for the one before it is about to start.
+// A byte that waited for the one before it is about to start: get to know every change of the lines up to now.
 void PCSX::SIO1::waitForHeldByte() {
     updateClock();
-    if (m_heldByte && (m_transmitEnd <= m_clockUpdated) && !fifoError()) waitForClock(Pace::Data);
+    if ((m_sio1Mode != SIO1Mode::Protobuf) || !m_heldByte || (m_transmitEnd > m_clockUpdated) || fifoError()) return;
+    receiveMessages();
+    waitForClock(Pace::Data);
+    applyLineStates(false);
 }
 
 uint8_t PCSX::SIO1::readStat8() {
@@ -550,6 +550,7 @@ void PCSX::SIO1::updateTransmitter() {
     uint64_t start = cycle;
     // The cycle counter can jump back, and the rate can change under a byte.
     if (m_transmitEnd > cycle + character) m_transmitEnd = cycle + character;
+    waitForHeldByte();
     while (true) {
         if (!(m_regs.status & SR_TXRDY2) && (m_transmitEnd <= cycle)) {
             m_regs.status |= SR_TXRDY2;
