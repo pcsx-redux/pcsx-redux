@@ -208,6 +208,10 @@ void PCSX::GUI::setFullscreen(bool fullscreen) {
 
 void PCSX::GUI::resetWindowSize() { SDL_SetWindowSize(m_window, WindowSizeX().value, WindowSizeY().value); }
 
+void PCSX::GUI::toggleMenu() {
+    if (!g_emulator->settings.get<Emulator::SettingKioskMode>().value) m_showMenu = !m_showMenu;
+}
+
 void PCSX::GUI::centreWindow() {
     // Centre once sized, as resizing keeps the top-left corner. Read the result back so that
     // setFullscreen() restores this position instead of the unset 0, 0.
@@ -1140,7 +1144,7 @@ void PCSX::GUI::startFrame() {
     // Check hotkeys (TODO: Make configurable)
     // Not when a text box or an editor has a use for the key.
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner)) {
-        m_showMenu = !m_showMenu;
+        toggleMenu();
     }
     if (io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Enter)) setFullscreen(!m_fullscreen);

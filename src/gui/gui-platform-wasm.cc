@@ -134,6 +134,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsMenuShown() {
     return PCSX::g_gui && PCSX::g_gui->isMenuShown();
 }
 
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxToggleMenu() {
+    if (PCSX::g_gui) PCSX::g_gui->toggleMenu();
+}
+
 // The buttons held on the page's touch pad, see Pads::setTouchButtons.
 extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetTouchButtons(int pressed) {
     PCSX::g_emulator->m_pads->setTouchButtons(pressed);
