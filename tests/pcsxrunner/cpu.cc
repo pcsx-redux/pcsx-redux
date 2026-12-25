@@ -17,6 +17,8 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
+#include <string>
+
 #include "gtest/gtest.h"
 #include "main/main.h"
 
@@ -33,3 +35,25 @@ TEST(CPU, Dynarec) {
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
+
+// Each character that the program hands to the BIOS shows up once, however interrupts fall.
+static void putcharWithInterrupts(const char* cpu) {
+    MainInvoker invoker("-no-ui", "-run", "-stdout", "-bios", "src/mips/openbios/openbios.bin", "-testmode", cpu,
+                        "-dofile", "tests/lua/bios-putchar.lua");
+    ::testing::internal::CaptureStdout();
+    int ret = invoker.invoke();
+    auto output = ::testing::internal::GetCapturedStdout();
+    EXPECT_EQ(ret, 0);
+    std::string expected;
+    for (unsigned i = 0; i < 20000; i++) expected += char('0' + i % 10);
+    auto start = output.find("0123456789");
+    ASSERT_NE(start, std::string::npos) << output;
+    auto end = output.find_first_not_of("0123456789", start);
+    auto digits = output.substr(start, end - start);
+    EXPECT_EQ(digits.size(), expected.size());
+    EXPECT_TRUE(digits == expected);
+}
+
+TEST(CPU, PutcharWithInterruptsInterpreter) { putcharWithInterrupts("-interpreter"); }
+
+TEST(CPU, PutcharWithInterruptsDynarec) { putcharWithInterrupts("-dynarec"); }

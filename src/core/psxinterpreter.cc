@@ -2178,11 +2178,13 @@ inline bool InterpretedCPU::execBlock() {
         if (m_inDelaySlot) {
             m_inDelaySlot = false;
             ranDelaySlot = true;
-            InterceptBIOS<true>(m_regs.pc);
             /* A detached block runs the cpu with nothing else attached to it: no counters,
                no scheduled interrupts, and in particular no Counters::update() -> SPU
                waitForGoal(), which is a real-time sleep. RunUntil() wants the cpu alone. */
             if constexpr (!detached) branchTest();
+            // After the interrupts: one taken here comes back to this address, and the call is
+            // seen then.
+            InterceptBIOS<true>(m_regs.pc);
         }
         if constexpr (debug) {
             uint32_t newPC = m_regs.pc;
@@ -2377,9 +2379,12 @@ void InterpretedCPU::execJitBlock() {
                     case Jit::Result::BlockEnd:
                         entry->misses = 0;
                         Jit::s_blocksRun++;
-                        InterceptBIOS<true>(m_regs.pc);
-                        if (nothingDue()) continue;
+                        if (nothingDue()) {
+                            InterceptBIOS<true>(m_regs.pc);
+                            continue;
+                        }
                         branchTest();
+                        InterceptBIOS<true>(m_regs.pc);
                         return;
                     case Jit::Result::Stopped:
                         // Early on, that can be because the code there isn't what it was.
