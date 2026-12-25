@@ -20,6 +20,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- Relative, so it resolves next to the page: CI stages resources/pcsx-redux.ico there as favicon.ico. -->
     <link rel="icon" href="favicon.ico">
+    <!-- What lets the page be installed as an app. CI stages all of resources/webapp next to the page. -->
+    <link rel="manifest" href="app.webmanifest">
+    <link rel="apple-touch-icon" href="icon-maskable.png">
+    <meta name="theme-color" content="#15171a">
     <title>PCSX-Redux in the browser - PlayStation (PS1) emulator and debugger</title>
     <meta name="description" content="Run PS1 homebrew in your browser with PCSX-Redux, the PlayStation emulator and debugger. Load a PS-EXE or a disc image and press Start; a free BIOS is built in.">
     <link rel="canonical" href="https://tools.psx.dev/redux/">
@@ -275,7 +279,7 @@
           progressElement.hidden = true;
           if (!text) spinnerElement.style.display = 'none';
         }
-        statusElement.innerHTML = text;
+        statusElement.textContent = text;
       };
 
 #if MODULARIZE && !EXPORT_ES6
@@ -654,6 +658,10 @@
         };
       };
 
+      // The files a cue sheet names.
+      var cueTracks = (sheet) => Array.from(
+        new TextDecoder().decode(sheet).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim), (m) => m[1]);
+
       // Booting from the address: ?exe=, ?iso= or ?cue= name what to boot, ?pcdrv= a zip unpacked as
       // the PCdrv directory, and ?bundle= a single zip holding both, booting ?boot= inside it, or
       // else the one .ps-exe, .exe or .cue at its root. URLs are relative to this page, and another
@@ -808,8 +816,7 @@
           var name = base.pathname.split('/').pop() || 'disc.iso';
           write('/web/disc/' + name, data);
           if (!/\.cue$/i.test(name)) return '/web/disc/' + name;
-          var tracks = Array.from(new TextDecoder().decode(data).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim),
-                                  (m) => m[1]);
+          var tracks = cueTracks(data);
           var outside = tracks.find((t) => t.split(/[\\/]/).some((part) => part === '..' || part === ''));
           if (outside) throw new Error('The cue sheet names a file outside its own directory: ' + outside);
           // Track names are file names: a '#', a '%' or an 'https:' in one means nothing special.
@@ -890,10 +897,19 @@
       // .cue finds the .bin files it names, then the cue (or the only file) is opened the way a
       // desktop drop is. This replaces SDL's own drop handling, which puts every dropped file in
       // a directory of its own.
-      var loadCount = 0;
+      var loadCount = 0, addressReplaced = false;
+      // Names of files are only ever shown through textContent.
+      function loadFailed(why) {
+        var note = document.getElementById('loadError') || document.createElement('p');
+        note.id = 'loadError';
+        note.className = 'note bad';
+        note.textContent = why;
+        document.getElementById('controls').before(note);
+      }
       function loadFiles(files) {
         var list = Array.from(files || []);
         if (!list.length) return;
+        document.getElementById('loadError')?.remove();
         if (!window.pcsxReady) {
           (window.pcsxPending = window.pcsxPending || []).push(list);
           return;
@@ -904,10 +920,36 @@
         Promise.all(list.map((f) => f.arrayBuffer().then((b) => FS.writeFile(dir + '/' + f.name, new Uint8Array(b)))))
           .then(() => {
             var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
+            // A page can't reach the files next to the one it was given.
+            var missing = !/\.cue$/i.test(pick.name) ? [] :
+              cueTracks(FS.readFile(dir + '/' + pick.name)).map((t) => t.split(/[\\/]/).pop())
+                .filter((t) => !list.some((f) => f.name.toLowerCase() === t.toLowerCase()));
+            if (missing.length) return loadFailed(pick.name + ' also needs ' + missing.join(', ') + '. Pick or drop them together.');
+            addressReplaced = true;
             Module.ccall('pcsxOpenFile', null, ['string'], [dir + '/' + pick.name]);
           })
-          .catch((e) => console.error('Loading ' + list.map((f) => f.name).join(', ') + ' failed:', e));
+          .catch((e) => loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message));
       }
+      // As an installed app: links to this page and files from the system come to the window that is there.
+      // Nothing takes the place of a program without asking.
+      if (window.launchQueue) launchQueue.setConsumer((launch) => {
+        var started = window.pcsxReady && Module.ccall('pcsxGetCycles', 'number', [], []) > 0;
+        var mayOpen = (what) => !started || confirm('Stop what is running here and open ' + what + '?');
+        if (launch.files && launch.files.length) {
+          Promise.all(launch.files.map((handle) => handle.getFile())).then((files) => {
+            if (mayOpen(files.map((f) => f.name).join(', '))) loadFiles(files);
+          }).catch((e) => loadFailed('Could not open the file: ' + e.message));
+          return;
+        }
+        // Its icon only brings the app to the front, and so does the link this window came from.
+        var target = launch.targetURL && new URL(launch.targetURL);
+        if (!target || target.origin !== location.origin || !target.search) return;
+        if (target.href === location.href && !addressReplaced) return;
+        // Where it all comes from, as anybody can make a link.
+        var from = ['bundle', 'exe', 'iso', 'cue', 'pcdrv'].flatMap((k) => target.searchParams.getAll(k)).filter((v) => v)
+          .map((v) => URL.canParse(v, target) ? new URL(v, target).href : v);
+        if (mayOpen(from.join(' and ') || target.href)) location.assign(target);
+      });
       document.getElementById('loadFiles').addEventListener('change', (e) => {
         loadFiles(e.target.files);
         e.target.value = '';

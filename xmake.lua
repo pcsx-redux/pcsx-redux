@@ -458,6 +458,7 @@ target("pcsx-redux", function()
     -- or served cross-origin. So the deployable set is five files - .html,
     -- .js, .wasm, .data and this one - and this is the one that decides
     -- whether any of the others run at all.
+    -- resources/webapp goes next to them too: it only makes the page installable.
     if is_plat("wasm") then
         -- OpenBIOS is a freestanding MIPS binary with its own toolchain and
         -- its own make chain, and it is not getting an xmake target. Build it
@@ -484,6 +485,7 @@ target("pcsx-redux", function()
         after_build(function(target)
             os.cp("third_party/coi-serviceworker/enable-threads.js",
                   path.directory(target:targetfile()))
+            os.cp("resources/webapp/*", path.directory(target:targetfile()))
         end)
     end
 
