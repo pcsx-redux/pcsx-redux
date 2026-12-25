@@ -675,6 +675,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void emitExceptionExit(uint32_t cause);
     enum class OverflowOp { Add, Sub };
     bool emitOverflowCheck(OverflowOp op, int rs, int rt, std::optional<uint32_t> imm = std::nullopt);
+    bool emitAlignmentCheck(uint32_t code, uint32_t size, Exception e);
     void emitCu2Check() {
         if (m_cu2Checked) return;
         emitCopUnusableCheck(2);

@@ -134,11 +134,22 @@ jobs:
           name: pcsx-redux-wasm
           path: dist
           include-hidden-files: true
+      - name: Build the test programs
+        run: |
+          make -C src/mips/tests -j 4 PCSX_TESTS=true all/cpu/cop-branch all/cpu/cpu all/cpu/dcache all/cpu/irq-branch-slot \
+            all/cpu/isc-const all/cpu/lwl-cases all/gte/gte all/gte/write-to-use all/libc/libc all/libc/memcpy \
+            all/libc/memset all/timers/timers
+          mkdir guest-tests
+          find src/mips/tests -name '*.ps-exe' -exec cp {} guest-tests/ \;
+      - uses: actions/upload-artifact@v7
+        with:
+          name: guest-tests
+          path: guest-tests
 
   wasm-boot:
     needs: wasm
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -152,18 +163,30 @@ jobs:
         with:
           name: pcsx-redux-wasm
           path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: guest-tests
+          path: guest-tests
       - name: Boot the bundle in Chrome
         run: node tests/wasm/boot.mjs dist
       - name: Check the picture on screens of several sizes
         run: node tests/wasm/size.mjs dist
       - name: Tap to play
         run: node tests/wasm/tap.mjs dist
+      - name: Measure the speed
+        run: node tests/wasm/measure.mjs dist
+      - name: Play with the touch buttons
+        run: node tests/wasm/touch.mjs dist
+      - name: Get isolated by the service worker, also on an iPhone
+        run: node tests/wasm/isolation.mjs dist
       - name: Keep the screen on while a program runs
         run: node tests/wasm/wake-lock.mjs dist
       - name: Be a media player on Android
         run: node tests/wasm/player.mjs dist
       - name: Compare the interpreter with compiled code
         run: node tests/wasm/cpus.mjs dist
+      - name: Run the CPU and GTE test programs as compiled code
+        run: node tests/wasm/guest.mjs dist guest-tests
 
   # Publishes the bundle to https://tools.psx.dev/redux/, which is GitHub Pages
   # on ps1dev/redux. Pages cannot send COOP/COEP, so the page gets its cross

@@ -74,6 +74,7 @@ class PadsImpl : public PCSX::Pads {
     void setTapState(Port port, const TapState& state) override;
     void rescanGamepads() override;
     int portForController(int controllerId) override;
+    void setTouchButtons(uint16_t pressed) override { m_pads[0].m_data.touchButtons = pressed ^ 0xffff; }
     void map();
     // Both work on m_padForDialog.
     void saveBindings(PCSX::GUI* gui, std::filesystem::path path);
@@ -175,6 +176,9 @@ class PadsImpl : public PCSX::Pads {
 
         // input from a host application, see ShmDisplay
         uint16_t hostButtons = 0xffff;
+
+        // input from a touch screen, see setTouchButtons
+        uint16_t touchButtons = 0xffff;
 
         // Analog stick values in range (0 - 255) where 128 = center
         uint8_t rightJoyX, rightJoyY, leftJoyX, leftJoyY;
@@ -1247,7 +1251,7 @@ uint8_t PadsImpl::Pad::startPoll() {
 
 uint8_t PadsImpl::Pad::read() {
     const PadData& pad = m_data;
-    uint16_t buttonStatus = pad.buttonStatus & pad.overrides & pad.hostButtons;
+    uint16_t buttonStatus = pad.buttonStatus & pad.overrides & pad.hostButtons & pad.touchButtons;
     if (!m_settings.get<SettingConnected>() && !m_hostConnected) {
         m_bufferLen = 0;
         return 0xff;
@@ -1891,8 +1895,9 @@ void PadsImpl::setLua(PCSX::Lua L) {
                 auto buttons = padAt(pad).m_data.buttonStatus;
                 auto overrides = padAt(pad).m_data.overrides;
                 auto hostButtons = padAt(pad).m_data.hostButtons;
+                auto touchButtons = padAt(pad).m_data.touchButtons;
                 unsigned button = L.checknumber(1);
-                L.push(((overrides & buttons & hostButtons) & (1 << button)) == 0);
+                L.push(((overrides & buttons & hostButtons & touchButtons) & (1 << button)) == 0);
                 return 1;
             },
             -1);

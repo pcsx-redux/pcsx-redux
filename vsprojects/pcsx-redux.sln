@@ -178,6 +178,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\ram-remap.lua = ..\tests\lua\ram-remap.lua
 		..\tests\lua\tvg-resolver-reentry.lua = ..\tests\lua\tvg-resolver-reentry.lua
 		..\tests\lua\uncached-code.lua = ..\tests\lua\uncached-code.lua
+		..\tests\lua\unaligned.lua = ..\tests\lua\unaligned.lua
 		..\tests\lua\vag.lua = ..\tests\lua\vag.lua
 		..\tests\lua\webserver.lua = ..\tests\lua\webserver.lua
 	EndProjectSection
