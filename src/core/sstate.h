@@ -281,16 +281,33 @@ typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("ctrlCycle"), 59> SPUCtrlCy
 // When SPUSTAT shows an IRQ9 that the transfer address has raised already; 0 for none.
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferIrqCycle"), 60> SPUTransferIrqCycle;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferSince"), 61> SPUTransferSince;
+// Register writes that count from a coming sample on (SPU::impl::LateWrite), with the value the mixer goes by until
+// then. Older states have them applied already.
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("sample"), 1> SPULateSample;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("reg"), 2> SPULateReg;
+typedef Protobuf::Field<Protobuf::UInt16, TYPESTRING("value"), 3> SPULateValue;
+typedef Protobuf::Field<Protobuf::UInt16, TYPESTRING("before"), 4> SPULateBefore;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("voices"), 5> SPULateVoices;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("phase"), 6> SPULatePhase;
+typedef Protobuf::Message<TYPESTRING("SPULateWrite"), SPULateSample, SPULateReg, SPULateValue, SPULateBefore,
+                          SPULateVoices, SPULatePhase>
+    SPULateWrite;
+typedef Protobuf::RepeatedVariableField<SPULateWrite, TYPESTRING("lateWrites"), 62> SPULateWrites;
+// SPU::impl::m_stopFrom plus 1, m_wasOff, m_wasOffBefore and m_offCycle. A state without them has 0 in the first.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("stopFrom"), 63> SPUStopFrom;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOff"), 64> SPUWasOff;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOffBefore"), 65> SPUWasOffBefore;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("offCycle"), 66> SPUOffCycle;
 
-typedef Protobuf::Message<TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl,
-                          SPUStat, CBStartIndex, CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight,
-                          SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx, SPUMainVolWritten, EnvelopeCheckpoints,
-                          SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR, SPUReverbCurrAddr,
-                          SPUNoisePosition, SPUXARingL, SPUXARingR, SPUXARingPos, SPUCDFeedCycle, SPUDMAWaiting,
-                          SPUXAStepsL, SPUXAStepsR, SPUXAStepPos, SPUXAPhase, SPUXAStepsTaken, SPUXAEmphasis,
-                          SPUMainLevelL, SPUMainLevelR, SPUKeysOn, SPUKeysOff, SPUKeysCycle, SPUTransferKind,
-                          SPUTransferStart, SPUTransferCount, SPUTransferBlock, SPUTransferRefill, SPUTransferEnd,
-                          SPUFifoCount, SPUFifo, SPUCtrlBefore, SPUCtrlCycle, SPUTransferIrqCycle, SPUTransferSince>
+typedef Protobuf::Message<
+    TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
+    CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx,
+    SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR,
+    SPUReverbCurrAddr, SPUNoisePosition, SPUXARingL, SPUXARingR, SPUXARingPos, SPUCDFeedCycle, SPUDMAWaiting,
+    SPUXAStepsL, SPUXAStepsR, SPUXAStepPos, SPUXAPhase, SPUXAStepsTaken, SPUXAEmphasis, SPUMainLevelL, SPUMainLevelR,
+    SPUKeysOn, SPUKeysOff, SPUKeysCycle, SPUTransferKind, SPUTransferStart, SPUTransferCount, SPUTransferBlock,
+    SPUTransferRefill, SPUTransferEnd, SPUFifoCount, SPUFifo, SPUCtrlBefore, SPUCtrlCycle, SPUTransferIrqCycle,
+    SPUTransferSince, SPULateWrites, SPUStopFrom, SPUWasOff, SPUWasOffBefore, SPUOffCycle>
     SPU;
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;
 
@@ -682,9 +699,9 @@ typedef Protobuf::Message<TYPESTRING("SaveState"), SaveStateInfoField, Thumbnail
 
 typedef Protobuf::ProtoFile<SaveStateInfo, Thumbnail, Memory, DelaySlotInfo, GtePendingWriteInfo, Registers, GPU,
                             ADPCMDecode, XA, ::PCSX::SPU::Chan::Data, ::PCSX::SPU::ADSRInfo, ::PCSX::SPU::ADSRInfoEx,
-                            Channel, EnvelopeCheckpoint, SPU, PadTransfer, SIO, CDQueueElement, CDMSF, CDADPCM, CDRom,
-                            Hardware, Rcnt, Counters, MDEC, PCdrvFile, Call, CallStack, CallStacks, PocketStationSlot,
-                            SIO1State, SaveState>
+                            Channel, EnvelopeCheckpoint, SPULateWrite, SPU, PadTransfer, SIO, CDQueueElement, CDMSF,
+                            CDADPCM, CDRom, Hardware, Rcnt, Counters, MDEC, PCdrvFile, Call, CallStack, CallStacks,
+                            PocketStationSlot, SIO1State, SaveState>
     ProtoFile;
 
 SaveState constructSaveState();

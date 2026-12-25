@@ -75,6 +75,17 @@ class Interpolator {
         }
     }
 
+    // How many samples a key-on starts with.
+    static constexpr int window(int interpolationType) { return interpolationType >= 2 ? 4 : 1; }
+    // On, or back, by this much. Back means that it takes no samples until it is there again.
+    void shift(int32_t by) { m_spos += by; }
+    // The position was 0 this many steps ago, 2 or 3. Of the one before the last two there is no record.
+    void setBack(int steps) {
+        const int32_t last = std::max(m_advanced[0], 0);
+        m_spos = last + (steps - 1) * (m_advanced[1] == kNotAdvanced ? last : m_advanced[1]);
+    }
+    int32_t positionBefore() const { return m_spos - std::max(m_advanced[0], 0); }
+
     // The fastest step is 3FFFh. An unmodulated voice saturates its pitch register there.
     static constexpr int kMaxPitch = 0x3fff;
     static constexpr int clampPitch(int pitch) { return pitch > kMaxPitch ? kMaxPitch : pitch; }
@@ -162,8 +173,9 @@ class Interpolator {
     }
     void loadFrom(const Protobuf::Int32 *sb, const Protobuf::Int32 &spos, const Protobuf::Int32 &sinc) {
         for (int i = 0; i < kStateSlots; i++) m_state[i] = sb[28 + i].value;
-        // Ahead by the two steps that advanceAgain() can put in the place of others, at most.
-        m_spos = std::clamp<int32_t>(spos.value, -(kMaxPitch << 5), kUnity + (kMaxPitch << 5) - 1);
+        // Ahead by the two steps that advanceAgain() can put in the place of others, at most. A key-on adds steps
+        // that take nothing, 5 at most, and shift() goes back by up to 8 samples.
+        m_spos = std::clamp<int32_t>(spos.value, -(kMaxPitch << 5) - 8 * kUnity, kUnity + 6 * (kMaxPitch << 4));
         m_sinc = std::clamp<int32_t>(sinc.value, 0, kMaxPitch << 4);
         // Older states have neither, see loadedAdvanced().
         for (int i = 0; i < 2; i++)
@@ -193,7 +205,7 @@ class Interpolator {
     // The steps of the last two advance() since the key-on, the last one first.
     int32_t m_advanced[2] = {kNotAdvanced, kNotAdvanced};
     // The last samples taken, for a position that went back. That is by two steps of less than 4 at most,
-    // one of which has not been taken yet.
+    // one of which has not been taken yet. shift() goes back further, for a voice that nobody hears.
     static constexpr unsigned kHistory = 16;
     int16_t m_history[kHistory] = {};
     unsigned m_historyAt = 0;

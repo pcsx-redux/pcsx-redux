@@ -135,6 +135,7 @@ TEST(SPUAdpcmDecode, keyOnKeepsTheHistoryOfTheLastDecodedGroup) {
         }
         decoder.setStart(ram + 16 * 4);
         decoder.keyOn();
+        decoder.startReadout();
         decoder.readGroup(ram, false);
         EXPECT_EQ(decoder.takeSample(), ((old[group] * 122 >> 5) + (old[group - 1] * -60 >> 5)) >> 1)
             << "newest " << newest;

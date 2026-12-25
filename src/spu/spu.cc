@@ -81,8 +81,6 @@ inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
     voice->data.get<Chan::Stop>().value = false;
     voice->data.get<Chan::On>().value = true;
 
-    voice->interp.keyOn(settings.get<Interpolation>());
-
     startOverlay(voice);
 }
 
@@ -233,12 +231,15 @@ void PCSX::SPU::impl::readVoice(int ch, SPUCHAN *voice) {
         adpcm.setEndPending();
         voice->adsr.kill();
     }
-    while (adpcm.wantsGroup(ahead)) {
-        if (!adpcm.readGroup(spuRamBase, ignoreLoop)) continue;
+    const auto read = [&] {
+        if (!adpcm.readGroup(spuRamBase, ignoreLoop)) return;
         if (AdpcmDecoder::ends(adpcm.flags())) adpcm.setEndPending();
         end();
-    }
+    };
+    while (adpcm.wantsGroup(ahead)) read();
     while (voice->interp.owesSample()) {
+        // After a damaged state there can be too few.
+        if (adpcm.queued() <= 0) read();
         voice->interp.storeVal(adpcm.takeSample(), settings.get<Interpolation>());
         voice->interp.tookSample();
     }
@@ -313,6 +314,10 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int n) {
     // see stopVoices().
     const auto stopped = [&](int ns) { return !enabled && ns + 1 < n; };
 
+    // Whether it was so in the sample before this one.
+    bool wasOff = (m_wasOff >> ch) & 1;
+    m_wasOff &= ~(1u << ch);
+
     // A new PSX frequency was programmed.
     if (actFreq != usedFreq) VoiceChangeFrequency(voice);
 
@@ -346,7 +351,14 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int n) {
             const int fetch = voice->adpcm.keyOnAge() - voice->adpcm.keyOnService();
             // A voice whose turn comes while the SPU is off, from the service on, starts the readout and not the
             // envelope (SCPH-1001, 5501 and 7001).
-            if (fetch >= 0 && stopped(ns)) voice->adsr.kill();
+            const bool off = stopped(ns);
+            if (off && fetch >= 0) stopStart(voice, fetch, wasOff, false);
+            // For the last sample stopVoice() knows, and wants the one before.
+            if (ns + 1 < n) {
+                wasOff = off;
+            } else {
+                m_wasOffBefore = (m_wasOffBefore & ~(1u << ch)) | uint32_t(wasOff) << ch;
+            }
             if (fetch >= 0 && fetch < AdpcmDecoder::kKeyOnHeaderFetches) {
                 // Key-on clears this voice's ENDX bit when it is serviced.
                 if (fetch == 0) {
@@ -374,10 +386,25 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int n) {
                     voice->adpcm.setLoop(AdpcmDecoder::blockOf(first, spuRamBase));
                 }
             }
-            if (voice->adpcm.readoutLeads()) {
+            // Until the readout starts the voice is where the old note left it, but for the steps it takes.
+            if (!voice->adpcm.readoutLeads()) {
+                voice->interp.advance();
+            } else {
+                const bool starts = voice->adpcm.readouts() == 0;
+                const bool keepsPlace = starts && voice->adpcm.keepsPlace();
+                const int interpolation = settings.get<Interpolation>();
+                const int64_t placeBefore =
+                    int64_t(voice->adpcm.place(Interpolator::window(interpolation))) * Interpolator::kUnity +
+                    voice->interp.positionBefore();
+                const int32_t step = voice->interp.position() - voice->interp.positionBefore();
+                if (starts) {
+                    voice->adpcm.startReadout();
+                    voice->interp.keyOn(interpolation);
+                }
                 readVoice(ch, voice);
                 if (voice->overlay.active()) voice->overlay.next(voice->interp.step());
                 voice->interp.advance();
+                if (keepsPlace) moveInRing(voice, placeBefore, step);
             }
             voice->adpcm.tickStartupDelay();
             put(ns, 0, 0, Unheard::kNoOverlay);
@@ -1169,7 +1196,7 @@ bool PCSX::SPU::impl::openWith(bool startThread) {
     m_mixPos = 0;
     m_lastHorizon = 0;
     m_ctrlShadow = 0;
-    std::fill(std::begin(m_offSample), std::end(m_offSample), 0);
+    m_offCycle = 0;
     m_keys = {};
     m_keysPending = false;
     m_keySlot = {};
@@ -1178,6 +1205,7 @@ bool PCSX::SPU::impl::openWith(bool startThread) {
     m_sends = m_mixesLeft = m_mixesRight = false;
     m_noiseTaken = 0;
     m_stopFrom = MAXCHAN;
+    m_wasOff = m_wasOffBefore = 0;
     std::fill_n(noiseLevel, kHeardAfter, 0);
 
     // Prepare streaming.
