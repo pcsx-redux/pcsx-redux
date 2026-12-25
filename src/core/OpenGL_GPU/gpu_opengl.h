@@ -90,7 +90,9 @@ class OpenGL_GPU final : public GPU {
     enum class TransferMode { CommandTransfer, VRAMTransfer };
 
     GUI *m_gui = nullptr;
+    // 0 = never, 1 = as GP0(E1h) bit 9 says, 2 = always.
     int m_useDither = 0;
+    bool ditherEnabled() const { return m_useDither == 2 || (m_useDither != 0 && (m_rectTexpage & 0x200)); }
 
     static constexpr int vramWidth = 1024;
     // The VRAM texture is always a full 1024x1024, whatever the fitment: the
@@ -233,8 +235,8 @@ class OpenGL_GPU final : public GPU {
                          const int (&walkOrder)[3] = {0, 1, 2});
     void drawRect(int x, int y, int w, int h, uint32_t color);
     void drawRectTextured(int x, int y, int w, int h, uint32_t color, uint16_t clut, unsigned u, unsigned v);
-    void drawLine(int x0, int y0, uint32_t color0, int x1, int y1, uint32_t color1);
-    void drawPixel(int x, int y, uint32_t color);
+    void drawLine(int x0, int y0, uint32_t color0, int x1, int y1, uint32_t color1, uint16_t flags);
+    void drawPixel(int x, int y, uint32_t color, uint16_t flags);
 
     template <Transparency setting>
     void setTransparency();

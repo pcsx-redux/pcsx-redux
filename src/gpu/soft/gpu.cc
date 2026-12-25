@@ -281,7 +281,7 @@ bool PCSX::SoftGPU::impl::configure() {
     ImGui::SetNextWindowPos(ImVec2(60, 60), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(300, 200), ImGuiCond_FirstUseEver);
     const char *ditherValues[] = {_("No dithering (fastest)"), _("Game-dependent dithering (slow)"),
-                                  _("Always dither g-shaded polygons (slowest)")};
+                                  _("Always dither (slowest)")};
 
     if (ImGui::Begin(_("Soft GPU configuration"), &m_showCfg)) {
         if (ImGui::Combo(_("Dithering"), &m_useDither, ditherValues, 3)) {
@@ -447,11 +447,16 @@ void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs,
             colors[i] = prim->colors[i];
         }
     }
+    // The lines drawn here are dithered if the filled polygon would be.
+    constexpr bool dithered = textured == Textured::Yes ? modulation == Modulation::On : shading == Shading::Gouraud;
+    const bool ditherMode = m_ditherMode;
+    m_ditherMode = ditherMode && dithered;
     const auto drawn = prim->drawnVertices();
     if (m_polygonMode == 2) {
         for (unsigned i = drawn.first; i < drawn.end; i++) {
             drawLine<Shading::Flat>(xs[i], ys[i], xs[i], ys[i], colors[i], colors[i]);
         }
+        m_ditherMode = ditherMode;
         return;
     }
     // Triangle edges, then for a quad the two outer edges of its second triangle (1,3,2).
@@ -462,6 +467,7 @@ void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs,
         if (!drawn.hasVertex(a) || !drawn.hasVertex(b)) continue;
         drawLine<shading>(xs[a], ys[a], xs[b], ys[b], colors[a], colors[b]);
     }
+    m_ditherMode = ditherMode;
 }
 
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
@@ -509,9 +515,11 @@ void PCSX::SoftGPU::impl::exec(Poly<shading, shape, textured, blend, modulation>
             if constexpr (textured == Textured::Yes) {
                 if (!m_disableTexturesInPolygons) {
                     const auto drawTextured = [&]<TexMode Tex>(int16_t clutX, int16_t clutY) {
-                        if constexpr (shading == Shading::Flat) {
+                        // A texture without modulation has one colour, whatever the shading bit says.
+                        if constexpr (shading == Shading::Flat || modulation == Modulation::Off) {
                             drawPoly3T<Tex>(x[a], y[a], x[b], y[b], x[c], y[c], prim->u[a], prim->v[a], prim->u[b],
-                                            prim->v[b], prim->u[c], prim->v[c], clutX, clutY);
+                                            prim->v[b], prim->u[c], prim->v[c], clutX, clutY,
+                                            modulation == Modulation::On);
                         } else {
                             drawPoly3TG<Tex>(x[a], y[a], x[b], y[b], x[c], y[c], prim->u[a], prim->v[a], prim->u[b],
                                              prim->v[b], prim->u[c], prim->v[c], clutX, clutY, prim->colors[a],
