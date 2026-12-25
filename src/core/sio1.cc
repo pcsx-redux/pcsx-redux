@@ -157,8 +157,10 @@ void PCSX::SIO1::applyLineStates(bool all) {
         const uint32_t lines = (state.dsr ? SR_DSR : 0) | (state.cts ? SR_CTS : 0);
         if ((m_regs.status & (SR_DSR | SR_CTS)) != lines) {
             // Two changes that came at once: a program that polls STAT has to see the first one too.
-            if (m_lineChanged && ((cycle - m_lineChanged) < c_statLoopCycles)) return;
+            // Red Alert answers a word with DTR and drops RTS right after: the next word must find that.
+            if (m_lineChanged && !m_lineSeen && ((cycle - m_lineChanged) < c_statLoopCycles)) return;
             m_lineChanged = cycle;
+            m_lineSeen = false;
         }
         m_lineStates.pop_front();
         setDsr(state.dsr);
@@ -292,7 +294,7 @@ void PCSX::SIO1::poll() {
     updateClock();
     // One in a frame for a peer that may not read them.
     if (++m_linesSinceClock >= (m_peerSilent ? 300 : inTraffic() ? 2 : 8)) sendClock();
-    waitForClock(false);
+    waitForClock(Pace::Line);
     updateTransmitter();
     receiveFromLine();
     if (receiveInterruptPending() || dsrInterruptPending()) raiseInterrupt();
@@ -348,7 +350,7 @@ void PCSX::SIO1::waitForPeer() {
     if (m_peerHasClock && !m_peerSilent) {
         receiveMessages();
         updateClock();
-        waitForClock(true);
+        waitForClock(Pace::Stat);
         return;
     }
     if (m_fifo->size() == 0) {
@@ -432,16 +434,17 @@ bool PCSX::SIO1::inTraffic() {
 // A millisecond, a fifth of it while there is traffic, or what the emulator runs through while a clock goes to the
 // peer and back: with less than that a slow connection would slow both sides down. This is also how late an answer
 // can seem to come, so a round trip of less than half a millisecond doesn't count. The shortest of the last ones,
-// since a peer can be slow to answer. A read of STAT is what a program answers to, so that gets less.
-uint64_t PCSX::SIO1::allowedLead(bool forStat) {
+// since a peer can be slow to answer. A read of STAT is what a program answers to, so that gets less, and before a
+// byte is written every change of the lines up to then has to be known.
+uint64_t PCSX::SIO1::allowedLead(Pace pace) {
     std::chrono::nanoseconds trip = 0ns;
     const size_t count = std::min<size_t>(m_roundTripCount, m_roundTrips.size());
     if (count != 0) trip = *std::min_element(m_roundTrips.begin(), m_roundTrips.begin() + count);
     trip = std::max<std::chrono::nanoseconds>(trip - 500us, 0ns) * 3 / 2;
     std::chrono::nanoseconds least = inTraffic() ? 200us : 1000us;
-    if (forStat) {
+    if (pace != Pace::Line) {
         trip /= 2;
-        least /= 4;
+        least = pace == Pace::Stat ? least / 4 : 0ns;
     }
     trip = std::clamp<std::chrono::nanoseconds>(trip, least, 50ms);
     return g_emulator->m_psxClockSpeed / 1000 * std::chrono::duration_cast<std::chrono::microseconds>(trip).count() /
@@ -450,9 +453,9 @@ uint64_t PCSX::SIO1::allowedLead(bool forStat) {
 
 // Let the emulated time stand still until the peer is close enough. For a program that looks at STAT, a byte or a
 // change of the lines ends it too.
-void PCSX::SIO1::waitForClock(bool forStat) {
+void PCSX::SIO1::waitForClock(Pace pace) {
     if (!m_peerHasClock || m_peerSilent || (m_clock <= m_peerClock)) return;
-    const uint64_t lead = allowedLead(forStat);
+    const uint64_t lead = allowedLead(pace);
     if (m_clock <= (m_peerClock + lead)) return;
     sendClock();
     const uint64_t messages = m_messages;
@@ -461,7 +464,7 @@ void PCSX::SIO1::waitForClock(bool forStat) {
     auto now = begin;
     auto lastNews = begin;
     while (!fifoError() && m_peerHasClock && (m_clock > (m_peerClock + lead))) {
-        if (forStat && (m_messages != messages)) return;
+        if ((pace == Pace::Stat) && (m_messages != messages)) return;
         if (m_fifo->size() == 0) {
             // Most waits are over sooner than Windows comes back from its shortest sleep.
             if ((now - begin) < 1ms) {
@@ -490,6 +493,7 @@ uint8_t PCSX::SIO1::readStat8() {
     receiveFromLine();
     updateTransmitter();
     updateStat();
+    m_lineSeen = true;
     return m_regs.status;
 }
 
@@ -502,6 +506,7 @@ uint16_t PCSX::SIO1::readStat16() {
     receiveFromLine();
     updateTransmitter();
     updateStat();
+    m_lineSeen = true;
     return (m_regs.status & 0x7ff) | baudTimerField();
 }
 
@@ -510,6 +515,7 @@ uint32_t PCSX::SIO1::readStat32() {
     receiveFromLine();
     updateTransmitter();
     updateStat();
+    m_lineSeen = true;
     return (m_regs.status & 0x7ff) | baudTimerField();
 }
 
@@ -667,6 +673,12 @@ void PCSX::SIO1::writeCtrl16(uint16_t v) {
 
 void PCSX::SIO1::writeData8(uint8_t v) {
     m_regs.data = v;
+    if ((m_sio1Mode == SIO1Mode::Protobuf) && !fifoError()) {
+        receiveMessages();
+        updateClock();
+        waitForClock(Pace::Data);
+        receiveFromLine();
+    }
     updateTransmitter();
     if (m_sio1Mode == SIO1Mode::Raw) {
         // A file or a plain socket, not a line: it takes bytes as fast as they come.

@@ -223,6 +223,8 @@ class SIO1 {
     // The last cycle at which a byte left m_line, and the one of the last change of DSR or CTS.
     uint64_t m_lineMoved = 0;
     uint64_t m_lineChanged = 0;
+    // The program has read STAT since then.
+    bool m_lineSeen = false;
     // Nothing has been on the line, or nothing could be received, since the last byte.
     bool m_lineIdle = true;
     // The last cycle at which the FIFO had room, or RTS was clear; with RXEN clear, when bytes began to wait.
@@ -262,8 +264,10 @@ class SIO1 {
     void sendClock();
     void receiveClock(const PeerClock &clock);
     void receiveMessages();
-    uint64_t allowedLead(bool forStat);
-    void waitForClock(bool forStat);
+    // What the program does: nothing on the line, a read of STAT, or a write to DATA.
+    enum class Pace { Line, Stat, Data };
+    uint64_t allowedLead(Pace pace);
+    void waitForClock(Pace pace);
     // The cycles at which STAT.0 and STAT.2 rise for the byte being sent.
     uint64_t m_transmitReady = 0;
     uint64_t m_transmitEnd = 0;
