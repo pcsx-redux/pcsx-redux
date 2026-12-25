@@ -230,7 +230,9 @@ uint32_t PCSX::R3000Acpu::exceptionCE(Exception e) const {
 
 // An exception in recompiled code, on the instruction at PC, in the slot of a branch that goes on at next.
 void PCSX::R3000Acpu::slotException(uint32_t code, uint32_t branch, uint32_t next) {
-    const bool taken = (next != m_regs.pc + 4) || targetsNextInstruction(branch);
+    // PC is the instruction after the slot for a data bus error
+    const bool dbe = code == (static_cast<uint32_t>(Exception::DataBusError) << 2);
+    const bool taken = (next != m_regs.pc + (dbe ? 0 : 4)) || targetsNextInstruction(branch);
     if (!exception(code, true)) {
         m_regs.pc.raw() = next;  // PCdrv handled a BREAK
         return;

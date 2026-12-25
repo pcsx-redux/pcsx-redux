@@ -495,6 +495,8 @@ class R3000Acpu {
     // running divide is cancelled the same way, which hasn't been measured.
     void muldivCancel() { m_regs.muldivReady = 0; }
 
+    // Set by a guest load or store which takes a data bus error: see Memory::takeBusError
+    bool m_busErrorTaken = false;
     psxRegisters m_regs;
     float m_scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
                                                                            1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};

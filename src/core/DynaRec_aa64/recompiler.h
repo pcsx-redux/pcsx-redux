@@ -84,15 +84,15 @@
 #define _ImmU_ _fImmU_(code)
 #define _ImmLU_ _fImmLU_(code)
 
-static uint8_t read8Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read8(address); }
-static uint16_t read16Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read16(address); }
-// Accesses from recompiled code never arm the memory map's data bus error (see Memory::takeBusError):
-// a fault would need the block to stop at the access, which the dynarec can't do, so it keeps the old behaviour.
-static uint32_t read32Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read32(address); }
+static uint8_t read8Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read8(address, true); }
+static uint16_t read16Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read16(address, true); }
+static uint32_t read32Wrapper(uint32_t address) {
+    return PCSX::g_emulator->m_mem->read32(address, PCSX::Memory::ReadType::Guest);
+}
 
-static void write8Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write8(address, value); }
-static void write16Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write16(address, value); }
-static void write32Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write32(address, value); }
+static void write8Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write8(address, value, true); }
+static void write16Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write16(address, value, true); }
+static void write32Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write32(address, value, true); }
 // LWL/LWR/SWL/SWR: msan only considers the bytes of the aligned word the instruction consumes or overwrites
 static uint32_t lwlReadWrapper(uint32_t address) {
     return PCSX::g_emulator->m_mem->read32Masked(address & ~3, PCSX::Memory::leftByteMask(address));
@@ -100,9 +100,7 @@ static uint32_t lwlReadWrapper(uint32_t address) {
 static uint32_t lwrReadWrapper(uint32_t address) {
     return PCSX::g_emulator->m_mem->read32Masked(address & ~3, PCSX::Memory::rightByteMask(address));
 }
-static uint32_t unalignedStoreReadWrapper(uint32_t address) {
-    return PCSX::g_emulator->m_mem->read32Masked(address, 0);
-}
+static uint32_t unalignedStoreReadWrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read32ForMerge(address); }
 static void swlWriteWrapper(uint32_t address, uint32_t value) {
     PCSX::g_emulator->m_mem->write32Masked(address & ~3, value, PCSX::Memory::leftByteMask(address));
 }
@@ -247,6 +245,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     std::optional<uint32_t> m_slotNextPC = std::nullopt;
     uint32_t m_exceptionNextPC = 0;  // The same at run time, for exceptionWrapper
     void emitExceptionCall(uint32_t cause);
+    void emitBusErrorCheck();
 
     template <LoadingMode mode = LoadingMode::Load>
     void reserveReg(int index);
@@ -321,8 +320,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         // The guest address catches code running across a mirror boundary, the host pointer a
         // store through a RAM mirror or another segment.
         const uint32_t addr = address & 0x1fffffff;
-        // RAM_SIZE: the rest of the block may read other memory at the same address.
-        if ((addr & ~3) == 0x1f801060) return true;
+        // RAM_SIZE and the window of the ROM: the rest of the block may read something else at the same address.
+        if (((addr & ~3) == 0x1f801060) || ((addr & ~3) == 0x1f801010)) return true;
         // The same for code in a cartridge, which can change banks or answer with something else after a write.
         if (isCartridge(addr) && isCartridge(m_pc)) return true;
         const uint32_t next = m_pc & 0x1fffffff;
@@ -352,24 +351,29 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
        have to go to the i-cache instead, which Memory decides, so nothing compiled then does that, and
        setting IsC drops the blocks compiled before if one of them did. */
     bool m_directAccessCompiled = false;
-    const void* directAccess(const void* pointer) {
+    const void* directAccess(uint32_t addr, const void* pointer) {
         if (m_regs.CP0.n.Status & 0x10000) return nullptr;
+        // Memory raises the bus error
+        if (PCSX::g_emulator->m_mem->decodesBusError(addr)) return nullptr;
         if (pointer) m_directAccessCompiled = true;
         return pointer;
     }
     static bool isCartridge(uint32_t addr) { return ((addr & 0x1fffffff) - 0x1f000000) < 0x800000; }
     // A cartridge changes banks or answers with something else after a write, and the blocks stay.
     const void* directRead(uint32_t addr) {
-        return isCartridge(addr) ? nullptr : directAccess(PCSX::g_emulator->m_mem->pointerRead(addr));
+        return isCartridge(addr) ? nullptr : directAccess(addr, PCSX::g_emulator->m_mem->pointerRead(addr));
     }
     const void* directWrite(uint32_t addr, int size) {
-        return directAccess(PCSX::g_emulator->m_mem->pointerWrite(addr, size));
+        return directAccess(addr, PCSX::g_emulator->m_mem->pointerWrite(addr, size));
     }
     static void dropDirectAccessWrapper(DynaRecCPU* that) {
         if (that->m_directAccessCompiled) that->uncompileAll();
     }
     // branch: 0, or the address of the branch whose delay slot raised the exception, with bit 0 set.
     static void exceptionWrapper(DynaRecCPU* that, uint32_t code, uint32_t branch) {
+        if (code == (static_cast<uint32_t>(Exception::DataBusError) << 2)) {
+            PCSX::g_system->log(PCSX::LogClass::CPU, _("Data bus error from 0x%08x\n"), that->m_regs.pc - 4);
+        }
         if (branch) {
             that->slotException(code, branch & ~1, that->m_exceptionNextPC);
         } else {
@@ -536,6 +540,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void call(T& func) {
         prepareForCall();
         callFunc(func);
+    }
+
+    // The same for a load or store of the guest
+    template <typename T>
+    void callAccess(T& func) {
+        prepareForCall();
+        callFunc(func);
+        emitBusErrorCheck();
     }
 
     template <typename T>

@@ -333,16 +333,12 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
     void psxNULL(uint32_t code);
     void psxUserFetchError(uint32_t code);
     bool userAddressError(uint32_t addr, Exception e);
-    // A load or store arms the memory map for a data bus error just before its access; busError()
-    // disarms it and raises DBE if the access took one. EPC is the instruction after the access, as
-    // on silicon, and nothing is loaded or stored.
-    void armBusError() { PCSX::g_emulator->m_mem->m_busErrorArmed = true; }
+    // After every load or store: raises DBE if the access took a data bus error. EPC is the instruction after the
+    // access, as on silicon, and nothing is loaded or stored.
     bool busError() {
-        auto& mem = *PCSX::g_emulator->m_mem;
-        mem.m_busErrorArmed = false;
-        if (!mem.m_busErrorTaken) [[likely]]
+        if (!m_busErrorTaken) [[likely]]
             return false;
-        mem.m_busErrorTaken = false;
+        m_busErrorTaken = false;
         PCSX::g_system->log(PCSX::LogClass::CPU, _("Data bus error from 0x%08x\n"), m_regs.pc - 4);
         exception(Exception::DataBusError, m_inDelaySlot);
         return true;
@@ -394,7 +390,6 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
         gteStall();
         // An unaligned store faults in GTE::SWC2 before it reads the register.
         if (((m_regs.GPR.r[_Rs_] + _Imm_) & 3) == 0) gteCheckStaleRead("SWC2", false, _Rt_);
-        armBusError();
         PCSX::g_emulator->m_gte->SWC2(code);
         busError();
     }
@@ -449,8 +444,7 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
             PCSX::g_emulator->m_gte->LWC2(code);
             return;
         }
-        armBusError();
-        const uint32_t value = PCSX::g_emulator->m_mem->read32(addr);
+        const uint32_t value = PCSX::g_emulator->m_mem->read32(addr, PCSX::Memory::ReadType::Guest);
         if (busError()) return;
         gteQueueWrite(false, _Rt_, value);
     }
@@ -1060,8 +1054,7 @@ void InterpretedCPU::psxUserFetchError(uint32_t code) {
 void InterpretedCPU::psxLB(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     // load delay = 1 latency
-    armBusError();
-    const int32_t value = (int8_t)PCSX::g_emulator->m_mem->read8(_oB_);
+    const int32_t value = (int8_t)PCSX::g_emulator->m_mem->read8(_oB_, true);
     if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
@@ -1072,8 +1065,7 @@ void InterpretedCPU::psxLB(uint32_t code) {
 void InterpretedCPU::psxLBU(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     // load delay = 1 latency
-    armBusError();
-    const uint32_t value = PCSX::g_emulator->m_mem->read8(_oB_);
+    const uint32_t value = PCSX::g_emulator->m_mem->read8(_oB_, true);
     if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
@@ -1092,8 +1084,7 @@ void InterpretedCPU::psxLH(uint32_t code) {
         return;
     }
 
-    armBusError();
-    const int32_t value = (short)PCSX::g_emulator->m_mem->read16(_oB_);
+    const int32_t value = (short)PCSX::g_emulator->m_mem->read16(_oB_, true);
     if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
@@ -1112,8 +1103,7 @@ void InterpretedCPU::psxLHU(uint32_t code) {
         return;
     }
 
-    armBusError();
-    const uint32_t value = PCSX::g_emulator->m_mem->read16(_oB_);
+    const uint32_t value = PCSX::g_emulator->m_mem->read16(_oB_, true);
     if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
@@ -1132,8 +1122,7 @@ void InterpretedCPU::psxLW(uint32_t code) {
         return;
     }
 
-    armBusError();
-    uint32_t val = PCSX::g_emulator->m_mem->read32(_oB_);
+    uint32_t val = PCSX::g_emulator->m_mem->read32(_oB_, PCSX::Memory::ReadType::Guest);
     if (busError()) return;
     if (_Rt_) {
         maybeCancelDelayedLoad(_Rt_);
@@ -1155,7 +1144,6 @@ void InterpretedCPU::psxLWL(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
-    armBusError();
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr & ~3, PCSX::Memory::leftByteMask(addr));
     if (busError()) return;
 
@@ -1176,7 +1164,6 @@ void InterpretedCPU::psxLWR(uint32_t code) {
     if (userAddressError(_oB_, Exception::LoadAddressError)) return;
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
-    armBusError();
     uint32_t mem = PCSX::g_emulator->m_mem->read32Masked(addr & ~3, PCSX::Memory::rightByteMask(addr));
     if (busError()) return;
 
@@ -1195,8 +1182,7 @@ void InterpretedCPU::psxLWR(uint32_t code) {
 
 void InterpretedCPU::psxSB(uint32_t code) {
     if (userAddressError(_oB_, Exception::StoreAddressError)) return;
-    armBusError();
-    PCSX::g_emulator->m_mem->write8(_oB_, _rRt_);
+    PCSX::g_emulator->m_mem->write8(_oB_, _rRt_, true);
     busError();
 }
 void InterpretedCPU::psxSH(uint32_t code) {
@@ -1208,8 +1194,7 @@ void InterpretedCPU::psxSH(uint32_t code) {
         exception(Exception::StoreAddressError, m_inDelaySlot);
         return;
     }
-    armBusError();
-    PCSX::g_emulator->m_mem->write16(_oB_, _rRt_);
+    PCSX::g_emulator->m_mem->write16(_oB_, _rRt_, true);
     busError();
 }
 
@@ -1225,8 +1210,7 @@ void InterpretedCPU::psxSW(uint32_t code) {
     if ((_Rt_ == 31) && (_Rs_ == 29)) {
         PCSX::g_emulator->m_callStacks->storeRA(_oB_, _rRt_);
     }
-    armBusError();
-    PCSX::g_emulator->m_mem->write32(_oB_, _rRt_);
+    PCSX::g_emulator->m_mem->write32(_oB_, _rRt_, true);
     busError();
 }
 
@@ -1235,21 +1219,8 @@ void InterpretedCPU::psxSWL(uint32_t code) {
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
     addr ^= shift;
-    // the preserved bytes aren't consumed, so msan doesn't check any of them. The read is the
-    // emulator's own, not a guest access: the store alone decides a bus error, as for SW. A gap has
-    // nothing to preserve unless a Lua read handler stands in for a device there; that handler
-    // supplies the preserved bytes, since the Lua write path receives a whole word.
-    auto& mem_ = *PCSX::g_emulator->m_mem;
-    uint32_t mem = 0;
-    if (!mem_.decodesBusError(addr)) {
-        mem = mem_.read32Preserved(addr);
-    } else if (mem_.luaHandlesUnknown(false)) {
-        // Armed, a gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
-        armBusError();
-        mem = mem_.read32Preserved(addr);
-    }
+    const uint32_t mem = PCSX::g_emulator->m_mem->read32ForMerge(addr);
 
-    armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) >> SWL_SHIFT[shift]) | (mem & SWL_MASK[shift]),
                                            PCSX::Memory::leftByteMask(shift));
     busError();
@@ -1267,21 +1238,8 @@ void InterpretedCPU::psxSWR(uint32_t code) {
     uint32_t addr = _oB_;
     uint32_t shift = addr & 3;
     addr ^= shift;
-    // the preserved bytes aren't consumed, so msan doesn't check any of them. The read is the
-    // emulator's own, not a guest access: the store alone decides a bus error, as for SW. A gap has
-    // nothing to preserve unless a Lua read handler stands in for a device there; that handler
-    // supplies the preserved bytes, since the Lua write path receives a whole word.
-    auto& mem_ = *PCSX::g_emulator->m_mem;
-    uint32_t mem = 0;
-    if (!mem_.decodesBusError(addr)) {
-        mem = mem_.read32Preserved(addr);
-    } else if (mem_.luaHandlesUnknown(false)) {
-        // Armed, a gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
-        armBusError();
-        mem = mem_.read32Preserved(addr);
-    }
+    const uint32_t mem = PCSX::g_emulator->m_mem->read32ForMerge(addr);
 
-    armBusError();
     PCSX::g_emulator->m_mem->write32Masked(addr, ((_rRt_) << SWR_SHIFT[shift]) | (mem & SWR_MASK[shift]),
                                            PCSX::Memory::rightByteMask(shift));
     busError();
@@ -2333,8 +2291,9 @@ int32_t InterpretedCPU::jitRead(uint32_t address, uint32_t width) {
         return int32_t(PCSX::WasmJit::Result::CantStart);
     }
     InstructionScope inInstruction(cpu.m_inInstruction);
-    cpu.armBusError();
-    cpu.m_jitValue = width == 1 ? mem.read8(address) : width == 2 ? mem.read16(address) : mem.read32(address);
+    cpu.m_jitValue = width == 1   ? mem.read8(address, true)
+                     : width == 2 ? mem.read16(address, true)
+                                  : mem.read32(address, PCSX::Memory::ReadType::Guest);
     if (!cpu.busError()) {
         // The fragment has it, and goes on.
         cpu.m_delayedLoadInfo[cpu.m_currentDelayedLoad ^ 1].active = false;
@@ -2350,13 +2309,12 @@ int32_t InterpretedCPU::jitWrite(uint32_t address, uint32_t width, uint32_t valu
     auto& mem = *PCSX::g_emulator->m_mem;
     {
         InstructionScope inInstruction(cpu.m_inInstruction);
-        cpu.armBusError();
         if (width == 1) {
-            mem.write8(address, value);
+            mem.write8(address, value, true);
         } else if (width == 2) {
-            mem.write16(address, value);
+            mem.write16(address, value, true);
         } else {
-            mem.write32(address, value);
+            mem.write32(address, value, true);
         }
         cpu.busError();
     }
