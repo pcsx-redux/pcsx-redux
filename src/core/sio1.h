@@ -199,17 +199,20 @@ class SIO1 {
         m_lineCount += m_line.size();
         m_line.clear();
     }
-    // Changes of the peer's DTR and RTS. Each one is due when m_lineCount has reached what it was sent after, or at
-    // the limit, for a game that waits for the change before it reads those bytes.
+    // Changes of the peer's DTR and RTS. Each one is due when m_lineCount has reached what it was sent after, or
+    // when no byte has moved for a while, for a game that waits for the change before it reads those bytes.
     struct LineState {
         uint64_t after;
-        uint64_t queued;
-        uint64_t limit;
         bool dsr;
         bool cts;
     };
     std::deque<LineState> m_lineStates;
+    bool lineStateDue() { return !m_lineStates.empty() && (m_lineStates.front().after <= m_lineCount); }
     void applyLineStates(bool all);
+    // The last cycle at which a byte left m_line, or a line change came in, and the one of the last change of
+    // DSR or CTS.
+    uint64_t m_lineMoved = 0;
+    uint64_t m_lineChanged = 0;
     // Nothing has been on the line, or nothing could be received, since the last byte.
     bool m_lineIdle = true;
     // The last cycle at which the FIFO had room, or RTS was clear; with RXEN clear, when bytes began to wait.

@@ -103,9 +103,8 @@ void PCSX::SIO1::decodeMessage() {
 void PCSX::SIO1::processMessage(SIOPayload payload) {
     if (!payload.get<DataTransferField>().get<DataTransferData>().hasData()) {
         // It comes after the bytes sent before it, however many of those are still on their way.
-        const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
-        const uint64_t limit = cycle + m_line.size() * characterCycles() + g_emulator->m_psxClockSpeed / 30;
-        m_lineStates.push_back({m_lineCount + m_line.size(), cycle, limit,
+        m_lineMoved = g_emulator->m_cpu->m_regs.cycle;
+        m_lineStates.push_back({m_lineCount + m_line.size(),
                                 payload.get<FlowControlField>().get<FlowControlDXR>().value,
                                 payload.get<FlowControlField>().get<FlowControlXTS>().value});
         applyLineStates(false);
@@ -121,7 +120,7 @@ void PCSX::SIO1::processMessage(SIOPayload payload) {
     }
 }
 
-// With all, for a reset or a save state: where the lines are in the end, and nothing that follows from it.
+// With all, for a reset: where the lines are in the end, and nothing that follows from it.
 void PCSX::SIO1::applyLineStates(bool all) {
     if (all && !m_lineStates.empty()) {
         setDsr(m_lineStates.back().dsr);
@@ -130,11 +129,19 @@ void PCSX::SIO1::applyLineStates(bool all) {
         return;
     }
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+    // The cycle counter can jump back.
+    m_lineMoved = std::min(m_lineMoved, cycle);
+    if (m_lineChanged > cycle) m_lineChanged = 0;
     while (!m_lineStates.empty()) {
+        const bool late = (cycle - m_lineMoved) > (characterCycles() + g_emulator->m_psxClockSpeed / 30);
+        if (!lineStateDue() && !late) return;
         const auto state = m_lineStates.front();
-        // The cycle counter can jump back.
-        const bool late = (state.queued > cycle) || (state.limit <= cycle);
-        if ((state.after > m_lineCount) && !late) return;
+        const uint32_t lines = (state.dsr ? SR_DSR : 0) | (state.cts ? SR_CTS : 0);
+        if ((m_regs.status & (SR_DSR | SR_CTS)) != lines) {
+            // Two changes that came at once: a program that polls STAT has to see the first one too.
+            if (m_lineChanged && ((cycle - m_lineChanged) < c_statLoopCycles)) return;
+            m_lineChanged = cycle;
+        }
         m_lineStates.pop_front();
         setDsr(state.dsr);
         setCts(state.cts);
@@ -181,19 +188,20 @@ void PCSX::SIO1::receiveFromLine() {
         m_regs.status |= SR_RXOVERRUN;
         return;
     }
-    while (!m_line.empty() && (m_nextCharacter <= cycle) && (fifo->size() < 8)) {
+    while (!m_line.empty() && !lineStateDue() && (m_nextCharacter <= cycle) && (fifo->size() < 8)) {
         PCSX::Slice byte;
         byte.copy(m_line.data(), 1);
         m_line.erase(0, 1);
         m_lineCount++;
+        m_lineMoved = cycle;
         fifo->pushSlice(std::move(byte));
         m_waitsLeft = c_waits;
         // Catch up on what one scanline, the polling period, can hide, and on no more than that.
         m_nextCharacter = std::max(m_nextCharacter, cycle - std::min(cycle, c_pollCycles)) + character;
         receiveCallback();
+        applyLineStates(false);
     }
     if (fifo->size() >= 8) m_lineIdle = true;
-    applyLineStates(false);
 }
 
 uint64_t PCSX::SIO1::characterCycles() {
