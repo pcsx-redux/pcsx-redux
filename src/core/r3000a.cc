@@ -632,6 +632,8 @@ bool PCSX::R3000Acpu::failedFetch() {
         g_system->log(LogClass::CPU, _("Encountered reserved opcode from 0x%08x, firing an exception\n"), pc);
         exception(Exception::ReservedInstruction, false);
     }
+    // It took an instruction's time, as in the interpreter: an MTC2 in the delay slot before it is that much closer.
+    if (m_gtePendingCount) gteTickWrites();
     return true;
 }
 
