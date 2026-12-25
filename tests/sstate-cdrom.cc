@@ -87,6 +87,7 @@ struct State {
     uint64_t skipcommandcycle = 0;
     uint8_t unlockstep = 0;
     bool unlocked = false;
+    uint64_t spinupuntil = 0;
 };
 
 CDRom bind(State& s) {
@@ -172,6 +173,7 @@ CDRom bind(State& s) {
         CDHasSkipCommands{},
         CDUnlockStep{s.unlockstep},
         CDUnlocked{s.unlocked},
+        CDSpinUpUntil{s.spinupuntil},
     };
 }
 
@@ -262,6 +264,7 @@ void fill(State& s) {
     s.skipplayed = 201;
     s.unlockstep = 5;
     s.unlocked = true;
+    s.spinupuntil = 0x1122334455667788ull;
     s.firstsectorplayed = true;
     s.skipcommands = 300;
     s.skipcommandcycle = 0x0123456789abcdefull;
@@ -372,6 +375,7 @@ TEST(SaveStateCDRom, EveryFieldRoundTrips) {
     EXPECT_EQ(out.skipplayed, in.skipplayed) << "skipplayed";
     EXPECT_EQ(out.unlockstep, in.unlockstep) << "unlockstep";
     EXPECT_EQ(out.unlocked, in.unlocked) << "unlocked";
+    EXPECT_EQ(out.spinupuntil, in.spinupuntil) << "spinupuntil";
     EXPECT_EQ(out.firstsectorplayed, in.firstsectorplayed) << "firstsectorplayed";
     EXPECT_EQ(out.skipcommands, in.skipcommands) << "skipcommands";
     EXPECT_EQ(out.skipcommandcycle, in.skipcommandcycle) << "skipcommandcycle";
