@@ -936,6 +936,9 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
             if (!mem->dmaReaches(addr)) return false;
             dmaWord(addr, toVram, forced);
         }
+        if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
+            g_emulator->m_debug->checkDMA(2, (chcr & 2) ? madr - (bs - 1) * 4 : madr, bs * 4, !toVram);
+        }
         madr += bs * step;
         blocks--;
         moved++;

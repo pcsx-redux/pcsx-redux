@@ -477,10 +477,14 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
     auto end = m_breakpoints.end();
     uint32_t normalizedAddress = normalizeAddress(address & ~0xe0000000);
 
+    // An isolated store goes to the i-cache and leaves the list in RAM alone. A DMA, which has a cause, doesn't.
+    const bool hitsChain = (type == BreakpointType::Write) && !m_chainNodes.empty() &&
+                           (*cause || !g_emulator->m_mem->isolatedStore(address));
+
     if (m_replay) {
         noteReplayHit(normalizedAddress, type, width);
         // A store that runs again takes its node out again, without a second report.
-        if ((type == BreakpointType::Write) && !m_chainNodes.empty()) removeChainNodes(address, width);
+        if (hitsChain) removeChainNodes(address, width);
         return;
     }
 
@@ -501,7 +505,7 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
         if (!keepBP || bp->m_dead) removeBreakpoint(bp);
     }
 
-    if ((type == BreakpointType::Write) && !m_chainNodes.empty()) checkChainNodes(address, width, cause);
+    if (hitsChain) checkChainNodes(address, width, cause);
 }
 
 bool PCSX::Debug::protectsGPUChains() const {
