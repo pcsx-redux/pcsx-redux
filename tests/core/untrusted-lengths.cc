@@ -80,7 +80,7 @@ struct Received : public Fifo {
 // A peer that leaves in the middle of a message does not take the first bytes of the next one with it.
 TEST(UntrustedLengths, SIO1StartsOverWithEachPeer) {
     Protobuf::OutSlice out;
-    SIOPayload{DataTransfer{}, FlowControl{true, false}}.serialize(&out);
+    SIOPayload{DataTransfer{}, FlowControl{true, false}, PeerClock{}}.serialize(&out);
     const std::string message = out.finalize();
     ASSERT_FALSE(message.empty());
 
