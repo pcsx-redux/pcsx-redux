@@ -226,7 +226,8 @@ require = function(name)
         key = nil
         if not foundBefore(name) then file, actualName, key = openModule(name, caller) end
         if file then
-            local cleared = current == nil and placed[name] ~= nil
+            -- Not after another caller's file gave a false.
+            local cleared = current == nil and loaded[name] ~= placed[name]
             if cleared or not loaded[key] then loadModule(name, file, actualName, key) end
         end
         files[where] = key or false
