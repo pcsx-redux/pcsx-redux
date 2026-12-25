@@ -104,10 +104,9 @@ void PCSX::SIO1::processMessage(SIOPayload payload) {
     if (!payload.get<DataTransferField>().get<DataTransferData>().hasData()) {
         // It comes after the bytes sent before it, however many of those are still on their way.
         const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
-        uint64_t due = cycle;
-        if (!m_line.empty()) due = std::max(m_nextCharacter, cycle) + m_line.size() * characterCycles();
-        if (!m_lineStates.empty()) due = std::max(due, m_lineStates.back().due);
-        m_lineStates.push_back({due, payload.get<FlowControlField>().get<FlowControlDXR>().value,
+        const uint64_t limit = cycle + m_line.size() * characterCycles() + g_emulator->m_psxClockSpeed / 30;
+        m_lineStates.push_back({m_lineCount + m_line.size(), cycle, limit,
+                                payload.get<FlowControlField>().get<FlowControlDXR>().value,
                                 payload.get<FlowControlField>().get<FlowControlXTS>().value});
         applyLineStates(false);
     } else {
@@ -122,13 +121,20 @@ void PCSX::SIO1::processMessage(SIOPayload payload) {
     }
 }
 
+// With all, for a reset or a save state: where the lines are in the end, and nothing that follows from it.
 void PCSX::SIO1::applyLineStates(bool all) {
+    if (all && !m_lineStates.empty()) {
+        setDsr(m_lineStates.back().dsr);
+        setCts(m_lineStates.back().cts);
+        m_lineStates.clear();
+        return;
+    }
     const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
     while (!m_lineStates.empty()) {
         const auto state = m_lineStates.front();
-        // Further away than anything can be: the cycle counter has jumped back.
-        const bool jumped = state.due > cycle + g_emulator->m_psxClockSpeed;
-        if (!all && !jumped && (state.due > cycle)) return;
+        // The cycle counter can jump back.
+        const bool late = (state.queued > cycle) || (state.limit <= cycle);
+        if ((state.after > m_lineCount) && !late) return;
         m_lineStates.pop_front();
         setDsr(state.dsr);
         setCts(state.cts);
@@ -154,7 +160,7 @@ void PCSX::SIO1::receiveFromLine() {
     if (!(m_regs.control & CR_RXEN)) {
         // On a cable these would be lost. But a game that clears RXEN between two reads counts on
         // the peer taking its time, and here a peer that is ahead has already sent the next part.
-        if ((cycle - m_lastRead) > quarterSecond) m_line.clear();
+        if ((cycle - m_lastRead) > quarterSecond) clearLine();
         m_lineIdle = true;
         return;
     }
@@ -171,7 +177,7 @@ void PCSX::SIO1::receiveFromLine() {
         PCSX::Slice kept;
         kept.copy(bytes, 8);
         fifo->pushSlice(std::move(kept));
-        m_line.clear();
+        clearLine();
         m_regs.status |= SR_RXOVERRUN;
         return;
     }
@@ -179,6 +185,7 @@ void PCSX::SIO1::receiveFromLine() {
         PCSX::Slice byte;
         byte.copy(m_line.data(), 1);
         m_line.erase(0, 1);
+        m_lineCount++;
         fifo->pushSlice(std::move(byte));
         m_waitsLeft = c_waits;
         // Catch up on what one scanline, the polling period, can hide, and on no more than that.
@@ -186,6 +193,7 @@ void PCSX::SIO1::receiveFromLine() {
         receiveCallback();
     }
     if (fifo->size() >= 8) m_lineIdle = true;
+    applyLineStates(false);
 }
 
 uint64_t PCSX::SIO1::characterCycles() {
@@ -441,7 +449,7 @@ void PCSX::SIO1::loadResetValues() {
     m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
     m_cycleCount = c_defaultCycleCount;
     m_baudRate = c_defaultBaudRate;
-    m_line.clear();
+    clearLine();
     m_lineIdle = true;
     m_heldByte.reset();
     if (m_sio1fifo.isA<Fifo>()) m_sio1fifo.asA<Fifo>()->reset();
@@ -474,7 +482,7 @@ void PCSX::SIO1::writeCtrl16(uint16_t v) {
         m_baudTimer.carryOn(g_emulator->m_cpu->m_regs.cycle, m_regs.baud, true);
         m_regs.baud = 0;
         m_regs.data = 0;
-        m_line.clear();
+        clearLine();
         m_heldByte.reset();
         if (m_sio1fifo.isA<Fifo>()) {
             m_sio1fifo.asA<Fifo>()->reset();

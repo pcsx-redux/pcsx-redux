@@ -85,7 +85,7 @@ class SIO1 {
         m_regs.control = 0;
         m_regs.baud = 0;
         m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
-        m_line.clear();
+        clearLine();
         m_lineIdle = true;
         m_heldByte.reset();
         initialMessage = true;
@@ -193,9 +193,18 @@ class SIO1 {
     // one is complete. Part of the connection, so not in save states.
     std::string m_line;
     uint64_t m_nextCharacter = 0;
-    // Changes of the peer's DTR and RTS, with the cycle each one is due.
+    // How many bytes have left m_line, one way or the other.
+    uint64_t m_lineCount = 0;
+    void clearLine() {
+        m_lineCount += m_line.size();
+        m_line.clear();
+    }
+    // Changes of the peer's DTR and RTS. Each one is due when m_lineCount has reached what it was sent after, or at
+    // the limit, for a game that waits for the change before it reads those bytes.
     struct LineState {
-        uint64_t due;
+        uint64_t after;
+        uint64_t queued;
+        uint64_t limit;
         bool dsr;
         bool cts;
     };
