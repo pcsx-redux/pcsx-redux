@@ -214,6 +214,9 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
                                  data.get<Chan::SB>().value.data(), data.get<Chan::SBPos>());
         // Older states have no start address for a voice that was never given one.
         if (!s_chan[i].adpcm.start()) s_chan[i].adpcm.setStart(spuRamBase + startAddress(i));
+        // A voice that is starting has a block to look at.
+        auto &adpcm = s_chan[i].adpcm;
+        if (adpcm.startupDelayActive() && (!adpcm.curr() || adpcm.stopped())) adpcm.setCurr(adpcm.start());
         s_chan[i].volume.loadFrom(data.get<Chan::LeftVolume>(), data.get<Chan::RightVolume>(),
                                   data.get<Chan::LeftVolRaw>(), data.get<Chan::RightVolRaw>());
         s_chan[i].interp.loadFrom(data.get<Chan::SB>().value.data(), data.get<Chan::spos>(), data.get<Chan::sinc>());
@@ -336,7 +339,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     if ((m_ctrlShadow & ControlFlags::RAMTransferModeMask) == ControlFlags::TransferDMAWrite) {
         std::copy(std::begin(m_fifo), std::end(m_fifo), m_replaced);
         m_replacedCount = m_fifoCount;
-        m_fifoCount = 0;
+        m_fifoCount = m_fifoMoving = 0;
     }
     m_ctrlBefore = spu.get<SaveStates::SPUCtrlBefore>().value;
     m_ctrlCycle = spu.get<SaveStates::SPUCtrlCycle>().value;

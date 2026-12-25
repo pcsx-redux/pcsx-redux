@@ -64,12 +64,14 @@ void PCSX::SPU::AdpcmDecoder::loadFrom(const Protobuf::Int32 &history1, const Pr
     auto restore = [ramBase](const Protobuf::Int32 &offset) -> uint8_t * {
         if (offset.value == kNullOffset) return nullptr;
         if (offset.value < 0 || offset.value >= kRamSize) return kStopped;
-        return offset.value + ramBase;
+        return (offset.value & ~15) + ramBase;
     };
+    // There is no stopped start address: null has the caller look at the register.
     m_start = restore(startOffset);
+    if (m_start == kStopped) m_start = nullptr;
     m_curr = restore(currOffset);
     m_loop = restore(loopOffset);
-    const int32_t block = sb[kBlockSlot].value - 1;
+    const int32_t block = (sb[kBlockSlot].value - 1) & ~15;
     m_block = block >= 0 && block < kRamSize ? ramBase + block : nullptr;
     // Older states do not tell a voice that is starting, and start it there and then.
     const int age = sb[kKeyOnAgeSlot].value;

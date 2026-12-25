@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <iterator>
 
 #include "support/protobuf.h"
 
@@ -62,6 +63,7 @@ class Interpolator {
         // Initialize the interpolation helpers.
         m_state[1] = 0;
         m_state[2] = 0;
+        std::fill(std::begin(m_history), std::end(m_history), 0);
 
         if (interpolationType >= 2) {
             m_spos = kGaussKeyOnPosition;
@@ -149,6 +151,11 @@ class Interpolator {
     // position (gauss/cubic) / pitch increment (linear).
     int getVal(int interpolationType);
 
+    // The slots of the buffer that older states do not have: the last two steps and the samples taken.
+    static constexpr int kSteppedSlot = 41;
+    static constexpr int kHistorySlot = 43;
+    static constexpr unsigned kSavedHistory = 8;
+
     // Savestate mirrors: the slots ride in SB[28..32] on the wire, where they
     // used to live, so old states keep loading.
     void saveTo(Protobuf::Int32 *sb, Protobuf::Int32 &spos, Protobuf::Int32 &sinc) const {
@@ -161,8 +168,9 @@ class Interpolator {
     }
     void loadFrom(const Protobuf::Int32 *sb, const Protobuf::Int32 &spos, const Protobuf::Int32 &sinc) {
         for (int i = 0; i < kStateSlots; i++) m_state[i] = sb[28 + i].value;
-        m_spos = spos.value;
-        m_sinc = sinc.value;
+        // Four samples ahead at most, or as many back: the queue has no more than that.
+        m_spos = std::clamp<int32_t>(spos.value, -4 * kUnity, 5 * kUnity - 1);
+        m_sinc = std::clamp<int32_t>(sinc.value, 0, kMaxPitch << 4);
         // Older states have neither, see loadedAdvanced().
         for (int i = 0; i < 2; i++)
             m_advanced[i] = std::clamp<int32_t>(sb[kSteppedSlot + i].value - 1, kNotAdvanced, kMaxPitch << 4);
@@ -184,12 +192,11 @@ class Interpolator {
     }
 
   private:
-    static constexpr int kStateSlots = 5;
-
     int16_t &gaussWindow(int index);
     void interpolateUp();
     void interpolateDown();
 
+    static constexpr int kStateSlots = 5;
     int32_t m_state[kStateSlots] = {};
     int32_t m_spos = 0;  // fractional pitch position, 16.16
     int32_t m_sinc = 0;  // pitch step per output sample, 16.16
@@ -199,10 +206,6 @@ class Interpolator {
     // The last samples taken, for a position that went back. That is by two steps of less than 4 at most,
     // one of which has not been taken yet.
     static constexpr unsigned kHistory = 16;
-    static constexpr unsigned kSavedHistory = 8;
-    // After the slots of AdpcmDecoder.
-    static constexpr int kSteppedSlot = 41;
-    static constexpr int kHistorySlot = 43;
     int16_t m_history[kHistory] = {};
     unsigned m_historyAt = 0;
 };

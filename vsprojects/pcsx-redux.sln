@@ -165,6 +165,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\sstate-mid-block.lua = ..\tests\lua\sstate-mid-block.lua
 		..\tests\lua\sstate-pad.lua = ..\tests\lua\sstate-pad.lua
 		..\tests\lua\sstate-result.lua = ..\tests\lua\sstate-result.lua
+		..\tests\lua\sstate-sio-fifo.lua = ..\tests\lua\sstate-sio-fifo.lua
 		..\tests\lua\sstate-sio1-edges.lua = ..\tests\lua\sstate-sio1-edges.lua
 		..\tests\lua\sstate-sio1.lua = ..\tests\lua\sstate-sio1.lua
 		..\tests\lua\sstate-spucnt.lua = ..\tests\lua\sstate-spucnt.lua
