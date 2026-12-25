@@ -651,6 +651,21 @@ PCSX.quit(0)
     EXPECT_EQ(run(), 0);
 }
 
+// A module that returns false runs again at the next require, as with the stock one.
+TEST_F(ArchiveFilesTest, RequireRunsAFalseModuleAgain) {
+    writeZip("files.zip", {{"no.lua", "runs = (runs or 0) + 1\nreturn runs == 3\n"},
+                           {"yes.lua", "loads = (loads or 0) + 1\nreturn loads\n"},
+                           {"autoexec.lua", R"(
+assert(require('no') == false and require('no') == false and runs == 2)
+assert(require('no') == true and require('no') == true and runs == 3)
+assert(require('yes') == 1)
+package.loaded.yes = false
+assert(require('yes') == 2 and require('yes') == 2)
+PCSX.quit(0)
+)"}});
+    EXPECT_EQ(run(), 0);
+}
+
 // What the stock require does with loops and errors stays the same.
 TEST_F(ArchiveFilesTest, RequireStockErrors) {
     writeZip("files.zip", {{"pkg/main.lua", "return 1\n"}, {"autoexec.lua", R"(

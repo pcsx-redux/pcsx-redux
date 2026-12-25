@@ -19,6 +19,7 @@ local C = ffi.load 'SUPPORT_FILE'
 
 -- A pb.Slice only points into the memory of its source, which has to live as long as it does.
 local pbSliceSources = setmetatable({}, { __mode = 'k' })
+local emptied = setmetatable({}, { __mode = 'k' })
 local function anchorPBSlice(pbSlice, source)
     pbSliceSources[pbSlice] = source
     return pbSlice
@@ -27,9 +28,10 @@ end
 -- The memory of a slice moves when it is resized or handed to a file. The pb.Slices on it are empty from then on.
 local function emptyPBSlices(slice)
     for pbSlice, source in pairs(pbSliceSources) do
-        if rawequal(source, slice) then
+        if rawequal(source, slice) and not emptied[pbSlice] then
+            -- It keeps its source, as a pb.Slice made from it may still point there.
             pbSlice:reset('')
-            pbSliceSources[pbSlice] = nil
+            emptied[pbSlice] = true
         end
     end
 end

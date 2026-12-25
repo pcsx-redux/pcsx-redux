@@ -272,6 +272,22 @@ function TestFile:test_pbSliceKeepsSlice()
     end)
 end
 
+-- A pb.Slice made from another one still points at the slice after it was handed to a file.
+function TestFile:test_pbSliceOfPBSliceKeepsSlice()
+    local kept = setmetatable({}, { __mode = 'v' })
+    local view = (function()
+        local slice = helloFile():readAtToSlice(11, 0)
+        local view = pbSlice.new(Support.sliceToPBSlice(slice))
+        Support.File.buffer():writeMoveSlice(slice)
+        kept.slice = slice
+        return view
+    end)()
+    collectgarbage()
+    collectgarbage()
+    lu.assertNotNil(kept.slice)
+    lu.assertEquals(#view, 11)
+end
+
 function TestFile:test_pbSliceIsEmptyAfterItsMemoryMoved()
     local f, long = Support.File.buffer(), Support.File.buffer()
     long:write(('x'):rep(50))
