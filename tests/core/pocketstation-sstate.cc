@@ -21,12 +21,10 @@
 // SaveStates::save() and SaveStates::load(), lets the read finish as if nothing happened: the SIO0
 // registers and the PocketStation slot (device blob, select and catch-up state) come back together.
 // Every byte goes through the SIO registers into the device's COM port, with OpenPSK as the
-// kernel. Build it with `make -C src/pocketstation/openpsk`, or point PCSX_POCKETSTATION_KERNEL at
-// another 16 KiB image; without one the tests are skipped.
+// kernel. Build it with `make -C src/pocketstation/openpsk`; without it the tests are skipped.
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -57,7 +55,6 @@ constexpr size_t c_readLength = 142;
 using PCSX::Tests::TestSystem;
 
 std::filesystem::path findKernel() {
-    if (const char* env = std::getenv("PCSX_POCKETSTATION_KERNEL")) return env;
     std::filesystem::path dir = std::filesystem::current_path();
     while (true) {
         auto maybe = dir / "src" / "pocketstation" / "openpsk" / "openpsk.bin";
