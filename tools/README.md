@@ -2,6 +2,7 @@
 
 This directory contains tools designed to help with the PCSX-Redux project somehow. The top level, directly usable tools are:
 
+* [demo-archive](demo-archive) - A Lua script for PCSX-Redux, which makes an archive of PS-EXE, PSF and minipsf files with a player for them.
 * [exe2elf](exe2elf) - Converts a PS-EXE executable to an ELF file, which can be useful for loading and debugging through gdb.
 * [exe2exe](exe2exe) - Converts a PlayStation executable to a PS-EXE executable, normalizing the binary in the process.
 * [exe2iso](exe2iso) - Converts a PS-EXE executable to a bootable ISO file containing a single PSX.EXE, conformant to the ISO9660 standard and bootable on a retail PlayStation 1.

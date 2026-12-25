@@ -283,6 +283,8 @@ TEST(LuaMds, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.mds"), 0); }
 TEST(LuaCuePregap, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.cuepregap"), 0); }
 TEST(LuaAssembler, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.assembler"), 0); }
 TEST(LuaBinary, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.binary"), 0); }
+TEST(LuaDemoArchive, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.demo-archive"), 0); }
+TEST(LuaDemoArchive, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.demo-archive"), 0); }
 TEST(LuaCDRomApi, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.cdromapi"), 0); }
 TEST(LuaScheduleInterrupt, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.scheduleinterrupt"), 0); }
 
