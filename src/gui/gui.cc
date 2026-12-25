@@ -218,6 +218,7 @@ void PCSX::GUI::centreWindow() {
 
 ImVec2 PCSX::GUI::getMouseMotion() {
     if (m_mouseMotionSpent) return {};
+    m_mouseMotionRead = true;
     // While the mouse is captured, SDL still keeps its position inside the window, so the difference between
     // two positions stops at the edges.
     return SDL_GetWindowRelativeMouseMode(m_window) ? m_capturedMotion : ImGui::GetIO().MouseDelta;
@@ -1008,7 +1009,7 @@ void PCSX::GUI::startFrame() {
         hasPendingWheel = false;
     };
     m_capturedMotion = {};
-    m_mouseMotionSpent = false;
+    m_mouseMotionRead = m_mouseMotionSpent = false;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_MOUSE_WHEEL) {
             if (hasPendingWheel &&
