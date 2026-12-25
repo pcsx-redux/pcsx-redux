@@ -800,8 +800,7 @@ runner.init({
                 for (int frame = 0; frame < c_maxFramesPerCallback; frame++) {
                     if (!system->running() || system->hasPendingSaveStateLoad()) {
                         s_aligned = false;
-                        // Paused in the frame after a hidden one, whose picture is the last one then.
-                        if (hidden) emulator->m_gpu->vblank();
+                        emulator->presentHiddenFrame();
                         if (frame == 0) oneIteration();
                         return;
                     }
@@ -847,6 +846,7 @@ runner.init({
                     emulator->hideFrames(hidden);
                     oneIteration();
                     emulator->hideFrames(false);
+                    if (hidden && PCSX::g_gui) PCSX::g_gui->spendMouseMotion();
                     s_frameMs += (emscripten_get_now() - now - s_frameMs) / 8.0;
                 }
             };

@@ -276,6 +276,7 @@ void PCSX::Emulator::shutdown() {
 
 void PCSX::Emulator::vsync() {
     m_gpuDumper->vsync(m_gpu.get(), m_cpu->m_regs.cycle);
+    m_pictureOwed = m_hideFrames;
     if (!m_hideFrames) m_gpu->vblank();
     // vsync() can be reached from inside an instruction, through a root counter read or write
     // calling Counters::update(). There, the recompilers haven't written back m_regs.pc yet, and
@@ -283,6 +284,11 @@ void PCSX::Emulator::vsync() {
     // else that may touch the cpu state run from branchTest() instead, between blocks. Linked
     // blocks skip branchTest(), so more than one vsync can be pending by the time it runs.
     m_vsyncPending++;
+}
+
+void PCSX::Emulator::presentHiddenFrame() {
+    if (m_pictureOwed) m_gpu->vblank();
+    m_pictureOwed = false;
 }
 
 void PCSX::Emulator::dispatchVSync() {

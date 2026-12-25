@@ -302,7 +302,7 @@ class Emulator {
 
     // Vsyncs raised by vsync() and not yet dispatched by dispatchVSync().
     uint32_t m_vsyncPending = 0;
-    bool m_hideFrames = false;
+    bool m_hideFrames = false, m_pictureOwed = false;
 
     // In-memory rewind ring; defined in psxemulator.cc so this header does not pull in sstate.h.
     struct RewindRing;
@@ -348,6 +348,8 @@ class Emulator {
     // For a caller of Execute() that runs several frames before anything can reach the screen: those that come
     // while this is on are neither presented nor followed by an update of the UI.
     void hideFrames(bool hide) { m_hideFrames = hide; }
+    // Presents the last one of them, if the emulation stopped before one that is.
+    void presentHiddenFrame();
     void setPGXPMode(uint32_t pgxpMode);
 
     // Rewind: ring of in-memory snapshots taken every RewindInterval frames, bounded to
