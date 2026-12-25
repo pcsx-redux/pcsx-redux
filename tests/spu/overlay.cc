@@ -168,6 +168,21 @@ TEST(SPUOverlay, StepsAreTakenBack) {
     for (int i = 2; i < 6; i++) EXPECT_EQ(voice.next(0x10000), i * 100);
     voice.advance(-0x10000);
     EXPECT_EQ(voice.next(0), 500);
+
+    // A loop from the start on, and one shorter than the step.
+    s.loopStart = 0;
+    loop = pack({s});
+    voice.start(loop, loop->find(1, 16));
+    for (int i = 0; i < 6; i++) voice.next(0x10000);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 500);
+    s.loopStart = 4;
+    s.loopEnd = 5;
+    loop = pack({s});
+    voice.start(loop, loop->find(1, 16));
+    for (int i = 0; i < 8; i++) voice.next(0x10000);
+    voice.advance(-0x38000);
+    EXPECT_EQ(voice.next(0), 400);
 }
 
 TEST(SPUOverlay, ReplacementIsTunedAgainstTheOriginal) {

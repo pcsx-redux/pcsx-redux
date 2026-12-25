@@ -90,7 +90,7 @@ int32_t PCSX::SPU::OverlayVoice::next(int32_t step) {
 void PCSX::SPU::OverlayVoice::advance(int32_t step) {
     if (!m_entry) return;
     const auto& pcm = m_entry->pcm;
-    m_pos = std::max(m_pos + double(step) / 65536.0 * m_ratio, 0.0);
+    m_pos += double(step) / 65536.0 * m_ratio;
     if (m_entry->loops) {
         const double length = m_entry->loopEnd - m_entry->loopStart;
         while (m_pos >= m_entry->loopEnd) {
@@ -98,9 +98,10 @@ void PCSX::SPU::OverlayVoice::advance(int32_t step) {
             m_looped = true;
         }
         // Back over the jump, for a step that is taken back.
-        if (m_looped && m_pos < m_entry->loopStart) m_pos += length;
+        while (m_looped && m_pos < m_entry->loopStart) m_pos += length;
     } else {
         // Silence, not the original, for the rest of the note.
         m_ended = m_pos >= double(pcm.size());
     }
+    m_pos = std::max(m_pos, 0.0);
 }

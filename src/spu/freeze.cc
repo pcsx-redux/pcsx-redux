@@ -32,6 +32,13 @@
 static constexpr uint32_t c_readoutPresent = 1 << 24;
 static constexpr uint32_t c_readoutEndsNext = 1 << 25;
 
+// Whether the voice's next fetch goes by its start address still.
+bool PCSX::SPU::impl::readsStartAddress(int ch) const {
+    const auto& adpcm = s_chan[ch].adpcm;
+    return m_envelopeCheckpoint[ch].keyedOn && adpcm.startupDelayActive() &&
+           adpcm.keyOnAge() - adpcm.keyOnService() < AdpcmDecoder::kKeyOnStartReads;
+}
+
 void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     settleTransfer(PCSX::g_emulator->m_cpu->m_regs.cycle);
     // Mix up to the CPU's cycle so every queued write is applied: the saved voice state is
@@ -43,7 +50,19 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     applyDueEvents();
     // The state has the registers as they are written.
     flushLateWrites();
-    for (auto& cp : m_envelopeCheckpoint) takeLateAddresses(cp, UINT64_MAX - 1);
+    for (unsigned ch = 0; ch < MAXCHAN; ch++) {
+        auto& cp = m_envelopeCheckpoint[ch];
+        const bool starts = readsStartAddress(ch);
+        if (!starts && cp.lateStart.sample == UINT64_MAX && cp.lateLoop.sample == UINT64_MAX) continue;
+        walkToMixer(ch, PCSX::g_emulator->m_cpu->m_regs.cycle);
+        // What is still to come, the mixer has just got.
+        for (auto* late : {&cp.lateStart, &cp.lateLoop}) {
+            if (late->sample != UINT64_MAX) late->sample = m_mixPos;
+        }
+        takeLateAddresses(cp, m_mixPos);
+        // One that would have been too late is not, now.
+        if (starts) cp.keyOnBlock = cp.block = startAddress(ch);
+    }
 
     // Capture buffer.
     spu.get<SaveStates::CBCDLeft>().copyFrom(reinterpret_cast<uint8_t *>(captureBuffer.CDCapLeft));
@@ -354,6 +373,11 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     m_mainVolume.currentRight(stepped);
     rebuildShadows();
     loadEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
+    // Older states have the start of the block for a voice that is about to start in the middle of it.
+    for (unsigned ch = 0; ch < MAXCHAN; ch++) {
+        auto& cp = m_envelopeCheckpoint[ch];
+        if (readsStartAddress(ch)) cp.keyOnBlock = cp.block = startAddress(ch);
+    }
     const uint32_t on = spu.get<SaveStates::SPUKeysOn>().value, off = spu.get<SaveStates::SPUKeysOff>().value;
     m_keys = {{uint16_t(on), uint16_t(on >> 16)}, {uint16_t(off), uint16_t(off >> 16)}};
     m_keysPending = on || off;

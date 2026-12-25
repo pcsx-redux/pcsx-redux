@@ -765,6 +765,7 @@ class impl final : public SPUInterface {
     void moveKeyOn(int ch, uint64_t cycle);
     void moveLoop(int ch, uint64_t cycle, uint32_t address);
     static void takeLateAddresses(EnvelopeCheckpoint &cp, uint64_t sample);
+    bool readsStartAddress(int ch) const;
     // The start address register, in bytes.
     uint32_t startAddress(int ch) const { return uint32_t(regArea[(ch * 0x10 + 6) >> 1]) << 3; }
     void resetReadoutWalk(int ch);

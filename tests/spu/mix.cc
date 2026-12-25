@@ -277,8 +277,6 @@ TEST_F(SPUMix, ReverbStagesMatchConsoles) {
     }
 }
 
-// The sum of the sends has one clamp, after all the voices, and the filter down to 22.05 kHz has
-// its own. With vIIR at 7FFFh the first reflection stores the input as it comes.
 // Where a tap reads the very cell that the unit writes in the same step, the order counts (SCPH-1001, 5501 and 7001,
 // nugget tests/spu/reverb-core).
 TEST_F(SPUMix, ReverbReadsBeforeItWrites) {
@@ -320,6 +318,8 @@ TEST_F(SPUMix, ReverbReadsBeforeItWrites) {
     EXPECT_EQ(run(registers, 31), 0x800);
 }
 
+// The sum of the sends has one clamp, after all the voices, and the filter down to 22.05 kHz has
+// its own. With vIIR at 7FFFh the first reflection stores the input as it comes.
 TEST_F(SPUMix, ReverbInputMatchesAConsole) {
     static constexpr Readings c_four = {-16996, -17247, -22921, -13906, -9115,  -32767, 25160, -17880,
                                         8505,   22423,  -32767, -8072,  -13310, -28258, 2049,  -12744};
@@ -909,8 +909,9 @@ TEST_F(SPUMix, AddressesInTheMiddleOfABlock) {
 // ended that is heard, or the other way round.
 TEST_F(SPUMix, EnvelopeAndSoundAgreeOnAddresses) {
     Random random{0x2468ace1};
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
     int ended = 0, on = 0;
-    for (int round = 0; round < 1500; round++) {
+    for (int round = 0; round < 3000; round++) {
         const uint32_t voice = random() % 3, base = 0x0c00 + voice * 0x10;
         const auto address = [&] { return uint16_t((0x3000 >> 3) + random() % 16); };
         std::vector<uint16_t> data(9 * 8, 0x7777);
@@ -932,24 +933,29 @@ TEST_F(SPUMix, EnvelopeAndSoundAgreeOnAddresses) {
         mix(20 + random() % 2);
         const int key = random() % 4;
         const int writes[] = {int(random() % 16), int(random() % 16), int(random() % 40)};
+        // Reading ENVX brings it up to date, so some rounds do without for a while. Saving a state changes nothing.
+        const int from = round % 2 ? 12 : 44, save = round % 3 ? -1 : int(random() % 40);
         std::string reads, sounds;
         for (int i = 0; i < 80; i++) {
             // The mixer is where the CPU is, as it is with its thread.
             int16_t out[2];
             m_spu->mixSynchronous(out, 1);
             sounds += out[0] ? '*' : '.';
-            reads += m_spu->readRegister(base + 12) ? '*' : '.';
+            reads += i >= from && m_spu->readRegister(base + 12) ? '*' : '.';
             if (i == key) write(H_SPUon1, 1 << voice);
-            for (int j = 0; j < 3; j++) {
+            for (int j = 0, phase = 0; j < 3; j++) {
                 if (writes[j] != i) continue;
                 constexpr int phases[] = {0, 300, 560, 580, 600, 700};
-                m_emulator->m_cpu->m_regs.cycle += phases[random() % std::size(phases)];
+                const int later = std::max(phase, phases[random() % std::size(phases)]);
+                m_emulator->m_cpu->m_regs.cycle += later - phase;
+                phase = later;
                 write(base + (j ? 14 : 6), address());
             }
+            if (i == save) m_spu->save(*state);
             follow();
         }
         // From where the note is on. ENVX shows a level one sample before it is heard.
-        ASSERT_EQ(reads.substr(12, 80 - 12 - 1), sounds.substr(13)) << "round " << round;
+        ASSERT_EQ(reads.substr(from, 80 - from - 1), sounds.substr(from + 1)) << "round " << round;
         reads.back() == '*' ? on++ : ended++;
         write(base, 0);
         write(base + 2, 0);
