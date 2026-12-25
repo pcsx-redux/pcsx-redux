@@ -407,15 +407,6 @@ class InterpretedCPU final : public PCSX::R3000Acpu {
         if (m_gtePendingCount == 3) gteCommitOldest();
         m_gtePending[m_gtePendingCount++] = {value, reg, ctrl, 3};
     }
-    void gteCommitOldest() {
-        gteCommit(m_gtePending[0]);
-        for (unsigned i = 1; i < m_gtePendingCount; i++) m_gtePending[i - 1] = m_gtePending[i];
-        m_gtePendingCount--;
-    }
-    void gteTickWrites() {
-        for (unsigned i = 0; i < m_gtePendingCount; i++) m_gtePending[i].countdown--;
-        while (m_gtePendingCount && m_gtePending[0].countdown == 0) gteCommitOldest();
-    }
     // An access that waits for a running GTE command gives queued writes time to complete.
     void gteDrainIfStalling() {
         if (m_regs.cycle < m_regs.gteReady) {

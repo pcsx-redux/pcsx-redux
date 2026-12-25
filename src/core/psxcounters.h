@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
 #include "core/r3000a.h"
@@ -31,11 +33,11 @@ class Counters {
   private:
     static inline void setIrq(uint32_t irq) { g_emulator->m_mem->setIRQ(irq); }
     uint32_t readCounterInternal(uint32_t index);
-    void writeCounterInternal(uint32_t index, uint32_t value, int64_t startAdjust = 0);
+    void writeCounterInternal(uint32_t index, uint32_t value, int64_t startAdjust = 0, bool changed = true);
     // Cycles a counter sits at 0 after a reset on target before counting again. Measured as 2 on
-    // the system clock for Timer 2 (period target + 2); 0 on sysclock/8. Timers 0 and 1 unmeasured.
+    // the system clock for all three timers (period target + 2); 0 on sysclock/8 and the dotclock.
     uint32_t resetDwell(uint32_t index) const {
-        return (index == 2 && m_rcnts[index].rate == 1 && m_rcnts[index].rateDen == 1) ? 2 : 0;
+        return (index < 3 && m_rcnts[index].rate == 1 && m_rcnts[index].rateDen == 1) ? 2 : 0;
     }
     // A counter ticks every rate / rateDen CPU cycles. Only the dotclock has a fractional rate.
     void setRate(uint32_t index, uint32_t rate, uint32_t rateDen = 1) {
@@ -69,12 +71,18 @@ class Counters {
         r.cycleStart += whole;
         r.startFrac = uint32_t(whole * r.rateDen - span);
     }
-    void scheduleEvent(uint32_t index, uint32_t value);
+    // Pick the next event from the count. `changed` says that the count or the target just became what it is,
+    // which hits when the two are equal.
+    void scheduleEvent(uint32_t index, uint32_t value, bool changed);
     // Guest writes to counter 1 on the hblank clock count from the last hblank edge.
     void anchorToHblank(uint32_t index);
 
     void set();
-    void reset(uint32_t index);
+    // Run the event a counter is due, and with a reset on target the whole periods that ended by `limit`.
+    void reset(uint32_t index, uint64_t limit);
+    // Run a counter's events up to a cycle.
+    void fireUpTo(uint32_t index, uint64_t limit);
+    void requestIrq(uint32_t index, uint16_t condition);
     void calculateHsync();
     uint32_t nextLineLength();
     uint32_t wholeCyclesPerLine() const { return m_lineNum / m_lineDen; }
@@ -84,10 +92,11 @@ class Counters {
         uint16_t mode, target;
         uint32_t rate, irq, counterState, irqState;
         uint32_t rateDen = 1, startFrac = 0;
-        // Gate modes: the count is frozen before pauseUntil, and from holdFrom on when it is set.
-        uint64_t pauseUntil = 0, holdFrom = 0;
+        // Gate modes: the count stands still from holdFrom on when it is set. blankEnd is when the
+        // hblank in progress ends, for counter 0 with its gate enabled, and 0 once it has.
+        uint64_t blankEnd = 0, holdFrom = 0;
         uint64_t cycle, cycleStart;
-        uint32_t gateStarted;  // Gate mode 3: first blank has occurred, counter is free running
+        uint32_t gateStarted;  // Gate mode 3: the first blanking has ended, counter is free running
     };
 
     // Gate mode helpers - derived from mode register, not stored
@@ -121,6 +130,8 @@ class Counters {
     static const uint32_t CounterQuantity = 4;
     static const uint32_t CountToOverflow = 0;
     static const uint32_t CountToTarget = 1;
+    // Reset on a target of 0: the count stays at 0, without another hit.
+    static const uint32_t StuckAtZero = 2;
 
     static const uint16_t JITTER_FLAGS = (Rc2OneEighthClock | RcIrqRegenerate | RcCountToTarget);
 
@@ -148,11 +159,30 @@ class Counters {
     // A scanline lasts m_lineNum / m_lineDen CPU cycles, which is not a whole number. Each line
     // gets the floor or the ceiling, and m_lineRemainder carries the fraction to the next one.
     uint64_t m_lineNum = 1, m_lineDen = 1, m_lineRemainder = 0;
-    uint64_t m_hblankCycles = 539;
-    // A counter held by gate mode 2 cannot reach an event past the hold.
+    // When the hblank that starts at a cycle ends: at once without any, never with kEndlessBlank.
+    static constexpr uint64_t kEndlessBlank = ~uint64_t(0);
+    uint64_t hblankEnd(uint64_t start) const;
+    // The start of the current line when GP1(06h) leaves it without an hblank edge, else 0. Counter 1
+    // stands still on the hblank clock then.
+    uint64_t m_noHblankFrom = 0;
+    // The cycle a counter stands still from, or 0.
+    uint64_t heldFrom(uint32_t index) const {
+        const uint64_t hold = m_rcnts[index].holdFrom;
+        if ((index != 1) || !m_noHblankFrom || !(m_rcnts[1].mode & Rc1HSyncClock)) return hold;
+        return hold ? std::min(hold, m_noHblankFrom) : m_noHblankFrom;
+    }
+    // The CPU cycle a counter counts up to: its gate can have stopped it earlier.
+    uint64_t gatedCycle(uint32_t index) const;
+    void blankingStarts(uint32_t index, uint64_t when);
+    void blankingEnds(uint32_t index, uint64_t when);
+    // Start the count from 0 at a cycle that can lie before the current one.
+    void startCounterAt(uint32_t index, uint64_t when);
+    // A counter held by its gate cannot reach an event past the hold.
     bool eventHeld(uint32_t index) const {
         const auto& r = m_rcnts[index];
-        return r.holdFrom && (r.cycleStart + r.cycle > r.holdFrom);
+        if (r.counterState == StuckAtZero) return true;
+        const uint64_t hold = heldFrom(index);
+        return hold && (r.cycleStart + r.cycle > hold);
     }
 
   public:

@@ -80,6 +80,21 @@ TEST(GTE, MvmvaAfterMtc2Dynarec) {
     EXPECT_EQ(ret, 0);
 }
 
+// A register write in the delay slot of a branch, used at the branch target.
+TEST(GTE, WriteInDelaySlotInterpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/gte-write-in-delay-slot.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}
+
+TEST(GTE, WriteInDelaySlotDynarec) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-dofile",
+                        "tests/lua/gte-write-in-delay-slot.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}
+
 // nugget tests/gte/write-to-use: each (command, input register) pair, with N = 0..3 instructions
 // between the write and the command. The program exits 0 when every checked result matches the
 // consoles, and 2 when only the results that mix old and new terms differ, which a delay per
