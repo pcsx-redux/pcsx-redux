@@ -231,7 +231,13 @@ class Emulator {
     typedef Setting<int, TYPESTRING("GUITheme"), 0> SettingGUITheme;
     typedef Setting<int, TYPESTRING("Dither"), 1> SettingDither;
     typedef Setting<bool, TYPESTRING("UseCachedDithering"), false> SettingCachedDithering;
+#ifdef __EMSCRIPTEN__
+    // Phones have cores to spare, and the main thread has everything else to do. Under a name of its own, as the
+    // other one is in what visitors have saved, and is off there.
+    typedef Setting<bool, TYPESTRING("SoftGPUThread"), true> SettingSoftGPUThreaded;
+#else
     typedef Setting<bool, TYPESTRING("SoftGPUThreaded"), false> SettingSoftGPUThreaded;
+#endif
     // Draw every row in 480i, ignoring the GP0(E1h).10 field skip. Display only: GPUSTAT and timing are unchanged.
     typedef Setting<bool, TYPESTRING("Deinterlace"), false> SettingDeinterlace;
     typedef Setting<bool, TYPESTRING("ReportGLErrors"), false> SettingGLErrorReporting;

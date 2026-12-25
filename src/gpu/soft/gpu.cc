@@ -79,7 +79,8 @@ int32_t PCSX::SoftGPU::impl::initBackend(UI *ui) {
 
     // device initialised already !
 
-    setThreaded(g_emulator->settings.get<Emulator::SettingSoftGPUThreaded>());
+    // A dump player shares the dithering table, which either of the two can rebuild, with the emulated machine.
+    setThreaded(!isDetached() && g_emulator->settings.get<Emulator::SettingSoftGPUThreaded>());
     latchPolygonMode();
 
     return 0;

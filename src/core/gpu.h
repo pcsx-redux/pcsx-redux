@@ -290,6 +290,10 @@ class GPU {
 
     enum class Ownership { BORROW, ACQUIRE };
     virtual Slice getVRAM(Ownership = Ownership::BORROW) = 0;
+    // The same for a caller that is done with it before the GPU gets anything else to do.
+    virtual Slice peekVRAM() { return getVRAM(); }
+    // A DMA brought a list of commands, and this was the last of them. More may take a while.
+    virtual void endOfList() {}
     enum class PartialUpdateVram : bool { Synchronous, Asynchronous };
     virtual void partialUpdateVRAM(int x, int y, int w, int h, const uint16_t *pixels,
                                    PartialUpdateVram = PartialUpdateVram::Asynchronous) = 0;
@@ -1268,7 +1272,6 @@ class GPU {
     Command *m_processor = &m_defaultProcessor;
 
     IO<Fifo> m_readFifo = new Fifo();
-    Slice m_vramReadSlice;
 
     TPage m_lastTPage;
     void resetDrawState();
