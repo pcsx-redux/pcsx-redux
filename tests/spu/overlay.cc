@@ -139,6 +139,37 @@ TEST(SPUOverlay, LoopWraps) {
     EXPECT_EQ(out, (std::vector<int32_t>{0, 100, 200, 300, 400, 500, 200, 300, 400, 500, 200, 300}));
 }
 
+// A pitch written shortly after the voice's turn takes back the step it had made with the old one.
+TEST(SPUOverlay, StepsAreTakenBack) {
+    auto once = pack({ramp("0000000000000001", 4)});
+    PCSX::SPU::OverlayVoice voice;
+    voice.start(once, once->find(1, 16));
+    for (int i = 0; i < 4; i++) EXPECT_EQ(voice.next(0x10000), i * 100);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 300);
+    // After it has ended too, by as much as it went on since.
+    for (int i = 0; i < 3; i++) voice.next(0x10000);
+    EXPECT_EQ(voice.next(0), 0);
+    voice.advance(-0x20000);
+    EXPECT_EQ(voice.next(0), 0);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 300);
+
+    auto s = ramp("0000000000000001", 6);
+    s.loops = true;
+    s.loopStart = 2;
+    s.loopEnd = 6;
+    auto loop = pack({s});
+    voice.start(loop, loop->find(1, 16));
+    for (int i = 0; i < 2; i++) voice.next(0x10000);
+    // In the part before the loop it is only the way back.
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0x10000), 100);
+    for (int i = 2; i < 6; i++) EXPECT_EQ(voice.next(0x10000), i * 100);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 500);
+}
+
 TEST(SPUOverlay, ReplacementIsTunedAgainstTheOriginal) {
     // An exported sample comes back with the root key and correction the export measured, and
     // the original measures the same note, so it plays unchanged: 300 Hz is note 62.37,

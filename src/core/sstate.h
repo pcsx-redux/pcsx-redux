@@ -602,6 +602,7 @@ typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("skipCommandCycle"), 61>
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("hasSkipCommands"), 62> CDHasSkipCommands;
 typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("unlockStep"), 63> CDUnlockStep;
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("unlocked"), 64> CDUnlocked;
+typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("xaHeader"), 66> CDXAHeader;
 typedef Protobuf::Message<
     TYPESTRING("CDRom"), CDDataFIFO, CDDataFIFOIndex, CDDataFIFOSize, CDDataFIFOPending, CDRegisterAddress, CDMotorOn,
     CDSpeedChanged, CDInvalidLocL, CDDataRequested, CDSubheaderFilter, CDRealtime, CDReadingState, CDStartPlaying,
@@ -612,7 +613,7 @@ typedef Protobuf::Message<
     CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset,
     CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending, CDSkipBackward, CDSkipPlayed,
     CDFirstSectorPlayed, CDHasFirstSectorPlayed, CDSkipCommands, CDSkipCommandCycle, CDHasSkipCommands, CDUnlockStep,
-    CDUnlocked>
+    CDUnlocked, CDXAHeader>
     CDRom;
 typedef Protobuf::MessageField<CDRom, TYPESTRING("cdrom"), 15> CDRomField;
 

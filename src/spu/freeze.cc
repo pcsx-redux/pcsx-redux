@@ -56,8 +56,9 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     spu.get<SaveStates::SPURam>().copyFrom(reinterpret_cast<uint8_t *>(spuMem));
     spu.get<SaveStates::SPUPorts>().copyFrom(reinterpret_cast<uint8_t *>(regArea));
     auto &xa = spu.get<SaveStates::XAField>();
-    // Still there when a loaded state is saved again before the next sector.
-    if (m_cdIsCDDA) xa.get<SaveStates::XAFrequency>().value = 44100;
+    // CD audio is still there when a loaded state is saved again before the next sector. States are used again for
+    // rewinding, so this is always written.
+    xa.get<SaveStates::XAFrequency>().value = m_cdIsCDDA ? 44100 : 0;
     if (xapGlobal) {
         xa.get<SaveStates::XAFrequency>().value = xapGlobal->freq;
         xa.get<SaveStates::XANBits>().value = xapGlobal->nbits;

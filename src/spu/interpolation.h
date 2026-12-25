@@ -162,8 +162,8 @@ class Interpolator {
     }
     void loadFrom(const Protobuf::Int32 *sb, const Protobuf::Int32 &spos, const Protobuf::Int32 &sinc) {
         for (int i = 0; i < kStateSlots; i++) m_state[i] = sb[28 + i].value;
-        // Four samples ahead at most, or as many back: the queue has no more than that.
-        m_spos = std::clamp<int32_t>(spos.value, -4 * kUnity, 5 * kUnity - 1);
+        // Ahead by the two steps that advanceAgain() can put in the place of others, at most.
+        m_spos = std::clamp<int32_t>(spos.value, -(kMaxPitch << 5), kUnity + (kMaxPitch << 5) - 1);
         m_sinc = std::clamp<int32_t>(sinc.value, 0, kMaxPitch << 4);
         // Older states have neither, see loadedAdvanced().
         for (int i = 0; i < 2; i++)

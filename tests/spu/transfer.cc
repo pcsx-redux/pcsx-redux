@@ -589,11 +589,16 @@ TEST_F(SPUTransfer, AStateGoesOnByItself) {
     m_emulator->m_cpu->unschedule(PCSX::Schedule::SPUIRQ);
     m_spu->load(*state);
     // The SPU has a look at its voices first. 400h bytes are 16 blocks.
-    for (int i = 0; i < 3 && !(stat() & 0x40); i++) {
+    // Not by SPUSTAT, which makes the SPU look.
+    using Memory = PCSX::Memory;
+    const auto raised = [this] { return (m_emulator->m_mem->readHardwareRegister<Memory::ISTAT>() & 0x200) != 0; };
+    m_emulator->m_mem->writeHardwareRegister<Memory::ISTAT>(0);
+    for (int i = 0; i < 3 && !raised(); i++) {
         ASSERT_TRUE(m_emulator->m_cpu->isScheduled(PCSX::Schedule::SPUIRQ));
         cycle() = m_emulator->m_cpu->m_regs.scheduleTargets[static_cast<unsigned>(PCSX::Schedule::SPUIRQ)];
         due();
     }
+    EXPECT_TRUE(raised());
     EXPECT_EQ(stat() & 0x40, 0x40);
     EXPECT_NEAR(cycle() - saved, 17600, 1000);
 }

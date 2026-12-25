@@ -410,6 +410,7 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDHasSkipCommands{},
             CDUnlockStep{cd->m_unlock.m_step},
             CDUnlocked{cd->m_unlock.m_unlocked},
+            CDXAHeader{cd->m_xa.header},
         },
         PocketStationSlot{},
         PocketStationSlot{},
