@@ -44,7 +44,7 @@ bool DynaRecCPU::Init() {
     m_dummyBlocks = new DynarecCallback[0x10000 / 4];  // Allocate one page worth of dummy blocks
     m_uncachedEntries = new DynarecCallback[0x10000 / 4];
 
-    gen.reset();
+    gen.resetAll();
 
     for (int page = 0; page < 0x10000; page++) {  // Default all pages to dummy blocks
         m_recompilerLUT[page] = &m_dummyBlocks[0];
@@ -186,7 +186,7 @@ void DynaRecCPU::dropBlocks() {
 }
 
 void DynaRecCPU::flushCache() {
-    gen.reset();       // Reset the emitter's code pointer and code size variables
+    gen.resetAll();    // Reset the emitter's code pointer and code size variables
     emitDispatcher();  // Re-emit dispatcher
     uncompileAll();    // Mark all blocks as uncompiled
 }
@@ -376,6 +376,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
     m_firstInstruction = true;
     m_fullLoadDelayEmulation = fullLoadDelayEmulation;
     m_gteQueue.count = 0;
+    m_gteEntryWindow = 0;
     auto& memory = PCSX::g_emulator->m_mem;
 
     // If we somehow ended up compiling a block at an invalid PC, throw an error.
@@ -389,7 +390,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         gen.align(16);  // Align next block
     }
 
-    if (gen.getSize() > codeCacheSize) {  // Flush JIT cache if we've gone above the acceptable size
+    if (gen.isFull()) {  // Flush JIT cache if we've gone above the acceptable size
         flushCache();
     }
 
@@ -422,15 +423,16 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
     }
     handleKernelCall();  // Check if this is a kernel call vector, emit some extra code in that case.
 
-    // GTE writes left in flight by the previous block, the interpreter or a save state land here, up to two
-    // instructions early.
+    // GTE writes left in flight by the previous block, the interpreter or a save state land here, unless one of the
+    // next two instructions can tell.
     {
-        Label noPendingWrites;
-        gen.cmp(dword[contextPointer + ((uintptr_t)&m_gtePendingCount - (uintptr_t)this)], 0);
-        gen.je(noPendingWrites);
-        loadThisPointer(arg1.cvt64());
-        call(drainGTEWritesWrapper);
-        gen.L(noPendingWrites);
+        m_gteEntryWindow = 0;
+        for (uint32_t i = 0; i < 2; i++) {
+            const uint32_t* next = memory->getPointer<uint32_t>(m_pc + i * 4);
+            if (next && usesGTE(*next)) m_gteEntryWindow = 2;
+            if (next && m_uncachedBlock) m_uncachedBlock->words.emplace_back(m_pc + i * 4, *next);
+        }
+        if (!m_gteEntryWindow) emitGTEPendingCall(drainGTEPendingWrapper);
     }
 
     const auto shouldContinue = [this, &count]() {
@@ -520,8 +522,8 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
 
     // Ends the block: writes back the registers and the PC, adds the cycles, returns to the dispatcher.
     const auto endBlock = [this, &count, &extra]() {
-        emitGTEFlushQueue(false);
         flushRegs();
+        emitGTEFlushQueue(false);
         if (!m_pcWrittenBack) {
             gen.mov(dword[contextPointer + PC_OFFSET], m_pc);
         }
@@ -549,6 +551,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             const auto savedLoads1 = m_delayedLoadInfo[1];
             const auto savedCurrentLoad = m_currentDelayedLoad;
             const auto savedGTEQueue = m_gteQueue;
+            const auto savedGTEEntryWindow = m_gteEntryWindow;
             const bool savedCu2Checked = m_cu2Checked;  // a CU2 check emitted on the taken path does not cover this one
             const auto savedCount = count;
             const auto savedExtra = extra;
@@ -596,6 +599,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             m_delayedLoadInfo[1] = savedLoads1;
             m_currentDelayedLoad = savedCurrentLoad;
             m_gteQueue = savedGTEQueue;
+            m_gteEntryWindow = savedGTEEntryWindow;
             m_cu2Checked = savedCu2Checked;
             count = savedCount;
             extra = savedExtra;
@@ -615,8 +619,8 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         tickGTEWrites();
     }
 
-    emitGTEFlushQueue(false);
     flushRegs();
+    emitGTEFlushQueue(false);
     if (!m_pcWrittenBack) {
         gen.mov(dword[contextPointer + PC_OFFSET], m_pc);
     }

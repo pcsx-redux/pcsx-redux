@@ -41,7 +41,17 @@ static void normalLog(const char* format, const Args&... args) {
     PCSX::g_system->log(PCSX::LogClass::SYSTEM, format, args...);
 }
 
-void PCSX::CallStacks::setSP(uint32_t oldSP, uint32_t newSP) {
+void PCSX::CallStacks::setTracking(bool enabled) {
+    if (!enabled) m_complete = false;
+    if (enabled == m_tracking) return;
+    m_tracking = enabled;
+    m_callstacks.destroyAll();
+    m_current = nullptr;
+    m_currentSP = enabled ? g_emulator->m_cpu->m_regs.GPR.n.sp : 0;
+    if (m_pathTracking) refreshPath();
+}
+
+void PCSX::CallStacks::trackSetSP(uint32_t oldSP, uint32_t newSP) {
     debugLog("[CSDBG] setSP(0x%08x, 0x%08x)\n", oldSP, newSP);
     m_current = nullptr;
     auto callstack = m_callstacks.find(newSP, TreeType::INTERVAL_SEARCH);
@@ -66,7 +76,7 @@ void PCSX::CallStacks::setSP(uint32_t oldSP, uint32_t newSP) {
     if (m_pathTracking) refreshPath();
 }
 
-void PCSX::CallStacks::offsetSP(uint32_t oldSP, int32_t offset) {
+void PCSX::CallStacks::trackOffsetSP(uint32_t oldSP, int32_t offset) {
     uint32_t lowSP = oldSP + offset;
     uint32_t highSP = oldSP;
     m_currentSP = lowSP;
@@ -135,7 +145,7 @@ void PCSX::CallStacks::offsetSP(uint32_t oldSP, int32_t offset) {
     }
 }
 
-void PCSX::CallStacks::storeRA(uint32_t sp, uint32_t ra) {
+void PCSX::CallStacks::trackStoreRA(uint32_t sp, uint32_t ra) {
     if (!m_current) {
         normalLog("[CS] Got 0x%08x written to 0x%08x, but we don't have a callstack for it.\n", ra, sp);
         return;
@@ -173,7 +183,7 @@ void PCSX::CallStacks::storeRA(uint32_t sp, uint32_t ra) {
     if (m_pathTracking) refreshPath();
 }
 
-void PCSX::CallStacks::loadRA(uint32_t sp) {
+void PCSX::CallStacks::trackLoadRA(uint32_t sp) {
     if (!m_current) {
         debugLog("[CSDBG] Got a RA load from 0x%08x, but we don't have any active stack.\n", sp);
         return;
@@ -190,9 +200,9 @@ void PCSX::CallStacks::loadRA(uint32_t sp) {
     }
 }
 
-void PCSX::CallStacks::potentialRA(uint32_t ra, uint32_t sp, uint32_t target) {
+void PCSX::CallStacks::trackPotentialRA(uint32_t ra, uint32_t sp, uint32_t target) {
     if (!m_current && m_currentSP) {
-        offsetSP(m_currentSP, 0);
+        trackOffsetSP(m_currentSP, 0);
     }
     if (m_current) {
         debugLog("[CSDBG] potentialRA: to 0x%08x\n", ra);
@@ -243,6 +253,7 @@ void PCSX::CallStacks::refreshPath() {
 void PCSX::CallStacks::setPathTracking(bool enabled) {
     if (enabled == m_pathTracking) return;
     m_pathTracking = enabled;
+    if (enabled) setTracking(true);
     if (enabled) {
         rechainAll();
     } else {

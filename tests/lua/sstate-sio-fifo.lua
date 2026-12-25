@@ -28,7 +28,7 @@ pb.option('int64_as_string')
 TestSStateSIOFifo = {}
 
 local CODE = 0x80100000
-local DATA, CTRL = 0x1f801040, 0x1f80104a
+local DATA, STAT, CTRL = 0x1f801040, 0x1f801044, 0x1f80104a
 local SELECT, TX_ENABLE, RESET = 2, 1, 0x40
 
 local function run(code, ...)
@@ -41,6 +41,7 @@ end
 local function control(value) run('sh $a1, 0($a0)', CTRL, value) end
 local function send(value) run('sb $a1, 0($a0)', DATA, value) end
 local function receive() return run('lbu $v0, 0($a0)', DATA) end
+local function ready() return bit.band(run('lhu $v0, 0($a0)', STAT), 2) ~= 0 end
 
 local function exchange(value)
     send(value)
@@ -132,7 +133,9 @@ function TestSStateSIOFifo:test_state_without_the_fields()
     state.sio.rx_fifo = nil
     state.sio.rx_fifo_count = nil
     state.sio.data_reg = nil
+    lu.assertTrue(ready())
     load(state)
+    lu.assertFalse(ready())
     lu.assertEquals(receive(), 0xff)
     lu.assertEquals(exchange(0), 0x5a)
 end

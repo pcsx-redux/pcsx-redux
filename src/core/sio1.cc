@@ -707,13 +707,6 @@ void PCSX::SIO1::writeMode16(uint16_t v) {
     calcCycleCount();
 }
 
-void PCSX::SIO1::writeStat32(uint32_t v) {
-    // The lines and the state of the transmitter aren't the program's to change.
-    constexpr uint32_t c_live = SR_DSR | SR_CTS | SR_TXRDY | SR_TXRDY2;
-    m_regs.status = (v & ~c_live) | (m_regs.status & c_live);
-    g_emulator->m_mem->writeHardwareRegister<0x1054>(m_regs.status);
-}
-
 void PCSX::SIO1::writeGuizmo(uint16_t v) {
     unsigned charWidth = ((m_regs.mode >> 2) & 0x3) + 5;
     uint8_t highByte = (v >> 8) & 0xff;

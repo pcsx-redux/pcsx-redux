@@ -333,6 +333,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-v4.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-gpustat.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\twomb-vram.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\unaligned.cc" />
     <ClCompile Include="..\..\..\tests\sstate-adpcm.cc" />
     <ClCompile Include="..\..\..\tests\sstate-cdrom.cc" />
     <ClCompile Include="..\..\..\tests\sstate-mdec.cc" />
@@ -352,8 +353,11 @@
     <ClCompile Include="..\..\..\tests\spu\xastate.cc" />
     <ClCompile Include="..\..\..\tests\core\debugger-views.cc" />
     <ClCompile Include="..\..\..\tests\core\dma-ram-end.cc" />
+    <ClCompile Include="..\..\..\tests\core\gpu-dma-rates.cc" />
     <ClCompile Include="..\..\..\tests\core\dynarec-clear.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\dma-breakpoint-wrap.cc" />
+    <ClCompile Include="..\..\..\tests\core\narrow-stores.cc" />
+    <ClCompile Include="..\..\..\tests\core\counters.cc" />
     <ClCompile Include="..\..\..\tests\core\sstate-bounds.cc" />
     <ClCompile Include="..\..\..\tests\core\guest-values.cc" />
     <ClCompile Include="..\..\..\tests\core\pad-config.cc" />

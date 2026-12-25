@@ -36,6 +36,17 @@ void DynaRecCPU::drainGTEWrites() {
     m_gtePendingCount = 0;
 }
 
+// Calls func if there are writes in m_gtePending, with the cycles up to this instruction.
+void DynaRecCPU::emitGTEPendingCall(void (*func)(DynaRecCPU* that, uint32_t cycles)) {
+    Label none;
+    gen.cmp(dword[contextPointer + GTE_PENDING_COUNT_OFFSET], 0);
+    gen.je(none, Xbyak::CodeGenerator::T_NEAR);
+    loadThisPointer(arg1.cvt64());
+    gen.mov(arg2, m_instructionCount * PCSX::Emulator::BIAS);
+    gen.call(reinterpret_cast<void*>(func));
+    gen.L(none);
+}
+
 // Writes eax to a GTE register the way GTE::MTC2 and GTE::CTC2 do. Clobbers rax, rcx and rdx.
 void DynaRecCPU::emitGTEWrite(bool ctrl, unsigned reg) {
     if (ctrl) {
@@ -142,6 +153,11 @@ void DynaRecCPU::queueGTEWrite(bool ctrl, unsigned reg, bool isConst, uint32_t v
 
 // Runs after each compiled instruction, like the interpreter's tick after each executed one.
 void DynaRecCPU::tickGTEWrites() {
+    if (m_gteEntryWindow) {
+        m_gteEntryWindow--;
+        prepareForCall();
+        emitGTEPendingCall(tickGTEPendingWrapper);
+    }
     auto& q = m_gteQueue;
     for (unsigned i = 0; i < q.count; i++) q.writes[i].countdown--;
     while (q.count && q.writes[0].countdown == 0) {
@@ -151,35 +167,66 @@ void DynaRecCPU::tickGTEWrites() {
     }
 }
 
-// Leaves the writes still in flight in m_gtePending for whatever runs next. A write whose liveness depends on a
-// stall, and every write when commitAll is set, is committed instead, up to two instructions early.
+// Copies a queued write to m_gtePending, at index i.
+void DynaRecCPU::emitGTESpill(const GTEQueuedWrite& write, unsigned i) {
+    if (write.isConst) {
+        gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(i, value)], write.value);
+    } else {
+        gen.mov(eax, dword[contextPointer + GTE_WRITE_VALUE_OFFSET(write.slot)]);
+        gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(i, value)], eax);
+    }
+    gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(i, reg)], write.reg);
+    gen.mov(Xbyak::util::byte[contextPointer + GTE_PENDING_OFFSET(i, ctrl)], write.ctrl ? 1 : 0);
+    gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(i, countdown)], write.countdown);
+}
+
+// Copies a queued write to m_gtePending, after what is in there, unless a stall has committed it already.
+void DynaRecCPU::emitGTEAppendPending(const GTEQueuedWrite& write) {
+    Label skip;
+    if (write.uncertain) {
+        gen.test(Xbyak::util::byte[contextPointer + GTE_WRITE_LIVE_OFFSET], 1 << write.slot);
+        gen.jz(skip, Xbyak::CodeGenerator::T_NEAR);
+    }
+    if (write.isConst) {
+        gen.mov(arg2, write.value);
+    } else {
+        gen.mov(arg2, dword[contextPointer + GTE_WRITE_VALUE_OFFSET(write.slot)]);
+    }
+    gen.mov(arg3, write.reg | (write.ctrl ? 32 : 0) | (write.countdown << 8));
+    loadThisPointer(arg1.cvt64());
+    gen.call(reinterpret_cast<void*>(appendGTEPendingWrapper));
+    gen.L(skip);
+}
+
+// Leaves the writes still in flight in m_gtePending for whatever runs next, or commits them all with commitAll, up
+// to two instructions early. The guest registers have to be written back.
 void DynaRecCPU::emitGTEFlushQueue(bool commitAll) {
     const auto& q = m_gteQueue;
-    unsigned queued = 0;
-    for (unsigned i = 0; i < q.count; i++) {
-        const auto& w = q.writes[i];
-        if (commitAll || w.uncertain) {
-            emitGTECommit(w, w.uncertain);
-            continue;
-        }
-        if (w.isConst) {
-            gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(queued, value)], w.value);
-        } else {
-            gen.mov(eax, dword[contextPointer + GTE_WRITE_VALUE_OFFSET(w.slot)]);
-            gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(queued, value)], eax);
-        }
-        gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(queued, reg)], w.reg);
-        gen.mov(Xbyak::util::byte[contextPointer + GTE_PENDING_OFFSET(queued, ctrl)], w.ctrl ? 1 : 0);
-        gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(queued, countdown)], w.countdown);
-        queued++;
+    if (commitAll) {
+        if (m_gteEntryWindow) emitGTEPendingCall(drainGTEPendingWrapper);
+        for (unsigned i = 0; i < q.count; i++) emitGTECommit(q.writes[i], q.writes[i].uncertain);
+        return;
     }
-    if (queued) gen.mov(dword[contextPointer + GTE_PENDING_COUNT_OFFSET], queued);
+    bool append = m_gteEntryWindow != 0;  // There may be older ones
+    for (unsigned i = 0; i < q.count; i++) append |= q.writes[i].uncertain;
+    for (unsigned i = 0; i < q.count; i++) {
+        if (append) {
+            emitGTEAppendPending(q.writes[i]);
+        } else {
+            emitGTESpill(q.writes[i], i);
+        }
+    }
+    if (q.count && !append) gen.mov(dword[contextPointer + GTE_PENDING_COUNT_OFFSET], q.count);
 }
 
 // Waits for the running GTE command. Block cycles are only added to the cycle counter at the end of a block, so
 // the current cycle is computed from the position of this instruction in the block. Leaves it in rax. A wait gives
 // the writes in flight time to land, so they are committed on that path.
 void DynaRecCPU::emitGTEStall() {
+    if (m_gteEntryWindow) {
+        prepareForCall();
+        emitGTEPendingCall(stallGTEPendingWrapper);
+    }
     auto& q = m_gteQueue;
     uint8_t certain = 0;
     for (unsigned i = 0; i < q.count; i++) {
@@ -225,31 +272,27 @@ void DynaRecCPU::recCOP2(uint32_t code) {
 
     const auto func = m_recGTE[m_regs.code & 0x3F];
     auto& q = m_gteQueue;
-    if (q.count == 0 || func == &DynaRecCPU::recUnknown) {
+    if (func == &DynaRecCPU::recUnknown || (q.count == 0 && !m_gteEntryWindow)) {
         (*this.*func)(code);
         return;
     }
-
     // Writes in flight: hand them to m_gtePending and run the command through the shared model. A write a
     // stall may have committed already only counts if its bit in m_gteWriteLive is still set.
     uint32_t liveBits = 0;
-    for (unsigned i = 0; i < q.count; i++) {
-        const auto& w = q.writes[i];
-        if (w.isConst) {
-            gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(i, value)], w.value);
-        } else {
-            gen.mov(eax, dword[contextPointer + GTE_WRITE_VALUE_OFFSET(w.slot)]);
-            gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(i, value)], eax);
+    prepareForCall();
+    if (m_gteEntryWindow) {
+        // After the ones from the previous block
+        for (unsigned i = 0; i < q.count; i++) emitGTEAppendPending(q.writes[i]);
+    } else {
+        for (unsigned i = 0; i < q.count; i++) {
+            const auto& w = q.writes[i];
+            emitGTESpill(w, i);
+            if (w.uncertain) liveBits |= (1u << w.slot) << (i * 8);
         }
-        gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(i, reg)], w.reg);
-        gen.mov(Xbyak::util::byte[contextPointer + GTE_PENDING_OFFSET(i, ctrl)], w.ctrl ? 1 : 0);
-        gen.mov(dword[contextPointer + GTE_PENDING_OFFSET(i, countdown)], w.countdown);
-        if (w.uncertain) liveBits |= (1u << w.slot) << (i * 8);
+        gen.mov(dword[contextPointer + GTE_PENDING_COUNT_OFFSET], q.count);
     }
-    gen.mov(dword[contextPointer + GTE_PENDING_COUNT_OFFSET], q.count);
     q.count = 0;
 
-    prepareForCall();
     loadThisPointer(arg1.cvt64());
     gen.mov(arg2, code);
     gen.mov(arg3, liveBits);
@@ -436,6 +479,7 @@ void DynaRecCPU::recCFC2(uint32_t code) {
 
 void DynaRecCPU::recLWC2(uint32_t code) {
     emitCu2Check();
+    if (!emitAlignmentCheck(code, 4, Exception::LoadAddressError)) return;
     makeRoomForGTEWrite();
     if (m_gprs[_Rs_].isConst()) {  // Store address in arg2
         gen.mov(arg2, m_gprs[_Rs_].val + _Imm_);
@@ -451,6 +495,7 @@ void DynaRecCPU::recLWC2(uint32_t code) {
 void DynaRecCPU::recSWC2(uint32_t code) {
     emitCu2Check();
     emitGTEStall();
+    if (!emitAlignmentCheck(code, 4, Exception::StoreAddressError)) return;
     loadGTEDataRegister(arg3, _Rt_);  // Load the register we'll write to memory in arg3
 
     // Address in arg2

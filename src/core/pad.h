@@ -64,6 +64,11 @@ class Pads {
 
     virtual void reset() = 0;
 
+    // The buttons held on the first port's pad by a touch screen, on top of those of its own input. A set
+    // bit is a pressed button, in the order of the pad's own reply: select, L3, R3, start, up, right, down,
+    // left, L2, R2, L1, R1, triangle, circle, cross, square.
+    virtual void setTouchButtons(uint16_t pressed) = 0;
+
     // The part of a pad's protocol state that has to follow a save state: where it is in
     // the current transfer, the reply it is clocking out, and the config/analog modes.
     struct TransferState {

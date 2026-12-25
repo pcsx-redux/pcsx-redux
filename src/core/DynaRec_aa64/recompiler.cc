@@ -418,6 +418,7 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
     m_firstInstruction = true;
     m_fullLoadDelayEmulation = fullLoadDelayEmulation;
     m_gteQueue.count = 0;
+    m_gteEntryWindow = 0;
 
     const auto startingPC = m_pc;
     unsigned count = 0;  // How many instructions have we compiled?
@@ -458,15 +459,16 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
 
     handleKernelCall();  // Check if this is a kernel call vector, emit some extra code in that case.
 
-    // GTE writes left in flight by the previous block, the interpreter or a save state land here, up to two
-    // instructions early.
+    // GTE writes left in flight by the previous block, the interpreter or a save state land here, unless one of the
+    // next two instructions can tell.
     {
-        Label noPendingWrites;
-        gen.Ldr(w4, MemOperand(contextPointer, (uintptr_t)&m_gtePendingCount - (uintptr_t)this));
-        gen.Cbz(w4, &noPendingWrites);
-        loadThisPointer(arg1.X());
-        call(drainGTEWritesWrapper);
-        gen.L(noPendingWrites);
+        m_gteEntryWindow = 0;
+        for (uint32_t i = 0; i < 2; i++) {
+            const uint32_t* next = PCSX::g_emulator->m_mem->getPointer<uint32_t>(m_pc + i * 4);
+            if (next && usesGTE(*next)) m_gteEntryWindow = 2;
+            if (next && m_uncachedBlock) m_uncachedBlock->words.emplace_back(m_pc + i * 4, *next);
+        }
+        if (!m_gteEntryWindow) emitGTEPendingCall(drainGTEPendingWrapper);
     }
 
     auto shouldContinue = [&]() {
@@ -570,8 +572,8 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
 
     // Ends the block: writes back the registers and the PC, adds the cycles, returns to the dispatcher.
     const auto endBlock = [&]() {
-        emitGTEFlushQueue(false);
         flushRegs();
+        emitGTEFlushQueue(false);
         if (!m_pcWrittenBack) {
             gen.Mov(w0, m_pc);
             gen.Str(w0, MemOperand(contextPointer, PC_OFFSET));
@@ -599,6 +601,7 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
             const auto savedLoads1 = m_delayedLoadInfo[1];
             const auto savedCurrentLoad = m_currentDelayedLoad;
             const auto savedGTEQueue = m_gteQueue;
+            const auto savedGTEEntryWindow = m_gteEntryWindow;
             const bool savedCu2Checked = m_cu2Checked;  // a CU2 check emitted on the taken path does not cover this one
             const auto savedCount = count;
             const auto savedExtra = extra;
@@ -649,6 +652,7 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
             m_delayedLoadInfo[1] = savedLoads1;
             m_currentDelayedLoad = savedCurrentLoad;
             m_gteQueue = savedGTEQueue;
+            m_gteEntryWindow = savedGTEEntryWindow;
             m_cu2Checked = savedCu2Checked;
             count = savedCount;
             extra = savedExtra;
@@ -668,8 +672,8 @@ DynarecCallback DynaRecCPU::recompile(DynarecCallback* callback, uint32_t pc, bo
         tickGTEWrites();
     }
 
-    emitGTEFlushQueue(false);
     flushRegs();
+    emitGTEFlushQueue(false);
     if (!m_pcWrittenBack) {  // Write PC back if needed
         gen.Mov(w0, m_pc);
         gen.Str(w0, MemOperand(contextPointer, PC_OFFSET));
