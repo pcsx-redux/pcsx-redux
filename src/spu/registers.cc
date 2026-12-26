@@ -442,7 +442,7 @@ void PCSX::SPU::impl::writeRegister(uint32_t reg, uint16_t val) {
                 if (cycleToSample(cycle) != cycleToSample(m_ctrlCycle)) m_ctrlBefore = m_ctrlShadow;
                 m_ctrlCycle = cycle;
                 m_ctrlShadow = val;
-                m_ctrlWritesPending++;
+                if (!irqEnabled(val)) m_irqAcksPending++;
                 if (m_dmaWaiting) dma4Resume();
                 lookForIrq(cycle);
                 armEvents();
@@ -640,7 +640,7 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val, int phase) {
             } else {
                 m_reverb.write(r, val);
             }
-            m_ctrlWritesPending--;
+            if (!irqEnabled(val)) m_irqAcksPending--;
             m_noise.setClock((spuCtrl & (ControlFlags::NoiseShiftMask | ControlFlags::NoiseStepMask)) >> 8);
             break;
         }
@@ -778,12 +778,12 @@ uint16_t PCSX::SPU::impl::readRegister(uint32_t reg) {
             // another. The SPU thread's own copy of this bit advances a whole NSSIZE
             // batch at a time (spu.cc, capBufVoiceIndex), so an edge it publishes can
             // sit up to 45 samples from the true 0x100-sample boundary.
-            // Bit 6 (the IRQ9 flag) is the mixer's. If a CTRL write, which may be the acknowledge
-            // that clears it, has not reached the mixer yet, wait for it. While IRQ9 is enabled and
-            // the flag is clear, wait for the mixer too: the flag has to rise at the cycle the voice
-            // reaches the IRQ address, not whenever the mixer thread gets there in host time.
+            // Bit 6 (the IRQ9 flag) is the mixer's. If a CTRL write that clears it has not reached the
+            // mixer yet, wait for it. While IRQ9 is enabled and the flag is clear, wait for the mixer too:
+            // the flag has to rise at the cycle the voice reaches the IRQ address, not whenever the mixer
+            // thread gets there in host time.
             // Otherwise SPUSTAT is polled freely.
-            if (m_ctrlWritesPending.load() ||
+            if (m_irqAcksPending.load() ||
                 (irqEnabled(readCtrl()) && !(spuStat & StatusFlags::IRQFlag))) {
                 catchUp(readerCycle());
             }
@@ -1252,5 +1252,5 @@ void PCSX::SPU::impl::rebuildShadows() {
     }
     m_ctrlShadow = spuCtrl;
     std::fill(std::begin(m_offSample), std::end(m_offSample), 0);
-    m_ctrlWritesPending = 0;
+    m_irqAcksPending = 0;
 }

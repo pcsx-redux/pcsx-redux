@@ -351,8 +351,9 @@ class impl final : public SPUInterface {
     // of a transfer by hand.
     void armEvents();
     void scheduleEvents();
-    // The flag is up, and no write to SPUCNT that could take it down is on its way.
-    bool irqFlagStays() const { return (spuStat & StatusFlags::IRQFlag) && !m_ctrlWritesPending.load(); }
+    // The flag is up, and no write to SPUCNT that takes it down is on its way. The mixer takes the flag down
+    // before it counts such a write as done, so the count has to be read first.
+    bool irqFlagStays() const { return !m_irqAcksPending.load() && (spuStat & StatusFlags::IRQFlag); }
     // CPU thread. The mixer runs behind the CPU, and an IRQ9 of a voice or of the reverb would come late by
     // that much. So the CPU works out how long none can come, brings the mixer up to there and looks again.
     // This makes it look at the next sample, for a write that may have changed the answer.
@@ -496,9 +497,9 @@ class impl final : public SPUInterface {
     uint64_t m_offSample[MAXCHAN] = {};
     void setEnabled(bool enabled, uint64_t cycle);
     void SetEnvelope(int ch, uint16_t val, uint64_t cycle);
-    // CTRL writes queued and not yet applied by the mixer. While any is, the mixer's SPUSTAT
-    // bit 6 may predate an acknowledge the CPU has already written.
-    std::atomic<uint32_t> m_ctrlWritesPending = 0;
+    // CTRL writes that take the IRQ9 flag down, queued and not yet applied by the mixer. While any is, the
+    // mixer's SPUSTAT bit 6 predates an acknowledge the CPU has already written.
+    std::atomic<uint32_t> m_irqAcksPending = 0;
     // The ENVX walk runs on the CPU thread and needs the voice configuration as of the
     // reader's cycle, which the mixer's copy may not have reached yet.
     AdsrEnvelope m_adsrShadow[MAXCHAN];

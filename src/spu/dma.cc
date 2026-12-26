@@ -44,7 +44,7 @@ void PCSX::SPU::impl::scheduleEvents() {
     const uint64_t now = cpu->m_regs.cycle;
     uint64_t next = UINT64_MAX;
     const uint32_t addr = static_cast<uint32_t>(spuIrq) << 3;
-    if (irqEnabled(m_ctrlShadow) && addr < 0x1000) {
+    if (irqEnabled(m_ctrlShadow) && addr < 0x1000 && !irqFlagStays()) {
         const uint64_t slot = (addr & 0x3ff) >> 1;
         // sampleAfter(now) is the first sample not produced yet; sample s is produced at s * cyclesPerSample.
         const uint64_t first = sampleAfter(now);
