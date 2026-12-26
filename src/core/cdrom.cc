@@ -23,6 +23,7 @@
 
 #include "core/cdrom.h"
 
+#include <algorithm>
 #include <cmath>
 #include <magic_enum/magic_enum_all.hpp>
 #include <random>
@@ -134,6 +135,8 @@ class CDRomImpl final : public PCSX::CDRom {
         // GetStat reports bit 1 set).
         m_motorOn = m_iso && !m_iso->failed() && !isLidOpen();
         m_spinUpUntil = 0;
+        m_raisedAt = 0;
+        m_nextResponseAt = 0;
         m_dataFIFOIndex = 0;
         m_dataFIFOSize = 0;
         m_registerAddress = 0;
@@ -183,9 +186,10 @@ class CDRomImpl final : public PCSX::CDRom {
     void fifoScheduledCallback() override {
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                .get<PCSX::Emulator::DebugSettings::LoggingCDROM>();
-        if (m_responseFifo[0].valueEmpty() && !m_responseFifo[1].empty()) {
+        if (responseWaiting()) {
             m_responseFifo[0] = m_responseFifo[1];
             m_responseFifo[1].clear();
+            m_raisedAt = PCSX::g_emulator->m_cpu->m_regs.cycle;
             raiseIRQIfUnmasked();
             // After a data ready sat unacknowledged, the drive keeps reading, but on an SCPH-7001 and an
             // SCPH-9002 the next one never came less than 2.1ms after the queued one was handed over
@@ -448,14 +452,74 @@ class CDRomImpl final : public PCSX::CDRom {
     void scheduleDMA(uint32_t cycles) { PCSX::g_emulator->m_cpu->schedule(PCSX::Schedule::CDRDMA, cycles); }
     void scheduleDMA(std::chrono::nanoseconds delay) { scheduleDMA(PCSX::psxRegisters::durationToCycles(delay)); }
 
+    // The drive looks for the acknowledge of a response now and then, not all the time, and the
+    // next response follows from there. SCPH-7001, a sector behind the answer of a GetStat, times
+    // from that answer: acknowledged within 62us, the sector comes at 460 or 476us, never before.
+    // Acknowledged later, it comes 383 to 1491us after the acknowledge. An answer that follows a
+    // sector acknowledged at once comes 881us after it or later. Other pairs of responses only wait
+    // when the second one is there already at the acknowledge.
+    bool responseWaiting() { return m_responseFifo[0].valueEmpty() && !m_responseFifo[1].empty(); }
+
+    // Called with the acknowledged response still in slot 0.
+    void acknowledged() {
+        const uint64_t now = PCSX::g_emulator->m_cpu->m_regs.cycle;
+        const auto cycles = [](std::chrono::nanoseconds t) -> uint64_t {
+            return PCSX::psxRegisters::durationToCycles(t);
+        };
+        const bool early = (now - m_raisedAt) < cycles(62us);
+        const bool second = rand() & 1;
+        std::chrono::nanoseconds wait = jitter(900us, 500us);
+        switch (static_cast<Cause>(m_responseFifo[0].value)) {
+            case Cause::Acknowledge:
+                m_nextResponseAt = early ? m_raisedAt + cycles(second ? 476us : 460us) : now + cycles(400us);
+                break;
+            case Cause::DataReady:
+                m_nextResponseAt = early ? m_raisedAt + cycles(second ? 936us : 881us) : now;
+                wait = pickupDelay();
+                break;
+            default:
+                m_nextResponseAt = now;
+                wait = pickupDelay();
+                break;
+        }
+        if (!responseWaiting()) return;
+        if (early && (static_cast<Cause>(m_responseFifo[0].value) == Cause::Acknowledge)) {
+            scheduleFifo(static_cast<uint32_t>(m_nextResponseAt - now));
+        } else {
+            scheduleFifo(static_cast<uint32_t>(std::max(cycles(wait), m_nextResponseAt - now)));
+        }
+    }
+
+    // Whether a response has to wait although slot 0 is free: a sector after an answer, and an
+    // answer after a sector.
+    bool tooEarly(Cause cause) {
+        if (PCSX::g_emulator->m_cpu->m_regs.cycle >= m_nextResponseAt) return false;
+        const Cause previous = static_cast<Cause>(m_responseFifo[0].value);
+        return ((previous == Cause::Acknowledge) && (cause == Cause::DataReady)) ||
+               ((previous == Cause::DataReady) && (cause == Cause::Acknowledge));
+    }
+
+    bool fifoScheduled() {
+        return PCSX::g_emulator->m_cpu->m_regs.scheduleMask & (1 << static_cast<unsigned>(PCSX::Schedule::CDRFIFO));
+    }
+
     // An acknowledged response no longer holds its slot: its unread bytes stay readable
     // until the next response replaces them.
     // Returns whether slot 0 changed. `landed` says where the response itself went.
     enum class Landed { Host, Queued, Dropped };
     bool maybeEnqueueResponse(QueueElement &response, Landed &landed) {
-        if (m_responseFifo[0].valueEmpty() && !m_responseFifo[1].empty()) {
+        const uint64_t now = PCSX::g_emulator->m_cpu->m_regs.cycle;
+        if (responseWaiting()) {
             // A newer data ready replaces a stale one rather than queueing behind it.
             const uint8_t dataReady = static_cast<uint8_t>(Cause::DataReady);
+            if ((m_responseFifo[1].value == dataReady) && (response.value == dataReady) && fifoScheduled() &&
+                (now < m_nextResponseAt)) {
+                m_responseFifo[1] = response;
+                landed = Landed::Queued;
+                return false;
+            }
+            // There is no third slot, so the one that waited goes up at once.
+            m_raisedAt = now;
             if ((m_responseFifo[1].value == dataReady) && (response.value == dataReady)) {
                 m_responseFifo[0] = response;
                 m_responseFifo[1].clear();
@@ -467,7 +531,14 @@ class CDRomImpl final : public PCSX::CDRom {
             landed = Landed::Queued;
             return true;
         }
+        if (m_responseFifo[0].valueEmpty() && tooEarly(static_cast<Cause>(response.value))) {
+            m_responseFifo[1] = response;
+            landed = Landed::Queued;
+            scheduleFifo(static_cast<uint32_t>(m_nextResponseAt - now));
+            return false;
+        }
         if (m_responseFifo[0].valueEmpty()) {
+            m_raisedAt = now;
             m_responseFifo[0] = response;
             landed = Landed::Host;
             return true;
@@ -710,7 +781,7 @@ class CDRomImpl final : public PCSX::CDRom {
                             .get<PCSX::Emulator::DebugSettings::LoggingCDROM>()) {
                         logCDROM(m_commandFifo);
                     }
-                    scheduleFifo(pickupDelay());
+                    if (!responseWaiting() || !fifoScheduled()) scheduleFifo(pickupDelay());
                 }
                 m_commandFifo.hasValue = true;
                 break;
@@ -865,7 +936,9 @@ class CDRomImpl final : public PCSX::CDRom {
                         PCSX::g_system->log(PCSX::LogClass::CDROM, "CD-Rom: acked %02x (was %i)\n", value,
                                             m_responseFifo[0].value);
                     }
+                    const bool fresh = !m_responseFifo[0].valueEmpty();
                     m_responseFifo[0].valueRead = true;
+                    if (fresh) acknowledged();
                     maybeScheduleNextCommand();
                     return;
                 }
@@ -1087,6 +1160,9 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     void maybeScheduleNextCommand() {
+        // The response comes first, and its time is set already. Not in some save states of older
+        // versions.
+        if (responseWaiting() && fifoScheduled()) return;
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                .get<PCSX::Emulator::DebugSettings::LoggingCDROM>();
         if (!responseFifoFull()) {
