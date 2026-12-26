@@ -110,3 +110,26 @@ TEST(ZReaderSeek, Clamp) {
     ASSERT_EQ(z->read(got.data(), 16), 16);
     EXPECT_EQ(0, memcmp(got.data(), plain.data() + 4080, 16));
 }
+
+// Empty stored blocks, enough for a whole input buffer of them, are not the end of the data.
+TEST(ZReader, EmptyBlocksInTheMiddle) {
+    auto stored = [](std::vector<uint8_t>& out, bool last, const std::string& data) {
+        const uint8_t size = data.size();
+        out.insert(out.end(), {uint8_t(last), size, 0, uint8_t(~size), 0xff});
+        out.insert(out.end(), data.begin(), data.end());
+    };
+    std::vector<uint8_t> packed;
+    stored(packed, false, "A");
+    for (unsigned i = 0; i < 1000; i++) stored(packed, false, "");
+    const std::string rest(99, 'B');
+    stored(packed, true, rest);
+    PCSX::IO<PCSX::File> in(new PCSX::BufferFile(packed.data(), packed.size()));
+    PCSX::IO<PCSX::File> z(new PCSX::ZReader(in, 100, PCSX::ZReader::RAW));
+    std::string got(100, 0);
+    ASSERT_EQ(z->read(got.data(), got.size()), 100);
+    EXPECT_EQ(got, "A" + rest);
+    // The same on the way to a position.
+    EXPECT_EQ(z->rSeek(50, SEEK_SET), 50);
+    ASSERT_EQ(z->read(got.data(), 50), 50);
+    EXPECT_EQ(got.substr(0, 50), rest.substr(0, 50));
+}

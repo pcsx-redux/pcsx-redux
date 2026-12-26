@@ -76,7 +76,10 @@ ssize_t PCSX::ZReader::read(void *dest_, size_t size) {
         m_filePtr = m_zstream.total_out;
     }
     if (m_hitEOF) return -1;
-    auto decompSome = [this](void *dest, ssize_t size) -> ssize_t {
+    // An empty block gives nothing and still moves on. No progress at all is the end of the data.
+    bool stuck = false;
+    auto decompSome = [this, &stuck](void *dest, ssize_t size) -> ssize_t {
+        const auto before = m_zstream.total_in;
         m_zstream.avail_out = size;
         m_zstream.next_out = reinterpret_cast<decltype(m_zstream.next_out)>(dest);
         if (!m_zstream.avail_in) {
@@ -92,6 +95,7 @@ ssize_t PCSX::ZReader::read(void *dest_, size_t size) {
         ssize_t delta = size - m_zstream.avail_out;
         m_filePtr += delta;
         if (res == Z_STREAM_END) m_hitEOF = true;
+        stuck = !delta && (m_zstream.total_in == before);
         return delta;
     };
     ssize_t ret = 0;
@@ -101,13 +105,13 @@ ssize_t PCSX::ZReader::read(void *dest_, size_t size) {
         ssize_t p = decompSome(dummy, toDump);
         if (p < 0) return p;
         dumpDelta -= p;
-        if (m_hitEOF || !p) break;
+        if (m_hitEOF || stuck) break;
     }
     while (size) {
         if (m_hitEOF) break;
         ssize_t p = decompSome(dest, size);
         if (p < 0) return p;
-        if (!p) break;
+        if (stuck) break;
         size -= p;
         ret += p;
         dest += p;
