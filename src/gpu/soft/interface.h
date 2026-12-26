@@ -80,7 +80,6 @@ class impl final : public GPU, private SoftRenderer {
         }
     }
 
-
     void updateDisplay(bool fromGui);
     void initDisplay();
     void doBufferSwap(bool fromGui);

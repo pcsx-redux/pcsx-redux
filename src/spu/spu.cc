@@ -139,10 +139,10 @@ inline void PCSX::SPU::impl::FModChangeFrequency(SPUCHAN *voice, int factor) {
 
 // Voice 1 and voice 3 mirror their post-ADSR / pre-volume output into the capture area (voice 1 at +0x800
 // bytes, voice 3 at +0xc00), at the place the emulated sample clock gives.
-void PCSX::SPU::impl::captureVoice(int ch, const int16_t* samples, int n) {
+void PCSX::SPU::impl::captureVoice(int ch, const int16_t *samples, int n) {
     std::lock_guard<std::mutex> lock(cbMtx);
     if (!mixIrqAddress) return;
-    uint16_t* const ring = spuMem + (ch == 1 ? kCaptureVoice1Offset : kCaptureVoice3Offset);
+    uint16_t *const ring = spuMem + (ch == 1 ? kCaptureVoice1Offset : kCaptureVoice3Offset);
     for (int ns = 0; ns < n; ns++) ring[(m_mixPos + ns) % kCaptureRegionSamples] = samples[ns];
 }
 
@@ -188,8 +188,8 @@ uint64_t PCSX::SPU::impl::samplesWithoutIrq() const {
         const uint64_t groups = adpcm.groupsUntil(irqAddress, spuRamBase, data.get<Chan::IgnoreLoop>().value, fixed);
         if (groups == 0) return 0;
         const int role = data.get<Chan::FMod>().value;
-        const bool modulated = role == static_cast<int>(FModRole::Target) ||
-                               role == static_cast<int>(FModRole::TargetAndSource);
+        const bool modulated =
+            role == static_cast<int>(FModRole::Target) || role == static_cast<int>(FModRole::TargetAndSource);
         // Modulation can no more than double a pitch, and one from 8000h up is negative before it.
         const int pitch = data.get<Chan::RawPitch>().value;
         const int32_t step = Interpolator::clampPitch(!modulated ? pitch : pitch < 0x8000 ? pitch * 2 : 0xffff) << 4;
@@ -269,7 +269,7 @@ void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *
 ////////////////////////////////////////////////////////////////////////
 
 template <PCSX::SPU::FModRole Role>
-bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN* voice, int n) {
+bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int n) {
     // A pitch-mod source hands its post-ADSR, pre-volume output to the next voice
     // through fmodInput, and is mixed like any other voice. A voice in a chain is
     // both: it reads the voice below before overwriting the buffer for the one above.
@@ -282,7 +282,7 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN* voice, int n) {
     // those slots; zero the whole batch up front so the target never reads a stale one.
     if constexpr (kIsFModSource) std::fill(std::begin(fmodInput), std::end(fmodInput), 0);
 
-    auto& unheard = m_unheard[ch];
+    auto &unheard = m_unheard[ch];
     const auto put = [&](int ns, int32_t sample, int32_t envelope, int32_t overlay) {
         m_voiceSample[kHeardAfter + ns] = sample;
         m_voiceEnvelope[kHeardAfter + ns] = envelope;
@@ -294,7 +294,7 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN* voice, int n) {
     // by this thread between chunks, never during one.
     auto &isNew = voice->data.get<Chan::New>().value;
     auto &on = voice->data.get<Chan::On>().value;
-    auto& stop = voice->data.get<Chan::Stop>().value;
+    auto &stop = voice->data.get<Chan::Stop>().value;
     auto &actFreq = voice->data.get<Chan::ActFreq>().value;
     auto &usedFreq = voice->data.get<Chan::UsedFreq>().value;
 
@@ -425,15 +425,15 @@ int32_t PCSX::SPU::impl::output(int32_t sample, int32_t envelope) {
 }
 
 int32_t PCSX::SPU::impl::unheardOutput(int ch, int i) const {
-    const auto& unheard = m_unheard[ch];
+    const auto &unheard = m_unheard[ch];
     return output((m_noiseTaken >> ch) & 1 ? noiseLevel[i] : unheard.sample[i], unheard.envelope[i]);
 }
 
 // The other side: what the voices had kHeardAfter samples ago goes into the capture buffers, the stereo mix
 // and the reverb input, by the registers of now.
-void PCSX::SPU::impl::mixVoice(int ch, SPUCHAN* voice, int n, bool silent) {
-    auto& unheard = m_unheard[ch];
-    auto& sval = voice->data.get<Chan::sval>().value;
+void PCSX::SPU::impl::mixVoice(int ch, SPUCHAN *voice, int n, bool silent) {
+    auto &unheard = m_unheard[ch];
+    auto &sval = voice->data.get<Chan::sval>().value;
     const bool captured = ch == 1 || ch == 3;
     int16_t capture[NSSIZE] = {};
 
@@ -495,7 +495,7 @@ void PCSX::SPU::impl::mixVoice(int ch, SPUCHAN* voice, int n, bool silent) {
 
 // Read the voice's mode and pick the matching instantiation. Anything other than 1, 2 or 3 in the FMod
 // field means the voice takes no part in pitch modulation.
-void PCSX::SPU::impl::synthesizeChannel(int ch, SPUCHAN* voice, int n) {
+void PCSX::SPU::impl::synthesizeChannel(int ch, SPUCHAN *voice, int n) {
     bool silent;
     switch (voice->data.get<Chan::FMod>().value) {
         case static_cast<int>(FModRole::Target):
@@ -618,28 +618,28 @@ void PCSX::SPU::impl::drainEventsNow() {
 // What applyRegister() has put off, up to this sample.
 void PCSX::SPU::impl::applyLateWrites() {
     if (m_late.empty()) return;
-    for (const auto& write : m_late) {
+    for (const auto &write : m_late) {
         if (write.sample <= m_mixPos) applyLate(write);
     }
-    std::erase_if(m_late, [this](const LateWrite& write) { return write.sample <= m_mixPos; });
+    std::erase_if(m_late, [this](const LateWrite &write) { return write.sample <= m_mixPos; });
 }
 
 void PCSX::SPU::impl::flushLateWrites() {
     while (!m_late.empty()) {
         uint64_t sample = UINT64_MAX;
-        for (const auto& write : m_late) sample = std::min(sample, write.sample);
+        for (const auto &write : m_late) sample = std::min(sample, write.sample);
         // The volumes of the samples before have been taken by then.
-        for (auto& voice : s_chan) voice.volume.take();
+        for (auto &voice : s_chan) voice.volume.take();
         m_mainVolume.take();
-        for (const auto& write : m_late) {
+        for (const auto &write : m_late) {
             if (write.sample == sample) applyLate(write);
         }
-        std::erase_if(m_late, [sample](const LateWrite& write) { return write.sample == sample; });
+        std::erase_if(m_late, [sample](const LateWrite &write) { return write.sample == sample; });
     }
 }
 
 uint64_t PCSX::SPU::impl::untilLateWrite(uint64_t n) const {
-    for (const auto& write : m_late) n = std::min(n, write.sample - m_mixPos);
+    for (const auto &write : m_late) n = std::min(n, write.sample - m_mixPos);
     return n;
 }
 
@@ -868,7 +868,7 @@ void PCSX::SPU::impl::mixChunk(int n) {
     m_reverb.irqIndex = reverbIrq ? static_cast<int>((irqAddress - spuRamBase) >> 1) : -1;
     // Those of this sample. With any there is only this one in the chunk (untilLateWrite).
     m_reverbDue.clear();
-    std::erase_if(m_late, [this](const LateWrite& write) {
+    std::erase_if(m_late, [this](const LateWrite &write) {
         if (write.voices != LateWrite::ToReverb) return false;
         m_reverbDue.push_back({write.phase, write.reg, write.value});
         return true;

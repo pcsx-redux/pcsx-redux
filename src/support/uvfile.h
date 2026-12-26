@@ -285,7 +285,7 @@ class UvFile : public File, public UvThreadOp {
         // libuv's threads run file operations in any order, so there is one write at a time, and what was asked for
         // after it waits here.
         bool writing = false;
-        std::deque<std::function<void()>> waiting;
+        std::deque<std::function<void()> > waiting;
         bool closePending = false;
         // First error from a queued write, or 0.
         int error = 0;

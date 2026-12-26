@@ -302,22 +302,22 @@ class AdpcmDecoder {
         return ends(flags()) ? kStopped : ramBase + (uint32_t(m_block - ramBase) + 16) % kRamSize;
     }
 
-    uint8_t *m_start = nullptr;                // start pointer into sound RAM
-    uint8_t *m_curr = nullptr;                 // current position in sound RAM
-    uint8_t *m_loop = nullptr;                 // loop pointer into sound RAM
-    uint8_t *m_block = nullptr;                // block being read
-    int m_group = 0;                           // groups of the block already read, 0 for one at m_curr
-    int32_t m_ring[kRingSize] = {};            // decoded samples
-    int m_write = 0;                           // where the next one goes
-    int m_queued = 0;                          // how many before that are still to be taken
+    uint8_t *m_start = nullptr;      // start pointer into sound RAM
+    uint8_t *m_curr = nullptr;       // current position in sound RAM
+    uint8_t *m_loop = nullptr;       // loop pointer into sound RAM
+    uint8_t *m_block = nullptr;      // block being read
+    int m_group = 0;                 // groups of the block already read, 0 for one at m_curr
+    int32_t m_ring[kRingSize] = {};  // decoded samples
+    int m_write = 0;                 // where the next one goes
+    int m_queued = 0;                // how many before that are still to be taken
     bool m_endPending = false;
     bool m_irqPending = false;
     bool m_endsNext = false;
-    bool m_midway = false;        // the voice has jumped to the middle of a block in this sample
-    bool m_midwayHeader = false;  // the next group has its header there
-    static constexpr int kPlaying = 1 << 30;   // an age past any key-on
-    int m_keyOnAge = kPlaying;                 // samples since key-on reached the mixer
-    int m_keyOnService = 0;                    // samples from that to the key-on service
+    bool m_midway = false;                    // the voice has jumped to the middle of a block in this sample
+    bool m_midwayHeader = false;              // the next group has its header there
+    static constexpr int kPlaying = 1 << 30;  // an age past any key-on
+    int m_keyOnAge = kPlaying;                // samples since key-on reached the mixer
+    int m_keyOnService = 0;                   // samples from that to the key-on service
 };
 
 }  // namespace SPU

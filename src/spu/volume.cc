@@ -127,9 +127,7 @@ void PCSX::SPU::VoiceVolume::write(Side &side, int16_t raw, uint64_t nowSample) 
     side.raw = static_cast<uint16_t>(raw);
 }
 
-void PCSX::SPU::VoiceVolume::apply(Side &side, int16_t raw) {
-    side.mixRaw = static_cast<uint16_t>(raw);
-}
+void PCSX::SPU::VoiceVolume::apply(Side &side, int16_t raw) { side.mixRaw = static_cast<uint16_t>(raw); }
 
 uint16_t PCSX::SPU::VoiceVolume::readAt(Side &side, uint64_t nowSample) {
     advanceReader(side, nowSample);

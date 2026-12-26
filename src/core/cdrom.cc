@@ -1566,7 +1566,8 @@ class CDRomImpl final : public PCSX::CDRom {
                 maybeScheduleNextCommand();
                 return false;
             }
-            if (!m_motorOn && !m_setLocPending) m_seekPosition = m_currentPosition;  // For a Play before the motor is up.
+            if (!m_motorOn && !m_setLocPending)
+                m_seekPosition = m_currentPosition;  // For a Play before the motor is up.
             spinUp();
             schedule(2600ms);
             return true;

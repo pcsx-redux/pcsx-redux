@@ -25,9 +25,7 @@ local DATA = 0x80110000
 -- The first instruction after the list is sent.
 local BODY = CODE + 0x100
 
-local function asm(addr, code)
-    PCSX.Assembler.New():parse(code):compileToMemory(PCSX.getMemPtr(), addr, 0x80000000)
-end
+local function asm(addr, code) PCSX.Assembler.New():parse(code):compileToMemory(PCSX.getMemPtr(), addr, 0x80000000) end
 
 local function resumeFromMainLoop(co)
     local timer = luv.new_timer()
@@ -126,8 +124,7 @@ function TestGPUChainProtect:test_other_accesses_go_on()
         -- Beside the nodes, and reads of them.
         'sw $zero, 8($s1)', 'sw $zero, 0x1c($s1)', 'sw $zero, -4($s1)', 'lw $t0, 0($s1)', 'lb $t0, 0x13($s1)',
         -- The flip.
-        'lui $t0, 0x0500\nsw $t0, 0x1814($s0)\nsw $zero, 0($s1)',
-        -- A reset of the GPU.
+        'lui $t0, 0x0500\nsw $t0, 0x1814($s0)\nsw $zero, 0($s1)', -- A reset of the GPU.
         'sw $zero, 0x1814($s0)\nsw $zero, 0($s1)',
     }) do
         start(code .. '\nj 0x100180\nnop')
@@ -202,7 +199,7 @@ function TestGPUChainProtect:test_node_across_the_end_of_ram()
     local size = PCSX.settings.emulator['8Megs'] and 0x800000 or 0x200000
     local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
     local last = size / 4 - 2
-    local saved = {ram[last], ram[last + 1], ram[0], ram[1]}
+    local saved = { ram[last], ram[last + 1], ram[0], ram[1] }
     start(string.format([[
         lui $s1, 0x8000
         sw  $zero, 8($s1)

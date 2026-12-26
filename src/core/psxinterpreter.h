@@ -182,7 +182,8 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     // JR and JALR take any address. The error is that of the fetch, once the jump and its slot are done. If
     // the slot had a branch too, the fetch is for that one's slot.
     bool checkJumpTarget() {
-        if (!(m_regs.pc & 3)) [[likely]] return false;
+        if (!(m_regs.pc & 3)) [[likely]]
+            return false;
         m_slotBranchPC = m_nextSlotBranchPC;
         const bool inSlot = m_nextIsBranchSlot;
         m_nextIsBranchSlot = false;

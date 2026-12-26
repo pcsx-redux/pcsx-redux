@@ -14,7 +14,6 @@
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-
 -- A GTE register write in the delay slot of a branch, with N = 0 to 2 nops at
 -- the branch target before the register is used. Up to N = 1 the consoles still
 -- use the old value (nugget's tests/gte/store-delay-branch). In the recompiler
@@ -27,8 +26,7 @@ local OUT = 0x120000 / 4
 -- the use, its result with the old value and with the new one
 -- (the third one has another write in flight, from the block that uses it)
 local USES = {
-    { '    mfc2  $t2, $ir1', 0x100, 0x200 },
-    { '    sqr\n    nop\n    nop\n    mfc2  $t2, $mac1', 0x10, 0x40 },
+    { '    mfc2  $t2, $ir1', 0x100, 0x200 }, { '    sqr\n    nop\n    nop\n    mfc2  $t2, $mac1', 0x10, 0x40 },
     { '    mtc2  $t1, $ir2\n    sqr\n    nop\n    nop\n    mfc2  $t2, $mac1', 0x10, 0x40, 0 },
 }
 

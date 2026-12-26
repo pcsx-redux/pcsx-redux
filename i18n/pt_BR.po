@@ -26,25 +26,30 @@ msgstr ""
 "Arquivo ECM detectado com o sufixo de cabeçalho e nome de arquivo "
 "apropriado.\n"
 
-#: src/cdrom/cdriso-sbi.cc:56
+#: src/cdrom/cdriso-sbi.cc:52
 #, c-format
 msgid "Unknown SBI record format %u in %s, ignoring the rest of the file.\n"
 msgstr ""
 
-#: src/cdrom/cdriso-sbi.cc:66
+#: src/cdrom/cdriso-sbi.cc:62
 #, c-format
 msgid "Loaded SBI file: %s.\n"
 msgstr "Arquivo SBI carregado: %s.\n"
 
-#: src/cdrom/cdriso.cc:236
+#: src/cdrom/cdriso.cc:233
 #, c-format
 msgid "Track %.2d (%s) - Start %.2d:%.2d:%.2d, Length %.2d:%.2d:%.2d\n"
 msgstr "Faixa %.2d (%s) - Início %.2d:%.2d:%.2d, Duração %.2d:%.2d:%.2d\n"
 
-#: src/cdrom/cdriso.cc:255
+#: src/cdrom/cdriso.cc:253
 #, c-format
 msgid "Loaded CD Image: %s"
 msgstr "Imagem do CD Carregada: %s"
+
+#: src/cdrom/cdriso.cc:619
+#, c-format
+msgid "There is no disc in %s, or none that can be read.\n"
+msgstr ""
 
 #: src/core/DynaRec_aa64/recompiler.h:375 src/core/DynaRec_x64/recompiler.h:526
 #: src/core/psxinterpreter.h:321
@@ -142,22 +147,22 @@ msgstr ""
 msgid "Allocator tracker return"
 msgstr ""
 
-#: src/core/cdrom.cc:2271
+#: src/core/cdrom.cc:2274
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "Rótulo do CD-ROM: %.32s\n"
 
-#: src/core/cdrom.cc:2272
+#: src/core/cdrom.cc:2275
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "ID do CD-ROM: %.9s\n"
 
-#: src/core/cdrom.cc:2273
+#: src/core/cdrom.cc:2276
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "Nome do EXE do CD-ROM: %.255s\n"
 
-#: src/core/cdrom.cc:2276
+#: src/core/cdrom.cc:2279
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
@@ -947,12 +952,12 @@ msgstr "Endereço desalinhado 0x%08x em SH do 0x%08x\n"
 msgid "Unaligned address 0x%08x in SW from 0x%08x\n"
 msgstr "Endereço desalinhado 0x%08x no SW do 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:841 src/core/r3000a.cc:631
+#: src/core/psxinterpreter.cc:841 src/core/r3000a.cc:649
 #, c-format
 msgid "Instruction bus error from 0x%08x\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:845 src/core/r3000a.cc:634
+#: src/core/psxinterpreter.cc:845 src/core/r3000a.cc:652
 #, c-format
 msgid "Encountered reserved opcode from 0x%08x, firing an exception\n"
 msgstr "Encontrou um opcode reservado do 0x%08x, disparando uma exceção\n"
@@ -1168,45 +1173,45 @@ msgstr ""
 msgid "Unregistered msan chain header at %08x\n"
 msgstr ""
 
-#: src/core/r3000a.cc:49
+#: src/core/r3000a.cc:51
 #, c-format
 msgid "PCSX-Redux booting\n"
 msgstr "Inicialização do PCSX-Redux\n"
 
-#: src/core/r3000a.cc:50
+#: src/core/r3000a.cc:52
 #, c-format
 msgid "Copyright (C) 2019-%i PCSX-Redux authors\n"
 msgstr "Copyright (C) 2019-%i Autores do PCSX-Redux\n"
 
-#: src/core/r3000a.cc:60
+#: src/core/r3000a.cc:62
 #, fuzzy, c-format
 msgid "CPU type: %s\n"
 msgstr "CPU: %s"
 
-#: src/core/r3000a.cc:67
+#: src/core/r3000a.cc:69
 #, c-format
 msgid ""
 "Stack %s: instruction at 0x%08x moved $sp to 0x%08x, outside [0x%08x, "
 "0x%08x]\n"
 msgstr ""
 
-#: src/core/r3000a.cc:68
+#: src/core/r3000a.cc:70
 #, fuzzy
 msgid "overflow"
 msgstr "Sobrecarga do buffer..."
 
-#: src/core/r3000a.cc:68
+#: src/core/r3000a.cc:70
 msgid "underflow"
 msgstr ""
 
-#: src/core/r3000a.cc:129
+#: src/core/r3000a.cc:131
 #, c-format
 msgid ""
 "Heap over stack: memory at [0x%08x, 0x%08x] is allocated, inside stack "
 "bounds [0x%08x, 0x%08x], seen when the instruction at 0x%08x moved $sp\n"
 msgstr ""
 
-#: src/core/r3000a.h:826
+#: src/core/r3000a.h:827
 #, fuzzy, c-format
 msgid "Jump to unaligned address 0x%08x\n"
 msgstr "Endereço desalinhado 0x%08x em LH do 0x%08x\n"
@@ -1503,13 +1508,13 @@ msgstr ""
 
 #: src/gui/gui-menubar.cc:46 src/gui/widgets/assembly.cc:530
 #: src/gui/widgets/call_profiler.cc:76 src/gui/widgets/cdrom-viewer.cc:448
-#: src/gui/widgets/isobrowser.cc:630 src/gui/widgets/memcard_manager.cc:69
+#: src/gui/widgets/isobrowser.cc:631 src/gui/widgets/memcard_manager.cc:69
 #: src/gui/widgets/vram-viewer.cc:629
 msgid "File"
 msgstr "Arquivo"
 
 #: src/gui/gui-menubar.cc:47 src/gui/gui.cc:127
-#: src/gui/widgets/isobrowser.cc:631 src/gui/widgets/isobrowser.h:52
+#: src/gui/widgets/isobrowser.cc:632 src/gui/widgets/isobrowser.h:52
 msgid "Open Disk Image"
 msgstr "Abrir Imagem do Disco"
 
@@ -1518,228 +1523,228 @@ msgstr "Abrir Imagem do Disco"
 msgid "Reload Disk Image"
 msgstr "Fechar Imagem do Disco"
 
-#: src/gui/gui-menubar.cc:55 src/gui/widgets/isobrowser.cc:632
+#: src/gui/gui-menubar.cc:55 src/gui/widgets/isobrowser.cc:633
 msgid "Close Disk Image"
 msgstr "Fechar Imagem do Disco"
 
-#: src/gui/gui-menubar.cc:59
+#: src/gui/gui-menubar.cc:60
 msgid "Load binary"
 msgstr "Carregar binário"
 
-#: src/gui/gui-menubar.cc:62
+#: src/gui/gui-menubar.cc:63
 msgid "Add Lua archive"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:66
+#: src/gui/gui-menubar.cc:67
 msgid "Dump save state proto schema"
 msgstr "Dumpar esquema proto do save state"
 
-#: src/gui/gui-menubar.cc:71
+#: src/gui/gui-menubar.cc:72
 #, c++-format
 msgid "global{}"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:73
+#: src/gui/gui-menubar.cc:74
 msgid "Save state slots"
 msgstr "Slots do save state"
 
-#: src/gui/gui-menubar.cc:74
+#: src/gui/gui-menubar.cc:75
 msgid "Quick-save slot"
 msgstr "Slot do salvamento rápido"
 
-#: src/gui/gui-menubar.cc:79 src/gui/gui-menubar.cc:101
+#: src/gui/gui-menubar.cc:80 src/gui/gui-menubar.cc:102
 #, c++-format
 msgid "Slot {}"
 msgstr "Slot {}"
 
-#: src/gui/gui-menubar.cc:86
+#: src/gui/gui-menubar.cc:87
 msgid "Show named save states"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:91
+#: src/gui/gui-menubar.cc:92
 msgid "Save global state"
 msgstr "Salvar o estado global"
 
-#: src/gui/gui-menubar.cc:93
+#: src/gui/gui-menubar.cc:94
 msgid "Load state slots"
 msgstr "Carregar os slots do state"
 
-#: src/gui/gui-menubar.cc:96
+#: src/gui/gui-menubar.cc:97
 #, fuzzy
 msgid "Quick-load slot"
 msgstr "Slot do salvamento rápido"
 
-#: src/gui/gui-menubar.cc:127
+#: src/gui/gui-menubar.cc:128
 msgid "Load global state"
 msgstr "Carregar estado global"
 
-#: src/gui/gui-menubar.cc:132
+#: src/gui/gui-menubar.cc:133
 msgid "Open LID"
 msgstr "Abrir LID"
 
-#: src/gui/gui-menubar.cc:135
+#: src/gui/gui-menubar.cc:136
 msgid "Close LID"
 msgstr "Fechar LID"
 
-#: src/gui/gui-menubar.cc:138
+#: src/gui/gui-menubar.cc:139
 msgid "Open and close LID"
 msgstr "Abrir e fechar o LID"
 
-#: src/gui/gui-menubar.cc:142
+#: src/gui/gui-menubar.cc:143
 #, fuzzy
 msgid "Reset settings..."
 msgstr "Resetar o Escalador"
 
-#: src/gui/gui-menubar.cc:146
+#: src/gui/gui-menubar.cc:147
 msgid "Reboot"
 msgstr "Reiniciar"
 
-#: src/gui/gui-menubar.cc:149
+#: src/gui/gui-menubar.cc:150
 msgid "Quit"
 msgstr "Sair"
 
-#: src/gui/gui-menubar.cc:155 src/gui/gui-menubar.cc:232
+#: src/gui/gui-menubar.cc:156 src/gui/gui-menubar.cc:233
 msgid "Emulation"
 msgstr "Emulação"
 
-#: src/gui/gui-menubar.cc:156
+#: src/gui/gui-menubar.cc:157
 msgid "Start emulation"
 msgstr "Iniciar emulação"
 
-#: src/gui/gui-menubar.cc:159
+#: src/gui/gui-menubar.cc:160
 msgid "Pause emulation"
 msgstr "Pausar Emulação"
 
-#: src/gui/gui-menubar.cc:162
+#: src/gui/gui-menubar.cc:163
 msgid "Frame step"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:165
+#: src/gui/gui-menubar.cc:166
 msgid "Soft Reset"
 msgstr "Reset Leve"
 
-#: src/gui/gui-menubar.cc:168
+#: src/gui/gui-menubar.cc:169
 msgid "Hard Reset"
 msgstr "Reset Rígido"
 
-#: src/gui/gui-menubar.cc:171 src/gui/widgets/gpudump.cc:138
+#: src/gui/gui-menubar.cc:172 src/gui/widgets/gpudump.cc:138
 msgid "Rewind"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:174
+#: src/gui/gui-menubar.cc:175
 msgid "Take Screenshot"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:180 src/gui/widgets/cdrom-viewer.cc:509
+#: src/gui/gui-menubar.cc:181 src/gui/widgets/cdrom-viewer.cc:509
 #: src/gui/widgets/ram-viewer.cc:508 src/gui/widgets/vram-viewer.cc:678
 msgid "Configuration"
 msgstr "Configuração"
 
-#: src/gui/gui-menubar.cc:181
+#: src/gui/gui-menubar.cc:182
 #, fuzzy
 msgid "Fullscreen"
 msgstr "Renderização em tela cheia"
 
-#: src/gui/gui-menubar.cc:185
+#: src/gui/gui-menubar.cc:186
 #, fuzzy
 msgid "Full window render"
 msgstr "Renderização em tela cheia"
 
-#: src/gui/gui-menubar.cc:191
+#: src/gui/gui-menubar.cc:192
 msgid "Shader presets"
 msgstr "Pré-definições do shader"
 
-#: src/gui/gui-menubar.cc:192
+#: src/gui/gui-menubar.cc:193
 msgid "Default shader"
 msgstr "Shader padrão"
 
-#: src/gui/gui-menubar.cc:195
+#: src/gui/gui-menubar.cc:196
 msgid "CRT-lottes shader"
 msgstr "Shader do CRT-Lottes"
 
-#: src/gui/gui-menubar.cc:222
+#: src/gui/gui-menubar.cc:223
 msgid "Configure Shaders"
 msgstr "Configurar Shaders"
 
-#: src/gui/gui-menubar.cc:227
+#: src/gui/gui-menubar.cc:228
 msgid "Controls"
 msgstr "Controles"
 
-#: src/gui/gui-menubar.cc:228
+#: src/gui/gui-menubar.cc:229
 msgid "Manage Memory Cards"
 msgstr "Gerenciar Cartões de Memória"
 
-#: src/gui/gui-menubar.cc:233 src/gui/gui-menubar.cc:325
+#: src/gui/gui-menubar.cc:234 src/gui/gui-menubar.cc:326
 msgid "GPU"
 msgstr "GPU"
 
-#: src/gui/gui-menubar.cc:234 src/gui/gui-menubar.cc:342
+#: src/gui/gui-menubar.cc:235 src/gui/gui-menubar.cc:343
 msgid "SPU"
 msgstr "SPU"
 
-#: src/gui/gui-menubar.cc:235
+#: src/gui/gui-menubar.cc:236
 msgid "PIO Cartridge"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:236 src/gui/gui.cc:1455
+#: src/gui/gui-menubar.cc:237 src/gui/gui.cc:1461
 msgid "Network"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:238
+#: src/gui/gui-menubar.cc:239
 msgid "UI"
 msgstr "Interface do Usuário"
 
-#: src/gui/gui-menubar.cc:239 src/gui/widgets/isobrowser.cc:612
+#: src/gui/gui-menubar.cc:240 src/gui/widgets/isobrowser.cc:613
 msgid "System"
 msgstr "Sistema"
 
-#: src/gui/gui-menubar.cc:243 src/gui/widgets/assembly.cc:537
+#: src/gui/gui-menubar.cc:244 src/gui/widgets/assembly.cc:537
 msgid "Debug"
 msgstr "Debug"
 
-#: src/gui/gui-menubar.cc:244
+#: src/gui/gui-menubar.cc:245
 msgid "Show Logs"
 msgstr "Mostrar Registros"
 
-#: src/gui/gui-menubar.cc:246
+#: src/gui/gui-menubar.cc:247
 msgid "Show Lua Console"
 msgstr "Mostrar o Console do Lua"
 
-#: src/gui/gui-menubar.cc:247
+#: src/gui/gui-menubar.cc:248
 msgid "Show Lua Inspector"
 msgstr "Mostrar o Inspector do Lua"
 
-#: src/gui/gui-menubar.cc:248
+#: src/gui/gui-menubar.cc:249
 msgid "Show Lua editor"
 msgstr "Mostrar o Editor do Lua"
 
-#: src/gui/gui-menubar.cc:253
+#: src/gui/gui-menubar.cc:254
 #, fuzzy
 msgid "Enable PCdrv"
 msgstr "Ativado"
 
-#: src/gui/gui-menubar.cc:260
+#: src/gui/gui-menubar.cc:261
 msgid "PCdrv base directory"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:271
+#: src/gui/gui-menubar.cc:272
 #, fuzzy
 msgid "CPU"
 msgstr "GPU"
 
-#: src/gui/gui-menubar.cc:272
+#: src/gui/gui-menubar.cc:273
 msgid "Show Registers"
 msgstr "Mostrar Registros"
 
-#: src/gui/gui-menubar.cc:273
+#: src/gui/gui-menubar.cc:274
 msgid "Show Assembly"
 msgstr "Mostrar Assembly"
 
-#: src/gui/gui-menubar.cc:275 src/gui/gui-menubar.cc:277
+#: src/gui/gui-menubar.cc:276 src/gui/gui-menubar.cc:278
 msgid "Show DynaRec Disassembly"
 msgstr "Mostrar o Disassembly do DynaRec"
 
-#: src/gui/gui-menubar.cc:279
+#: src/gui/gui-menubar.cc:280
 msgid ""
 "DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling "
 "[Dynarec CPU]\n"
@@ -1749,274 +1754,274 @@ msgstr ""
 "Tente ativar a [CPU do Dynarec]\n"
 "em Configuração->Emulação, reinicie o PCSX-Redux, então tente de novo."
 
-#: src/gui/gui-menubar.cc:282
+#: src/gui/gui-menubar.cc:283
 #, fuzzy
 msgid "Show CPU Trace"
 msgstr "Rastro da CPU"
 
-#: src/gui/gui-menubar.cc:283
+#: src/gui/gui-menubar.cc:284
 #, fuzzy
 msgid "Show Hardware Events"
 msgstr "Registros do Hardware"
 
-#: src/gui/gui-menubar.cc:284
+#: src/gui/gui-menubar.cc:285
 msgid "Show Breakpoints"
 msgstr "Mostrar Pontos de Interrupção"
 
-#: src/gui/gui-menubar.cc:285
+#: src/gui/gui-menubar.cc:286
 msgid "Show Callstacks"
 msgstr "Mostrar as Pilhas de Chamadas"
 
-#: src/gui/gui-menubar.cc:286
+#: src/gui/gui-menubar.cc:287
 #, fuzzy
 msgid "Show Profiler"
 msgstr "Mostrar Registros"
 
-#: src/gui/gui-menubar.cc:287
+#: src/gui/gui-menubar.cc:288
 msgid "Memory Editors"
 msgstr "Editores de Memória"
 
-#: src/gui/gui-menubar.cc:299
+#: src/gui/gui-menubar.cc:300
 msgid "Show Memory Observer"
 msgstr "Mostrar o Observador da Memória"
 
-#: src/gui/gui-menubar.cc:300
+#: src/gui/gui-menubar.cc:301
 #, fuzzy
 msgid "Show RAM viewer"
 msgstr "Mostrar o Visualizador da VRAM #"
 
-#: src/gui/gui-menubar.cc:301
+#: src/gui/gui-menubar.cc:302
 #, fuzzy
 msgid "Show MSAN Viewer"
 msgstr "Mostrar o Visualizador da VRAM #"
 
-#: src/gui/gui-menubar.cc:302
+#: src/gui/gui-menubar.cc:303
 msgid "Show Typed Debugger"
 msgstr "Mostrar o Debug Digitado"
 
-#: src/gui/gui-menubar.cc:303
+#: src/gui/gui-menubar.cc:304
 #, fuzzy
 msgid "Show Patches"
 msgstr "Mostrar as Pilhas de Chamadas"
 
-#: src/gui/gui-menubar.cc:304
+#: src/gui/gui-menubar.cc:305
 msgid "Show Interrupts Scaler"
 msgstr "Mostrar o Escalador das Interrupções"
 
-#: src/gui/gui-menubar.cc:305
+#: src/gui/gui-menubar.cc:306
 #, fuzzy
 msgid "Show Free Camera"
 msgstr "Mostrar Registros"
 
-#: src/gui/gui-menubar.cc:306
+#: src/gui/gui-menubar.cc:307
 msgid "First Chance Exceptions"
 msgstr "Exceções de Primeira Chance"
 
-#: src/gui/gui-menubar.cc:326
+#: src/gui/gui-menubar.cc:327
 msgid "VRAM viewers"
 msgstr "Visualizadores da VRAM"
 
-#: src/gui/gui-menubar.cc:327
+#: src/gui/gui-menubar.cc:328
 msgid "Show main VRAM viewer"
 msgstr "Mostrar o visualizador principal da VRAM"
 
-#: src/gui/gui-menubar.cc:328
+#: src/gui/gui-menubar.cc:329
 msgid "Show CLUT VRAM viewer"
 msgstr "Mostrar o visualizador da VRAM do CLUT"
 
-#: src/gui/gui-menubar.cc:331
+#: src/gui/gui-menubar.cc:332
 msgid "Show VRAM viewer #"
 msgstr "Mostrar o Visualizador da VRAM #"
 
-#: src/gui/gui-menubar.cc:337
+#: src/gui/gui-menubar.cc:338
 #, fuzzy
 msgid "Show GPU logger"
 msgstr "Mostrar o Debug da GPU"
 
-#: src/gui/gui-menubar.cc:338
+#: src/gui/gui-menubar.cc:339
 msgid "Show GPU dump recorder / player"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:339
+#: src/gui/gui-menubar.cc:340
 msgid "Show GPU debug"
 msgstr "Mostrar o Debug da GPU"
 
-#: src/gui/gui-menubar.cc:343
-msgid "Show SPU debug"
-msgstr "Mostrar o Debug do SPU"
-
 #: src/gui/gui-menubar.cc:344
-#, fuzzy
-msgid "Show SPU voice scopes"
+msgid "Show SPU debug"
 msgstr "Mostrar o Debug do SPU"
 
 #: src/gui/gui-menubar.cc:345
 #, fuzzy
+msgid "Show SPU voice scopes"
+msgstr "Mostrar o Debug do SPU"
+
+#: src/gui/gui-menubar.cc:346
+#, fuzzy
 msgid "Show SPU logger"
 msgstr "Mostrar o Debug da GPU"
 
-#: src/gui/gui-menubar.cc:346
+#: src/gui/gui-menubar.cc:347
 #, fuzzy
 msgid "Show SPU samples"
 msgstr "Mostrar o Debug do SPU"
 
-#: src/gui/gui-menubar.cc:349
+#: src/gui/gui-menubar.cc:350
 #, fuzzy
 msgid "Show Network"
 msgstr "Mostrar o Editor do Lua"
 
-#: src/gui/gui-menubar.cc:350
+#: src/gui/gui-menubar.cc:351
 msgid "CD-Rom"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:351
+#: src/gui/gui-menubar.cc:352
 msgid "Show Iso Browser"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:352
+#: src/gui/gui-menubar.cc:353
 #, fuzzy
 msgid "Show CD-ROM viewer"
 msgstr "Mostrar o Visualizador da VRAM #"
 
-#: src/gui/gui-menubar.cc:355
+#: src/gui/gui-menubar.cc:356
 msgid "Misc hardware"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:356
+#: src/gui/gui-menubar.cc:357
 #, fuzzy
 msgid "Show HW Registers"
 msgstr "Mostrar Registros"
 
-#: src/gui/gui-menubar.cc:357
+#: src/gui/gui-menubar.cc:358
 msgid "Show SIO1 debug"
 msgstr "Mostrar o Debug do SIO1"
 
-#: src/gui/gui-menubar.cc:360
+#: src/gui/gui-menubar.cc:361
 #, fuzzy
 msgid "Show PSYQo heap viewer"
 msgstr "Mostrar o visualizador principal da VRAM"
 
-#: src/gui/gui-menubar.cc:361
+#: src/gui/gui-menubar.cc:362
 #, fuzzy
 msgid "Show PSYQo scope profiler"
 msgstr "Mostrar o visualizador principal da VRAM"
 
-#: src/gui/gui-menubar.cc:362
+#: src/gui/gui-menubar.cc:363
 #, fuzzy
 msgid "Show PocketStation LCD"
 msgstr "Desenhar ícones do Pocketstation"
 
-#: src/gui/gui-menubar.cc:363
+#: src/gui/gui-menubar.cc:364
 #, fuzzy
 msgid "Show allocator tracker"
 msgstr "Mostrar as Pilhas de Chamadas"
 
-#: src/gui/gui-menubar.cc:365
+#: src/gui/gui-menubar.cc:366
 #, fuzzy
 msgid "Kernel"
 msgstr "Chamadas do Kernel"
 
-#: src/gui/gui-menubar.cc:366
+#: src/gui/gui-menubar.cc:367
 msgid "Kernel Events"
 msgstr "Eventos do Kernel"
 
-#: src/gui/gui-menubar.cc:367
+#: src/gui/gui-menubar.cc:368
 msgid "Kernel Handlers"
 msgstr "Manipuladores do Kernel"
 
-#: src/gui/gui-menubar.cc:368 src/gui/gui.cc:1370
+#: src/gui/gui-menubar.cc:369 src/gui/gui.cc:1376
 msgid "Kernel Calls"
 msgstr "Chamadas do Kernel"
 
-#: src/gui/gui-menubar.cc:371
+#: src/gui/gui-menubar.cc:372
 #, fuzzy
 msgid "Rendering"
 msgstr "Renderizador"
 
-#: src/gui/gui-menubar.cc:372
+#: src/gui/gui-menubar.cc:373
 msgid "Show Output Shader Editor"
 msgstr "Mostrar o Editor de Saída do Shader"
 
-#: src/gui/gui-menubar.cc:373
+#: src/gui/gui-menubar.cc:374
 msgid "Show Offscreen Shader Editor"
 msgstr "Mostrar o Editor do Shader Fora da Tela"
 
-#: src/gui/gui-menubar.cc:374
+#: src/gui/gui-menubar.cc:375
 #, fuzzy
 msgid "Reset shaders"
 msgstr "Resetar o Escalador"
 
-#: src/gui/gui-menubar.cc:382
+#: src/gui/gui-menubar.cc:383
 msgid "Dalos"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:383
+#: src/gui/gui-menubar.cc:384
 #, fuzzy
 msgid "Show Canvas"
 msgstr "Mostrar as Pilhas de Chamadas"
 
-#: src/gui/gui-menubar.cc:387
+#: src/gui/gui-menubar.cc:388
 msgid "Help"
 msgstr "Ajuda"
 
-#: src/gui/gui-menubar.cc:388
+#: src/gui/gui-menubar.cc:389
 msgid "Show ImGui Demo"
 msgstr "Mostrar a Demo do ImGui"
 
-#: src/gui/gui-menubar.cc:389
+#: src/gui/gui-menubar.cc:390
 #, fuzzy
 msgid "Show ImPlot Demo"
 msgstr "Mostrar a Demo do ImGui"
 
-#: src/gui/gui-menubar.cc:391
+#: src/gui/gui-menubar.cc:392
 msgid "Show UvFile information"
 msgstr "Mostrar Informações do Arquivo Uv"
 
-#: src/gui/gui-menubar.cc:393 src/gui/gui.cc:1424
+#: src/gui/gui-menubar.cc:394 src/gui/gui.cc:1430
 msgid "About"
 msgstr "Sobre"
 
-#: src/gui/gui-menubar.cc:398
+#: src/gui/gui-menubar.cc:399
 #, c-format
 msgid "CPU: %s"
 msgstr "CPU: %s"
 
-#: src/gui/gui-menubar.cc:400 src/gui/widgets/isobrowser.cc:666
+#: src/gui/gui-menubar.cc:401 src/gui/widgets/isobrowser.cc:666
 #, c-format
 msgid "GAME ID: %s"
 msgstr "ID DO JOGO: %s"
 
-#: src/gui/gui-menubar.cc:403
+#: src/gui/gui-menubar.cc:404
 #, c-format
 msgid "%.2f FPS (%.2f ms)"
 msgstr "%.2f FPS (%.2f ms)"
 
-#: src/gui/gui-menubar.cc:405
+#: src/gui/gui-menubar.cc:406
 #, c-format
 msgid "%.2f guest FPS"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:408
+#: src/gui/gui-menubar.cc:409
 #, c-format
 msgid "%.2f ms audio buffer (%i frames)"
 msgstr "%.2f buffer do áudio em ms (%i frames)"
 
-#: src/gui/gui-menubar.cc:410
+#: src/gui/gui-menubar.cc:411
 #, fuzzy
 msgctxt "Audio status"
 msgid "Idle"
 msgstr "Inativo"
 
-#: src/gui/gui-menubar.cc:414
+#: src/gui/gui-menubar.cc:415
 msgid "Turbo"
 msgstr ""
 
-#: src/gui/gui-menubar.cc:424 src/gui/gui-menubar.cc:427
+#: src/gui/gui-menubar.cc:425 src/gui/gui-menubar.cc:428
 #, fuzzy
 msgid "Reset settings"
 msgstr "Resetar o Escalador"
 
-#: src/gui/gui-menubar.cc:429
+#: src/gui/gui-menubar.cc:430
 msgid ""
 "This will restore every setting to its default value, including the window "
 "layout, the input bindings, the paths to the BIOS and the memory cards, and "
@@ -2027,14 +2032,15 @@ msgid ""
 "The emulator will reboot to complete the operation."
 msgstr ""
 
-#: src/gui/gui-menubar.cc:434
+#: src/gui/gui-menubar.cc:435
 #, fuzzy
 msgid "Reset and reboot"
 msgstr "Resetar o Escalador"
 
-#: src/gui/gui-menubar.cc:439 src/gui/widgets/assembly.cc:1134
-#: src/gui/widgets/dalos.cc:636 src/gui/widgets/gpudump.cc:101
-#: src/gui/widgets/sio1.cc:202 src/gui/widgets/updater.cc:176
+#: src/gui/gui-menubar.cc:440 src/gui/gui.cc:1793
+#: src/gui/widgets/assembly.cc:1134 src/gui/widgets/dalos.cc:636
+#: src/gui/widgets/gpudump.cc:101 src/gui/widgets/sio1.cc:202
+#: src/gui/widgets/updater.cc:176
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -2085,27 +2091,27 @@ msgstr "Abrir Binário"
 msgid "Open Archive"
 msgstr ""
 
-#: src/gui/gui.cc:391
+#: src/gui/gui.cc:395
 msgid "One argument needed to the setText* functions"
 msgstr ""
 
-#: src/gui/gui.cc:409
+#: src/gui/gui.cc:413
 msgid ""
 "The argument to the setText* functions need to be convertible to a string, "
 "or be a File object"
 msgstr ""
 
-#: src/gui/gui.cc:414
+#: src/gui/gui.cc:418
 #, c++-format
 msgid "Error compiling new shader code: {}"
 msgstr ""
 
-#: src/gui/gui.cc:555
+#: src/gui/gui.cc:559
 #, c++-format
 msgid "This state uses a different BIOS: {} replaces {}"
 msgstr ""
 
-#: src/gui/gui.cc:800
+#: src/gui/gui.cc:804
 msgid ""
 "Warning: OpenGL error reporting disabled. See About dialog for more "
 "information.\n"
@@ -2113,197 +2119,213 @@ msgstr ""
 "Aviso: Relatório de erros do OpenGL desativado. Veja a caixa de diálogo "
 "Sobre pra mais informações.\n"
 
-#: src/gui/gui.cc:811
+#: src/gui/gui.cc:815
 msgid "Main VRAM Viewer"
 msgstr "Visualizador da VRAM Principal"
 
-#: src/gui/gui.cc:812
+#: src/gui/gui.cc:816
 msgid "CLUT VRAM selector"
 msgstr "Seletor da VRAM do CLUT"
 
-#: src/gui/gui.cc:817
+#: src/gui/gui.cc:821
 msgid "Vram Viewer #"
 msgstr "Visualizador da Vram #"
 
-#: src/gui/gui.cc:1346
+#: src/gui/gui.cc:1352
 msgid "Logs"
 msgstr "Registros"
 
-#: src/gui/gui.cc:1352
+#: src/gui/gui.cc:1358
 msgid "Lua Console"
 msgstr "Console do Lua"
 
-#: src/gui/gui.cc:1358
+#: src/gui/gui.cc:1364
 msgid "Lua Inspector"
 msgstr "Inspetor do Lua"
 
-#: src/gui/gui.cc:1361
+#: src/gui/gui.cc:1367
 msgid "Lua Editor"
 msgstr "Editor do Lua"
 
-#: src/gui/gui.cc:1364
+#: src/gui/gui.cc:1370
 msgid "Kernel events"
 msgstr "Eventos do Kernel"
 
-#: src/gui/gui.cc:1367
+#: src/gui/gui.cc:1373
 msgid "Kernel handlers"
 msgstr "Manipuladores do Kernel"
 
-#: src/gui/gui.cc:1373
+#: src/gui/gui.cc:1379
 msgid "Callstacks"
 msgstr "Pilhas de Chamadas"
 
-#: src/gui/gui.cc:1376
+#: src/gui/gui.cc:1382
 #, fuzzy
 msgid "Profiler"
 msgstr "Arquivo da BIOS"
 
-#: src/gui/gui.cc:1382
+#: src/gui/gui.cc:1388
 msgid "Memory Card Manager"
 msgstr "Gerenciador do Memory Card"
 
-#: src/gui/gui.cc:1386 src/gui/widgets/registers.cc:103
+#: src/gui/gui.cc:1392 src/gui/widgets/registers.cc:103
 msgid "Registers"
 msgstr "Registros"
 
-#: src/gui/gui.cc:1390
+#: src/gui/gui.cc:1396
 msgid "Assembly"
 msgstr "Assembly"
 
-#: src/gui/gui.cc:1394
+#: src/gui/gui.cc:1400
 msgid "DynaRec Disassembler"
 msgstr "Disassembler do DynaRec"
 
-#: src/gui/gui.cc:1397
+#: src/gui/gui.cc:1403
 #, fuzzy
 msgid "CPU Trace"
 msgstr "Rastro da CPU"
 
-#: src/gui/gui.cc:1398
+#: src/gui/gui.cc:1404
 #, fuzzy
 msgid "Hardware Events"
 msgstr "Registros do Hardware"
 
-#: src/gui/gui.cc:1401 src/gui/widgets/typed_debugger.cc:854
+#: src/gui/gui.cc:1407 src/gui/widgets/typed_debugger.cc:854
 #: src/gui/widgets/typed_debugger.cc:897 src/gui/widgets/typed_debugger.cc:950
 msgid "Breakpoints"
 msgstr "Pontos de Interrupção"
 
-#: src/gui/gui.cc:1405
+#: src/gui/gui.cc:1411
 #, fuzzy
 msgid "Patches"
 msgstr "Observar"
 
-#: src/gui/gui.cc:1409
+#: src/gui/gui.cc:1415
 #, fuzzy
 msgid "Named Save States"
 msgstr "Slots do save state"
 
-#: src/gui/gui.cc:1413 src/gui/widgets/memory_observer.cc:476
+#: src/gui/gui.cc:1419 src/gui/widgets/memory_observer.cc:476
 #: src/gui/widgets/memory_observer.cc:482
 msgid "Memory Observer"
 msgstr "Observador de Memória"
 
-#: src/gui/gui.cc:1417
+#: src/gui/gui.cc:1423
 #, fuzzy
 msgid "MSAN Viewer"
 msgstr "Visualizador da VRAM Principal"
 
-#: src/gui/gui.cc:1421 src/gui/widgets/typed_debugger.cc:1047
+#: src/gui/gui.cc:1427 src/gui/widgets/typed_debugger.cc:1047
 msgid "Typed Debugger"
 msgstr "Debugger Digitado"
 
-#: src/gui/gui.cc:1428
+#: src/gui/gui.cc:1434
 msgid "Output Video"
 msgstr "Saída de Vídeo"
 
-#: src/gui/gui.cc:1433
+#: src/gui/gui.cc:1439
 msgid "Offscreen Render"
 msgstr "Renderização Fora da Tela"
 
-#: src/gui/gui.cc:1439
+#: src/gui/gui.cc:1445
 #, fuzzy
 msgid "PIO Cartridge Configuration"
 msgstr "Configuração do pad"
 
-#: src/gui/gui.cc:1443
+#: src/gui/gui.cc:1449
 #, fuzzy
 msgid "HW Registers"
 msgstr "Registros"
 
-#: src/gui/gui.cc:1447
+#: src/gui/gui.cc:1453
 msgid "SIO1 Debug"
 msgstr "Debug do SIO1"
 
-#: src/gui/gui.cc:1451
+#: src/gui/gui.cc:1457
 msgid "ISO Browser"
 msgstr ""
 
-#: src/gui/gui.cc:1457
+#: src/gui/gui.cc:1463
 msgid "Dalos Canvas"
 msgstr ""
 
-#: src/gui/gui.cc:1468
+#: src/gui/gui.cc:1474
 msgid "GPU Logger"
 msgstr ""
 
-#: src/gui/gui.cc:1469
+#: src/gui/gui.cc:1475
 #, fuzzy
 msgid "GPU Dump"
 msgstr "Parar o dump da GPU"
 
-#: src/gui/gui.cc:1472
+#: src/gui/gui.cc:1478
 #, fuzzy
 msgid "SPU Logger"
 msgstr "Mostrar o Debug da GPU"
 
-#: src/gui/gui.cc:1474
+#: src/gui/gui.cc:1480
 msgid "SPU Samples"
 msgstr ""
 
-#: src/gui/gui.cc:1476
+#: src/gui/gui.cc:1482
 msgid "PSYQo Heap Viewer"
 msgstr ""
 
-#: src/gui/gui.cc:1477
+#: src/gui/gui.cc:1483
 msgid "PSYQo Scope Profiler"
 msgstr ""
 
-#: src/gui/gui.cc:1478
+#: src/gui/gui.cc:1484
 msgid "Allocator Tracker"
 msgstr ""
 
-#: src/gui/gui.cc:1487
+#: src/gui/gui.cc:1493
 #, fuzzy
 msgid "PocketStation LCD"
 msgstr "Cartão 1 do Pocketstation"
 
-#: src/gui/gui.cc:1586
+#: src/gui/gui.cc:1592
 #, fuzzy
 msgid "Unknown controller"
 msgstr "Controle"
 
-#: src/gui/gui.cc:1588
+#: src/gui/gui.cc:1594
 #, c++-format
 msgid "Controller connected: {} (port {})"
 msgstr ""
 
-#: src/gui/gui.cc:1589
+#: src/gui/gui.cc:1595
 #, c++-format
 msgid "Controller disconnected: {} (port {})"
 msgstr ""
 
-#: src/gui/gui.cc:1593
+#: src/gui/gui.cc:1599
 #, fuzzy, c++-format
 msgid "Controller connected: {}"
 msgstr "Tipo de Controle"
 
-#: src/gui/gui.cc:1593
+#: src/gui/gui.cc:1599
 #, c++-format
 msgid "Controller disconnected: {}"
 msgstr ""
 
-#: src/gui/gui.h:552
+#: src/gui/gui.cc:1774
+msgid "Which disc?"
+msgstr ""
+
+#: src/gui/gui.cc:1779
+msgid "There are several discs in this archive."
+msgstr ""
+
+#: src/gui/gui.cc:1792
+msgid "The others are in the menu File, Discs."
+msgstr ""
+
+#: src/gui/gui.cc:1812
+msgid "Discs"
+msgstr ""
+
+#: src/gui/gui.h:564
 msgid "Notification"
 msgstr "Notificação"
 
@@ -2814,7 +2836,7 @@ msgstr "Auto-salvar"
 msgid "Add Breakpoint..."
 msgstr "Adicionar Ponto de Interrupção"
 
-#: src/gui/widgets/breakpoints.cc:185 src/gui/widgets/isobrowser.cc:491
+#: src/gui/widgets/breakpoints.cc:185 src/gui/widgets/isobrowser.cc:492
 #: src/gui/widgets/typed_debugger.cc:850 src/gui/widgets/typed_debugger.cc:893
 msgid "Type"
 msgstr "Tipo"
@@ -3268,8 +3290,8 @@ msgstr ""
 msgid "CD-ROM Viewer"
 msgstr "Visualizadores da VRAM"
 
-#: src/gui/widgets/cdrom-viewer.cc:495 src/gui/widgets/isobrowser.cc:235
-#: src/gui/widgets/isobrowser.cc:570 src/gui/widgets/ram-viewer.cc:492
+#: src/gui/widgets/cdrom-viewer.cc:495 src/gui/widgets/isobrowser.cc:236
+#: src/gui/widgets/isobrowser.cc:571 src/gui/widgets/ram-viewer.cc:492
 #: src/gui/widgets/vram-viewer.cc:633 src/spu/debug.cc:754
 msgid "View"
 msgstr "Visualizar"
@@ -3458,7 +3480,7 @@ msgstr ""
 msgid "%zu bytes"
 msgstr ""
 
-#: src/gui/widgets/dalos.cc:68 src/gui/widgets/isobrowser.cc:488
+#: src/gui/widgets/dalos.cc:68 src/gui/widgets/isobrowser.cc:489
 msgid "Path"
 msgstr ""
 
@@ -3476,7 +3498,7 @@ msgstr "Ativar a Auto-Atualização"
 msgid "Offset (hex)"
 msgstr ""
 
-#: src/gui/widgets/dalos.cc:101 src/gui/widgets/isobrowser.cc:490
+#: src/gui/widgets/dalos.cc:101 src/gui/widgets/isobrowser.cc:491
 #: src/gui/widgets/isobrowser.cc:1001 src/gui/widgets/typed_debugger.cc:851
 #: src/gui/widgets/typed_debugger.cc:894
 msgid "Size"
@@ -3538,7 +3560,7 @@ msgstr "> Executar"
 msgid "Add node"
 msgstr ""
 
-#: src/gui/widgets/dalos.cc:584 src/gui/widgets/isobrowser.cc:594
+#: src/gui/widgets/dalos.cc:584 src/gui/widgets/isobrowser.cc:595
 #, fuzzy
 msgctxt "File type"
 msgid "File"
@@ -4521,94 +4543,94 @@ msgstr "Resetar o Escalador"
 msgid "Reset all"
 msgstr "Resetar tudo"
 
-#: src/gui/widgets/isobrowser.cc:56
+#: src/gui/widgets/isobrowser.cc:57
 #, c-format
 msgid "CRC: failed to read sector %u.\n"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:93
+#: src/gui/widgets/isobrowser.cc:94
 #, c-format
 msgid "EDC/ECC: failed to read sector %u.\n"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:162
+#: src/gui/widgets/isobrowser.cc:163
 #, c-format
 msgid "Repair: failed while writing destination file.\n"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:189 src/gui/widgets/isobrowser.cc:597
+#: src/gui/widgets/isobrowser.cc:190 src/gui/widgets/isobrowser.cc:598
 msgid "<DIR>"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:213 src/gui/widgets/isobrowser.cc:548
+#: src/gui/widgets/isobrowser.cc:214 src/gui/widgets/isobrowser.cc:549
 msgid "Extract"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:221 src/gui/widgets/isobrowser.cc:556
+#: src/gui/widgets/isobrowser.cc:222 src/gui/widgets/isobrowser.cc:557
 msgid "Replace"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:229 src/gui/widgets/isobrowser.cc:564
+#: src/gui/widgets/isobrowser.cc:230 src/gui/widgets/isobrowser.cc:565
 #, fuzzy
 msgid "Hex Edit"
 msgstr "Editar"
 
-#: src/gui/widgets/isobrowser.cc:239 src/gui/widgets/isobrowser.cc:577
+#: src/gui/widgets/isobrowser.cc:240 src/gui/widgets/isobrowser.cc:578
 msgid "Send to Dalos"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:278 src/gui/widgets/isobrowser.cc:302
-#: src/gui/widgets/isobrowser.cc:381 src/gui/widgets/isobrowser.cc:441
-#: src/gui/widgets/isobrowser.cc:457
+#: src/gui/widgets/isobrowser.cc:279 src/gui/widgets/isobrowser.cc:303
+#: src/gui/widgets/isobrowser.cc:382 src/gui/widgets/isobrowser.cc:442
+#: src/gui/widgets/isobrowser.cc:458
 #, c++-format
 msgid "<gap {} sectors>"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:323
+#: src/gui/widgets/isobrowser.cc:324
 #, c++-format
 msgid "<hidden M1 {} sectors>"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:358
+#: src/gui/widgets/isobrowser.cc:359
 #, c++-format
 msgid "<hidden {} f={} ch={} {} sectors>"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:398
+#: src/gui/widgets/isobrowser.cc:399
 msgid "<License/System Area>"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:402
+#: src/gui/widgets/isobrowser.cc:403
 msgid "<Volume Descriptors>"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:407
+#: src/gui/widgets/isobrowser.cc:408
 #, fuzzy
 msgid "<L Path Table>"
 msgstr "TabelaDeObservação"
 
-#: src/gui/widgets/isobrowser.cc:411
+#: src/gui/widgets/isobrowser.cc:412
 msgid "<L Path Table (opt)>"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:415
+#: src/gui/widgets/isobrowser.cc:416
 #, fuzzy
 msgid "<M Path Table>"
 msgstr "TabelaDeObservação"
 
-#: src/gui/widgets/isobrowser.cc:419
+#: src/gui/widgets/isobrowser.cc:420
 msgid "<M Path Table (opt)>"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:425
+#: src/gui/widgets/isobrowser.cc:426
 msgid "<Root Directory>"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:467
+#: src/gui/widgets/isobrowser.cc:468
 msgid "Scan gaps for hidden files"
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:474
+#: src/gui/widgets/isobrowser.cc:475
 msgid ""
 "Reads sector headers in gap regions to detect\n"
 "hidden files that were removed from the ISO9660\n"
@@ -4616,7 +4638,7 @@ msgid ""
 "headers and subheader file boundary markers."
 msgstr ""
 
-#: src/gui/widgets/isobrowser.cc:600
+#: src/gui/widgets/isobrowser.cc:601
 #, fuzzy
 msgid "Gap"
 msgstr "Gamepad"
@@ -6460,7 +6482,7 @@ msgstr ""
 msgid "%d more"
 msgstr ""
 
-#: src/main/main.cc:696
+#: src/main/main.cc:715
 #, fuzzy
 msgid "Failed to load save state\n"
 msgstr "Falhou em achar o codec %s\n"
