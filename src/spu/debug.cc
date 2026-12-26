@@ -18,10 +18,14 @@
  ***************************************************************************/
 
 #include <cmath>
+#include <utility>
 
 #include "core/system.h"
 #include "imgui.h"
 #include "spu/interface.h"
+#include "spu/samplepitch.h"
+#include "supportpsx/rootkey.h"
+#include "supportpsx/spusample.h"
 
 struct Grid {
     static constexpr auto FlagsColumn = ImGuiTableColumnFlags_NoResize | ImGuiTableColumnFlags_WidthFixed;
@@ -112,8 +116,15 @@ bool& GetChannelSolo(SPU_CHANNELS_INFO channels, const size_t channel) {
 
 void HandleChannelMute(SPU_CHANNELS_INFO channels, bool& muteThis, bool& soloThis) {
     muteThis = !muteThis;
-    if (muteThis) {
+    if (muteThis && soloThis) {
         soloThis = false;
+        // The other voices are muted because this one was the solo one, unless another still is.
+        if (std::none_of(channels, channels + SPU_CHANNELS_SIZE,
+                         [](const SPUCHAN& c) { return c.data.get<Chan::Solo>().value; })) {
+            std::for_each(channels, channels + SPU_CHANNELS_SIZE,
+                          [](SPUCHAN& c) { c.data.get<Chan::Mute>().value = false; });
+            muteThis = true;
+        }
     }
     if (ImGui::GetIO().KeyShift) {
         std::for_each(channels, channels + SPU_CHANNELS_SIZE, [muteThis](SPUCHAN& c) {
@@ -155,7 +166,7 @@ void HandleChannelSolo(SPU_CHANNELS_INFO channels, const size_t channel, bool& m
     }
     for (auto j = 0u; j < SPU_CHANNELS_SIZE; j++) {
         if (j != channel) {
-            HandleChannelSoloMute(channels, muteThis, soloThis);
+            HandleChannelSoloMute(channels, channel, j);
         }
     }
 
@@ -661,10 +672,19 @@ void DrawTrace(ImDrawList* drawList, const int16_t* samples, int count, const Im
     }
 }
 
+// Per-voice annotations the scope loop computes and DrawScope renders: the stereo position for
+// the pan band, and the played note and cents, both empty when the voice is silent or unpitched.
+struct ScopeInfo {
+    float pan = 0.0f;    // stereo position in [-1, 1], valid when !silent
+    bool silent = true;  // both output sides at zero level
+    std::string note;    // played note like "G#5", empty when there is none to show
+    std::string cents;   // detune like "+07", empty when note is empty
+};
+
 // Draws one or two traces of count samples. The second one, when there is one, is the right
 // channel of the after-volume tap, drawn under the left one in its own colour.
 void DrawScope(const int16_t* first, const int16_t* second, const bool* fullScale, int count, float gain, bool on,
-               int channel, float height) {
+               int channel, float height, const ScopeInfo& info) {
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float width = ImGui::GetContentRegionAvail().x;
     ImGui::Dummy(ImVec2(width, height));
@@ -679,6 +699,12 @@ void DrawScope(const int16_t* first, const int16_t* second, const bool* fullScal
 
     drawList->PushClipRect(origin, end, true);
     drawList->AddRectFilled(origin, end, ImGui::GetColorU32(ImGuiCol_FrameBg));
+    // Pan band: where the voice sits in the stereo field, behind the center line and the trace. A
+    // silent voice has no pan, so it gets only a faint mark at the center instead of the band.
+    const float band = std::max(6.0f, width * 0.08f);
+    const float bandLeft = origin.x + (info.silent ? 0.5f : info.pan * 0.5f + 0.5f) * (width - band);
+    drawList->AddRectFilled(ImVec2(bandLeft, origin.y), ImVec2(bandLeft + band, end.y),
+                            ImGui::GetColorU32(ImGuiCol_PlotHistogram, on && !info.silent ? 0.3f : 0.08f));
     drawList->AddLine(ImVec2(origin.x, middle), ImVec2(end.x, middle), ImGui::GetColorU32(ImGuiCol_Separator));
     const ImU32 right = on ? IM_COL32(230, 150, 60, 255) : ImGui::GetColorU32(ImGuiCol_TextDisabled);
     if (second) {
@@ -689,8 +715,22 @@ void DrawScope(const int16_t* first, const int16_t* second, const bool* fullScal
     DrawTrace(drawList, first, count, origin, width, height, gain, left);
     char label[8];
     snprintf(label, sizeof(label), "%02i", channel);
-    drawList->AddText(ImVec2(origin.x + 3.0f, origin.y + 1.0f),
-                      ImGui::GetColorU32(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), label);
+    const ImU32 labelColor = ImGui::GetColorU32(on ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    drawList->AddText(ImVec2(origin.x + 3.0f, origin.y + 1.0f), labelColor, label);
+    // The played note and cents, in fixed-width fields positioned from the widest possible text so
+    // nothing shifts as the values change: the note left-aligned, the cents right-aligned.
+    if (!info.note.empty()) {
+        const float lineY = origin.y + 1.0f;
+        const float gap = ImGui::CalcTextSize(" ").x;
+        const float numberWidth = ImGui::CalcTextSize("00").x;
+        const float noteFieldWidth = ImGui::CalcTextSize("G#8").x;
+        const float centsFieldWidth = ImGui::CalcTextSize("-50").x;
+        const float noteX = origin.x + 3.0f + numberWidth + gap;
+        const float centsRight = noteX + noteFieldWidth + gap + centsFieldWidth;
+        drawList->AddText(ImVec2(noteX, lineY), labelColor, info.note.c_str());
+        const float centsWidth = ImGui::CalcTextSize(info.cents.c_str()).x;
+        drawList->AddText(ImVec2(centsRight - centsWidth, lineY), labelColor, info.cents.c_str());
+    }
     if (second) {
         // Legend for the split view, in the colours of the two traces.
         const float letter = ImGui::CalcTextSize("L").x;
@@ -711,6 +751,37 @@ void impl::clearScopeChunk(int n) {
             for (auto& ring : tap) ring[index].store(0, std::memory_order_relaxed);
         }
     }
+}
+
+// The note a voice's sample sounds at pitch 1000h, if it has one.
+std::optional<double> impl::scopeRoot(unsigned ch) {
+    const uint32_t start = voiceStart(ch);
+    if (start >= c_spuRamSize) return std::nullopt;
+    // Hashing 24 samples on every frame adds up, and what is at an address rarely changes.
+    auto& root = m_scopeRoots[ch];
+    const auto now = std::chrono::steady_clock::now();
+    if (root.start == start && now < root.expires) return root.note;
+    root.start = start;
+    root.expires = now + std::chrono::milliseconds(500);
+    root.note = std::nullopt;
+    // The mixer writes the capture areas and the reverb work area.
+    {
+        std::lock_guard<std::mutex> lock(cbMtx);
+        m_scopeRam.assign(spuRamBase, spuRamBase + c_spuRamSize);
+    }
+    const uint8_t* ram = m_scopeRam.data();
+    const auto extent = SPUSample::walk(ram, start);
+    if (extent.truncated || isSilentSample(ram, extent)) return std::nullopt;
+    const std::pair<uint64_t, uint32_t> key{SPUSample::signature(ram, extent),
+                                            extent.hasLoop ? extent.loop - extent.start : ~0u};
+    if (m_scopeFundamentals.size() > 4096) m_scopeFundamentals.clear();  // streamed samples never come back
+    auto it = m_scopeFundamentals.find(key);
+    if (it == m_scopeFundamentals.end()) {
+        it = m_scopeFundamentals.emplace(key, sampleFundamental(ram, extent)).first;
+    }
+    const auto result = RootKey::fromFundamental(it->second);
+    if (result.key != RootKey::c_unpitched) root.note = result.note;
+    return root.note;
 }
 
 void impl::drawScopes() {
@@ -846,9 +917,53 @@ void impl::drawScopes() {
                     }
                 }
             }
+            // Pan and the played note, from live voice state, for DrawScope to render.
+            ScopeInfo info;
+            {
+                const auto& chan = s_chan[ch];
+                const int aL = std::abs(chan.volume.left());
+                const int aR = std::abs(chan.volume.right());
+                if (aL + aR == 0) {
+                    info.silent = true;
+                } else {
+                    info.silent = false;
+                    info.pan = static_cast<float>(aR - aL) / static_cast<float>(aL + aR);
+                }
+                const int pitch = Interpolator::clampPitch(chan.data.get<Chan::RawPitch>().value);
+                const bool tonal = chan.data.get<Chan::On>().value && !chan.data.get<Chan::Noise>().value;
+                // The pitch of a modulated voice changes with every sample.
+                const bool modulated = chan.data.get<Chan::FMod>().value & static_cast<int>(FModRole::Target);
+                const auto root = tonal && !modulated ? scopeRoot(ch) : std::nullopt;
+                if (root && pitch > 0) {
+                    const double played = *root + 12.0 * std::log2(pitch / 4096.0);
+                    const int key = std::clamp(static_cast<int>(std::lround(played)), 0, 127);
+                    const int cents = std::clamp(static_cast<int>(std::lround((played - key) * 100.0)), -99, 99);
+                    info.note = RootKey::noteName(static_cast<uint8_t>(key));
+                    char buf[8];
+                    snprintf(buf, sizeof(buf), "%+03d", cents);
+                    info.cents = buf;
+                }
+            }
             ImGui::PushID(ch);
             DrawScope(samples[0] + from, stereo ? samples[1] + from : nullptr, clipped + from, window, m_scopeGain,
-                      s_chan[ch].data.get<Chan::On>().value, ch, height);
+                      s_chan[ch].data.get<Chan::On>().value, ch, height, info);
+            // A per-voice right-click menu on the scope cell, driving the same mute/solo state and
+            // bookkeeping as the SPU Debug window, which stays the single source of truth.
+            if (ImGui::BeginPopupContextItem("##ScopeMenu", ImGuiPopupFlags_MouseButtonRight)) {
+                auto& mute = GetChannelMute(s_chan, ch);
+                auto& solo = GetChannelSolo(s_chan, ch);
+                if (ImGui::MenuItem(_("Mute"), nullptr, mute)) {
+                    HandleChannelMute(s_chan, mute, solo);
+                }
+                if (ImGui::MenuItem(_("Solo"), nullptr, solo)) {
+                    HandleChannelSolo(s_chan, ch, mute, solo);
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem(_("Open in SPU debug"))) {
+                    m_showDebug = true;
+                }
+                ImGui::EndPopup();
+            }
             ImGui::PopID();
         }
         ImGui::EndTable();

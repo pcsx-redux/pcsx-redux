@@ -389,6 +389,7 @@
     <ClCompile Include="..\..\..\tests\core\pocketstation-sstate.cc" />
     <ClCompile Include="..\..\..\tests\core\sio-baud-timer.cc" />
     <ClCompile Include="..\..\..\tests\core\spdwriter.cc" />
+    <ClCompile Include="..\..\..\tests\core\spumidi.cc" />
     <ClCompile Include="..\..\..\tests\core\commandline.cc" />
     <ClCompile Include="..\..\..\tests\core\gpulogger-hittest.cc" />
     <ClCompile Include="..\..\..\tests\core\gpu-field-skip.cc" />

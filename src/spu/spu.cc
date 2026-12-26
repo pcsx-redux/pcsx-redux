@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -83,6 +84,7 @@ inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
 
     voice->interp.keyOn(settings.get<Interpolation>());
 
+    publishVoiceStart(voice - s_chan);
     startOverlay(voice);
 }
 
@@ -355,6 +357,7 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int n) {
                 }
                 if (fetch < AdpcmDecoder::kKeyOnStartReads && voice->adpcm.curr() != voice->adpcm.start()) {
                     voice->adpcm.setCurr(voice->adpcm.start());
+                    publishVoiceStart(ch);
                     startOverlay(voice);
                 }
                 uint8_t *first = voice->adpcm.curr();
@@ -832,6 +835,7 @@ void PCSX::SPU::impl::mixChunk(int n) {
     // Collect the chunk from every channel into the mix accumulators.
     for (ch = 0; ch < MAXCHAN; ch++) {
         synthesizeChannel(ch, &s_chan[ch], n);
+        publishVoicePosition(ch);
     }
     std::copy_n(noiseLevel + n, kHeardAfter, noiseLevel);
     if (m_scopeChunk) m_scopeHead.store(m_mixPos + n, std::memory_order_release);
@@ -873,19 +877,23 @@ void PCSX::SPU::impl::mixChunk(int n) {
         m_reverbDue.push_back({write.phase, write.reg, write.value});
         return true;
     });
-    for (ns = 0; ns < n; ns++) {
-        SSumL[ns] += m_reverb.mixLeft(ns, m_mixPos + ns, spuMem, m_reverbDue);
-        if (m_reverb.irqHit) {
-            m_reverb.irqHit = false;
-            triggerIrq();
-        }
-        stepVolume(m_mainVolume, m_mixPos + ns);
-        *pS++ = output(SSumL[ns], m_mainLeftWritten ? m_mainVolume.leftLevel() : kVolumeUnity);
-        SSumL[ns] = 0;
+    {
+        // The reverb writes its work area in sound RAM. triggerIrq() takes no lock.
+        std::lock_guard<std::mutex> lock(cbMtx);
+        for (ns = 0; ns < n; ns++) {
+            SSumL[ns] += m_reverb.mixLeft(ns, m_mixPos + ns, spuMem, m_reverbDue);
+            if (m_reverb.irqHit) {
+                m_reverb.irqHit = false;
+                triggerIrq();
+            }
+            stepVolume(m_mainVolume, m_mixPos + ns);
+            *pS++ = output(SSumL[ns], m_mainLeftWritten ? m_mainVolume.leftLevel() : kVolumeUnity);
+            SSumL[ns] = 0;
 
-        SSumR[ns] += m_reverb.mixRight();
-        *pS++ = output(SSumR[ns], m_mainRightWritten ? m_mainVolume.rightLevel() : kVolumeUnity);
-        SSumR[ns] = 0;
+            SSumR[ns] += m_reverb.mixRight();
+            *pS++ = output(SSumR[ns], m_mainRightWritten ? m_mainVolume.rightLevel() : kVolumeUnity);
+            SSumR[ns] = 0;
+        }
     }
 
     //////////////////////////////////////////////////////
@@ -1029,6 +1037,7 @@ void PCSX::SPU::impl::wipeChannels() {
         m_adsrShadow[i].reset();
         m_pitchShadow[i] = 0;
         m_fmodShadow[i] = 0;
+        m_voicePositions[i].store(0, std::memory_order_relaxed);
         m_unheard[i] = {};
     }
     m_reverb.reset();
@@ -1214,6 +1223,89 @@ long PCSX::SPU::impl::close(void) {
     m_wavDump.reset();
 
     return 0;
+}
+
+void PCSX::SPU::impl::publishVoicePosition(int ch) {
+    const auto& voice = s_chan[ch];
+    const uint8_t* block = voice.adpcm.block();
+    uint32_t position = 0;
+    if (voice.data.get<Chan::On>().value && block) {
+        position = kVoicePlaying | uint32_t(block - spuRamBase) << 8 | uint32_t(voice.adpcm.position());
+    }
+    m_voicePositions[ch].store(position, std::memory_order_relaxed);
+}
+
+void PCSX::SPU::impl::publishVoiceStart(int ch) {
+    const uint8_t* start = s_chan[ch].adpcm.start();
+    m_voiceStarts[ch].store(start ? uint32_t(start - spuRamBase) : UINT32_MAX, std::memory_order_relaxed);
+}
+
+std::optional<PCSX::SPUInterface::VoicePosition> PCSX::SPU::impl::getVoicePosition(unsigned voice) {
+    if (voice >= MAXCHAN) return std::nullopt;
+    const uint32_t position = m_voicePositions[voice].load(std::memory_order_relaxed);
+    if (!(position & kVoicePlaying)) return std::nullopt;
+    return VoicePosition{(position & ~kVoicePlaying) >> 8, position & 0xff};
+}
+
+namespace {
+
+class SoundPreview final : public PCSX::SPU::Preview {
+  public:
+    SoundPreview(std::shared_ptr<PCSX::SPU::SDLAudio::Sound>&& sound) : m_sound(std::move(sound)) {}
+    void stop() override { m_sound->stop(); }
+    bool isPlaying() override { return m_sound->isPlaying(); }
+
+  private:
+    std::shared_ptr<PCSX::SPU::SDLAudio::Sound> m_sound;
+};
+
+}  // namespace
+
+std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewSample(const SPUSample::Extent& extent,
+                                                                   std::string& error) {
+    if (!spuRamBase || extent.truncated || extent.end > c_spuRamSize || extent.start >= extent.end) {
+        error = _("the sample has no end");
+        return nullptr;
+    }
+    std::vector<uint8_t> data(spuRamBase + extent.start, spuRamBase + extent.end);
+    SDLAudio::SoundDescriptor descriptor;
+    descriptor.format = SDLAudio::SoundDescriptor::Format::SPU;
+    descriptor.rate = 44100;
+    if (extent.repeats) {
+        if (extent.hasLoop && extent.loop >= extent.start && extent.loop < extent.end) {
+            descriptor.loopStart = extent.loop - extent.start;
+        } else {
+            // It repeats from somewhere unknown, so it plays once.
+            data[data.size() - SPUSample::c_blockSize + 1] &= ~SPUSample::c_flagRepeat;
+        }
+    }
+    auto sound = m_audioOut.playSound(data.data(), data.size(), descriptor, error);
+    if (!sound) return nullptr;
+    return std::make_shared<SoundPreview>(std::move(sound));
+}
+
+std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewReplacement(uint64_t signature, uint32_t bytes,
+                                                                        std::string& error) {
+    const auto overlay = getOverlay();
+    const auto* entry = overlay ? overlay->find(signature, bytes) : nullptr;
+    if (!entry || entry->pcm.empty()) {
+        error = _("the sample has no replacement");
+        return nullptr;
+    }
+    std::vector<int16_t> pcm;
+    pcm.reserve(entry->pcm.size());
+    for (float v : entry->pcm) pcm.push_back(int16_t(std::clamp(v, -32768.0f, 32767.0f)));
+    SDLAudio::SoundDescriptor descriptor;
+    descriptor.format = SDLAudio::SoundDescriptor::Format::PCM;
+    descriptor.rate = unsigned(std::clamp(std::lround(entry->previewRate()), 1l, 384000l));
+    if (entry->loops) {
+        descriptor.loopStart = size_t(entry->loopStart);
+        descriptor.loopEnd = size_t(entry->loopEnd);
+    }
+    auto sound = m_audioOut.playSound(reinterpret_cast<const uint8_t*>(pcm.data()), pcm.size() * sizeof(int16_t),
+                                      descriptor, error);
+    if (!sound) return nullptr;
+    return std::make_shared<SoundPreview>(std::move(sound));
 }
 
 // The mixer runs at 44.1kHz, the rate the pitch computation assumes, and the sink plays it

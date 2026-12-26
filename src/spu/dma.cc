@@ -126,6 +126,7 @@ void PCSX::SPU::impl::settleTransfer(uint64_t cycle) {
     for (uint32_t i = 0; i < n; i++) {
         g_emulator->m_spuLogger->log(SPULogger::Kind::PIOWrite, spuAddr, 2, m_fifo[i]);
         spuMem[spuAddr >> 1] = m_fifo[i];
+        g_emulator->m_spuLogger->ramWritten(spuAddr, 2);
         spuAddr = (spuAddr + 2) & Transfer::kAddressMask;
     }
     m_fifoMoving -= n;
@@ -159,6 +160,7 @@ bool PCSX::SPU::impl::takeBack(uint32_t n, uint16_t* to, uint64_t cycle) {
         spuAddr = (spuAddr - 2) & Transfer::kAddressMask;
         to[i] = spuMem[spuAddr >> 1];
         spuMem[spuAddr >> 1] = m_replaced[(spuAddr >> 1) % Transfer::kFifoSize];
+        g_emulator->m_spuLogger->ramWritten(spuAddr, 2);
     }
     m_replacedCount = 0;
     return true;
@@ -341,6 +343,7 @@ void PCSX::SPU::impl::writeDMAMem(uint16_t* mainMem, int size) {
     catchUp(PCSX::g_emulator->m_cpu->m_regs.cycle);
     settleWalks(PCSX::g_emulator->m_cpu->m_regs.cycle);
     std::lock_guard<std::mutex> lock(cbMtx);
+    g_emulator->m_spuLogger->ramWritten(spuAddr, size * 2);
 
     for (int i = 0; i < size; i++) {
         // Copy 2 bytes.
