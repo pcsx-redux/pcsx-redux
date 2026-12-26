@@ -236,7 +236,8 @@ TEST(NetworkServer, StartWhileStartingIsIgnored) {
 
     TestServer server;
     server.start(&loop, c_doubleStartPort);
-    ASSERT_EQ(server.status(), Network::Status::Starting);
+    // The uv thread may have it listening by now. An ASSERT here would leave it up, and the uv thread waits for it.
+    EXPECT_TRUE((server.status() == Network::Status::Starting) || server.isRunning());
     server.start(&loop, c_doubleStartPort);
     pump(&loop);
     EXPECT_EQ(server.status(), Network::Status::Running);
