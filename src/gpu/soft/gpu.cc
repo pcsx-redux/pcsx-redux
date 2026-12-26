@@ -654,16 +654,13 @@ void PCSX::SoftGPU::impl::exec(Rect<size, textured, blend, modulation> *prim) {
             if constexpr (textured == Textured::Yes) {
                 switch (m_globalTextTP) {
                     case GPU::TexDepth::Tex4Bits:
-                        drawSprite<TexMode::Clut4>(x0, y0, w, h, prim->u, prim->v, prim->clutX(), prim->clutY(),
-                                                   prim->tpage.xflip, prim->tpage.yflip);
+                        drawSprite<TexMode::Clut4>(x0, y0, w, h, prim->u, prim->v, prim->clutX(), prim->clutY());
                         break;
                     case GPU::TexDepth::Tex8Bits:
-                        drawSprite<TexMode::Clut8>(x0, y0, w, h, prim->u, prim->v, prim->clutX(), prim->clutY(),
-                                                   prim->tpage.xflip, prim->tpage.yflip);
+                        drawSprite<TexMode::Clut8>(x0, y0, w, h, prim->u, prim->v, prim->clutX(), prim->clutY());
                         break;
                     case GPU::TexDepth::Tex16Bits:
-                        drawSprite<TexMode::Direct15>(x0, y0, w, h, prim->u, prim->v, 0, 0, prim->tpage.xflip,
-                                                      prim->tpage.yflip);
+                        drawSprite<TexMode::Direct15>(x0, y0, w, h, prim->u, prim->v, 0, 0);
                         break;
                 }
             }
@@ -709,10 +706,9 @@ template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Texture
           PCSX::GPU::Modulation modulation>
 void PCSX::SoftGPU::impl::dispatchPoly(Poly<shading, shape, textured, blend, modulation> *prim) {
     if constexpr (textured == Textured::Yes) {
-        if (m_statusDitherMode) {
-            prim->tpage.dither = true;
-            prim->tpage.raw |= 0x200;
-        }
+        // The logger draws a primitive again, and the GP0(E1h) before it may be disabled by then.
+        prim->tpage.dither = m_statusDitherMode;
+        prim->tpage.raw = (prim->tpage.raw & ~0x200) | (m_statusDitherMode ? 0x200 : 0);
     }
     dispatchDraw(prim);
 }
