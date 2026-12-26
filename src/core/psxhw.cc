@@ -557,7 +557,7 @@ void recordSPUWrite(uint32_t hwadd, uint16_t value, uint32_t width) {
 }  // namespace
 
 void PCSX::HW::writeDPCR(uint32_t value) {
-    auto &mem = g_emulator->m_mem;
+    auto& mem = g_emulator->m_mem;
     const bool otcWasEnabled = mem->isDMAEnabled<6>();
     const bool spuWasEnabled = mem->isDMAEnabled<4>();
     mem->writeHardwareRegister<0x10f0>(value);

@@ -700,7 +700,6 @@ void PCSX::SPU::impl::applyRegister(uint32_t reg, uint16_t val, int phase) {
         case H_RVBon2:
             forVoices();
             break;
-
     }
 }
 
@@ -783,8 +782,7 @@ uint16_t PCSX::SPU::impl::readRegister(uint32_t reg) {
             // the flag has to rise at the cycle the voice reaches the IRQ address, not whenever the mixer
             // thread gets there in host time.
             // Otherwise SPUSTAT is polled freely.
-            if (m_irqAcksPending.load() ||
-                (irqEnabled(readCtrl()) && !(spuStat & StatusFlags::IRQFlag))) {
+            if (m_irqAcksPending.load() || (irqEnabled(readCtrl()) && !(spuStat & StatusFlags::IRQFlag))) {
                 catchUp(readerCycle());
             }
             raiseTransferIrq(readerCycle());

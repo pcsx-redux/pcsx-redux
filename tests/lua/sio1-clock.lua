@@ -14,7 +14,6 @@
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-
 -- The clocks of two linked emulators. The program sends the same packet over and over until the peer answers. The
 -- peer, a thread of its own, answers every clock of the emulator with one of its own that is a little further, and
 -- stops for 50 ms of real time when the first packet comes. An emulator that doesn't wait for the peer's clock sends

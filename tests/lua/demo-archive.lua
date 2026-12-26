@@ -92,12 +92,14 @@ function TestDemoArchive:test_plays()
     -- Changes the number the library has at 0x80020004.
     local patch = program(3)
     DemoArchive.build(output, {
-        write('one.ps-exe', program(1)),
-        write('two.minipsf', psf(patch, '_lib=nope.psflib\n_lib=./song.psflib\n_lib3=ignored\ntitle=Two\ngame=Game\nlength=0:00.2\nfade=0.1')),
+        write('one.ps-exe', program(1)), write('two.minipsf', psf(patch,
+                                                                  '_lib=nope.psflib\n_lib=./song.psflib\n_lib3=ignored\ntitle=Two\ngame=Game\nlength=0:00.2\nfade=0.1')),
         { file = write('three.psf', psf(program(4), 'title=Three')), title = 'Another title' },
     }, { title = 'Test' })
     -- Only what is in the archive is there from now on.
-    for _, name in ipairs { 'one.ps-exe', 'two.minipsf', 'song.psflib', 'three.psf' } do luv.fs_unlink(directory .. name) end
+    for _, name in ipairs { 'one.ps-exe', 'two.minipsf', 'song.psflib', 'three.psf' } do
+        luv.fs_unlink(directory .. name)
+    end
 
     Support.extra.addArchive(output)
     local player = DemoPlayers[NAME]
@@ -161,7 +163,8 @@ function TestDemoArchive:test_region()
 end
 
 function TestDemoArchive:test_descriptions()
-    local item = DemoArchive.describe(write('a.minipsf', psf(program(1), 'Title = A \ngame=B\nlength=1:02.5\nfade=3\n')))
+    local item =
+        DemoArchive.describe(write('a.minipsf', psf(program(1), 'Title = A \ngame=B\nlength=1:02.5\nfade=3\n')))
     lu.assertEquals(item.title, 'B - A')
     lu.assertEquals(item.seconds, 65.5)
     item = DemoArchive.describe(write('some.thing.exe', program(1)))
@@ -173,8 +176,7 @@ end
 function TestDemoArchive:test_lateAdvance()
     local output = directory .. 'late.zip'
     DemoArchive.build(output, {
-        write('one.ps-exe', program(7)),
-        { file = write('two.ps-exe', program(8)), seconds = 0.1 },
+        write('one.ps-exe', program(7)), { file = write('two.ps-exe', program(8)), seconds = 0.1 },
         write('three.ps-exe', program(9)),
     })
     Support.extra.addArchive(output)
@@ -260,7 +262,7 @@ end
 -- Everything can be written to this one, and nothing ends up there.
 function TestDemoArchive:test_fullDisk()
     if not luv.fs_stat('/dev/full') then return end
-    lu.assertErrorMsgContains("Can't write", DemoArchive.build, '/dev/full', { write('one.ps-exe', program(1)) })
+    lu.assertErrorMsgContains('Can\'t write', DemoArchive.build, '/dev/full', { write('one.ps-exe', program(1)) })
 end
 
 function TestDemoArchive:test_refuses()

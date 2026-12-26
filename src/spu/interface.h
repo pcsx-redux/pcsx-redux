@@ -215,12 +215,12 @@ class impl final : public SPUInterface {
             TransferManual = 0x0010,
             TransferDMAWrite = 0x0020,
             TransferDMARead = 0x0030,
-            IRQEnable = 1 << 6,             // 6 0=Disabled/Acknowledge, 1=Enabled; only when Bit15=1
-            ReverbMasterEnable = 1 << 7,    // 7 0=Disabled, 1=Enabled
-            NoiseStepMask = 0x0300,         // 9-8 0..03h = Step "4,5,6,7"
-            NoiseShiftMask = 0x3c00,        // 13-10 0..0Fh = Low .. High Frequency
-            Mute = 1 << 14,                 // 14 0=Mute, 1=Unmute
-            Enable = 1 << 15                // 15 0=Off, 1=On
+            IRQEnable = 1 << 6,           // 6 0=Disabled/Acknowledge, 1=Enabled; only when Bit15=1
+            ReverbMasterEnable = 1 << 7,  // 7 0=Disabled, 1=Enabled
+            NoiseStepMask = 0x0300,       // 9-8 0..03h = Step "4,5,6,7"
+            NoiseShiftMask = 0x3c00,      // 13-10 0..0Fh = Low .. High Frequency
+            Mute = 1 << 14,               // 14 0=Mute, 1=Unmute
+            Enable = 1 << 15              // 15 0=Off, 1=On
         };
     };
     // IRQ9 needs both bits: clearing either one drops the flag, and no match raises it.
@@ -255,9 +255,9 @@ class impl final : public SPUInterface {
     void mixChunk(int n);
     // Reads the voice's part in pitch modulation once, calls the matching
     // synthesizeVoice instantiation, and mixVoice().
-    void synthesizeChannel(int ch, SPUCHAN* voice, int n);
+    void synthesizeChannel(int ch, SPUCHAN *voice, int n);
     template <FModRole Role>
-    bool synthesizeVoice(int ch, SPUCHAN* voice, int n);
+    bool synthesizeVoice(int ch, SPUCHAN *voice, int n);
     void readVoice(int ch, SPUCHAN *voice);
     // The simpler interpolations hold one sample where the SPU's window has four.
     int readAhead() const { return settings.get<Interpolation>() >= 2 ? 0 : 3; }
@@ -266,8 +266,8 @@ class impl final : public SPUInterface {
     void triggerIrq();
     int takeOwed(SPUCHAN *voice);
     void walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *modulator);
-    void mixVoice(int ch, SPUCHAN* voice, int n, bool silent);
-    void captureVoice(int ch, const int16_t* samples, int n);
+    void mixVoice(int ch, SPUCHAN *voice, int n, bool silent);
+    void captureVoice(int ch, const int16_t *samples, int n);
     void writeCaptureBufferCD(int numbSamples);
     // Hands the mixed frames to the audio device. Blocks while the device ring is full; returns
     // false if the thread was asked to end while blocked.
@@ -287,7 +287,9 @@ class impl final : public SPUInterface {
     // polling. Both quantities are pure functions of elapsed samples, so evaluate
     // them against the reader's cycle on the CPU side instead. The mixer keeps
     // using its own live envelope.
-    uint16_t reconstructEnvelope(int ch, uint64_t cycle) { return reconstructEnvelope(ch, cycle, shownSample(ch, cycle)); }
+    uint16_t reconstructEnvelope(int ch, uint64_t cycle) {
+        return reconstructEnvelope(ch, cycle, shownSample(ch, cycle));
+    }
     // With the step of sample `last` as the last one.
     uint16_t reconstructEnvelope(int ch, uint64_t cycle, uint64_t last);
     // Before something the voice reads changes: with all that the mixer has read by then.
@@ -436,8 +438,8 @@ class impl final : public SPUInterface {
     // Slots of the per-voice sample buffer in a save state, after those of the interpolator. 0 in the first
     // for a state that has none of it.
     static constexpr int kUnheardSlot = 51;
-    void saveUnheard(int ch, Protobuf::Int32* sb) const;
-    void loadUnheard(int ch, const Protobuf::Int32* sb);
+    void saveUnheard(int ch, Protobuf::Int32 *sb) const;
+    void loadUnheard(int ch, const Protobuf::Int32 *sb);
 
     // Mixer thread: writes that are not due yet.
     struct LateWrite {
@@ -454,12 +456,12 @@ class impl final : public SPUInterface {
     };
     std::vector<LateWrite> m_late;
     std::vector<ReverbUnit::Write> m_reverbDue;
-    void applyLate(const LateWrite& write);
+    void applyLate(const LateWrite &write);
     void applyAddress(int ch, uint32_t r, uint16_t val);
     void applyLateWrites();
     void flushLateWrites();
     // The volume for what is heard at a sample.
-    static void stepVolume(VoiceVolume& volume, uint64_t sample) {
+    static void stepVolume(VoiceVolume &volume, uint64_t sample) {
         sample > kHeardAfter ? volume.step(sample - kHeardAfter) : volume.take();
     }
     uint64_t untilLateWrite(uint64_t n) const;
@@ -733,7 +735,7 @@ class impl final : public SPUInterface {
     // only in the first one is not keyed (SCPH-1001, 5501, 7001).
     struct Keys {
         std::array<uint16_t, 2> on = {}, off = {};  // voices 0 to 15, 16 to 23
-        uint16_t& half(uint32_t reg);
+        uint16_t &half(uint32_t reg);
     };
     // Mixer side: what the next look finds.
     Keys m_keys;

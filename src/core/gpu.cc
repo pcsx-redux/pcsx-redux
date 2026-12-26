@@ -591,7 +591,8 @@ uint32_t PCSX::GPU::gpuDmaChainSize(uint32_t addr, bool oneNode) {
             continue;
         }
         addr = nextAddr;
-    } while (!oneNode && !(addr & 0x800000));  // contrary to some documentation, the end-of-linked-list marker is not actually
+    } while (!oneNode &&
+             !(addr & 0x800000));  // contrary to some documentation, the end-of-linked-list marker is not actually
     return size;  // 0xFF'FFFF any pointer with bit 23 set will do.
 }
 

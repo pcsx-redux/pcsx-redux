@@ -34,7 +34,7 @@ static constexpr uint32_t c_readoutEndsNext = 1 << 25;
 
 // Whether the voice's next fetch goes by its start address still.
 bool PCSX::SPU::impl::readsStartAddress(int ch) const {
-    const auto& adpcm = s_chan[ch].adpcm;
+    const auto &adpcm = s_chan[ch].adpcm;
     return m_envelopeCheckpoint[ch].keyedOn && adpcm.startupDelayActive() &&
            adpcm.keyOnAge() - adpcm.keyOnService() < AdpcmDecoder::kKeyOnStartReads;
 }
@@ -52,12 +52,12 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     flushLateWrites();
     settleKeys(PCSX::g_emulator->m_cpu->m_regs.cycle);
     for (unsigned ch = 0; ch < MAXCHAN; ch++) {
-        auto& cp = m_envelopeCheckpoint[ch];
+        auto &cp = m_envelopeCheckpoint[ch];
         const bool starts = readsStartAddress(ch);
         if (!starts && cp.lateStart.sample == UINT64_MAX && cp.lateLoop.sample == UINT64_MAX) continue;
         walkToMixer(ch, PCSX::g_emulator->m_cpu->m_regs.cycle);
         // What is still to come, the mixer has just got.
-        for (auto* late : {&cp.lateStart, &cp.lateLoop}) {
+        for (auto *late : {&cp.lateStart, &cp.lateLoop}) {
             if (late->sample != UINT64_MAX) late->sample = m_mixPos;
         }
         takeLateAddresses(cp, m_mixPos);
@@ -154,9 +154,9 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
                     spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>());
     spu.get<SaveStates::SPUReverbCurrAddr>().value = m_reverb.rvb.CurrAddr;
 
-    const auto& xaState = xaResampler.state;
+    const auto &xaState = xaResampler.state;
     static_assert(XAResampler::kInputs == 32 && XAResampler::kSteps == 64);
-    auto put = [](auto& field, const auto& from) {
+    auto put = [](auto &field, const auto &from) {
         field.count = std::size(from);
         for (unsigned i = 0; i < std::size(from); i++) field.value[i].value = from[i];
     };
@@ -177,8 +177,8 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
 }
 
 // The noise is the same for all of them.
-void PCSX::SPU::impl::saveUnheard(int ch, Protobuf::Int32* sb) const {
-    const auto& unheard = m_unheard[ch];
+void PCSX::SPU::impl::saveUnheard(int ch, Protobuf::Int32 *sb) const {
+    const auto &unheard = m_unheard[ch];
     sb[kUnheardSlot].value = unheard.steps + 1;
     sb[kUnheardSlot + 1].value = unheard.state;
     for (int i = 0; i < kHeardAfter; i++) {
@@ -188,8 +188,8 @@ void PCSX::SPU::impl::saveUnheard(int ch, Protobuf::Int32* sb) const {
     }
 }
 
-void PCSX::SPU::impl::loadUnheard(int ch, const Protobuf::Int32* sb) {
-    auto& unheard = m_unheard[ch];
+void PCSX::SPU::impl::loadUnheard(int ch, const Protobuf::Int32 *sb) {
+    auto &unheard = m_unheard[ch];
     unheard = {};
     if (sb[kUnheardSlot].value) {
         unheard.steps = std::clamp(sb[kUnheardSlot].value - 1, 0, kHeardAfter);
@@ -202,7 +202,7 @@ void PCSX::SPU::impl::loadUnheard(int ch, const Protobuf::Int32* sb) {
         return;
     }
     // An older state: the voice as it is, for these samples too.
-    auto& voice = s_chan[ch];
+    auto &voice = s_chan[ch];
     for (int i = 0; i < kHeardAfter; i++) noiseLevel[i] = m_noise.getVal();
     if (!voice.data.get<Chan::On>().value || voice.adpcm.startupDelayActive()) return;
     for (int i = 0; i < kHeardAfter; i++) {
@@ -302,8 +302,8 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
 
     // Older states lack the XA resampler and the CD feed cycle, and load them as an SPU just opened
     // has them.
-    auto& xaState = xaResampler.state;
-    auto take = [](auto& to, const auto& field) {
+    auto &xaState = xaResampler.state;
+    auto take = [](auto &to, const auto &field) {
         for (unsigned i = 0; i < std::size(to); i++) to[i] = field.value[i].value;
     };
     take(xaState.left.inputs, spu.get<SaveStates::SPUXARingL>());
@@ -365,7 +365,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     // The sweeps the CPU side reads go on from here. The mixer is behind with their steps, by those that are
     // not heard yet.
     const uint64_t stepped = m_mixPos - std::min<uint64_t>(m_mixPos, kHeardAfter + 1);
-    for (auto& voice : s_chan) {
+    for (auto &voice : s_chan) {
         voice.volume.currentLeft(stepped);
         voice.volume.currentRight(stepped);
     }
@@ -375,7 +375,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     loadEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
     // Older states have the start of the block for a voice that is about to start in the middle of it.
     for (unsigned ch = 0; ch < MAXCHAN; ch++) {
-        auto& cp = m_envelopeCheckpoint[ch];
+        auto &cp = m_envelopeCheckpoint[ch];
         if (readsStartAddress(ch)) cp.keyOnBlock = cp.block = startAddress(ch);
     }
     const uint32_t on = spu.get<SaveStates::SPUKeysOn>().value, off = spu.get<SaveStates::SPUKeysOff>().value;
@@ -540,7 +540,8 @@ void PCSX::SPU::impl::saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &c
         out.get<SaveStates::ECPLoop>().value = cp.loop;
         out.get<SaveStates::ECPIgnoreLoop>().value = cp.ignoreLoop;
         out.get<SaveStates::ECPLeft>().value = cp.queued;
-        out.get<SaveStates::ECPReadout>().value = c_readoutPresent | (cp.endsNext ? c_readoutEndsNext : 0) | cp.lead << 16 | cp.group;
+        out.get<SaveStates::ECPReadout>().value =
+            c_readoutPresent | (cp.endsNext ? c_readoutEndsNext : 0) | cp.lead << 16 | cp.group;
         out.get<SaveStates::ECPPos>().value = cp.pos;
         out.get<SaveStates::ECPPitchStep>().value = cp.pitchStep;
         out.get<SaveStates::ECPEnded>().value = cp.ended;

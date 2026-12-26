@@ -24,9 +24,7 @@ local PATCHED, UNCACHED, SELF, LINK = 0x80100800, 0x80100880, 0x80100900, 0x8010
 
 local function word(address) return (address - BASE) / 4 end
 local function encode(code, address) return PCSX.Assembler.New():parse(code):compileToUint32Table(address or MAIN) end
-local function emit(address, code)
-    for i, v in ipairs(encode(code, address)) do ram[word(address) + i - 1] = v end
-end
+local function emit(address, code) for i, v in ipairs(encode(code, address)) do ram[word(address) + i - 1] = v end end
 
 local main, expected, names = {}, {}, {}
 local function add(code) main[#main + 1] = code end

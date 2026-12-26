@@ -56,7 +56,7 @@ bool DynaRecCPU::Init() {
     for (int page = 0; page < 0x80; page++) {
         // Get a pointer to the page of RAM blocks
         const auto pointer = &m_ramBlocks[(page % ramPages) * 0x4000];
-        m_recompilerLUT[page + 0x0000] = pointer;          // Map KUSEG, KSEG0 and KSEG1 RAM respectively
+        m_recompilerLUT[page + 0x0000] = pointer;  // Map KUSEG, KSEG0 and KSEG1 RAM respectively
         m_recompilerLUT[page + 0x8000] = pointer;
         m_recompilerLUT[page + 0xA000] = m_uncachedEntries;
     }
@@ -206,8 +206,8 @@ void DynaRecCPU::emitBlockLookup(Xbyak::Label& misaligned) {
     gen.mov(edx, ecx);                                // edx = pc
     gen.test(cl, 3);
     gen.jnz(misaligned, Xbyak::CodeGenerator::T_NEAR);
-    gen.shr(ecx, 16);                                 // ecx = pc >> 16
-    gen.and_(edx, 0xfffc);                            // edx = index into the recompiler LUT page, multiplied by 4
+    gen.shr(ecx, 16);       // ecx = pc >> 16
+    gen.and_(edx, 0xfffc);  // edx = index into the recompiler LUT page, multiplied by 4
 
     // Load base pointer to recompiler LUT page in rax
     // Using a single mov if possible
@@ -833,8 +833,9 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
         case 0x25:  // LHU
         case 0x22:  // LWL
         case 0x26:  // LWR
-            // A load into the same register in the delay slot cancels our pending load, so we emulate the delay and
-            // let the next load cancel it. LWL/LWR merge with the pending value instead, which never lands on its own.
+                    // A load into the same register in the delay slot cancels our pending load, so we emulate the delay
+                    // and let the next load cancel it. LWL/LWR merge with the pending value instead, which never lands
+                    // on its own.
         case 0x28:  // SB
         case 0x29:  // SH
         case 0x2a:  // SWL
