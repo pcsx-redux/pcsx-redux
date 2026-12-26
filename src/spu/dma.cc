@@ -214,7 +214,11 @@ void PCSX::SPU::impl::setTransferMode(uint16_t ctrl, uint64_t cycle) {
             if (t.kind == Transfer::Kind::Manual) t = {};
         }
         if (mode == ControlFlags::TransferDMARead) {
-            t = {Transfer::Kind::Read, cycle, Transfer::kFifoSize, 0, 0,
+            t = {Transfer::Kind::Read,
+                 cycle,
+                 Transfer::kFifoSize,
+                 0,
+                 0,
                  (spuAddr + Transfer::kFifoSize * 2) & Transfer::kAddressMask};
             t.landed = t.landing(t.count);
             t.since = cycle;

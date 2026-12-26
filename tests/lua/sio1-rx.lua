@@ -14,7 +14,6 @@
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-
 -- The receive side of SIO1, its handshake inputs and its interrupts, with this script as the peer
 -- of the SIO1 server (protobuf mode). The status values are what an SCPH-1001 and an SCPH-5501
 -- read in the same situations, except for cases 10 and 19: a cable has no burst, and can't leave.
@@ -143,9 +142,7 @@ local function expect(code, first, want)
 end
 
 -- Framed SIOPayload messages: a data transfer, or the DTR and RTS of the peer.
-local function send(str)
-    for i = 1, #str do client:write('\x05\x0a\x03\x0a\x01' .. str:sub(i, i)) end
-end
+local function send(str) for i = 1, #str do client:write('\x05\x0a\x03\x0a\x01' .. str:sub(i, i)) end end
 local function signal(rts)
     dsr = 1 - dsr
     client:write(string.char(6, 0x12, 4, 8, dsr, 0x10, rts or 1))
@@ -164,8 +161,7 @@ local cases = {
             asm('sh $zero, 0x1124($t0)') -- root counter 2 counts cycles
             ctrl(ON + RXIEN)
         end,
-    },
-    {
+    }, {
         peer = function()
             send(BURST)
             signal()
@@ -187,8 +183,7 @@ local cases = {
                 end
             end
         end,
-    },
-    {
+    }, {
         peer = function()
             send('abc')
             signal()
@@ -202,8 +197,7 @@ local cases = {
             irq()
         end,
         check = function() expect(12, 0, { 0x107, 0x61, 0x62, 0x63, 0x105 }) end,
-    },
-    {
+    }, {
         peer = function()
             send('abc')
             signal()
@@ -231,8 +225,7 @@ local cases = {
         check = function()
             expect(13, 0, { 0x307, 0x100, 0, 0x307, 0x100, 0x61, 0x307, 0x100, 0x62, 0x107, 0, 0x63, 0x105 })
         end,
-    },
-    {
+    }, {
         peer = function()
             send('d')
             signal()
@@ -249,8 +242,7 @@ local cases = {
             stat()
         end,
         check = function() expect(14, 0, { 0x107, 0, 0x307, 0x100, 0x64, 0x105 }) end,
-    },
-    {
+    }, {
         peer = function()
             send('12345678')
             signal()
@@ -260,8 +252,7 @@ local cases = {
             stat()
         end,
         check = function() expect(21, 0, { 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x105 }) end,
-    },
-    {
+    }, {
         -- The change waits as long as two of the bytes have no room.
         peer = function()
             local signals = {}
@@ -289,12 +280,7 @@ local cases = {
             expect(21, 0, { before, 0x30, 0x31, 0x80 - before })
             expect(21, 4, { 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x105 })
         end,
-    },
-    {
-        peer = function() signal() end,
-        guest = function() end,
-    },
-    {
+    }, { peer = function() signal() end, guest = function() end }, {
         peer = function() signal(0) end,
         guest = function()
             stat()
@@ -304,8 +290,7 @@ local cases = {
             stat()
         end,
         check = function() expect(15, 0, { 0x005, 0x004, 0x004 }) end,
-    },
-    {
+    }, {
         peer = function() signal() end,
         guest = function()
             stat()
@@ -316,8 +301,7 @@ local cases = {
         end,
         ready = function() return received:find('\x0a\x01', 1, true) end,
         check = function() expect(15, 0, { 0x100, 0x101, 0x105 }) end,
-    },
-    {
+    }, {
         guest = function()
             irq()
             data(0x7a)
@@ -333,8 +317,7 @@ local cases = {
             ctrl(ON + ACK)
         end,
         check = function() expect(20, 1, { 0x100, 0, 0x301, 0x100, 0x305, 0 }) end,
-    },
-    {
+    }, {
         guest = function()
             irq()
             stat(0x7ff)
@@ -346,8 +329,7 @@ local cases = {
             irq()
         end,
         check = function() expect(16, 1, { 0x185, 0x385, 0x100, 0x385, 0x100 }) end,
-    },
-    {
+    }, {
         peer = function() signal() end,
         guest = function()
             stat(0x7ff)
@@ -356,8 +338,7 @@ local cases = {
             irq()
         end,
         check = function() expect(16, 0, { 0x305, 0x105, 0 }) end,
-    },
-    {
+    }, {
         peer = function() signal() end,
         guest = function()
             stat(0x7ff)
@@ -365,8 +346,7 @@ local cases = {
             ctrl(ON + ACK)
         end,
         check = function() expect(16, 0, { 0x385, 0x100 }) end,
-    },
-    {
+    }, {
         peer = function()
             send(DIGITS)
             signal()
@@ -380,11 +360,8 @@ local cases = {
             stat()
             ctrl(ON - RXEN)
         end,
-        check = function()
-            expect(17, 0, { 0x117, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x39, 0x115, 0x105 })
-        end,
-    },
-    {
+        check = function() expect(17, 0, { 0x117, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x39, 0x115, 0x105 }) end,
+    }, {
         peer = function()
             send(DIGITS)
             signal()
@@ -404,8 +381,7 @@ local cases = {
                 end
             end
         end,
-    },
-    {
+    }, {
         peer = function()
             send(DIGITS)
             signal()
@@ -417,12 +393,7 @@ local cases = {
             stat()
         end,
         check = function() expect(18, 0, { 0x105 }) end,
-    },
-    {
-        peer = function() signal() end,
-        guest = function() end,
-    },
-    {
+    }, { peer = function() signal() end, guest = function() end }, {
         peer = function()
             send(DIGITS)
             signal(0)
@@ -439,8 +410,7 @@ local cases = {
             for c in received:gmatch('\x0a\x01(.)') do sent = sent .. c end
             if sent ~= 'yz' then return fail(15, 'CTS on sent %q', sent) end
         end,
-    },
-    {
+    }, {
         peer = function()
             send('ab')
             dsr = 1

@@ -25,6 +25,7 @@
 #include <array>
 #include <cassert>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -40,15 +41,15 @@
 #include "spu/interface.h"
 #include "tracy/Tracy.hpp"
 
-#define HOST_REG_CACHE_OFFSET(x) ((uintptr_t)&m_hostRegisterCache[(x)] - (uintptr_t)this)
-#define GPR_OFFSET(x) ((uintptr_t)&m_regs.GPR.r[(x)] - (uintptr_t)this)
-#define COP0_OFFSET(x) ((uintptr_t)&m_regs.CP0.r[(x)] - (uintptr_t)this)
-#define PC_OFFSET ((uintptr_t)&m_regs.pc - (uintptr_t)this)
-#define LO_OFFSET ((uintptr_t)&m_regs.GPR.n.lo - (uintptr_t)this)
-#define HI_OFFSET ((uintptr_t)&m_regs.GPR.n.hi - (uintptr_t)this)
-#define CYCLE_OFFSET ((uintptr_t)&m_regs.cycle - (uintptr_t)this)
-#define MULDIV_READY_OFFSET ((uintptr_t)&m_regs.muldivReady - (uintptr_t)this)
-#define GTE_READY_OFFSET ((uintptr_t)&m_regs.gteReady - (uintptr_t)this)
+#define HOST_REG_CACHE_OFFSET(x) ((uintptr_t) & m_hostRegisterCache[(x)] - (uintptr_t)this)
+#define GPR_OFFSET(x) ((uintptr_t) & m_regs.GPR.r[(x)] - (uintptr_t)this)
+#define COP0_OFFSET(x) ((uintptr_t) & m_regs.CP0.r[(x)] - (uintptr_t)this)
+#define PC_OFFSET ((uintptr_t) & m_regs.pc - (uintptr_t)this)
+#define LO_OFFSET ((uintptr_t) & m_regs.GPR.n.lo - (uintptr_t)this)
+#define HI_OFFSET ((uintptr_t) & m_regs.GPR.n.hi - (uintptr_t)this)
+#define CYCLE_OFFSET ((uintptr_t) & m_regs.cycle - (uintptr_t)this)
+#define MULDIV_READY_OFFSET ((uintptr_t) & m_regs.muldivReady - (uintptr_t)this)
+#define GTE_READY_OFFSET ((uintptr_t) & m_regs.gteReady - (uintptr_t)this)
 
 #undef _PC_
 #undef _Op_
@@ -118,7 +119,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
   private:
     uint64_t m_hostRegisterCache[16];  // An array to backup non-volatile regs temporarily
 
-    DynarecCallback** m_recompilerLUT;
+    // The dispatcher has the address of this table in its code. A reset from a listener writes the dispatcher again
+    // while it runs, and comes back to it, so the table stays where it is and the code stays the same.
+    const std::unique_ptr<DynarecCallback*[]> m_recompilerLUTOwner = std::make_unique<DynarecCallback*[]>(0x10000);
+    DynarecCallback** const m_recompilerLUT = m_recompilerLUTOwner.get();
     DynarecCallback* m_ramBlocks;   // Pointers to compiled RAM blocks (If nullptr then this block needs to be compiled)
     DynarecCallback* m_biosBlocks;  // Pointers to compiled BIOS blocks
     DynarecCallback* m_dummyBlocks;  // This is where invalid pages will point

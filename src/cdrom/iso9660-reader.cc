@@ -44,7 +44,8 @@ PCSX::ISO9660Reader::ISO9660Reader(std::shared_ptr<CDRIso> iso) : m_iso(iso) {
         }
 
         uint8_t vd[7];
-        if ((pvdFile->readAt(vd, 7, 0) != 7) || (vd[1] != 'C') || (vd[2] != 'D') || (vd[3] != '0') || (vd[4] != '0') || (vd[5] != '1') || (vd[6] != 1)) {
+        if ((pvdFile->readAt(vd, 7, 0) != 7) || (vd[1] != 'C') || (vd[2] != 'D') || (vd[3] != '0') || (vd[4] != '0') ||
+            (vd[5] != '1') || (vd[6] != 1)) {
             // Malformed descriptor set: even if we already have the PVD, the
             // set is broken so we can't trust m_vdEnd.
             m_failed = true;

@@ -58,7 +58,10 @@ local function resumeFromMainLoop(co)
         timer:stop()
         timer:close()
         local ok, err = coroutine.resume(co)
-        if not ok then print(err) PCSX.quit(2) end
+        if not ok then
+            print(err)
+            PCSX.quit(2)
+        end
     end)
 end
 local function runFor(vsyncs)

@@ -17,9 +17,6 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#include "cdrom/cdriso.h"
-#include "core/cdrom.h"
-
 #include <string.h>
 
 #include <algorithm>
@@ -28,6 +25,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "cdrom/cdriso.h"
+#include "core/cdrom.h"
 
 namespace {
 

@@ -14,7 +14,6 @@
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-
 -- narrowArea(path, primitive, x1, y1, x2, y2) draws one primitive that covers
 -- or crosses the pixel at 40, 25 with the drawing area set to x1, y1 to x2, y2,
 -- both ends included. It writes the VRAM from 16, 8 to 79, 63 to path, one line

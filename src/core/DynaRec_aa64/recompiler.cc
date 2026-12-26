@@ -33,9 +33,6 @@ bool DynaRecCPU::Init() {
     // The amount of 64KB RAM pages. 0x80 with the ram expansion, 0x20 otherwise
     const int ramPages = m_ramSize >> 16;
 
-    // Split the 32-bit address space into 64KB pages, so 0x10000 pages in total
-    m_recompilerLUT = new DynarecCallback*[0x10000]();
-
     // Instructions need to be on 4-byte boundaries. So the amount of valid block entrypoints
     // in a region of memory is REGION_SIZE / 4
     m_ramBlocks = new DynarecCallback[m_ramSize / 4];
@@ -45,6 +42,7 @@ bool DynaRecCPU::Init() {
 
     gen.Reset();  // Reset code generator
 
+    // The 32-bit address space is split into 64KB pages, so 0x10000 pages in total
     for (int page = 0; page < 0x10000; page++) {  // Default all pages to dummy blocks
         m_recompilerLUT[page] = &m_dummyBlocks[0];
     }
@@ -55,7 +53,7 @@ bool DynaRecCPU::Init() {
     for (int page = 0; page < 0x80; page++) {
         // Get a pointer to the page of RAM blocks
         const auto pointer = &m_ramBlocks[(page % ramPages) * 0x4000];
-        m_recompilerLUT[page + 0x0000] = pointer;          // Map KUSEG, KSEG0 and KSEG1 RAM respectively
+        m_recompilerLUT[page + 0x0000] = pointer;  // Map KUSEG, KSEG0 and KSEG1 RAM respectively
         m_recompilerLUT[page + 0x8000] = pointer;
         m_recompilerLUT[page + 0xA000] = m_uncachedEntries;
     }
@@ -113,7 +111,6 @@ void DynaRecCPU::Reset() {
 }
 
 void DynaRecCPU::Shutdown() {
-    delete[] m_recompilerLUT;
     delete[] m_ramBlocks;
     delete[] m_biosBlocks;
     delete[] m_dummyBlocks;
@@ -308,7 +305,9 @@ void DynaRecCPU::emitDispatcher() {
     gen.Tst(w0, 0xff);
     gen.B(&done, eq);  // Exit
     jmp((void*)m_returnFromBlock);
-    gen.ready();   // Ready code buffer before emulator jumps into dispatcher for the first time
+    // Clear stale instruction cache contents.
+    __builtin___clear_cache(reinterpret_cast<char*>(m_dispatcher), gen.getCurr<char*>());
+    gen.ready();  // Ready code buffer before emulator jumps into dispatcher for the first time
 }
 
 // Look at the instruction after the load currently being compiled and work out whether it actually reads the
@@ -383,8 +382,9 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
         case 0x25:  // LHU
         case 0x22:  // LWL
         case 0x26:  // LWR
-            // A load into the same register in the delay slot cancels our pending load, so we emulate the delay and
-            // let the next load cancel it. LWL/LWR merge with the pending value instead, which never lands on its own.
+                    // A load into the same register in the delay slot cancels our pending load, so we emulate the delay
+                    // and let the next load cancel it. LWL/LWR merge with the pending value instead, which never lands
+                    // on its own.
         case 0x28:  // SB
         case 0x29:  // SH
         case 0x2a:  // SWL

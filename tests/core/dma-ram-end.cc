@@ -50,7 +50,7 @@ constexpr uint32_t c_words = 16;  // one block of 16 words: 16 bytes before the 
 constexpr uint32_t c_tail = 0x10;
 
 class DMARamEnd : public ::testing::Test {
-   protected:
+  protected:
     void SetUp() override {
         m_oldSystem = PCSX::g_system;
         m_oldEmulator = PCSX::g_emulator;
@@ -393,7 +393,7 @@ TEST_F(DMARamEnd, GpuBlockCountZeroIsTheMaximum) {
 // Four macroblocks of flat blocks, each luma block its own grey, in 32 words with padding: 512 words of
 // 15bpp picture. The same stream as nugget's tests/dma/ram-edge.
 class MDECRamEnd : public DMARamEnd {
-   protected:
+  protected:
     static constexpr uint32_t c_stream = 0x10200;
     static constexpr uint32_t c_picture = 0x20000;
     static constexpr uint32_t c_pictureWords = 512;
@@ -536,7 +536,7 @@ TEST_F(MDECRamEnd, SaveStateKeepsAHalfTakenMacroblock) {
 // Save states used to hold two registers and a position in the stream in RAM, and DMA0 ended together with the
 // DMA1 that took the last of the picture.
 class MDECOldSaveState : public MDECRamEnd {
-   protected:
+  protected:
     static constexpr uint32_t c_decode = 0x38000020;
     static constexpr uint32_t c_macroblockBytes = 24;  // In the stream.
 
@@ -630,7 +630,7 @@ TEST_F(MDECRamEnd, PictureTakenInTwoTransfers) {
         {0x00010010, 32, 0x001f0010, 480, "010101012222222222222222454545454545454567676767"},
         {0x00010020, 4, 0x00780004, 508, "1.1.1.1.1.1.1.1222222222222222245454545454545456"},
     };
-    for (auto& c : cases) {
+    for (auto &c : cases) {
         SCOPED_TRACE(testing::Message() << std::hex << c.bcr1 << " then " << c.bcr2);
         setUpMdec();
         memset(m_emulator->m_mem->m_wram + 0x40000, 0xa5, 0x2000);
@@ -686,7 +686,7 @@ TEST_F(MDECRamEnd, Picture24bppTakenInTwoTransfers) {
     EXPECT_EQ(m_hw->read32(0x1f801090), 0x40000u + 768 * 4);
     uint32_t grey[8];
     for (unsigned b = 0; b < 8; b++) grey[b] = wram32(0x40000 + 4 * ((b / 4) * 192 + (b & 2) * 48 + (b & 1) * 6));
-    for (auto& c : cases) {
+    for (auto &c : cases) {
         SCOPED_TRACE(testing::Message() << std::hex << c.bcr1 << " then " << c.bcr2);
         TearDown();
         SetUp();
@@ -860,7 +860,7 @@ TEST_F(DMARamEnd, PartialStoresLeaveFIFOsAlone) {
 // What DMA2 does without a DREQ, which is GP1(04h)=0, and with CHCR bits 28 and 29 (nugget tests/dma/edges,
 // SCPH-1000, 5501 and 7001). The words are GP0(E1h), read back as GPUSTAT bits 0-10.
 class DMA2Request : public DMARamEnd {
-   protected:
+  protected:
     static constexpr uint32_t c_list = 0x1000;
     static constexpr uint32_t c_nodes = 4;
 

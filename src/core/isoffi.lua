@@ -501,8 +501,7 @@ local function createIsoBuilderWrapper(wrapper)
             if type(track) ~= 'table' or track._builder ~= self then
                 error('createAudioFile: requires a track from addAudioTrack')
             end
-            return createDirTreeWrapper(C.hlCreateAudioFile(self._wrapper, parent._node, name, track:getNumber()),
-                                        self)
+            return createDirTreeWrapper(C.hlCreateAudioFile(self._wrapper, parent._node, name, track:getNumber()), self)
         end,
         -- The cue sheet of the disc. dataName is the file name of the data track.
         getCueSheet = function(self, dataName)
