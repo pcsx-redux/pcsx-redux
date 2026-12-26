@@ -1962,6 +1962,43 @@ void PCSX::GPU::Logged::editBlendFunction(Overlay &overlay, BlendFunction curren
     if (ImGui::Combo(_("Blending"), &function, names, 4)) overlay.blendFunction = BlendFunction(function);
 }
 
+// The type edits store a value only while it differs from the logged one, so setting it back is a revert.
+void PCSX::GPU::Logged::editBlend(Overlay &overlay, Blend current) {
+    bool semi = overlay.blend.value_or(current) == Blend::Semi;
+    if (ImGui::Checkbox(_("Semi-transparent"), &semi)) {
+        const Blend edited = semi ? Blend::Semi : Blend::Off;
+        if (edited == current) {
+            overlay.blend.reset();
+        } else {
+            overlay.blend = edited;
+        }
+    }
+}
+
+void PCSX::GPU::Logged::editShading(Overlay &overlay, Shading current) {
+    bool gouraud = overlay.shading.value_or(current) == Shading::Gouraud;
+    if (ImGui::Checkbox(_("Gouraud shading"), &gouraud)) {
+        const Shading edited = gouraud ? Shading::Gouraud : Shading::Flat;
+        if (edited == current) {
+            overlay.shading.reset();
+        } else {
+            overlay.shading = edited;
+        }
+    }
+}
+
+void PCSX::GPU::Logged::editModulation(Overlay &overlay, Modulation current) {
+    bool raw = overlay.modulation.value_or(current) == Modulation::Off;
+    if (ImGui::Checkbox(_("Raw texture"), &raw)) {
+        const Modulation edited = raw ? Modulation::Off : Modulation::On;
+        if (edited == current) {
+            overlay.modulation.reset();
+        } else {
+            overlay.modulation = edited;
+        }
+    }
+}
+
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
           PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::drawLogNode(unsigned itemIndex,
@@ -2051,16 +2088,21 @@ void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::drawLogNode(u
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
           PCSX::GPU::Modulation modulation>
 void PCSX::GPU::Poly<shading, shape, textured, blend, modulation>::drawEditor(Overlay &overlay) {
+    // A flat polygon made Gouraud starts every vertex at the flat colour.
+    const uint32_t flat = overlay.colors[0].value_or(colors[0]);
     for (unsigned i = 0; i < count; i++) {
         ImGui::PushID(i);
         ImGui::Separator();
         ImGui::Text(_("Vertex %i"), i);
-        if (colorEditable(i)) editColor(overlay, i, colors[i]);
+        if (colorEditable(i, &overlay)) editColor(overlay, i, shading == Shading::Flat ? flat : colors[i]);
         editXY(overlay, i, x[i], y[i]);
         ImGui::PopID();
     }
+    ImGui::Separator();
+    editShading(overlay, shading);
+    editBlend(overlay, blend);
     if constexpr (textured == Textured::Yes) {
-        ImGui::Separator();
+        editModulation(overlay, modulation);
         editBlendFunction(overlay, tpage.blendFunction);
     }
 }
@@ -2108,14 +2150,19 @@ void PCSX::GPU::Line<shading, lineType, blend>::drawLogNode(unsigned itemIndex, 
 
 template <PCSX::GPU::Shading shading, PCSX::GPU::LineType lineType, PCSX::GPU::Blend blend>
 void PCSX::GPU::Line<shading, lineType, blend>::drawEditor(Overlay &overlay) {
+    // A flat line made Gouraud starts every vertex at the flat colour.
+    const uint32_t flat = overlay.colors[0].value_or(colors[0]);
     for (unsigned i = 0; i < editableCount(); i++) {
         ImGui::PushID(i);
         ImGui::Separator();
         ImGui::Text(_("Vertex %i"), i);
-        if (colorEditable(i)) editColor(overlay, i, colors[i]);
+        if (colorEditable(i, &overlay)) editColor(overlay, i, shading == Shading::Flat ? flat : colors[i]);
         editXY(overlay, i, x[i], y[i]);
         ImGui::PopID();
     }
+    ImGui::Separator();
+    editShading(overlay, shading);
+    editBlend(overlay, blend);
 }
 
 template <PCSX::GPU::Size size, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend, PCSX::GPU::Modulation modulation>
@@ -2179,6 +2226,8 @@ void PCSX::GPU::Rect<size, textured, blend, modulation>::drawEditor(Overlay &ove
         editColor(overlay, 0, color);
     }
     editXY(overlay, 0, x, y);
+    ImGui::Separator();
+    editBlend(overlay, blend);
 }
 
 static float triangleArea(float x1, float x2, float x3, float y1, float y2, float y3) {

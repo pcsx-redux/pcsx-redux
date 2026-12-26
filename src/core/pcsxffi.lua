@@ -175,6 +175,9 @@ void setGPUDumpPlayerLogging(bool enabled);
 uint32_t getGPUDumpPlayerLoggedCount();
 const char* getGPUDumpPlayerNodeName(unsigned index);
 bool setGPUDumpPlayerNodeColor(unsigned index, unsigned vertex, uint32_t color);
+bool setGPUDumpPlayerNodeSemiTransparent(unsigned index, bool semi);
+bool setGPUDumpPlayerNodeGouraud(unsigned index, bool gouraud);
+bool setGPUDumpPlayerNodeRawTexture(unsigned index, bool raw);
 void clearGPUDumpPlayerNodeOverlay(unsigned index);
 void replayGPUDumpPlayer();
 LuaSlice* getGPUDumpPlayerVRAM();
@@ -545,6 +548,11 @@ PCSX = {
             setNodeColor = function(index, vertex, color)
                 return C.setGPUDumpPlayerNodeColor(index, vertex, color)
             end,
+            -- Draw the node as its semi-transparent, Gouraud-shaded or raw-textured sibling, or not. False
+            -- when the node has no such variant with the same fields.
+            setNodeSemiTransparent = function(index, semi) return C.setGPUDumpPlayerNodeSemiTransparent(index, semi) end,
+            setNodeGouraud = function(index, gouraud) return C.setGPUDumpPlayerNodeGouraud(index, gouraud) end,
+            setNodeRawTexture = function(index, raw) return C.setGPUDumpPlayerNodeRawTexture(index, raw) end,
             clearNodeOverlay = function(index) C.clearGPUDumpPlayerNodeOverlay(index) end,
             replay = function() C.replayGPUDumpPlayer() end,
             getVRAM = function() return Support.File._createSliceWrapper(C.getGPUDumpPlayerVRAM()) end,
