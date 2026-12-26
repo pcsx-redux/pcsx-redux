@@ -428,6 +428,39 @@ TEST_F(SPUTransfer, IRQ9FromATransferByHand) {
     }
 }
 
+// While the flag is up no other IRQ9 comes, so the CPU has nothing to wait for, whatever it writes meanwhile.
+// Only an acknowledge starts it again.
+TEST_F(SPUTransfer, NoEventsWhileTheIRQ9FlagStays) {
+    const auto scheduled = [&] { return m_emulator->m_cpu->isScheduled(PCSX::Schedule::SPUIRQ); };
+    address(c_area);
+    for (const uint16_t irq : {0, 0x100 >> 3}) {
+        SCOPED_TRACE(::testing::Message() << "IRQ address " << irq);
+        write(H_SPUirqAddr, irq);
+        for (unsigned round = 0; round < 3; round++) {
+            ctrl(0x40);
+            EXPECT_TRUE(scheduled());
+            samples(2);
+            for (unsigned s = 0; s < 520 && !(stat() & 0x40); s++) samples(1);
+            EXPECT_NE(stat() & 0x40, 0);
+            // The transfer mode changes, IRQ9 stays enabled.
+            ctrl(0x60);
+            EXPECT_FALSE(scheduled());
+            write(H_SPUirqAddr, irq);
+            EXPECT_FALSE(scheduled());
+            samples(2);
+            ctrl(0x40);
+            EXPECT_FALSE(scheduled());
+            samples(2);
+            EXPECT_NE(stat() & 0x40, 0);
+            // An acknowledge, and enabled again before the mixer has seen it.
+            ctrl(0);
+        }
+        ctrl(0);
+        samples(2);
+        EXPECT_EQ(stat() & 0x40, 0);
+    }
+}
+
 // The address is compared at rest as well: when either side of it is written, when IRQ9 is enabled, and
 // again after every acknowledge.
 TEST_F(SPUTransfer, IRQ9FromAnAddressAtRest) {

@@ -1173,7 +1173,7 @@ bool PCSX::SPU::impl::openWith(bool startThread) {
     m_keys = {};
     m_keysPending = false;
     m_keySlot = {};
-    m_ctrlWritesPending = 0;
+    m_irqAcksPending = 0;
     m_late.clear();
     m_sends = m_mixesLeft = m_mixesRight = false;
     m_noiseTaken = 0;
