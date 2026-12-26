@@ -4,8 +4,8 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 # 
 # Translators:
-# Rix, 2026
 # Daniel Nylander <po@danielnylander.se>, 2026
+# Rix, 2026
 # 
 #, fuzzy
 msgid ""
@@ -13,7 +13,7 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "PO-Revision-Date: 2021-03-27 04:53+0000\n"
-"Last-Translator: Daniel Nylander <po@danielnylander.se>, 2026\n"
+"Last-Translator: Rix, 2026\n"
 "Language-Team: Swedish (https://app.transifex.com/grumpycoders/teams/99251/sv/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -1086,7 +1086,7 @@ msgstr "8-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:364
 #, c-format
 msgid "8-bit read from unknown address: %8.8lx\n"
-msgstr "8-bitarsläsning från okänd adress: %8.8lx"
+msgstr "8-bitarsläsning från okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:393
 #, c-format
@@ -1126,7 +1126,7 @@ msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:702
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
-msgstr "8-bitars skrivning till okänd adress: %8.8lx"
+msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:727
 #, c-format
@@ -1136,7 +1136,7 @@ msgstr "16-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:757
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
-msgstr "16-bitars skrivning till okänd adress: %8.8lx"
+msgstr "16-bitars skrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:794 src/core/psxmem.cc:899
 #, c-format
@@ -1146,7 +1146,7 @@ msgstr "32-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:823
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
-msgstr "32-bitars skrivning till okänd adress: %8.8lx"
+msgstr "32-bitars skrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:1100
 #, c-format
@@ -4802,7 +4802,7 @@ msgid ""
 "Truncating.\n"
 msgstr ""
 "ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Förkortar "
-"den."
+"den.\n"
 
 #: src/gui/widgets/isobrowser.cc:947
 #, c-format
