@@ -26,14 +26,27 @@ SOFTWARE.
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "support/file.h"
 
 namespace PCSX {
+
+// A file in an archive can be named with a path which goes into it: "games/game.zip/disc 1/disc.cue".
+struct MemberPath {
+    std::filesystem::path archive;
+    std::string name;
+};
+// Nothing when no parent of this path is a file, which is the case of all other paths.
+std::optional<MemberPath> splitMemberPath(const std::filesystem::path& path);
+// Opens a file on disk, or in an archive.
+File* openFileOrMember(const std::filesystem::path& path);
 
 class ZipArchive {
   public:
@@ -53,11 +66,29 @@ class ZipArchive {
     }
     void listFiles(std::function<bool(std::string_view)> walker);
     void listDirectories(std::function<bool(std::string_view)> walker);
-    File *openFile(std::string path);
+    // Where the bytes of a member are in the archive.
+    struct Location {
+        size_t offset;
+        size_t compressedSize;
+        size_t size;
+        bool deflated;
+    };
+    // Nothing when there is no member with this name, or it can't be read. A member called "./file" is found as
+    // "file" too.
+    std::optional<Location> locate(std::string path);
+    // The member with this name, a FailedFile when there is none or it can't be read. Its file name is a path as
+    // above.
+    File* openFile(std::string path);
 
     std::filesystem::path archiveFilename() { return m_file->filename(); }
 
   private:
+    struct CompressedFile;
+    bool readCentralDirectory();
+    bool readCentralDirectory(size_t endPos);
+    static void readZip64Extra(std::string_view extra, CompressedFile& fileInfo);
+    bool readLocalHeaders();
+
     IO<File> m_file;
 
     struct CompressedFile {
@@ -69,14 +100,16 @@ class ZipArchive {
             if (name[pos] != '/') return false;
             return true;
         }
-        uint32_t offset;
-        uint32_t size;
-        uint32_t compressedSize;
+        uint64_t header;  // offset of the local file header
+        uint64_t size;
+        uint64_t compressedSize;
         std::string name;
-        bool compressed;
+        uint16_t method;
+        bool encrypted;
     };
 
     std::vector<CompressedFile> m_files;
+    std::unordered_map<std::string, size_t> m_index;  // by name and by its normal form, the first one of each
     bool m_failed = false;
 };
 

@@ -156,6 +156,7 @@ class UvThreadOp : public UvThreadOpListType::Node {
 
 class UvFile : public File, public UvThreadOp {
   public:
+    virtual ~UvFile();
     virtual ssize_t rSeek(ssize_t pos, int wheel) final override;
     virtual ssize_t rTell() final override { return m_ptrR; }
     virtual ssize_t wSeek(ssize_t pos, int wheel) final override;
@@ -177,6 +178,7 @@ class UvFile : public File, public UvThreadOp {
         return m_identity;
     }
     virtual File* dup() final override {
+        if (m_inflater) return dupDeflated();
         return m_download   ? new UvFile(m_filename.string(), DOWNLOAD_URL)
                : writable() ? new UvFile(m_filename, FileOps::READWRITE)
                             : new UvFile(m_filename);
@@ -191,6 +193,15 @@ class UvFile : public File, public UvThreadOp {
     // Open the existing file in read-write mode. Must exist.
     UvFile(const std::filesystem::path& filename, FileOps::ReadWrite)
         : UvFile(filename.u8string(), FileOps::READWRITE) {}
+    // Open the deflated member of an archive in read-only mode. It gets cached right away, as there is no
+    // other way to read it in any order, and reads wait for the cache to get where they are. The name is
+    // only what filename() returns.
+    struct Deflated {
+        size_t offset;
+        size_t compressedSize;
+        size_t size;
+    };
+    UvFile(const std::filesystem::path& archive, const Deflated& member, const std::filesystem::path& name);
     // Download a URL
     UvFile(const std::string_view& url, DownloadUrl) : UvFile(url, nullptr, nullptr, DOWNLOAD_URL) {}
     UvFile(const std::string_view& url, std::function<void()>&& completed, uv_loop_t* other, DownloadUrl);
@@ -227,6 +238,9 @@ class UvFile : public File, public UvThreadOp {
     void openwrapper(const char* filename, int flags);
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
+    ssize_t inflateCacheChunk(size_t size);
+    ssize_t readDeflated(void* dest, size_t size, size_t ptr);
+    File* dupDeflated();
     void waitDownload();
     void stopCaching(uv_loop_t* loop, bool error);
     virtual void downloadDone(CURLMsg* message) override;
@@ -263,6 +277,8 @@ class UvFile : public File, public UvThreadOp {
     uv_buf_t m_cacheBuf;
     uv_fs_t m_cacheReq;
     size_t m_cachePtr = 0;
+    struct Inflater;
+    std::unique_ptr<Inflater> m_inflater;
     // What m_cache can hold while a download fills it. Only touched from the uv thread.
     size_t m_cacheCapacity = 0;
     struct PendingCloseInfo {

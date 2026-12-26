@@ -316,6 +316,8 @@ class GUI final : public UI {
     // Back to the size the window has by default.
     void resetWindowSize();
     bool isMenuShown() const { return m_showMenu; }
+    // What Esc does.
+    void toggleMenu();
 
   private:
     void centreWindow();
@@ -473,6 +475,14 @@ class GUI final : public UI {
     Widgets::FileDialog<> m_openIsoFileDialog;
     Widgets::FileDialog<> m_openBinaryDialog;
     Widgets::FileDialog<> m_openArchiveDialog;
+
+    void pickDisc(std::vector<std::filesystem::path> &&discs) override;
+    void drawDiscPicker();
+    void drawArchivedDiscsMenu();
+    std::vector<std::filesystem::path> m_discsToPickFrom;
+    // The discs next to the one in the drive, and the archive this was read from.
+    std::vector<std::filesystem::path> m_archivedDiscs;
+    std::weak_ptr<CDRIso> m_archivedDiscsOf;
     Widgets::NamedSaveStates m_namedSaveStates = {settings.get<ShowNamedSaveStates>().value};
     Widgets::SaveStateThumbnail m_saveStateThumbnail;
     Widgets::Breakpoints m_breakpoints = {settings.get<ShowBreakpoints>().value};

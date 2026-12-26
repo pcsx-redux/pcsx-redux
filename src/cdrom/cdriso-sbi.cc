@@ -23,16 +23,12 @@
 #include <string_view>
 
 #include "cdrom/cdriso.h"
-#include "support/uvfile.h"
 
 bool PCSX::CDRIso::LoadSBI(const std::filesystem::path &filename) {
-    IO<File> sbihandle(new UvFile(filename));
+    IO<File> sbihandle(m_files.openSidecar(filename));
     char buffer[16];
 
     if (sbihandle->failed()) return false;
-    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-        sbihandle.asA<UvFile>()->startCaching();
-    }
 
     // init
     sbicount = 0;

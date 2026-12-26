@@ -19,7 +19,6 @@
 
 #include "cdrom/cdriso.h"
 #include "core/cdrom.h"
-#include "support/uvfile.h"
 
 // this function tries to get the .ccd file of the given .img
 // the necessary data is put into the ti (trackinformation)-array
@@ -35,10 +34,7 @@ bool PCSX::CDRIso::parseccd(const char *isofileString) {
     ccdname = isofile;
     ccdname.replace_extension("ccd");
 
-    fi.setFile(new UvFile(ccdname));
-    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-        fi.asA<UvFile>()->startCaching();
-    }
+    fi.setFile(m_files.open(ccdname));
     if (fi->failed()) return false;
 
     for (auto &i : m_ti) {

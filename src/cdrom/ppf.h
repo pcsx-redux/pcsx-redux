@@ -27,6 +27,7 @@
 #include <string_view>
 #include <utility>
 
+#include "cdrom/image-files.h"
 #include "support/hashtable.h"
 #include "supportpsx/iec-60908b.h"
 
@@ -37,7 +38,7 @@ class PPF {
     ~PPF() { clear(); }
     void clear() { m_patches.destroyAll(); }
     // given an input iso filename, attempt to load its corresponding ppf
-    bool load(std::filesystem::path iso);
+    bool load(std::filesystem::path iso, const ImageFiles& files = {});
     // given an input iso filename, create a new ppf1 file for it from memory patches
     void save(std::filesystem::path iso);
     // apply ppf patches to a sector

@@ -23,7 +23,9 @@
 
 #include <fstream>
 
+#include "cdrom/cdriso.h"
 #include "core/callstacks.h"
+#include "core/cdrom.h"
 #include "core/debug.h"
 #include "core/gpu.h"
 #include "core/pad.h"
@@ -175,4 +177,40 @@ void PCSX::UI::shellReached() {
         g_emulator->m_debug->updatedPC(regs.pc);
     }
     g_emulator->restartRewind();
+}
+
+void PCSX::UI::mountDisc(const std::filesystem::path& path) {
+    g_emulator->m_cdrom->setIso(new CDRIso(path));
+    g_emulator->m_cdrom->parseIso();
+}
+
+// Whatever runs waits for the lid to open and close again, a game and the BIOS alike.
+void PCSX::UI::swapDisc(const std::filesystem::path& path) {
+    auto iso = g_emulator->m_cdrom->getIso();
+    // Before anything has run, the disc is simply there.
+    const bool started = g_emulator->m_cpu && (g_emulator->m_cpu->m_regs.cycle != 0);
+    if (started && (g_system->running() || (iso && !iso->failed()))) g_emulator->m_cdrom->scheduleCloseLid();
+    mountDisc(path);
+}
+
+void PCSX::UI::openDiscImage(const std::filesystem::path& path) {
+    if (!openArchivedDisc(path)) mountDisc(path);
+}
+
+bool PCSX::UI::openArchivedDisc(const std::filesystem::path& archive) {
+    auto discs = ImageFiles::findDiscs(archive);
+    if (discs.empty()) return false;
+    if (discs.size() == 1) {
+        swapDisc(discs[0]);
+    } else {
+        pickDisc(std::move(discs));
+    }
+    return true;
+}
+
+void PCSX::UI::pickDisc(std::vector<std::filesystem::path>&& discs) {
+    g_system->log(LogClass::UI,
+                  "Taking the first of these discs. Another one can be opened with its path as it is here:\n");
+    for (auto& disc : discs) g_system->log(LogClass::UI, "  %s\n", disc.string());
+    mountDisc(discs[0]);
 }

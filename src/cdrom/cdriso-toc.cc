@@ -19,7 +19,6 @@
 
 #include "cdrom/cdriso.h"
 #include "core/cdrom.h"
-#include "support/uvfile.h"
 
 #include <string.h>
 
@@ -84,28 +83,19 @@ bool PCSX::CDRIso::parsetoc(const char *isofileStr) {
     tocname = isofile;
     tocname.replace_extension("toc");
 
-    fi.setFile(new UvFile(tocname));
-    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-        fi.asA<UvFile>()->startCaching();
-    }
+    fi.setFile(m_files.open(tocname));
     if (fi->failed()) {
         // try changing extension to .cue (to satisfy some stupid tutorials)
         tocname.replace_extension("cue");
         isToc = false;
-        fi.setFile(new UvFile(tocname));
-        if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-            fi.asA<UvFile>()->startCaching();
-        }
+        fi.setFile(m_files.open(tocname));
         if (fi->failed()) {
             // if filename is image.toc.bin, try removing .bin (for Brasero)
             tocname = isofile;
             isToc = true;
             tocname.replace_extension("");
             if (tocname.extension() == ".toc") {
-                fi.setFile(new UvFile(tocname));
-                if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-                    fi.asA<UvFile>()->startCaching();
-                }
+                fi.setFile(m_files.open(tocname));
                 if (fi->failed()) return false;
 
             } else {
@@ -190,15 +180,12 @@ bool PCSX::CDRIso::parsetoc(const char *isofileStr) {
                 m_ti[m_numtracks].length =
                     file->times.empty() ? lengthFrom(file->offset) : IEC60908b::MSF(file->times[0]);
             } else {
-                m_ti[m_numtracks].handle.setFile(new UvFile(filename / pathFromBytes(file->name)));
+                m_ti[m_numtracks].handle.setFile(m_files.open(filename / pathFromBytes(file->name)));
                 if (!file->times.empty()) {
                     m_ti[m_numtracks].length = IEC60908b::MSF(file->times[0]);
                 } else {
                     // no length means the whole file
                     m_ti[m_numtracks].length = IEC60908b::MSF(m_ti[m_numtracks].handle->size() / sector_size);
-                }
-                if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-                    m_ti[m_numtracks].handle.asA<UvFile>()->startCaching();
                 }
             }
         } else if (!strcmp(token, "FILE")) {
