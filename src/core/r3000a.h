@@ -360,7 +360,7 @@ class R3000Acpu {
     virtual std::vector<HostCode> getHostCode() { return {}; }
 
     // What runs the guest's code right now.
-    virtual const std::string& getName() { return m_name; }
+    virtual const std::string &getName() { return m_name; }
 
     std::map<uint32_t, std::string> m_symbols;
 
@@ -662,7 +662,8 @@ class R3000Acpu {
     }
     // A save state holds the load in flight the way the interpreter keeps it, in m_delayedLoadInfo. Compiled code uses
     // those fields for its own values, so a recompiler moves the load there only while a state is taken, and back out
-    // after one was put into it. A state the recompilers saved before they did this has leftovers there: not meaningful.
+    // after one was put into it. A state the recompilers saved before they did this has leftovers there: not
+    // meaningful.
     virtual void exportDelayedLoad() {}
     virtual void importDelayedLoad(bool meaningful) {}
 
@@ -775,7 +776,7 @@ Formula One 2001
     uint32_t *iCacheTag(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheAddr) + (addr & 0xff0) / 4; }
     // Which code each line holds, for whoever compiles code that has to know, see WasmJit::known(), or 0.
     // Everything that changes a line while the guest runs sets it to 0.
-    uint32_t& iCacheKnown(uint32_t addr) { return m_iCacheKnown[(addr >> 4) & 0xff]; }
+    uint32_t &iCacheKnown(uint32_t addr) { return m_iCacheKnown[(addr >> 4) & 0xff]; }
     uint32_t *iCacheLine(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheCode) + (addr & 0xff0) / 4; }
 
     // The BIOS ROM through KUSEG or KSEG0. KSEG1 is not cached.

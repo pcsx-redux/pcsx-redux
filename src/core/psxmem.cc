@@ -340,7 +340,8 @@ uint8_t PCSX::Memory::read8(uint32_t address, bool guest) {
         }
         [[likely]];
         const uint32_t offset = address & 0xffff;
-        if (loadFillsScratchpad(address)) [[unlikely]] fillScratchpad(address);
+        if (loadFillsScratchpad(address)) [[unlikely]]
+            fillScratchpad(address);
         return *(pointer + offset);
     } else if (takeBusError(address, false, guest)) [[unlikely]] {
         return busErrorRead(address, 1);
@@ -403,7 +404,8 @@ uint16_t PCSX::Memory::read16(uint32_t address, bool guest) {
         }
         [[likely]];
         const uint32_t offset = address & 0xffff;
-        if (loadFillsScratchpad(address)) [[unlikely]] fillScratchpad(address);
+        if (loadFillsScratchpad(address)) [[unlikely]]
+            fillScratchpad(address);
         return SWAP_LEu16(*(uint16_t *)(pointer + offset));
     } else if (takeBusError(address, false, guest)) [[unlikely]] {
         return busErrorRead(address, 2);
@@ -513,7 +515,8 @@ uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
         [[likely]];
         const uint32_t offset = address & 0xffff;
         const bool isLoad = guest || (readType == ReadType::Data);
-        if (isLoad && loadFillsScratchpad(address)) [[unlikely]] fillScratchpad(address);
+        if (isLoad && loadFillsScratchpad(address)) [[unlikely]]
+            fillScratchpad(address);
         return SWAP_LEu32(*(uint32_t *)(pointer + offset));
     } else if ((readType == ReadType::Instr) && fetchFaults(address)) {
         g_emulator->m_cpu->fetchFaulted(address);
@@ -1090,7 +1093,7 @@ bool PCSX::Memory::inEmptyExpansion(uint32_t address) const {
 }
 
 void PCSX::Memory::emptyExpansionAccess(uint32_t address, bool write) {
-    const auto& debugSettings = g_emulator->settings.get<Emulator::SettingDebugSettings>();
+    const auto &debugSettings = g_emulator->settings.get<Emulator::SettingDebugSettings>();
     if (!debugSettings.get<Emulator::DebugSettings::EmptyExpansion>()) return;
     g_system->log(
         LogClass::CPU,

@@ -1143,22 +1143,22 @@ declare(disBASIC) {
 
 const PCSX::Disasm::TdisR3000AF PCSX::Disasm::s_disR3000A_COP2[] = {
     // Subset of disR3000F_COP2 (based on funct)
-    &Disasm::disNULL,  &Disasm::disRTPS,  &Disasm::disNULL,  &Disasm::disNULL,  // 00
-    &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNCLIP, &Disasm::disNULL,  // 04
-    &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 08
-    &Disasm::disOP,    &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 0c
-    &Disasm::disDPCS,  &Disasm::disINTPL, &Disasm::disMVMVA, &Disasm::disNCDS,  // 10
-    &Disasm::disCDP,   &Disasm::disNULL,  &Disasm::disNCDT,  &Disasm::disNULL,  // 14
-    &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNCCS,  // 18
-    &Disasm::disCC,    &Disasm::disNULL,  &Disasm::disNCS,   &Disasm::disNULL,  // 1c
-    &Disasm::disNCT,   &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 20
-    &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 24
-    &Disasm::disSQR,   &Disasm::disDCPL,  &Disasm::disDPCT,  &Disasm::disNULL,  // 28
-    &Disasm::disNULL,  &Disasm::disAVSZ3, &Disasm::disAVSZ4, &Disasm::disNULL,  // 2c
-    &Disasm::disRTPT,  &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 30
-    &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 34
-    &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 38
-    &Disasm::disNULL,  &Disasm::disGPF,   &Disasm::disGPL,   &Disasm::disNCCT,  // 3c
+    &Disasm::disNULL, &Disasm::disRTPS,  &Disasm::disNULL,  &Disasm::disNULL,  // 00
+    &Disasm::disNULL, &Disasm::disNULL,  &Disasm::disNCLIP, &Disasm::disNULL,  // 04
+    &Disasm::disNULL, &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 08
+    &Disasm::disOP,   &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 0c
+    &Disasm::disDPCS, &Disasm::disINTPL, &Disasm::disMVMVA, &Disasm::disNCDS,  // 10
+    &Disasm::disCDP,  &Disasm::disNULL,  &Disasm::disNCDT,  &Disasm::disNULL,  // 14
+    &Disasm::disNULL, &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNCCS,  // 18
+    &Disasm::disCC,   &Disasm::disNULL,  &Disasm::disNCS,   &Disasm::disNULL,  // 1c
+    &Disasm::disNCT,  &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 20
+    &Disasm::disNULL, &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 24
+    &Disasm::disSQR,  &Disasm::disDCPL,  &Disasm::disDPCT,  &Disasm::disNULL,  // 28
+    &Disasm::disNULL, &Disasm::disAVSZ3, &Disasm::disAVSZ4, &Disasm::disNULL,  // 2c
+    &Disasm::disRTPT, &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 30
+    &Disasm::disNULL, &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 34
+    &Disasm::disNULL, &Disasm::disNULL,  &Disasm::disNULL,  &Disasm::disNULL,  // 38
+    &Disasm::disNULL, &Disasm::disGPF,   &Disasm::disGPL,   &Disasm::disNCCT,  // 3c
 };
 
 declare(disCOP2) {

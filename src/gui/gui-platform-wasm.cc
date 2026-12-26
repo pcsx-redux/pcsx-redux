@@ -145,9 +145,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE double pcsxGetCycles() {
 }
 
 // Whether the menu bar is there, which Esc and the touch pad's MENU switch.
-extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsMenuShown() {
-    return PCSX::g_gui && PCSX::g_gui->isMenuShown();
-}
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsMenuShown() { return PCSX::g_gui && PCSX::g_gui->isMenuShown(); }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void pcsxToggleMenu() {
     if (PCSX::g_gui) PCSX::g_gui->toggleMenu();

@@ -171,7 +171,7 @@ local function hasStock(name)
 end
 
 local function loadModule(name, file, actualName, key)
-    if loading[key] then error("loop or previous error loading module '" .. name .. "'", 3) end
+    if loading[key] then error('loop or previous error loading module \'' .. name .. '\'', 3) end
     local func, msg = loadstring(file, '@' .. actualName)
     if not func then error(msg, 0) end
     local previousModule, previousPlaced, previousFile = loaded[name], placed[name], loadingFile[name]

@@ -1814,8 +1814,7 @@ void PCSX::GUI::drawArchivedDiscsMenu() {
     for (auto& disc : m_archivedDiscs) {
         const bool inDrive = disc == current;
         ImGui::PushID(&disc);
-        if (ImGui::MenuItem(discLabel(disc).c_str(), nullptr, inDrive) &&
-            !inDrive) {
+        if (ImGui::MenuItem(discLabel(disc).c_str(), nullptr, inDrive) && !inDrive) {
             swapDisc(disc);
         }
         ImGui::PopID();

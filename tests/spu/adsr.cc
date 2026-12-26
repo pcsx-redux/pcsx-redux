@@ -40,8 +40,8 @@ using PCSX::SPU::AdsrEnvelope;
 constexpr int c_peakSample = 2;  // 0x3800, 0x7000, 0x7fff
 constexpr int c_holdSamples = 2000;
 
-void program(AdsrEnvelope &env, int sustainLevel, int decayRate, int attackRate = 0) {
-    auto &ex = env.ex();
+void program(AdsrEnvelope& env, int sustainLevel, int decayRate, int attackRate = 0) {
+    auto& ex = env.ex();
     ex.get<PCSX::SPU::exAttackModeExp>().value = 0;
     ex.get<PCSX::SPU::exAttackRate>().value = attackRate;
     ex.get<PCSX::SPU::exDecayRate>().value = decayRate;
@@ -65,7 +65,7 @@ std::vector<int> trace(int sustainLevel, int decayRate, uint64_t start = 0) {
 }
 
 // Run-length view: the distinct successive values.
-std::vector<int> changes(const std::vector<int> &t) {
+std::vector<int> changes(const std::vector<int>& t) {
     std::vector<int> out;
     for (int v : t) {
         if (out.empty() || out.back() != v) out.push_back(v);
@@ -73,7 +73,7 @@ std::vector<int> changes(const std::vector<int> &t) {
     return out;
 }
 
-int lastChange(const std::vector<int> &t) {
+int lastChange(const std::vector<int>& t) {
     int last = 0;
     for (int i = 1; i < static_cast<int>(t.size()); i++) {
         if (t[i] != t[i - 1]) last = i;

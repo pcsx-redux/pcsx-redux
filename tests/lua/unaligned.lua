@@ -48,7 +48,8 @@ local operands = {
     swc2 = { '$rgb' },
 }
 -- What is added to the address of the target in the base register, and the offset in the instruction.
-local addresses = { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 }, { 0, 1 }, { 0, 2 }, { 0, 3 }, { 1, 1 }, { 3, -1 }, { 2, -2 } }
+local addresses = { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 }, { 0, 1 }, { 0, 2 }, { 0, 3 }, { 1, 1 }, { 3, -1 },
+                    { 2, -2 } }
 
 local cases = {}
 for _, around in ipairs { 'plain', 'load', 'blockload', 'baseload', 'gtewrite', 'slot', 'condslot' } do

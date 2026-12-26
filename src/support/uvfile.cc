@@ -997,9 +997,7 @@ void PCSX::UvFile::startCaching(std::function<void()> &&completed, uv_loop_t *lo
         m_cacheBarrier.set_value();
         return;
     }
-    request([this](auto loop) {
-        afterWrites(m_pendingCloseInfo, [this, loop]() { readCacheChunk(loop); });
-    });
+    request([this](auto loop) { afterWrites(m_pendingCloseInfo, [this, loop]() { readCacheChunk(loop); }); });
 }
 
 void PCSX::UvFile::cacheCallbackSetup(std::function<void()> &&callbackDone, uv_loop_t *otherLoop) {

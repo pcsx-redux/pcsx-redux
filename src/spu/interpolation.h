@@ -102,7 +102,7 @@ class Interpolator {
     // The last `count` calls of advance(), one or two, should have been by these, the last one first. Only
     // before the next sample is taken. Returns how much more that is. The position can end up before samples already
     // taken, which getVal() still has.
-    int32_t advanceAgain(const int32_t* steps, int count) {
+    int32_t advanceAgain(const int32_t *steps, int count) {
         int32_t more = 0;
         for (int i = 0; i < count && m_advanced[i] != kNotAdvanced; i++) {
             more += steps[i] - m_advanced[i];
