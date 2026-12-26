@@ -34,9 +34,6 @@ bool DynaRecCPU::Init() {
     // The amount of 64KB RAM pages. 0x80 with the ram expansion, 0x20 otherwise
     const int ramPages = m_ramSize >> 16;
 
-    // Split the 32-bit address space into 64KB pages, so 0x10000 pages in total
-    m_recompilerLUT = new DynarecCallback*[0x10000]();
-
     // Instructions need to be on 4-byte boundaries. So the amount of valid block entrypoints
     // in a region of memory is REGION_SIZE / 4
     m_ramBlocks = new DynarecCallback[m_ramSize / 4];
@@ -46,6 +43,7 @@ bool DynaRecCPU::Init() {
 
     gen.resetAll();
 
+    // The 32-bit address space is split into 64KB pages, so 0x10000 pages in total
     for (int page = 0; page < 0x10000; page++) {  // Default all pages to dummy blocks
         m_recompilerLUT[page] = &m_dummyBlocks[0];
     }
@@ -103,7 +101,6 @@ bool DynaRecCPU::Init() {
 }
 
 void DynaRecCPU::Shutdown() {
-    delete[] m_recompilerLUT;
     delete[] m_ramBlocks;
     delete[] m_biosBlocks;
     delete[] m_dummyBlocks;

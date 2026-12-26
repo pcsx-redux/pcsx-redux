@@ -316,6 +316,17 @@ TEST(LuaEvents, ReentryFromCompiledFFI) {
     EXPECT_EQ(invoker.invoke(), 0);
 }
 
+TEST(LuaEvents, ResetFromVsyncInterpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/reset-in-vsync.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
+TEST(LuaEvents, ResetFromVsyncDynarec) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-dofile",
+                        "tests/lua/reset-in-vsync.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
+
 // A thorvg resolver, which is a Lua callback, called from a compiled setFrame. The tvg API only
 // exists with the GUI, so this needs a display: CI runs the suite under xvfb on Linux.
 #if defined(__linux__)
