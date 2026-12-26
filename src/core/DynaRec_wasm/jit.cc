@@ -127,22 +127,12 @@ struct Bytes {
 };
 
 // The imported functions, in the order of the module's import section.
-enum Import : uint32_t {
-    SlowRead,
-    SlowWrite,
-    MultLatency,
-    CheckLine,
-    LeaveLoading,
-    LeaveInSlot,
-    Gte,
-    GteTicks,
-    ImportCount
-};
+enum Import : uint32_t { SlowRead, SlowWrite, MultLatency, CheckLine, LeaveLoading, Gte, GteTicks, Leave, ImportCount };
 // Their types: number of i32 parameters, and whether they return an i32.
 constexpr struct {
     uint8_t params;
     bool result;
-} c_imports[ImportCount] = {{2, true}, {3, true}, {2, true}, {3, true}, {2, false}, {4, false}, {4, true}, {1, false}};
+} c_imports[ImportCount] = {{2, true}, {3, true}, {2, true}, {1, true}, {2, false}, {4, true}, {1, false}, {7, true}};
 
 // Locals. The first 34 hold guest registers, $zero's going unused.
 enum Local : uint32_t {
@@ -160,6 +150,7 @@ enum Local : uint32_t {
     LastCode,  // The instruction before the current block, where there can be several
     LoadsAt,   // See Run
     StoresAt,
+    ExitAt,  // The number of a WasmJit::Exit
     LocalCount
 };
 
@@ -190,7 +181,7 @@ class Compiler {
         bool loops = false;   // Reached from a block it dominates
 
         // Emission.
-        unsigned label = 0, loopLabel = 0;
+        unsigned label = 0, loopLabel = 0, exitLabel = 0;
         // Guest registers, a bit each: all that may have changed since the fragment started, before the block and
         // by its end, and what the fragment reads from memory here.
         uint64_t before = 0, written = 0, loaded = 0;
@@ -236,8 +227,9 @@ class Compiler {
     // The most a fragment can hold, how much of that can be code that isn't on the way around a loop, and the
     // longest block, the number of them, and how deep it follows calls. Every place code is entered at gets its
     // own copy of what follows, so without a loop that is worth it a fragment had better be short: a slow
-    // processor spends its time fetching code that doesn't fit its caches.
-    static constexpr unsigned c_maxInstructions = 160, c_maxStraight = 16, c_maxBlock = 64, c_maxBlocks = 48,
+    // processor spends its time fetching code that doesn't fit its caches, and when a game loads a new level, the
+    // browser takes seconds to compile it all.
+    static constexpr unsigned c_maxInstructions = 80, c_maxStraight = 16, c_maxBlock = 64, c_maxBlocks = 48,
                               c_maxDepth = 4;
 
     const WasmJit::Layout& m;
@@ -280,7 +272,6 @@ class Compiler {
     } m_gte;
     // Set while compiling the delay slot of a branch.
     struct Slot {
-        uint32_t branchPC;
         bool conditional;
         bool fromLink;
         std::optional<uint32_t> target;  // Otherwise in the Target local
@@ -612,7 +603,11 @@ class Compiler {
             op({Op::Block, c_void});
             m_blocks[i].label = m_depth;
         }
+        op({Op::Block, c_void});
+        m_blocks[index].exitLabel = m_depth;
         compileBlock(index);
+        op({End});
+        exits(m_blocks[index]);
         while (!after.empty()) {
             op({End});
             tree(after.back());
@@ -847,25 +842,16 @@ class Compiler {
         c32(value);
         local(LocalSet, l);
     }
+    // Nothing of the fragment ran yet.
+    bool atStart() const { return m_count == 0 && m_index == 0; }
     // Leaves the fragment between instructions m_count - 1 and m_count.
     void exitHere() {
-        if (m_count == 0 && m_index == 0) {
+        if (atStart()) {
             returns(m_started ? WasmJit::Result::CantStart : WasmJit::Result::NotRun);
             return;
         }
         exitState();
         storeConst(Store32, m.pc, currentPC());
-        if (m_slot) {
-            c32(m_slot->branchPC);
-            c32(m_slot->fromLink);
-            if (m_slot->conditional) {
-                local(LocalGet, Taken);
-            } else {
-                c32(1);
-            }
-            target(*m_slot);
-            call(LeaveInSlot);
-        }
         returns(WasmJit::Result::Stopped);
     }
     // After the delay slot of a branch that is taken.
@@ -882,6 +868,49 @@ class Compiler {
         } else {
             local(LocalGet, Target);
         }
+    }
+    // Does what exitHere() does, or exitBlock() if there is a slot, for what is rare. All of those in a block share
+    // the code, see exits().
+    void rareExit(const Slot* after) {
+        if (atStart()) {
+            exitHere();
+            return;
+        }
+        setLocal(ExitAt, m_jit.addExit(rareExitHere(after)));
+        branchOut(block().exitLabel);
+    }
+    WasmJit::Exit rareExitHere(const Slot* after) const {
+        using Result = WasmJit::Result;
+        const Result result = !after                          ? Result::Stopped
+                              : m_previous || gteWritesLeft() ? Result::BlockEndLoading
+                                                              : Result::BlockEnd;
+        const Slot* slot = after ? after : m_slot ? &*m_slot : nullptr;
+        WasmJit::Exit e{};
+        e.pc = currentPC();
+        e.code = m_count ? block().code[m_count - 1] : block().lastCode.value_or(0);
+        e.lastCode = !m_count && !block().lastCode;
+        e.target = slot ? slot->target.value_or(0) : 0;
+        e.targetLocal = slot && !slot->target;
+        e.cycles = m_cycles;
+        e.result = uint8_t(result);
+        e.owed = m_gte.queued ? std::min(m_gte.owed, 3u) : 0;
+        if (m_previous) {
+            e.loading = m_previous->reg;
+            e.secondLoad = m_previous->local == Load1;
+        }
+        e.slot = !after && slot;
+        e.conditional = slot && slot->conditional;
+        e.links = slot && slot->fromLink;
+        return e;
+    }
+    // Behind a block, where its rare exits get to. All registers that may have changed by the end of it are written
+    // back: those that haven't changed yet are in their locals too.
+    void exits(const Block& b) {
+        m_written = b.written;
+        writeBack();
+        for (uint32_t l : {ExitAt, Spent, Load0, Load1, Taken, Target, LastCode}) local(LocalGet, l);
+        call(Leave);
+        op({Return});
     }
     // Makes the machine whole, but for pc.
     void exitState() {
@@ -912,7 +941,7 @@ class Compiler {
     void leaveIf() {
         ifHint(false);
         op({If, c_void});
-        exitHere();
+        rareExit(nullptr);
         op({End});
     }
 
@@ -946,12 +975,21 @@ class Compiler {
         }
         ifHint(false);
         op({If, c_void});
-        c32(pc);
-        c32(line);
-        c32(std::min(4 - word, left));
+        auto exit = rareExitHere(nullptr);
+        exit.line = line;
+        exit.words = std::min(4 - word, left);
+        c32(m_jit.addExit(exit));
+        local(LocalTee, ExitAt);
         call(CheckLine);
         op({Eqz});
-        leaveIf();
+        ifHint(false);
+        op({If, c_void});
+        if (atStart()) {
+            exitHere();
+        } else {
+            branchOut(block().exitLabel);
+        }
+        op({End});
         op({End});
     }
     void compare(uint32_t address, unsigned first, unsigned words) {
@@ -1716,7 +1754,7 @@ class Compiler {
     void branch(uint32_t c) {
         const uint32_t op_ = c >> 26, funct = c & 0x3f;
         const uint32_t pc = currentPC();
-        Slot slot{.branchPC = pc, .conditional = false, .fromLink = false, .target = std::nullopt};
+        Slot slot{.conditional = false, .fromLink = false, .target = std::nullopt};
         const uint32_t link = pc + 8;
         std::optional<uint32_t> linkRegister;
         if (op_ == 0) {
@@ -1830,7 +1868,7 @@ class Compiler {
             op({Ne});
             ifHint(false);
             op({If, c_void});
-            exitBlock(slot);
+            rareExit(&slot);
             op({End});
         }
         spend();
@@ -1839,7 +1877,7 @@ class Compiler {
         op({GeS});
         ifHint(false);
         op({If, c_void});
-        exitBlock(slot);
+        rareExit(&slot);
         op({End});
         jump(to);
     }
@@ -2011,8 +2049,8 @@ void PCSX::WasmJit::compileQueue() {
     module.section(10, bodies);
     m_queue.erase(m_queue.begin(), m_queue.begin() + count);
     const uint32_t helpers[ImportCount] = {m_layout.slowRead,  m_layout.slowWrite,    m_layout.multLatency,
-                                           m_layout.checkLine, m_layout.leaveLoading, m_layout.leaveInSlot,
-                                           m_layout.gte,       m_layout.gteTicks};
+                                           m_layout.checkLine, m_layout.leaveLoading, m_layout.gte,
+                                           m_layout.gteTicks,  m_layout.leave};
     m_batches.push_back(std::move(batch));
     instantiate(m_batches.size() - 1, module.data, m_batches.back().slots, helpers, ImportCount);
 }

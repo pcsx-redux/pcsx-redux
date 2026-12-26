@@ -113,6 +113,7 @@ TEST_F(DeflatedMember, Damaged) {
     // More than deflate can do.
     auto large = member(packed, packed.size() * 2000);
     EXPECT_TRUE(large->failed());
+    large->waitCache();
     EXPECT_EQ(large->readAt(bytes, sizeof(bytes), 0), -1);
     // Not deflate at all: a block of the type which doesn't exist.
     packed[0] = '\x07';

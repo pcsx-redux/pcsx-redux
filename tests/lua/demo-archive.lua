@@ -208,6 +208,47 @@ function TestDemoArchive:test_playDuringTheReset()
     waitFor('the second item', function() return marker() == 11 end)
 end
 
+-- And so can another player.
+function TestDemoArchive:test_otherPlayerDuringTheReset()
+    local outputs = {}
+    for i, name in ipairs { 'a', 'b' } do
+        outputs[i] = directory .. name .. '.zip'
+        DemoArchive.build(outputs[i], { write(name .. '.ps-exe', program(13 + i)) })
+        Support.extra.addArchive(outputs[i])
+    end
+    local a, b = DemoPlayers.a, DemoPlayers.b
+    local function duringTheReset(callback)
+        local listener
+        listener = PCSX.Events.createEventListener('ExecutionFlow::Reset', function()
+            listener:remove()
+            callback()
+        end)
+    end
+    duringTheReset(b.play)
+    a.stop()
+    lu.assertTrue(b.playing)
+    waitFor('the item of the other player', function() return marker() == 15 end)
+    duringTheReset(b.play)
+    a.play()
+    lu.assertFalse(a.playing)
+    lu.assertTrue(b.playing)
+end
+
+-- The last one of this chain is too deep for the first item, and not for the second.
+function TestDemoArchive:test_deepLibraries()
+    for i = 0, 11 do write('p' .. i .. '.psf', psf(program(1), i < 11 and '_lib=p' .. (i + 1) .. '.psf' or '')) end
+    local output = directory .. 'deep.zip'
+    DemoArchive.build(output, { directory .. 'p0.psf', directory .. 'p10.psf' })
+    local file = Support.File.open(output)
+    local zip = tostring(file:read(file:size()))
+    file:close()
+    lu.assertNotNil(zip:find('p11.psf', 1, true))
+    -- Each one is in there once, in front of its data and in the directory.
+    local count = 0
+    for _ in zip:gmatch('PK\3\4') do count = count + 1 end
+    lu.assertEquals(count, 13)
+end
+
 -- The same RAM, at two addresses.
 function TestDemoArchive:test_twoSegments()
     write('low.psflib', psf(program(12, 0xa0030000), ''))

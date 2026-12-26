@@ -76,7 +76,10 @@ ssize_t PCSX::ZReader::read(void *dest_, size_t size) {
         m_filePtr = m_zstream.total_out;
     }
     if (m_hitEOF) return -1;
-    auto decompSome = [this](void *dest, ssize_t size) -> ssize_t {
+    // An empty block gives nothing and still moves on. No progress at all is the end of the data.
+    bool stuck = false;
+    auto decompSome = [this, &stuck](void *dest, ssize_t size) -> ssize_t {
+        const auto before = m_zstream.total_in;
         m_zstream.avail_out = size;
         m_zstream.next_out = reinterpret_cast<decltype(m_zstream.next_out)>(dest);
         if (!m_zstream.avail_in) {
@@ -92,6 +95,7 @@ ssize_t PCSX::ZReader::read(void *dest_, size_t size) {
         ssize_t delta = size - m_zstream.avail_out;
         m_filePtr += delta;
         if (res == Z_STREAM_END) m_hitEOF = true;
+        stuck = !delta && (m_zstream.total_in == before);
         return delta;
     };
     ssize_t ret = 0;
@@ -101,18 +105,40 @@ ssize_t PCSX::ZReader::read(void *dest_, size_t size) {
         ssize_t p = decompSome(dummy, toDump);
         if (p < 0) return p;
         dumpDelta -= p;
-        if (m_hitEOF || !p) break;
+        if (m_hitEOF || stuck) break;
     }
     while (size) {
         if (m_hitEOF) break;
         ssize_t p = decompSome(dest, size);
         if (p < 0) return p;
-        if (!p) break;
+        if (stuck) break;
         size -= p;
         ret += p;
         dest += p;
     }
 
+    return ret;
+}
+
+ssize_t PCSX::ZCache::read(void *dest_, size_t size) {
+    uint8_t *dest = reinterpret_cast<uint8_t *>(dest_);
+    const size_t end = m_ptr + std::min(size, m_size - m_ptr);
+    // Nothing comes after a short block: it's the last one, or the data ends too early.
+    while ((m_cached < end) && (m_cached % c_blockSize == 0)) {
+        auto block = std::make_unique<uint8_t[]>(c_blockSize);
+        const ssize_t got = m_file->read(block.get(), std::min(c_blockSize, m_size - m_cached));
+        if (got <= 0) break;
+        m_blocks.push_back(std::move(block));
+        m_cached += got;
+    }
+    ssize_t ret = 0;
+    while (m_ptr < std::min(end, m_cached)) {
+        const size_t offset = m_ptr % c_blockSize;
+        const size_t count = std::min(std::min(end, m_cached) - m_ptr, c_blockSize - offset);
+        memcpy(dest + ret, m_blocks[m_ptr / c_blockSize].get() + offset, count);
+        m_ptr += count;
+        ret += count;
+    }
     return ret;
 }
 

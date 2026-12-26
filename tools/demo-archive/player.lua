@@ -28,6 +28,8 @@ local player = { current = 1 }
 local pending, endsAt
 -- Another number for each time something starts or ends.
 local playback = 0
+-- The same for all the players there are, for each start.
+DemoPlayerStarts = DemoPlayerStarts or { count = 0 }
 -- How many of the resets going on were made here, as opposed to all others.
 local resets = 0
 
@@ -37,12 +39,16 @@ local function reset()
     resets = resets - 1
 end
 
+local function over() pending, endsAt, player.playing, playback = nil, nil, false, playback + 1 end
+
 local function boot(index)
     playback = playback + 1
-    local mine = playback
+    DemoPlayerStarts.count = DemoPlayerStarts.count + 1
+    local mine, start = playback, DemoPlayerStarts.count
     reset()
     -- A listener of the reset has started or stopped something else.
     if mine ~= playback then return end
+    if start ~= DemoPlayerStarts.count then return over() end
     pending, endsAt = index, nil
     PCSX.resumeEmulator()
 end
@@ -54,13 +60,11 @@ function player.play(index)
     boot(index)
 end
 
-local function over() pending, endsAt, player.playing, playback = nil, nil, false, playback + 1 end
-
 function player.stop()
     over()
-    local mine = playback
+    local mine, start = playback, DemoPlayerStarts.count
     reset()
-    if mine == playback then PCSX.pauseEmulator() end
+    if mine == playback and start == DemoPlayerStarts.count then PCSX.pauseEmulator() end
 end
 
 -- Goes around at both ends. When nothing plays, it only selects.

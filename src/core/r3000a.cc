@@ -43,6 +43,8 @@
 #include "core/spu.h"
 #include "fmt/format.h"
 #include "support/uvfile.h"
+#include "support/zfile.h"
+#include "support/zip.h"
 #include "supportpsx/memory.h"
 
 int PCSX::R3000Acpu::psxInit() {
@@ -211,6 +213,17 @@ std::optional<std::string> pcdrvBufferContents(std::string_view name) {
 
 }  // namespace
 
+PCSX::R3000Acpu::PCdrvFile* PCSX::R3000Acpu::openPCdrvMember(const std::string& filename, bool writable) {
+    auto& debugSettings = g_emulator->settings.get<Emulator::SettingDebugSettings>();
+    std::filesystem::path base = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
+    if (!m_pcdrvArchive || (m_pcdrvArchive->base != base)) m_pcdrvArchive.emplace(base, ArchiveDirectory::open(base));
+    auto& archive = m_pcdrvArchive->directory;
+    if (!archive) return nullptr;
+    IO<File> file(writable ? new FailedFile() : archive->openFile(filename));
+    if (file.isA<ZReader>()) file = IO<File>(new ZCache(file.asA<ZReader>()));
+    return new PCdrvFile(std::move(file), PCdrvFile::Kind::Member);
+}
+
 void PCSX::R3000Acpu::psxShutdown() { Shutdown(); }
 
 // CE holds bits 27-26 of the opcode that raised the exception, or that an interrupt was taken on. A data bus
@@ -307,8 +320,9 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     }
                     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
                     fd = m_availableFDs.front();
-                    auto file =
-                        m_pcdrvFiles.insert(fd, new PCdrvFile(basepath / pathFromBytes(filename), FileOps::TRUNCATE));
+                    auto member = openPCdrvMember(filename, true);
+                    auto file = m_pcdrvFiles.insert(
+                        fd, member ? member : new PCdrvFile(basepath / pathFromBytes(filename), FileOps::TRUNCATE));
                     file->m_relativeFilename = filename;
                     if ((*file)->failed()) {
                         regs.v0 = -1;
@@ -354,7 +368,9 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     PCdrvFiles::iterator file;
                     auto path = basepath / pathFromBytes(filename);
                     fd = m_availableFDs.front();
-                    if (regs.a2 == 0) {
+                    if (auto member = openPCdrvMember(filename, regs.a2 != 0)) {
+                        file = m_pcdrvFiles.insert(fd, member);
+                    } else if (regs.a2 == 0) {
                         file = m_pcdrvFiles.insert(fd, new PCdrvFile(path));
                     } else {
                         file = m_pcdrvFiles.insert(fd, new PCdrvFile(path, FileOps::READWRITE));
@@ -396,7 +412,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                         m_regs.pc.increment();
                         return false;
                     }
-                    if (filei->m_kind == PCdrvFile::Kind::Buffer) {
+                    if (filei->isBuffer()) {
                         // Unlike a file, the end of the buffer reads as 0 bytes, not as an error.
                         IO<File> file = *filei;
                         // Clamped first: read() allocates the size it is given.
@@ -467,7 +483,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                         m_regs.pc.increment();
                         return false;
                     }
-                    if ((filei->m_kind != PCdrvFile::Kind::File) && (filei->m_kind != PCdrvFile::Kind::Buffer)) {
+                    if ((filei->m_kind != PCdrvFile::Kind::File) && !filei->isBuffer()) {
                         regs.v0 = -1;
                         regs.v1 = -1;
                         m_regs.pc.increment();
@@ -566,7 +582,9 @@ void PCSX::R3000Acpu::restorePCdrvFile(const std::string& filename, uint16_t fd,
     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
     auto path = basepath / pathFromBytes(filename);
     PCdrvFile* file;
-    if (writable) {
+    if (auto member = openPCdrvMember(filename, writable)) {
+        file = member;
+    } else if (writable) {
         // Neither truncate nor append: the guest's writes go where its write position says.
         file = new PCdrvFile(path, FileOps::READWRITE);
         if ((*file)->failed()) {

@@ -80,6 +80,9 @@ class ZipArchive {
     // above.
     File* openFile(std::string path);
 
+    // Whether there is anything in this directory, which can go without a member of its own. "" is all of it.
+    bool hasDirectory(std::string_view path);
+
     std::filesystem::path archiveFilename() { return m_file->filename(); }
 
   private:
@@ -111,6 +114,21 @@ class ZipArchive {
     std::vector<CompressedFile> m_files;
     std::unordered_map<std::string, size_t> m_index;  // by name and by its normal form, the first one of each
     bool m_failed = false;
+};
+
+// An archive, or a directory in one, to open files from by their names in there.
+class ArchiveDirectory {
+  public:
+    // Nothing when this path is no file and doesn't go into one.
+    static std::optional<ArchiveDirectory> open(const std::filesystem::path& path);
+    bool exists() { return !m_archive.failed() && m_archive.hasDirectory(m_directory); }
+    // As ZipArchive::openFile() does, but the name can have "." and ".." in it. It can't leave the archive.
+    File* openFile(std::string name);
+
+  private:
+    ArchiveDirectory(MemberPath path);
+    ZipArchive m_archive;
+    std::string m_directory;  // "", or with a slash at its end
 };
 
 }  // namespace PCSX

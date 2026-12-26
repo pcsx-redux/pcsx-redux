@@ -108,3 +108,14 @@ TEST_F(ProfilerRevision, EveryClearBumpsIt) {
     p.clear();
     EXPECT_NE(p.revision(), once);
 }
+
+// The stacks are deleted, too: with ASan, a stack that is only taken out of the tree shows up as a leak.
+TEST_F(CallStackPaths, ResetDropsTheStacks) {
+    auto& cs = callStacks();
+    cs.offsetSP(0x801ffff0, -32);
+    cs.storeRA(0x801fffe8, 0x80010208);
+    ASSERT_TRUE(cs.hasCurrent());
+    PCSX::g_system->m_eventBus->signal(PCSX::Events::ExecutionFlow::Reset{true});
+    EXPECT_FALSE(cs.hasCurrent());
+    EXPECT_TRUE(cs.getCallstacks().empty());
+}
