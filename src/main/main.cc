@@ -243,8 +243,10 @@ static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
     checkPath("pcdrvbase", true, true);
 #if defined(_WIN32) || defined(_WIN64)
     // A plain GUI launch (no -stdout / -no-ui / -cli) has no console, so the stderr output above
-    // goes nowhere and the process would otherwise just exit with no visible trace of why.
-    if (!ok && GetConsoleWindow() == NULL) {
+    // goes nowhere and the process would otherwise just exit with no visible trace of why. A service has none
+    // with any of the three, and nobody there to close a message box.
+    const bool headless = args.has("stdout") || args.has("no-ui") || args.has("cli");
+    if (!ok && !headless && GetConsoleWindow() == NULL) {
         MessageBoxA(NULL, messages.c_str(), "pcsx-redux", MB_ICONERROR | MB_OK);
     }
 #endif

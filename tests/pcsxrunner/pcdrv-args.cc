@@ -21,6 +21,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <system_error>
 
 #include "gtest/gtest.h"
 #include "main/main.h"
@@ -60,7 +61,8 @@ TEST(PCdrvArgs, InAnArchive) {
     MainInvoker noBase("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-pcdrvbase",
                        "pcdrv-args.zip/other", "-loadexe", "pcdrv-args.zip/dir/pcdrv-args.ps-exe");
     EXPECT_NE(noBase.invoke(), 0);
-    std::filesystem::remove("pcdrv-args.zip");
+    std::error_code ec;
+    std::filesystem::remove("pcdrv-args.zip", ec);
 }
 
 TEST(PCdrvProbeOff, Interpreter) {
