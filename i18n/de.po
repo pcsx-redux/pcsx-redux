@@ -57,8 +57,8 @@ msgstr "Geladenes CD-Abbild: %s"
 msgid "There is no disc in %s, or none that can be read.\n"
 msgstr ""
 
-#: src/core/DynaRec_aa64/recompiler.h:375 src/core/DynaRec_x64/recompiler.h:526
-#: src/core/psxinterpreter.h:321
+#: src/core/DynaRec_aa64/recompiler.h:379 src/core/DynaRec_x64/recompiler.h:530
+#: src/core/psxinterpreter.h:322
 #, c-format
 msgid "Data bus error from 0x%08x\n"
 msgstr ""
@@ -152,22 +152,22 @@ msgstr ""
 msgid "Allocator tracker return"
 msgstr ""
 
-#: src/core/cdrom.cc:2274
+#: src/core/cdrom.cc:2275
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "CD-ROM-Bezeichnung: %.32s\n"
 
-#: src/core/cdrom.cc:2275
+#: src/core/cdrom.cc:2276
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "CD-ROM-ID: %.9s\n"
 
-#: src/core/cdrom.cc:2276
+#: src/core/cdrom.cc:2277
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "CD-ROM-EXE-Name: %.255s\n"
 
-#: src/core/cdrom.cc:2279
+#: src/core/cdrom.cc:2280
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
@@ -240,14 +240,14 @@ msgstr ""
 msgid "Breakpoint triggered: PC=0x%08x - Cause: %s %s\n"
 msgstr "Haltepunkt ausgelöst: PC=0x%08x - Ursache: %s %s\n"
 
-#: src/core/debug.cc:582
+#: src/core/debug.cc:581
 #, c++-format
 msgid ""
 "Write to a GPU linked list before the flip: {:08x}, in the node at {:08x}, "
 "sent from {:08x}{}{}"
 msgstr ""
 
-#: src/core/debug.cc:656 src/gui/widgets/assembly.cc:543
+#: src/core/debug.cc:655 src/gui/widgets/assembly.cc:543
 #: src/gui/widgets/assembly.cc:625
 msgid "Step Out"
 msgstr ""
@@ -316,78 +316,78 @@ msgstr ""
 msgid "GDB client"
 msgstr "GDB-Klient"
 
-#: src/core/gpu.cc:562 src/core/gpu.cc:1303 src/core/psxhw.h:147
+#: src/core/gpu.cc:562 src/core/gpu.cc:1304 src/core/psxhw.h:147
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/gpu.cc:567 src/core/gpu.cc:1308 src/core/psxhw.h:152
+#: src/core/gpu.cc:567 src/core/gpu.cc:1309 src/core/psxhw.h:152
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/gpu.cc:1943
+#: src/core/gpu.cc:1944
 msgid "Color"
 msgstr ""
 
-#: src/core/gpu.cc:1958 src/core/gpulogger.cc:588
+#: src/core/gpu.cc:1959 src/core/gpulogger.cc:588
 msgid "100% Back + 100% Front"
 msgstr "100% Rückseite + 100% Vorderseite"
 
-#: src/core/gpu.cc:1958 src/core/gpulogger.cc:591
+#: src/core/gpu.cc:1959 src/core/gpulogger.cc:591
 msgid "100% Back - 100% Front"
 msgstr "100% Rückseite - 100% Vorderseite"
 
-#: src/core/gpu.cc:1958 src/core/gpulogger.cc:585
+#: src/core/gpu.cc:1959 src/core/gpulogger.cc:585
 msgid "50% Back + 50% Front"
 msgstr "50% Rückseite + 50% Vorderseite"
 
-#: src/core/gpu.cc:1959 src/core/gpulogger.cc:594
+#: src/core/gpu.cc:1960 src/core/gpulogger.cc:594
 msgid "100% Back + 25% Front"
 msgstr "100% Rückseite + 25% Vorderseite"
 
-#: src/core/gpu.cc:1961
+#: src/core/gpu.cc:1962
 #, fuzzy
 msgid "Blending"
 msgstr "Mischung:"
 
-#: src/core/gpu.cc:1970 src/core/gpu.cc:2071
+#: src/core/gpu.cc:1971 src/core/gpu.cc:2072
 msgid "Shading: Flat"
 msgstr "Schattierung: Flach"
 
-#: src/core/gpu.cc:1973 src/core/gpu.cc:2074
+#: src/core/gpu.cc:1974 src/core/gpu.cc:2075
 msgid "Shading: Gouraud"
 msgstr "Schattierung: Gouraud"
 
-#: src/core/gpu.cc:1977
+#: src/core/gpu.cc:1978
 msgid "Textured"
 msgstr "Texturiert"
 
-#: src/core/gpu.cc:1980 src/core/gpu.cc:2077 src/core/gpu.cc:2131
+#: src/core/gpu.cc:1981 src/core/gpu.cc:2078 src/core/gpu.cc:2132
 msgid "Semi-transparency blending"
 msgstr "Halb-Transparenz-Mischung"
 
-#: src/core/gpu.cc:1997 src/core/gpu.cc:2056 src/core/gpu.cc:2113
+#: src/core/gpu.cc:1998 src/core/gpu.cc:2057 src/core/gpu.cc:2114
 #, c-format
 msgid "Vertex %i"
 msgstr "Punkt %i"
 
-#: src/core/gpu.cc:2021 src/core/gpu.cc:2102 src/core/gpu.cc:2144
+#: src/core/gpu.cc:2022 src/core/gpu.cc:2103 src/core/gpu.cc:2145
 #, c++-format
 msgid "Go to primitive##{}"
 msgstr "Gehe zu Primitiv##{}"
 
-#: src/core/gpu.cc:2029 src/core/gpu.cc:2154
+#: src/core/gpu.cc:2030 src/core/gpu.cc:2155
 #, c++-format
 msgid "Go to texture##{}"
 msgstr "Gehe zu Textur##{}"
 
-#: src/core/gpu.cc:2040 src/core/gpu.cc:2165
+#: src/core/gpu.cc:2041 src/core/gpu.cc:2166
 #, c++-format
 msgid "Go to CLUT##{}"
 msgstr "Gehe zu CLUT##{}"
 
-#: src/core/gpu.cc:2083
+#: src/core/gpu.cc:2084
 #, c-format
 msgid "Line %i"
 msgstr "Zeile %i"
@@ -976,7 +976,7 @@ msgstr ""
 msgid "Attempted to access COP3 from 0x%08x. Ignored\n"
 msgstr "Versuchter Zugriff auf COP3 von %08x. Ignoriert\n"
 
-#: src/core/psxinterpreter.h:409
+#: src/core/psxinterpreter.h:410
 #, c-format
 msgid ""
 "%s at 0x%08x reads GTE %s register %u as 0x%08x, before a write making it "
@@ -1062,107 +1062,107 @@ msgstr ""
 msgid "8-bit read from unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:363
+#: src/core/psxmem.cc:364
 #, c-format
 msgid "8-bit read from unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:392
+#: src/core/psxmem.cc:393
 #, c-format
 msgid "16-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:396
+#: src/core/psxmem.cc:397
 #, c-format
 msgid "16-bit read from unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:427
+#: src/core/psxmem.cc:429
 #, c-format
 msgid "16-bit read from unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:501 src/core/psxmem.cc:841
+#: src/core/psxmem.cc:503 src/core/psxmem.cc:844
 #, c-format
 msgid "32-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:505 src/core/psxmem.cc:845
+#: src/core/psxmem.cc:507 src/core/psxmem.cc:848
 #, c-format
 msgid "32-bit read from unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:542
+#: src/core/psxmem.cc:545
 #, c-format
 msgid "32-bit read from unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:670
+#: src/core/psxmem.cc:673
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:699
+#: src/core/psxmem.cc:702
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:724
+#: src/core/psxmem.cc:727
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:754
+#: src/core/psxmem.cc:757
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:791 src/core/psxmem.cc:896
+#: src/core/psxmem.cc:794 src/core/psxmem.cc:899
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:820
+#: src/core/psxmem.cc:823
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1097
+#: src/core/psxmem.cc:1100
 #, c-format
 msgid "Read from the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1097
+#: src/core/psxmem.cc:1100
 #, c-format
 msgid "Write to the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1167
+#: src/core/psxmem.cc:1170
 #, c++-format
 msgid "unknown BIOS ({:08x})"
 msgstr ""
 
-#: src/core/psxmem.cc:1283
+#: src/core/psxmem.cc:1286
 #, c-format
 msgid "MSAN system was already initialized.\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1309
+#: src/core/psxmem.cc:1312
 #, c-format
 msgid "Out of memory in MsanAlloc\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1333 src/core/psxmem.cc:1340
+#: src/core/psxmem.cc:1336 src/core/psxmem.cc:1343
 #, c-format
 msgid "Invalid pointer passed to MsanFree: %08x\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1362 src/core/psxmem.cc:1369
+#: src/core/psxmem.cc:1365 src/core/psxmem.cc:1372
 #, c-format
 msgid "Invalid pointer passed to MsanRealloc: %08x\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1412
+#: src/core/psxmem.cc:1415
 #, c-format
 msgid "Unregistered msan chain header at %08x\n"
 msgstr ""
@@ -1204,7 +1204,7 @@ msgid ""
 "bounds [0x%08x, 0x%08x], seen when the instruction at 0x%08x moved $sp\n"
 msgstr ""
 
-#: src/core/r3000a.h:827
+#: src/core/r3000a.h:828
 #, c-format
 msgid "Jump to unaligned address 0x%08x\n"
 msgstr ""
