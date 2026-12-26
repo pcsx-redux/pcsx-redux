@@ -25,6 +25,7 @@
 #include <array>
 #include <cassert>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -118,7 +119,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
   private:
     uint64_t m_hostRegisterCache[16];  // An array to backup non-volatile regs temporarily
 
-    DynarecCallback** m_recompilerLUT;
+    // The dispatcher has the address of this table in its code. A reset from a listener writes the dispatcher again
+    // while it runs, and comes back to it, so the table stays where it is and the code stays the same.
+    const std::unique_ptr<DynarecCallback*[]> m_recompilerLUTOwner = std::make_unique<DynarecCallback*[]>(0x10000);
+    DynarecCallback** const m_recompilerLUT = m_recompilerLUTOwner.get();
     DynarecCallback* m_ramBlocks;   // Pointers to compiled RAM blocks (If nullptr then this block needs to be compiled)
     DynarecCallback* m_biosBlocks;  // Pointers to compiled BIOS blocks
     DynarecCallback* m_dummyBlocks;  // This is where invalid pages will point
