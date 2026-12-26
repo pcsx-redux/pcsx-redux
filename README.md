@@ -180,7 +180,7 @@ The current discourse around generative AI is quite frankly exhausting, and I do
 Playing:
 - Recompilers for x86-64, arm64 and WebAssembly, and an interpreter.
 - A software renderer, which is the default, and an OpenGL one, still marked as alpha. OpenGL adds antialiasing. Both have linear filtering, wireframe drawing, 4:3 and 16:9 output, and output shaders you can edit in the program, with crt-lottes built in.
-- Disc images: bin/cue, iso, img with ccd, mds, toc, pbp, cbin and ecm. The sbi and sub files that copy-protected games need are read too, and so are PPF patches.
+- Disc images: bin/cue, iso, img with ccd, mds, toc, pbp, cbin and ecm. The sbi and sub files that copy-protected games need are read too, and so are PPF patches. All of it can be in a zip archive; with several discs in it, File > Discs switches between them during the game.
 - Digital, analog and DualShock controllers with rumble, and the PlayStation Mouse, played with any gamepad SDL knows, the keyboard or a mouse.
 - Memory cards, with a manager to copy and move saves, and to import and export cards. A PocketStation can take the place of a card (experimental).
 - Save states with thumbnails, rewind (off by default), and link cable play [over the network](https://pcsx-redux.consoledev.net/sio1_networking/).
@@ -197,6 +197,7 @@ Debugging and reverse engineering ([documentation](https://pcsx-redux.consoledev
 
 Making games:
 - Loads PS-EXE, ELF, CPE and PSF files directly.
+- A [builder](https://github.com/pcsx-redux/pcsx-redux/tree/main/tools/demo-archive) that packs programs and PSF tunes in one zip, with a list to play them from.
 - PCdrv, so a program can read and write files on the computer, without making a disc.
 - A profiler, an allocation tracker, and a check for the use of uninitialized memory. For programs made with [psyqo](https://github.com/pcsx-redux/nugget/tree/main/psyqo), our C++ SDK, there is a heap viewer and a second profiler too.
 - 8 MB of RAM as in development kits, and flash cartridges on the parallel port.
