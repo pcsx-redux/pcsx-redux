@@ -52,6 +52,12 @@ msgstr "Spur %.2d (%s) - Start %.2d:%.2d:%.2d, Länge %.2d:%.2d:%.2d\n"
 msgid "Loaded CD Image: %s"
 msgstr "Geladenes CD-Abbild: %s"
 
+#: src/core/DynaRec_aa64/recompiler.h:375 src/core/DynaRec_x64/recompiler.h:526
+#: src/core/psxinterpreter.h:321
+#, c-format
+msgid "Data bus error from 0x%08x\n"
+msgstr ""
+
 #: src/core/OpenGL_GPU/gpu_opengl.cc:667
 msgid "OpenGL GPU configuration"
 msgstr "OpenGL-GPU-Konfiguration"
@@ -141,22 +147,22 @@ msgstr ""
 msgid "Allocator tracker return"
 msgstr ""
 
-#: src/core/cdrom.cc:2290
+#: src/core/cdrom.cc:2271
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "CD-ROM-Bezeichnung: %.32s\n"
 
-#: src/core/cdrom.cc:2291
+#: src/core/cdrom.cc:2272
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "CD-ROM-ID: %.9s\n"
 
-#: src/core/cdrom.cc:2292
+#: src/core/cdrom.cc:2273
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "CD-ROM-EXE-Name: %.255s\n"
 
-#: src/core/cdrom.cc:2295
+#: src/core/cdrom.cc:2276
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
@@ -305,12 +311,12 @@ msgstr ""
 msgid "GDB client"
 msgstr "GDB-Klient"
 
-#: src/core/gpu.cc:562 src/core/gpu.cc:1303 src/core/psxhw.h:142
+#: src/core/gpu.cc:562 src/core/gpu.cc:1303 src/core/psxhw.h:147
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/gpu.cc:567 src/core/gpu.cc:1308 src/core/psxhw.h:147
+#: src/core/gpu.cc:567 src/core/gpu.cc:1308 src/core/psxhw.h:152
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr ""
@@ -896,7 +902,7 @@ msgstr ""
 msgid "Called msanGetChainPtr with invalid header pointer %8.8lx\n"
 msgstr ""
 
-#: src/core/psxhw.cc:884
+#: src/core/psxhw.cc:901
 #, c-format
 msgid "Called msanSetChainPtr with invalid header pointer %8.8lx\n"
 msgstr ""
@@ -916,42 +922,42 @@ msgstr ""
 msgid "Signed overflow in SUB instruction from 0x%08x!\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:590
+#: src/core/psxinterpreter.cc:588
 #, c-format
 msgid "Unaligned address 0x%08x in LH from 0x%08x\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:610
+#: src/core/psxinterpreter.cc:607
 #, c-format
 msgid "Unaligned address 0x%08x in LHU from 0x%08x\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:630
+#: src/core/psxinterpreter.cc:626
 #, c-format
 msgid "Unaligned address 0x%08x in LW from 0x%08x\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:707
+#: src/core/psxinterpreter.cc:699
 #, c-format
 msgid "Unaligned address 0x%08x in SH from 0x%08x\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:721
+#: src/core/psxinterpreter.cc:712
 #, c-format
 msgid "Unaligned address 0x%08x in SW from 0x%08x\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:877 src/core/r3000a.cc:629
+#: src/core/psxinterpreter.cc:841 src/core/r3000a.cc:631
 #, c-format
 msgid "Instruction bus error from 0x%08x\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:881 src/core/r3000a.cc:632
+#: src/core/psxinterpreter.cc:845 src/core/r3000a.cc:634
 #, c-format
 msgid "Encountered reserved opcode from 0x%08x, firing an exception\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:940
+#: src/core/psxinterpreter.cc:904
 #, c-format
 msgid ""
 "Attempted to use an invalid floating point instruction from 0x%08x. "
@@ -960,17 +966,12 @@ msgstr ""
 "Versuch eine ungültige Fließkomma-Instruktion zu verwenden von 0x%08x. "
 "Ignoriert.\n"
 
-#: src/core/psxinterpreter.cc:973
+#: src/core/psxinterpreter.cc:937
 #, c-format
 msgid "Attempted to access COP3 from 0x%08x. Ignored\n"
 msgstr "Versuchter Zugriff auf COP3 von %08x. Ignoriert\n"
 
-#: src/core/psxinterpreter.h:325
-#, c-format
-msgid "Data bus error from 0x%08x\n"
-msgstr ""
-
-#: src/core/psxinterpreter.h:414
+#: src/core/psxinterpreter.h:409
 #, c-format
 msgid ""
 "%s at 0x%08x reads GTE %s register %u as 0x%08x, before a write making it "
@@ -1076,87 +1077,87 @@ msgstr ""
 msgid "16-bit read from unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:500 src/core/psxmem.cc:829
+#: src/core/psxmem.cc:501 src/core/psxmem.cc:841
 #, c-format
 msgid "32-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:504 src/core/psxmem.cc:833
+#: src/core/psxmem.cc:505 src/core/psxmem.cc:845
 #, c-format
 msgid "32-bit read from unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:540
+#: src/core/psxmem.cc:542
 #, c-format
 msgid "32-bit read from unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:658
+#: src/core/psxmem.cc:670
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:687
+#: src/core/psxmem.cc:699
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:712
+#: src/core/psxmem.cc:724
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:742
+#: src/core/psxmem.cc:754
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:779 src/core/psxmem.cc:868
+#: src/core/psxmem.cc:791 src/core/psxmem.cc:896
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:808
+#: src/core/psxmem.cc:820
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1069
+#: src/core/psxmem.cc:1097
 #, c-format
 msgid "Read from the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1069
+#: src/core/psxmem.cc:1097
 #, c-format
 msgid "Write to the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1139
+#: src/core/psxmem.cc:1167
 #, c++-format
 msgid "unknown BIOS ({:08x})"
 msgstr ""
 
-#: src/core/psxmem.cc:1255
+#: src/core/psxmem.cc:1283
 #, c-format
 msgid "MSAN system was already initialized.\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1281
+#: src/core/psxmem.cc:1309
 #, c-format
 msgid "Out of memory in MsanAlloc\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1305 src/core/psxmem.cc:1312
+#: src/core/psxmem.cc:1333 src/core/psxmem.cc:1340
 #, c-format
 msgid "Invalid pointer passed to MsanFree: %08x\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1334 src/core/psxmem.cc:1341
+#: src/core/psxmem.cc:1362 src/core/psxmem.cc:1369
 #, c-format
 msgid "Invalid pointer passed to MsanRealloc: %08x\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1384
+#: src/core/psxmem.cc:1412
 #, c-format
 msgid "Unregistered msan chain header at %08x\n"
 msgstr ""
@@ -1198,7 +1199,7 @@ msgid ""
 "bounds [0x%08x, 0x%08x], seen when the instruction at 0x%08x moved $sp\n"
 msgstr ""
 
-#: src/core/r3000a.h:827
+#: src/core/r3000a.h:826
 #, c-format
 msgid "Jump to unaligned address 0x%08x\n"
 msgstr ""
@@ -1506,7 +1507,7 @@ msgstr "SPU-RAM"
 msgid "File"
 msgstr "Datei"
 
-#: src/gui/gui-menubar.cc:47 src/gui/gui.cc:125
+#: src/gui/gui-menubar.cc:47 src/gui/gui.cc:127
 #: src/gui/widgets/isobrowser.cc:631 src/gui/widgets/isobrowser.h:52
 msgid "Open Disk Image"
 msgstr "Scheiben-Abbild öffnen"
@@ -1675,7 +1676,7 @@ msgstr "SPU"
 msgid "PIO Cartridge"
 msgstr "PIO-Cartridge"
 
-#: src/gui/gui-menubar.cc:236 src/gui/gui.cc:1450
+#: src/gui/gui-menubar.cc:236 src/gui/gui.cc:1455
 msgid "Network"
 msgstr "Netzwerk"
 
@@ -1906,7 +1907,7 @@ msgstr "Kernel-Ereignisse"
 msgid "Kernel Handlers"
 msgstr "Kernel-Handler"
 
-#: src/gui/gui-menubar.cc:368 src/gui/gui.cc:1365
+#: src/gui/gui-menubar.cc:368 src/gui/gui.cc:1370
 msgid "Kernel Calls"
 msgstr "Kernel-Aufrufe"
 
@@ -1951,7 +1952,7 @@ msgstr "ImPlot-Demo anzeigen"
 msgid "Show UvFile information"
 msgstr "UvFile-Information anzeigen"
 
-#: src/gui/gui-menubar.cc:393 src/gui/gui.cc:1419
+#: src/gui/gui-menubar.cc:393 src/gui/gui.cc:1424
 msgid "About"
 msgstr "Über"
 
@@ -2059,218 +2060,218 @@ msgstr "Bildschirmaufnahme gespeichert nach {}\n"
 msgid "Failed to save screenshot"
 msgstr ""
 
-#: src/gui/gui.cc:126
+#: src/gui/gui.cc:128
 msgid "Open Binary"
 msgstr "Binärdatei öffnen"
 
-#: src/gui/gui.cc:127
+#: src/gui/gui.cc:129
 msgid "Open Archive"
 msgstr "Archiv öffnen"
 
-#: src/gui/gui.cc:388
+#: src/gui/gui.cc:391
 msgid "One argument needed to the setText* functions"
 msgstr ""
 
-#: src/gui/gui.cc:406
+#: src/gui/gui.cc:409
 msgid ""
 "The argument to the setText* functions need to be convertible to a string, "
 "or be a File object"
 msgstr ""
 
-#: src/gui/gui.cc:411
+#: src/gui/gui.cc:414
 #, c++-format
 msgid "Error compiling new shader code: {}"
 msgstr ""
 
-#: src/gui/gui.cc:552
+#: src/gui/gui.cc:555
 #, c++-format
 msgid "This state uses a different BIOS: {} replaces {}"
 msgstr ""
 
-#: src/gui/gui.cc:795
+#: src/gui/gui.cc:800
 msgid ""
 "Warning: OpenGL error reporting disabled. See About dialog for more "
 "information.\n"
 msgstr ""
 
-#: src/gui/gui.cc:806
+#: src/gui/gui.cc:811
 msgid "Main VRAM Viewer"
 msgstr "Haupt-VRAM-Betrachter"
 
-#: src/gui/gui.cc:807
+#: src/gui/gui.cc:812
 msgid "CLUT VRAM selector"
 msgstr "CLUT-VRAM-Wähler"
 
-#: src/gui/gui.cc:812
+#: src/gui/gui.cc:817
 msgid "Vram Viewer #"
 msgstr "Vram-Betrachter #"
 
-#: src/gui/gui.cc:1341
+#: src/gui/gui.cc:1346
 msgid "Logs"
 msgstr "Protokolle"
 
-#: src/gui/gui.cc:1347
+#: src/gui/gui.cc:1352
 msgid "Lua Console"
 msgstr "Lua-Konsole"
 
-#: src/gui/gui.cc:1353
+#: src/gui/gui.cc:1358
 msgid "Lua Inspector"
 msgstr "Lua-Inspektor"
 
-#: src/gui/gui.cc:1356
+#: src/gui/gui.cc:1361
 msgid "Lua Editor"
 msgstr "Lua-Editor"
 
-#: src/gui/gui.cc:1359
+#: src/gui/gui.cc:1364
 msgid "Kernel events"
 msgstr "Kernel-Ereignisse"
 
-#: src/gui/gui.cc:1362
+#: src/gui/gui.cc:1367
 msgid "Kernel handlers"
 msgstr "Kernel-Handler"
 
-#: src/gui/gui.cc:1368
+#: src/gui/gui.cc:1373
 msgid "Callstacks"
 msgstr "Aufrufstapel"
 
-#: src/gui/gui.cc:1371
+#: src/gui/gui.cc:1376
 #, fuzzy
 msgid "Profiler"
 msgstr "BIOS-Datei"
 
-#: src/gui/gui.cc:1377
+#: src/gui/gui.cc:1382
 msgid "Memory Card Manager"
 msgstr "Speicherkarten-Verwalter"
 
-#: src/gui/gui.cc:1381 src/gui/widgets/registers.cc:103
+#: src/gui/gui.cc:1386 src/gui/widgets/registers.cc:103
 msgid "Registers"
 msgstr "Register"
 
-#: src/gui/gui.cc:1385
+#: src/gui/gui.cc:1390
 msgid "Assembly"
 msgstr "Assembly"
 
-#: src/gui/gui.cc:1389
+#: src/gui/gui.cc:1394
 msgid "DynaRec Disassembler"
 msgstr "DynaRec-Disassembler"
 
-#: src/gui/gui.cc:1392
+#: src/gui/gui.cc:1397
 msgid "CPU Trace"
 msgstr "CPU-Trace"
 
-#: src/gui/gui.cc:1393
+#: src/gui/gui.cc:1398
 #, fuzzy
 msgid "Hardware Events"
 msgstr "Hardware-Register"
 
-#: src/gui/gui.cc:1396 src/gui/widgets/typed_debugger.cc:854
+#: src/gui/gui.cc:1401 src/gui/widgets/typed_debugger.cc:854
 #: src/gui/widgets/typed_debugger.cc:897 src/gui/widgets/typed_debugger.cc:950
 msgid "Breakpoints"
 msgstr "Haltepunkte"
 
-#: src/gui/gui.cc:1400
+#: src/gui/gui.cc:1405
 msgid "Patches"
 msgstr "Patches"
 
-#: src/gui/gui.cc:1404
+#: src/gui/gui.cc:1409
 msgid "Named Save States"
 msgstr "Benannte Speicherstände"
 
-#: src/gui/gui.cc:1408 src/gui/widgets/memory_observer.cc:476
+#: src/gui/gui.cc:1413 src/gui/widgets/memory_observer.cc:476
 #: src/gui/widgets/memory_observer.cc:482
 msgid "Memory Observer"
 msgstr "Speicher-Beobachter"
 
-#: src/gui/gui.cc:1412
+#: src/gui/gui.cc:1417
 msgid "MSAN Viewer"
 msgstr "MSAN-Betrachter"
 
-#: src/gui/gui.cc:1416 src/gui/widgets/typed_debugger.cc:1047
+#: src/gui/gui.cc:1421 src/gui/widgets/typed_debugger.cc:1047
 msgid "Typed Debugger"
 msgstr "Typisierter Debugger"
 
-#: src/gui/gui.cc:1423
+#: src/gui/gui.cc:1428
 msgid "Output Video"
 msgstr "Ausgabe-Video"
 
-#: src/gui/gui.cc:1428
+#: src/gui/gui.cc:1433
 msgid "Offscreen Render"
 msgstr "Offscreen-Render"
 
-#: src/gui/gui.cc:1434
+#: src/gui/gui.cc:1439
 msgid "PIO Cartridge Configuration"
 msgstr "PIO-Cartridge-Konfiguration"
 
-#: src/gui/gui.cc:1438
+#: src/gui/gui.cc:1443
 msgid "HW Registers"
 msgstr "HW-Register"
 
-#: src/gui/gui.cc:1442
+#: src/gui/gui.cc:1447
 msgid "SIO1 Debug"
 msgstr "SIO1-Debugger"
 
-#: src/gui/gui.cc:1446
+#: src/gui/gui.cc:1451
 msgid "ISO Browser"
 msgstr "ISO-Browser"
 
-#: src/gui/gui.cc:1452
+#: src/gui/gui.cc:1457
 msgid "Dalos Canvas"
 msgstr ""
 
-#: src/gui/gui.cc:1463
+#: src/gui/gui.cc:1468
 msgid "GPU Logger"
 msgstr "GPU-Logger"
 
-#: src/gui/gui.cc:1464
+#: src/gui/gui.cc:1469
 msgid "GPU Dump"
 msgstr "GPU-Dump"
 
-#: src/gui/gui.cc:1467
+#: src/gui/gui.cc:1472
 msgid "SPU Logger"
 msgstr "SPU-Logger"
 
-#: src/gui/gui.cc:1469
+#: src/gui/gui.cc:1474
 msgid "SPU Samples"
 msgstr "SPU-Proben"
 
-#: src/gui/gui.cc:1471
+#: src/gui/gui.cc:1476
 msgid "PSYQo Heap Viewer"
 msgstr "PSYQo-Heap-Betrachter"
 
-#: src/gui/gui.cc:1472
+#: src/gui/gui.cc:1477
 msgid "PSYQo Scope Profiler"
 msgstr ""
 
-#: src/gui/gui.cc:1473
+#: src/gui/gui.cc:1478
 msgid "Allocator Tracker"
 msgstr ""
 
-#: src/gui/gui.cc:1482
+#: src/gui/gui.cc:1487
 #, fuzzy
 msgid "PocketStation LCD"
 msgstr "Karte 1 Pocketstation"
 
-#: src/gui/gui.cc:1581
+#: src/gui/gui.cc:1586
 #, fuzzy
 msgid "Unknown controller"
 msgstr "Controller"
 
-#: src/gui/gui.cc:1583
+#: src/gui/gui.cc:1588
 #, c++-format
 msgid "Controller connected: {} (port {})"
 msgstr ""
 
-#: src/gui/gui.cc:1584
+#: src/gui/gui.cc:1589
 #, c++-format
 msgid "Controller disconnected: {} (port {})"
 msgstr ""
 
-#: src/gui/gui.cc:1588
+#: src/gui/gui.cc:1593
 #, fuzzy, c++-format
 msgid "Controller connected: {}"
 msgstr "Controller-Typ"
 
-#: src/gui/gui.cc:1588
+#: src/gui/gui.cc:1593
 #, c++-format
 msgid "Controller disconnected: {}"
 msgstr ""

@@ -51,6 +51,12 @@ msgstr "Spår %.2d (%s) – start %.2d:%.2d:%.2d, längd %.2d:%.2d:%.2d\n"
 msgid "Loaded CD Image: %s"
 msgstr "Inläst CD-avbildning: %s"
 
+#: src/core/DynaRec_aa64/recompiler.h:375 src/core/DynaRec_x64/recompiler.h:526
+#: src/core/psxinterpreter.h:321
+#, c-format
+msgid "Data bus error from 0x%08x\n"
+msgstr "Databussfel från 0x%08x\n"
+
 #: src/core/OpenGL_GPU/gpu_opengl.cc:667
 msgid "OpenGL GPU configuration"
 msgstr "OpenGL-GPU-konfiguration"
@@ -142,22 +148,22 @@ msgstr "Minnesallokeringsspårare"
 msgid "Allocator tracker return"
 msgstr "Retur från allokeringsspåraren"
 
-#: src/core/cdrom.cc:2290
+#: src/core/cdrom.cc:2271
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "CD-ROM-etikett: %.32s\n"
 
-#: src/core/cdrom.cc:2291
+#: src/core/cdrom.cc:2272
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "CD-ROM-ID: %.9s\n"
 
-#: src/core/cdrom.cc:2292
+#: src/core/cdrom.cc:2273
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "CD-ROM-EXE-namn: %.255s\n"
 
-#: src/core/cdrom.cc:2295
+#: src/core/cdrom.cc:2276
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
@@ -317,12 +323,12 @@ msgstr ""
 msgid "GDB client"
 msgstr "GDB-klient"
 
-#: src/core/gpu.cc:562 src/core/gpu.cc:1303 src/core/psxhw.h:142
+#: src/core/gpu.cc:562 src/core/gpu.cc:1303 src/core/psxhw.h:147
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr "GPU-DMA gick in i användbart men oinitierat MSan-minne: %8.8lx\n"
 
-#: src/core/gpu.cc:567 src/core/gpu.cc:1308 src/core/psxhw.h:147
+#: src/core/gpu.cc:567 src/core/gpu.cc:1308 src/core/psxhw.h:152
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr "GPU-DMA hamnade i otillgängligt MSan-minne: %8.8lx\n"
@@ -920,7 +926,7 @@ msgstr "Okänd 8-bitarskrivning i EXP1/PIO: %8.8lx\n"
 msgid "Called msanGetChainPtr with invalid header pointer %8.8lx\n"
 msgstr "msanGetChainPtr anropades med ogiltig pekare till rubriken %8.8lx\n"
 
-#: src/core/psxhw.cc:884
+#: src/core/psxhw.cc:901
 #, c-format
 msgid "Called msanSetChainPtr with invalid header pointer %8.8lx\n"
 msgstr "msanSetChainPtr anropades med ogiltig pekare till rubriken %8.8lx\n"
@@ -940,42 +946,42 @@ msgstr "Signerat heltalsöverflöde i ADD-instruktionen vid 0x%08x!\n"
 msgid "Signed overflow in SUB instruction from 0x%08x!\n"
 msgstr "Signerat heltalsöverflöde i SUB-instruktionen vid 0x%08x!\n"
 
-#: src/core/psxinterpreter.cc:590
+#: src/core/psxinterpreter.cc:588
 #, c-format
 msgid "Unaligned address 0x%08x in LH from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i LH från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:610
+#: src/core/psxinterpreter.cc:607
 #, c-format
 msgid "Unaligned address 0x%08x in LHU from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i LHU från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:630
+#: src/core/psxinterpreter.cc:626
 #, c-format
 msgid "Unaligned address 0x%08x in LW from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i LW från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:707
+#: src/core/psxinterpreter.cc:699
 #, c-format
 msgid "Unaligned address 0x%08x in SH from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i SH från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:721
+#: src/core/psxinterpreter.cc:712
 #, c-format
 msgid "Unaligned address 0x%08x in SW from 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i SW från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:877 src/core/r3000a.cc:629
+#: src/core/psxinterpreter.cc:841 src/core/r3000a.cc:631
 #, fuzzy, c-format
 msgid "Instruction bus error from 0x%08x\n"
 msgstr "Databussfel från 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:881 src/core/r3000a.cc:632
+#: src/core/psxinterpreter.cc:845 src/core/r3000a.cc:634
 #, c-format
 msgid "Encountered reserved opcode from 0x%08x, firing an exception\n"
 msgstr "En reserverad opkod påträffades vid 0x%08x och utlöste ett undantag\n"
 
-#: src/core/psxinterpreter.cc:940
+#: src/core/psxinterpreter.cc:904
 #, c-format
 msgid ""
 "Attempted to use an invalid floating point instruction from 0x%08x. "
@@ -984,17 +990,12 @@ msgstr ""
 "Försökte använda en ogiltig flyttalsinstruktion vid 0x%08x. Den "
 "ignorerades.\n"
 
-#: src/core/psxinterpreter.cc:973
+#: src/core/psxinterpreter.cc:937
 #, c-format
 msgid "Attempted to access COP3 from 0x%08x. Ignored\n"
 msgstr "Åtkomstförsök till COP3 vid 0x%08x ignorerades\n"
 
-#: src/core/psxinterpreter.h:325
-#, c-format
-msgid "Data bus error from 0x%08x\n"
-msgstr "Databussfel från 0x%08x\n"
-
-#: src/core/psxinterpreter.h:414
+#: src/core/psxinterpreter.h:409
 #, c-format
 msgid ""
 "%s at 0x%08x reads GTE %s register %u as 0x%08x, before a write making it "
@@ -1103,87 +1104,87 @@ msgstr "16-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 msgid "16-bit read from unknown address: %8.8lx\n"
 msgstr "16-bitars läsning från okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:500 src/core/psxmem.cc:829
+#: src/core/psxmem.cc:501 src/core/psxmem.cc:841
 #, c-format
 msgid "32-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr "32-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:504 src/core/psxmem.cc:833
+#: src/core/psxmem.cc:505 src/core/psxmem.cc:845
 #, c-format
 msgid "32-bit read from unusable msan memory: %8.8lx\n"
 msgstr "32-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:540
+#: src/core/psxmem.cc:542
 #, c-format
 msgid "32-bit read from unknown address: %8.8lx\n"
 msgstr "32-bitars läsning från okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:658
+#: src/core/psxmem.cc:670
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
 msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:687
+#: src/core/psxmem.cc:699
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
 msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:712
+#: src/core/psxmem.cc:724
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
 msgstr "16-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:742
+#: src/core/psxmem.cc:754
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
 msgstr "16-bitars skrivning till okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:779 src/core/psxmem.cc:868
+#: src/core/psxmem.cc:791 src/core/psxmem.cc:896
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
 msgstr "32-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
-#: src/core/psxmem.cc:808
+#: src/core/psxmem.cc:820
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
 msgstr "32-bitars skrivning till okänd adress: %8.8lx\n"
 
-#: src/core/psxmem.cc:1069
+#: src/core/psxmem.cc:1097
 #, c-format
 msgid "Read from the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1069
+#: src/core/psxmem.cc:1097
 #, c-format
 msgid "Write to the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1139
+#: src/core/psxmem.cc:1167
 #, c++-format
 msgid "unknown BIOS ({:08x})"
 msgstr ""
 
-#: src/core/psxmem.cc:1255
+#: src/core/psxmem.cc:1283
 #, c-format
 msgid "MSAN system was already initialized.\n"
 msgstr "MSAN-systemet har redan initierats.\n"
 
-#: src/core/psxmem.cc:1281
+#: src/core/psxmem.cc:1309
 #, c-format
 msgid "Out of memory in MsanAlloc\n"
 msgstr "Minnet tog slut i MsanAlloc\n"
 
-#: src/core/psxmem.cc:1305 src/core/psxmem.cc:1312
+#: src/core/psxmem.cc:1333 src/core/psxmem.cc:1340
 #, c-format
 msgid "Invalid pointer passed to MsanFree: %08x\n"
 msgstr "Ogiltig pekare skickades till MsanFree: %08x\n"
 
-#: src/core/psxmem.cc:1334 src/core/psxmem.cc:1341
+#: src/core/psxmem.cc:1362 src/core/psxmem.cc:1369
 #, c-format
 msgid "Invalid pointer passed to MsanRealloc: %08x\n"
 msgstr "Ogiltig pekare skickades till MsanRealloc: %08x\n"
 
-#: src/core/psxmem.cc:1384
+#: src/core/psxmem.cc:1412
 #, c-format
 msgid "Unregistered msan chain header at %08x\n"
 msgstr "Oregistrerad MSan-kedjerubrik vid %08x\n"
@@ -1230,7 +1231,7 @@ msgstr ""
 "inom stackens gränser [0x%08x, 0x%08x]; upptäcktes när instruktionen vid "
 "0x%08x flyttade $sp\n"
 
-#: src/core/r3000a.h:827
+#: src/core/r3000a.h:826
 #, fuzzy, c-format
 msgid "Jump to unaligned address 0x%08x\n"
 msgstr "Ojusterad adress 0x%08x i LH från 0x%08x\n"
@@ -1534,7 +1535,7 @@ msgstr "SPU-RAM"
 msgid "File"
 msgstr "Arkiv"
 
-#: src/gui/gui-menubar.cc:47 src/gui/gui.cc:125
+#: src/gui/gui-menubar.cc:47 src/gui/gui.cc:127
 #: src/gui/widgets/isobrowser.cc:631 src/gui/widgets/isobrowser.h:52
 msgid "Open Disk Image"
 msgstr "Öppna diskavbildning"
@@ -1703,7 +1704,7 @@ msgstr "SPU"
 msgid "PIO Cartridge"
 msgstr "PIO-kassett"
 
-#: src/gui/gui-menubar.cc:236 src/gui/gui.cc:1450
+#: src/gui/gui-menubar.cc:236 src/gui/gui.cc:1455
 msgid "Network"
 msgstr "Nätverk"
 
@@ -1925,7 +1926,7 @@ msgstr "Kärnhändelser"
 msgid "Kernel Handlers"
 msgstr "Kärnhanterare"
 
-#: src/gui/gui-menubar.cc:368 src/gui/gui.cc:1365
+#: src/gui/gui-menubar.cc:368 src/gui/gui.cc:1370
 msgid "Kernel Calls"
 msgstr "Kärnanrop"
 
@@ -1969,7 +1970,7 @@ msgstr "Visa ImPlot-demonstration"
 msgid "Show UvFile information"
 msgstr "Visa UvFile-information"
 
-#: src/gui/gui-menubar.cc:393 src/gui/gui.cc:1419
+#: src/gui/gui-menubar.cc:393 src/gui/gui.cc:1424
 msgid "About"
 msgstr "Om"
 
@@ -2077,19 +2078,19 @@ msgstr "Skärmbilden sparades i {}"
 msgid "Failed to save screenshot"
 msgstr "Det gick inte att spara skärmbilden"
 
-#: src/gui/gui.cc:126
+#: src/gui/gui.cc:128
 msgid "Open Binary"
 msgstr "Öppna binärfil"
 
-#: src/gui/gui.cc:127
+#: src/gui/gui.cc:129
 msgid "Open Archive"
 msgstr "Öppna arkiv"
 
-#: src/gui/gui.cc:388
+#: src/gui/gui.cc:391
 msgid "One argument needed to the setText* functions"
 msgstr "Ett argument krävs för setText*-funktionerna"
 
-#: src/gui/gui.cc:406
+#: src/gui/gui.cc:409
 msgid ""
 "The argument to the setText* functions need to be convertible to a string, "
 "or be a File object"
@@ -2097,17 +2098,17 @@ msgstr ""
 "Argumentet till setText*-funktionerna måste kunna konverteras till en sträng "
 "eller vara ett File-objekt"
 
-#: src/gui/gui.cc:411
+#: src/gui/gui.cc:414
 #, c++-format
 msgid "Error compiling new shader code: {}"
 msgstr "Det gick inte att kompilera den nya skuggprogramkoden: {}"
 
-#: src/gui/gui.cc:552
+#: src/gui/gui.cc:555
 #, c++-format
 msgid "This state uses a different BIOS: {} replaces {}"
 msgstr ""
 
-#: src/gui/gui.cc:795
+#: src/gui/gui.cc:800
 msgid ""
 "Warning: OpenGL error reporting disabled. See About dialog for more "
 "information.\n"
@@ -2115,180 +2116,180 @@ msgstr ""
 "Varning: felrapportering för OpenGL är inaktiverad. Se dialogrutan Om för "
 "mer information.\n"
 
-#: src/gui/gui.cc:806
+#: src/gui/gui.cc:811
 msgid "Main VRAM Viewer"
 msgstr "Huvudvisaren för VRAM"
 
-#: src/gui/gui.cc:807
+#: src/gui/gui.cc:812
 msgid "CLUT VRAM selector"
 msgstr "Väljare för CLUT i VRAM"
 
-#: src/gui/gui.cc:812
+#: src/gui/gui.cc:817
 msgid "Vram Viewer #"
 msgstr "VRAM-visare #"
 
-#: src/gui/gui.cc:1341
+#: src/gui/gui.cc:1346
 msgid "Logs"
 msgstr "Loggar"
 
-#: src/gui/gui.cc:1347
+#: src/gui/gui.cc:1352
 msgid "Lua Console"
 msgstr "Lua-konsol"
 
-#: src/gui/gui.cc:1353
+#: src/gui/gui.cc:1358
 msgid "Lua Inspector"
 msgstr "Lua-inspektör"
 
-#: src/gui/gui.cc:1356
+#: src/gui/gui.cc:1361
 msgid "Lua Editor"
 msgstr "Lua-redigerare"
 
-#: src/gui/gui.cc:1359
+#: src/gui/gui.cc:1364
 msgid "Kernel events"
 msgstr "Kärnhändelser"
 
-#: src/gui/gui.cc:1362
+#: src/gui/gui.cc:1367
 msgid "Kernel handlers"
 msgstr "Kärnhanterare"
 
-#: src/gui/gui.cc:1368
+#: src/gui/gui.cc:1373
 msgid "Callstacks"
 msgstr "Anropsstackar"
 
-#: src/gui/gui.cc:1371
+#: src/gui/gui.cc:1376
 msgid "Profiler"
 msgstr "Profilerare"
 
-#: src/gui/gui.cc:1377
+#: src/gui/gui.cc:1382
 msgid "Memory Card Manager"
 msgstr "Minneskortshanterare"
 
-#: src/gui/gui.cc:1381 src/gui/widgets/registers.cc:103
+#: src/gui/gui.cc:1386 src/gui/widgets/registers.cc:103
 msgid "Registers"
 msgstr "Register"
 
-#: src/gui/gui.cc:1385
+#: src/gui/gui.cc:1390
 msgid "Assembly"
 msgstr "Assemblerkod"
 
-#: src/gui/gui.cc:1389
+#: src/gui/gui.cc:1394
 msgid "DynaRec Disassembler"
 msgstr "DynaRec-disassembler"
 
-#: src/gui/gui.cc:1392
+#: src/gui/gui.cc:1397
 msgid "CPU Trace"
 msgstr "CPU-spårning"
 
-#: src/gui/gui.cc:1393
+#: src/gui/gui.cc:1398
 msgid "Hardware Events"
 msgstr "Maskinvaruhändelser"
 
-#: src/gui/gui.cc:1396 src/gui/widgets/typed_debugger.cc:854
+#: src/gui/gui.cc:1401 src/gui/widgets/typed_debugger.cc:854
 #: src/gui/widgets/typed_debugger.cc:897 src/gui/widgets/typed_debugger.cc:950
 msgid "Breakpoints"
 msgstr "Brytpunkter"
 
-#: src/gui/gui.cc:1400
+#: src/gui/gui.cc:1405
 msgid "Patches"
 msgstr "Speländringar"
 
-#: src/gui/gui.cc:1404
+#: src/gui/gui.cc:1409
 msgid "Named Save States"
 msgstr "Namngivna sparlägen"
 
-#: src/gui/gui.cc:1408 src/gui/widgets/memory_observer.cc:476
+#: src/gui/gui.cc:1413 src/gui/widgets/memory_observer.cc:476
 #: src/gui/widgets/memory_observer.cc:482
 msgid "Memory Observer"
 msgstr "Minnesobservatör"
 
-#: src/gui/gui.cc:1412
+#: src/gui/gui.cc:1417
 msgid "MSAN Viewer"
 msgstr "MSan-visare"
 
-#: src/gui/gui.cc:1416 src/gui/widgets/typed_debugger.cc:1047
+#: src/gui/gui.cc:1421 src/gui/widgets/typed_debugger.cc:1047
 msgid "Typed Debugger"
 msgstr "Felsökare för datatyper"
 
-#: src/gui/gui.cc:1423
+#: src/gui/gui.cc:1428
 msgid "Output Video"
 msgstr "Videoutmatning"
 
-#: src/gui/gui.cc:1428
+#: src/gui/gui.cc:1433
 msgid "Offscreen Render"
 msgstr "Rendera utanför bildskärmen"
 
-#: src/gui/gui.cc:1434
+#: src/gui/gui.cc:1439
 msgid "PIO Cartridge Configuration"
 msgstr "Konfiguration för PIO-kassett"
 
-#: src/gui/gui.cc:1438
+#: src/gui/gui.cc:1443
 msgid "HW Registers"
 msgstr "Maskinvaruregister"
 
-#: src/gui/gui.cc:1442
+#: src/gui/gui.cc:1447
 msgid "SIO1 Debug"
 msgstr "SIO1-felsökning"
 
-#: src/gui/gui.cc:1446
+#: src/gui/gui.cc:1451
 msgid "ISO Browser"
 msgstr "ISO-bläddrare"
 
-#: src/gui/gui.cc:1452
+#: src/gui/gui.cc:1457
 msgid "Dalos Canvas"
 msgstr "Dalos Canvas"
 
-#: src/gui/gui.cc:1463
+#: src/gui/gui.cc:1468
 msgid "GPU Logger"
 msgstr "GPU-loggare"
 
-#: src/gui/gui.cc:1464
+#: src/gui/gui.cc:1469
 msgid "GPU Dump"
 msgstr "GPU-dump"
 
-#: src/gui/gui.cc:1467
+#: src/gui/gui.cc:1472
 msgid "SPU Logger"
 msgstr "SPU-loggning"
 
-#: src/gui/gui.cc:1469
+#: src/gui/gui.cc:1474
 msgid "SPU Samples"
 msgstr "SPU-samplingar"
 
-#: src/gui/gui.cc:1471
+#: src/gui/gui.cc:1476
 msgid "PSYQo Heap Viewer"
 msgstr "PSYQo-visare för heapminnet"
 
-#: src/gui/gui.cc:1472
+#: src/gui/gui.cc:1477
 msgid "PSYQo Scope Profiler"
 msgstr "PSYQo-profilerare för kodavsnitt"
 
-#: src/gui/gui.cc:1473
+#: src/gui/gui.cc:1478
 msgid "Allocator Tracker"
 msgstr "Allokeringsspårare"
 
-#: src/gui/gui.cc:1482
+#: src/gui/gui.cc:1487
 msgid "PocketStation LCD"
 msgstr "PocketStation-skärm"
 
-#: src/gui/gui.cc:1581
+#: src/gui/gui.cc:1586
 msgid "Unknown controller"
 msgstr "Okänd handkontroll"
 
-#: src/gui/gui.cc:1583
+#: src/gui/gui.cc:1588
 #, c++-format
 msgid "Controller connected: {} (port {})"
 msgstr "Handkontroll ansluten: {} (port {})"
 
-#: src/gui/gui.cc:1584
+#: src/gui/gui.cc:1589
 #, c++-format
 msgid "Controller disconnected: {} (port {})"
 msgstr "Handkontroll frånkopplad: {} (port {})"
 
-#: src/gui/gui.cc:1588
+#: src/gui/gui.cc:1593
 #, c++-format
 msgid "Controller connected: {}"
 msgstr "Handkontroll ansluten: {}"
 
-#: src/gui/gui.cc:1588
+#: src/gui/gui.cc:1593
 #, c++-format
 msgid "Controller disconnected: {}"
 msgstr "Handkontroll frånkopplad: {}"
