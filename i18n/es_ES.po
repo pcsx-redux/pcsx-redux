@@ -157,22 +157,22 @@ msgstr "Rastreador de asignaciones"
 msgid "Allocator tracker return"
 msgstr "Retorno del rastreador de asignaciones"
 
-#: src/core/cdrom.cc:2275
+#: src/core/cdrom.cc:2351
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "Etiqueta de CD-ROM: %.32s\n"
 
-#: src/core/cdrom.cc:2276
+#: src/core/cdrom.cc:2352
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "ID de CD-ROM: %.9s\n"
 
-#: src/core/cdrom.cc:2277
+#: src/core/cdrom.cc:2353
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "Nombre de ejecutable del CD-ROM: %.255s\n"
 
-#: src/core/cdrom.cc:2280
+#: src/core/cdrom.cc:2356
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
