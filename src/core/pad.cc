@@ -44,7 +44,7 @@
 class PadsImpl : public PCSX::Pads {
   public:
     enum class InputType { Auto, Controller, Keyboard };
-    enum class PadType { Digital = 0, Analog, Mouse, Negcon, Gun, Guncon };
+    enum class PadType { Digital = 0, Analog, Mouse, Negcon, Gun, Guncon, DenshaDeGo };
 
     // Triggers are reported as axes by SDL but pad bindings treat them as
     // virtual buttons. INVALID is encoded as SDL_GAMEPAD_BUTTON_INVALID (-1) so
@@ -809,6 +809,11 @@ bool PadsImpl::Pad::isControllerButtonPressed(int button, const GamepadState& st
 }
 
 static constexpr float π(float fraction = 1.0f) { return fraction * M_PI; }
+
+// TODO: the Densha de GO! controller. These are stubs.
+uint16_t PCSX::Pads::denshaHandleWord(int position, uint16_t buttons) { return 0xffff; }
+int PCSX::Pads::denshaPositionFromAxis(int16_t axis) { return c_denshaNeutral; }
+int PCSX::Pads::denshaStep(int position, uint16_t before, uint16_t now) { return position; }
 
 void PadsImpl::Pad::getButtons() {
     PadData& pad = m_data;

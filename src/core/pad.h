@@ -59,6 +59,19 @@ class Pads {
     // Copies the bindings of a file into a pad's config, and keeps the config's own where the file has none.
     // Returns false, with the config untouched, if the file holds no bindings or one that isn't a number.
     static bool applyBindings(json& pad, const json& bindings);
+    // The one-handle Densha de GO! controller (TCPP-20001). Its handle has 15 positions, numbered here from
+    // EMERGENCY at 0, through B8 to B1 and N, to P5 at 14.
+    static constexpr int c_denshaEmergency = 0;
+    static constexpr int c_denshaNeutral = 9;
+    static constexpr int c_denshaLast = 14;
+    // The pad word the controller sends with the handle at position. buttons is the pad word of the host's own
+    // keys or gamepad buttons. In both, bit 0 is SELECT, bit 15 is SQUARE, and a pressed button is 0.
+    static uint16_t denshaHandleWord(int position, uint16_t buttons);
+    // The handle position for a gamepad's Y axis, in SDL's range: -32768 is up, 32767 is down.
+    static int denshaPositionFromAxis(int16_t axis);
+    // Where the UP and DOWN bindings move the handle from position. before and now are the host's pad words
+    // at the previous poll and at this one.
+    static int denshaStep(int position, uint16_t before, uint16_t now);
     virtual void setDefaults() = 0;
     virtual bool configure(PCSX::GUI* gui) = 0;
 
