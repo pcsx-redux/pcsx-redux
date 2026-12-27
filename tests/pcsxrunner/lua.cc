@@ -265,6 +265,7 @@ TEST(LuaPCdrv, Interpreter) {
     EXPECT_EQ(runLuaIntTest("tests.lua.pcdrv"), 0);
     std::filesystem::remove("pcdrv-archive.zip");
 }
+TEST(LuaPadAnalogButton, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pad-analog-button"), 0); }
 TEST(LuaPCWrite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcwrite"), 0); }
 TEST(LuaSaveStateBranchSlot, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-branchslot"), 0); }
 TEST(LuaSaveStateSIOFifo, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-sio-fifo"), 0); }

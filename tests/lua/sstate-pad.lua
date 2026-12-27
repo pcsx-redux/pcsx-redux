@@ -30,7 +30,7 @@ local function stripPads(s)
     return pb.encode('SaveState', state)
 end
 
--- PadTransfer fields 2 to 10 (sstate.h), by field number.
+-- PadTransfer fields 2 to 11 (sstate.h), by field number.
 local PAD_FIELDS = {
     [2] = 'cmd',
     [3] = 'config_mode',
@@ -41,6 +41,7 @@ local PAD_FIELDS = {
     [8] = 'motor_mapping',
     [9] = 'config_commands_used',
     [10] = 'old_method_latch',
+    [11] = 'analog_button_used',
 }
 
 local function padField(s, num)
@@ -162,7 +163,7 @@ PadSaveStateListener = PCSX.Events.createEventListener('GPU::Vsync', function()
             PCSX.quit(4)
             return
         end
-        for _, num in ipairs({ 2, 3, 4, 5, 6, 7, 8, 9, 10 }) do
+        for _, num in ipairs({ 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }) do
             if padField(after, num) ~= padField(disturbed, num) then
                 print('a state without pad messages changed the pad: field ' .. num)
                 PCSX.quit(3)
