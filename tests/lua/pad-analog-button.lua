@@ -79,7 +79,7 @@ local pad = PCSX.SIO0.slots[1].pads[1]
 local base = 0x80110000
 -- What to do before the poll, and the ID bytes it has to return.
 local steps = {
-    { 'power on', nil, '41 5a' },
+    { 'power on', false, '41 5a' },
     { 'button, no command yet', function() pad.setAnalogMode(true) end, '73 5a' },
     { 'button again', function() pad.setAnalogMode(false) end, '41 5a' },
     { 'switched by software', configure, '73 5a' },
