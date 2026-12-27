@@ -420,6 +420,8 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDUnlocked{cd->m_unlock.m_unlocked},
             CDXAHeader{cd->m_xa.header},
             CDSpinUpUntil{cd->m_spinUpUntil},
+            CDRaisedAt{cd->m_raisedAt},
+            CDNextResponseAt{cd->m_nextResponseAt},
         },
         PocketStationSlot{},
         PocketStationSlot{},

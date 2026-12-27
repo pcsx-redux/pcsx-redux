@@ -195,6 +195,9 @@ class CDRom {
     // Set by the command that starts the motor. Until m_spinUpUntil it isn't at speed, and GetStat reads 00.
     bool m_motorOn = false;
     uint64_t m_spinUpUntil = 0;
+    // When the response in slot 0 was announced, and the earliest time for the one after it.
+    uint64_t m_raisedAt = 0;
+    uint64_t m_nextResponseAt = 0;
     bool m_speedChanged = false;
     bool m_invalidLocL = false;
     // Set once a data sector has been read since the last seek; m_currentPosition is then one past it.
