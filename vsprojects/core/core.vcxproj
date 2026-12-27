@@ -186,6 +186,7 @@
     <ClCompile Include="..\..\src\core\ramlogger.cc" />
     <ClCompile Include="..\..\src\core\screenshot.cc" />
     <ClCompile Include="..\..\src\core\sio.cc" />
+    <ClCompile Include="..\..\src\core\exp1-fifo.cc" />
     <ClCompile Include="..\..\src\core\sio1-server.cc" />
     <ClCompile Include="..\..\src\core\sio1.cc" />
     <ClCompile Include="..\..\src\core\spu.cc" />
@@ -260,6 +261,7 @@
     <ClInclude Include="..\..\src\core\screenshot.h" />
     <ClInclude Include="..\..\src\core\sio.h" />
     <ClInclude Include="..\..\src\core\sio1.h" />
+    <ClInclude Include="..\..\src\core\exp1-fifo.h" />
     <ClInclude Include="..\..\src\core\sio1-server.h" />
     <ClInclude Include="..\..\src\core\siobaudtimer.h" />
     <ClInclude Include="..\..\src\core\spu.h" />

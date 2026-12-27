@@ -282,6 +282,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\profiler.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\openbios-fallback.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\data-faults.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\exp1-fifo.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\fetch-faults.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\odd-opcodes.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\overflow.cc" />
