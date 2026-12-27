@@ -106,8 +106,8 @@ let
     ({
       owner = "rixnobis";
       repo = "cueparser";
-      rev = "9eacf51e56ff98dc5c9f53fbe55869abbddf156c";
-      hash = "sha256-Ek4gXKwuMFfDt5prrDLYD0pHMaiRMYyiyXurg2H0g6c=";
+      rev = "a377857da2b324be6c95e1b62d1d79f6a136406f";
+      hash = "sha256-x11Xiz/AbX5gi/zZhABbk73rY+6a5j5TVY59vam/ptQ=";
     })
     ({
       owner = "ArthurSonzogni";
