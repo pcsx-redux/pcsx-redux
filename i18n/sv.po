@@ -677,40 +677,40 @@ msgstr ""
 msgid "Saving memory card %s\n"
 msgstr "Sparar minneskortet %s\n"
 
-#: src/core/pad.cc:1093 src/core/pad.cc:1217
+#: src/core/pad.cc:1103 src/core/pad.cc:1227
 #, c-format
 msgid "Unknown command for pad: %02X\n"
 msgstr "Okänt handkontrollkommando: %02X\n"
 
-#: src/core/pad.cc:1341
+#: src/core/pad.cc:1353
 msgid "Save bindings"
 msgstr "Spara bindningar"
 
-#: src/core/pad.cc:1342
+#: src/core/pad.cc:1354
 msgid "Load bindings"
 msgstr "Läs in bindningar"
 
-#: src/core/pad.cc:1347
+#: src/core/pad.cc:1359
 msgid "Pad configuration"
 msgstr "Handkontrollsinställningar"
 
-#: src/core/pad.cc:1353
+#: src/core/pad.cc:1365
 msgid "Pad 1"
 msgstr "Handkontroll 1"
 
-#: src/core/pad.cc:1354
+#: src/core/pad.cc:1366
 msgid "Pad 2"
 msgstr "Handkontroll 2"
 
-#: src/core/pad.cc:1357
+#: src/core/pad.cc:1369
 msgid "Rescan gamepads"
 msgstr "Sök efter handkontroller igen"
 
-#: src/core/pad.cc:1376
+#: src/core/pad.cc:1388
 msgid "Use raw input for mouse"
 msgstr "Använd rå musinmatning"
 
-#: src/core/pad.cc:1378
+#: src/core/pad.cc:1390
 msgid ""
 "When enabled, the cursor will be hidden and captured when the emulator is "
 "running. This is useful for games that require mouse input."
@@ -718,161 +718,161 @@ msgstr ""
 "När det här är aktiverat döljs markören och musinmatningen fångas upp när "
 "emulatorn körs. Det är användbart för spel som kräver musinmatning."
 
-#: src/core/pad.cc:1380
+#: src/core/pad.cc:1392
 msgid "Allow mouse capture toggle"
 msgstr "Tillåt växling av musinfångning"
 
-#: src/core/pad.cc:1381
+#: src/core/pad.cc:1393
 msgid "When enabled, pressing CTRL+ALT will toggle raw mouse input."
 msgstr ""
 "När det här är aktiverat kan du slå på och av rå musinmatning med CTRL+ALT."
 
-#: src/core/pad.cc:1383
+#: src/core/pad.cc:1395
 msgid "Pad"
 msgstr "Handkontroll"
 
-#: src/core/pad.cc:1392
+#: src/core/pad.cc:1404
 msgid "Set defaults"
 msgstr "Återställ standardinställningarna"
 
-#: src/core/pad.cc:1398
+#: src/core/pad.cc:1410
 msgid "Save bindings..."
 msgstr "Spara bindningar..."
 
-#: src/core/pad.cc:1403
+#: src/core/pad.cc:1415
 msgid "Load bindings..."
 msgstr "Läs in bindningar..."
 
-#: src/core/pad.cc:1427
+#: src/core/pad.cc:1439
 msgid "Unable to write the bindings."
 msgstr "Det gick inte att skriva knappbindningarna."
 
-#: src/core/pad.cc:1447
+#: src/core/pad.cc:1459
 msgid "This isn't a pad bindings file."
 msgstr "Det här är ingen fil med knappbindningar för handkontroller."
 
-#: src/core/pad.cc:1457
+#: src/core/pad.cc:1469
 msgid "Keyboard Up"
 msgstr "Uppåtpil"
 
-#: src/core/pad.cc:1459
+#: src/core/pad.cc:1471
 msgid "Keyboard Right"
 msgstr "Högerpil"
 
-#: src/core/pad.cc:1461
+#: src/core/pad.cc:1473
 msgid "Keyboard Down"
 msgstr "Nedåtpil"
 
-#: src/core/pad.cc:1463
+#: src/core/pad.cc:1475
 msgid "Keyboard Left"
 msgstr "Vänsterpil"
 
-#: src/core/pad.cc:1465
+#: src/core/pad.cc:1477
 msgid "Keyboard Backspace"
 msgstr "Backsteg"
 
-#: src/core/pad.cc:1467
+#: src/core/pad.cc:1479
 msgid "Keyboard Enter"
 msgstr "Retur"
 
-#: src/core/pad.cc:1469
+#: src/core/pad.cc:1481
 msgid "Keyboard Space"
 msgstr "Mellanslag"
 
-#: src/core/pad.cc:1471
+#: src/core/pad.cc:1483
 msgid "Keyboard Escape"
 msgstr "Escape"
 
-#: src/core/pad.cc:1473
+#: src/core/pad.cc:1485
 msgid "Unbound"
 msgstr "Inte tilldelad"
 
-#: src/core/pad.cc:1481
+#: src/core/pad.cc:1493
 #, c++-format
 msgid "Unknown keyboard key {}"
 msgstr "Okänd tangent {}"
 
-#: src/core/pad.cc:1486
+#: src/core/pad.cc:1498
 #, c++-format
 msgid "Keyboard {}"
 msgstr "Tangent {}"
 
-#: src/core/pad.cc:1504 src/gui/widgets/emulation-config.cc:140
+#: src/core/pad.cc:1516 src/gui/widgets/emulation-config.cc:140
 #: src/gui/widgets/gpulogger.cc:274
 msgid "Auto"
 msgstr "Auto"
 
-#: src/core/pad.cc:1505
+#: src/core/pad.cc:1517
 msgid "Controller"
 msgstr "Handkontroll"
 
-#: src/core/pad.cc:1506
+#: src/core/pad.cc:1518
 msgid "Keyboard"
 msgstr "Tangentbord"
 
-#: src/core/pad.cc:1513
+#: src/core/pad.cc:1525
 msgctxt "Controller button"
 msgid "Select"
 msgstr "Välj"
 
-#: src/core/pad.cc:1514
+#: src/core/pad.cc:1526
 msgctxt "Controller button"
 msgid "Start"
 msgstr "Start"
 
-#: src/core/pad.cc:1521
+#: src/core/pad.cc:1533
 msgid "Analog Mode"
 msgstr "Analogt läge"
 
-#: src/core/pad.cc:1530
+#: src/core/pad.cc:1542
 msgid "Digital"
 msgstr "Digital"
 
-#: src/core/pad.cc:1531
+#: src/core/pad.cc:1543
 msgid "Analog"
 msgstr "Analog"
 
-#: src/core/pad.cc:1532
+#: src/core/pad.cc:1544
 msgid "Mouse"
 msgstr "Mus"
 
-#: src/core/pad.cc:1533
+#: src/core/pad.cc:1545
 msgid "Negcon (Unimplemented)"
 msgstr "neGcon (inte implementerad)"
 
-#: src/core/pad.cc:1534
+#: src/core/pad.cc:1546
 msgid "Gun (Unimplemented)"
 msgstr "Ljuspistol (inte implementerad)"
 
-#: src/core/pad.cc:1535
+#: src/core/pad.cc:1547
 msgid "Guncon (Unimplemented)"
 msgstr "GunCon (stöds inte)"
 
-#: src/core/pad.cc:1539 src/gui/widgets/pio-cart.cc:55
+#: src/core/pad.cc:1551 src/gui/widgets/pio-cart.cc:55
 msgid "Connected"
 msgstr "Ansluten"
 
-#: src/core/pad.cc:1548
+#: src/core/pad.cc:1561
 msgid "Analog mode"
 msgstr "Analogt läge"
 
-#: src/core/pad.cc:1557
+#: src/core/pad.cc:1570
 msgid "Rumble"
 msgstr "Vibration"
 
-#: src/core/pad.cc:1561
+#: src/core/pad.cc:1574
 msgid "(no motors on this gamepad)"
 msgstr "(handkontrollen saknar vibrationsmotorer)"
 
-#: src/core/pad.cc:1567
+#: src/core/pad.cc:1580
 msgid "Controller Type"
 msgstr "Typ av handkontroll"
 
-#: src/core/pad.cc:1579
+#: src/core/pad.cc:1592
 msgid "Multitap"
 msgstr "Multitap"
 
-#: src/core/pad.cc:1581
+#: src/core/pad.cc:1594
 msgid ""
 "Plugs a multitap into this port, with this pad in its slot A. The other "
 "three slots only take input from a host application, through the shared "
@@ -882,35 +882,35 @@ msgstr ""
 "A. De övriga tre platserna tar bara emot indata från ett värdprogram via det "
 "delade bildskärmsminnet."
 
-#: src/core/pad.cc:1587
+#: src/core/pad.cc:1600
 msgid "Device type"
 msgstr "Enhetstyp"
 
-#: src/core/pad.cc:1598
+#: src/core/pad.cc:1611
 msgid "Mouse sensitivity X"
 msgstr "Musens X-känslighet"
 
-#: src/core/pad.cc:1600
+#: src/core/pad.cc:1613
 msgid "Mouse sensitivity Y"
 msgstr "Musens Y-känslighet"
 
-#: src/core/pad.cc:1602
+#: src/core/pad.cc:1615
 msgid "Keyboard mapping"
 msgstr "Tangentbordsmappning"
 
-#: src/core/pad.cc:1604
+#: src/core/pad.cc:1617
 msgid "Computer button mapping"
 msgstr "Mappning av tangentbordsknappar"
 
-#: src/core/pad.cc:1605
+#: src/core/pad.cc:1618
 msgid "Gamepad button"
 msgstr "Handkontrollsknapp"
 
-#: src/core/pad.cc:1655
+#: src/core/pad.cc:1668
 msgid "No gamepad selected or connected"
 msgstr "Ingen handkontroll vald eller ansluten"
 
-#: src/core/pad.cc:1679
+#: src/core/pad.cc:1692
 msgid "Gamepad"
 msgstr "Handkontroll"
 
@@ -1275,7 +1275,7 @@ msgstr ""
 "SIO1 TCP-sessionen stängs eftersom anslutningen är instabil.\n"
 "Starta om SIO1-servern eller klienten och försök igen."
 
-#: src/core/sstate.cc:125
+#: src/core/sstate.cc:127
 #, c-format
 msgid "The save state carries a different BIOS: %s replaces %s.\n"
 msgstr "Det sparade tillståndet använder ett annat BIOS: %s ersätter %s.\n"
