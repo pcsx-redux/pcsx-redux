@@ -150,6 +150,8 @@ You can then just enter the 'pcsx-redux' directory and compile without using doc
 
 Building OpenBIOS on Linux can be done with `./dockermake.sh -C src/mips/openbios`, or with `make -C src/mips/openbios` once you have a mipsel-none-elf toolchain. If you have a different mips compiler, you'll need to override some variables, such as `PREFIX` and `FORMAT`.
 
+clangd has its flags in `compile_flags.txt` and `.clangd`. It needs the submodules, FFmpeg's development packages, and `luajit.h`, which the build generates. Without a build, `make -C third_party/luajit/src luajit.h` makes just that file.
+
 ### MacOS
 You need MacOS Catalina or later with the latest XCode to build, as well as a few [homebrew](https://brew.sh/) packages. Run the [brew installation script](https://github.com/pcsx-redux/pcsx-redux/blob/main/.github/scripts/install-brew-dependencies.sh) to get all the necessary dependencies. Simply run `make` to build.
 

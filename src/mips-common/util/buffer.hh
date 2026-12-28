@@ -24,6 +24,7 @@ SOFTWARE.
 
 */
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "mips-common/util/bitfield.hh"
