@@ -13,7 +13,6 @@
 --   You should have received a copy of the GNU General Public License
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
-
 -- Sends bytes to port 1 from a small guest program: local sio = dofile('tests/lua/sio-send.lua')
 local bytes = ffi.cast('uint8_t*', PCSX.getMemPtr())
 
