@@ -50,11 +50,22 @@ function DrawImguiFrame()
   out:write(wrong ~= '' and wrong or count .. ' right')
   out:close()
 end`;
-await page.load(['-dofile', '/disc.lua'], { '/disc.lua': script });
+// The page keeps its worker to itself, so note what it is sent.
+const watch = `Worker = class extends Worker {
+  postMessage(data, ...more) {
+    if (data?.blob) globalThis.keeper = this;
+    if (data?.unused !== undefined) (globalThis.unused ??= []).push(data.unused);
+    super.postMessage(data, ...more);
+  }
+}`;
+await page.load(['-dofile', '/disc.lua'], { '/disc.lua': script }, '', watch);
 while (!(await page.evaluate('!!globalThis.emulatorStarted'))) await sleep(200);
-const { root } = await page.send('DOM.getDocument');
-const { nodeId } = await page.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#loadFiles' });
-await page.send('DOM.setFileInputFiles', { nodeId, files: [cue, track] });
+const pick = async () => {
+  const { root } = await page.send('DOM.getDocument');
+  const { nodeId } = await page.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#loadFiles' });
+  await page.send('DOM.setFileInputFiles', { nodeId, files: [cue, track] });
+};
+await pick();
 const said = () => page.evaluate(`FS.analyzePath('/disc.txt').exists ? FS.readFile('/disc.txt', { encoding: 'utf8' }) : ''`);
 let text;
 while (!(text = await said())) {
@@ -70,10 +81,41 @@ const kept = await page.evaluate(`(() => {
 if (kept) await done(1, `The page has ${kept} bytes of the image in memory.`);
 console.log('The disc is read from where it is.');
 
+// The worker keeps an unlinked file for as long as the emulator has it open, and then lets go of it.
+const collect = async () => {
+  await page.send('HeapProfiler.collectGarbage');
+  await sleep(200);
+  return page.evaluate('globalThis.unused?.join() ?? ""');
+};
+await page.evaluate(`FS.unlink('/tmp/load/0/track.bin')`);
+for (let i = 0; i < 10; i++) if (await collect()) await done(1, 'The disc was let go of while the emulator had it open.');
+await pick();
+while (!(await page.evaluate(`FS.analyzePath('/tmp/load/1/track.bin').exists`))) await sleep(200);
+let unused;
+while (!(unused = await collect()));
+// The second one is in use.
+if (unused !== '0') await done(1, `The worker was told to let go of ${unused}.`);
+// Asking for a part of it is an error now.
+await page.evaluate(`{
+  const shared = new SharedArrayBuffer(16);
+  globalThis.answer = new Int32Array(shared);
+  keeper.postMessage({ id: 0, from: 0, partSize: 8, partCount: 1, slot: 0, shared, at: 8 });
+}`);
+let state;
+while (!(state = await page.evaluate('answer[0]'))) await sleep(20);
+if (state !== 2) await done(1, 'The worker still has the disc.');
+// Nor does the page have the files that were picked, or the browser would keep them for it.
+const { result: { objectId: prototypeObjectId } } = await page.send('Runtime.evaluate', { expression: 'File.prototype' });
+const { objects: { objectId } } = await page.send('Runtime.queryObjects', { prototypeObjectId });
+const { result: { value: picked } } = await page.send('Runtime.callFunctionOn',
+  { objectId, functionDeclaration: 'function() { return this.length; }', returnByValue: true });
+if (picked) await done(1, `The page still has ${picked} of the files.`);
+console.log('The worker lets go of a disc that is gone.');
+
 // A file that isn't there any more is an error, and not zeroes or an endless wait.
 await rm(track);
 const failed = await page.evaluate(`(() => {
-  const stream = FS.open('/tmp/load/0/track.bin', 'r');
+  const stream = FS.open('/tmp/load/1/track.bin', 'r');
   try { return 'read ' + FS.read(stream, new Uint8Array(100), 0, 100, 60000000); } catch (e) { return e.name; }
 })()`);
 const error = await page.evaluate(`document.getElementById('loadError')?.textContent ?? ''`);

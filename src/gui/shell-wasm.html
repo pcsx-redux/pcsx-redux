@@ -680,11 +680,15 @@
         var partSize = 1 << 18, partCount = 8, headerSize = 8 * partCount;
         // For each part: whether it is there (0 not yet, 1 yes, 2 it can't be read), and how many bytes it has.
         var shared = null, states = null, parts = [], worker = null, nextId = 0, clock = 0;
-        // What to call when the worker ends before it has answered.
-        var refused = new Set();
+        // By file, what to call when the worker has it, and when the worker ends before that.
+        var waiting = new Map();
+        // The browser keeps the data of a downloaded file as long as the worker has it. A file that was unlinked
+        // can still be read by whoever has it open, so the worker lets go of it when its node is gone too.
+        var unused = new FinalizationRegistry((id) => worker?.postMessage({ unused: id }));
         var work = () => {
           var blobs = new Map();
           onmessage = ({ data }) => {
+            if ('unused' in data) return blobs.delete(data.unused);
             if (data.blob) {
               blobs.set(data.id, data.blob);
               return postMessage(data.id);
@@ -705,13 +709,18 @@
           shared = new SharedArrayBuffer(headerSize + partCount * partSize);
           states = new Int32Array(shared, 0, 2 * partCount);
           parts = Array.from({ length: partCount }, () => ({ id: -1, index: -1, used: 0 }));
-          worker = new Worker(URL.createObjectURL(new Blob(['(' + work + ')()'], { type: 'text/javascript' })));
+          var mine = worker = new Worker(URL.createObjectURL(new Blob(['(' + work + ')()'], { type: 'text/javascript' })));
+          mine.onmessage = ({ data }) => {
+            waiting.get(data)?.resolve();
+            waiting.delete(data);
+          };
+          mine.onerror = () => mine === worker && stop();
         };
         var stop = () => {
           worker?.terminate();
           worker = null;
-          refused.forEach((reject) => reject(new Error('the browser does not read it')));
-          refused.clear();
+          waiting.forEach(({ reject }) => reject(new Error('the browser does not read it')));
+          waiting.clear();
         };
         // The slot this part is in, or will be. -1 when each is still being read into.
         var request = (id, index) => {
@@ -763,20 +772,17 @@
             return FS.writeFile(path, data, { canOwn: true });
           }
           if (!worker) start();
-          var id = nextId++, size = blob.size, mine = worker;
+          var id = nextId++, size = blob.size;
           // A worker needs this thread to start, so nothing may wait for it before it has answered.
           await new Promise((resolve, reject) => {
-            refused.add(reject);
-            mine.addEventListener('message', ({ data }) => {
-              if (data !== id) return;
-              refused.delete(reject);
-              resolve();
-            });
-            mine.addEventListener('error', () => mine === worker && stop());
-            mine.postMessage({ id, blob });
+            waiting.set(id, { resolve, reject });
+            worker.postMessage({ id, blob });
           });
+          // The functions below stay with the file and would keep this.
+          blob = null;
           remove();
           var node = FS.createFile(path.slice(0, slash), name, {}, true, false);
+          unused.register(node, id);
           // What the rest of the file system takes for the size.
           Object.defineProperty(node, 'usedBytes', { get: () => size });
           node.stream_ops = {
