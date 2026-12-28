@@ -617,6 +617,10 @@ typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("xaHeader"), 66> CDXAHead
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("spinUpUntil"), 65> CDSpinUpUntil;
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("raisedAt"), 67> CDRaisedAt;
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("nextResponseAt"), 68> CDNextResponseAt;
+typedef Protobuf::FieldPtr<Protobuf::FixedBytes<2352>, TYPESTRING("pendingSector"), 69> CDPendingSector;
+typedef Protobuf::FieldPtr<Protobuf::FixedBytes<2352>, TYPESTRING("newestSector"), 70> CDNewestSector;
+typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("newestSectorSize"), 71> CDNewestSectorSize;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("hasPendingSector"), 72> CDHasPendingSector;
 typedef Protobuf::Message<
     TYPESTRING("CDRom"), CDDataFIFO, CDDataFIFOIndex, CDDataFIFOSize, CDDataFIFOPending, CDRegisterAddress, CDMotorOn,
     CDSpeedChanged, CDInvalidLocL, CDDataRequested, CDSubheaderFilter, CDRealtime, CDReadingState, CDStartPlaying,
@@ -627,7 +631,8 @@ typedef Protobuf::Message<
     CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset,
     CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending, CDSkipBackward, CDSkipPlayed,
     CDFirstSectorPlayed, CDHasFirstSectorPlayed, CDSkipCommands, CDSkipCommandCycle, CDHasSkipCommands, CDUnlockStep,
-    CDUnlocked, CDXAHeader, CDSpinUpUntil, CDRaisedAt, CDNextResponseAt>
+    CDUnlocked, CDXAHeader, CDSpinUpUntil, CDRaisedAt, CDNextResponseAt, CDPendingSector, CDNewestSector,
+    CDNewestSectorSize, CDHasPendingSector>
     CDRom;
 typedef Protobuf::MessageField<CDRom, TYPESTRING("cdrom"), 15> CDRomField;
 

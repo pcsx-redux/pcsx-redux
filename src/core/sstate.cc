@@ -134,9 +134,13 @@ void announceBiosMismatch(const std::optional<PCSX::Events::ExecutionFlow::SaveS
 // A damaged state must not push these out of the buffers they index.
 void PCSX::SaveStates::Access::boundIndices() {
     auto& cdrom = *g_emulator->m_cdrom;
-    cdrom.m_dataFIFOPending = std::min<uint32_t>(cdrom.m_dataFIFOPending, sizeof(cdrom.m_dataFIFO));
+    cdrom.m_dataFIFOPending = std::min<uint32_t>(cdrom.m_dataFIFOPending, sizeof(cdrom.m_pendingSector));
+    cdrom.m_newestSectorSize = std::min<uint32_t>(cdrom.m_newestSectorSize, sizeof(cdrom.m_newestSector));
     cdrom.m_dataFIFOSize = std::min<uint32_t>(cdrom.m_dataFIFOSize, sizeof(cdrom.m_dataFIFO));
     cdrom.m_dataFIFOIndex = std::min(cdrom.m_dataFIFOIndex, cdrom.m_dataFIFOSize);
+    // The request drops with the last byte. Older save states can still have it set there, and would never get
+    // another sector.
+    if ((cdrom.m_dataFIFOSize != 0) && (cdrom.m_dataFIFOIndex == cdrom.m_dataFIFOSize)) cdrom.m_dataRequested = false;
     auto& sio = *g_emulator->m_sio;
     sio.m_maxBufferIndex = std::min<uint32_t>(sio.m_maxBufferIndex, sizeof(sio.m_buffer) - 1);
     sio.m_bufferIndex = std::min(sio.m_bufferIndex, sio.m_maxBufferIndex);
@@ -424,6 +428,10 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDSpinUpUntil{cd->m_spinUpUntil},
             CDRaisedAt{cd->m_raisedAt},
             CDNextResponseAt{cd->m_nextResponseAt},
+            CDPendingSector{cd->m_pendingSector},
+            CDNewestSector{cd->m_newestSector},
+            CDNewestSectorSize{cd->m_newestSectorSize},
+            CDHasPendingSector{},
         },
         PocketStationSlot{},
         PocketStationSlot{},
@@ -511,6 +519,7 @@ std::string PCSX::SaveStates::save() {
     state.get<RegistersField>().get<HasLoadInFlight>().value = true;
     state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value = true;
     state.get<CDRomField>().get<CDHasSkipCommands>().value = true;
+    state.get<CDRomField>().get<CDHasPendingSector>().value = true;
     fillThumbnail(state.get<ThumbnailField>());
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
@@ -854,6 +863,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
     if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();
+    if (!state.get<CDRomField>().get<CDHasPendingSector>().value) g_emulator->m_cdrom->defaultPendingSector();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     // x86-64 recompiler might make save states with an unaligned PC, since it ignores the bottom 2 bits
