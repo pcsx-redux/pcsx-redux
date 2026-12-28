@@ -3129,7 +3129,7 @@ msgstr "Avbrott"
 
 #: src/gui/widgets/cdrom-viewer.cc:433
 msgid "None pending"
-msgstr "Inga väntande"
+msgstr "Inget väntar"
 
 #: src/gui/widgets/cdrom-viewer.cc:444
 msgid "Head"
@@ -3651,7 +3651,7 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:95
 msgid "OpenGL GPU *ALPHA STATE*"
-msgstr "OpenGL-GPU *ALFATILLSTÅND*"
+msgstr "OpenGL-GPU *ALFASTADIUM*"
 
 #: src/gui/widgets/emulation-config.cc:96
 msgid ""
@@ -3720,12 +3720,9 @@ msgid ""
 "depth x 18MB is roughly the memory cost. Set the\n"
 "interval to 0 to disable."
 msgstr ""
-"Sparar ett tillstånd i minnet var N:e bildruta\n"
-"och behåller de senaste M tillstånden. Tryck på Backstegstangenten eller\n"
-"Emulering → Återspola för att stegvis gå bakåt genom dem.\n"
-"Varje ögonblicksbild innehåller för närvarande hela tillståndet (cirka 18 MB), så\n"
-"djup × 18 MB motsvarar ungefär minnesåtgången. Ställ in\n"
-"intervallet på 0 för att inaktivera funktionen."
+"Sparar ett tillstånd i minnet var N:e bildruta och behåller de senaste M "
+"tillstånden. Tryck på Backsteg eller välj Emulering → Spola tillbaka för att"
+" gå bakåt."
 
 #: src/gui/widgets/emulation-config.cc:140
 msgid "NTSC"
@@ -4418,7 +4415,7 @@ msgstr "Direkt DMA från"
 
 #: src/gui/widgets/gpulogger.cc:487
 msgid "Chain DMA from"
-msgstr "Kedja DMA från"
+msgstr "Kedjad DMA från"
 
 #: src/gui/widgets/gpulogger.cc:496
 msgid "at PC ="
@@ -5046,7 +5043,7 @@ msgstr "Ledigt block"
 #: src/gui/widgets/memcard_manager.cc:297
 #, c-format
 msgid "%s (%dKB)"
-msgstr "%s (%d KiB)"
+msgstr "%s (%d KB)"
 
 #. We have to suffix the action button names with ##number because Imgui
 #. can't handle multiple buttons with the same name well
@@ -5100,11 +5097,11 @@ msgstr "Minneskort 2"
 
 #: src/gui/widgets/memcard_manager.h:43
 msgid "Import Memory Card file"
-msgstr "Importera en minneskortfil"
+msgstr "Importera minneskortsfil"
 
 #: src/gui/widgets/memcard_manager.h:44
 msgid "Export Memory Card file"
-msgstr "Exportera minneskortets fil"
+msgstr "Exportera minneskortsfil"
 
 #: src/gui/widgets/memcard_manager.h:45
 msgid "Select Pocketstation BIOS"
@@ -6489,7 +6486,7 @@ msgstr "SPU-konfiguration"
 
 #: src/spu/cfg.cc:39
 msgid "Backend"
-msgstr "Bakände"
+msgstr "Bakgrundssystem"
 
 #: src/spu/cfg.cc:48
 msgid "Device"
