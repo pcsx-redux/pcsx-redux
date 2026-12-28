@@ -6501,8 +6501,8 @@ msgid ""
 "More precise CPU-SPU synchronization,\n"
 "at the cost of extra power required."
 msgstr ""
-"Mer exakt synkronisering mellan CPU och SPU,\n"
-"men med högre strömförbrukning."
+"Mer exakt synkronisering mellan CPU och SPU, men med högre "
+"beräkningsbelastning."
 
 #: src/spu/cfg.cc:65
 msgid "Muted"
