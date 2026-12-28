@@ -65,6 +65,14 @@ class HW {
         uint32_t written = chcr;
         const uint32_t oldMode = mem->template getCHCR<n>() & 0x01000600;
         const bool wasBusy = oldMode & 0x01000000;
+        // On a console a DMA3 burst that isn't chopped is over before the CPU gets to write here again. The CPU goes on
+        // during the burst in the emulator, so its end can still be ahead.
+        if constexpr (n == 3) {
+            if (g_emulator->m_cpu->isScheduled(Schedule::CDRDMA)) {
+                g_emulator->m_cpu->unschedule(Schedule::CDRDMA);
+                if ((mem->template getCHCR<3>() & 0x01000100) == 0x01000000) mem->template dmaInterrupt<3>();
+            }
+        }
         if constexpr (n == 6) {
             // Only bits 24, 28 and 30 of DMA6 CHCR are writable; bit 1 (step backwards) always reads 1.
             chcr = (chcr & 0x51000000) | 0x00000002;
