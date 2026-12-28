@@ -493,8 +493,11 @@ class CDRomImpl final : public PCSX::CDRom {
                 break;
             case Cause::DataReady:
                 m_nextResponseAt = early ? m_raisedAt + cycles(second ? 936us : 881us) : now + cycles(400us);
-                wait = m_responseFifo[1].value == static_cast<uint8_t>(Cause::DataReady) ? jitter(1000us, 600us)
-                                                                                         : pickupDelay();
+                if (!m_responseFifo[1].empty() && (m_responseFifo[1].value == static_cast<uint8_t>(Cause::DataReady))) {
+                    wait = jitter(1000us, 600us);
+                } else {
+                    wait = pickupDelay();
+                }
                 break;
             default:
                 m_nextResponseAt = now;
