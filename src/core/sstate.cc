@@ -54,6 +54,7 @@ void serializePad(PCSX::SaveStates::PadTransfer& dst, PCSX::Pads::Port port) {
     dst.get<PadMotorMapping>().copyFrom(pad.motorMapping);
     dst.get<PadConfigCommandsUsed>().value = pad.configCommandsUsed;
     dst.get<PadOldMethodLatch>().value = pad.oldMethodLatch;
+    dst.get<PadAnalogButtonUsed>().value = pad.analogButtonUsed;
 }
 
 // A state from before the pads were serialised has no pad message at all, and the pads then keep
@@ -71,6 +72,7 @@ void deserializePad(const PCSX::SaveStates::PadTransfer& src, PCSX::Pads::Port p
     src.get<PadMotorMapping>().copyTo(pad.motorMapping);
     pad.configCommandsUsed = src.get<PadConfigCommandsUsed>().value;
     pad.oldMethodLatch = src.get<PadOldMethodLatch>().value;
+    pad.analogButtonUsed = src.get<PadAnalogButtonUsed>().value;
     PCSX::g_emulator->m_pads->setTransferState(port, pad);
 }
 

@@ -388,8 +388,10 @@ typedef Protobuf::Field<Protobuf::FixedBytes<256>, TYPESTRING("buffer"), 7> PadB
 typedef Protobuf::Field<Protobuf::FixedBytes<6>, TYPESTRING("motor_mapping"), 8> PadMotorMapping;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("config_commands_used"), 9> PadConfigCommandsUsed;
 typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("old_method_latch"), 10> PadOldMethodLatch;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("analog_button_used"), 11> PadAnalogButtonUsed;
 typedef Protobuf::Message<TYPESTRING("PadTransfer"), PadPresent, PadCmd, PadConfigMode, PadAnalogMode, PadBufferLen,
-                          PadCurrentByte, PadBuffer, PadMotorMapping, PadConfigCommandsUsed, PadOldMethodLatch>
+                          PadCurrentByte, PadBuffer, PadMotorMapping, PadConfigCommandsUsed, PadOldMethodLatch,
+                          PadAnalogButtonUsed>
     PadTransfer;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad1"), 81> SIOPad1;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad2"), 82> SIOPad2;
@@ -700,7 +702,7 @@ bool load(std::string_view data);
 // the middle of Counters::update() and R3000Acpu::branchTest(). Returns false
 // if the data does not parse as a save state, or if a load done right away
 // failed. A queued load that parsed fine is applied by the main loop.
-bool loadSafe(std::string &&data);
+bool loadSafe(std::string&& data);
 // True when the file is a save state, compressed or not: what the GUI writes is, and what
 // PCSX.createSaveState() returns to Lua isn't.
 bool looksLikeSaveState(IO<File> file);
@@ -724,8 +726,8 @@ std::optional<Picture> readThumbnail(IO<File> file);
    restore() deliberately does NOT call m_cpu->Reset() the way load() does, so a caller that
    wants a transparent snapshot keeps its icache and delayed-load state - which also means it
    owes the code cache an invalidation for anything it rewound. */
-void capture(SaveState &state);
-void restore(SaveState &state);
+void capture(SaveState& state);
+void restore(SaveState& state);
 }  // namespace SaveStates
 
 }  // namespace PCSX

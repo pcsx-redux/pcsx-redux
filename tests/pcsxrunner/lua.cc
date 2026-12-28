@@ -265,6 +265,12 @@ TEST(LuaPCdrv, Interpreter) {
     EXPECT_EQ(runLuaIntTest("tests.lua.pcdrv"), 0);
     std::filesystem::remove("pcdrv-archive.zip");
 }
+// Waits for Vsyncs, so the emulator has to run: no luaunit here.
+TEST(LuaPadAnalogButton, Interpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-softgpu", "-dofile", "tests/lua/pad-analog-button.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
 TEST(LuaPCWrite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcwrite"), 0); }
 TEST(LuaSaveStateBranchSlot, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-branchslot"), 0); }
 TEST(LuaSaveStateSIOFifo, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-sio-fifo"), 0); }
