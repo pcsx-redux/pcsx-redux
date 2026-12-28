@@ -28,11 +28,19 @@ void PCSX::SPU::impl::FeedXA(xa_decode_t *xap) {
     // Store the info for save states.
     xapGlobal = xap;
 
+    const uint64_t cycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
+    // The mixer takes these frames out of the queue. When it is so late that they may not fit, wait for
+    // it, or frames that weren't played yet would go. 18.9 kHz makes the most of them, 7 for 3 samples.
+    const auto full = [this, xap]() {
+        std::lock_guard<std::mutex> lock(cbMtx);
+        return m_cdQueue.pushed - m_cdQueue.popped + xap->nsamples * 7 / 3 + 1 > CdAudioQueue::kSize;
+    };
+    if (full()) catchUp(cycle);
+
     // The lock is needed for the capture buffers, the CD input queue and mixIrqAddress, all
     // shared with the mixer thread. Taken unconditionally: gating it on an unlocked read of
     // mixIrqAddress is itself a race, and could pair a skipped lock with a later unlock.
     std::lock_guard<std::mutex> cbLock(cbMtx);
-    const uint64_t cycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
     cdFeedCycle = cycle;
     // One frame per sample, from where the stream stands when the CD delivers the sector.
     uint64_t stamp = m_cdQueue.start(sampleAfter(cycle));
