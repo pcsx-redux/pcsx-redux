@@ -1291,7 +1291,7 @@ msgstr "Inget gitter (snabbast)"
 
 #: src/gpu/soft/gpu.cc:285
 msgid "Always dither (slowest)"
-msgstr "Dithra alltid (långsammast)"
+msgstr "Använd alltid rastrering (långsammast)"
 
 #: src/gpu/soft/gpu.cc:287
 msgid "Soft GPU configuration"
@@ -3133,7 +3133,7 @@ msgstr "Inga väntande"
 
 #: src/gui/widgets/cdrom-viewer.cc:444
 msgid "Head"
-msgstr "Huvud"
+msgstr "Läshuvud"
 
 #: src/gui/widgets/cdrom-viewer.cc:445
 msgid " (seeking)"
@@ -3241,7 +3241,7 @@ msgstr "Polär skivlayout"
 
 #: src/gui/widgets/cdrom-viewer.cc:499
 msgid "Show drive status"
-msgstr "Visa enhetsstatus"
+msgstr "Visa skivläsarens status"
 
 #: src/gui/widgets/cdrom-viewer.cc:501
 msgid "Show data reads"
@@ -3863,7 +3863,7 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:241
 msgid "Modchip in the CD-ROM drive"
-msgstr "Modifieringschip i cd-rom-enheten"
+msgstr "Modchip i CD-ROM-läsaren"
 
 #: src/gui/widgets/emulation-config.cc:243
 msgid ""
@@ -3872,8 +3872,10 @@ msgid ""
 "answer like one with a modchip, to test or debug such\n"
 "checks. All discs work either way."
 msgstr ""
-"Vissa spel letar efter ett modifieringschip genom att fråga enheten hur ofta"
-" den har sett licenssträngen. Det här får enheten att svara som en med chip."
+"Vissa spel letar efter ett modchip genom att fråga läsaren hur ofta den såg "
+"licenssträngen. Det här får läsaren att svara som en med modchip, så att "
+"sådana kontroller kan testas eller felsökas. Alla skivor fungerar oavsett "
+"inställning."
 
 #: src/gui/widgets/emulation-config.cc:247
 msgid "Catch expansion port accesses"
@@ -3886,11 +3888,12 @@ msgid ""
 "enabled. The BIOS makes some at boot."
 msgstr ""
 "Loggar läsning från och skrivning till expansionsporten när ingen kassett är"
-" ansluten. Pausar när felsökaren är aktiverad. BIOS gör samma sak."
+" ansluten. Pausar när felsökaren är aktiverad. BIOS gör några sådana "
+"åtkomster vid start."
 
 #: src/gui/widgets/emulation-config.cc:252
 msgid "Protect GPU linked lists until the flip"
-msgstr "Skydda GPU-länkade listor fram till bildväxlingen"
+msgstr "Skydda länkade GPU-listor fram till bildväxlingen"
 
 #: src/gui/widgets/emulation-config.cc:254
 msgid ""
