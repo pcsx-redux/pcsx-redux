@@ -15,8 +15,8 @@
 --   Free Software Foundation, Inc.,
 local bytes = ffi.cast('uint8_t*', PCSX.getMemPtr())
 
--- Has to match the -sio1-port the runner passes.
-local PORT = 3470
+-- The runner sets FREE_PORT to the free port it passed as -sio1-port.
+local PORT = FREE_PORT or 3470
 
 local pb = require 'pb'
 local protoc = require 'protoc'

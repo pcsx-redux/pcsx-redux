@@ -19,20 +19,25 @@
 
 #include "gtest/gtest.h"
 #include "main/main.h"
+#include "tests/pcsxrunner/free-port.h"
 
 // The SIO1 receive path, handshake inputs and interrupts, with the SIO1 server running in protobuf
 // mode and tests/lua/sio1-rx.lua connected to it as the peer.
 TEST(SIO1Rx, Peer) {
+    auto port = freePort(6817);
+    auto script = testPortDofile(port, "tests/lua/sio1-rx.lua");
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
-                        "-softgpu", "-sio1-server", "-sio1-port", "6817", "-dofile", "tests/lua/sio1-rx.lua");
+                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", script.c_str());
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
 
 // Two linked emulators keep each other in step, with tests/lua/sio1-clock.lua as a peer that falls behind.
 TEST(SIO1Rx, Clock) {
+    auto port = freePort(6819);
+    auto script = testPortDofile(port, "tests/lua/sio1-clock.lua");
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
-                        "-softgpu", "-sio1-server", "-sio1-port", "6819", "-dofile", "tests/lua/sio1-clock.lua");
+                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", script.c_str());
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }

@@ -28,8 +28,8 @@
 -- Exit codes: 2 stuck, 10 the answer never came, 11 too many packets, 12 the first byte didn't wait for RTS, 13 the second
 -- one didn't
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
--- Has to match the -sio1-port the runner passes.
-local PORT = 6819
+-- The runner sets FREE_PORT to the free port it passed as -sio1-port.
+local PORT = FREE_PORT or 6819
 local RESULTS = 0x110000
 
 local function peer(port)

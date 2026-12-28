@@ -35,7 +35,7 @@
 #include "gtest/gtest.h"
 #include "main/main.h"
 #include "tests/core/make-zip.h"
-#include "uv.h"
+#include "tests/pcsxrunner/free-port.h"
 
 static const char prefix[] = R"(
 package.path = package.path
@@ -77,33 +77,6 @@ int runLuaDyn(Args... args) {
                         "-exec", prefix, args..., "-exec", end.c_str());
     return invoker.invoke();
 }
-
-// A port nothing on the host is bound to right now, the way the servers bind it (0.0.0.0), so
-// concurrent test processes and services on the host don't collide on a fixed one. Falls back to
-// the given port if the probe fails.
-static std::string freePort(int fallback) {
-    int port = fallback;
-    uv_loop_t loop;
-    if (uv_loop_init(&loop) != 0) return std::to_string(port);
-    uv_tcp_t tcp;
-    uv_tcp_init(&loop, &tcp);
-    sockaddr_in addr;
-    uv_ip4_addr("0.0.0.0", 0, &addr);
-    if (uv_tcp_bind(&tcp, reinterpret_cast<const sockaddr*>(&addr), 0) == 0) {
-        sockaddr_storage name;
-        int len = sizeof(name);
-        if (uv_tcp_getsockname(&tcp, reinterpret_cast<sockaddr*>(&name), &len) == 0 && name.ss_family == AF_INET) {
-            port = ntohs(reinterpret_cast<sockaddr_in*>(&name)->sin_port);
-        }
-    }
-    uv_close(reinterpret_cast<uv_handle_t*>(&tcp), nullptr);
-    uv_run(&loop, UV_RUN_DEFAULT);
-    uv_loop_close(&loop);
-    return std::to_string(port);
-}
-
-// The Lua side reads the port back from FREE_PORT.
-static std::string testPortGlobal(const std::string& port) { return "FREE_PORT = " + port; }
 
 static int runLuaIntTest(const char* name) {
     std::string req = "require '";
