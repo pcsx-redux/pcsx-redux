@@ -139,6 +139,8 @@ class CDRomImpl final : public PCSX::CDRom {
         m_nextResponseAt = 0;
         m_dataFIFOIndex = 0;
         m_dataFIFOSize = 0;
+        m_dataFIFOPending = 0;
+        m_newestSectorSize = 0;
         m_registerAddress = 0;
         m_currentPosition.reset();
         m_seekPosition.reset();
@@ -190,6 +192,7 @@ class CDRomImpl final : public PCSX::CDRom {
             m_responseFifo[0] = m_responseFifo[1];
             m_responseFifo[1].clear();
             m_raisedAt = PCSX::g_emulator->m_cpu->m_regs.cycle;
+            sectorAnnounced();
             raiseIRQIfUnmasked();
             // After a data ready sat unacknowledged, the drive keeps reading, but on an SCPH-7001 and an
             // SCPH-9002 the next one never came less than 2.1ms after the queued one was handed over
@@ -290,18 +293,18 @@ class CDRomImpl final : public PCSX::CDRom {
                             case ReadSpan::S2048:
                                 size = 2048;
                                 if (buffer[3] == 1) {
-                                    memcpy(m_dataFIFO, buffer + 4, 2048);
+                                    memcpy(m_newestSector, buffer + 4, 2048);
                                 } else {
-                                    memcpy(m_dataFIFO, buffer + 12, 2048);
+                                    memcpy(m_newestSector, buffer + 12, 2048);
                                 }
                                 break;
                             case ReadSpan::S2328:
                                 size = 2328;
-                                memcpy(m_dataFIFO, buffer + 12, 2328);
+                                memcpy(m_newestSector, buffer + 12, 2328);
                                 break;
                             case ReadSpan::S2340:
                                 size = 2340;
-                                memcpy(m_dataFIFO, buffer, 2340);
+                                memcpy(m_newestSector, buffer, 2340);
                                 break;
                         }
                     }
@@ -316,11 +319,7 @@ class CDRomImpl final : public PCSX::CDRom {
                     }
                     auto readDelay = computeReadDelay();
                     // A sector withheld from the host leaves the previous data sector in the buffer.
-                    if (passToData) {
-                        m_dataFIFOIndex = 0;
-                        m_dataFIFOPending = size;
-                        m_dataFIFOSize = m_dataRequested ? size : 0;
-                    }
+                    if (passToData) m_newestSectorSize = size;
                     m_currentPosition++;
                     m_pastSector = true;
                     m_sectorReadSinceSeek = true;
@@ -456,9 +455,28 @@ class CDRomImpl final : public PCSX::CDRom {
     // next response follows from there. SCPH-7001, a sector behind the answer of a GetStat, times
     // from that answer: acknowledged within 62us, the sector comes at 460 or 476us, never before.
     // Acknowledged later, it comes 383 to 1491us after the acknowledge. An answer that follows a
-    // sector acknowledged at once comes 881us after it or later. Other pairs of responses only wait
-    // when the second one is there already at the acknowledge.
+    // sector acknowledged at once comes 881us after it or later. After a sector acknowledged late, the
+    // next one comes 392 to 2043us after the acknowledge. Other pairs of responses only wait when the
+    // second one is there already at the acknowledge.
     bool responseWaiting() { return m_responseFifo[0].valueEmpty() && !m_responseFifo[1].empty(); }
+
+    // The host gets a sector from its data ready on. One that is read while the previous data ready isn't
+    // acknowledged has to wait, and the next one replaces it: 14ms after an unacknowledged data ready at
+    // double speed, an SCPH-7001 still gives that sector, and then the second one after it.
+    void sectorAnnounced() {
+        if ((m_responseFifo[0].value != static_cast<uint8_t>(Cause::DataReady)) || (m_newestSectorSize == 0)) return;
+        memcpy(m_pendingSector, m_newestSector, m_newestSectorSize);
+        m_dataFIFOPending = m_newestSectorSize;
+        m_newestSectorSize = 0;
+        // A request that found no sector at all gets this one.
+        if (m_dataRequested && (m_dataFIFOSize == 0)) loadDataFIFO();
+    }
+
+    void loadDataFIFO() {
+        memcpy(m_dataFIFO, m_pendingSector, m_dataFIFOPending);
+        m_dataFIFOIndex = 0;
+        m_dataFIFOSize = m_dataFIFOPending;
+    }
 
     // Called with the acknowledged response still in slot 0.
     void acknowledged() {
@@ -474,8 +492,9 @@ class CDRomImpl final : public PCSX::CDRom {
                 m_nextResponseAt = early ? m_raisedAt + cycles(second ? 476us : 460us) : now + cycles(400us);
                 break;
             case Cause::DataReady:
-                m_nextResponseAt = early ? m_raisedAt + cycles(second ? 936us : 881us) : now;
-                wait = pickupDelay();
+                m_nextResponseAt = early ? m_raisedAt + cycles(second ? 936us : 881us) : now + cycles(400us);
+                wait = m_responseFifo[1].value == static_cast<uint8_t>(Cause::DataReady) ? jitter(1000us, 600us)
+                                                                                         : pickupDelay();
                 break;
             default:
                 m_nextResponseAt = now;
@@ -491,12 +510,12 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     // Whether a response has to wait although slot 0 is free: a sector after an answer, and an
-    // answer after a sector.
+    // answer or a sector after a sector.
     bool tooEarly(Cause cause) {
         if (PCSX::g_emulator->m_cpu->m_regs.cycle >= m_nextResponseAt) return false;
         const Cause previous = static_cast<Cause>(m_responseFifo[0].value);
         return ((previous == Cause::Acknowledge) && (cause == Cause::DataReady)) ||
-               ((previous == Cause::DataReady) && (cause == Cause::Acknowledge));
+               ((previous == Cause::DataReady) && ((cause == Cause::Acknowledge) || (cause == Cause::DataReady)));
     }
 
     bool fifoScheduled() {
@@ -567,6 +586,7 @@ class CDRomImpl final : public PCSX::CDRom {
             bool actuallyTriggering = false;
             Landed landed;
             if (maybeEnqueueResponse(element, landed)) {
+                sectorAnnounced();
                 raiseIRQIfUnmasked();
                 actuallyTriggering = (causeValue & m_interruptCauseMask) != 0;
             }
@@ -878,10 +898,10 @@ class CDRomImpl final : public PCSX::CDRom {
                 if (bfrd) {
                     // The request drops by itself at the end of the sector, so a write of the bit after that
                     // is a new request, and the host gets the same sector again from its start (SCPH-9002).
-                    // While the request is still set, writing the bit again changes nothing.
-                    if (!m_dataRequested) m_dataFIFOIndex = 0;
+                    // While the request is still set, writing the bit again changes nothing, even when the
+                    // next sector is there: the host goes on with the one it is taking (SCPH-7001).
+                    if (!m_dataRequested) loadDataFIFO();
                     m_dataRequested = true;
-                    m_dataFIFOSize = m_dataFIFOPending;
                 } else {
                     m_dataRequested = false;
                     m_dataFIFOSize = 0;
@@ -1320,6 +1340,8 @@ class CDRomImpl final : public PCSX::CDRom {
     void startPlaying() {
         m_status = Status::PlayingCDDA;
         m_playTrack = 0;
+        // A sector whose data ready never came doesn't come with a position report either.
+        m_newestSectorSize = 0;
         m_playStartCycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
         m_firstSectorPlayed = false;
     }
