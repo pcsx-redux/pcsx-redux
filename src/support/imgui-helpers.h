@@ -28,6 +28,10 @@ SOFTWARE.
 
 #define IMGUI_DEFINE_MATH_OPERATORS
 
+#include <math.h>
+
+#include <algorithm>
+
 #include "imgui.h"
 
 namespace PCSX {

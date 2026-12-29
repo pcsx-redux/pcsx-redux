@@ -31,6 +31,7 @@ SOFTWARE.
 
 #include <cctype>
 #include <tao/pegtl.hpp>
+#include <tao/pegtl/contrib/analyze_traits.hpp>
 
 namespace PCSX::GNUDemangler {
 
