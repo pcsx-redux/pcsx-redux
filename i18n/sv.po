@@ -2457,7 +2457,7 @@ msgstr "Gå till minnesredigeraren nr 1 (vanligt klick)"
 
 #: src/gui/widgets/assembly.cc:368
 msgid "Go to in Memory Editor #2 (Shift+Click)"
-msgstr "Skapa brytpunkt för minnesskrivning"
+msgstr "Gå till i minnesredigeraren nr 2 (Skift+klick)"
 
 #: src/gui/widgets/assembly.cc:369
 msgid "Go to in Memory Editor #3 (Ctrl+Click)"
@@ -2927,8 +2927,7 @@ msgstr "Bryt vid 16-bitarsläsning utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:417
 msgid "Break on word read map"
-msgstr ""
-"Funktioner som anropades innan tolken tog över kan visas utan sina anropare."
+msgstr "Bryt vid ordläsning i kartan"
 
 #: src/gui/widgets/breakpoints.cc:419
 msgid "Break on byte write map"
@@ -3830,7 +3829,10 @@ msgid ""
 "This will enable the usage of various breakpoints\n"
 "throughout the execution of mips code. Enabling this\n"
 "can slow down emulation to a noticeable extent."
-msgstr "Fånga åtkomst till expansionsporten"
+msgstr ""
+"Det här aktiverar stöd för olika brytpunkter\n"
+"under körning av MIPS-kod. Funktionen kan göra\n"
+"emuleringen märkbart långsammare."
 
 #: src/gui/widgets/emulation-config.cc:235
 msgid "Catch stale GTE reads"
@@ -5065,7 +5067,7 @@ msgstr "Flytta##{}"
 #: src/gui/widgets/memcard_manager.cc:346
 #, c++-format
 msgid "Moved file {}({}) from card {} to card {}"
-msgstr "Importera minneskortsfil"
+msgstr "Flyttade filen {}({}) från kort {} till kort {}"
 
 #: src/gui/widgets/memcard_manager.cc:359
 #, c++-format
@@ -6235,7 +6237,7 @@ msgstr "Äldre ändringar visas endast på GitHub."
 
 #: src/gui/widgets/ui-config.cc:116
 msgid "Enable Auto Update"
-msgstr "Alla incheckningar på GitHub"
+msgstr "Aktivera automatisk uppdatering"
 
 #: src/gui/widgets/updater.cc:44
 msgid "The list of changes could not be downloaded."
