@@ -139,6 +139,21 @@ TEST(SPUOverlay, LoopWraps) {
     EXPECT_EQ(out, (std::vector<int32_t>{0, 100, 200, 300, 400, 500, 200, 300, 400, 500, 200, 300}));
 }
 
+// The sample before the last step, also when that step went over the end of the loop for the first time.
+TEST(SPUOverlay, TheValueBeforeALoop) {
+    auto s = ramp("0000000000000001", 12);
+    s.loops = true;
+    s.loopStart = 10;
+    s.loopEnd = 11;
+    auto overlay = pack({s});
+    PCSX::SPU::OverlayVoice voice;
+    voice.start(overlay, overlay->find(1, 16));
+    for (const int value : {0, 300, 600, 900, 1000, 1000}) {
+        EXPECT_EQ(voice.next(0x30000), value);
+        EXPECT_EQ(voice.valueBefore(0x30000), value);
+    }
+}
+
 // A pitch written shortly after the voice's turn takes back the step it had made with the old one.
 TEST(SPUOverlay, StepsAreTakenBack) {
     auto once = pack({ramp("0000000000000001", 4)});

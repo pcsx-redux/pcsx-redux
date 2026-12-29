@@ -61,6 +61,8 @@ class ReverbUnit {
     }
     // A register of the unit, SPUCNT for its bit 7, or an output volume.
     void write(uint32_t reg, uint16_t value);
+    // The same registers as they are now, of SPUCNT only that bit.
+    uint16_t value(uint32_t reg) const;
     struct Write {
         int cycle;
         uint32_t reg;

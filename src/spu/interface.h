@@ -288,13 +288,13 @@ class impl final : public SPUInterface {
     // polling. Both quantities are pure functions of elapsed samples, so evaluate
     // them against the reader's cycle on the CPU side instead. The mixer keeps
     // using its own live envelope.
-    uint16_t reconstructEnvelope(int ch, uint64_t cycle) {
-        return reconstructEnvelope(ch, cycle, shownSample(ch, cycle));
-    }
-    // With the step of sample `last` as the last one.
-    uint16_t reconstructEnvelope(int ch, uint64_t cycle, uint64_t last);
+    uint16_t reconstructEnvelope(int ch, uint64_t cycle);
+    void walkReadoutTo(int ch, uint64_t last);
     // Before something the voice reads changes: with all that the mixer has read by then.
-    void walkToMixer(int ch, uint64_t cycle) { reconstructEnvelope(ch, cycle, cycleToSample(cycle)); }
+    void walkToMixer(int ch, uint64_t cycle) {
+        const auto &cp = m_envelopeCheckpoint[ch];
+        if (cp.keyedOn && cycle >= cp.keyOnCycle) walkReadoutTo(ch, cycleToSample(cycle));
+    }
     // Samples elapsed at a CPU cycle, on the hardware 768 cycles/sample ratio.
     uint64_t cycleToSample(uint64_t cycle) const;
     // How many voices the SPU has come to at a cycle, in the sample it is in. It goes through them one after the
@@ -431,6 +431,11 @@ class impl final : public SPUInterface {
     // them up to `end`, which is where the bit came back.
     unsigned m_stopFrom = MAXCHAN;
     void stopVoices(unsigned end);
+    // Of a voice that is starting: whether bit 15 was 0 at its turn in that sample, and in the one before.
+    uint32_t m_wasOff = 0;
+    uint32_t m_wasOffBefore = 0;
+    void stopStart(SPUCHAN *voice, int fetch, bool offBefore, bool advanced);
+    void moveInRing(SPUCHAN *voice, int64_t placeBefore, int32_t step);
     void switchVoices(uint16_t val, unsigned turns);
     // NON as the voices above hear it, which is before anyone else does.
     uint32_t m_noiseTaken = 0;
@@ -461,6 +466,10 @@ class impl final : public SPUInterface {
     void applyAddress(int ch, uint32_t r, uint16_t val);
     void applyLateWrites();
     void flushLateWrites();
+    // For a save state: what the mixer goes by until the write counts, and the writes that wait in a loaded one.
+    uint16_t valueBefore(const LateWrite &write) const;
+    void saveLateWrites(SaveStates::SPULateWrites &field) const;
+    void loadLateWrites(const SaveStates::SPULateWrites &field);
     // The volume for what is heard at a sample.
     static void stepVolume(VoiceVolume &volume, uint64_t sample) {
         sample > kHeardAfter ? volume.step(sample - kHeardAfter) : volume.take();
@@ -496,8 +505,12 @@ class impl final : public SPUInterface {
     // SPUCNT as last written by the CPU, which is what a CPU read returns. The mixer's spuCtrl
     // may not have applied the write yet.
     uint16_t m_ctrlShadow = 0;
-    // The first sample of each voice that SPUCNT bit 15 = 0 reaches, while m_ctrlShadow has it at 0.
-    uint64_t m_offSample[MAXCHAN] = {};
+    // When SPUCNT bit 15 went to 0, while m_ctrlShadow has it at 0.
+    uint64_t m_offCycle = 0;
+    // The first sample of a voice that this reaches.
+    uint64_t offSample(uint32_t ch) const {
+        return std::max(shownSample(ch, m_offCycle) + 1, m_envelopeCheckpoint[ch].serviceSample);
+    }
     void setEnabled(bool enabled, uint64_t cycle);
     void SetEnvelope(int ch, uint16_t val, uint64_t cycle);
     // CTRL writes that take the IRQ9 flag down, queued and not yet applied by the mixer. While any is, the
@@ -717,7 +730,9 @@ class impl final : public SPUInterface {
         int32_t pos = 0;              // 16.16 pitch counter, same as Interpolator
         int32_t pitchStep = 0x10000;  // 16.16 pitch step
         bool endsNext = false;        // AdpcmDecoder::endsNext()
+        uint64_t readoutSteps = 0;    // samples walked from the envelope's first step on
         bool ended = false;           // an end block without repeat stopped the voice
+        uint64_t endStep = 0;         // the first step that is 0 because of it
         bool untracked = false;       // pitch-modulated since key-on, so the cursor is unknown
         // An address the voice does not take before this sample (isAddressLate).
         struct Late {
@@ -728,6 +743,8 @@ class impl final : public SPUInterface {
         // Where the cursor and the repeat address were at KEY ON, for a walk rebuilt from it.
         uint32_t keyOnBlock = 0;
         uint32_t keyOnLoop = kNoLoop;
+        // The sample of the envelope's first step.
+        uint64_t firstStep() const { return serviceSample + AdpcmDecoder::kKeyOnSilentSamples; }
     };
     EnvelopeCheckpoint m_envelopeCheckpoint[MAXCHAN];
 

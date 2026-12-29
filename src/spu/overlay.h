@@ -93,6 +93,11 @@ class OverlayVoice {
     // The sample at the playhead, then advance by the voice's 16.16 pitch step. A one-shot
     // replacement that runs out goes silent while the original carries on.
     int32_t next(int32_t step);
+    // The sample it was at before the last step.
+    int32_t valueBefore(int32_t step) {
+        advance(-step);
+        return next(step);
+    }
     // On, or back, by a 16.16 step.
     void advance(int32_t step);
 
