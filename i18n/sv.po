@@ -4075,7 +4075,7 @@ msgstr "Spela"
 #: src/gui/widgets/gpudump.cc:135
 msgctxt "Playback"
 msgid "Step"
-msgstr "Stega"
+msgstr "Steg"
 
 #: src/gui/widgets/gpudump.cc:140 src/gui/widgets/spusamples.cc:366
 #: src/gui/widgets/spusamples.cc:451
