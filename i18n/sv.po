@@ -448,7 +448,7 @@ msgstr "8 bitar"
 
 #: src/core/gpulogger.cc:607
 msgid "16 bits"
-msgstr "16 bitar"
+msgstr "Dithering: %s"
 
 #: src/core/gpulogger.cc:614
 #, c-format
@@ -699,7 +699,7 @@ msgstr "Handkontroll 1"
 
 #: src/core/pad.cc:1366
 msgid "Pad 2"
-msgstr "Handkontroll 2"
+msgstr "Sök efter handkontroller igen"
 
 #: src/core/pad.cc:1369
 msgid "Rescan gamepads"
@@ -740,7 +740,7 @@ msgstr "Spara bindningar..."
 
 #: src/core/pad.cc:1415
 msgid "Load bindings..."
-msgstr "Läs in bindningar..."
+msgstr "Det gick inte att skriva bindningarna."
 
 #: src/core/pad.cc:1439
 msgid "Unable to write the bindings."
@@ -971,7 +971,7 @@ msgstr "Ojusterad adress 0x%08x i SH från 0x%08x\n"
 #: src/core/psxinterpreter.cc:712
 #, c-format
 msgid "Unaligned address 0x%08x in SW from 0x%08x\n"
-msgstr "Ojusterad adress 0x%08x i SW från 0x%08x\n"
+msgstr "Instruktionsbussfel från 0x%08x\n"
 
 #: src/core/psxinterpreter.cc:841 src/core/r3000a.cc:649
 #, c-format
@@ -1096,7 +1096,7 @@ msgstr "16-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:397
 #, c-format
 msgid "16-bit read from unusable msan memory: %8.8lx\n"
-msgstr "16-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
+msgstr "16-bitarsläsning från okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:429
 #, c-format
@@ -1121,7 +1121,7 @@ msgstr "32-bitars läsning från okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:673
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
-msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
+msgstr "8-bitarsskrivning till okänd adress: %8.8lx"
 
 #: src/core/psxmem.cc:702
 #, c-format
@@ -1131,7 +1131,7 @@ msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:727
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
-msgstr "16-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
+msgstr "16-bitarsskrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:757
 #, c-format
@@ -1141,7 +1141,7 @@ msgstr "16-bitars skrivning till okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:794 src/core/psxmem.cc:899
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
-msgstr "32-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
+msgstr "32-bitarsskrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:823
 #, c-format
@@ -1267,9 +1267,7 @@ msgstr "SIO1-klienten anslöts\n"
 msgid ""
 "SIO1 TCP session closing due to unreliable connection.\n"
 "Restart SIO1 server/client and try again."
-msgstr ""
-"SIO1 TCP-sessionen stängs eftersom anslutningen är instabil.\n"
-"Starta om SIO1-servern eller klienten och försök igen."
+msgstr "Det sparade tillståndet använder ett annat BIOS: %s ersätter %s.\n"
 
 #: src/core/sstate.cc:127
 #, c-format
@@ -1535,7 +1533,7 @@ msgstr "Arkiv"
 #: src/gui/gui-menubar.cc:47 src/gui/gui.cc:127
 #: src/gui/widgets/isobrowser.cc:632 src/gui/widgets/isobrowser.h:52
 msgid "Open Disk Image"
-msgstr "Öppna diskavbildning"
+msgstr "Läs in diskavbildningen igen"
 
 #: src/gui/gui-menubar.cc:49
 msgid "Reload Disk Image"
@@ -1629,7 +1627,7 @@ msgstr "Starta emulering"
 
 #: src/gui/gui-menubar.cc:160
 msgid "Pause emulation"
-msgstr "Pausa emuleringen"
+msgstr "Stega en bildruta"
 
 #: src/gui/gui-menubar.cc:163
 msgid "Frame step"
@@ -1922,7 +1920,7 @@ msgstr "Kärnhanterare"
 
 #: src/gui/gui-menubar.cc:369 src/gui/gui.cc:1376
 msgid "Kernel Calls"
-msgstr "Kärnanrop"
+msgstr "Återgivning"
 
 #: src/gui/gui-menubar.cc:372
 msgid "Rendering"
@@ -1946,7 +1944,7 @@ msgstr "Dalos"
 
 #: src/gui/gui-menubar.cc:384
 msgid "Show Canvas"
-msgstr "Visa Canvas"
+msgstr "Hjälp"
 
 #: src/gui/gui-menubar.cc:388
 msgid "Help"
@@ -2178,7 +2176,7 @@ msgstr "Maskinvaruhändelser"
 #: src/gui/gui.cc:1407 src/gui/widgets/typed_debugger.cc:854
 #: src/gui/widgets/typed_debugger.cc:897 src/gui/widgets/typed_debugger.cc:950
 msgid "Breakpoints"
-msgstr "Brytpunkter"
+msgstr "Ändringar"
 
 #: src/gui/gui.cc:1411
 msgid "Patches"
@@ -2457,7 +2455,7 @@ msgstr "Gå till minnesredigeraren nr 1 (vanligt klick)"
 
 #: src/gui/widgets/assembly.cc:368
 msgid "Go to in Memory Editor #2 (Shift+Click)"
-msgstr "Gå till minnesredigeraren nr 2 (Skift+klicka)"
+msgstr "Skapa brytpunkt för minnesskrivning"
 
 #: src/gui/widgets/assembly.cc:369
 msgid "Go to in Memory Editor #3 (Ctrl+Click)"
@@ -2545,9 +2543,7 @@ msgstr "Utfyllnad av pseudoinstruktioner"
 msgid ""
 "When combining two instructions into a single pseudo-instruction, add a "
 "placeholder for the second one."
-msgstr ""
-"När två instruktioner kombineras till en pseudoinstruktion läggs en "
-"platshållare till för den andra instruktionen."
+msgstr "Kolumner"
 
 #: src/gui/widgets/assembly.cc:568
 msgid "Delay slot notch"
@@ -2929,7 +2925,8 @@ msgstr "Bryt vid 16-bitarsläsning utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:417
 msgid "Break on word read map"
-msgstr "Bryt vid ordläsning utanför kartan"
+msgstr ""
+"Funktioner som anropades innan tolken tog över kan visas utan sina anropare."
 
 #: src/gui/widgets/breakpoints.cc:419
 msgid "Break on byte write map"
@@ -2996,11 +2993,11 @@ msgstr "Spara Callgrind-rapport"
 
 #: src/gui/widgets/call_profiler.cc:115
 msgid "Function"
-msgstr "Funktion"
+msgstr "Endast tolken håller reda på anrop. Stäng av dynarec för att se dem."
 
 #: src/gui/widgets/call_profiler.cc:116
 msgid "Self"
-msgstr "Egen"
+msgstr "Anrop som gjordes innan tolken tog över kan saknas."
 
 #: src/gui/widgets/call_profiler.cc:118
 msgid "Self %"
@@ -3056,15 +3053,15 @@ msgstr "Motor"
 #: src/gui/widgets/cdrom-viewer.cc:392 src/gui/widgets/gpulogger.cc:263
 #: src/gui/widgets/pio-cart.cc:53 src/gui/widgets/vram-viewer.cc:661
 msgid "Off"
-msgstr "Av"
+msgstr "Läser (ReadN)"
 
 #: src/gui/widgets/cdrom-viewer.cc:393
 msgid "On, double speed"
-msgstr "På, dubbel hastighet"
+msgstr "Läser (ReadS)"
 
 #: src/gui/widgets/cdrom-viewer.cc:394
 msgid "On, single speed"
-msgstr "På, enkel hastighet"
+msgstr "Söker"
 
 #: src/gui/widgets/cdrom-viewer.cc:396
 msgid "Idle"
@@ -3077,11 +3074,11 @@ msgstr "Startar"
 
 #: src/gui/widgets/cdrom-viewer.cc:404
 msgid "Reading (ReadN)"
-msgstr "Läser (ReadN)"
+msgstr "Hoppar bakåt"
 
 #: src/gui/widgets/cdrom-viewer.cc:404
 msgid "Reading (ReadS)"
-msgstr "Läser (ReadS)"
+msgstr "Hoppar framåt"
 
 #: src/gui/widgets/cdrom-viewer.cc:407
 msgid "Seeking"
@@ -3093,7 +3090,7 @@ msgstr "Fastnat på en oläsbar sektor"
 
 #: src/gui/widgets/cdrom-viewer.cc:410
 msgid "Playing audio"
-msgstr "Spelar upp ljud"
+msgstr "Ingen pågår"
 
 #: src/gui/widgets/cdrom-viewer.cc:413
 msgid "Skipping backward"
@@ -3109,7 +3106,7 @@ msgstr "Aktivitet"
 
 #: src/gui/widgets/cdrom-viewer.cc:427
 msgid "Command"
-msgstr "Kommando"
+msgstr "Inget väntar"
 
 #: src/gui/widgets/cdrom-viewer.cc:427
 msgid "None in progress"
@@ -3117,7 +3114,7 @@ msgstr "Ingen pågår"
 
 #: src/gui/widgets/cdrom-viewer.cc:428
 msgid "Queued"
-msgstr "Köad"
+msgstr " (söker)"
 
 #: src/gui/widgets/cdrom-viewer.cc:429
 msgid "Last started"
