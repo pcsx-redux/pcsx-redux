@@ -265,12 +265,12 @@ msgstr "Exekvering"
 #: src/core/debug.h:54
 msgctxt "Breakpoint type"
 msgid "Read"
-msgstr "Läsning"
+msgstr "Läs"
 
 #: src/core/debug.h:54
 msgctxt "Breakpoint type"
 msgid "Write"
-msgstr "Skrivning"
+msgstr "Skriv"
 
 #: src/core/gdb-server.cc:71
 #, c-format
@@ -817,7 +817,7 @@ msgstr "Välj"
 #: src/core/pad.cc:1526
 msgctxt "Controller button"
 msgid "Start"
-msgstr "Start"
+msgstr "Början"
 
 #: src/core/pad.cc:1533
 msgid "Analog Mode"
@@ -1996,7 +1996,7 @@ msgstr "Ljudbuffert: %.2f ms (%i ljudramar)"
 #: src/gui/gui-menubar.cc:411
 msgctxt "Audio status"
 msgid "Idle"
-msgstr "Inaktiv"
+msgstr "Viloläge"
 
 #: src/gui/gui-menubar.cc:415
 msgid "Turbo"
@@ -2964,7 +2964,7 @@ msgstr "Stoppa"
 
 #: src/gui/widgets/call_profiler.cc:54 src/gui/widgets/spusamples.cc:363
 msgid "Start"
-msgstr "Start"
+msgstr "Början"
 
 #: src/gui/widgets/call_profiler.cc:72
 #, c-format
