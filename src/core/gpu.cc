@@ -999,6 +999,10 @@ void PCSX::GPU::resetDrawState() {
     m_lastOffset = DrawingOffset(m_envRaw[5]);
 }
 
+void PCSX::GPU::clearLog() {
+    if (m_logger) m_logger->clearFrameLog();
+}
+
 bool PCSX::GPU::vram2MBFitted() const { return g_emulator->settings.get<Emulator::Setting2MBVRAM>(); }
 
 unsigned PCSX::GPU::resolveVramY(unsigned y) const {
@@ -1638,12 +1642,12 @@ PCSX::GPU::BlitVramVram PCSX::GPU::BlitVramVram::resolved() const {
     return copy;
 }
 
-void PCSX::GPU::BlitRamVram::writeRow(GPU *gpu, unsigned row, const uint16_t *src, unsigned count,
-                                      PartialUpdateVram mode) {
+void PCSX::GPU::BlitRamVram::writeRow(GPU *gpu, const TransferRows &bank, unsigned row, const uint16_t *src,
+                                      unsigned count, PartialUpdateVram mode) {
     const auto a = decoded();
+    const unsigned vramY = (a.y + row) & (bank.wrap - 1);
     // Drop writes to an opened-but-unpopulated upper bank (1MB fitment): they hit floating bus and are lost.
-    if (gpu->vramOpenBus(a.y + row)) return;
-    const unsigned vramY = gpu->resolveVramY(a.y + row);
+    if (vramY >= bank.present) return;
     src += row * m_stride;
     // Columns past 1023 wrap to the start of the same row.
     const unsigned first = std::min(count, 1024 - a.x);
@@ -1657,13 +1661,15 @@ void PCSX::GPU::BlitRamVram::writeRow(GPU *gpu, unsigned row, const uint16_t *sr
 void PCSX::GPU::BlitRamVram::landRows(const uint16_t *src, size_t pixels) {
     const auto a = decoded();
     unsigned rows = std::min<size_t>(a.h, pixels / m_stride);
-    for (; m_rowsLanded < rows; m_rowsLanded++) writeRow(m_gpu, m_rowsLanded, src, a.w);
+    if (m_rowsLanded == 0) m_landedInBank = false;
+    if (m_rowsLanded < rows) m_landedInBank |= m_gpu->vram2MBGateOpen();
+    for (; m_rowsLanded < rows; m_rowsLanded++) writeRow(m_gpu, m_gpu->transferRows(), m_rowsLanded, src, a.w);
 }
 
 void PCSX::GPU::BlitRamVram::landRowsAgain() {
     const unsigned width = m_rowsLanded ? decoded().w : 0;
     for (unsigned row = 0; row < m_rowsLanded; row++) {
-        writeRow(m_gpu, row, reinterpret_cast<const uint16_t *>(m_data.data()), width);
+        writeRow(m_gpu, m_gpu->transferRows(), row, reinterpret_cast<const uint16_t *>(m_data.data()), width);
     }
 }
 
@@ -1703,7 +1709,7 @@ void PCSX::GPU::BlitRamVram::endEarly(uint32_t value, bool writeHeldRow) {
     if (held < 2) return;
     // Logged first: a frame that starts with it starts from the VRAM before it.
     logPart(m_rowsLanded, held, 1, value);
-    writeRow(m_gpu, m_rowsLanded, src, held);
+    writeRow(m_gpu, m_gpu->transferRows(), m_rowsLanded, src, held);
 }
 
 void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {
@@ -1775,7 +1781,8 @@ void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, ui
 void PCSX::GPU::BlitRamVram::execute(GPU *gpu) {
     const uint16_t *src = data.data<uint16_t>();
     const auto a = decoded();
-    for (unsigned row = 0; row < a.h; row++) writeRow(gpu, row, src, a.w, PartialUpdateVram::Asynchronous);
+    // The gate may have moved since the upload.
+    for (unsigned row = 0; row < a.h; row++) writeRow(gpu, rows, row, src, a.w, PartialUpdateVram::Asynchronous);
 }
 
 void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, uint32_t origvalue, uint32_t length) {

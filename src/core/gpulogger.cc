@@ -587,7 +587,7 @@ void PCSX::GPULogger::replay(GPU* gpu) {
 bool PCSX::GPULogger::canSaveFrame() const {
     if (!m_vram.data() || m_list.empty() || m_secondBankOpen) return false;
     // The rows of an unfinished upload aren't logged yet, so m_secondBankOpen doesn't know about them.
-    return !(gpu()->vram2MBGateOpen() && gpu()->hasUnfinishedUpload());
+    return !gpu()->unfinishedUploadNeedsBank();
 }
 
 bool PCSX::GPULogger::saveFrame(const std::filesystem::path& path) {

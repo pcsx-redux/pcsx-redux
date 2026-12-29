@@ -246,10 +246,12 @@ class GPU {
     void endReplay(const DrawEnvironment &live, bool display);
     // Writes the rows of an unfinished GP0(A0h) to a dump as an upload of their own.
     void encodeUnfinishedUpload(GPUDumper &) const;
-    // Whether an unfinished GP0(A0h) has written rows, which aren't in the log yet.
-    bool hasUnfinishedUpload() const { return m_blitRamVram.hasLandedRows(); }
+    // Whether an unfinished GP0(A0h), whose rows aren't in the log yet, has written any that need the second bank.
+    bool unfinishedUploadNeedsBank() const { return m_blitRamVram.landedRowsNeedBank(); }
 
   private:
+    // A reset isn't logged, so nothing logged before it can be replayed.
+    void clearLog();
     void restoreState(uint32_t status, const uint16_t *vram, unsigned vramRows, const uint8_t *env);
     uint32_t s_usedAddr[3];
     bool CheckForEndlessLoop(uint32_t laddr);
@@ -285,6 +287,7 @@ class GPU {
 
     virtual void setDither(int setting) = 0;
     void reset() {
+        clearLog();
         resetBackend();
         m_irq1Flag = false;
         drainRenderer();
@@ -764,7 +767,9 @@ class GPU {
         // GP1(00h) or GP1(01h), the word in value, ends an unfinished upload. What it wrote is logged as uploads
         // of their own. With GP1(01h) that includes the partial row, which is written here.
         void endEarly(uint32_t value, bool writeHeldRow);
-        bool hasLandedRows() const { return m_rowsLanded != 0; }
+        bool landedRowsNeedBank() const {
+            return (m_rowsLanded != 0) && (m_landedInBank || m_gpu->vram2MBGateOpen());
+        }
         // Writes the rows an unfinished upload has completed once more.
         void landRowsAgain();
         void encodeLandedRows(GPUDumper &, uint32_t mask) const;
@@ -785,7 +790,9 @@ class GPU {
         // Pixels per row in the data stream: the effective width before any X clip.
         unsigned m_stride = 0;
         unsigned m_rowsLanded = 0;
-        void writeRow(GPU *gpu, unsigned row, const uint16_t *src, unsigned count,
+        // Whether one of them came while the gate to the second bank was open.
+        bool m_landedInBank = false;
+        void writeRow(GPU *gpu, const TransferRows &bank, unsigned row, const uint16_t *src, unsigned count,
                       PartialUpdateVram = PartialUpdateVram::Synchronous);
         void landRows(const uint16_t *src, size_t pixels);
         void logPart(unsigned row, unsigned width, unsigned height, uint32_t value);

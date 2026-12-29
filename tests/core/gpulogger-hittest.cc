@@ -752,6 +752,52 @@ TEST_F(GPULoggerHitTest, CutUploadIsLogged) {
     }
 }
 
+// An upload replays into the bank it was written to, whether the gate is closed later or it is ended early.
+TEST_F(GPULoggerHitTest, UploadReplayKeepsItsBank) {
+    m_emulator->settings.get<PCSX::Emulator::Setting2MBVRAM>() = true;
+    auto pixel = [this](int x, int y) {
+        gpu()->drainRenderer();
+        auto slice = gpu()->getVRAM(PCSX::GPU::Ownership::ACQUIRE);
+        return slice.data<uint16_t>()[y * 1024 + x];
+    };
+    const uint16_t black = 0;
+    for (bool cut : {false, true}) {
+        SCOPED_TRACE(cut ? "cut" : "complete");
+        gpu()->writeStatus(0x09000001);
+        gpu()->vramConfigChanged();
+        clearVram();
+        gpu()->partialUpdateVRAM(40, 520, 1, 1, &black);
+        logger()->clearFrameLog();
+        const auto words = upload(40, 520, 16, 8);
+        for (unsigned i = 0; i < (cut ? 20 : words.size()); i++) gpu()->writeData(words[i]);
+        gpu()->writeStatus(0x09000000);
+        // Closing the gate doesn't make the rows of an unfinished upload fit in a dump.
+        EXPECT_FALSE(logger()->canSaveFrame());
+        if (cut) gpu()->writeStatus(0x01000000);
+        ASSERT_EQ(pixel(40, 520), 0x7fff);
+        logger()->replay(gpu());
+        EXPECT_EQ(pixel(40, 520), 0x7fff);
+        EXPECT_EQ(pixel(40, 8), 0);
+    }
+}
+
+// Nothing logged before a reset can be replayed: the reset clears VRAM, and isn't in the log.
+TEST_F(GPULoggerHitTest, ResetClearsTheLog) {
+    const auto words = upload(40, 100, 16, 8);
+    for (unsigned i = 0; i < 20; i++) gpu()->writeData(words[i]);
+    gpu()->writeStatus(0x05000000);
+    ASSERT_NE(logger()->loggedCount(), 0u);
+    gpu()->reset();
+    EXPECT_EQ(logger()->loggedCount(), 0u);
+    EXPECT_FALSE(logger()->canSaveFrame());
+    gp0({0xe3000000, 0xe4000000 | (511 << 10) | 1023, 0xe5000000, 0x60000000 | c_white, xy(200, 200), xy(4, 4)});
+    const auto drawn = vram();
+    EXPECT_EQ(drawn[100 * 1024 + 40], 0);
+    EXPECT_NE(drawn[200 * 1024 + 200], 0);
+    logger()->replay(gpu());
+    EXPECT_EQ(vram(), drawn);
+}
+
 // A replay with a disabled node leaves the GPU drawing as the emulated machine set it up.
 TEST_F(GPULoggerHitTest, ReplayKeepsTheDrawingEnvironment) {
     clearVram();
