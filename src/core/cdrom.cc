@@ -1034,11 +1034,28 @@ class CDRomImpl final : public PCSX::CDRom {
                                 "CD-Rom: %08x.%08x] DMA transfer requested to address %08x, size %08x\n", regs.pc,
                                 regs.cycle, madr, size);
         }
-        if (chcr == 0x11400100) {
-            scheduleDMA(size / 16);
-        } else {
-            scheduleDMA(size / 4);
+        // A transfer takes its time without data too.
+        const uint32_t words = bcr & 0xffff;
+        scheduleDMA(dmaCycles(words ? words : size / 4, chcr));
+    }
+
+    // How long the bus takes for a transfer, from the settings of the CD-ROM's bus at 1F801018h and 1F801020h.
+    // SCPH-7001, cycles per word: 68 at 20943h with 132Ch, 32 with 1323h, 24 at 20843h with 31125h. 12 at 21020843h,
+    // and 21 more with CHCR = 11400100h, which gives the CPU 16 cycles after each word.
+    uint32_t dmaCycles(uint32_t words, uint32_t chcr) {
+        auto& mem = *PCSX::g_emulator->m_mem;
+        const uint32_t delay = mem.readHardwareRegister<0x1018>();
+        const uint32_t common = mem.readHardwareRegister<0x1020>();
+        uint32_t access = ((delay & 0x20000000) ? (delay >> 24) & 15 : (delay >> 4) & 15) + 2;
+        if ((delay & 0x100) && (common & 15)) access += (common & 15) - 1;
+        if (delay & 0x400) access += (common >> 8) & 15;
+        if (delay & 0x800) access = std::max(access, ((common >> 12) & 15) + 2);
+        uint32_t cycles = words * access * ((delay & 0x1000) ? 2 : 4);
+        if (chcr & 0x100) {
+            const uint32_t window = (chcr >> 16) & 7;
+            cycles += ((words + (1 << window) - 1) >> window) * ((1 << ((chcr >> 20) & 7)) + 5);
         }
+        return cycles;
     }
 
     // Opening the shell under a spinning disc stops the drive with an unsolicited error. On
