@@ -235,6 +235,21 @@ The SPU logger records the register writes made to the SPU, and can export them 
 - `PCSX.SPU.Logger.getEventCount()` returns how many events are captured.
 - `PCSX.SPU.Logger.exportSPD(file[, tickRate[, fullRam]])` writes the capture as an SPD dump. `file` is a `File` object or a filename; a filename is only opened, and truncated, once the capture is known to be exportable. `tickRate` is in 16.16 fixed point Hz, and defaults to 1/16th of the hblank rate. By default only the span of sound RAM that the keyed voices point into is stored, and `fullRam` set to true stores all of it. Returns `true`, or `false` and the reason, such as there being no register writes to export.
 
+## Switching the CPU
+
+The dynarec and the interpreter can replace each other while a program runs:
+
+- `PCSX.applyBackendSettings()` switches to the CPU that `PCSX.settings.emulator.Dynarec` asks for, and does nothing if it is already the one running. It returns `false` if that CPU could not be started, and the interpreter runs then. From an event listener, a breakpoint, or while a guest call or a slice runs, the switch waits until the main loop can do it, at the next vsync for a running program, and the function returns `true` without knowing the outcome.
+- `PCSX.CPU.isDynarec()` returns whether the dynarec is the CPU currently running. It is always `false` in the browser, where the CPU which compiles code also contains an interpreter, and follows the setting without a switch.
+
+The registers, the symbols and the open PCdrv files stay as they are, and so does the pointer that `PCSX.getRegisters()` returned. Call stacks start over when the interpreter comes back, and the profiler stops when the dynarec takes over, since only the interpreter feeds them.
+
+```lua
+-- Back to the interpreter, to look at something with the debugger.
+PCSX.settings.emulator.Dynarec = false
+PCSX.applyBackendSettings()
+```
+
 ## CPU trace
 
 `PCSX.CPU.Trace` gives access to the binary CPU trace. Instructions are only recorded by the interpreter, while tracing is enabled, and the store stops growing at its limit of 32 million records.
