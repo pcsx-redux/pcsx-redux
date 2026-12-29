@@ -27,6 +27,7 @@ struct uv_loop_s;
 typedef struct uv_loop_s uv_loop_t;
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -293,6 +294,8 @@ class System {
         m_quitting = true;
         m_exitCode = code;
     }
+    // Ends the process without coming back, and without the orderly teardown quit() leads to.
+    [[noreturn]] virtual void exitNow(int code) { std::_Exit(code); }
 
     std::shared_ptr<EventBus::EventBus> m_eventBus = std::make_shared<EventBus::EventBus>();
 

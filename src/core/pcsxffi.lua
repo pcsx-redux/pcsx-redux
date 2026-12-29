@@ -199,9 +199,12 @@ uint32_t getRewindStateCount();
 LuaFile* getMemoryAsFile();
 
 void quit(int code);
+void exitNow(int code);
 ]]
 
 local C = ffi.load 'PCSX'
+
+local function notNil(value, what) return Support._internal.notNil(value, what) end
 
 -- These C calls signal events, and the Lua listeners run before the call returns. LuaJIT
 -- can't have such a call inside a trace: the nested Lua leaves the VM state set to the
@@ -371,9 +374,9 @@ PCSX = {
                 local got = tonumber(C.readCpuTrace(arr, start, count))
                 return arr, got
             end,
-            exportText = function(path) return C.exportCpuTraceText(path) end,
-            save = function(path) return C.saveCpuTrace(path) end,
-            load = function(path) return C.loadCpuTrace(path) end,
+            exportText = function(path) return C.exportCpuTraceText(notNil(path, 'exportText: the path')) end,
+            save = function(path) return C.saveCpuTrace(notNil(path, 'save: the path')) end,
+            load = function(path) return C.loadCpuTrace(notNil(path, 'load: the path')) end,
         },
     },
     -- Exact call-path profiler, interpreter only. Counters: instructions, calls.
@@ -403,8 +406,8 @@ PCSX = {
             end
             return ret
         end,
-        savePprof = function(path) return C.saveProfilerPprof(path) end,
-        saveCallgrind = function(path) return C.saveProfilerCallgrind(path) end,
+        savePprof = function(path) return C.saveProfilerPprof(notNil(path, 'savePprof: the path')) end,
+        saveCallgrind = function(path) return C.saveProfilerCallgrind(notNil(path, 'saveCallgrind: the path')) end,
     },
     -- Structured hardware events, fixed PCSX_HWEvent records (src/core/hwevents.h).
     -- Nothing is recorded until a source is armed: arm('IRQ', 'DMA'). read() works
@@ -426,8 +429,8 @@ PCSX = {
             SPUKeyOff = 0x0503,
         },
         size = function() return tonumber(C.getHWEventsSize()) end,
-        save = function(path) return C.saveHWEvents(path) end,
-        load = function(path) return C.loadHWEvents(path) end,
+        save = function(path) return C.saveHWEvents(notNil(path, 'save: the path')) end,
+        load = function(path) return C.loadHWEvents(notNil(path, 'load: the path')) end,
         clear = function() C.clearHWEvents() end,
         mask = function() return C.getHWEventsMask() end,
         -- True once the store has hit its limit and stopped recording.
@@ -579,6 +582,19 @@ PCSX = {
     getRewindStateCount = function() return C.getRewindStateCount() end,
     quit = function(code) C.quit(code or 0) end,
 }
+
+-- Leaves at once with the given code. What was written to files gets there, but nothing else is saved, neither
+-- the settings nor the memory cards. PCSX.quit is the orderly way out.
+os.exit = function(code)
+    if code == nil or code == true then
+        code = 0
+    elseif code == false then
+        code = 1
+    else
+        code = tonumber(code) or error('os.exit needs a number or a boolean', 2)
+    end
+    C.exitNow(code)
+end
 
 print = function(...) printLike(function(s) C.luaMessage(s, false) end, ...) end
 printError = function(...) printLike(function(s) C.luaMessage(s, true) end, ...) end
