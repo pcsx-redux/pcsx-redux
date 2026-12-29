@@ -5070,7 +5070,7 @@ msgstr "Importera minneskortsfil"
 #: src/gui/widgets/memcard_manager.cc:359
 #, c++-format
 msgid "Export PNG##{}"
-msgstr "Exportera minneskortsfil"
+msgstr "Exportera PNG##{}"
 
 #: src/gui/widgets/memcard_manager.cc:365
 #, c++-format
