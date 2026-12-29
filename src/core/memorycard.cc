@@ -123,7 +123,14 @@ void PCSX::MemoryCard::deselect() {
     m_spdr = Responses::IdleHighZ;
     // /SEL inactive ends any in-progress COM command so the next byte re-arms FIQ-6. The device
     // stays docked (deselect is the chip-select line, not undocking).
-    if (m_pocketstation && m_pocketstationSelected) m_pocketstation->comSetSelected(false);
+    if (m_pocketstation && m_pocketstationSelected) {
+        m_pocketstation->comSetSelected(false);
+        // The kernel waits for the release to end the command. The device may have run ahead by a good part of
+        // the transfer, and paying that back first could take it past the next select, so that it never sees the
+        // release.
+        m_pocketstation->runCycles(c_pocketstationReleaseTail);
+        m_pocketstationPrepaid += c_pocketstationReleaseTail;
+    }
     m_pocketstationSelected = false;
     m_pocketstationLeadPending = false;
 }
