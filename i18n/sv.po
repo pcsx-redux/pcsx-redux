@@ -1096,7 +1096,7 @@ msgstr "16-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:397
 #, c-format
 msgid "16-bit read from unusable msan memory: %8.8lx\n"
-msgstr "16-bitarsläsning från okänd adress: %8.8lx\n"
+msgstr "16-bitarsläsning från oanvändbart msan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:429
 #, c-format
@@ -3672,9 +3672,8 @@ msgid ""
 "need it, such as Hot Wheels Turbo Racing. It can\n"
 "change the timing of other games."
 msgstr ""
-"Sparar ett tillstånd i minnet var N:e bildruta och behåller de senaste M "
-"tillstånden. Tryck på Backsteg eller välj Emulering → Spola tillbaka för att"
-" gå bakåt."
+"Håller bit 26 i GPUSTAT (redo för ett kommando) nollställd\n"
+"under den uppmätta rittiden för varje primitiv, i stället för att GPU:n slutför varje ritning på en gång. Vissa spel behöver detta, till exempel Hot Wheels."
 
 #: src/gui/widgets/emulation-config.cc:107
 msgid "2MB VRAM"
@@ -6469,9 +6468,7 @@ msgstr "%d fler"
 
 #: src/main/main.cc:715
 msgid "Failed to load save state\n"
-msgstr ""
-"Mer exakt synkronisering mellan CPU och SPU, men med högre "
-"beräkningsbelastning."
+msgstr "Det gick inte att läsa in det sparade tillståndet\n"
 
 #: src/spu/cfg.cc:28
 msgid "SPU configuration"
