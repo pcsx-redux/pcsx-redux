@@ -34,8 +34,8 @@
 // tables. Change it the way the emulator's MDEC was always changed: against a
 // hardware arm, and grading on the ordinary-content control.
 //
-// NOTE the license: this file and its .cc are GPLv2+, because the AAN IDCT and
-// the run-level walk are PCSX-df's. That is why they live in src/core and not in
+// NOTE the license: this file and its .cc are GPLv2+, because the run-level walk
+// is PCSX-df's. That is why they live in src/core and not in
 // the MIT supportpsx, and why tools/mdec links this one object explicitly.
 
 namespace PCSX {
@@ -51,30 +51,19 @@ static constexpr unsigned BLOCKS = 6;
 // psx-spx's set_scale_table section. Signed halfwords, 14 fractional bits.
 const int16_t *standardScaleTable();
 
-// An uploaded quant table as the AAN decoder caches it (each entry times its
-// prescale factor), and back. The factors are all non-zero, so the reverse is an
-// exact division.
+// Save states from before the raw quant tables were in them hold each entry times a constant of its position. The
+// constants are all non-zero, so the reverse is an exact division.
 void prescaleQuantTable(int *iqtab, const uint8_t *qt);
 void quantTableFromPrescaled(uint8_t *qt, const int *iqtab);
 
 // Everything MDEC(2) and MDEC(3) leave behind in the chip.
 struct Tables {
-    // The quant tables twice, both in upload (zigzag) order: prescaled for the
-    // AAN path, and raw. real_idct_core must not see the prescale (psx-spx
-    // annotates "val=val*scalezag[i]" as fast_idct_core only), and psx-spx
-    // saturates the raw dequantized value BEFORE that multiply, so the fast path
-    // needs the two factors separately too.
-    int iqY[DSIZE2] = {};
-    int iqUV[DSIZE2] = {};
+    // The quant tables, in upload (zigzag) order.
     uint8_t qtY[DSIZE2] = {};
     uint8_t qtUV[DSIZE2] = {};
     // MDEC(3), host order. All zero until something uploads one: silicon has no
     // default, and a decode before MDEC(3) produces flat grey on hardware.
     int16_t scale[DSIZE2] = {};
-    // Anything but the standard matrix runs the general matrix multiply instead
-    // of the AAN IDCT. An all-zero matrix is not the standard one.
-    bool customScale = true;
-
     // MDEC(2). 64 bytes each, in the order the command receives them.
     void setQuant(const uint8_t *y, const uint8_t *uv);
     // MDEC(3). 64 host-order signed halfwords.
@@ -110,10 +99,27 @@ struct Status {
 // end bounds the read and may be null, which reads unbounded the way the
 // emulator's MDEC does. status, if non-null, receives the first anomaly.
 //
-// The output is in the domain toRGB24/toRGB15 consume, NOT pixels: the colour
-// stage carries a 2^10 prescale.
+// The output is signed 8-bit levels.
 const uint16_t *decodeMacroblock(int *blk, const uint16_t *rl, const Tables &tables, const uint16_t *end = nullptr,
                                  Status *status = nullptr);
+
+// One block of it, DSIZE2 ints. luma selects the quant table. block in status is left alone.
+const uint16_t *decodeBlock(int *blk, const uint16_t *rl, const Tables &tables, bool luma,
+                            const uint16_t *end = nullptr, Status *status = nullptr);
+
+// The words the chip sends for rows of one decoded 8x8 luma block, in the order and the depth of its data
+// port. The values are those of bits 27-28 of MDEC(1).
+enum class Depth : unsigned { Mono4, Mono8, RGB24, RGB15 };
+struct Output {
+    Depth depth = Depth::Mono4;
+    bool isSigned = false;  // Bit 26: the top bit of each component is inverted.
+    bool bit15 = false;     // Bit 25: set in every 15-bit pixel.
+    bool grey = false;      // The emulator's black-and-white setting.
+};
+unsigned wordsPerRow(Depth depth);
+// chroma is Cr then Cb, and quadrant the part of them under this block, 0 to 3 for Y1 to Y4. Mono uses neither.
+void toWords(uint32_t *out, const int *luma, const int *chroma, unsigned quadrant, unsigned firstRow, unsigned rows,
+             const Output &format);
 
 // One decoded macroblock to 16x16 pixels, rows packed (48 bytes per row at 24
 // bits, 16 halfwords per row at 15). mono is the emulator's black-and-white

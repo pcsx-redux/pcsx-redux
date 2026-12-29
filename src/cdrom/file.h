@@ -54,7 +54,10 @@ class CDRIsoFile : public File {
 
   private:
     std::shared_ptr<CDRIso> m_iso;
-    uint8_t m_cachedSector[2352];
+    // The longest disc MM:SS:FF can address, in sectors.
+    static constexpr int32_t c_maxSectors = 100 * 60 * 75;
+    bool cacheSector(uint32_t lba);
+    uint8_t m_cachedSector[2352] = {};
     int32_t m_cachedLBA = -1;
     uint32_t m_lba;
     uint32_t m_size;

@@ -217,6 +217,7 @@ void PCSX::Widgets::MsanViewer::drawAllocationTable(GUI* gui, Memory* memory) {
 
 void PCSX::Widgets::MsanViewer::drawBitmapVisualization(GUI* gui, Memory* memory) {
     ImGui::SliderInt("Bytes per pixel", (int*)&m_bitmapBytesPerPixel, 1, 1024, "%d", ImGuiSliderFlags_Logarithmic);
+    m_bitmapBytesPerPixel = std::clamp(m_bitmapBytesPerPixel, 1u, 1024u);
 
     // Only visualize up to the watermark, not the full 1.5GB
     uint32_t visibleBytes = memory->m_msanPtr;

@@ -23,6 +23,7 @@
 
 #include "core/cdrom.h"
 
+#include <algorithm>
 #include <cmath>
 #include <magic_enum/magic_enum_all.hpp>
 #include <random>
@@ -80,7 +81,7 @@ class CDRomImpl final : public PCSX::CDRom {
         CdlReadToc = 30,
     };
 
-    std::string_view commandName(uint8_t command) {
+    std::string_view commandName(uint8_t command) override {
         if (command >= c_cdCmdEnumCount) {
             return "Unknown";
         } else {
@@ -133,8 +134,13 @@ class CDRomImpl final : public PCSX::CDRom {
         // With a disc in, the motor is on when a program starts (SCPH-7001 / SCPH-9002: the first
         // GetStat reports bit 1 set).
         m_motorOn = m_iso && !m_iso->failed() && !isLidOpen();
+        m_spinUpUntil = 0;
+        m_raisedAt = 0;
+        m_nextResponseAt = 0;
         m_dataFIFOIndex = 0;
         m_dataFIFOSize = 0;
+        m_dataFIFOPending = 0;
+        m_newestSectorSize = 0;
         m_registerAddress = 0;
         m_currentPosition.reset();
         m_seekPosition.reset();
@@ -153,7 +159,10 @@ class CDRomImpl final : public PCSX::CDRom {
         m_report = false;
         m_setLocPending = false;
         m_sectorReadSinceSeek = false;
+        m_pastSector = false;
         m_scexCountersReset = false;
+        m_unlock.reset();
+        m_lastCommand.clear();
         m_muted = false;
         m_adpcmMuted = false;
         m_mode = 0;
@@ -163,6 +172,7 @@ class CDRomImpl final : public PCSX::CDRom {
         m_xaEnded = false;
         m_xaFirstSector = true;
         xa_decode_reset(&m_xa);
+        m_soundMapEnabled = false;
         m_atv[0] = m_atvPending[0] = 0x80;
         m_atv[1] = m_atvPending[1] = 0;
         m_atv[2] = m_atvPending[2] = 0x80;
@@ -178,9 +188,11 @@ class CDRomImpl final : public PCSX::CDRom {
     void fifoScheduledCallback() override {
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                .get<PCSX::Emulator::DebugSettings::LoggingCDROM>();
-        if (m_responseFifo[0].valueEmpty() && !m_responseFifo[1].empty()) {
+        if (responseWaiting()) {
             m_responseFifo[0] = m_responseFifo[1];
             m_responseFifo[1].clear();
+            m_raisedAt = PCSX::g_emulator->m_cpu->m_regs.cycle;
+            sectorAnnounced();
             raiseIRQIfUnmasked();
             // After a data ready sat unacknowledged, the drive keeps reading, but on an SCPH-7001 and an
             // SCPH-9002 the next one never came less than 2.1ms after the queued one was handed over
@@ -225,6 +237,7 @@ class CDRomImpl final : public PCSX::CDRom {
             }
             m_currentPosition = m_seekPosition;
             m_sectorReadSinceSeek = false;
+            m_pastSector = false;
             scheduleRead(seekDelay + computeReadDelay());
             m_readingState = ReadingState::Reading;
             return;
@@ -280,18 +293,18 @@ class CDRomImpl final : public PCSX::CDRom {
                             case ReadSpan::S2048:
                                 size = 2048;
                                 if (buffer[3] == 1) {
-                                    memcpy(m_dataFIFO, buffer + 4, 2048);
+                                    memcpy(m_newestSector, buffer + 4, 2048);
                                 } else {
-                                    memcpy(m_dataFIFO, buffer + 12, 2048);
+                                    memcpy(m_newestSector, buffer + 12, 2048);
                                 }
                                 break;
                             case ReadSpan::S2328:
                                 size = 2328;
-                                memcpy(m_dataFIFO, buffer + 12, 2328);
+                                memcpy(m_newestSector, buffer + 12, 2328);
                                 break;
                             case ReadSpan::S2340:
                                 size = 2340;
-                                memcpy(m_dataFIFO, buffer, 2340);
+                                memcpy(m_newestSector, buffer, 2340);
                                 break;
                         }
                     }
@@ -306,12 +319,9 @@ class CDRomImpl final : public PCSX::CDRom {
                     }
                     auto readDelay = computeReadDelay();
                     // A sector withheld from the host leaves the previous data sector in the buffer.
-                    if (passToData) {
-                        m_dataFIFOIndex = 0;
-                        m_dataFIFOPending = size;
-                        m_dataFIFOSize = m_dataRequested ? size : 0;
-                    }
+                    if (passToData) m_newestSectorSize = size;
                     m_currentPosition++;
+                    m_pastSector = true;
                     m_sectorReadSinceSeek = true;
                     if (debug) {
                         std::string msfFormat = fmt::format("{}", m_currentPosition);
@@ -441,14 +451,94 @@ class CDRomImpl final : public PCSX::CDRom {
     void scheduleDMA(uint32_t cycles) { PCSX::g_emulator->m_cpu->schedule(PCSX::Schedule::CDRDMA, cycles); }
     void scheduleDMA(std::chrono::nanoseconds delay) { scheduleDMA(PCSX::psxRegisters::durationToCycles(delay)); }
 
+    // The drive looks for the acknowledge of a response now and then, not all the time, and the
+    // next response follows from there. SCPH-7001, a sector behind the answer of a GetStat, times
+    // from that answer: acknowledged within 62us, the sector comes at 460 or 476us, never before.
+    // Acknowledged later, it comes 383 to 1491us after the acknowledge. An answer that follows a
+    // sector acknowledged at once comes 881us after it or later. After a sector acknowledged late, the
+    // next one comes 392 to 2043us after the acknowledge. Other pairs of responses only wait when the
+    // second one is there already at the acknowledge.
+    bool responseWaiting() { return m_responseFifo[0].valueEmpty() && !m_responseFifo[1].empty(); }
+
+    // The host gets a sector from its data ready on. One that is read while the previous data ready isn't
+    // acknowledged has to wait, and the next one replaces it: 14ms after an unacknowledged data ready at
+    // double speed, an SCPH-7001 still gives that sector, and then the second one after it.
+    void sectorAnnounced() {
+        if ((m_responseFifo[0].value != static_cast<uint8_t>(Cause::DataReady)) || (m_newestSectorSize == 0)) return;
+        memcpy(m_pendingSector, m_newestSector, m_newestSectorSize);
+        m_dataFIFOPending = m_newestSectorSize;
+        m_newestSectorSize = 0;
+        // A request that found no sector at all gets this one.
+        if (m_dataRequested && (m_dataFIFOSize == 0)) loadDataFIFO();
+    }
+
+    void loadDataFIFO() {
+        memcpy(m_dataFIFO, m_pendingSector, m_dataFIFOPending);
+        m_dataFIFOIndex = 0;
+        m_dataFIFOSize = m_dataFIFOPending;
+    }
+
+    // Called with the acknowledged response still in slot 0.
+    void acknowledged() {
+        const uint64_t now = PCSX::g_emulator->m_cpu->m_regs.cycle;
+        const auto cycles = [](std::chrono::nanoseconds t) -> uint64_t {
+            return PCSX::psxRegisters::durationToCycles(t);
+        };
+        const bool early = (now - m_raisedAt) < cycles(62us);
+        const bool second = rand() & 1;
+        std::chrono::nanoseconds wait = jitter(900us, 500us);
+        switch (static_cast<Cause>(m_responseFifo[0].value)) {
+            case Cause::Acknowledge:
+                m_nextResponseAt = early ? m_raisedAt + cycles(second ? 476us : 460us) : now + cycles(400us);
+                break;
+            case Cause::DataReady:
+                m_nextResponseAt = early ? m_raisedAt + cycles(second ? 936us : 881us) : now + cycles(400us);
+                wait = m_responseFifo[1].value == static_cast<uint8_t>(Cause::DataReady) ? jitter(1000us, 600us)
+                                                                                         : pickupDelay();
+                break;
+            default:
+                m_nextResponseAt = now;
+                wait = pickupDelay();
+                break;
+        }
+        if (!responseWaiting()) return;
+        if (early && (static_cast<Cause>(m_responseFifo[0].value) == Cause::Acknowledge)) {
+            scheduleFifo(static_cast<uint32_t>(m_nextResponseAt - now));
+        } else {
+            scheduleFifo(static_cast<uint32_t>(std::max(cycles(wait), m_nextResponseAt - now)));
+        }
+    }
+
+    // Whether a response has to wait although slot 0 is free: a sector after an answer, and an
+    // answer or a sector after a sector.
+    bool tooEarly(Cause cause) {
+        if (PCSX::g_emulator->m_cpu->m_regs.cycle >= m_nextResponseAt) return false;
+        const Cause previous = static_cast<Cause>(m_responseFifo[0].value);
+        return ((previous == Cause::Acknowledge) && (cause == Cause::DataReady)) ||
+               ((previous == Cause::DataReady) && ((cause == Cause::Acknowledge) || (cause == Cause::DataReady)));
+    }
+
+    bool fifoScheduled() {
+        return PCSX::g_emulator->m_cpu->m_regs.scheduleMask & (1 << static_cast<unsigned>(PCSX::Schedule::CDRFIFO));
+    }
+
     // An acknowledged response no longer holds its slot: its unread bytes stay readable
     // until the next response replaces them.
     // Returns whether slot 0 changed. `landed` says where the response itself went.
     enum class Landed { Host, Queued, Dropped };
     bool maybeEnqueueResponse(QueueElement &response, Landed &landed) {
-        if (m_responseFifo[0].valueEmpty() && !m_responseFifo[1].empty()) {
+        const uint64_t now = PCSX::g_emulator->m_cpu->m_regs.cycle;
+        if (responseWaiting()) {
             // A newer data ready replaces a stale one rather than queueing behind it.
             const uint8_t dataReady = static_cast<uint8_t>(Cause::DataReady);
+            if ((m_responseFifo[1].value == dataReady) && (response.value == dataReady) && fifoScheduled() &&
+                (now < m_nextResponseAt)) {
+                m_responseFifo[1] = response;
+                landed = Landed::Queued;
+                return false;
+            }
+            // There is no third slot, so the one that waited goes up at once.
+            m_raisedAt = now;
             if ((m_responseFifo[1].value == dataReady) && (response.value == dataReady)) {
                 m_responseFifo[0] = response;
                 m_responseFifo[1].clear();
@@ -460,7 +550,14 @@ class CDRomImpl final : public PCSX::CDRom {
             landed = Landed::Queued;
             return true;
         }
+        if (m_responseFifo[0].valueEmpty() && tooEarly(static_cast<Cause>(response.value))) {
+            m_responseFifo[1] = response;
+            landed = Landed::Queued;
+            scheduleFifo(static_cast<uint32_t>(m_nextResponseAt - now));
+            return false;
+        }
         if (m_responseFifo[0].valueEmpty()) {
+            m_raisedAt = now;
             m_responseFifo[0] = response;
             landed = Landed::Host;
             return true;
@@ -489,6 +586,7 @@ class CDRomImpl final : public PCSX::CDRom {
             bool actuallyTriggering = false;
             Landed landed;
             if (maybeEnqueueResponse(element, landed)) {
+                sectorAnnounced();
                 raiseIRQIfUnmasked();
                 actuallyTriggering = (causeValue & m_interruptCauseMask) != 0;
             }
@@ -523,11 +621,13 @@ class CDRomImpl final : public PCSX::CDRom {
 
     uint8_t getStatus(bool resetLid = false) {
         bool lidOpen = isLidOpen();
-        uint8_t v1 = m_motorOn && !lidOpen ? 0x02 : 0;
+        const bool spinning = isSpinning();
+        uint8_t v1 = spinning && !lidOpen ? 0x02 : 0;
         // The shell-open bit is reported by the GetStat that clears it (SCPH-9002).
         uint8_t v4 = m_wasLidOpened ? 0x10 : 0;
         if (resetLid && !lidOpen) m_wasLidOpened = false;
         uint8_t v567 = 0;
+        if (m_motorOn && !spinning) return v4;
         switch (m_status) {
             case Status::ReadingData:
                 v567 = 0x20;
@@ -701,12 +801,13 @@ class CDRomImpl final : public PCSX::CDRom {
                             .get<PCSX::Emulator::DebugSettings::LoggingCDROM>()) {
                         logCDROM(m_commandFifo);
                     }
-                    scheduleFifo(pickupDelay());
+                    if (!responseWaiting() || !fifoScheduled()) scheduleFifo(pickupDelay());
                 }
                 m_commandFifo.hasValue = true;
                 break;
             case 1: {
-                // WR DATA
+                // WR DATA: sound map data. Without the sound map enabled it goes nowhere.
+                if (!m_soundMapEnabled) break;
                 PCSX::g_system->log(PCSX::LogClass::CDROM, "CD-Rom: w1:1 not available yet\n");
                 PCSX::g_system->pause();
             } break;
@@ -795,8 +896,12 @@ class CDRomImpl final : public PCSX::CDRom {
                 bool bfwr = value & 0x40;
                 bool smen = value & 0x20;
                 if (bfrd) {
+                    // The request drops by itself at the end of the sector, so a write of the bit after that
+                    // is a new request, and the host gets the same sector again from its start (SCPH-9002).
+                    // While the request is still set, writing the bit again changes nothing, even when the
+                    // next sector is there: the host goes on with the one it is taking (SCPH-7001).
+                    if (!m_dataRequested) loadDataFIFO();
                     m_dataRequested = true;
-                    m_dataFIFOSize = m_dataFIFOPending;
                 } else {
                     m_dataRequested = false;
                     m_dataFIFOSize = 0;
@@ -835,28 +940,29 @@ class CDRomImpl final : public PCSX::CDRom {
                 */
                 // clang-format on
                 bool ack = false;
+                const uint8_t causes = value & ~0x40;
                 // cause ack
-                if (value == 0x07) {
+                if (causes == 0x07) {
                     // partial ack?
                     ack = true;
                 }
-                if (value == 0x1f) {
+                if (causes == 0x1f) {
                     // all ack?
                     ack = true;
                 }
+                if (value & 0x40) m_commandFifo.payloadSize = 0;
                 if (ack) {
                     if (debug) {
                         PCSX::g_system->log(PCSX::LogClass::CDROM, "CD-Rom: acked %02x (was %i)\n", value,
                                             m_responseFifo[0].value);
                     }
+                    const bool fresh = !m_responseFifo[0].valueEmpty();
                     m_responseFifo[0].valueRead = true;
+                    if (fresh) acknowledged();
                     maybeScheduleNextCommand();
                     return;
                 }
-                if (value & 0x40) {
-                    m_commandFifo.payloadSize = 0;
-                    return;
-                }
+                if (value & 0x40) return;
                 // CLRBFWRDY and CLRBFEMPT clear interrupt statuses that are not emulated, so on their own
                 // they have nothing to clear. psyqo's CDRomDevice writes 18h for them before using the drive.
                 if ((value & ~0x18) == 0) return;
@@ -915,7 +1021,7 @@ class CDRomImpl final : public PCSX::CDRom {
         PCSX::g_emulator->m_mem->msanDmaWrite(madr, size);
         if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                 .get<PCSX::Emulator::DebugSettings::Debug>()) {
-            PCSX::g_emulator->m_debug->checkDMAwrite(3, madr, size);
+            PCSX::g_emulator->m_debug->checkDMA(3, madr, size, true);
         }
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                .get<PCSX::Emulator::DebugSettings::LoggingCDROM>();
@@ -934,8 +1040,7 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Opening the shell under a spinning disc stops the drive with an unsolicited error. On
     // hardware, after a completed SeekP: stat 16h (shell open, spindle, error), code 08h.
-    // Play, ReadN, ReadS and the seeks leave m_motorOn alone after a Stop, so an active read,
-    // play or seek counts as a spinning disc too.
+    // An active read, play or seek counts as a spinning disc too.
     bool discActive() const {
         return (m_status != Status::Idle) || (m_readingType != ReadingType::None) ||
                (m_readingState != ReadingState::None);
@@ -959,19 +1064,41 @@ class CDRomImpl final : public PCSX::CDRom {
         maybeTriggerIRQ(Cause::Error, error);
     }
 
-    // Commands that need the disc fail with 80h while the shell is open. Measured on hardware
-    // for GetLocP and GetID; the other disc commands are not characterised yet.
-    static bool needsClosedLid(uint8_t command) { return (command == 0x11) || (command == 0x1a); }
+    bool hasDisc() { return m_iso && !m_iso->failed() && !isLidOpen(); }
+
+    // With the shell open or no disc in the drive, only these commands do anything: GetStat, Init,
+    // SetMode, GetParam, Test, GetID, Reset and ReadTOC. The others fail with 80h, once the
+    // number of parameters is right and whatever their values (SCPH-1000, 1001 and 5501, nugget
+    // tests/cdrom/no-disc). GetID fails that way with the shell open only.
+    static bool needsDisc(uint8_t command) {
+        switch (command) {
+            case CdlSync:
+            case CdlNop:
+            case CdlInit:
+            case CdlSetMode:
+            case CdlGetParam:
+            case 0x17:
+            case 0x18:
+            case CdlTest:
+            case CdlID:
+            case CdlReset:
+            case CdlReadToc:
+                return false;
+            default:
+                return true;
+        }
+    }
 
     // The error code a command is refused with before its handler runs, or 0 to run it: 40h for
-    // an opcode out of range, 20h for a wrong parameter count, 80h for a disc command with the
-    // shell open.
+    // an opcode out of range, 20h for a wrong parameter count, 80h for a disc command without a
+    // disc.
     uint8_t commandRejection(uint8_t command) {
         static constexpr unsigned c_commandMax = sizeof(c_commandsArgumentsCount) / sizeof(c_commandsArgumentsCount[0]);
         if (command >= c_commandMax) return 0x40;
         auto expectedCount = c_commandsArgumentsCount[command];
         if ((expectedCount >= 0) && (expectedCount != m_commandFifo.payloadSize)) return 0x20;
-        if (needsClosedLid(command) && isLidOpen()) return 0x80;
+        if (needsDisc(command) && !hasDisc()) return 0x80;
+        if ((command == CdlID) && isLidOpen()) return 0x80;
         return 0;
     }
 
@@ -983,7 +1110,9 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     void maybeStartCommand() {
-        if (m_commandFifo.empty()) return;
+        // Parameters alone start nothing: the pickup scheduled by the previous command can land
+        // between a parameter write and the command write that follows it.
+        if (m_commandFifo.valueEmpty()) return;
         auto command = m_commandFifo.value;
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                .get<PCSX::Emulator::DebugSettings::LoggingCDROM>();
@@ -1006,8 +1135,16 @@ class CDRomImpl final : public PCSX::CDRom {
             events.record(PCSX::HWEvents::CDCommand, command | (m_commandFifo.payloadSize << 8), params[0], params[1],
                           params[2]);
         }
+        m_lastCommand = m_commandFifo;
+        if (PCSX::CDRomUnlock::handles(command)) {
+            m_unlock.command(command,
+                             {reinterpret_cast<const char *>(m_commandFifo.payload), m_commandFifo.payloadSize},
+                             isPAL() ? "(Europe)"sv : "of America"sv);
+        }
         // A scheduled lid close that is due takes effect before the command looks at the motor.
         isLidOpen();
+        // The image can be closed without the lid. An empty drive has its motor off.
+        if (!hasDisc()) m_motorOn = false;
         if (auto code = commandRejection(command)) {
             maybeEnqueueError(1, code);
             maybeScheduleNextCommand();
@@ -1043,6 +1180,9 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     void maybeScheduleNextCommand() {
+        // The response comes first, and its time is set already. Not in some save states of older
+        // versions.
+        if (responseWaiting() && fifoScheduled()) return;
         const bool debug = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
                                .get<PCSX::Emulator::DebugSettings::LoggingCDROM>();
         if (!responseFifoFull()) {
@@ -1099,8 +1239,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 2.
     bool cdlSetLoc(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         // What happens when issued during Read / Play?
         auto maybeMSF = getMSF(command.payload);
         QueueElement response;
@@ -1144,11 +1282,17 @@ class CDRomImpl final : public PCSX::CDRom {
         }
         abandonStall();
         m_readingType = ReadingType::Play;
+        if (!m_setLocPending && !isSpinning()) {
+            // From where the head was, or from the target of the command that started the motor. The drive
+            // reports a seek once the motor is up.
+            if (!m_motorOn) m_seekPosition = m_currentPosition;
+            m_setLocPending = true;
+        }
         if (m_setLocPending) {
             m_setLocPending = false;
             m_status = Status::Idle;
             m_readingState = ReadingState::Seeking;
-            scheduleRead(20ms);
+            scheduleRead(20ms + spinUp());
         } else {
             m_readingState = ReadingState::None;
             startPlaying();
@@ -1165,24 +1309,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     bool adpcmBusy() const { return m_realtime && (m_status == Status::ReadingData) && !m_xaEnded; }
 
-    static int16_t saturate(int v) { return v < -32768 ? -32768 : (v > 32767 ? 32767 : v); }
-
-    // CD-DA through the ATV matrix (ATV0 L->L, ATV1 L->R, ATV2 R->R, ATV3 R->L, 0x80 = unity),
-    // with the levels a SCPH-9002 gives on its SPU CD capture: 0.950 before the 16-bit clamp and
-    // 0.973 after it. A full-scale sine at unity comes out at 0.924, and the clamped level sits
-    // at 31880.
-    void attenuateCDDA(int16_t *buf, int frames) {
-        const int ll = m_atv[0], lr = m_atv[1], rr = m_atv[2], rl = m_atv[3];
-        for (int i = 0; i < frames; i++) {
-            int64_t l = buf[i * 2];
-            int64_t r = buf[i * 2 + 1];
-            int outL = saturate(int(((l * ll + r * rl) * 31130) >> 22));
-            int outR = saturate(int(((r * rr + l * lr) * 31130) >> 22));
-            buf[i * 2] = (outL * 31880) >> 15;
-            buf[i * 2 + 1] = (outR * 31880) >> 15;
-        }
-    }
-
     void playXASector(uint8_t *subHeader, const PCSX::IEC60908b::SubHeaders &subHeaders) {
         if (m_xaEnded) return;
         if (m_subheaderFilter && ((subHeader[0] != m_filterFile) || (subHeader[1] != m_filterChannel))) return;
@@ -1194,6 +1320,7 @@ class CDRomImpl final : public PCSX::CDRom {
                 // R gets ATV1+ATV2).
                 m_xaOut.freq = m_xa.freq;
                 m_xaOut.nbits = m_xa.nbits;
+                m_xaOut.emphasis = m_xa.emphasis;
                 m_xaOut.stereo = 1;
                 m_xaOut.nsamples = m_xa.nsamples;
                 if (m_xa.stereo) {
@@ -1213,6 +1340,8 @@ class CDRomImpl final : public PCSX::CDRom {
     void startPlaying() {
         m_status = Status::PlayingCDDA;
         m_playTrack = 0;
+        // A sector whose data ready never came doesn't come with a position report either.
+        m_newestSectorSize = 0;
         m_playStartCycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
         m_firstSectorPlayed = false;
     }
@@ -1257,10 +1386,8 @@ class CDRomImpl final : public PCSX::CDRom {
         PCSX::g_emulator->m_cdromLogger->recordAccess(m_currentPosition.toLBA(), PCSX::CDRomLogger::AccessType::Data,
                                                       PCSX::g_emulator->m_cpu->m_regs.cycle);
         if (!m_muted) {
-            int16_t out[std::size(samples)];
-            memcpy(out, samples, sizeof(out));
-            attenuateCDDA(out, std::size(out) / 2);
-            PCSX::g_emulator->m_spu->playCDDAchannel(out, sizeof(out));
+            PCSX::g_emulator->m_spu->setXAVolume(m_atv);
+            PCSX::g_emulator->m_spu->playCDDAchannel(samples, sizeof(samples));
         }
 
         // The peak's L/R flag toggles on every SubQ read, i.e. every sector.
@@ -1298,6 +1425,7 @@ class CDRomImpl final : public PCSX::CDRom {
             }
         }
         m_currentPosition++;
+        m_pastSector = true;
         if (!skipping) scheduleRead(computeReadDelay());
     }
 
@@ -1334,6 +1462,7 @@ class CDRomImpl final : public PCSX::CDRom {
                 const int32_t first = int32_t(m_iso->getTD(1).toLBA());
                 if (lba <= first) {
                     m_currentPosition = PCSX::IEC60908b::MSF(uint32_t(first));
+                    m_pastSector = false;
                     startPlaying();
                     scheduleRead(computeReadDelay());
                     return;
@@ -1343,6 +1472,7 @@ class CDRomImpl final : public PCSX::CDRom {
                 lba = std::min(lba + c_skipForwardJump * jumps, int32_t(m_iso->getTD(0).toLBA()));
             }
             m_currentPosition = PCSX::IEC60908b::MSF(uint32_t(lba));
+            m_pastSector = false;
             scheduleRead(computeReadDelay());
             return;
         }
@@ -1401,12 +1531,15 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 6.
     bool cdlReadN(const QueueElement &command, bool start) {
-        // A read sent while a SeekP is still running takes over: the seek never completes.
-        if (!m_commandExecuting.empty() && (m_commandExecuting.value == 22)) {
+        bool setLocPending = m_setLocPending;
+        // A read sent while a SeekL or a SeekP is still running takes over: the seek never completes, and the
+        // read goes to where it was going (SCPH-9002).
+        if (!m_commandExecuting.empty() && ((m_commandExecuting.value == 21) || (m_commandExecuting.value == 22)) &&
+            PCSX::g_emulator->m_cpu->isScheduled(PCSX::Schedule::CDRCOMMANDS)) {
             PCSX::g_emulator->m_cpu->unschedule(PCSX::Schedule::CDRCOMMANDS);
             m_commandExecuting.clear();
+            setLocPending = true;
         }
-        bool setLocPending = m_setLocPending;
         m_setLocPending = false;
         // A ReadN resent before the seek has started, or during a seek to the same target, leaves
         // the read in flight. SCPH-9002: Setloc, ReadN and Nop resent every ~1.6 ms still reach
@@ -1447,14 +1580,23 @@ class CDRomImpl final : public PCSX::CDRom {
         return false;
     }
 
-    // A read on a stopped drive spins the motor up first, and the sectors then report it.
-    // SCPH-7001 / SCPH-9002: Stop then ReadN acknowledges with stat 00, and the first INT1
-    // comes 1.6 s / 2.1-2.9 s later with stat 22.
+    // SeekL, SeekP, Play, the reads, Init, SetSession and ReadTOC on a stopped drive spin the motor up
+    // first. GetStat reads 00 for 1.37 to 1.47 s after the command, then 02, then the seek bit 20 ms
+    // later, on a SCPH-7001 and a SCPH-9002 alike. The SCPH-9002 then takes half a second longer to find
+    // its place on a CD-R than the SCPH-7001 on a pressed disc.
     std::chrono::nanoseconds spinUp() {
-        if (m_motorOn) return 0ns;
-        m_motorOn = true;
-        return jitter(1500ms, 10);
+        const auto &regs = PCSX::g_emulator->m_cpu->m_regs;
+        const uint64_t now = regs.cycle;
+        if (!m_motorOn) {
+            m_motorOn = true;
+            m_spinUpUntil = now + PCSX::psxRegisters::durationToCycles(jitter(1430ms, 3));
+        }
+        if (m_spinUpUntil <= now) return 0ns;
+        return regs.getFutureTime(uint32_t(m_spinUpUntil));
     }
+
+    // The motor has reached its speed.
+    bool isSpinning() const { return m_motorOn && (PCSX::g_emulator->m_cpu->m_regs.cycle >= m_spinUpUntil); }
 
     // Command 7. Spins the motor up from stopped; on a spinning drive it is an error.
     // SCPH-9002: completes about 2 s after the acknowledge.
@@ -1522,6 +1664,9 @@ class CDRomImpl final : public PCSX::CDRom {
                 maybeScheduleNextCommand();
                 return false;
             }
+            if (!m_motorOn && !m_setLocPending)
+                m_seekPosition = m_currentPosition;  // For a Play before the motor is up.
+            spinUp();
             schedule(2600ms);
             return true;
         } else {
@@ -1551,18 +1696,25 @@ class CDRomImpl final : public PCSX::CDRom {
         maybeTriggerIRQ(Cause::Acknowledge, response);
         applyMode(0x20);
         m_wasLidOpened = true;
+        m_unlock.reset();
         maybeScheduleNextCommand();
         return false;
     }
 
     // Command 30. Re-reads the table of contents. SCPH-9002: completes about 760 ms
-    // after the acknowledge, with the motor still on.
+    // after the acknowledge, with the motor still on. From a stopped drive 2.1 to 4.2 s. Without
+    // a disc, within a millisecond.
     bool cdlReadTOC(const QueueElement &command, bool start) {
         if (start) {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
-            schedule(760ms);
+            if (hasDisc()) {
+                if (!m_motorOn && !m_setLocPending) m_seekPosition = m_currentPosition;  // As in cdlSetSession.
+                schedule(760ms + spinUp());
+            } else {
+                schedule(600us);
+            }
             abandonStall();
             m_status = Status::Idle;
             m_readingState = ReadingState::None;
@@ -1620,7 +1772,9 @@ class CDRomImpl final : public PCSX::CDRom {
     // write: idle at the start 7-23 ms, after a short 1x read 54-68 ms, after a 1x read at
     // 10:02:00 456-583 ms, at double speed 355-551 ms, stopped 1.5-1.8 s. SCPH-9002 with a CD-R
     // is slower.
+    // Without a disc the motor stays off and INT2 comes within a millisecond (SCPH-1000, 1001, 5501).
     std::chrono::nanoseconds initDelay() {
+        if (!hasDisc()) return 600us;
         int32_t distance = int32_t(m_currentPosition.toLBA()) - 150;
         if (distance < 0) distance = -distance;
         std::chrono::nanoseconds delay = distance == 0 ? jitter(15ms, 50)
@@ -1649,13 +1803,15 @@ class CDRomImpl final : public PCSX::CDRom {
             m_seekPosition.s = 2;
             m_invalidLocL = false;
             m_sectorReadSinceSeek = false;
+            m_pastSector = false;
             m_speed = Speed::Simple;
             m_status = Status::Idle;
             m_readingState = ReadingState::None;
             m_readingType = ReadingType::None;
             m_setLocPending = false;
-            m_autoPause = false;
-            m_report = false;
+            // SCPH-1000, 7001 and 9002: GetParam gives this mode after an Init. SCPH-9002: a read then gives
+            // 2340 bytes a sector, and the filter stays (nugget tests/cdrom/commands cdlinitmode.c).
+            applyMode(0x20);
             memset(m_lastLocP, 0, sizeof(m_lastLocP));
             // Probably need to cancel other scheduled tasks here.
             return true;
@@ -1670,8 +1826,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 11
     bool cdlMute(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         m_muted = true;
         QueueElement response;
         response.pushPayloadData(getStatus());
@@ -1682,8 +1836,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 12
     bool cdlDemute(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         m_muted = false;
         QueueElement response;
         response.pushPayloadData(getStatus());
@@ -1767,8 +1919,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 16.
     bool cdlGetLocL(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         if (m_invalidLocL) {
             maybeEnqueueError(1, 0x80);
         } else {
@@ -1782,8 +1932,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 17.
     bool cdlGetLocP(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         m_iso->getLocP(m_currentPosition, m_lastLocP);
         QueueElement response;
         response.pushPayloadData(std::string_view((char *)m_lastLocP, sizeof(m_lastLocP)));
@@ -1794,8 +1942,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 19.
     bool cdlGetTN(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         QueueElement response;
         response.pushPayloadData(getStatus());
         response.pushPayloadData(1);
@@ -1807,8 +1953,6 @@ class CDRomImpl final : public PCSX::CDRom {
 
     // Command 20.
     bool cdlGetTD(const QueueElement &command, bool start) {
-        // TODO: probably should error out if no disc or
-        // lid open?
         auto track = PCSX::IEC60908b::btoi(command.payload[0]);
         if (!isValidBCD(command.payload[0]) || (track > m_iso->getTN())) {
             maybeEnqueueError(1, 0x10);
@@ -1832,7 +1976,7 @@ class CDRomImpl final : public PCSX::CDRom {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
-            schedule(15ms);
+            schedule(15ms + spinUp());
             abandonStall();
             return true;
         } else if (m_status != Status::Seeking) {
@@ -1848,6 +1992,7 @@ class CDRomImpl final : public PCSX::CDRom {
             m_status = Status::Idle;
             m_currentPosition = m_seekPosition;
             m_sectorReadSinceSeek = false;
+            m_pastSector = false;
             unsigned track = m_iso->getTrack(m_seekPosition);
             if (m_iso->getTrackType(track) == PCSX::CDRIso::TrackType::CDDA) {
                 maybeEnqueueError(4, 4);
@@ -1872,7 +2017,7 @@ class CDRomImpl final : public PCSX::CDRom {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
-            schedule(15ms);
+            schedule(15ms + spinUp());
             abandonStall();
             return true;
         } else if (m_status != Status::Seeking) {
@@ -1888,6 +2033,7 @@ class CDRomImpl final : public PCSX::CDRom {
             m_status = Status::Idle;
             MSF fudge = m_seekPosition - MSF{m_seekPosition.toLBA() / 32768};
             m_currentPosition = fudge;
+            m_pastSector = false;
             if (m_iso->getTrack(m_seekPosition) == 0) {
                 maybeEnqueueError(4, 0x10);
             } else {
@@ -1902,6 +2048,9 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     // Command 25.
+    static bool isPAL() {
+        return PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>() == PCSX::Emulator::PSX_TYPE_PAL;
+    }
     bool cdlTest(const QueueElement &command, bool start) {
         // Controller date and version, from the SCPH-9002 the rest of this file is measured on
         // (1 Feb 1999, vC3).
@@ -1928,10 +2077,14 @@ class CDRomImpl final : public PCSX::CDRom {
                 // the total grows with dwell time (01 after 100 ms, 03 after 1.5 s); the total is
                 // not modelled, so answer the shortest-dwell value. Copy-protection checks such as
                 // Yu-Gi-Oh! Forbidden Memories' read a nonzero success count here as a modchip.
+                // A modchip sends the license string all the time, so with one the success count
+                // comes back: an SCPH-9002 with a chip counted 1 to 3 during play.
+                const bool modchip = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
+                                         .get<PCSX::Emulator::DebugSettings::Modchip>();
                 const uint8_t count = isLidOpen() || !m_iso || m_iso->failed() ? 0 : 1;
                 QueueElement response;
                 response.pushPayloadData(count);
-                response.pushPayloadData(m_scexCountersReset ? 0 : count);
+                response.pushPayloadData(m_scexCountersReset && !modchip ? 0 : count);
                 maybeTriggerIRQ(Cause::Acknowledge, response);
                 break;
             }
@@ -1947,10 +2100,8 @@ class CDRomImpl final : public PCSX::CDRom {
             case 0x22: {
                 // Region string, plain text with no status byte. A SCPH-9002 answers "for Europe";
                 // follow the emulated video standard for the rest.
-                const bool pal =
-                    PCSX::g_emulator->settings.get<PCSX::Emulator::SettingVideo>() == PCSX::Emulator::PSX_TYPE_PAL;
                 QueueElement response;
-                response.pushPayloadData(pal ? std::string_view("for Europe") : std::string_view("for U/C"));
+                response.pushPayloadData(isPAL() ? std::string_view("for Europe") : std::string_view("for U/C"));
                 maybeTriggerIRQ(Cause::Acknowledge, response);
                 break;
             }
@@ -1986,6 +2137,13 @@ class CDRomImpl final : public PCSX::CDRom {
         return false;
     }
 
+    bool isMusicDisc() {
+        for (unsigned track = 1; track <= m_iso->getTN(); track++) {
+            if (m_iso->getTrackType(track) != PCSX::CDRIso::TrackType::CDDA) return false;
+        }
+        return true;
+    }
+
     // Command 26.
     bool cdlID(const QueueElement &command, bool start) {
         if (start) {
@@ -1996,7 +2154,19 @@ class CDRomImpl final : public PCSX::CDRom {
             schedule(jitter(590us, 10us));
             return true;
         } else {
-            // Adjust this response for various types of discs and situations.
+            // Every data disc is reported as licensed. An empty drive and a disc with only audio
+            // tracks end in an error: the status with bit 3 set, then 40 (SCPH-5501 and SCPH-9002)
+            // or 90 (a stock SCPH-5501).
+            const bool noDisc = !m_iso || m_iso->failed();
+            if (noDisc || isMusicDisc()) {
+                QueueElement error;
+                error.pushPayloadData(getStatus() | 0x08);
+                error.pushPayloadData(noDisc ? 0x40 : 0x90);
+                for (unsigned i = 0; i < 6; i++) error.pushPayloadData(0x00);
+                maybeTriggerIRQ(Cause::Error, error);
+                maybeScheduleNextCommand();
+                return false;
+            }
             QueueElement response;
             response.pushPayloadData(getStatus());
             response.pushPayloadData(0x00);
@@ -2164,7 +2334,10 @@ void PCSX::CDRom::parseIso() {
 
     if (!systemcnf->failed()) {
         while (!systemcnf->eof()) {
+            const auto before = systemcnf->rTell();
             std::string lineStorage = systemcnf->gets();
+            // It can't be read: the image is damaged, or too short.
+            if (systemcnf->rTell() == before) break;
             auto line = StringsHelpers::trim(lineStorage);
             if (!StringsHelpers::startsWith(line, "BOOT")) continue;
             auto pathLoc = line.find("cdrom:");

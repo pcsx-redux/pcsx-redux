@@ -34,7 +34,7 @@ void PCSX::GUI::drawOutputWindow(ImGuiContext* context, ImGuiID dockspaceId, ImG
     }
     m_outputWindowFocused = false;
     if (m_fullWindowRender) {
-        ImTextureID texture = m_offscreenTextures[m_currentTexture];
+        ImTextureID texture = m_offscreenBuffers.getTexture();
         const auto basePos = ImGui::GetMainViewport()->Pos;
         const auto displayFramebufferScale = ImGui::GetIO().DisplayFramebufferScale;
         const auto logicalRenderSize =
@@ -81,7 +81,7 @@ void PCSX::GUI::drawOutputWindow(ImGuiContext* context, ImGuiID dockspaceId, ImG
             }
             ImGuiHelpers::normalizeDimensions(textureSize, renderRatio);
             ImGui::SetCursorPos(ImGui::GetCursorPos() + (contentRegion - textureSize) * 0.5f);
-            ImTextureID texture = m_offscreenTextures[m_currentTexture];
+            ImTextureID texture = m_offscreenBuffers.getTexture();
             const ImVec2 imagePos = ImGui::GetCursorScreenPos();
             if (g_system->getArgs().isShadersDisabled()) {
                 ImGui::Image(texture, textureSize, ImVec2(0, 0), ImVec2(1, 1));

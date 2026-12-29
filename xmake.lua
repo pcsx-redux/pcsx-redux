@@ -318,6 +318,8 @@ target("pcsx-redux", function()
                     -- the generated pcsx-redux.html instead would work until
                     -- the next build overwrote it.
                     "--shell-file", "src/gui/shell-wasm.html",
+                    -- Runs before the module, so it is in place when SDL creates the WebGL context.
+                    "--pre-js", "src/gui/webgl-state-cache.js",
                     -- The shell copies picked and dropped files into the virtual
                     -- filesystem and calls pcsxOpenFile on them, and its Fullscreen
                     -- button calls Module.requestFullscreen.
@@ -356,6 +358,7 @@ target("pcsx-redux", function()
     -- like a missing file rather than a build-system quirk.
     add_ldflags("--preload-file=src/mips/openbios/openbios.bin@/resources/openbios.bin",
                 "--preload-file=resources/pcsx-redux.ico@/resources/pcsx-redux.ico",
+                "--preload-file=resources/fileviewers.lua@/resources/fileviewers.lua",
                 "--preload-file=third_party/noto/NotoSans-Regular.ttf@/fonts/NotoSans-Regular.ttf",
                 "--preload-file=third_party/noto/NotoMono-Regular.ttf@/fonts/NotoMono-Regular.ttf",
                 "--preload-file=$(buildir)/version.json@/version.json",
@@ -442,8 +445,8 @@ target("pcsx-redux", function()
         add_frameworks("GLUT", "OpenGL", "CoreFoundation", "Cocoa")
     elseif is_plat("wasm") then
         -- A browser has no X11 and no synchronous host clipboard, so clip_wasm
-        -- is a process-local board: copy and paste work inside the app, nothing
-        -- crosses to the host. GL comes from emscripten's WebGL2 shim at link.
+        -- keeps its own and the page (shell-wasm.html) carries text and images
+        -- across. GL comes from emscripten's WebGL2 shim at link.
         add_files("third_party/clip/clip_wasm.cpp")
     else
         add_files("third_party/clip/clip_x11.cpp")
@@ -455,6 +458,7 @@ target("pcsx-redux", function()
     -- or served cross-origin. So the deployable set is five files - .html,
     -- .js, .wasm, .data and this one - and this is the one that decides
     -- whether any of the others run at all.
+    -- resources/webapp goes next to them too: it only makes the page installable.
     if is_plat("wasm") then
         -- OpenBIOS is a freestanding MIPS binary with its own toolchain and
         -- its own make chain, and it is not getting an xmake target. Build it
@@ -481,6 +485,7 @@ target("pcsx-redux", function()
         after_build(function(target)
             os.cp("third_party/coi-serviceworker/enable-threads.js",
                   path.directory(target:targetfile()))
+            os.cp("resources/webapp/*", path.directory(target:targetfile()))
         end)
     end
 

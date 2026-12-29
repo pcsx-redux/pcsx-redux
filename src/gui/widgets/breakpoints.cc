@@ -19,10 +19,13 @@
 
 #include "gui/widgets/breakpoints.h"
 
+#include <algorithm>
+
 #include "core/psxmem.h"
 #include "core/r3000a.h"
 #include "fmt/format.h"
 #include "imgui.h"
+#include "imgui_stdlib.h"
 #include "mips-common/util/decoder.hh"
 #include "support/imgui-helpers.h"
 
@@ -160,10 +163,9 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
 
                 ImGui::TableNextColumn();
                 ImGui::PushItemWidth(0);
-                char labelText[256];
-                strcpy(labelText, bp->label().c_str());
+                std::string labelText = bp->label();
                 ImGui::PushID(row + 1000);
-                if (ImGui::InputText("", labelText, sizeof(labelText))) {
+                if (ImGui::InputText("", &labelText)) {
                     bp->label(labelText);
                 }
                 ImGui::PopID();
@@ -199,6 +201,7 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
 
             if (width == 0) {
                 ImGui::InputInt(_("Byte Width"), &range);
+                range = std::max(range, 1);
             }
         }
 

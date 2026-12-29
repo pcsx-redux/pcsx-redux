@@ -23,16 +23,12 @@
 #include <string_view>
 
 #include "cdrom/cdriso.h"
-#include "support/uvfile.h"
 
-bool PCSX::CDRIso::LoadSBI(const char *filename) {
-    IO<File> sbihandle(new UvFile(filename));
+bool PCSX::CDRIso::LoadSBI(const std::filesystem::path &filename) {
+    IO<File> sbihandle(m_files.openSidecar(filename));
     char buffer[16];
 
     if (sbihandle->failed()) return false;
-    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-        sbihandle.asA<UvFile>()->startCaching();
-    }
 
     // init
     sbicount = 0;
@@ -54,7 +50,7 @@ bool PCSX::CDRIso::LoadSBI(const char *filename) {
                 break;
             default:
                 PCSX::g_system->printf(_("Unknown SBI record format %u in %s, ignoring the rest of the file.\n"),
-                                       record[3], filename);
+                                       record[3], filename.string());
                 payload = 0;
                 break;
         }
@@ -63,7 +59,7 @@ bool PCSX::CDRIso::LoadSBI(const char *filename) {
         memcpy(sbitime[sbicount++], record, 3);
     }
 
-    PCSX::g_system->printf(_("Loaded SBI file: %s.\n"), filename);
+    PCSX::g_system->printf(_("Loaded SBI file: %s.\n"), filename.string());
 
     return true;
 }
@@ -113,16 +109,8 @@ bool PCSX::CDRIso::isLibCryptDisc(std::string_view id) {
     return std::binary_search(std::begin(c_libCryptDiscs), std::end(c_libCryptDiscs), id);
 }
 
-bool PCSX::CDRIso::opensbifile(const char *isoname) {
-    char sbiname[MAXPATHLEN];
-
-    strncpy(sbiname, isoname, sizeof(sbiname));
-    sbiname[MAXPATHLEN - 1] = '\0';
-    if (strlen(sbiname) >= 4) {
-        strcpy(sbiname + strlen(sbiname) - 4, ".sbi");
-    } else {
-        return false;
-    }
-
-    return LoadSBI(sbiname);
+bool PCSX::CDRIso::opensbifile(std::filesystem::path isoname) {
+    if (isoname.empty()) return false;
+    isoname.replace_extension("sbi");
+    return LoadSBI(isoname);
 }

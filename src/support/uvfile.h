@@ -35,6 +35,7 @@ SOFTWARE.
 #include <uv.h>
 
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -106,7 +107,7 @@ class UvThreadOp : public UvThreadOpListType::Node {
 
   protected:
     static uv_loop_t s_uvLoop;
-    uint8_t* m_cache = nullptr;
+    std::atomic<uint8_t*> m_cache = nullptr;
     std::atomic<float> m_cacheProgress = 0.0;
     std::promise<void> m_cacheBarrier;
     // A promise hands out one future; every wait on the barrier goes through this shared one.
@@ -155,6 +156,7 @@ class UvThreadOp : public UvThreadOpListType::Node {
 
 class UvFile : public File, public UvThreadOp {
   public:
+    virtual ~UvFile();
     virtual ssize_t rSeek(ssize_t pos, int wheel) final override;
     virtual ssize_t rTell() final override { return m_ptrR; }
     virtual ssize_t wSeek(ssize_t pos, int wheel) final override;
@@ -176,6 +178,7 @@ class UvFile : public File, public UvThreadOp {
         return m_identity;
     }
     virtual File* dup() final override {
+        if (m_inflater) return dupDeflated();
         return m_download   ? new UvFile(m_filename.string(), DOWNLOAD_URL)
                : writable() ? new UvFile(m_filename, FileOps::READWRITE)
                             : new UvFile(m_filename);
@@ -190,6 +193,15 @@ class UvFile : public File, public UvThreadOp {
     // Open the existing file in read-write mode. Must exist.
     UvFile(const std::filesystem::path& filename, FileOps::ReadWrite)
         : UvFile(filename.u8string(), FileOps::READWRITE) {}
+    // Open the deflated member of an archive in read-only mode. It gets cached right away, as there is no
+    // other way to read it in any order, and reads wait for the cache to get where they are. The name is
+    // only what filename() returns.
+    struct Deflated {
+        size_t offset;
+        size_t compressedSize;
+        size_t size;
+    };
+    UvFile(const std::filesystem::path& archive, const Deflated& member, const std::filesystem::path& name);
     // Download a URL
     UvFile(const std::string_view& url, DownloadUrl) : UvFile(url, nullptr, nullptr, DOWNLOAD_URL) {}
     UvFile(const std::string_view& url, std::function<void()>&& completed, uv_loop_t* other, DownloadUrl);
@@ -222,10 +234,13 @@ class UvFile : public File, public UvThreadOp {
   private:
     virtual void closeInternal() final override;
     // A download fills its own cache; startCaching() on one throws.
-    virtual bool canCache() const override { return !m_download; }
+    virtual bool canCache() const override { return !m_download && (m_handle >= 0); }
     void openwrapper(const char* filename, int flags);
     void readCacheChunk(uv_loop_t* loop);
     void readCacheChunkResult();
+    ssize_t inflateCacheChunk(size_t size);
+    ssize_t readDeflated(void* dest, size_t size, size_t ptr);
+    File* dupDeflated();
     void waitDownload();
     void stopCaching(uv_loop_t* loop, bool error);
     virtual void downloadDone(CURLMsg* message) override;
@@ -238,7 +253,9 @@ class UvFile : public File, public UvThreadOp {
                                               curl_off_t ulnow);
     void cacheCallbackSetup(std::function<void()>&& callbackDone, uv_loop_t* otherLoop);
 
-    bool m_failed = true;
+    // The uv thread writes these two while it caches or downloads.
+    std::atomic<bool> m_failed = true;
+    std::atomic<size_t> m_size = 0;
     bool m_download = false;
     std::atomic<bool> m_cancelDownload = false;
     // Shared with the completion handler on the caller's loop. close() clears file under the lock, so a
@@ -255,14 +272,20 @@ class UvFile : public File, public UvThreadOp {
     std::optional<Identity> m_identity;
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
-    size_t m_size = 0;
     uv_file m_handle = -1;  // ugh
     CURL* m_curlHandle = nullptr;
     uv_buf_t m_cacheBuf;
     uv_fs_t m_cacheReq;
     size_t m_cachePtr = 0;
+    struct Inflater;
+    std::unique_ptr<Inflater> m_inflater;
+    // What m_cache can hold while a download fills it. Only touched from the uv thread.
+    size_t m_cacheCapacity = 0;
     struct PendingCloseInfo {
-        unsigned pendingWrites = 0;
+        // libuv's threads run file operations in any order, so there is one write at a time, and what was asked for
+        // after it waits here.
+        bool writing = false;
+        std::deque<std::function<void()> > waiting;
         bool closePending = false;
         // First error from a queued write, or 0.
         int error = 0;
@@ -276,8 +299,9 @@ class UvFile : public File, public UvThreadOp {
         uv_file handle;
         PendingCloseInfo* pendingCloseInfo;
     };
+    static void afterWrites(PendingCloseInfo* pendingCloseInfo, std::function<void()>&& operation);
     static void queueWrite(uv_loop_s* loop, WriteInfo* info, size_t offset);
-    static void writeDone(WriteInfo* info, uv_loop_s* loop, ssize_t result);
+    static void writeDone(WriteInfo* info, ssize_t result);
     static void closeUVHandle(uv_file handle, uv_loop_s* loop, PendingCloseInfo* pendingCloseInfo);
     PendingCloseInfo* m_pendingCloseInfo = nullptr;
     std::promise<int>* m_closeWaiter = nullptr;
@@ -297,6 +321,9 @@ class UvFifo : public File, public UvThreadOp {
     // A network socket: no path names it.
     virtual std::optional<bool> isEquivalent(std::filesystem::path) final override { return false; }
     bool isConnecting() { return m_control->m_connecting.test(); }
+    // How long later closes wait for the peer to read what was sent and hang up. Cuts the ones already
+    // waiting down to it too. Lasts until the uv thread stops.
+    static void setLingerTimeout(uint64_t ms);
     // uv error code of a failed connect, or 0. Meaningful once failed() is set.
     // Without this a failed outgoing connection is a bare bool, which is enough
     // to colour a status bullet red and not enough to say why.
@@ -343,6 +370,7 @@ class UvFifo : public File, public UvThreadOp {
     UvFifo(uv_tcp_t*);
     struct Control;
     static void startRead(Control*);
+    static void lingerExpired(uv_timer_t*);
     // Worker-thread side of the notification. A no-op when nobody opted in.
     // Worker callers hold m_control->m_lock, so clearNotifier() returning means
     // no uv_async_send on the old async is still in progress.
@@ -384,7 +412,6 @@ class UvFifo : public File, public UvThreadOp {
         // Armed by closeInternal(), so a peer that stops reading, or never
         // hangs up, cannot hold the socket open forever. The block keeps itself
         // alive through m_lingerSelf until the timer is closed.
-        static constexpr uint64_t c_lingerTimeoutMs = 30000;
         uv_timer_t m_linger;                    // worker thread only
         std::shared_ptr<Control> m_lingerSelf;  // worker thread only
         uv_shutdown_t m_shutdown;               // worker thread only
@@ -467,12 +494,16 @@ class UvHttpRequest : public UvThreadOp {
     virtual void downloadDone(CURLMsg* message) override;
     void begin();
     void finish();
+    void wakeCaller();
     static size_t writeTrampoline(char* ptr, size_t size, size_t nmemb, void* userdata);
 
     Request m_request;
     Response m_response;
     std::function<void(Response&&)> m_done;
     uv_async_t* m_async = nullptr;
+    // Set by the uv thread before it wakes the caller's loop, and read there first. uv_async_send() orders the two
+    // threads by itself, but in a system libuv the thread sanitizer can't see that.
+    std::atomic<bool> m_finished = false;
     CURL* m_curlHandle = nullptr;
     curl_slist* m_headers = nullptr;
 };

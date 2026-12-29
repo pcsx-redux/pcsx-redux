@@ -22,6 +22,11 @@
     <Link>
       <AdditionalDependencies>crypt32.lib;dbghelp.lib;normaliz.lib;wldap32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <!-- Makes the ANSI code page UTF-8, so that fopen(), std::filesystem::path and argv take the UTF-8
+         strings used everywhere in the code. Windows 10 1903 and later, ignored before that. -->
+    <Manifest>
+      <AdditionalManifestFiles>$(MSBuildThisFileDirectory)utf8.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
+    </Manifest>
   </ItemDefinitionGroup>
   <!-- The PocketStation ARM instruction LUT (src/pocketstation/cpu/tablegen.inl) is a fold over
        4096 elements, deeper than clang's default bracket limit. -->

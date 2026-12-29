@@ -133,7 +133,7 @@ interval to 0 to disable.)"));
 
         if (memChanged) {
             changed = true;
-            g_emulator->m_mem->setLuts();
+            if (g_emulator->m_mem->setLuts()) g_emulator->m_cpu->biuCacheFlush();
         }
 
         {
@@ -238,6 +238,27 @@ can slow down emulation to a noticeable extent.)"));
 too soon after a write to it, which on the console
 returns the old value. Pauses when the debugger is
 enabled. Requires the interpreter.)"));
+        changed |= ImGui::Checkbox(_("Modchip in the CD-ROM drive"),
+                                   &debugSettings.get<Emulator::DebugSettings::Modchip>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Some games look for a modchip by asking the drive how
+often it saw the license string. This makes the drive
+answer like one with a modchip, to test or debug such
+checks. All discs work either way.)"));
+        changed |= ImGui::Checkbox(_("Catch expansion port accesses"),
+                                   &debugSettings.get<Emulator::DebugSettings::EmptyExpansion>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Logs reads and writes to the expansion port while no
+cartridge is connected. Pauses when the debugger is
+enabled. The BIOS makes some at boot.)"));
+        changed |= ImGui::Checkbox(_("Protect GPU linked lists until the flip"),
+                                   &debugSettings.get<Emulator::DebugSettings::ProtectGPUChains>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Pauses when the CPU or a DMA writes to a linked list
+that was sent to the GPU, until the program flips the
+display with GP1(05h). The console may still be reading
+the list at that point, and drop or garble polygons,
+while the emulator has already read all of it. It also
+pauses programs which wait for the list to be done and
+reuse it before the flip, as the intro of a retail BIOS
+does. Requires the debugger and the interpreter.)"));
     }
     ImGui::End();
 

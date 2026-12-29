@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <string>
@@ -46,6 +47,7 @@ struct DebugReplay {
 class Debug {
   public:
     Debug();
+    ~Debug() { releaseGPUChains(); }
     static uint32_t normalizeAddress(uint32_t address);
     static bool isInKernel(uint32_t address, bool biosIsKernel = true);
     static inline std::function<const char*()> s_breakpoint_type_names[] = {
@@ -53,20 +55,33 @@ class Debug {
     enum class BreakpointType { Exec, Read, Write };
     enum class BreakpointCondition { Always, Change, Greater, Less, Equal };
 
-    void checkDMAread(unsigned c, uint32_t address, uint32_t len) {
-        std::string cause = fmt::format("DMA channel {} read", c);
-        checkBP(address, BreakpointType::Read, len, cause.c_str());
-        logDMAAccess(address, len, false);
-    }
-    void checkDMAwrite(unsigned c, uint32_t address, uint32_t len) {
-        std::string cause = fmt::format("DMA channel {} write", c);
-        checkBP(address, BreakpointType::Write, len, cause.c_str());
-        logDMAAccess(address, len, true);
-    }
+    // Checks breakpoints for, and logs, a DMA transfer of len bytes on channel c starting at address.
+    void checkDMA(unsigned c, uint32_t address, uint64_t len, bool isWrite);
+
+    // The GPU linked lists sent since the last display flip, with the ProtectGPUChains setting. Here a list is read
+    // whole when its DMA starts. On a console the GPU reads it while it draws, so a write to it after that is a race.
+    bool protectsGPUChains() const;
+    // One node of a list: its header, and the words after it.
+    void protectChainNode(uint32_t address, uint32_t words);
+    // The program flipped the display, or reset the GPU.
+    void releaseGPUChains() { m_chainNodes.destroyAll(); }
 
   private:
+    struct ChainNodeInfo {
+        uint32_t header = 0;
+        // The instruction which sent the list.
+        uint32_t sender = 0;
+    };
+    struct ChainNode : public Intrusive::Tree<uint32_t, ChainNode>::Node, public ChainNodeInfo {};
+    Intrusive::Tree<uint32_t, ChainNode> m_chainNodes;
+    // What the nodes are indexed by: the address without its segment and RAM mirror, or an MSAN address as it is.
+    static std::optional<uint32_t> chainKey(uint32_t address);
+    void checkChainNodes(uint32_t address, uint32_t width, const char* cause);
+    // Takes out the nodes these bytes are in, and returns the first.
+    std::optional<ChainNodeInfo> removeChainNodes(uint32_t address, uint32_t width);
     void checkBP(uint32_t address, BreakpointType type, uint32_t width, const char* cause = "");
     void logDMAAccess(uint32_t address, uint32_t len, bool isWrite);
+    void checkDMARange(unsigned c, uint32_t address, uint32_t len, bool isWrite);
 
   public:
     // call this if PC is being set, like when the emulation is being reset, or when doing fastboot
@@ -123,6 +138,10 @@ class Debug {
         mutable std::string m_label;
         uint32_t m_base;
         mutable bool m_enabled = true;
+        // How many checkBP() calls are triggering it right now: more than one when its invoker causes another check.
+        unsigned m_running = 0;
+        // Removed while running: the outermost checkBP() deletes it.
+        bool m_dead = false;
 
         friend class Debug;
     };
@@ -176,7 +195,8 @@ class Debug {
         }) {
         uint32_t base = address & 0xe0000000;
         address &= ~0xe0000000;
-        return &*m_breakpoints.insert(address, address + width - 1, new Breakpoint(type, source, invoker, base));
+        return &*m_breakpoints.insert(address, address + std::max(width, 1u) - 1,
+                                      new Breakpoint(type, source, invoker, base));
     }
     inline Breakpoint* addBreakpoint(
         uint32_t address, BreakpointType type, unsigned width, const std::string& source, std::string label,
@@ -186,17 +206,18 @@ class Debug {
         }) {
         uint32_t base = address & 0xe0000000;
         address &= ~0xe0000000;
-        return &*m_breakpoints.insert(address, address + width - 1, new Breakpoint(type, source, invoker, base, label));
+        return &*m_breakpoints.insert(address, address + std::max(width, 1u) - 1,
+                                      new Breakpoint(type, source, invoker, base, label));
     }
     const BreakpointTreeType& getTree() { return m_breakpoints; }
     const Breakpoint* lastBP() { return m_lastBP; }
-    void removeBreakpoint(const Breakpoint* bp) {
-        if (m_lastBP == bp) m_lastBP = nullptr;
-        delete const_cast<Breakpoint*>(bp);
+    // Can be called from the invoker of the breakpoint itself.
+    void removeBreakpoint(const Breakpoint* bp);
+    void removeBreakpoints(BreakpointUserListType& list) {
+        while (!list.empty()) removeBreakpoint(&*list.begin());
     }
     void removeAllBreakpoints() {
-        m_breakpoints.clear();
-        m_lastBP = nullptr;
+        while (!m_breakpoints.empty()) removeBreakpoint(&*m_breakpoints.begin());
     }
 
   private:

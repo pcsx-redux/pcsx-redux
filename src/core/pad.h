@@ -54,10 +54,20 @@ class Pads {
     // Rewrites controller bindings saved by the GLFW builds as SDL gamepad buttons.
     // Returns true if the pad's config was migrated.
     static bool migrateControllerBindings(json& pad);
+    // The part of a pad's config that says which key or button does what.
+    static json getBindings(const json& pad);
+    // Copies the bindings of a file into a pad's config, and keeps the config's own where the file has none.
+    // Returns false, with the config untouched, if the file holds no bindings or one that isn't a number.
+    static bool applyBindings(json& pad, const json& bindings);
     virtual void setDefaults() = 0;
     virtual bool configure(PCSX::GUI* gui) = 0;
 
     virtual void reset() = 0;
+
+    // The buttons held on the first port's pad by a touch screen, on top of those of its own input. A set
+    // bit is a pressed button, in the order of the pad's own reply: select, L3, R3, start, up, right, down,
+    // left, L2, R2, L1, R1, triangle, circle, cross, square.
+    virtual void setTouchButtons(uint16_t pressed) = 0;
 
     // The part of a pad's protocol state that has to follow a save state: where it is in
     // the current transfer, the reply it is clocking out, and the config/analog modes.
@@ -71,6 +81,7 @@ class Pads {
         uint8_t motorMapping[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
         bool configCommandsUsed = false;
         uint8_t oldMethodLatch = 0;
+        bool analogButtonUsed = false;
     };
     virtual void getTransferState(Port port, TransferState& state) = 0;
     virtual void setTransferState(Port port, const TransferState& state) = 0;

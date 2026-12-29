@@ -29,12 +29,11 @@
 #include <string>
 
 #include "cdrom/cdriso.h"
-#include "core/arguments.h"
-#include "core/commandline.h"
 #include "core/psxemulator.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
 #include "support/uvfile.h"
+#include "tests/test-system.h"
 
 #ifdef _WIN32
 #include <process.h>
@@ -45,27 +44,10 @@
 
 namespace {
 
-const char* const c_argv[] = {"pcsx-redux", "-testmode"};
-
-class TestSystem final : public PCSX::System {
+class TestSystem final : public PCSX::Tests::TestSystem {
   public:
-    TestSystem() : m_commandLine(2, c_argv), m_args(m_commandLine) {}
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { return m_args; }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-
-  private:
-    PCSX::CommandLine m_commandLine;
-    PCSX::Arguments m_args;
+    void printf(std::string&& s) override { m_printed += s; }
+    std::string m_printed;
 };
 
 class CDRIsoSBI : public ::testing::Test {
@@ -184,3 +166,53 @@ TEST(CDRIsoLibCrypt, KnownDiscs) {
     EXPECT_FALSE(PCSX::CDRIso::isLibCryptDisc(""));
     EXPECT_FALSE(PCSX::CDRIso::isLibCryptDisc("SLES0190"));
 }
+
+// The .sub and .sbi names are made from the image's, which can be in any script. "Nihon" is six bytes of
+// UTF-8, and cutting a fixed number of bytes off the end of the name used to split its last character.
+TEST_F(CDRIsoSBI, NonAsciiNames) {
+    const std::filesystem::path name = u8"disc-\u65e5\u672c";
+    auto withExt = [&](const char* ext) {
+        auto ret = m_dir / name;
+        ret += ext;
+        return ret;
+    };
+    std::filesystem::rename(m_dir / "disc.bin", withExt(".bin"));
+    {
+        PCSX::CDRIso iso(withExt(".bin"));
+        ASSERT_FALSE(iso.failed());
+        EXPECT_EQ(m_system.m_printed.find("[+s"), std::string::npos) << m_system.m_printed;
+    }
+
+    writeSBI(0x00, 0x02, 0x16);
+    std::filesystem::rename(m_dir / "disc.sbi", withExt(".sbi"));
+    std::ofstream(withExt(".sub"), std::ios::binary) << std::string(300 * 96, '\0');
+    PCSX::CDRIso iso(withExt(".bin"));
+    ASSERT_FALSE(iso.failed());
+    EXPECT_NE(m_system.m_printed.find("[+sub]"), std::string::npos) << m_system.m_printed;
+    EXPECT_NE(m_system.m_printed.find("[+sbi]"), std::string::npos) << m_system.m_printed;
+}
+
+TEST_F(CDRIsoSBI, DotsInTheNamePickNoOtherImage) {
+    std::filesystem::rename(m_dir / "disc.bin", m_dir / "disc v1.2.bin");
+    std::ofstream(m_dir / "disc v1.sub", std::ios::binary) << std::string(300 * 96, '\0');
+    PCSX::CDRIso iso(m_dir / "disc v1.2.bin");
+    ASSERT_FALSE(iso.failed());
+    EXPECT_EQ(m_system.m_printed.find("[+sub]"), std::string::npos) << m_system.m_printed;
+}
+
+// A cue sheet in an old code page: its FILE name is not UTF-8. Other systems use the bytes as they are.
+#ifndef __APPLE__
+TEST_F(CDRIsoSBI, CueSheetNotInUTF8) {
+#ifdef _WIN32
+    if (PCSX::pathFromBytes("\xe9") != std::filesystem::path(u8"\u00e9")) GTEST_SKIP() << "needs code page 1252";
+#endif
+    const char name[] = "disc-\xe9.bin";
+    std::filesystem::rename(m_dir / "disc.bin", m_dir / PCSX::pathFromBytes(name));
+    std::ofstream(m_dir / "other.cue", std::ios::binary)
+        << "FILE \"" << name << "\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n";
+    PCSX::CDRIso iso(m_dir / "other.cue");
+    ASSERT_FALSE(iso.failed());
+    EXPECT_EQ(iso.getTN(), 1);
+    EXPECT_EQ(iso.getTD(0), PCSX::IEC60908b::MSF(0, 6, 0));
+}
+#endif

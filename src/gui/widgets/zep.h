@@ -19,9 +19,13 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
+#include <string>
+#include <string_view>
 
 #include "gui/widgets/zep-lua.h"
+#include "lua/completion.h"
 #include "zep/editor.h"
 #include "zep/filesystem.h"
 #include "zep/imgui/display_imgui.h"
@@ -51,6 +55,11 @@ class ZepEditor final : public Zep::IZepComponent, public Zep::IZepReplProvider 
 
     void draw(GUI* gui);
 
+    // Offers names while typing. The function gets the text up to the cursor, then all of it.
+    void setCompleter(std::function<LuaCompletion(std::string_view, std::string_view)> completer) {
+        m_completer = std::move(completer);
+    }
+
     virtual Zep::ZepEditor& GetEditor() const override final { return *m_editor; }
 
     void setText(const std::string& str) {
@@ -77,6 +86,27 @@ class ZepEditor final : public Zep::IZepComponent, public Zep::IZepReplProvider 
     std::optional<decltype(m_editor->GetMRUBuffer()->GetLastUpdateTime())> m_lastUpdateTime;
     std::optional<float> m_dpiScale;
     ImFont* m_font = nullptr;
+
+    struct CompletionPopup {
+        LuaCompletion completion;
+        size_t selected = 0;
+        // Enter only takes a name the user moved to: it also ends a line whose last word starts another name.
+        bool moved = false;
+    };
+    std::function<LuaCompletion(std::string_view, std::string_view)> m_completer;
+    std::optional<CompletionPopup> m_completion;
+    long m_completionCursor = 0;
+    long m_completionSize = 0;
+    const void* m_completionBuffer = nullptr;
+    float m_completionWidth = 0.0f;
+    // Characters went to the editor since the last updateCompletion().
+    bool m_typed = false;
+    void updateCompletion();
+    void openCompletion(bool forced);
+    void acceptCompletion();
+    void drawCompletion();
+    // Returns true if the key was for the popup.
+    bool completionKeys();
 
     virtual std::string ReplParse(Zep::ZepBuffer& buffer, const Zep::GlyphIterator& cursorOffset,
                                   Zep::ReplParseType type) override;

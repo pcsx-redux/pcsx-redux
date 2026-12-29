@@ -33,9 +33,9 @@ namespace SoftGPU {
 // are useful when wrap-mode addressing is needed (uploads, blits) or
 // when the address arithmetic carries through a wider type.
 //
-// CHKMAX_X / CHKMAX_Y in soft.cc are edge-length-limit constants for
-// triangle setup; they happen to share these numeric values but are
-// semantically distinct - keep them separate.
+// CHKMAX_X / CHKMAX_Y in gpu.cc are edge-length-limit constants for lines;
+// they happen to share these numeric values but are semantically distinct -
+// keep them separate.
 static constexpr int VRAM_WIDTH = 1024;
 static constexpr int VRAM_HEIGHT = 512;
 static constexpr int VRAM_WIDTH_SHIFT = 10;
@@ -133,7 +133,7 @@ struct RasterState {
     bool drawSemiTrans;
     int16_t m1, m2, m3;
     const uint16_t *clut;  // the renderer's CLUT cache; valid for Clut4/Clut8 only
-    // NTSC 480i with GP0(E1h).10 clear: rows whose (y & 1) equals this value
+    // 480i with GP0(E1h).10 clear: rows whose (y & 1) equals this value
     // are not written. -1 never matches, so nothing is skipped.
     int8_t skipParity;
 
@@ -165,14 +165,15 @@ struct Sampler;
 // every 256 texels; without the wrap the high bits index adjacent VRAM and
 // the primitive corrupts). Sampler<TexMode> applies the substitution before
 // reading VRAM, so the texture-page base is the only contribution to the
-// per-primitive yAdjust hoist.
+// per-primitive yAdjust hoist. Texels past x = 1023 come from the start of
+// the same row (SCPH-1000 and SCPH-5501, texture page 15).
 template <>
 struct Sampler<TexMode::Clut4> {
-    static inline int32_t yAdjust(const RasterState &rs) { return (rs.texBaseY << 11) + (rs.texBaseX << 1); }
+    static inline int32_t yAdjust(const RasterState &rs) { return rs.texBaseY << 11; }
     static inline uint16_t scalar(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY) {
         const int32_t filteredX = ((posX >> 16) & rs.texMaskX) | rs.texWindowX0;
         const int32_t filteredY = ((posY >> 16) & rs.texMaskY) | rs.texWindowY0;
-        const uint8_t raw = rs.vram[(filteredY << 11) + yAdj + (filteredX >> 1)];
+        const uint8_t raw = rs.vram[(filteredY << 11) + yAdj + (((rs.texBaseX << 1) + (filteredX >> 1)) & 2047)];
         const uint16_t idx = (raw >> ((filteredX & 1) << 2)) & 0xf;
         return rs.clut[idx];
     }
@@ -186,11 +187,11 @@ struct Sampler<TexMode::Clut4> {
 
 template <>
 struct Sampler<TexMode::Clut8> {
-    static inline int32_t yAdjust(const RasterState &rs) { return (rs.texBaseY << 11) + (rs.texBaseX << 1); }
+    static inline int32_t yAdjust(const RasterState &rs) { return rs.texBaseY << 11; }
     static inline uint16_t scalar(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY) {
         const int32_t filteredX = ((posX >> 16) & rs.texMaskX) | rs.texWindowX0;
         const int32_t filteredY = ((posY >> 16) & rs.texMaskY) | rs.texWindowY0;
-        const uint8_t idx = rs.vram[(filteredY << 11) + yAdj + filteredX];
+        const uint8_t idx = rs.vram[(filteredY << 11) + yAdj + (((rs.texBaseX << 1) + filteredX) & 2047)];
         return rs.clut[idx];
     }
     static inline uint32_t packed(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY, int32_t difX,
@@ -210,7 +211,7 @@ struct Sampler<TexMode::Direct15> {
     static inline uint16_t scalar(const RasterState &rs, int32_t /*yAdj*/, int32_t posX, int32_t posY) {
         const int32_t filteredX = ((posX >> 16) & rs.texMaskX) | rs.texWindowX0;
         const int32_t filteredY = ((posY >> 16) & rs.texMaskY) | rs.texWindowY0;
-        return rs.vram16[(filteredX + rs.texBaseX) + ((filteredY + rs.texBaseY) << 10)];
+        return rs.vram16[((filteredX + rs.texBaseX) & 1023) + ((filteredY + rs.texBaseY) << 10)];
     }
     static inline uint32_t packed(const RasterState &rs, int32_t yAdj, int32_t posX, int32_t posY, int32_t difX,
                                   int32_t difY) {

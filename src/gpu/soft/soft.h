@@ -42,6 +42,9 @@ struct SoftRenderer {
         m_globalTextAddrY = 0;
         m_globalTextTP = GPU::TexDepth::Tex4Bits;
         m_globalTextABR = GPU::BlendFunction::HalfBackAndHalfFront;
+        m_ditherMode = m_useDither == 2;
+        m_textureWindowMaskU = m_textureWindowMaskV = 0;
+        m_textureWindowOffU = m_textureWindowOffV = 0;
         m_drawX = m_drawY = 0;
         m_drawW = m_drawH = 0;
         m_checkMask = false;
@@ -80,10 +83,6 @@ struct SoftRenderer {
     bool getCheckMask() const { return m_checkMask; }
     uint16_t getSetMask16() const { return m_setMask16; }
 
-    bool checkCoord4(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2, int16_t &y2, int16_t &x3,
-                     int16_t &y3);
-    bool checkCoord3(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2, int16_t &y2);
-
     // The vertex-plus-offset sum is not wrapped: setup and the edge cull see
     // it at full width, so a vertex at 670 with offset 360 sits at 1030. The
     // wrap happens on the pixel address instead, modulo 2048 on both axes,
@@ -118,27 +117,6 @@ struct SoftRenderer {
         y1 = offsetCoord(y1, m_softDisplay.DrawOffset.y);
     }
 
-    void applyOffset3(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2, int16_t &y2) {
-        x0 = offsetCoord(x0, m_softDisplay.DrawOffset.x);
-        y0 = offsetCoord(y0, m_softDisplay.DrawOffset.y);
-        x1 = offsetCoord(x1, m_softDisplay.DrawOffset.x);
-        y1 = offsetCoord(y1, m_softDisplay.DrawOffset.y);
-        x2 = offsetCoord(x2, m_softDisplay.DrawOffset.x);
-        y2 = offsetCoord(y2, m_softDisplay.DrawOffset.y);
-    }
-
-    void applyOffset4(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2, int16_t &y2, int16_t &x3,
-                      int16_t &y3) {
-        x0 = offsetCoord(x0, m_softDisplay.DrawOffset.x);
-        y0 = offsetCoord(y0, m_softDisplay.DrawOffset.y);
-        x1 = offsetCoord(x1, m_softDisplay.DrawOffset.x);
-        y1 = offsetCoord(y1, m_softDisplay.DrawOffset.y);
-        x2 = offsetCoord(x2, m_softDisplay.DrawOffset.x);
-        y2 = offsetCoord(y2, m_softDisplay.DrawOffset.y);
-        x3 = offsetCoord(x3, m_softDisplay.DrawOffset.x);
-        y3 = offsetCoord(y3, m_softDisplay.DrawOffset.y);
-    }
-
     void fillArea(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t col);
 
     void drawPoly3F(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int32_t rgb);
@@ -146,18 +124,11 @@ struct SoftRenderer {
                     int32_t rgb3);
     template <TexMode Tex>
     void drawPoly3T(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int16_t tx1, int16_t ty1,
-                    int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t clX, int16_t clY);
+                    int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t clX, int16_t clY, bool modulated);
     template <TexMode Tex>
     void drawPoly3TG(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int16_t tx1, int16_t ty1,
                      int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t clX, int16_t clY, int32_t col1,
                      int32_t col2, int32_t col3);
-
-    void drawPoly4G(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3,
-                    int32_t rgb1, int32_t rgb2, int32_t rgb3, int32_t rgb4);
-    template <TexMode Tex>
-    void drawPoly4TG(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int16_t x4, int16_t y4,
-                     int16_t tx1, int16_t ty1, int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t tx4,
-                     int16_t ty4, int16_t clX, int16_t clY, int32_t col1, int32_t col2, int32_t col3, int32_t col4);
 
     template <PCSX::GPU::Shading Shading>
     void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int32_t rgb0, int32_t rgb1 = 0);
@@ -168,7 +139,8 @@ struct SoftRenderer {
     // and walks an integer-aligned blit rectangle. Replaces the previous
     // drawPoly4T<Semi> dispatch from the textured-rect path.
     template <TexMode Tex>
-    void drawSprite(int16_t x, int16_t y, int16_t w, int16_t h, int16_t u, int16_t v, int16_t clX, int16_t clY);
+    void drawSprite(int16_t x, int16_t y, int16_t w, int16_t h, int16_t u, int16_t v, int16_t clX, int16_t clY,
+                    bool xflip, bool yflip);
 
     struct Point {
         int32_t x;
@@ -221,7 +193,6 @@ struct SoftRenderer {
     // the open-bus prefill on a 1MB fitment). Synced with m_vramHeight.
     int m_vramYMask = VRAM_Y_MASK;
     SoftDisplay m_softDisplay;
-    int32_t m_statusRet;
     bool m_disableTexturesInPolygons = false;
     bool m_disableTexturesInRectangles = false;
 
@@ -269,10 +240,14 @@ struct SoftRenderer {
     void applyShadeDither(uint16_t *pdest, int32_t m1, int32_t m2, int32_t m3, bool semiTrans, uint16_t sM);
     template <bool useCachedDither>
     void getShadeTransColDither(uint16_t *pdest, int32_t m1, int32_t m2, int32_t m3);
+    // One pixel of a line. rgb is an 8-bit colour as in a GP0 command.
+    void plotDithered(uint16_t *pdest, uint32_t rgb);
+    template <typename Walker>
+    void plotLinePixel(const RasterState &rs, int x, int y, const Walker &walker);
     template <bool useCachedDither>
     void getTextureTransColShadeDither(uint16_t *pdest, uint16_t color, int32_t m1, int32_t m2, int32_t m3);
 
-    template <bool HasUV, PCSX::GPU::Shading Shading, TexMode Tex, bool useCachedDither>
+    template <bool HasUV, PCSX::GPU::Shading Shading, TexMode Tex, bool useCachedDither, bool ditherFlat = false>
     void drawPoly3Raster(int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, int16_t tx1,
                          int16_t ty1, int16_t tx2, int16_t ty2, int16_t tx3, int16_t ty3, int16_t clX, int16_t clY,
                          int32_t rgb1, int32_t rgb2, int32_t rgb3);
@@ -301,16 +276,16 @@ struct SoftRenderer {
   private:
     // Primitive draw-area rejection. Returns true when the primitive should
     // be skipped: either every vertex sits past one edge of the draw rect
-    // (so nothing inside the rect can be covered), or the rect itself is
-    // degenerate. The caller passes parallel arrays of the primitive's
+    // (so nothing inside the rect can be covered), or the rect itself has
+    // no pixels. The caller passes parallel arrays of the primitive's
     // vertex x and y coordinates; N is the vertex count (3 for triangles,
     // 4 for quads). The comparisons use the renderer's m_drawX/Y/W/H rect
     // members directly - the per-primitive bodies that captured these into
     // locals are unaffected because the compiler folds the loads back.
     template <size_t N>
     inline bool primitiveOutsideDrawArea(const int16_t (&xs)[N], const int16_t (&ys)[N]) const {
-        if (m_drawY >= m_drawH) return true;
-        if (m_drawX >= m_drawW) return true;
+        if (m_drawY > m_drawH) return true;
+        if (m_drawX > m_drawW) return true;
         bool allR = true, allD = true, allL = true, allA = true;
         for (size_t i = 0; i < N; i++) {
             if (xs[i] <= m_drawW) allR = false;

@@ -237,6 +237,9 @@
     <ClInclude Include="..\..\src\core\r3000a.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\core\psxinterpreter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\core\psxmem.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -318,6 +321,9 @@
     <ClInclude Include="..\..\src\core\coff.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\core\cdrom-unlock.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\core\cdrom.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -331,6 +337,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\core\sio1.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\core\siobaudtimer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\core\sio1-server.h">

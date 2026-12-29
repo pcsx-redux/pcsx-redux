@@ -21,6 +21,9 @@
 
 #include <stdint.h>
 
+#include <algorithm>
+#include <span>
+
 #include "spu/types.h"
 #include "support/protobuf.h"
 
@@ -31,19 +34,15 @@ namespace SPU {
 // The SPU's single global reverb unit. Holds the register-mapped reverb work
 // state (REVERBInfo) and the reverb mixing buffer pointers. The unit was
 // extracted from the Pete/Neill implementation in the SPU impl, but the DSP is
-// no longer that code: it implements the reverb formula psx-spx documents. The
-// formerly-implicit impl state (the reverb mode setting, SPUCTRL, sound RAM,
-// NSSIZE) is passed in as parameters so the unit owns only reverb state.
+// no longer that code: it implements the reverb formula psx-spx documents. Sound
+// RAM and NSSIZE are passed in as parameters so the unit owns only reverb state.
 //
 // Like the noise generator this is a single per-SPU instance and lives in the
 // impl rather than in SPUCHAN. The `rvb`, `sRVB*` and `iReverb*` members keep
 // their original names.
 class ReverbUnit {
   public:
-    // SPUCTRL bit 7: reverb master enable (was impl::ControlFlags::ReverbMasterEnable).
-    static constexpr uint16_t kReverbMasterEnable = 1 << 7;
-
-    // Reverb work state, written directly by the register handlers.
+    // Reverb work state, see write().
     REVERBInfo rvb;
 
     // Reverb mixing buffer (allocated/freed by the impl, which stores the pointer
@@ -53,15 +52,31 @@ class ReverbUnit {
     // Zero the reverb work state (was memset(&rvb, 0, sizeof(REVERBInfo))).
     void reset();
 
-    // Per-voice reverb arm on key-on (was impl::StartREVERB).
-    void start(SPUCHAN *voice, uint16_t spuCtrl);
     // Re-init the mixing buffer each block (was impl::InitREVERB).
     void init(int nssize);
-    // Mix one active reverb voice into the buffer (was impl::StoreREVERB).
-    void store(SPUCHAN *voice, int ns);
-    // Produce the left/right wet-out sample (was impl::MixREVERBLeft / MixREVERBRight).
-    int mixLeft(int ns, uint16_t *spuMem, uint16_t spuCtrl);
+    // Add to the input of sample `ns` of the batch, in half units like the mixer's sum.
+    void send(int ns, int left, int right) {
+        mixStart[ns << 1] += left;
+        mixStart[(ns << 1) + 1] += right;
+    }
+    // A register of the unit, SPUCNT for its bit 7, or an output volume.
+    void write(uint32_t reg, uint16_t value);
+    struct Write {
+        int cycle;
+        uint32_t reg;
+        uint16_t value;
+    };
+    // The unit takes nothing before this cycle of a sample, and goes to the next address at the other one.
+    static constexpr int kFirstCycle = 612;
+    static constexpr int kStepCycle = 764;
+    // Produce the left/right wet-out sample, in half units. `position` counts samples like key-on does. `writes` are
+    // those that come from kFirstCycle on in this sample, in order.
+    int mixLeft(int ns, uint64_t position, uint16_t *spuMem, std::span<const Write> writes);
     int mixRight();
+    void nextAddress() {
+        rvb.CurrAddr++;
+        if (rvb.CurrAddr > 0x3ffff) rvb.CurrAddr = rvb.StartAddr;
+    }
 
     // SPU IRQ9 from the work area. The caller sets irqIndex to the halfword index of
     // the IRQ address (-1 for none) before mixLeft; every work-area access compares
@@ -69,30 +84,28 @@ class ReverbUnit {
     // match, reads and writes alike, and the write slots match even when the master
     // enable bit stops the writes (nugget tests/spu/revirq).
     int irqIndex = -1;
+    // How many samples from `position` on cannot set irqHit for this index, as the registers are now.
+    uint64_t samplesUntil(int index, uint64_t position) const;
+    // Whether what it writes stays in the work area. An offset larger than that lands below it.
+    bool writesInArea() const;
     mutable bool irqHit = false;
 
     // Savestate bridge (freeze.cc only): mirror the resampling filter state to/from the
     // SPU-level savestate fields. A state saved without them carries zeroes, which is a
     // reset filter.
     template <typename InL, typename InR, typename OutL, typename OutR>
-    void saveTo(InL &inL, InR &inR, OutL &outL, OutR &outR, Protobuf::Bool &altLeftTick,
-                Protobuf::Int32 &callCount) const {
+    void saveTo(InL &inL, InR &inR, OutL &outL, OutR &outR) const {
         saveHistory(m_h44L, inL);
         saveHistory(m_h44R, inR);
         saveHistory(m_h22L, outL);
         saveHistory(m_h22R, outR);
-        altLeftTick.value = m_altLeftTick;
-        callCount.value = m_callCount;
     }
     template <typename InL, typename InR, typename OutL, typename OutR>
-    void loadFrom(const InL &inL, const InR &inR, const OutL &outL, const OutR &outR, const Protobuf::Bool &altLeftTick,
-                  const Protobuf::Int32 &callCount) {
+    void loadFrom(const InL &inL, const InR &inR, const OutL &outL, const OutR &outR) {
         loadHistory(m_h44L, inL);
         loadHistory(m_h44R, inR);
         loadHistory(m_h22L, outL);
         loadHistory(m_h22R, outR);
-        m_altLeftTick = altLeftTick.value;
-        m_callCount = callCount.value;
     }
 
   private:
@@ -106,18 +119,19 @@ class ReverbUnit {
     }
     template <int N, typename Field>
     static void loadHistory(int (&history)[N], const Field &field) {
-        for (int i = 0; i < N; i++) history[i] = field.value[i].value;
+        // Older states kept the input before its clamp.
+        for (int i = 0; i < N; i++) history[i] = std::clamp<int>(field.value[i].value, -0x8000, 0x7fff);
     }
 
     // The input/output resampling FIR (psx-spx "Reverb Buffer Resampling").
-    // m_h44[k] = the 44.1kHz reverb input k samples ago; m_h22[k] = the 22.05kHz wet output
-    // k ticks ago.
+    // m_h44[k] = the 44.1kHz reverb input k samples ago; m_h22[k] = the 22.05kHz output k ticks
+    // ago, before the output volume.
     int m_h44L[kFirTaps] = {};
     int m_h44R[kFirTaps] = {};
     int m_h22L[kFirOutTaps] = {};
     int m_h22R[kFirOutTaps] = {};
+    bool m_writes = false;       // SPUCNT bit 7, whether it writes to sound RAM
     bool m_altLeftTick = false;  // which half of the 22.05kHz iteration this 44.1kHz cycle runs
-    int m_callCount = 0;         // 44.1kHz cycles run with reverb on; its parity picks m_altLeftTick
 
     void resetFilterState();
     void firPushIn(int l, int r);

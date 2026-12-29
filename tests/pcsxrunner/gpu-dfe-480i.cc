@@ -43,12 +43,22 @@ TEST(GPUDFE480i, Dynarec) {
 // Deinterlace setting it writes all of them. The script sets the mode, clears VRAM with DFE set,
 // then draws the rectangle with DFE clear, and counts the written rows of column 0 by parity.
 
-static int runDeinterlace(bool deinterlace) {
-    std::string call = std::string("GPUDFE480iDeinterlace(") + (deinterlace ? "true" : "false") + ")";
+static int runDeinterlace(bool deinterlace, bool pal, int bit31) {
+    std::string call = std::string("GPUDFE480iDeinterlace(") + (deinterlace ? "true" : "false") + ", " +
+                       (pal ? "true" : "false") + ", " + std::to_string(bit31) + ")";
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
                         "-softgpu", "-dofile", "tests/lua/gpu-dfe-480i-deinterlace.lua", "-exec", call.c_str());
     return invoker.invoke();
 }
 
-TEST(GPUDFE480i, AccurateSkipsOneField) { EXPECT_EQ(runDeinterlace(false), 0); }
-TEST(GPUDFE480i, DeinterlaceDrawsBothFields) { EXPECT_EQ(runDeinterlace(true), 0); }
+TEST(GPUDFE480i, AccurateSkipsOneField) {
+    for (int bit31 = 0; bit31 <= 1; bit31++) EXPECT_EQ(runDeinterlace(false, false, bit31), 0) << bit31;
+}
+// Measured on SCPH-1000 (v0 GPU), SCPH-5501 and SCPH-7001 (v2): PAL is no different.
+TEST(GPUDFE480i, AccurateSkipsOneFieldInPAL) {
+    for (int bit31 = 0; bit31 <= 1; bit31++) EXPECT_EQ(runDeinterlace(false, true, bit31), 0) << bit31;
+}
+TEST(GPUDFE480i, DeinterlaceDrawsBothFields) {
+    EXPECT_EQ(runDeinterlace(true, false, 0), 0);
+    EXPECT_EQ(runDeinterlace(true, true, 0), 0);
+}

@@ -1,10 +1,12 @@
 -- Called from the test's -exec: -dofile runs before any -exec, so a parameter set there would
 -- not be visible to this file's top level.
-function GPUDFE480iDeinterlace(DEINTERLACE)
+-- PAL picks the video standard. The rectangle is drawn right after GPUSTAT.31 changes to BIT31, so the
+-- rows of that parity are the ones left out.
+function GPUDFE480iDeinterlace(DEINTERLACE, PAL, BIT31)
     PCSX.settings.emulator.Deinterlace = DEINTERLACE
 
     local function plant()
-        PCSX.Assembler.New():parse([[
+        local code = [[
             lui   $t0, 0x1f80
             # GP1(00h) reset
             lui   $t1, 0x0000
@@ -15,8 +17,8 @@ function GPUDFE480iDeinterlace(DEINTERLACE)
             ori   $t1, $t1, 0x0260
             sw    $t1, 0x1814($t0)
             # GP1(07h) vertical display range
-            lui   $t1, 0x0704
-            ori   $t1, $t1, 0x0010
+            lui   $t1, VRANGE_HI
+            ori   $t1, $t1, VRANGE_LO
             sw    $t1, 0x1814($t0)
             # GP1(05h) display start 0,0
             lui   $t1, 0x0500
@@ -24,7 +26,7 @@ function GPUDFE480iDeinterlace(DEINTERLACE)
             sw    $t1, 0x1814($t0)
             # GP1(08h) 640x480 interlaced
             lui   $t1, 0x0800
-            ori   $t1, $t1, 0x0027
+            ori   $t1, $t1, MODE
             sw    $t1, 0x1814($t0)
             # GP1(03h) display on
             lui   $t1, 0x0300
@@ -60,6 +62,15 @@ function GPUDFE480iDeinterlace(DEINTERLACE)
             lui   $t1, 0xe100
             ori   $t1, $t1, 0x0000
             sw    $t1, 0x1810($t0)
+            # wait for GPUSTAT.31 to change to BIT31
+            lw    $t1, 0x1814($t0)
+            nop
+            BRANCH_WHILE_SAME
+            nop
+            lw    $t1, 0x1814($t0)
+            nop
+            BRANCH_WHILE_OTHER
+            nop
             # GP0(60h) white rectangle at 0,0, 640x480
             lui   $t1, 0x60ff
             ori   $t1, $t1, 0xffff
@@ -72,7 +83,17 @@ function GPUDFE480iDeinterlace(DEINTERLACE)
             sw    $t1, 0x1810($t0)
             b     -1
             nop
-        ]]):compileToMemory(PCSX.getMemPtr(), 0x80100000, 0x80000000)
+        ]]
+        local subst = {
+            -- PAL: lines 23h to 123h. NTSC: 10h to 100h.
+            VRANGE_HI = '0x0704',
+            VRANGE_LO = PAL and '0x8c23' or '0x0010',
+            MODE = PAL and '0x002f' or '0x0027',
+            BRANCH_WHILE_SAME = BIT31 == 1 and 'bltz  $t1, -3' or 'bgez  $t1, -3',
+            BRANCH_WHILE_OTHER = BIT31 == 1 and 'bgez  $t1, -3' or 'bltz  $t1, -3',
+        }
+        code = code:gsub('[%u_]+', subst)
+        PCSX.Assembler.New():parse(code):compileToMemory(PCSX.getMemPtr(), 0x80100000, 0x80000000)
         PCSX.invalidateCache()
         PCSX.pauseEmulator()
         local timer = luv.new_timer()
@@ -88,7 +109,7 @@ function GPUDFE480iDeinterlace(DEINTERLACE)
         frames = frames + 1
         if frames == 30 then
             plant()
-        elseif frames == 34 then
+        elseif frames == 36 then
             local vram = tostring(PCSX.GPU.getVRAM())
             local rows = { [0] = 0, [1] = 0 }
             for y = 0, 479 do
@@ -101,7 +122,7 @@ function GPUDFE480iDeinterlace(DEINTERLACE)
             if DEINTERLACE then
                 PCSX.quit((rows[0] == 240 and rows[1] == 240) and 0 or 1)
             else
-                PCSX.quit((rows[0] + rows[1] == 240 and rows[0] * rows[1] == 0) and 0 or 1)
+                PCSX.quit((rows[BIT31] == 0 and rows[1 - BIT31] == 240) and 0 or 1)
             end
         end
     end)

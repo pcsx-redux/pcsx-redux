@@ -43,8 +43,9 @@ class SPUInterface {
     virtual ~SPUInterface() {}
 
     void interrupt();
-    // CPU thread, from Schedule::SPUIRQ: the capture-area IRQ armed by the SPU is due now.
-    virtual void captureIrqDue() = 0;
+    // CPU thread, from Schedule::SPUIRQ: an IRQ whose cycle the SPU knew in advance, or the end of a
+    // transfer by hand, is due now.
+    virtual void eventDue() = 0;
     virtual bool open() = 0;
     virtual long init(void) = 0;
     virtual long shutdown(void) = 0;
@@ -57,9 +58,9 @@ class SPUInterface {
     virtual void setXAVolume(const uint8_t atv[4]) = 0;
     virtual void writeDMAMem(uint16_t *, int) = 0;
     virtual void readDMAMem(uint16_t *, int) = 0;
-    // A sound RAM write DMA started now leaves CHCR busy until endCycle. SPUSTAT bits 7 and 9
-    // drop for it and rise again once its data has landed, shortly after endCycle.
-    virtual void writeDMAEndsAt(uint64_t endCycle) = 0;
+    // Called once the data of a DMA started now has been moved with one of the two above. Returns for how
+    // many cycles it keeps CHCR busy.
+    virtual uint32_t dmaStarted(uint32_t blocks, uint32_t blockWords, bool toSpu) = 0;
     virtual void lockSPURAM() = 0;
     virtual void unlockSPURAM() = 0;
     // Byte-addressable view of the sound RAM. Mixing happens on the SPU's own

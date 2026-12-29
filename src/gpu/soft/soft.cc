@@ -20,60 +20,16 @@
 #include "gpu/soft/soft.h"
 
 #include <algorithm>
+#include <array>
 
 #include "gpu/soft/pixel-writer.h"
 #include "gpu/soft/raster-state.h"
 
-static constexpr int CHKMAX_X = 1024;
-static constexpr int CHKMAX_Y = 512;
-
-// Hardware silently drops any polygon or line that has an edge longer than
-// 1023 pixels horizontally or 511 pixels vertically (verified on SCPH-5501
-// via gpu-raster-phase14). The drop is unconditional - it does NOT depend on
-// any vertex being off-screen. The deltas are taken on the screen coordinates,
-// after the draw offset is added and wrapped to 11 bits; gpu-raster-phase23 W1
-// covers a vertex the offset pushes past 1023.
-//
-// For a quad the compared set is the five edges of the two rendered triangles:
-// the four perimeter edges plus the shared diagonal v1-v2. The remaining pair
-// v0-v3 belongs to neither triangle and is not compared, so a quad may span
-// more than 1023 across it and still draw. Verified on SCPH-1000, SCPH-5501
-// and SCPH-7001 via gpu-raster-phase23 Q2/Q3.
-static inline bool edgeOverLimit(int x0, int y0, int x1, int y1) {
-    int dx = x1 - x0;
-    int dy = y1 - y0;
-    if (dx < 0) dx = -dx;
-    if (dy < 0) dy = -dy;
-    return dx >= CHKMAX_X || dy >= CHKMAX_Y;
-}
-
-bool PCSX::SoftGPU::SoftRenderer::checkCoord4(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2,
-                                              int16_t &y2, int16_t &x3, int16_t &y3) {
-    // Quad perimeter (PSX vertex order) is v0->v1, v1->v3, v3->v2, v2->v0.
-    if (edgeOverLimit(x0, y0, x1, y1)) return true;
-    if (edgeOverLimit(x1, y1, x3, y3)) return true;
-    if (edgeOverLimit(x3, y3, x2, y2)) return true;
-    if (edgeOverLimit(x2, y2, x0, y0)) return true;
-    // Plus the diagonal the two rendered triangles share. v0-v3 is an edge of
-    // neither triangle and hardware does not compare it.
-    if (edgeOverLimit(x1, y1, x2, y2)) return true;
-
-    return false;
-}
-
-bool PCSX::SoftGPU::SoftRenderer::checkCoord3(int16_t &x0, int16_t &y0, int16_t &x1, int16_t &y1, int16_t &x2,
-                                              int16_t &y2) {
-    // Per-edge over-limit cull.
-    if (edgeOverLimit(x0, y0, x1, y1)) return true;
-    if (edgeOverLimit(x1, y1, x2, y2)) return true;
-    if (edgeOverLimit(x2, y2, x0, y0)) return true;
-
-    return false;
-}
-
 void PCSX::SoftGPU::SoftRenderer::texturePage(GPU::TPage *prim) {
     m_globalTextAddrX = prim->tx << 6;
-    m_globalTextAddrY = prim->ty << 8;
+    // GP0(E1h) bit 11 picks the second megabyte. m_vramYMask drops it while GP1(09h) bit 0 is clear, and with only
+    // one megabyte fitted that half of VRAM reads as open bus.
+    m_globalTextAddrY = (prim->ty | (prim->texDisable ? 2 : 0)) << 8;
 
     if (m_useDither == 2) {
         m_ditherMode = true;
@@ -253,7 +209,7 @@ void PCSX::SoftGPU::SoftRenderer::fillArea(int16_t x0, int16_t y0, int16_t x1, i
 
     dx = x1 - x0;
     dy = y1 - y0;
-    // GP0(02h) is not exempt from the NTSC 480i row skip (see RasterState::skipParity).
+    // GP0(02h) is not exempt from the 480i row skip (see RasterState::skipParity).
     const int8_t skipParity = m_skipParity;
     auto rowSkipped = [skipParity](int y) { return ((y & 1) ^ skipParity) == 0; };
     if (dx & 1) {
@@ -294,80 +250,75 @@ void PCSX::SoftGPU::SoftRenderer::fillArea(int16_t x0, int16_t y0, int16_t x1, i
     }
 }
 
+// The GPU draws a textured rectangle in pairs of pixels, counted from the rectangle's own first column. The first
+// pixel of a pair is the texel at U, through the texture window. The second is the texel right of it, without going
+// through the window again; where that one is in the next texture cache line, the first texel is used twice. It
+// only shows when U starts on an odd texel. With the X flip, U starts on the odd texel of its pair and counts down.
+// Measured on SCPH-5501 and SCPH-9002; SCPH-1000 differs only in ignoring the flips, and that is not modelled.
 template <PCSX::SoftGPU::TexMode Tex>
 void PCSX::SoftGPU::SoftRenderer::drawSprite(int16_t x, int16_t y, int16_t w, int16_t h, int16_t u, int16_t v,
-                                             int16_t clX, int16_t clY) {
+                                             int16_t clX, int16_t clY, bool xflip, bool yflip) {
     if (w <= 0 || h <= 0) return;
 
-    int32_t x0 = x;
-    int32_t y0 = y;
-    int32_t x1 = x + w;
-    int32_t y1 = y + h;
-
     // Clip to draw area (m_drawW / m_drawH are inclusive bottom-right).
-    int32_t uStart = u;
-    int32_t vStart = v;
-    if (x0 < m_drawX) {
-        uStart += m_drawX - x0;
-        x0 = m_drawX;
-    }
-    if (y0 < m_drawY) {
-        vStart += m_drawY - y0;
-        y0 = m_drawY;
-    }
-    if (x1 > m_drawW + 1) x1 = m_drawW + 1;
-    if (y1 > m_drawH + 1) y1 = m_drawH + 1;
+    const int32_t x0 = std::max<int32_t>(x, m_drawX);
+    const int32_t y0 = std::max<int32_t>(y, m_drawY);
+    const int32_t x1 = std::min<int32_t>(x + w, m_drawW + 1);
+    const int32_t y1 = std::min({y + h, m_drawH + 1, m_vramHeight});
     if (x0 >= x1 || y0 >= y1) return;
 
     RasterState rs = makeTexturedRasterState<Tex>(m_drawX, m_drawY, m_drawW, m_drawH, clX, clY);
     const int32_t yAdj = Sampler<Tex>::yAdjust(rs);
-    if (!m_checkMask && !m_drawSemiTrans) {
-        // Solid fast path: direct VRAM write, packed pairs where the row
-        // length permits. This is shared by non-blended rectangles regardless
-        // of whether the GP0 command was a semi-transparent variant.
+
+    // The texel column of each pixel, texture window included, so that the sampler has none left to apply.
+    static constexpr int32_t c_cacheLineMask = Tex == TexMode::Clut4 ? 15 : Tex == TexMode::Clut8 ? 7 : 3;
+    std::array<int32_t, 1024> texelX;
+    for (int32_t col = x0; col < x1; col++) {
+        const int32_t i = col - x;
+        auto window = [&rs](int32_t t) { return (t & rs.texMaskX) | rs.texWindowX0; };
+        int32_t t;
+        if (xflip) {
+            t = window((u | 1) - i);
+        } else if ((u & 1) && (i & 1)) {
+            t = window(u + i - 1);
+            if (((t + 1) & c_cacheLineMask) != 0) t++;
+        } else {
+            t = window(u + i);
+        }
+        texelX[col - x0] = t << 16;
+    }
+    rs.texMaskX = 0xff;
+    rs.texWindowX0 = 0;
+
+    auto draw = [&]<WriteMode Mode>() {
+        using Writer = PixelWriter<true, GPU::Shading::Flat, Mode>;
         for (int32_t row = y0; row < y1; row++) {
-            int32_t posX = (uStart) << 16;
-            const int32_t posY = (vStart + (row - y0)) << 16;
+            const int32_t posY = (yflip ? v - (row - y) : v + (row - y)) * 0x10000;
+            const int32_t *texel = texelX.data();
             int32_t col = x0;
             // Packed pairs of texels while at least two columns remain.
-            for (; col + 1 < x1; col += 2) {
-                const uint32_t color = Sampler<Tex>::packed(rs, yAdj, posX, posY, 0x10000, 0);
-                PixelWriter<true, GPU::Shading::Flat, WriteMode::Solid>::packed(rs, col, row, color);
-                posX += 0x20000;
+            for (; col + 1 < x1; col += 2, texel += 2) {
+                Writer::packed(rs, col, row, Sampler<Tex>::packed(rs, yAdj, texel[0], posY, texel[1] - texel[0], 0));
             }
-            if (col < x1) {
-                PixelWriter<true, GPU::Shading::Flat, WriteMode::Solid>::scalar(
-                    rs, col, row, Sampler<Tex>::scalar(rs, yAdj, posX, posY));
-            }
+            if (col < x1) Writer::scalar(rs, col, row, Sampler<Tex>::scalar(rs, yAdj, texel[0], posY));
         }
-        return;
-    }
-
-    // Blended or mask-checked path. Route the write through PixelWriter so
-    // texture sampling stays separate from the VRAM geometry.
-    for (int32_t row = y0; row < y1; row++) {
-        int32_t posX = (uStart) << 16;
-        const int32_t posY = (vStart + (row - y0)) << 16;
-        int32_t col = x0;
-        for (; col + 1 < x1; col += 2) {
-            const uint32_t color = Sampler<Tex>::packed(rs, yAdj, posX, posY, 0x10000, 0);
-            PixelWriter<true, GPU::Shading::Flat, WriteMode::Default>::packed(rs, col, row, color);
-            posX += 0x20000;
-        }
-        if (col < x1) {
-            const uint16_t color = Sampler<Tex>::scalar(rs, yAdj, posX, posY);
-            PixelWriter<true, GPU::Shading::Flat, WriteMode::Default>::scalar(rs, col, row, color);
-        }
+    };
+    if (!m_checkMask && !m_drawSemiTrans) {
+        // Solid fast path: direct VRAM write, packed pairs where the row length permits. This is shared by
+        // non-blended rectangles regardless of whether the GP0 command was a semi-transparent variant.
+        draw.template operator()<WriteMode::Solid>();
+    } else {
+        draw.template operator()<WriteMode::Default>();
     }
 }
 
 // Explicit instantiations: one rectangle blitter per texture mode.
 template void PCSX::SoftGPU::SoftRenderer::drawSprite<PCSX::SoftGPU::TexMode::Clut4>(int16_t, int16_t, int16_t, int16_t,
-                                                                                     int16_t, int16_t, int16_t,
-                                                                                     int16_t);
+                                                                                     int16_t, int16_t, int16_t, int16_t,
+                                                                                     bool, bool);
 template void PCSX::SoftGPU::SoftRenderer::drawSprite<PCSX::SoftGPU::TexMode::Clut8>(int16_t, int16_t, int16_t, int16_t,
-                                                                                     int16_t, int16_t, int16_t,
-                                                                                     int16_t);
+                                                                                     int16_t, int16_t, int16_t, int16_t,
+                                                                                     bool, bool);
 template void PCSX::SoftGPU::SoftRenderer::drawSprite<PCSX::SoftGPU::TexMode::Direct15>(int16_t, int16_t, int16_t,
                                                                                         int16_t, int16_t, int16_t,
-                                                                                        int16_t, int16_t);
+                                                                                        int16_t, int16_t, bool, bool);

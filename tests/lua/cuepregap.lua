@@ -64,8 +64,7 @@ function TestCuePregap:tearDown()
 end
 
 local function readSector(iso, lba)
-    -- Audio sectors are read by their absolute MSF position, which is 150 past the LBA.
-    local file = iso:open(lba + 150, 2352, 'RAW')
+    local file = iso:open(lba, 2352, 'RAW')
     local data = tostring(file:read(2352))
     file:close()
     return data
@@ -133,4 +132,16 @@ function TestCuePregap:test_binPerTrack()
     lu.assertEquals(iso:getTN(), 3)
     checkLayout(iso, 10, 44, perTrackLayout)
     for n = 1, 3 do os.remove(self.base .. '.' .. n .. '.bin') end
+end
+
+-- A dump of a CD-i disc has this track type. Its sectors are the ones of MODE2/2352.
+function TestCuePregap:test_cdiTrack()
+    local f = io.open(self.base .. '.cue', 'wb')
+    f:write(string.format('FILE "%s.bin" BINARY\n  TRACK 01 CDI/2352\n    INDEX 01 00:00:00\n',
+                          self.base:match('[^/]*$')))
+    f:close()
+    local iso = PCSX.openIso(self.base .. '.cue')
+    lu.assertFalse(iso:failed())
+    lu.assertEquals(iso:getTN(), 1)
+    lu.assertTrue(readSector(iso, 20) == marker(20))
 end

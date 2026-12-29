@@ -30,15 +30,19 @@
 #include "spu/adsr.h"
 #include "spu/externals.h"
 #include "spu/interface.h"
+#include "spu/registers.h"
 #include "supportpsx/spusample.h"
 
 namespace {
-// The ADSR step returns the full 15-bit (0..0x7fff) envelope volume; the
+// The ADSR step returns the full envelope volume, up to 0x7fff; the
 // enveloped sample is `sample * envelope >> 15`, exactly as the hardware applies
 // it (a signed arithmetic shift, SAR 15).
 constexpr int kAdsrEnvelopeShift = 15;
-// Per-voice volume is a 0..0x3fff level with 0x4000 as unity.
-constexpr int kVoiceVolumeUnity = 0x4000;
+// Volumes multiply as 16 bit levels. A product keeps one bit below the sample until everything
+// is added up, so the mix accumulators are in half units.
+constexpr int kVolumeShift = 14;
+// The level that leaves a sample as it is, for a volume that was never written.
+constexpr int kVolumeUnity = 0x8000;
 // The capture area mirrors are 0x200 samples each; voice 1 lands at +0x400 and
 // voice 3 at +0x600 (half-word sample indices into spuMem). The write pointer
 // wraps every 0x200 samples and bit 11 of SPUSTAT tracks which half it is in.
@@ -51,22 +55,26 @@ constexpr int kCaptureVoice3Offset = 0x600;
 // the capture mirror; anything wider would wrap on the uint16_t store.
 constexpr int kCaptureSampleMin = -32768;
 constexpr int kCaptureSampleMax = 32767;
-// The final stereo mix is clamped to this symmetric signed-16-bit range.
-constexpr int kMixSampleClamp = 32767;
 }  // namespace
 
 // Called by the main thread to set up a new sound on a channel.
 inline void PCSX::SPU::impl::StartSound(SPUCHAN *voice) {
     voice->adsr.keyOn();
-    m_reverb.start(voice, spuCtrl);
 
-    // Rewind the decode cursor to the sample start and clear the IIR history.
+    // The old sample was heard up to the sample before this one, and read once more for it. A loop start
+    // read there moves the repeat address, and a write to that holds against it, before the key-on or
+    // after (SCPH-1001, 5501, 7001).
+    auto &ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
+    checkVoiceIrq(voice);
+    voice->adpcm.latchLoopStart(ignoreLoop);
+    if (voice->adpcm.wantsGroup(takeOwed(voice))) voice->adpcm.readGroup(spuRamBase, ignoreLoop);
+    watchVoiceIrq(voice);
+    ignoreLoop = false;
+    const int ch = voice - s_chan;
+    m_started[ch] = {m_mixPos, repeatAddress(ch)};
     voice->adpcm.keyOn();
     // Key-on reaches the mixer at the head of this chunk; see AdpcmDecoder::startKeyOn.
     voice->adpcm.startKeyOn(m_mixPos);
-
-    // Force a block decode on the first sample.
-    voice->adpcm.emptyBuffer();
 
     // Initialize the channel flags.
     voice->data.get<Chan::New>().value = false;
@@ -83,7 +91,8 @@ void PCSX::SPU::impl::startOverlay(SPUCHAN *voice) {
     voice->overlay.reset();
     auto overlay = getOverlay();
     uint8_t *start = voice->adpcm.start();
-    if (!overlay || !start) return;
+    // A sample that starts in the middle of a block is not one of the pack's.
+    if (!overlay || !start || AdpcmDecoder::isMidway(start, spuRamBase)) return;
     const auto extent = SPUSample::walk(spuRamBase, uint32_t(start - spuRamBase));
     if (extent.truncated) return;
     // The walk is cheap and the hash is not: a size no record carries cannot match.
@@ -99,8 +108,8 @@ void PCSX::SPU::impl::startOverlay(SPUCHAN *voice) {
 ////////////////////////////////////////////////////////////////////////
 
 // Both frequency paths end the same way: install the new 16.16 pitch step, and tell the
-// interpolator the frequency moved so simple mode recomputes. The zero clamp matters - a
-// zero step never advances the pitch counter, so the voice would sit on one sample forever.
+// interpolator the frequency moved so simple mode recomputes. A step of 0
+// stops the readout, and the voice holds the sample it is on.
 inline void PCSX::SPU::impl::setPitchStep(SPUCHAN *voice, int32_t step) {
     voice->interp.setStep(step);
     voice->interp.onFrequencyChanged(settings.get<Interpolation>());
@@ -110,16 +119,13 @@ inline void PCSX::SPU::impl::VoiceChangeFrequency(SPUCHAN *voice) {
     auto &actFreq = voice->data.get<Chan::ActFreq>().value;
     // Take the new frequency and recompute the pitch step.
     voice->data.get<Chan::UsedFreq>().value = actFreq;
-    setPitchStep(voice, voice->data.get<Chan::RawPitch>().value << 4);
+    setPitchStep(voice, Interpolator::clampPitch(voice->data.get<Chan::RawPitch>().value) << 4);
 }
 
 ////////////////////////////////////////////////////////////////////////
 
 inline void PCSX::SPU::impl::FModChangeFrequency(SPUCHAN *voice, int factor) {
-    int NP = voice->data.get<Chan::RawPitch>().value;
-
-    NP = ((32768L + factor) * NP) / 32768L;
-    NP = std::clamp(NP, 0x1, 0x3fff);
+    const int NP = Interpolator::modulatedPitch(voice->data.get<Chan::RawPitch>().value, factor);
 
     // Frequency in Hz, kept for the debugger.
     const int freq = (44100L * NP) / 4096L;
@@ -131,158 +137,139 @@ inline void PCSX::SPU::impl::FModChangeFrequency(SPUCHAN *voice, int factor) {
     if (step != voice->interp.step()) setPitchStep(voice, step);
 }
 
-////////////////////////////////////////////////////////////////////////
-// Voice 1 and voice 3 mirror their post-ADSR / pre-volume output into the
-// capture area (voice 1 at +0x400, voice 3 at +0x600, half-word sample indices
-// into spuMem). These helpers fold the per-voice dispatch and the shared write
-// cursor bookkeeping; ch selects the voice (1 or 3), other channels and the
-// capture-disabled case are no-ops. The cursors are per-batch state shared
-// across channels, so they are passed by reference.
-////////////////////////////////////////////////////////////////////////
-
-void PCSX::SPU::impl::captureVoiceSilence(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int fromSample,
-                                          int n) {
-    if (ch != 1 && ch != 3) return;
+// Voice 1 and voice 3 mirror their post-ADSR / pre-volume output into the capture area (voice 1 at +0x800
+// bytes, voice 3 at +0xc00), at the place the emulated sample clock gives.
+void PCSX::SPU::impl::captureVoice(int ch, const int16_t *samples, int n) {
     std::lock_guard<std::mutex> lock(cbMtx);
     if (!mixIrqAddress) return;
-    if (ch == 1) {
-        for (int c = fromSample; c < n; c++) {
-            spuMem[capVoice1Index + kCaptureVoice1Offset] = 0;
-            capVoice1Index = (capVoice1Index + 1) % kCaptureRegionSamples;
-        }
-    } else {
-        for (int c = fromSample; c < n; c++) {
-            spuMem[capVoice3Index + kCaptureVoice3Offset] = 0;
-            capVoice3Index = (capVoice3Index + 1) % kCaptureRegionSamples;
-        }
-    }
+    uint16_t *const ring = spuMem + (ch == 1 ? kCaptureVoice1Offset : kCaptureVoice3Offset);
+    for (int ns = 0; ns < n; ns++) ring[(m_mixPos + ns) % kCaptureRegionSamples] = samples[ns];
 }
-
-void PCSX::SPU::impl::captureVoiceSample(int ch, int32_t &capVoice1Index, int32_t &capVoice3Index, int sample) {
-    if (ch != 1 && ch != 3) return;
-    std::lock_guard<std::mutex> lock(cbMtx);
-    if (!mixIrqAddress) return;
-    if (ch == 1) {
-        spuMem[capVoice1Index + kCaptureVoice1Offset] = sample;
-        capVoice1Index = (capVoice1Index + 1) % kCaptureRegionSamples;
-    } else {
-        spuMem[capVoice3Index + kCaptureVoice3Offset] = sample;
-        capVoice3Index = (capVoice3Index + 1) % kCaptureRegionSamples;
-    }
-}
-
-////////////////////////////////////////////////////////////////////////
-// Synthesize one channel's contribution to this NSSIZE-sample batch: start a
-// pending voice, advance and decode its ADPCM stream, interpolate, apply the
-// ADSR envelope, mirror voices 1 and 3 into the capture buffer, accumulate into
-// the stereo mix, and for an FMod source also into fmodInput. Returns
-// early when the voice is idle or stops mid-batch. The two capture write
-// cursors are shared across the batch, so they are passed by reference.
-//
-// The body is templated on the two mode axes declared in interface.h and
-// synthesizeChannel below is the dispatcher that resolves them. Both live in
-// this translation unit and MainThread only ever calls the dispatcher, so no
-// explicit instantiations are needed.
-////////////////////////////////////////////////////////////////////////
 
 // Raise SPU IRQ9. A match latches the SPUSTAT bit 6 flag and leaves SPUCNT bit 6 set;
 // while the flag is set, further matches raise nothing, however many times a voice
 // passes the address. Writing SPUCNT bit 6 = 0 is the acknowledge that clears the flag,
 // and the next match after the enable is written back to 1 fires again.
 void PCSX::SPU::impl::triggerIrq() {
+    if (!irqEnabled(spuCtrl)) return;
     if (spuStat & StatusFlags::IRQFlag) return;
     spuStat |= StatusFlags::IRQFlag;
     // Notify the main emulator.
     scheduleInterrupt();
 }
 
-// Everything that happens at an ADPCM block boundary: decode the next 16-byte block into
-// the voice's 28-sample buffer, then the two things that hang off that boundary - the IRQ
-// address check, and the loop/stop flag that decides where the cursor goes next. Split out
-// of synthesizeChannel because it is the only part of the pitch loop that is not per-sample.
-// Returns false when the voice ended on a previous pass and the caller must stop synthesizing
-// it. Once it is silent, the readout carries on from the repeat address.
-bool PCSX::SPU::impl::decodeNextBlock(int ch, SPUCHAN *voice) {
-    // Current decode position.
-    uint8_t *cursor = voice->adpcm.curr();
-    if (cursor == AdpcmDecoder::kStopped) {
-        // kStopped after an end block is a mute still owed to an audible voice. Once the voice
-        // is silent the cursor goes to the repeat address, as it does on hardware for every end
-        // block: the readout never stops, and a silent voice still raises IRQ9.
-        if (voice->data.get<Chan::On>().value || voice->adpcm.loop() == nullptr) {
-            voice->adpcm.clearBlock();  // Nothing is read until the readout resumes.
-            return false;
-        }
-        cursor = voice->adpcm.loop();
-    }
-
-    auto &irqDone = voice->data.get<Chan::IrqDone>().value;
-    auto &ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
-
-    // The decoder owns the predictor/shift parse and the s_1/s_2 IIR history; it hands back
-    // the address just past the block and the flag byte.
-    const auto decoded = voice->adpcm.decodeBlock(cursor);
-    cursor = decoded.blockEnd;
-    const int blockFlags = decoded.flags;
-
-    // The IRQ address matches the block being read, the one that starts 16 bytes before the cursor.
-    if (spuCtrl & ControlFlags::IRQEnable) {
-        if (irqAddress >= cursor - 16 && irqAddress < cursor) {
-            // Debug flag.
-            irqDone = 1;
-            triggerIrq();
-        }
-    }
-
-    // Latch the loop address.
-    if ((blockFlags & 4) && !ignoreLoop) voice->adpcm.setLoop(cursor - 16);
-
-    // Stop/loop flag: this is the last block of the sample.
-    if (blockFlags & 1) {
-        // ENDX latches on the end flag.
-        spuEndx |= 1u << ch;
-
-        // Keep playing when bits 0-1 are both set (loop-end + repeat) and a loop address was
-        // latched. The hardware ignores the other bits here: a block flagged 0x07 latches itself
-        // as the loop and repeats it, and 0x0b or 0x83 repeat like 0x03 (nugget
-        // tests/spu/flag07). The null-loop guard avoids following an address that was never set.
-        // Anything else mutes the voice once this block has played, and kStopped holds that until
-        // it does; the jump to the repeat address happens at the top of the next call.
-        cursor =
-            ((blockFlags & 3) != 3 || voice->adpcm.loop() == nullptr) ? AdpcmDecoder::kStopped : voice->adpcm.loop();
-    }
-
-    // The address counter is 19 bits wide: a stream with no end flag runs off the top of
-    // the 512KiB sound RAM and continues from address 0, rather than out of spuMem.
-    if (cursor != AdpcmDecoder::kStopped && cursor >= spuRamBase + sizeof(spuMem)) cursor -= sizeof(spuMem);
-
-    // Store the cursor for the next cycle.
-    voice->adpcm.setCurr(cursor);
-
-    return true;
+// IRQ9 when the voice reads the interrupt address.
+void PCSX::SPU::impl::watchVoiceIrq(SPUCHAN *voice) {
+    voice->adpcm.setIrqPending(irqEnabled(spuCtrl) && voice->adpcm.reads(irqAddress));
 }
 
-// The readout half of a voice that is not being synthesized. Advance the pitch counter
-// over the batch and decode blocks as it consumes them, throwing the samples away: what
-// is wanted is the block boundary, where the IRQ address check and the ENDX latch live.
-// A voice with no pitch programmed never advances, which is the one way psx-spx suggests
-// the readout can actually be stopped ("except, probably they CAN be stopped, by setting
-// the sample rate to zero?"). A voice silenced by an end block resumes here from its repeat
-// address, see decodeNextBlock.
-void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n) {
+void PCSX::SPU::impl::checkVoiceIrq(SPUCHAN *voice) {
+    if (!irqEnabled(spuCtrl) || !voice->adpcm.irqPending()) return;
+    // Debug flag.
+    voice->data.get<Chan::IrqDone>().value = 1;
+    triggerIrq();
+}
+
+uint64_t PCSX::SPU::impl::samplesWithoutIrq() const {
+    if (!irqEnabled(spuCtrl) || !irqAddress || (spuStat & StatusFlags::IRQFlag)) return UINT64_MAX;
+    // A key-on takes a few samples, and a write to the reverb unit may not count yet.
+    if (m_keysPending || !m_late.empty()) return 0;
+    // The capture buffers are written to all the time, and so is what the reverb writes to.
+    const uint32_t written = !(spuCtrl & ControlFlags::ReverbMasterEnable) ? AdpcmDecoder::kRamSize
+                             : m_reverb.writesInArea()                     ? m_reverb.rvb.StartAddr * 2
+                                                                           : 0;
+    const auto fixed = [written](uint32_t offset) { return offset >= 0x1000 && offset < written; };
+    uint64_t least = m_reverb.samplesUntil(static_cast<int>((irqAddress - spuRamBase) >> 1), m_mixPos);
+    for (size_t ch = 0; ch < MAXCHAN; ch++) {
+        const auto &voice = s_chan[ch];
+        const auto &data = voice.data;
+        const auto &adpcm = voice.adpcm;
+        if (data.get<Chan::New>().value || adpcm.startupDelayActive() || adpcm.irqPending()) return 0;
+        const uint64_t groups = adpcm.groupsUntil(irqAddress, spuRamBase, data.get<Chan::IgnoreLoop>().value, fixed);
+        if (groups == 0) return 0;
+        const int role = data.get<Chan::FMod>().value;
+        const bool modulated =
+            role == static_cast<int>(FModRole::Target) || role == static_cast<int>(FModRole::TargetAndSource);
+        // Modulation can no more than double a pitch, and one from 8000h up is negative before it.
+        const int pitch = data.get<Chan::RawPitch>().value;
+        const int32_t step = Interpolator::clampPitch(!modulated ? pitch : pitch < 0x8000 ? pitch * 2 : 0xffff) << 4;
+        // It reads on once there is no more than a group left, after the samples it takes for this one.
+        const int64_t used = adpcm.queued() + (int64_t(groups) - 2) * AdpcmDecoder::kSamplesPerGroup - readAhead();
+        const uint64_t until = used <= 0 ? 0 : voice.interp.samplesToUse(used, step);
+        if (until == UINT64_MAX) continue;
+        // The interrupt shows the read of the sample before.
+        least = std::min(least, used <= 0 ? 1 : until + 2);
+    }
+    return least;
+}
+
+// A pitch written before the voice's turn changes a step that is taken already (SetPitchApply). Takes what
+// the sample before would have had with it, and returns the readAhead() that makes up for what it would not.
+int PCSX::SPU::impl::takeOwed(SPUCHAN *voice) {
+    int owed = voice->interp.takenShort();
+    for (; owed > 0 && voice->adpcm.queued() > 0; owed--) {
+        voice->interp.storeVal(voice->adpcm.takeSample(), settings.get<Interpolation>());
+        voice->interp.tookSample();
+    }
+    return readAhead() + std::min(owed, 0);
+}
+
+// The part of an output sample that a voice always does, heard or not: read on in sound RAM and move the
+// samples it owes into the interpolation window. IRQ9 and ENDX show the read of the sample before.
+void PCSX::SPU::impl::readVoice(int ch, SPUCHAN *voice) {
+    auto &adpcm = voice->adpcm;
+    if (adpcm.takeEndPending()) spuEndx |= 1u << ch;
+    checkVoiceIrq(voice);
+    const bool ignoreLoop = voice->data.get<Chan::IgnoreLoop>().value;
+    adpcm.latchLoopStart(ignoreLoop);
+    const int ahead = takeOwed(voice);
+    // The voice is silent from this very sample on, with the last ones of the block still to come.
+    const auto end = [&] {
+        if (AdpcmDecoder::silences(adpcm.flags())) voice->adsr.kill();
+    };
+    if (adpcm.blockDone() && !adpcm.wantsGroup(ahead)) end();
+    if (adpcm.endsNext() && adpcm.wantsGroup(ahead)) {
+        adpcm.takeEndsNext();
+        adpcm.setEndPending();
+        voice->adsr.kill();
+    }
+    while (adpcm.wantsGroup(ahead)) {
+        if (!adpcm.readGroup(spuRamBase, ignoreLoop)) continue;
+        if (AdpcmDecoder::ends(adpcm.flags())) adpcm.setEndPending();
+        end();
+    }
+    while (voice->interp.owesSample()) {
+        voice->interp.storeVal(adpcm.takeSample(), settings.get<Interpolation>());
+        voice->interp.tookSample();
+    }
+    watchVoiceIrq(voice);
+}
+
+// The readout half of a voice that is not being synthesized. Only a step of 0 stops it.
+// The pitch is live, modulation included (nugget tests/spu/silent-pitch): `modulator` is the voice below for
+// a modulated one, and null for the others. The samples go into the window, since a write to ENVX can
+// make the voice heard again.
+void PCSX::SPU::impl::walkSilentVoice(int ch, SPUCHAN *voice, int n, const int *modulator) {
     for (int ns = 0; ns < n; ns++) {
-        while (voice->interp.owesSample()) {
-            if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) return;
-            // Read and discard: only the cursor motion matters here.
-            voice->adpcm.takeSample();
-            voice->interp.tookSample();
-        }
+        if (modulator) FModChangeFrequency(voice, modulator[ns]);
+        readVoice(ch, voice);
         voice->interp.advance();
     }
 }
 
-template <PCSX::SPU::FModRole Role, PCSX::SPU::SampleSource Src>
-void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1Index, int32_t &capVoice3Index, int n) {
+////////////////////////////////////////////////////////////////////////
+// The voice's side of this NSSIZE-sample batch: start a pending voice, advance
+// and decode its ADPCM stream, interpolate, step the ADSR envelope, and for an
+// FMod source fill fmodInput. The samples and the envelope go to m_voiceSample
+// and m_voiceEnvelope, for mixVoice(). Returns true, with nothing there, for a
+// voice that is silent all along.
+//
+// The body is templated on the mode axis declared in interface.h and
+// synthesizeChannel below is the dispatcher that resolves it.
+////////////////////////////////////////////////////////////////////////
+
+template <PCSX::SPU::FModRole Role>
+bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int n) {
     // A pitch-mod source hands its post-ADSR, pre-volume output to the next voice
     // through fmodInput, and is mixed like any other voice. A voice in a chain is
     // both: it reads the voice below before overwriting the buffer for the one above.
@@ -295,16 +282,19 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
     // those slots; zero the whole batch up front so the target never reads a stale one.
     if constexpr (kIsFModSource) std::fill(std::begin(fmodInput), std::end(fmodInput), 0);
 
+    auto &unheard = m_unheard[ch];
+    const auto put = [&](int ns, int32_t sample, int32_t envelope, int32_t overlay) {
+        m_voiceSample[kHeardAfter + ns] = sample;
+        m_voiceEnvelope[kHeardAfter + ns] = envelope;
+        m_voiceOverlay[kHeardAfter + ns] = overlay;
+    };
+
     // The mixing state still lives in the savestate protobuf, so bind it once here
     // instead of spelling the accessor out at every use. Register writes are applied
     // by this thread between chunks, never during one.
     auto &isNew = voice->data.get<Chan::New>().value;
     auto &on = voice->data.get<Chan::On>().value;
     auto &stop = voice->data.get<Chan::Stop>().value;
-    auto &sval = voice->data.get<Chan::sval>().value;
-    auto &mute = voice->data.get<Chan::Mute>().value;
-    auto &solo = voice->data.get<Chan::Solo>().value;
-    auto &rvbActive = voice->data.get<Chan::RVBActive>().value;
     auto &actFreq = voice->data.get<Chan::ActFreq>().value;
     auto &usedFreq = voice->data.get<Chan::UsedFreq>().value;
 
@@ -315,44 +305,34 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
         newChannelMask &= ~(1 << ch);
     }
 
+    // SPUCNT bit 15 at 0 keeps every envelope at 0, and a voice does not come back when the bit does.
+    // Everything else runs on: the readout, key-on included, the capture buffers, noise, volume
+    // sweeps, the reverb (SCPH-1001, 5501 and 7001, nugget tests/spu/spu-off).
+    const bool enabled = (spuCtrl & ControlFlags::Enable) != 0;
+    // Whether the bit is back before the voice's turn in the last sample here is known with the next chunk,
+    // see stopVoices().
+    const auto stopped = [&](int ns) { return !enabled && ns + 1 < n; };
+
+    // A new PSX frequency was programmed.
+    if (actFreq != usedFreq) VoiceChangeFrequency(voice);
+
     if (!on) {
-        // The volume sweep runs whether or not the voice is playing.
-        for (int ns = 0; ns < n; ns++) voice->volume.step();
+        if (stopped(0)) voice->adsr.kill();
         // Silent is not stopped. "All voices are permanently reading data from SPU RAM -
         // even in Noise mode, even if the Voice Volume is zero, and even if the ADSR
         // pattern has finished the Release period - so even inaudible voices can trigger
         // IRQs" (psx-spx, SPU Interrupt / Voice Interrupt). The noise path below says the
         // same thing about a voice whose samples are discarded, and this is the same case.
-        walkSilentVoice(ch, voice, n);
-        // Nothing reaches the mix, but the capture mirror keeps filling.
-        captureVoiceSilence(ch, capVoice1Index, capVoice3Index, 0, n);
-        return;
+        walkSilentVoice(ch, voice, n, kIsFModTarget ? modulator : nullptr);
+        // For a write to ENVX, which can bring it back.
+        unheard.steps = std::min(unheard.steps + n, kHeardAfter);
+        unheard.state = voice->adsr.state();
+        return true;
     }
-
-    // A new PSX frequency was programmed.
-    if (actFreq != usedFreq) VoiceChangeFrequency(voice);
 
     // Collect this chunk of the channel's audio.
     for (int ns = 0; ns < n; ns++) {
-        int rawSample;
-
-        voice->volume.step();
-
-        // Key-on timeline: silence with decode, pitch and envelope frozen until the voice is
-        // serviced and has fetched its first header three times.
-        if (voice->adpcm.startupDelayActive()) {
-            const int fetch = voice->adpcm.keyOnAge() - voice->adpcm.keyOnService();
-            if (fetch >= 0 && fetch < AdpcmDecoder::kKeyOnHeaderFetches) {
-                // Key-on clears this voice's ENDX bit when it is serviced.
-                if (fetch == 0) spuEndx &= ~(1u << ch);
-                uint8_t *first = voice->adpcm.start();
-                if ((first[1] & 4) && !voice->data.get<Chan::IgnoreLoop>().value) voice->adpcm.setLoop(first);
-            }
-            voice->adpcm.tickStartupDelay();
-            sval = 0;
-            captureVoiceSample(ch, capVoice1Index, capVoice3Index, 0);
-            continue;
-        }
+        if (stop && AdpcmDecoder::keyOffSample(m_mixPos + ns) == m_mixPos + ns) voice->adsr.keyOff();
 
         if constexpr (kIsFModTarget) {
             // Modulated by the voice below us. A silent modulator is a factor of 1,
@@ -360,122 +340,178 @@ void PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int32_t &capVoice1
             FModChangeFrequency(voice, modulator[ns]);
         }
 
-        // A noise voice still walks its ADPCM stream. The decoded samples are
-        // thrown away below, but the cursor advance, the IRQ address check and
-        // the ENDX latch all hang off the block boundary.
-        while (voice->interp.owesSample()) {
-            if (voice->adpcm.bufferExhausted() && !decodeNextBlock(ch, voice)) {
-                // The voice ran off the end of its sample on a previous pass. It is silent
-                // now, but its capture mirror still fills: ns samples are already done this
-                // chunk, so write silence for the remaining n-ns.
-                on = false;
-                voice->adsr.ex().get<exVolume>().value = 0;
-                voice->adsr.ex().get<exEnvelopeVol>().value = 0;
-                captureVoiceSilence(ch, capVoice1Index, capVoice3Index, ns, n);
-                // The sweep keeps running for the rest of the chunk, and so does the readout.
-                for (int rest = ns + 1; rest < n; rest++) voice->volume.step();
-                walkSilentVoice(ch, voice, n - ns);
-                // Done with this channel.
-                return;
+        // Key-on timeline: silence until the voice is serviced and has fetched its first header
+        // three times. The readout already runs on the last samples of it.
+        if (voice->adpcm.startupDelayActive()) {
+            const int fetch = voice->adpcm.keyOnAge() - voice->adpcm.keyOnService();
+            // A voice whose turn comes while the SPU is off, from the service on, starts the readout and not the
+            // envelope (SCPH-1001, 5501 and 7001).
+            if (fetch >= 0 && stopped(ns)) voice->adsr.kill();
+            if (fetch >= 0 && fetch < AdpcmDecoder::kKeyOnHeaderFetches) {
+                // Key-on clears this voice's ENDX bit when it is serviced.
+                if (fetch == 0) {
+                    spuEndx &= ~(1u << ch);
+                    voice->adpcm.takeEndPending();
+                }
+                if (fetch < AdpcmDecoder::kKeyOnStartReads && voice->adpcm.curr() != voice->adpcm.start()) {
+                    voice->adpcm.setCurr(voice->adpcm.start());
+                    startOverlay(voice);
+                }
+                uint8_t *first = voice->adpcm.curr();
+                if (fetch < AdpcmDecoder::kKeyOnStartReads) {
+                    voice->adpcm.setBlock(first);
+                } else {
+                    voice->adpcm.enterFirstBlock(spuRamBase);
+                    first = voice->adpcm.block();
+                }
+                // These reads raise the interrupt too, three samples before the envelope's first step at
+                // the earliest (SCPH-1001, 5501, 7001). From the third on it is up to readVoice().
+                if (!voice->adpcm.readoutLeads()) {
+                    checkVoiceIrq(voice);
+                    watchVoiceIrq(voice);
+                }
+                if ((first[1] & 4) && !voice->data.get<Chan::IgnoreLoop>().value) {
+                    voice->adpcm.setLoop(AdpcmDecoder::blockOf(first, spuRamBase));
+                }
             }
-
-            rawSample = voice->adpcm.takeSample();
-
-            // Store the value for interpolation.
-            voice->interp.storeVal(rawSample, settings.get<Interpolation>(), (spuCtrl & ControlFlags::Mute) != 0);
-
-            voice->interp.tookSample();
+            if (voice->adpcm.readoutLeads()) {
+                readVoice(ch, voice);
+                if (voice->overlay.active()) voice->overlay.next(voice->interp.step());
+                voice->interp.advance();
+            }
+            voice->adpcm.tickStartupDelay();
+            put(ns, 0, 0, Unheard::kNoOverlay);
+            unheard.steps = 0;
+            continue;
         }
 
-        if constexpr (Src == SampleSource::Noise) {
-            // Get the noise value.
-            rawSample = noiseLevel[ns];
-            voice->interp.parkExternalSample(rawSample, settings.get<Interpolation>());
-        } else {
-            rawSample = voice->interp.getVal(settings.get<Interpolation>());
+        // A noise voice still reads its ADPCM stream, with all that comes of it, and mixVoice() throws the
+        // samples away.
+        readVoice(ch, voice);
+        if (stopped(ns) || voice->adsr.killed()) {
+            // The voice was killed, or has just read the end of its sample. It is silent now.
+            on = false;
+            voice->adsr.kill();
+            for (int rest = ns; rest < n; rest++) put(rest, 0, 0, Unheard::kNoOverlay);
+            unheard.steps = 0;
+            // The readout keeps running for the rest of the chunk.
+            voice->interp.advance();
+            walkSilentVoice(ch, voice, n - ns - 1, kIsFModTarget ? modulator + ns + 1 : nullptr);
+            // Done with this channel.
+            return false;
         }
 
         // Apply the ADSR envelope (hardware: sample*env>>15).
-        const int32_t envelope = voice->adsr.step(stop, on, m_mixPos + ns);
-        int32_t mixedSample = (envelope * rawSample) >> kAdsrEnvelopeShift;
-        sval = mixedSample;
-        recordScope(ScopeRaw, ch, ns, rawSample);
-        recordScope(ScopeEnveloped, ch, ns, mixedSample);
-
-        // The capture mirror holds the voice 1/3 sample after ADSR but before volume.
-        mixedSample = std::clamp(mixedSample, kCaptureSampleMin, kCaptureSampleMax);
-        captureVoiceSample(ch, capVoice1Index, capVoice3Index, mixedSample);
+        const int32_t sample = voice->interp.getVal(settings.get<Interpolation>());
+        unheard.steps = std::min(unheard.steps + 1, kHeardAfter);
+        unheard.state = voice->adsr.state();
+        const int32_t envelope = voice->adsr.step(false, on, m_mixPos + ns);
+        // An overlaid voice is heard through its replacement. The capture mirror keeps the original sample.
+        put(ns, sample, envelope,
+            voice->overlay.active() ? voice->overlay.next(voice->interp.step()) : Unheard::kNoOverlay);
 
         // Hand the sample to the voice above us to modulate with (VxOUTX, 16 bits).
-        if constexpr (kIsFModSource) fmodInput[ns] = mixedSample;
-        // An overlaid voice is heard through its replacement from here on; the capture
-        // mirror above keeps the original sample.
-        if constexpr (Src == SampleSource::Adpcm) {
-            if (voice->overlay.active()) {
-                sval = (envelope * voice->overlay.next(voice->interp.step())) >> kAdsrEnvelopeShift;
-            }
+        if constexpr (kIsFModSource) {
+            fmodInput[ns] = output((m_noiseTaken >> ch) & 1 ? noiseLevel[kHeardAfter + ns] : sample, envelope);
         }
-        // Left/right sound volume (PSX volume goes from 0 to 0x3fff).
-        const int32_t left = (sval * voice->volume.left()) / kVoiceVolumeUnity;
-        const int32_t right = (sval * voice->volume.right()) / kVoiceVolumeUnity;
-        // The scope shows what the voice sends, whatever the debug mute says.
-        recordScope(ScopeLeft, ch, ns, left);
-        recordScope(ScopeRight, ch, ns, right);
-        if (mute && !solo) {
-            // Debug mute.
-            sval = 0;
-        } else {
-            SSumL[ns] += left;
-            SSumR[ns] += right;
-        }
-
-        // Store for reverb.
-        if (rvbActive) m_reverb.store(voice, ns);
 
         voice->interp.advance();
     }
+    return false;
 }
 
-// Read the voice's two mode flags and pick the matching instantiation. This is
-// the only place the runtime flags become compile-time axes; everything below it
-// sees them as template arguments. Anything other than 1, 2 or 3 in the FMod
-// field means the voice takes no part in pitch modulation.
-void PCSX::SPU::impl::synthesizeChannel(int ch, SPUCHAN *voice, int32_t &capVoice1Index, int32_t &capVoice3Index,
-                                        int n) {
-    const bool noise = voice->data.get<Chan::Noise>().value;
+int32_t PCSX::SPU::impl::output(int32_t sample, int32_t envelope) {
+    return std::clamp((envelope * sample) >> kAdsrEnvelopeShift, kCaptureSampleMin, kCaptureSampleMax);
+}
 
+int32_t PCSX::SPU::impl::unheardOutput(int ch, int i) const {
+    const auto &unheard = m_unheard[ch];
+    return output((m_noiseTaken >> ch) & 1 ? noiseLevel[i] : unheard.sample[i], unheard.envelope[i]);
+}
+
+// The other side: what the voices had kHeardAfter samples ago goes into the capture buffers, the stereo mix
+// and the reverb input, by the registers of now.
+void PCSX::SPU::impl::mixVoice(int ch, SPUCHAN *voice, int n, bool silent) {
+    auto &unheard = m_unheard[ch];
+    auto &sval = voice->data.get<Chan::sval>().value;
+    const bool captured = ch == 1 || ch == 3;
+    int16_t capture[NSSIZE] = {};
+
+    if (silent) {
+        if (!unheard.envelope[0] && !unheard.envelope[1]) {
+            // The volume sweep runs whether or not the voice is playing, and the capture mirror keeps filling.
+            for (int ns = 0; ns < n; ns++) stepVolume(voice->volume, m_mixPos + ns);
+            if (captured) captureVoice(ch, capture, n);
+            return;
+        }
+        std::fill_n(m_voiceSample + kHeardAfter, n, 0);
+        std::fill_n(m_voiceEnvelope + kHeardAfter, n, 0);
+        std::fill_n(m_voiceOverlay + kHeardAfter, n, Unheard::kNoOverlay);
+    }
+    std::copy_n(unheard.sample, kHeardAfter, m_voiceSample);
+    std::copy_n(unheard.envelope, kHeardAfter, m_voiceEnvelope);
+    std::copy_n(unheard.overlay, kHeardAfter, m_voiceOverlay);
+
+    const bool noise = voice->data.get<Chan::Noise>().value;
+    // The debugger's mute.
+    const bool heard = !voice->data.get<Chan::Mute>().value || voice->data.get<Chan::Solo>().value;
+    const bool reverb = voice->data.get<Chan::Reverb>().value;
+
+    for (int ns = 0; ns < n; ns++) {
+        stepVolume(voice->volume, m_mixPos + ns);
+        const int32_t envelope = m_voiceEnvelope[ns];
+        const int32_t sample = noise ? noiseLevel[ns] : m_voiceSample[ns];
+        sval = (envelope * sample) >> kAdsrEnvelopeShift;
+        recordScope(ScopeRaw, ch, ns, sample);
+        recordScope(ScopeEnveloped, ch, ns, sval);
+        // The capture mirror holds the voice 1/3 sample after ADSR but before volume.
+        capture[ns] = output(sample, envelope);
+        if (!noise && m_voiceOverlay[ns] != Unheard::kNoOverlay) {
+            sval = (envelope * m_voiceOverlay[ns]) >> kAdsrEnvelopeShift;
+        }
+        const int32_t left = (sval * voice->volume.leftLevel()) >> kVolumeShift;
+        const int32_t right = (sval * voice->volume.rightLevel()) >> kVolumeShift;
+        // The scope shows what the voice sends, whatever the debug mute says.
+        recordScope(ScopeLeft, ch, ns, m_mixesLeft ? left >> 1 : 0);
+        recordScope(ScopeRight, ch, ns, m_mixesRight ? right >> 1 : 0);
+        if (!heard) {
+            sval = 0;
+            continue;
+        }
+        // SPUCNT bit 14 takes the voices out of the mix and the reverb input, from one sample to the
+        // next. The capture buffers go on, and so does what is in the reverb (SCPH-1001, 5501, 7001).
+        if (m_mixesLeft) SSumL[ns] += left;
+        if (m_mixesRight) SSumR[ns] += right;
+        // The send follows EON sample by sample, whatever it was at key-on. SPUCNT bit 7 does
+        // not stop it, only the writes to the work area. Measured on SCPH-1001, 5501 and 7001.
+        if (reverb && m_sends) m_reverb.send(ns, left, right);
+    }
+    if (captured) captureVoice(ch, capture, n);
+
+    std::copy_n(m_voiceSample + n, kHeardAfter, unheard.sample);
+    std::copy_n(m_voiceEnvelope + n, kHeardAfter, unheard.envelope);
+    std::copy_n(m_voiceOverlay + n, kHeardAfter, unheard.overlay);
+}
+
+// Read the voice's mode and pick the matching instantiation. Anything other than 1, 2 or 3 in the FMod
+// field means the voice takes no part in pitch modulation.
+void PCSX::SPU::impl::synthesizeChannel(int ch, SPUCHAN *voice, int n) {
+    bool silent;
     switch (voice->data.get<Chan::FMod>().value) {
         case static_cast<int>(FModRole::Target):
-            if (noise) {
-                synthesizeVoice<FModRole::Target, SampleSource::Noise>(ch, voice, capVoice1Index, capVoice3Index, n);
-            } else {
-                synthesizeVoice<FModRole::Target, SampleSource::Adpcm>(ch, voice, capVoice1Index, capVoice3Index, n);
-            }
+            silent = synthesizeVoice<FModRole::Target>(ch, voice, n);
             break;
         case static_cast<int>(FModRole::Source):
-            if (noise) {
-                synthesizeVoice<FModRole::Source, SampleSource::Noise>(ch, voice, capVoice1Index, capVoice3Index, n);
-            } else {
-                synthesizeVoice<FModRole::Source, SampleSource::Adpcm>(ch, voice, capVoice1Index, capVoice3Index, n);
-            }
+            silent = synthesizeVoice<FModRole::Source>(ch, voice, n);
             break;
         case static_cast<int>(FModRole::TargetAndSource):
-            if (noise) {
-                synthesizeVoice<FModRole::TargetAndSource, SampleSource::Noise>(ch, voice, capVoice1Index,
-                                                                                capVoice3Index, n);
-            } else {
-                synthesizeVoice<FModRole::TargetAndSource, SampleSource::Adpcm>(ch, voice, capVoice1Index,
-                                                                                capVoice3Index, n);
-            }
+            silent = synthesizeVoice<FModRole::TargetAndSource>(ch, voice, n);
             break;
         default:
-            if (noise) {
-                synthesizeVoice<FModRole::None, SampleSource::Noise>(ch, voice, capVoice1Index, capVoice3Index, n);
-            } else {
-                synthesizeVoice<FModRole::None, SampleSource::Adpcm>(ch, voice, capVoice1Index, capVoice3Index, n);
-            }
+            silent = synthesizeVoice<FModRole::None>(ch, voice, n);
             break;
     }
+    mixVoice(ch, voice, n, silent);
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -547,26 +583,74 @@ void PCSX::SPU::impl::pushEvent(uint64_t cycle, uint32_t reg, uint16_t value) {
     event.sample = sampleAfter(cycle);
     event.reg = reg;
     event.value = value;
+    event.phase = phaseOf(cycle);
     m_eventsPushed.store(pushed + 1, std::memory_order_release);
 }
 
 void PCSX::SPU::impl::drainEventsNow() {
     uint64_t applied = m_eventsApplied.load();
     const uint64_t pushed = m_eventsPushed.load();
+    uint64_t keyService = AdpcmDecoder::keyOnServiceSample(m_mixPos);
+    uint64_t sample = m_mixPos;
+    flushLateWrites();
     for (; applied != pushed; applied++) {
         const auto &event = m_events[applied & (kEventQueueSize - 1)];
+        if (event.sample != sample) flushLateWrites();
+        // The mixer is not there to look at KON and KOFF between two of these.
+        const uint64_t service = AdpcmDecoder::keyOnServiceSample(event.sample);
+        if (service != keyService) latchKeys();
+        keyService = service;
+        if (event.sample != sample && !(spuCtrl & ControlFlags::Enable)) {
+            stopVoices(MAXCHAN);
+            m_stopFrom = 0;
+            if (event.sample > sample + 1) stopVoices(MAXCHAN);
+        }
+        sample = event.sample;
+        // Bit 15 of SPUCNT still goes by the turns.
+        if (event.reg == H_SPUctrl) switchVoices(event.value, turnsTakenAt(event.phase));
         applyRegister(event.reg, event.value);
     }
     m_eventsApplied.store(applied);
+    flushLateWrites();
+    if (!(spuCtrl & ControlFlags::Enable)) m_stopFrom = 0;
+}
+
+// What applyRegister() has put off, up to this sample.
+void PCSX::SPU::impl::applyLateWrites() {
+    if (m_late.empty()) return;
+    for (const auto &write : m_late) {
+        if (write.sample <= m_mixPos) applyLate(write);
+    }
+    std::erase_if(m_late, [this](const LateWrite &write) { return write.sample <= m_mixPos; });
+}
+
+void PCSX::SPU::impl::flushLateWrites() {
+    while (!m_late.empty()) {
+        uint64_t sample = UINT64_MAX;
+        for (const auto &write : m_late) sample = std::min(sample, write.sample);
+        // The volumes of the samples before have been taken by then.
+        for (auto &voice : s_chan) voice.volume.take();
+        m_mainVolume.take();
+        for (const auto &write : m_late) {
+            if (write.sample == sample) applyLate(write);
+        }
+        std::erase_if(m_late, [sample](const LateWrite &write) { return write.sample == sample; });
+    }
+}
+
+uint64_t PCSX::SPU::impl::untilLateWrite(uint64_t n) const {
+    for (const auto &write : m_late) n = std::min(n, write.sample - m_mixPos);
+    return n;
 }
 
 void PCSX::SPU::impl::applyDueEvents() {
+    applyLateWrites();
     uint64_t applied = m_eventsApplied.load(std::memory_order_relaxed);
     const uint64_t pushed = m_eventsPushed.load(std::memory_order_acquire);
     while (applied != pushed) {
         const auto &event = m_events[applied & (kEventQueueSize - 1)];
         if (event.sample > m_mixPos) break;
-        applyRegister(event.reg, event.value);
+        applyRegister(event.reg, event.value, event.sample == m_mixPos ? event.phase : kTooLate);
         applied++;
     }
     m_eventsApplied.store(applied);
@@ -593,6 +677,15 @@ void PCSX::SPU::impl::publishProgress() {
         std::lock_guard<std::mutex> lock(m_syncMutex);
         m_cpuWake.notify_one();
     }
+}
+
+// The SPU looks at KON and KOFF at every even sample. Returns how much of a chunk of n samples there
+// is until then, if they were written.
+uint64_t PCSX::SPU::impl::lookAtKeys(uint64_t n) {
+    if (!m_keysPending) return n;
+    if (AdpcmDecoder::keyOffSample(m_mixPos) != m_mixPos) return 1;
+    latchKeys();
+    return n;
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -623,8 +716,13 @@ void PCSX::SPU::impl::MainThread() {
         }
         if (n == 0) continue;
 
+        // No more writes come for the sample before.
+        stopVoices(MAXCHAN);
+        n = untilLateWrite(lookAtKeys(n));
         mixChunk(static_cast<int>(n));
         m_mixPos += n;
+        // The CPU looks at what the reverb unit does next (samplesWithoutIrq) once it knows of these samples.
+        applyLateWrites();
         publishProgress();
 
         const size_t buffered = (reinterpret_cast<uint8_t *>(pS) - spuBuffer) / sizeof(SDLAudio::Frame);
@@ -649,6 +747,9 @@ void PCSX::SPU::impl::mixSynchronous(int16_t *out, size_t frames) {
         }
         if (n == 0) continue;
 
+        // No more writes come for the sample before.
+        stopVoices(MAXCHAN);
+        n = untilLateWrite(lookAtKeys(n));
         mixChunk(static_cast<int>(n));
         m_mixPos += n;
 
@@ -708,13 +809,11 @@ void PCSX::SPU::impl::mixChunk(int n) {
     // The capture mirrors, the CD capture area and the decode-buffer IRQ walk all sit at the
     // same position of their 0x200-sample ring, and that position is the emulated sample clock.
     const int32_t ringPos = static_cast<int32_t>(m_mixPos % kCaptureRegionSamples);
-    int32_t capVoice1Index = ringPos;
-    int32_t capVoice3Index = ringPos;
 
     // Clock the shared noise generator once per output sample of the chunk.
     for (ns = 0; ns < n; ns++) {
         m_noise.step();
-        noiseLevel[ns] = m_noise.getVal();
+        noiseLevel[kHeardAfter + ns] = m_noise.getVal();
     }
 
     // A voice that is silent for part of the chunk records nothing there, so the scope
@@ -732,8 +831,9 @@ void PCSX::SPU::impl::mixChunk(int n) {
 
     // Collect the chunk from every channel into the mix accumulators.
     for (ch = 0; ch < MAXCHAN; ch++) {
-        synthesizeChannel(ch, &s_chan[ch], capVoice1Index, capVoice3Index, n);
+        synthesizeChannel(ch, &s_chan[ch], n);
     }
+    std::copy_n(noiseLevel + n, kHeardAfter, noiseLevel);
     if (m_scopeChunk) m_scopeHead.store(m_mixPos + n, std::memory_order_release);
 
     // Write from our temporary capture buffer to the actual SPU RAM.
@@ -756,28 +856,35 @@ void PCSX::SPU::impl::mixChunk(int n) {
     ///////////////////////////////////////////////////////
     // Mix all channels, including reverb, into one buffer.
 
-    // Main volume scales linearly in value/0x4000 (SCPH-1001: 0x3800 -> -1.16 dB,
-    // 0x2000 -> -6.02 dB against 0x3fff). Measured with reverb off, so where the reverb
-    // output joins relative to it is not settled; it is applied to the sum here. A chunk
-    // ends where the next queued write comes due, so one value holds for the whole chunk.
-    // CD audio has joined the voices already (mixCdInput), ahead of main volume.
-    const int64_t mainLeft = m_mainLeftWritten ? m_mainVolume.left() : kVoiceVolumeUnity;
-    const int64_t mainRight = m_mainRightWritten ? m_mainVolume.right() : kVoiceVolumeUnity;
-    const bool reverbIrq = (spuCtrl & ControlFlags::IRQEnable) && irqAddress;
+    // Voices, CD audio and reverb are one sum with one clamp, and main volume scales what the
+    // clamp leaves: a loud mix stays distorted under a low main volume. Voices and reverb match
+    // the digital output of an SCPH-1001 bit for bit; for CD audio it was the reverb input that
+    // was measured.
+    const auto output = [volumeDivisor](int sum, int level) {
+        const int out = (std::clamp(sum >> 1, -0x8000, 0x7fff) * level) >> 15;
+        return static_cast<int16_t>(std::min(out, 0x7fff) / volumeDivisor);
+    };
+    const bool reverbIrq = irqEnabled(spuCtrl) && irqAddress;
     m_reverb.irqIndex = reverbIrq ? static_cast<int>((irqAddress - spuRamBase) >> 1) : -1;
+    // Those of this sample. With any there is only this one in the chunk (untilLateWrite).
+    m_reverbDue.clear();
+    std::erase_if(m_late, [this](const LateWrite &write) {
+        if (write.voices != LateWrite::ToReverb) return false;
+        m_reverbDue.push_back({write.phase, write.reg, write.value});
+        return true;
+    });
     for (ns = 0; ns < n; ns++) {
-        SSumL[ns] += m_reverb.mixLeft(ns, spuMem, spuCtrl);
+        SSumL[ns] += m_reverb.mixLeft(ns, m_mixPos + ns, spuMem, m_reverbDue);
         if (m_reverb.irqHit) {
             m_reverb.irqHit = false;
             triggerIrq();
         }
-        SSumL[ns] = static_cast<int>(SSumL[ns] * mainLeft / kVoiceVolumeUnity);
-        *pS++ = std::clamp(SSumL[ns] / volumeDivisor, -kMixSampleClamp, kMixSampleClamp);
+        stepVolume(m_mainVolume, m_mixPos + ns);
+        *pS++ = output(SSumL[ns], m_mainLeftWritten ? m_mainVolume.leftLevel() : kVolumeUnity);
         SSumL[ns] = 0;
 
         SSumR[ns] += m_reverb.mixRight();
-        SSumR[ns] = static_cast<int>(SSumR[ns] * mainRight / kVoiceVolumeUnity);
-        *pS++ = std::clamp(SSumR[ns] / volumeDivisor, -kMixSampleClamp, kMixSampleClamp);
+        *pS++ = output(SSumR[ns], m_mainRightWritten ? m_mainVolume.rightLevel() : kVolumeUnity);
         SSumR[ns] = 0;
     }
 
@@ -806,7 +913,7 @@ void PCSX::SPU::impl::mixChunk(int n) {
         if (mixIrqAddress) {
             mixIrqAddress = spuRamBase + ringPos * 2;
             for (ns = 0; ns < n; ns++) {
-                if ((spuCtrl & ControlFlags::IRQEnable) && irqAddress && irqAddress < spuRamBase + 0x1000) {
+                if (irqEnabled(spuCtrl) && irqAddress && irqAddress < spuRamBase + 0x1000) {
                     for (ch = 0; ch < 4; ch++) {
                         if (irqAddress >= mixIrqAddress + (ch * 0x400) &&
                             irqAddress < mixIrqAddress + (ch * 0x400) + 2) {
@@ -822,6 +929,8 @@ void PCSX::SPU::impl::mixChunk(int n) {
     }
 
     m_reverb.init(n);
+
+    if (!(spuCtrl & ControlFlags::Enable)) m_stopFrom = 0;
 }
 
 void PCSX::SPU::impl::writeCaptureBufferCD(int numbSamples) {
@@ -874,13 +983,12 @@ void PCSX::SPU::impl::mixCdInput(int n) {
     if (!(spuCtrl & ControlFlags::CDAudioEnable)) return;
     const bool toReverb = (spuCtrl & ControlFlags::CDReverbEnable) != 0;
     for (int ns = 0; ns < n; ns++) {
-        const int left = cdLeft[ns] * m_cdVolumeLeft / kCdVolumeUnity;
-        const int right = cdRight[ns] * m_cdVolumeRight / kCdVolumeUnity;
+        const int left = (cdLeft[ns] * m_cdVolumeLeft) >> kVolumeShift;
+        const int right = (cdRight[ns] * m_cdVolumeRight) >> kVolumeShift;
         SSumL[ns] += left;
         SSumR[ns] += right;
         if (toReverb) {
-            m_reverb.mixStart[ns << 1] += left;
-            m_reverb.mixStart[(ns << 1) + 1] += right;
+            m_reverb.send(ns, left, right);
         }
     }
 }
@@ -921,6 +1029,7 @@ void PCSX::SPU::impl::wipeChannels() {
         m_adsrShadow[i].reset();
         m_pitchShadow[i] = 0;
         m_fmodShadow[i] = 0;
+        m_unheard[i] = {};
     }
     m_reverb.reset();
 }
@@ -998,6 +1107,8 @@ void PCSX::SPU::impl::setVoiceDefaults() {
         // Initialize the sustain level.
         s_chan[i].adsr.ex().get<exSustainLevel>().value = ADSRFlags::SustainLevelMask;
         m_adsrShadow[i].ex().get<exSustainLevel>().value = ADSRFlags::SustainLevelMask;
+        // Nothing but a key-on starts a voice, a write to ENVX doesn't.
+        s_chan[i].adsr.kill();
         s_chan[i].data.get<PCSX::SPU::Chan::Mute>().value = false;
         s_chan[i].data.get<PCSX::SPU::Chan::Solo>().value = false;
         s_chan[i].data.get<PCSX::SPU::Chan::IrqDone>().value = 0;
@@ -1041,9 +1152,13 @@ bool PCSX::SPU::impl::openWith(bool startThread) {
     m_cdVolumeLeft = m_cdVolumeRight = kCdVolumeUnity;
     m_cdLeftWritten = m_cdRightWritten = false;
     m_cdQueue.clear();
+    xaResampler.silence();
+    m_cdIsCDDA = false;
     irqAddress = 0;
     spuStat &= ~StatusFlags::IRQFlag;
-    m_writeDMALandedCycle = 0;
+    forgetTransfer();
+    m_ctrlBefore = 0;
+    m_ctrlCycle = 0;
 
     // The mixer clock starts at sample 0; the first horizon the CPU publishes re-bases it if the
     // CPU is already far along.
@@ -1054,7 +1169,16 @@ bool PCSX::SPU::impl::openWith(bool startThread) {
     m_mixPos = 0;
     m_lastHorizon = 0;
     m_ctrlShadow = 0;
-    m_ctrlWritesPending = 0;
+    std::fill(std::begin(m_offSample), std::end(m_offSample), 0);
+    m_keys = {};
+    m_keysPending = false;
+    m_keySlot = {};
+    m_irqAcksPending = 0;
+    m_late.clear();
+    m_sends = m_mixesLeft = m_mixesRight = false;
+    m_noiseTaken = 0;
+    m_stopFrom = MAXCHAN;
+    std::fill_n(noiseLevel, kHeardAfter, 0);
 
     // Prepare streaming.
     SetupStreams();

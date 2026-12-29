@@ -38,6 +38,7 @@ typedef struct uv_loop_s uv_loop_t;
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "json.hpp"
 #include "support/file.h"
@@ -50,6 +51,26 @@ class Update {
     bool downloadUpdateInfo(const VersionInfo&, std::function<void(bool)> callback, uv_loop_t* loop);
     bool downloadAndApplyUpdate(const VersionInfo&, std::function<void(bool)> callback, uv_loop_t* loop);
     bool getDownloadUrl(const VersionInfo&, std::function<void(std::string)> callback, uv_loop_t* loop);
+    // The pull requests merged between the running build and the one downloadUpdateInfo found, newest first.
+    struct Change {
+        unsigned number;
+        std::string title;
+    };
+    struct Changelog {
+        bool success = false;
+        // False when the running build is too old for the list to reach it.
+        bool complete = false;
+        std::vector<Change> changes;
+        // The page on GitHub with all the commits.
+        std::string url;
+    };
+    bool downloadChangelog(const VersionInfo&, std::function<void(Changelog&&)> callback, uv_loop_t* loop);
+    enum class ChangelogPage { Invalid, More, Last };
+    // Adds the pull requests of one page of GitHub's list of commits, up to the running changeset. Starts at the
+    // commit next, and leaves the one to go on from in it.
+    static ChangelogPage parseChangelogPage(const std::string& page, const std::string& running, std::string& next,
+                                            std::vector<Change>& changes);
+
     bool applyUpdate(const std::filesystem::path& binDir);
     bool canFullyApply();
 

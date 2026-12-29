@@ -28,6 +28,23 @@ namespace PCSX {
 
 namespace SPU {
 
+// One free-running counter paces every envelope and every volume sweep, main volume's too. A rate
+// with a period of P samples, a power of two, steps on the samples where the low bits of it read
+// P/2. Neither a key-on nor a volume write resets it, so whatever has the same rate steps on the
+// same samples. On silicon the counter's phase against the capture position (SPUSTAT bit 11)
+// changes from one power-on to the next; this value puts a 256-sample period's steps 49 samples
+// after a bit 11 edge, as on one SCPH-1001 run.
+struct StepCounter {
+    static constexpr uint64_t kPhase = 79;
+    static constexpr bool lands(uint64_t period, uint64_t sample) {
+        return ((sample + kPhase) & (period - 1)) == (period >> 1);
+    }
+    // The first sample after `sample` that a step lands on.
+    static constexpr uint64_t next(uint64_t period, uint64_t sample) {
+        return sample + 1 + (((period >> 1) - (sample + 1 + kPhase)) & (period - 1));
+    }
+};
+
 // ADSR information per channel.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("attack_mode_exp"), 1> AttackModeExp;
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("attack_time"), 2> AttackTime;
@@ -77,7 +94,7 @@ class AdsrEnvelope {
     // Key-on: reset the live envelope to the start of the Attack phase.
     void keyOn();
 
-    // Advance the envelope by one sample and return the full 15-bit (0..0x7fff)
+    // Advance the envelope by one sample and return the full 16-bit (up to 0x7fff)
     // envelope volume, which the mixer applies as `sample * envelope >> 15`
     // (hardware-accurate). stopRequested mirrors the voice's key-off/Stop flag and
     // forces the Release phase; channelOn is cleared once Release runs the envelope
@@ -85,7 +102,29 @@ class AdsrEnvelope {
     // the sample being produced, which decides whether a step lands on it.
     int step(bool stopRequested, bool &channelOn, uint64_t sample);
 
-    // Current 0..0x400 volume factor (envelope_vol >> 5) mirror, as last produced
+    // Key-off: the envelope goes over to its release, unless it was killed.
+    void keyOff() {
+        if (!killed()) m_adsrx.get<exState>().value = ADSRState::Release;
+    }
+
+    // Level 0 at once and for good, until the next key-on, whatever is written to ENVX: what
+    // SPUCNT bit 15 = 0 does, and an end block without repeat.
+    void kill();
+    bool killed() const { return m_adsrx.get<exState>().value == ADSRState::Killed; }
+
+    // A CPU write to ENVX: the envelope goes on from this level in the phase it is in. One whose
+    // release has reached 0 is still in it. A killed one stays at 0.
+    void setLevel(int16_t level);
+
+    // Goes back to a state and level it had, to take a step again.
+    int32_t state() const { return m_adsrx.get<exState>().value; }
+    int32_t level() const { return m_adsrx.get<exEnvelopeVol>().value; }
+    void restore(int32_t state, int32_t level) {
+        m_adsrx.get<exState>().value = state;
+        commit(level);
+    }
+
+    // Current volume factor (envelope_vol >> 5) mirror, -0x400 to 0x3ff, as last produced
     // by step(). Reported by the voice register / debugger, not used by the mixer.
     int currentLevel() const { return m_adsrx.get<exVolume>().value; }
 
@@ -109,7 +148,8 @@ class AdsrEnvelope {
             Decay = 1,
             Sustain = 2,
             Release = 3,
-            Stopped = 4,
+            Stopped = 4,  // the release has reached 0
+            Killed = 5,
         };
     };
 
@@ -118,7 +158,7 @@ class AdsrEnvelope {
     int Sustain(uint64_t sample);
     int Release(bool &channelOn, uint64_t sample);
 
-    // Store the freshly computed envelope state and return the 0..0x400 factor.
+    // Store the freshly computed envelope state and return the factor currentLevel() gives.
     int commit(int32_t envelopeVol);
 
     ADSRInfo m_adsr;     // active ADSR settings (legacy/debug; still serialized)

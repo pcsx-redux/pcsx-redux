@@ -18,7 +18,6 @@
  ***************************************************************************/
 
 #include "cdrom/cdriso.h"
-#include "support/uvfile.h"
 
 // this function tries to get the .mds file of the given .mdf
 // the necessary data is put into the ti (trackinformation)-array
@@ -33,11 +32,8 @@ bool PCSX::CDRIso::parsemds(const char *isofileString) {
     mdsname = isofile;
     mdsname.replace_extension("mds");
 
-    IO<File> fi(new UvFile(mdsname));
+    IO<File> fi(m_files.open(mdsname));
     if (fi->failed()) return false;
-    if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-        fi.asA<UvFile>()->startCaching();
-    }
 
     for (auto &i : m_ti) {
         i = {};
@@ -54,11 +50,8 @@ bool PCSX::CDRIso::parsemds(const char *isofileString) {
     if (isofile == mdsname) {
         std::filesystem::path mdfname = isofile;
         mdfname.replace_extension("mdf");
-        IO<File> mdf(new UvFile(mdfname));
+        IO<File> mdf(m_files.open(mdfname));
         if (mdf->failed()) return false;
-        if (g_emulator->settings.get<Emulator::SettingFullCaching>()) {
-            mdf.asA<UvFile>()->startCaching();
-        }
         m_cdHandle = mdf;
     }
     // readCDDA reads tracks through m_ti[1].handle, and CDRIso::open only fills
@@ -73,6 +66,11 @@ bool PCSX::CDRIso::parsemds(const char *isofileString) {
     offset += 14;
     fi->rSeek(offset, SEEK_SET);
     s = fi->read<uint16_t>();
+    if ((s == 0) || (s >= MAXTRACKS)) {
+        PCSX::g_system->printf("bad track count in mds: %u\n", s);
+        clearTracks();
+        return false;
+    }
     m_numtracks = s;
 
     // get offset to track blocks

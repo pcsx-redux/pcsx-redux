@@ -80,3 +80,87 @@ function TestBasic:test_webserver_handlers_table_exists()
     lu.assertEquals(type(PCSX.WebServer), 'table')
     lu.assertEquals(type(PCSX.WebServer.Handlers), 'table')
 end
+
+local CODE = 0x80100000
+
+-- Runs a guest loop until its third pass. Breakpoints on CODE + 4 are reached once per pass.
+local function runLoop()
+    PCSX.Assembler.New():parse(string.format([[
+        nop
+        nop
+        nop
+        j     0x%x
+        nop
+    ]], bit.band(CODE, 0x0fffffff))):compileToMemory(PCSX.getMemPtr(), CODE, 0x80000000)
+    PCSX.invalidateCache()
+    local co = coroutine.running()
+    local savedDebug = PCSX.settings.emulator.Debug.Debug
+    local regs = PCSX.getRegisters()
+    local savedPC = regs.pc
+    PCSX.settings.emulator.Debug.Debug = true
+    regs.pc = CODE
+    local passes = 0
+    local stop = PCSX.addBreakpoint(CODE + 8, 'Exec', 4, 'end of pass', function()
+        passes = passes + 1
+        if passes ~= 3 then return true end
+        PCSX.pauseEmulator()
+        -- The first event loop tick after a pause still runs on the emulation stack.
+        local timer, ticks = luv.new_timer(), 0
+        timer:start(0, 1, function()
+            ticks = ticks + 1
+            if ticks < 2 then return end
+            timer:stop()
+            timer:close()
+            coroutine.resume(co)
+        end)
+        return true
+    end)
+    PCSX.resumeEmulator()
+    coroutine.yield()
+    stop:remove()
+    regs.pc = savedPC
+    PCSX.settings.emulator.Debug.Debug = savedDebug
+    lu.assertEquals(passes, 3)
+end
+
+function TestBasic:test_breakpoint_removes_itself()
+    if PCSX.settings.emulator.Dynarec then lu.skip('breakpoints need the interpreter') end
+    for _, keep in ipairs({ false, true }) do
+        local hits, bp = 0
+        bp = PCSX.addBreakpoint(CODE + 4, 'Exec', 4, 'once', function()
+            hits = hits + 1
+            bp:remove()
+            return keep
+        end)
+        runLoop()
+        lu.assertEquals(hits, 1)
+        lu.assertFalse(bp:isEnabled())
+    end
+end
+
+function TestBasic:test_breakpoint_removes_another_on_the_same_address()
+    if PCSX.settings.emulator.Dynarec then lu.skip('breakpoints need the interpreter') end
+    local hits, bps = { 0, 0 }, {}
+    for i = 1, 2 do
+        bps[i] = PCSX.addBreakpoint(CODE + 4, 'Exec', 4, 'pair', function()
+            hits[i] = hits[i] + 1
+            bps[3 - i]:remove()
+        end)
+    end
+    runLoop()
+    for i = 1, 2 do bps[i]:remove() end
+    -- Whichever runs first removes the other before it had its turn.
+    lu.assertEquals(math.min(hits[1], hits[2]), 0)
+    lu.assertEquals(math.max(hits[1], hits[2]), 3)
+end
+
+function TestBasic:test_breakpoint_methods_after_remove()
+    local bp = PCSX.addBreakpoint(0x80010000, 'Exec', 4, 'test')
+    lu.assertTrue(bp:isEnabled())
+    bp:remove()
+    lu.assertFalse(bp:isEnabled())
+    bp:enable()
+    lu.assertFalse(bp:isEnabled())
+    bp:disable()
+    bp:remove()
+end

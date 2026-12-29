@@ -39,6 +39,10 @@ class ZoomableImage {
     virtual ImVec2 defaultViewSize() const = 0;
 
   protected:
+    // Draws the image over m_resolution, and moves the view while the left button drags it.
+    // Sets m_hovered. Returns true when the left button was released where it was pressed.
+    bool drawImage(const char *id, ImTextureID texture, ImVec2 texTL, ImVec2 texBR);
+
     // Call from the draw method after setting up the image. Handles scroll zoom and drag pan.
     // dimensions: current m_cornerBR - m_cornerTL
     void handlePanZoom(const ImGuiIO &io, ImVec2 dimensions);
@@ -52,6 +56,7 @@ class ZoomableImage {
     ImVec2 m_mousePos;
     ImVec2 m_mouseUV;
     bool m_hovered = false;
+    bool m_dragging = false;
 
     bool m_firstShown = false;
 

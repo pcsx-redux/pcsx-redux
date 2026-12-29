@@ -31,6 +31,7 @@
 #include "implot/implot.h"
 #include "implot/implot_internal.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 
 namespace {
 
@@ -780,15 +781,6 @@ void implotShowMetricsWindow(bool* open) {
 void implotShowDemoWindow(bool* open) {
     return guarded([&] { ImPlot::ShowDemoWindow(open); });
 }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

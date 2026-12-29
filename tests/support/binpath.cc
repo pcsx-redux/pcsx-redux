@@ -46,3 +46,34 @@ TEST(BinPath, ExecutablePathMatchesProcSelfExe) {
 }
 
 #endif
+
+#ifdef _WIN32
+
+#include <stdio.h>
+#include <windows.h>
+
+#include "support/file.h"
+
+// vsprojects/utf8.manifest makes UTF-8 the code page of narrow strings. Without it, a path outside of the
+// system's own code page throws when turned into a string, and fopen() looks for a different file.
+TEST(BinPath, NarrowPathsAreUTF8) {
+    EXPECT_EQ(GetACP(), UINT(CP_UTF8));
+
+    const char8_t* const name = u8"pcsx-redux-\u00e9-\u65e5\u672c.txt";
+    const auto path = std::filesystem::temp_directory_path() / name;
+    const auto utf8 = path.u8string();
+    const char* const narrow = reinterpret_cast<const char*>(utf8.c_str());
+    EXPECT_EQ(path.string(), narrow);
+    EXPECT_EQ(std::filesystem::path(narrow), path);
+
+    EXPECT_EQ(PCSX::pathFromBytes(narrow), path);
+    EXPECT_NO_THROW(PCSX::pathFromBytes("\xe9\xff.bin"));
+
+    FILE* f = fopen(narrow, "wb");
+    ASSERT_NE(f, nullptr);
+    fclose(f);
+    EXPECT_TRUE(std::filesystem::exists(path));
+    std::filesystem::remove(path);
+}
+
+#endif

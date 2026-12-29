@@ -22,12 +22,10 @@
 #include <GL/gl3w.h>
 #include <stdarg.h>
 
-#include <deque>
 #include <functional>
 #include <magic_enum/magic_enum_all.hpp>
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,6 +34,9 @@
 #include "core/system.h"
 #include "core/ui.h"
 #include "fmt/printf.h"
+#include "gui/fonts.h"
+#include "gui/notifiers.h"
+#include "gui/offscreen-buffers.h"
 #include "gui/widgets/about.h"
 #include "gui/widgets/alloc_tracker.h"
 #include "gui/widgets/assembly.h"
@@ -72,6 +73,7 @@
 #include "gui/widgets/pocketstation.h"
 #include "gui/widgets/ram-viewer.h"
 #include "gui/widgets/registers.h"
+#include "gui/widgets/savestate_thumbnail.h"
 #include "gui/widgets/scope_profiler.h"
 #include "gui/widgets/shader-editor.h"
 #include "gui/widgets/sio1.h"
@@ -226,7 +228,6 @@ class GUI final : public UI {
     void (*m_onChangedViewportOldCallback)(ImGuiViewport *viewport) = nullptr;
     void (*m_destroyWindowOldCallback)(ImGuiViewport *viewport) = nullptr;
     void glErrorCallback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar *message);
-    void changeScale(float scale);
     bool m_onlyLogGLErrors = false;
     std::vector<std::string> m_glErrors;
 
@@ -247,14 +248,18 @@ class GUI final : public UI {
         static unsigned m_id;
     };
     static void openUrl(std::string_view url);
+    // Sets what gets called when ImGui reports a misuse of its API, and returns what was there.
+    typedef std::function<void(const char *)> ImguiUserErrorHandler;
+    static ImguiUserErrorHandler setImguiUserErrorHandler(ImguiUserErrorHandler &&handler);
     void setOnlyLogGLErrors(bool value) { m_onlyLogGLErrors = value; }
     class ScopedOnlyLog {
       public:
-        ScopedOnlyLog(GUI *gui) : m_gui(gui) { gui->setOnlyLogGLErrors(true); }
-        ~ScopedOnlyLog() { m_gui->setOnlyLogGLErrors(false); }
+        ScopedOnlyLog(GUI *gui) : m_gui(gui), m_previous(gui->m_onlyLogGLErrors) { gui->setOnlyLogGLErrors(true); }
+        ~ScopedOnlyLog() { m_gui->setOnlyLogGLErrors(m_previous); }
 
       private:
         GUI *m_gui = nullptr;
+        const bool m_previous;
     };
     std::vector<std::string> getGLerrors() { return std::move(m_glErrors); }
     GUI(std::vector<std::string> &favorites);
@@ -266,10 +271,14 @@ class GUI final : public UI {
     void setLua(Lua L);
     void close();
     void update(bool vsync = false);
-    void flip();
+    void flip() { m_offscreenBuffers.flip(); }
     void setViewport();
     void setFullscreen(bool fullscreen);
     void setRawMouseMotion();
+    // How far the mouse moved this frame, without the window's edges getting in the way of a captured mouse.
+    ImVec2 getMouseMotion();
+    // For a frame of the emulation that comes without an update(): it must not see motion again that was read.
+    void spendMouseMotion() { m_mouseMotionSpent = m_mouseMotionRead; }
     bool addLog(LogClass logClass, const std::string &msg) {
         return m_log.addLog(magic_enum::enum_integer(logClass), msg);
     }
@@ -280,56 +289,9 @@ class GUI final : public UI {
             m_luaConsole.addLog(msg);
         }
     }
-    class Notifier {
-      public:
-        Notifier(std::function<const char *()> title) : m_title(title) {}
-        void notify(const std::string &message) {
-            m_message = message;
-            m_toOpen = true;
-        }
-        bool draw() {
-            if (m_toOpen) {
-                ImGui::OpenPopup(m_title());
-                m_toOpen = false;
-            }
-            bool done = false;
-            if (ImGui::BeginPopupModal(m_title(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-                ImGui::TextUnformatted(m_message.c_str());
-                if (ImGui::Button(_("Ok"), ImVec2(120, 0))) {
-                    ImGui::CloseCurrentPopup();
-                    done = true;
-                }
-                ImGui::EndPopup();
-            }
-            return done;
-        }
-
-      private:
-        const std::function<const char *()> m_title;
-        bool m_toOpen = false;
-        std::string m_message;
-    };
     void addNotification(const std::string &notification) { m_notifier.notify(notification); }
 
-    // Short-lived messages drawn at the bottom of the main viewport, which fade out on their own and never
-    // take focus. Use them for anything the user doesn't have to act on, failures included: a state that
-    // couldn't be saved is an Error notice. The kind only picks the colour of the bar on the left. If the
-    // user has to do something about it, use addNotification instead.
-    enum class NoticeKind { Info, Warning, Error };
-    class PassiveNotifier {
-      public:
-        void notify(const std::string &message, NoticeKind kind) { m_pending.push_back({message, kind, 0.0}); }
-        void draw();
-
-      private:
-        struct Notice {
-            std::string message;
-            NoticeKind kind;
-            double shownAt;
-        };
-        std::deque<Notice> m_pending;
-        std::deque<Notice> m_shown;
-    };
+    using NoticeKind = PCSX::NoticeKind;
     void addNotice(const std::string &notice, NoticeKind kind) { m_passiveNotifier.notify(notice, kind); }
 
     void magicOpen(const char *path);
@@ -351,6 +313,11 @@ class GUI final : public UI {
     }
 
     void saveCfg();
+    // Back to the size the window has by default.
+    void resetWindowSize();
+    bool isMenuShown() const { return m_showMenu; }
+    // What Esc does.
+    void toggleMenu();
 
   private:
     void centreWindow();
@@ -376,6 +343,15 @@ class GUI final : public UI {
 
   private:
     SDL_Window *m_window = nullptr;
+    ImVec2 m_capturedMotion;
+    bool m_mouseMotionRead = false, m_mouseMotionSpent = false;
+    bool m_captureChordHeld = false;
+    std::vector<std::string> m_droppedFiles;
+    bool m_dropping = false;
+    void openDroppedFiles();
+    bool m_screenSaverBlocked = false;
+    uint64_t m_screenSaverTime = 0;
+    void updateScreenSaver();
     SDL_GLContext m_glContext = nullptr;
     bool m_hasCoreProfile = false;
     int &m_windowPosX = settings.get<WindowPosX>().value;
@@ -398,10 +374,7 @@ class GUI final : public UI {
     void renderTvgViewport(ImGuiViewport *viewport, SDL_Window *window);
     void destroyTvgViewport(unsigned viewportId, SDL_Window *window);
 
-    unsigned int m_offscreenFrameBuffer = 0;
-    unsigned int m_offscreenTextures[2] = {0, 0};
-    unsigned int m_offscreenDepthBuffer = 0;
-    int m_currentTexture = 0;
+    OffscreenBuffers m_offscreenBuffers;
 
     ImVec4 m_backgroundColor = ImColor(114, 144, 154);
     ImVec2 m_framebufferSize = ImVec2(1, 1);  // Size of the SDL window framebuffer (in pixels)
@@ -413,6 +386,10 @@ class GUI final : public UI {
     bool &m_fullWindowRender = {settings.get<FullWindowRender>().value};
     bool &m_showMenu = {settings.get<ShowMenu>().value};
     int &m_idleSwapInterval = {settings.get<IdleSwapInterval>().value};
+    // Sleeps out an idle frame that the swap interval should have held back and didn't: drivers can
+    // be set to ignore it.
+    void paceIdleFrame();
+    uint64_t m_lastIdleFrame = 0;
     bool m_showThemes = false;
     bool m_showDemo = false;
     bool m_showImPlotDemo = false;
@@ -498,7 +475,18 @@ class GUI final : public UI {
     Widgets::FileDialog<> m_openIsoFileDialog;
     Widgets::FileDialog<> m_openBinaryDialog;
     Widgets::FileDialog<> m_openArchiveDialog;
+
+    void pickDisc(std::vector<std::filesystem::path> &&discs) override;
+    void drawDiscPicker();
+    void drawArchivedDiscsMenu();
+    std::vector<std::filesystem::path> m_discsToPickFrom;
+    // The discs next to the one in the drive, and the archive this was read from.
+    std::vector<std::filesystem::path> m_archivedDiscs;
+    std::weak_ptr<CDRIso> m_archivedDiscsOf;
+    // What was in the drive when the question came up.
+    std::weak_ptr<CDRIso> m_pickingOver;
     Widgets::NamedSaveStates m_namedSaveStates = {settings.get<ShowNamedSaveStates>().value};
+    Widgets::SaveStateThumbnail m_saveStateThumbnail;
     Widgets::Breakpoints m_breakpoints = {settings.get<ShowBreakpoints>().value};
     Widgets::IsoBrowser m_isoBrowser;
     Widgets::Network m_network = {settings.get<ShowNetwork>().value};
@@ -582,16 +570,7 @@ class GUI final : public UI {
     bool m_reportGLErrors = false;
     std::string m_imguiUserError;
 
-    std::map<float, ImFont *> m_mainFonts;
-    std::map<float, ImFont *> m_monoFonts;
-    ImFont *findClosestFont(const std::map<float, ImFont *> &fonts);
-    std::set<float> m_allScales;
-    bool m_hasJapanese = false;
-    float m_currentScale = 1.0f;
-
-    ImFont *loadFont(const PCSX::u8string &name, int size, ImGuiIO &io, bool combine);
-
-    bool m_reloadFonts = true;
+    Fonts m_fonts;
     Widgets::ShaderEditor m_outputShaderEditor = {"output"};
 
     Widgets::Updater m_updater;
@@ -601,14 +580,14 @@ class GUI final : public UI {
     std::unique_ptr<uint32_t[]> getSplashScreen(uint32_t destWidth, uint32_t destHeight);
 
   public:
-    bool hasJapanese() { return m_hasJapanese; }
+    bool hasJapanese() { return m_fonts.hasJapanese(); }
     bool m_setupScreenSize = true;
     bool m_announcedStartupControllers = false;
     bool m_clearTextures = true;
     bool m_presentAfterHardReset = false;
     Widgets::ShaderEditor m_offscreenShaderEditor = {"offscreen"};
-    ImFont *getMainFont() { return findClosestFont(m_mainFonts); }
-    ImFont *getMonoFont() { return findClosestFont(m_monoFonts); }
+    ImFont *getMainFont() { return m_fonts.getMain(); }
+    ImFont *getMonoFont() { return m_fonts.getMono(); }
     // ImGui v1.92's PushFont takes a size. We pass the closest-matching font's
     // LegacySize (the size that was passed to AddFontFromFileTTF) so the
     // per-scale font map continues to drive rendering size, matching pre-1.92

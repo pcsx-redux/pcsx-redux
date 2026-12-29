@@ -25,6 +25,14 @@ local function validateBuffer(buffer)
     return buffer
 end
 
+-- Runs a read into a slice. One that makes it larger gives it new memory.
+local function readIntoSlice(slice, read, ...)
+    local had = slice.size
+    local ret = read(...)
+    if slice.size > had then Support.File._emptyPBSlices(slice) end
+    return ret
+end
+
 local function read(self, ptr, size)
     if type(ptr) == 'number' and size == nil then
         size = ptr
@@ -38,8 +46,8 @@ local function read(self, ptr, size)
     elseif type(ptr) == 'userdata' then
         return Support._internal.readFileUserData(self._wrapper, ptr, size)
     elseif type(ptr) == 'table' and ptr._type == 'Slice' then
-        return Support.extra.safeFFI('File::read(C.readFileToExistingSlice)', C.readFileToExistingSlice, self._wrapper,
-                                     ptr._wrapper, size or ptr.size)
+        return readIntoSlice(ptr, Support.extra.safeFFI, 'File::read(C.readFileToExistingSlice)',
+                             C.readFileToExistingSlice, self._wrapper, ptr._wrapper, size or ptr.size)
     end
     return Support.extra.safeFFI('File::read(C.readFileRawPtr)', C.readFileRawPtr, self._wrapper, ptr, size)
 end
@@ -63,8 +71,8 @@ local function readAt(self, ptr, size, pos)
     elseif type(ptr) == 'userdata' then
         return Support._internal.readFileUserDataAt(self._wrapper, ptr, size, pos)
     elseif type(ptr) == 'table' and ptr._type == 'Slice' then
-        return Support.extra.safeFFI('File::readAt(C.readFileAtToExistingSlice)', C.readFileAtToExistingSlice,
-                                     self._wrapper, ptr._wrapper, size or ptr.size, pos)
+        return readIntoSlice(ptr, Support.extra.safeFFI, 'File::readAt(C.readFileAtToExistingSlice)',
+                             C.readFileAtToExistingSlice, self._wrapper, ptr._wrapper, size or ptr.size, pos)
     end
     return Support.extra.safeFFI('File::readAt(C.readFileAtRawPtr)', C.readFileAtRawPtr, self._wrapper, ptr, size, pos)
 end
@@ -132,9 +140,15 @@ local function writeAt(self, data, size, pos)
                                  string.len(data), size)
 end
 
-local function writeMoveSlice(self, slice) C.writeFileMoveSlice(self._wrapper, slice._wrapper) end
+local function writeMoveSlice(self, slice)
+    Support.File._emptyPBSlices(slice)
+    C.writeFileMoveSlice(self._wrapper, slice._wrapper)
+end
 
-local function writeAtMoveSlice(self, slice, pos) C.writeFileAtMoveSlice(self._wrapper, slice._wrapper, pos) end
+local function writeAtMoveSlice(self, slice, pos)
+    Support.File._emptyPBSlices(slice)
+    C.writeFileAtMoveSlice(self._wrapper, slice._wrapper, pos)
+end
 
 local function rSeek(self, pos, wheel)
     if wheel == nil then wheel = 'SEEK_SET' end

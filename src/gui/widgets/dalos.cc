@@ -594,9 +594,13 @@ void PCSX::Widgets::Dalos::drawSavedTypesMenu() {
     loadSavedTypes();
     if (m_savedTypes.empty()) return;
     ImGui::Separator();
+    int row = 0;
     for (auto& type : m_savedTypes) {
         auto label = fmt::format("{}: {}", type.kind, type.name);
-        if (!ImGui::MenuItem(label.c_str())) continue;
+        ImGui::PushID(row++);
+        const bool clicked = ImGui::MenuItem(label.c_str());
+        ImGui::PopID();
+        if (!clicked) continue;
         auto node = addNodeOfKind(type.kind, type.name, m_popupPos);
         if (!node) continue;
         // A hand-edited dalos.json can hold values of the wrong type.
@@ -609,7 +613,9 @@ void PCSX::Widgets::Dalos::drawSavedTypesMenu() {
     int toForget = -1;
     for (unsigned i = 0; i < m_savedTypes.size(); i++) {
         auto label = fmt::format("{}: {}", m_savedTypes[i].kind, m_savedTypes[i].name);
+        ImGui::PushID(int(i));
         if (ImGui::MenuItem(label.c_str())) toForget = i;
+        ImGui::PopID();
     }
     if (toForget >= 0) {
         m_savedTypes.erase(m_savedTypes.begin() + toForget);

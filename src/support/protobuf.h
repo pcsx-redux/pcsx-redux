@@ -102,6 +102,7 @@ class InSlice {
         unsigned shift = 0;
         do {
             b = getU8();
+            if (shift >= 64) throw OutOfBoundError();
             ret |= static_cast<uint64_t>(b & 0x7f) << shift;
             shift += 7;
         } while ((b & 0x80) == 0x80);
@@ -116,7 +117,7 @@ class InSlice {
     constexpr uint8_t getU8Safe() { return m_data[m_ptr++]; }
 
     constexpr void boundsCheck(uint64_t size) const {
-        if (m_ptr + size > m_size) throw OutOfBoundError();
+        if (size > m_size - m_ptr) throw OutOfBoundError();
     }
 };
 

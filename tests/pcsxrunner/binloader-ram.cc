@@ -21,6 +21,7 @@
 
 #include <filesystem>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -241,4 +242,63 @@ TEST(BinaryLoader, ELFSectionPastFourGigabytesIsRefused) {
     std::error_code ec;
     std::filesystem::remove(path, ec);
     EXPECT_TRUE(dest->isEmpty());
+}
+
+// A library that names itself eight times over, at every level.
+TEST(BinaryLoader, PSFLibrariesThatLoopEnd) {
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-loop.psf";
+    auto exe = makePSEXE(0x80010000, 0x800, 0x800);
+    uLongf packedSize = compressBound(exe.size());
+    std::vector<uint8_t> packed(packedSize);
+    ASSERT_EQ(compress(packed.data(), &packedSize, exe.data(), exe.size()), Z_OK);
+    {
+        PCSX::IO<PCSX::File> f(new PCSX::PosixFile(path, PCSX::FileOps::TRUNCATE));
+        for (uint32_t v : {0x01465350u, 0u, uint32_t(packedSize), 0u}) f->write<uint32_t>(v);
+        f->write(packed.data(), packedSize);
+        f->writeString("[TAG]");
+        for (unsigned i = 1; i <= 8; i++) {
+            f->writeString("_lib" + (i == 1 ? std::string() : std::to_string(i)) + "=pcsx-redux-loop.psf\n");
+        }
+    }
+    PCSX::IO<PCSX::File> in(new PCSX::PosixFile(path));
+    PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
+    Spans spans;
+    auto info = recordingInfo(spans);
+    std::map<uint32_t, std::string> symbols;
+    EXPECT_TRUE(PCSX::BinaryLoader::load(in, dest.asA<PCSX::File>(), info, symbols));
+    in.reset();  // Windows does not remove a file that is open.
+    std::filesystem::remove(path);
+    EXPECT_GT(spans.size(), 1u);
+    EXPECT_LE(spans.size(), 64u);
+    EXPECT_EQ(dest->lowestAddress(), 0x80010000);
+    EXPECT_EQ(dest->actualSize(), 0x800);
+}
+
+TEST(BinaryLoader, ELFSectionThatIsNotInTheFile) {
+    ELFIO::elfio writer;
+    writer.create(ELFIO::ELFCLASS32, ELFIO::ELFDATA2LSB);
+    writer.set_type(ELFIO::ET_EXEC);
+    writer.set_machine(ELFIO::EM_MIPS);
+    auto text = writer.sections.add(".text");
+    text->set_type(ELFIO::SHT_PROGBITS);
+    text->set_flags(ELFIO::SHF_ALLOC | ELFIO::SHF_EXECINSTR);
+    text->set_address(0x80010000);
+    text->set_data(std::string(16, 'A'));
+    std::stringstream stream;
+    ASSERT_TRUE(writer.save(stream));
+    std::string data = stream.str();
+    // sh_size of the .text section, the one with that address
+    uint32_t sections, entry = 0;
+    memcpy(&sections, data.data() + 0x20, 4);
+    for (uint32_t at = sections; at + 40 <= data.size(); at += 40) {
+        uint32_t address;
+        memcpy(&address, data.data() + at + 12, 4);
+        if (address == 0x80010000) entry = at;
+    }
+    ASSERT_NE(entry, 0u);
+    const uint32_t size = 0x100000;
+    memcpy(data.data() + entry + 20, &size, 4);
+    std::vector<uint8_t> elf(data.begin(), data.end());
+    PCSX::IO<PCSX::Mem4G> dest(new PCSX::Mem4G());
+    EXPECT_THROW(load(elf, dest, {}), std::runtime_error);
 }

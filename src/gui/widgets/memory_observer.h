@@ -78,24 +78,38 @@ class MemoryObserver {
         UnknownInitialValue
     };
 
-    enum class ScanValueType { Char, Uchar, Short, Ushort, Int, Uint };
+    static constexpr bool comparesToEarlierScan(ScanType type) {
+        return (type == ScanType::Changed) || (type == ScanType::Unchanged) || (type == ScanType::Increased) ||
+               (type == ScanType::Decreased);
+    }
+
+    enum class ScanValueType : uint8_t { Char, Uchar, Short, Ushort, Int, Uint };
     static uint8_t getStrideFromValueType(ScanValueType valueType);
     static int64_t getValueAsType(ScanValueType valueType, int64_t memValue);
     int64_t getValueAsSelectedType(int64_t memValue) { return getValueAsType(m_scanValueType, memValue); }
 
     struct AddressValuePair {
-        uint32_t address = 0;
-        int64_t scannedValue = 0;
+        AddressValuePair(uint32_t address, int64_t value, ScanValueType valueType)
+            : address(address), valueType(valueType), scannedValue(value), firstValue(value) {}
+        uint32_t address;
         // The type the address was scanned as. Results keep it when the Value type combo changes.
-        ScanValueType valueType = ScanValueType::Short;
-
+        ScanValueType valueType;
         bool frozen = false;
+        int64_t scannedValue;
+        // The value when New scan found it.
+        int64_t firstValue;
         int64_t frozenValue = 0;
     };
 
     ScanType m_scanType = ScanType::ExactValue;
     ScanValueType m_scanValueType = ScanValueType::Short;
     std::vector<AddressValuePair> m_addressValuePairs;
+    // The results before the last scan, if there were any.
+    std::vector<AddressValuePair> m_undoResults;
+    ScanType m_undoScanType = ScanType::ExactValue;
+    int64_t m_undoValue = 0;
+    bool m_compareToFirst = false;
+    void undoLastScan();
     bool m_hex = false;
     bool m_fixedPoint = false;
     bool m_useSIMD = false;

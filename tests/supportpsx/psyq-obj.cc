@@ -143,6 +143,80 @@ constexpr unsigned R_MIPS_HI16 = 5;
 constexpr unsigned R_MIPS_LO16 = 6;
 constexpr unsigned R_MIPS_GPREL16 = 7;
 
+// Writes small LNK files: section 1 is .text, section 2 .data.
+struct Lnk {
+    std::string out = std::string("LNK\x02", 4);
+    Lnk& u8(uint8_t v) {
+        out += char(v);
+        return *this;
+    }
+    Lnk& u16(uint16_t v) { return u8(v & 0xff).u8(v >> 8); }
+    Lnk& u32(uint32_t v) { return u16(v & 0xffff).u16(v >> 16); }
+    Lnk& str(const std::string& v) {
+        u8(v.size());
+        out += v;
+        return *this;
+    }
+    Lnk() {
+        u8(16).u16(1).u16(0).u8(8).str(".text");
+        u8(16).u16(2).u16(0).u8(8).str(".data");
+    }
+    Lnk& bytes(uint16_t section, uint16_t size) {
+        u8(6).u16(section).u8(2).u16(size);
+        out += std::string(size, 0);
+        return *this;
+    }
+    // A relocation in the last bytes() block, against a section or a symbol plus an addend.
+    Lnk& section(uint8_t type, uint16_t offset, uint16_t index, uint32_t addend) {
+        return u8(10).u8(type).u16(offset).u8(44).u8(4).u16(index).u8(0).u32(addend);
+    }
+    Lnk& symbol(uint8_t type, uint16_t offset, uint16_t index, uint32_t addend) {
+        return u8(10).u8(type).u16(offset).u8(44).u8(0).u32(addend).u8(2).u16(index);
+    }
+    void convert(const char* name, Converted& c) {
+        u8(0);
+        ::convert(reinterpret_cast<const uint8_t*>(out.data()), out.size(), name, c);
+    }
+    // The error of the conversion, empty when it works.
+    std::string error(const char* name) {
+        u8(0);
+        PCSX::IO<PCSX::File> file(new PCSX::BufferFile(out.data(), out.size()));
+        auto psyq = PCSX::PsyqLnkFile::parse(file, false, false, true);
+        if (!psyq) return "not parsed";
+        auto path = (std::filesystem::temp_directory_path() / name).string();
+        bool success = psyq->writeElf("", path, true, false);
+        std::filesystem::remove(path);
+        return success ? "" : "failed: " + psyq->elfConversionError;
+    }
+};
+constexpr uint8_t kHi = 82, kLo = 84;
+
+// The addend the linker makes of the HI16 at `offset`: its own half, and that of the next LO16 against the same symbol.
+uint32_t linkedAddend(Converted& c, uint32_t offset) {
+    for (auto& sec : c.elf.sections) {
+        if (sec->get_type() != ELFIO::SHT_REL || sec->get_info() != c.text->get_index()) continue;
+        ELFIO::const_relocation_section_accessor rel(c.elf, sec.get());
+        ELFIO::Elf64_Addr off;
+        ELFIO::Elf_Word sym, wanted = 0;
+        unsigned type;
+        ELFIO::Elf_Sxword addend;
+        uint32_t high = 0;
+        bool found = false;
+        for (ELFIO::Elf_Xword i = 0; i < rel.get_entries_num(); i++) {
+            rel.get_entry(i, off, sym, type, addend);
+            if (!found) {
+                if (type != R_MIPS_HI16 || off != offset) continue;
+                found = true;
+                wanted = sym;
+                high = word(c.text, off) << 16;
+            } else if (type == R_MIPS_LO16 && sym == wanted) {
+                return high + int16_t(word(c.text, off));
+            }
+        }
+    }
+    return 0xdeadbeef;
+}
+
 }  // namespace
 
 TEST(PsyqObj, GPREL16AddendAspsx277) {
@@ -194,4 +268,75 @@ TEST(PsyqObj, GPREL16AddendAspsx267) {
     r = relocAt(c, 12);
     EXPECT_EQ(r.type, R_MIPS_LO16);
     EXPECT_EQ(r.symbol, ".sbss");
+}
+
+TEST(PsyqObj, InterleavedHighAndLowHalves) {
+    Converted c;
+    Lnk lnk;
+    lnk.bytes(2, 16).bytes(1, 40);
+    lnk.section(kHi, 0, 2, 0x10).section(kHi, 4, 2, 0x9000);
+    lnk.section(kLo, 8, 2, 0x10).section(kLo, 12, 2, 0x9000);
+    // Two of them on one low half, and one after it.
+    lnk.section(kHi, 16, 2, 0x18000).section(kHi, 20, 2, 0x18000).section(kLo, 24, 2, 0x18000);
+    lnk.section(kHi, 28, 2, 0x18000);
+    lnk.convert("psyq-obj-interleaved.o", c);
+    if (HasFatalFailure()) return;
+    EXPECT_EQ(linkedAddend(c, 0), 0x10u);
+    EXPECT_EQ(linkedAddend(c, 4), 0x9000u);
+    EXPECT_EQ(linkedAddend(c, 16), 0x18000u);
+    EXPECT_EQ(linkedAddend(c, 20), 0x18000u);
+    EXPECT_EQ(linkedAddend(c, 28), 0x18000u);
+}
+
+// Both become an offset in .data, so the addend of 4 they share does not tell them apart.
+TEST(PsyqObj, HalvesOfTwoLocalSymbols) {
+    Converted c;
+    Lnk lnk;
+    lnk.u8(12).u16(3).u16(2).u32(0x10).str("first");
+    lnk.u8(12).u16(4).u16(2).u32(0x9000).str("second");
+    lnk.bytes(2, 16).bytes(1, 16);
+    lnk.symbol(kHi, 0, 3, 4).symbol(kHi, 4, 4, 4).symbol(kLo, 8, 4, 4).symbol(kLo, 12, 3, 4);
+    lnk.convert("psyq-obj-two-symbols.o", c);
+    if (HasFatalFailure()) return;
+    EXPECT_EQ(linkedAddend(c, 0), 0x14u);
+    EXPECT_EQ(linkedAddend(c, 4), 0x9004u);
+}
+
+TEST(PsyqObj, ImportedSymbolPlusAddend) {
+    for (uint32_t addend : {4u, 0x7000u, 0x9000u, 0x18000u, uint32_t(-4), uint32_t(-0x9000), uint32_t(-0x18000)}) {
+        Converted c;
+        Lnk lnk;
+        lnk.u8(14).u16(3).str("ext");
+        lnk.bytes(1, 8).symbol(kHi, 0, 3, addend).symbol(kLo, 4, 3, addend);
+        lnk.convert("psyq-obj-imported.o", c);
+        if (HasFatalFailure()) return;
+        EXPECT_EQ(linkedAddend(c, 0), addend) << std::hex << addend;
+    }
+}
+
+// Nothing completes this one. The low half that is off the least keeps the carry right.
+TEST(PsyqObj, HighHalfAlone) {
+    Converted c;
+    Lnk lnk;
+    lnk.u8(14).u16(3).str("ext");
+    lnk.bytes(1, 12).symbol(kHi, 0, 3, 0x18000).symbol(kLo, 4, 3, 0x100).symbol(kLo, 8, 3, 0x8010);
+    lnk.convert("psyq-obj-alone.o", c);
+    if (HasFatalFailure()) return;
+    EXPECT_EQ(linkedAddend(c, 0), 0x18010u);
+}
+
+TEST(PsyqObj, UnusualObjects) {
+    // A symbol in an empty section
+    Lnk empty;
+    empty.bytes(1, 8).u8(12).u16(3).u16(2).u32(0).str("nothing");
+    EXPECT_EQ(empty.error("psyq-obj-empty.o"), "");
+    // A relocation past the end of its section
+    Lnk outside;
+    outside.u8(14).u16(3).str("ext").bytes(1, 8).symbol(kLo, 0xf000, 3, 0);
+    EXPECT_NE(outside.error("psyq-obj-outside.o").find("outside"), std::string::npos);
+    // A file that stops before its end record
+    Lnk cut;
+    cut.bytes(1, 8);
+    PCSX::IO<PCSX::File> file(new PCSX::BufferFile(cut.out.data(), cut.out.size()));
+    EXPECT_EQ(PCSX::PsyqLnkFile::parse(file, false, false, true), nullptr);
 }

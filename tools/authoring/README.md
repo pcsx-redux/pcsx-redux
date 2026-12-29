@@ -85,6 +85,6 @@ Encoding movies and XA streams needs ffmpeg's libavformat, libavcodec, libavutil
 The tool accepts the following command line arguments:
 
 - `-o`: The output file name for the CD image. Mandatory.
-- `-license`: The license file to be used. Optional. Point to an existing valid PlayStation 1 disc, or an official license file. The tool will use the license file to generate the CD image. If not provided, the tool will generate an empty license on the CD image.
+- `-license`: The license file to be used. Optional. Point to an existing valid PlayStation 1 disc, or an official license file; anything else is an error. The tool will use the license file to generate the CD image. If not provided, the tool will generate an empty license on the CD image.
 - `-basedir`: The base directory for the files. Optional. Default is the directory where the json file is located.
-- `-threads`: The number of files to compress or encode at once. Optional. Default is the number of available CPU cores.
+- `-threads`: The number of files to compress or encode at once. Optional. Default, or 0, is the number of available CPU cores.

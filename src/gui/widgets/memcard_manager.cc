@@ -126,7 +126,7 @@ bool PCSX::Widgets::MemcardManager::draw(GUI* gui, const char* title) {
     }
     bool isLatest = m_undo.size() == m_undoIndex;
     const bool wasLatest = isLatest;
-    if (ImGui::SliderInt(_("Undo"), &m_undoIndex, 0, m_undo.size(), "")) {
+    if (ImGui::SliderInt(_("Undo"), &m_undoIndex, 0, m_undo.size(), "", ImGuiSliderFlags_AlwaysClamp)) {
         isLatest = m_undo.size() == m_undoIndex;
         const auto dataCard1 = g_emulator->m_sio->getMcdData(1);
         const auto dataCard2 = g_emulator->m_sio->getMcdData(2);

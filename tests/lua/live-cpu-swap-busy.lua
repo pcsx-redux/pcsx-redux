@@ -15,11 +15,11 @@
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
--- Asks for a CPU switch at the two points where the interpreter can't be replaced yet:
---  - from an execSlots handler called by a store that PCSX.runSlice() is executing;
---  - paused on an mfc2 right after an mtc2, whose write has not landed. The mfc2 must still read
---    the old value.
--- Both times PCSX.applyBackendSettings() only queues the switch.
+-- Asks for a CPU switch at two awkward points:
+--  - from an execSlots handler called by a store that PCSX.runSlice() is executing. The switch has
+--    to wait until that is over;
+--  - paused on an mfc2 right after an mtc2, whose write has not landed. That mfc2 must still read
+--    the old value, and a later one the new value.
 
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
 local regs = PCSX.getRegisters()
@@ -74,7 +74,7 @@ end
 local breakpoint
 
 local function gteWrite()
-    ram[0x100200 / 4] = 0
+    ram[0x100200 / 4], ram[0x100204 / 4] = 0, 0
     assemble([[
         lui   $s0, 0x8010
         lui   $t0, 0x4000
@@ -91,8 +91,12 @@ local function gteWrite()
         mtc2  $t2, $ir0
         mfc2  $t1, $ir0     # at 0x80100034
         nop
+        nop
+        mfc2  $t3, $ir0
+        nop
         sw    $t1, 0x200($s0)
-        j     0x100040
+        sw    $t3, 0x204($s0)
+        j     0x100050
         nop
     ]])
     PCSX.settings.emulator.Debug.Debug = true
@@ -102,11 +106,14 @@ local function gteWrite()
             PCSX.settings.emulator.Debug.Debug = false
             if regs.pc ~= 0x80100034 then return fail(6, string.format('paused at %08x', regs.pc)) end
             if not ask(true) then return fail(7, 'second switch refused') end
-            if PCSX.CPU.isDynarec() then return fail(8, 'switched with a GTE write in flight') end
+            if not PCSX.CPU.isDynarec() then return fail(8, 'the second switch was not immediate') end
             PCSX.resumeEmulator()
-            whenSwitched(true, function()
-                if ram[0x100200 / 4] ~= 0x11 then
-                    return fail(9, string.format('mfc2 read %02x', tonumber(ram[0x100200 / 4])))
+            local t = luv.new_timer()
+            t:start(200, 0, function()
+                t:close()
+                local first, second = tonumber(ram[0x100200 / 4]), tonumber(ram[0x100204 / 4])
+                if first ~= 0x11 or second ~= 0x22 then
+                    return fail(9, string.format('the mfc2 read %02x and %02x', first, second))
                 end
                 PCSX.quit(0)
             end)

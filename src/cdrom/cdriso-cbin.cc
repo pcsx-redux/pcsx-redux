@@ -33,6 +33,7 @@ bool PCSX::CDRIso::handlecbin(const char *isofile) {
     unsigned int index = 0, plain;
     int i, ret;
     size_t read_len = 0;
+    uint64_t blocks = 0;
 
     if (strlen(isofile) >= 5) ext = isofile + strlen(isofile) - 5;
     if (ext == NULL || (!StringsHelpers::strcasecmp(ext + 1, ".cbn") && !StringsHelpers::strcasecmp(ext, ".cbin") != 0))
@@ -51,11 +52,18 @@ bool PCSX::CDRIso::handlecbin(const char *isofile) {
         return false;
     }
     if (ciso_hdr.header_size != 0 && ciso_hdr.header_size != sizeof(ciso_hdr)) {
-        ret = m_cdHandle->rSeek(ciso_hdr.header_size, SEEK_SET);
-        if (ret != 0) {
+        if (m_cdHandle->rSeek(ciso_hdr.header_size, SEEK_SET) != ssize_t(ciso_hdr.header_size)) {
             PCSX::g_system->printf("failed to seek to %x\n", ciso_hdr.header_size);
             return false;
         }
+    }
+
+    // One block is one raw sector here, and the index has an entry for each and one for their end.
+    blocks = ciso_hdr.total_bytes / ciso_hdr.block_size;
+    if ((ciso_hdr.block_size != IEC60908b::FRAMESIZE_RAW) || (blocks == 0) || (ciso_hdr.align > 31) ||
+        (blocks >= (m_cdHandle->size() - m_cdHandle->rTell()) / sizeof(m_compr_img->index_table[0]))) {
+        PCSX::g_system->printf("bad ciso header\n");
+        return false;
     }
 
     m_compr_img = (compr_img_t *)calloc(1, sizeof(*m_compr_img));
@@ -64,12 +72,12 @@ bool PCSX::CDRIso::handlecbin(const char *isofile) {
     m_compr_img->block_shift = 0;
     m_compr_img->current_block = (unsigned int)-1;
 
-    m_compr_img->index_len = ciso_hdr.total_bytes / ciso_hdr.block_size;
+    m_compr_img->index_len = blocks;
     m_compr_img->index_table =
         (unsigned int *)malloc((m_compr_img->index_len + 1) * sizeof(m_compr_img->index_table[0]));
     if (m_compr_img->index_table == NULL) goto fail_io;
 
-    read_len = sizeof(m_compr_img->index_table[0]) * m_compr_img->index_len;
+    read_len = sizeof(m_compr_img->index_table[0]) * (m_compr_img->index_len + 1);
     ret = m_cdHandle->read(m_compr_img->index_table, read_len);
     if (ret != read_len) {
         PCSX::g_system->printf("failed to read index table\n");
@@ -84,6 +92,15 @@ bool PCSX::CDRIso::handlecbin(const char *isofile) {
     }
     if ((int64_t)index << ciso_hdr.align >= 0x80000000ll) {
         PCSX::g_system->printf("warning: ciso img too large, expect problems\n");
+    }
+
+    if (m_numtracks == 0) {
+        // The size of the file says nothing about the length of the disc.
+        m_numtracks = 1;
+        m_ti[1].type = TrackType::DATA;
+        m_ti[1].start = IEC60908b::MSF(0, 2, 0);
+        m_ti[1].length = IEC60908b::MSF(blocks);
+        m_ti[1].handle = m_cdHandle;
     }
 
     return true;

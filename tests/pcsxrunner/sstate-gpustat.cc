@@ -56,3 +56,11 @@ TEST(SaveStateGPU, DisplayModeRoundTrips) {
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
+
+// A save state carries a small picture of the screen, in both display depths.
+TEST(SaveStateGPU, Thumbnail) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-softgpu", "-dofile", "tests/lua/sstate-thumbnail.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}

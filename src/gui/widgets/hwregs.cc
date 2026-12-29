@@ -19,6 +19,7 @@
 
 #include "gui/widgets/hwregs.h"
 
+#include "core/psxcounters.h"
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
 #include "fmt/format.h"
@@ -275,10 +276,10 @@ void PCSX::Widgets::HWRegs::draw(PCSX::GUI* gui, PCSX::Memory* memory, const cha
     // Timer registers
     {
         for (unsigned t = 0; t < 3; t++) {
-            uint16_t base = 0x1100 + t * 0x10;
-            uint32_t count = readHWReg32(memory, base);
-            uint32_t mode = readHWReg32(memory, base + 4);
-            uint32_t target = readHWReg32(memory, base + 8);
+            auto& counters = g_emulator->m_counters;
+            uint32_t count = counters->peekCounter(t);
+            uint32_t mode = counters->peekMode(t);
+            uint32_t target = counters->readTarget(t);
 
             std::string timerStr = fmt::format("Timer {}: count={:04x} mode={:04x} target={:04x}###timer{}", t,
                                                count & 0xffff, mode & 0xffff, target & 0xffff, t);

@@ -25,6 +25,7 @@
 #include "gui/gui.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "support/strings-helpers.h"
 
 void PCSX::Widgets::NamedSaveStates::draw(GUI* gui, const char* title) {
     ImGui::SetNextWindowPos(ImVec2(520, 30), ImGuiCond_FirstUseEver);
@@ -46,10 +47,12 @@ void PCSX::Widgets::NamedSaveStates::draw(GUI* gui, const char* title) {
     // Create a button for each named save state
     ImGui::BeginChild("SaveStatesList", ImVec2(0, -footerHeight), true);
     auto saveStates = getNamedSaveStates(gui);
+    int row = 0;
     for (const auto& saveStatePair : saveStates) {
+        // The name can hold anything, ImGui's ### included, so it can't be the ID.
+        ImGui::PushID(row++);
         // The button is invisible so we can adjust the highlight separately
-        if (ImGui::InvisibleButton(saveStatePair.second.c_str(),
-                                   ImVec2(-FLT_MIN, glyphWidth + style.FramePadding.y * 2),
+        if (ImGui::InvisibleButton("##state", ImVec2(-FLT_MIN, glyphWidth + style.FramePadding.y * 2),
                                    ImGuiButtonFlags_PressedOnClick | ImGuiButtonFlags_PressedOnDoubleClick)) {
             // Copy the name to the input box
             strcpy(m_namedSaveNameString, saveStatePair.second.c_str());
@@ -71,6 +74,8 @@ void PCSX::Widgets::NamedSaveStates::draw(GUI* gui, const char* title) {
             ImVec2(ImGui::GetCurrentContext()->LastItemData.Rect.Min.x + style.FramePadding.y,
                    ImGui::GetCurrentContext()->LastItemData.Rect.Min.y + style.FramePadding.y),
             ImGui::GetColorU32(ImGuiCol_Text), saveStatePair.second.c_str());
+        m_thumbnail.tooltip(saveStatePair.first);
+        ImGui::PopID();
     }
     ImGui::EndChild();
 
@@ -100,10 +105,15 @@ void PCSX::Widgets::NamedSaveStates::draw(GUI* gui, const char* title) {
     ImGui::Separator();
 
     // Add various buttons based on whether a save state exists with that name
-    auto found = std::find_if(saveStates.begin(), saveStates.end(), [=](auto saveStatePair) {
-        return strlen(m_namedSaveNameString) > 0 &&
-               StringsHelpers::strcasecmp(m_namedSaveNameString, saveStatePair.second.c_str());
+    // The exact name goes first, as two names can differ only by their case on some file systems
+    auto found = std::find_if(saveStates.begin(), saveStates.end(), [this](const auto& saveStatePair) {
+        return saveStatePair.second == m_namedSaveNameString;
     });
+    if (found == saveStates.end()) {
+        found = std::find_if(saveStates.begin(), saveStates.end(), [this](const auto& saveStatePair) {
+            return StringsHelpers::strcasecmp(m_namedSaveNameString, saveStatePair.second.c_str());
+        });
+    }
     bool exists = found != saveStates.end();
 
     float width = ImGui::GetCurrentContext()->LastItemData.Rect.GetWidth();
@@ -151,10 +161,13 @@ std::vector<std::pair<std::filesystem::path, std::string>> PCSX::Widgets::NamedS
     std::error_code ec;
     std::filesystem::path save_path = gui->getSaveStateDir() / prefix;
     if (std::filesystem::exists(save_path, ec)) {
-        for (const auto& entry : std::filesystem::directory_iterator(save_path, ec)) {
-            if (entry.is_regular_file()) {
+        for (auto it = std::filesystem::directory_iterator(save_path, ec); it != std::filesystem::directory_iterator();
+             it.increment(ec)) {
+            const auto& entry = *it;
+            std::error_code fileError;
+            if (entry.is_regular_file(fileError)) {
                 std::string filename = entry.path().filename().string();
-                if (filename.rfind(postfix) == filename.length() - postfix.length()) {
+                if ((filename.length() > postfix.length()) && StringsHelpers::endsWith(filename, postfix)) {
                     std::string niceName = filename.substr(0, filename.length() - (postfix.length()));
                     // Only support names that fit within the character limit
                     if (niceName.length() < NAMED_SAVE_STATE_LENGTH_MAX) {

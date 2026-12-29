@@ -38,6 +38,7 @@ SOFTWARE.
 #include <vector>
 
 #include "lua/luafile.h"
+#include "lua/register-symbol.h"
 #include "support/wav.h"
 #include "supportpsx/vag.h"
 
@@ -159,15 +160,6 @@ bool vagEncodeFile(PCSX::LuaFFI::LuaFile* src, const LuaVagOptions* opts, PCSX::
     }
     return true;
 }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

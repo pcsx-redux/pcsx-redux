@@ -50,10 +50,10 @@ class PIOCart {
     uint32_t read32(uint32_t address) {
         // Do 4 8-bit reads
         uint32_t result = 0;
-        result = read8(address + 0) << 24;
-        result |= read8(address + 1) << 16;
-        result |= read8(address + 2) << 8;
-        result |= read8(address + 3) << 0;
+        result = uint32_t(read8(address + 0)) << 0;
+        result |= uint32_t(read8(address + 1)) << 8;
+        result |= uint32_t(read8(address + 2)) << 16;
+        result |= uint32_t(read8(address + 3)) << 24;
         return result;
     }
 

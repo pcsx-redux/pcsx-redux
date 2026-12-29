@@ -705,6 +705,23 @@ static void tsf_region_envtosecs(struct tsf_envelope* p, TSF_BOOL sustainIsGain)
 	else p->sustain = 1.0f - (p->sustain / 1000.0f);
 }
 
+// The records of a table give the index of their first record in the next one, and the terminal record ends the last range.
+// tsf_load_presets walks these ranges, and reads one bag past the end of a range of bags.
+static int tsf_hydra_valid(const struct tsf_hydra *hydra)
+{
+	int i;
+	if (hydra->phdrNum < 1 || hydra->pbagNum < 1 || hydra->instNum < 1 || hydra->ibagNum < 1 || hydra->shdrNum < 1) return 0;
+	#define CheckRanges(table, field, next, limit) \
+		for (i = 0; i < hydra->table##Num; i++) \
+			if (hydra->table##s[i].field > hydra->next##Num - limit || (i && hydra->table##s[i].field < hydra->table##s[i - 1].field)) return 0;
+	CheckRanges(phdr, presetBagNdx, pbag, 1)
+	CheckRanges(pbag, genNdx, pgen, 0)
+	CheckRanges(inst, instBagNdx, ibag, 1)
+	CheckRanges(ibag, instGenNdx, igen, 0)
+	#undef CheckRanges
+	return 1;
+}
+
 static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int fontSampleCount)
 {
 	enum { GenInstrument = 41, GenKeyRange = 43, GenVelRange = 44, GenSampleID = 53 };
@@ -747,7 +764,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 				if (ppgen->genOper == GenKeyRange) { plokey = ppgen->genAmount.range.lo; phikey = ppgen->genAmount.range.hi; continue; }
 				if (ppgen->genOper == GenVelRange) { plovel = ppgen->genAmount.range.lo; phivel = ppgen->genAmount.range.hi; continue; }
 				if (ppgen->genOper != GenInstrument) continue;
-				if (ppgen->genAmount.wordAmount >= hydra->instNum) continue;
+				if (ppgen->genAmount.wordAmount >= hydra->instNum - 1) continue;
 				pinst = hydra->insts + ppgen->genAmount.wordAmount;
 				for (pibag = hydra->ibags + pinst->instBagNdx, pibagEnd = hydra->ibags + pinst[1].instBagNdx; pibag != pibagEnd; pibag++)
 				{
@@ -756,7 +773,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 					{
 						if (pigen->genOper == GenKeyRange) { ilokey = pigen->genAmount.range.lo; ihikey = pigen->genAmount.range.hi; continue; }
 						if (pigen->genOper == GenVelRange) { ilovel = pigen->genAmount.range.lo; ihivel = pigen->genAmount.range.hi; continue; }
-						if (pigen->genOper == GenSampleID && ihikey >= plokey && ilokey <= phikey && ihivel >= plovel && ilovel <= phivel) preset->regionNum++;
+						if (pigen->genOper == GenSampleID && pigen->genAmount.wordAmount < hydra->shdrNum && ihikey >= plokey && ilokey <= phikey && ihivel >= plovel && ilovel <= phivel) preset->regionNum++;
 					}
 				}
 			}
@@ -786,7 +803,8 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 				{
 					struct tsf_region instRegion;
 					tsf_u16 whichInst = ppgen->genAmount.wordAmount;
-					if (whichInst >= hydra->instNum) continue;
+					hadGenInstrument = 1; //even if it is skipped, or it would count as a global zone
+					if (whichInst >= hydra->instNum - 1) continue;
 
 					tsf_region_clear(&instRegion, TSF_FALSE);
 					pinst = &hydra->insts[whichInst];
@@ -800,6 +818,8 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 							if (pigen->genOper == GenSampleID)
 							{
 								struct tsf_hydra_shdr* pshdr;
+								hadSampleID = 1; //even if it is skipped, or it would count as a global zone
+								if (pigen->genAmount.wordAmount >= hydra->shdrNum) continue;
 
 								//preset region key and vel ranges are a filter for the zone regions
 								if (zoneRegion.hikey < presetRegion.lokey || zoneRegion.lokey > presetRegion.hikey) continue;
@@ -833,13 +853,15 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 								zoneRegion.sample_rate = pshdr->sampleRate;
 								if (zoneRegion.end && zoneRegion.end < fontSampleCount) zoneRegion.end++;
 								else zoneRegion.end = fontSampleCount;
+								if (zoneRegion.offset > zoneRegion.end) zoneRegion.offset = zoneRegion.end;
 								// A compressed sample left empty by tsf_decode_sf3_samples (rejected) plays nothing, whatever the offset generators say.
 								if ((pshdr->sampleType & 0x30) && pshdr->start == pshdr->end)
 									zoneRegion.offset = zoneRegion.end = zoneRegion.loop_start = zoneRegion.loop_end = fontSampleCount;
 
+								// The count above ignores the ranges of global zones, so it can differ from what is kept here.
+								if (region_index == preset->regionNum) continue;
 								preset->regions[region_index] = zoneRegion;
 								region_index++;
-								hadSampleID = 1;
 							}
 							else tsf_region_operator(&zoneRegion, pigen->genOper, &pigen->genAmount, TSF_NULL);
 						}
@@ -851,7 +873,6 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 						// Modulators (TODO)
 						//if (ibag->instModNdx < ibag[1].instModNdx) addUnsupportedOpcode("any modulator");
 					}
-					hadGenInstrument = 1;
 				}
 				else tsf_region_operator(&presetRegion, ppgen->genOper, &ppgen->genAmount, TSF_NULL);
 			}
@@ -863,6 +884,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 			if (ppbag == hydra->pbags + pphdr->presetBagNdx && !hadGenInstrument)
 				globalRegion = presetRegion;
 		}
+		preset->regionNum = region_index;
 	}
 	return 1;
 }
@@ -1445,6 +1467,10 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 		else stream->skip(stream->data, chunkList.size);
 	}
 	if (!hydra.phdrs || !hydra.pbags || !hydra.pmods || !hydra.pgens || !hydra.insts || !hydra.ibags || !hydra.imods || !hydra.igens || !hydra.shdrs)
+	{
+		//if (e) *e = TSF_INVALID_INCOMPLETE;
+	}
+	else if (!tsf_hydra_valid(&hydra))
 	{
 		//if (e) *e = TSF_INVALID_INCOMPLETE;
 	}

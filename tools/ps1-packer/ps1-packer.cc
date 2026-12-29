@@ -19,11 +19,14 @@
 
 #include "supportpsx/ps1-packer.h"
 
+#include <cstdlib>
+
 #include "args/args.hxx"
 #include "fmt/format.h"
 #include "support/file.h"
 #include "support/mem4g.h"
 #include "support/tool-args.h"
+#include "support/tool-output.h"
 #include "supportpsx/binloader.h"
 
 int main(int argc, char** argv) {
@@ -52,7 +55,7 @@ https://github.com/pcsx-redux/pcsx-redux/tree/main/tools/ps1-packer/
     const auto inputs = args::get(inputsList);
     const bool asksForHelp = args::get(helpFlag);
     const bool hasOutput = output.has_value();
-    const uint32_t tload = std::stoul(PCSX::ToolArgs::get(tloadFlag).value_or("0"), nullptr, 0);
+    const std::string tloadString = PCSX::ToolArgs::get(tloadFlag).value_or("0");
     const bool oneInput = inputs.size() == 1;
     const bool shell = args::get(shellFlag);
     const bool nokernel = args::get(nokernelFlag);
@@ -95,6 +98,13 @@ Valid input binary files can be in the following formats:
         return -1;
     }
 
+    char* tloadEnd = nullptr;
+    const unsigned long long tload = std::strtoull(tloadString.c_str(), &tloadEnd, 0);
+    if (tloadString.empty() || *tloadEnd || tload > 0xffffffff) {
+        fmt::print("Invalid address for -tload: {}\n", tloadString);
+        return -1;
+    }
+
     auto& input = inputs[0];
     PCSX::IO<PCSX::File> file(new PCSX::PosixFile(input));
     if (file->failed()) {
@@ -114,6 +124,10 @@ Valid input binary files can be in the following formats:
         fmt::print("File {} is invalid.\n", input);
         return -1;
     }
+    if (memory->actualSize() == 0) {
+        fmt::print("File {} has nothing to load.\n", input);
+        return -1;
+    }
 
     if (shell && (rom || datel)) {
         fmt::print("-shell can't be used with -rom or -datel: its reboot runs the cart's boot hook again.\n");
@@ -131,10 +145,11 @@ Valid input binary files can be in the following formats:
     options.resetstack = resetstack;
     options.tload = tload;
     options.nopad = nopad;
-    PCSX::IO<PCSX::File> out(new PCSX::PosixFile(output.value().c_str(), PCSX::FileOps::TRUNCATE));
+    PCSX::IO<PCSX::File> out(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     PCSX::PS1Packer::pack(new PCSX::SubFile(memory, memory->lowestAddress(), memory->actualSize()), out,
                           memory->lowestAddress(), info.pc.value_or(0), info.gp.value_or(0), info.sp.value_or(0),
                           options);
+    if (!PCSX::ToolOutput::write(output.value(), out.asA<PCSX::BufferFile>())) return -1;
 
     fmt::print(R"(
 Input file: {}

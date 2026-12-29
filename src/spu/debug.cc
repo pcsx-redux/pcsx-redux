@@ -423,7 +423,7 @@ void DrawTableAdsrVolume(SPU_CHANNELS_INFO channels, const float rowHeight) {
             ImGui::TableNextColumn();
             ImGui::Text("%i", data.get<exVolume>().value);
             ImGui::TableNextColumn();
-            ImGui::Text("%08X", data.get<exEnvelopeVol>().value);
+            ImGui::Text("%04X", data.get<exEnvelopeVol>().value & 0xffff);
             // @formatter:on
         }
         ImGui::EndTable();
@@ -446,7 +446,7 @@ void DrawTableReverb(SPU_CHANNELS_INFO channels, const float rowHeight) {
             ImGui::TableNextColumn();
             ImGui::Text("%i", data.get<Chan::Reverb>().value);
             ImGui::TableNextColumn();
-            ImGui::Text("%i", data.get<Chan::RVBActive>().value);
+            ImGui::Text("%i", data.get<Chan::Reverb>().value && data.get<Chan::On>().value);
             ImGui::TableNextColumn();
             ImGui::TableNextColumn();
             ImGui::TableNextColumn();

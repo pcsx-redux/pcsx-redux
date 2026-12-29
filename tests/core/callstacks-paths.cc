@@ -24,7 +24,6 @@
 #include <stdint.h>
 
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -33,24 +32,11 @@
 #include "core/psxemulator.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
+#include "tests/test-system.h"
 
 namespace {
 
-class TestSystem final : public PCSX::System {
-  public:
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-};
+using PCSX::Tests::TestSystem;
 
 class CallStackPaths : public ::testing::Test {
   protected:
@@ -121,4 +107,15 @@ TEST_F(ProfilerRevision, EveryClearBumpsIt) {
     uint64_t once = p.revision();
     p.clear();
     EXPECT_NE(p.revision(), once);
+}
+
+// The stacks are deleted, too: with ASan, a stack that is only taken out of the tree shows up as a leak.
+TEST_F(CallStackPaths, ResetDropsTheStacks) {
+    auto& cs = callStacks();
+    cs.offsetSP(0x801ffff0, -32);
+    cs.storeRA(0x801fffe8, 0x80010208);
+    ASSERT_TRUE(cs.hasCurrent());
+    PCSX::g_system->m_eventBus->signal(PCSX::Events::ExecutionFlow::Reset{true});
+    EXPECT_FALSE(cs.hasCurrent());
+    EXPECT_TRUE(cs.getCallstacks().empty());
 }

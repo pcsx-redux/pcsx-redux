@@ -19,7 +19,10 @@
 
 #include "supportpsx/psyq-obj.h"
 
+#include <fstream>
 #include <magic_enum/magic_enum_all.hpp>
+#include <map>
+#include <set>
 #include <vector>
 
 #include "support/djbhash.h"
@@ -55,7 +58,8 @@ std::unique_ptr<PsyqLnkFile> PsyqLnkFile::parse(PCSX::IO<PCSX::File> file, bool 
 
     vprint(":: Parsing file...\n");
     while (!file->eof()) {
-        uint8_t opcode = file->byte();
+        uint8_t opcode;
+        if (file->read(&opcode, 1) != 1) break;
         vprint("  :: Read opcode {} --> ", opcode);
         switch (opcode) {
             case (uint8_t)PsyqOpcode::END: {
@@ -704,6 +708,7 @@ bool PsyqLnkFile::writeElf(const std::string& prefix, const std::string& out, bo
 
     fmt::print("  :: Generating sections\n");
     for (auto& section : sectionsList) {
+        if (section.getFullSize() == 0) continue;
         bool success = section.generateElfSection(this, writer);
         if (!success) return false;
     }
@@ -731,7 +736,7 @@ bool PsyqLnkFile::writeElf(const std::string& prefix, const std::string& out, bo
     // Generate local symbols first
     for (auto& symbol : symbolsList) {
         if (symbol.symbolType == Symbol::Type::LOCAL) {
-            bool success = symbol.generateElfSymbol(this, stra, syma);
+            bool success = symbol.generateElfSymbol(this, writer, stra, syma);
             if (!success) return false;
         }
     }
@@ -741,7 +746,7 @@ bool PsyqLnkFile::writeElf(const std::string& prefix, const std::string& out, bo
     // Generate all other symbols afterwards
     for (auto& symbol : symbolsList) {
         if (symbol.symbolType != Symbol::Type::LOCAL) {
-            bool success = symbol.generateElfSymbol(this, stra, syma);
+            bool success = symbol.generateElfSymbol(this, writer, stra, syma);
             if (!success) return false;
         }
     }
@@ -761,11 +766,18 @@ bool PsyqLnkFile::writeElf(const std::string& prefix, const std::string& out, bo
     noteWriter.add_note(0x01, "pcsx-redux project", 0, 0);
     noteWriter.add_note(0x01, "https://github.com/grumpycoders/pcsx-redux", 0, 0);
 
-    writer.save(out);
+    std::ofstream stream(out, std::ios::out | std::ios::binary);
+    bool saved = writer.save(stream);
+    stream.close();
+    if (!saved || !stream) {
+        setElfConversionError("Couldn't write {}", out);
+        return false;
+    }
     return true;
 }
 
-bool PsyqLnkFile::Symbol::generateElfSymbol(PsyqLnkFile* psyq, ELFIO::string_section_accessor& stra,
+bool PsyqLnkFile::Symbol::generateElfSymbol(PsyqLnkFile* psyq, ELFIO::elfio& writer,
+                                            ELFIO::string_section_accessor& stra,
                                             ELFIO::symbol_section_accessor& syma) {
     ELFIO::Elf_Half elfSectionIndex = 0;
     bool isText = false;
@@ -782,6 +794,8 @@ bool PsyqLnkFile::Symbol::generateElfSymbol(PsyqLnkFile* psyq, ELFIO::string_sec
                                         name);
             return false;
         }
+        // An empty section only exists in the output when something is defined in it.
+        if (!section->generateElfSection(psyq, writer)) return false;
         elfSectionIndex = section->section->get_index();
         isText = section->isText();
         isWeak = symbolType != Type::EXPORTED;
@@ -803,7 +817,7 @@ bool PsyqLnkFile::Symbol::generateElfSymbol(PsyqLnkFile* psyq, ELFIO::string_sec
 }
 
 bool PsyqLnkFile::Section::generateElfSection(PsyqLnkFile* psyq, ELFIO::elfio& writer) {
-    if (getFullSize() == 0) return true;
+    if (section) return true;
     fmt::print("    :: Generating section {}\n", name);
     static const std::map<std::string, ELFIO::Elf_Xword> flagsMap = {
         {".text", ELFIO::SHF_ALLOC | ELFIO::SHF_EXECINSTR},
@@ -858,6 +872,10 @@ bool PsyqLnkFile::Section::generateElfRelocations(ElfRelocationPass pass, const 
                                                   ELFIO::string_section_accessor& stra,
                                                   ELFIO::symbol_section_accessor& syma) {
     if (relocations.size() == 0) return true;
+    if (!section) {
+        psyq->setElfConversionError("Section {} is empty but has relocations.", name);
+        return false;
+    }
     if (pass == ElfRelocationPass::PASS1) {
         rel_sec = writer.sections.add(fmt::format(".rel{}", name));
         rel_sec->set_type(ELFIO::SHT_REL);
@@ -873,144 +891,85 @@ bool PsyqLnkFile::Section::generateElfRelocations(ElfRelocationPass pass, const 
         if (!success) return false;
     }
 
-    // Pair any stray HI16 relocs with a previous matching one so that relocation addends are handled correctly
-    if (pass == ElfRelocationPass::PASS2) {
-        ELFIO::Elf_Xword num_relocs = rela.get_entries_num();
-        // Create a dummy type to represent a reloc, which is 8 bytes
-        using reloc_t = std::array<char, 8>;
-        // Get the pointer to the reloc table's data
-        const reloc_t* reloc_table = reinterpret_cast<const reloc_t*>(rel_sec->get_data());
-        // Allocate a buffer to hold a copy of the reloc table when modifying it
-        std::vector<reloc_t> reloc_table_copy(num_relocs);
-        // Vector to hold the true addend of each reloc table entry
-        std::vector<int32_t> reloc_addends(num_relocs);
-        // Copy the reloc table into the working buffer
-        std::copy_n(reloc_table, num_relocs, reloc_table_copy.begin());
+    if (pass == ElfRelocationPass::PASS2) pairHighRelocations(rela);
+    return true;
+}
 
-        // Lambda that finds a reloc from relocations given a type and offset, writing a reference to it to `out`
-        // Returns the index of the reloc in relocations if a reloc was found, -1 if not
-        auto find_reloc = [&](elf_mips_reloc_type type, uint32_t offset, int32_t& out) {
-            int idx = 0;
-            for (auto& cur_reloc : relocations) {
-                elf_mips_reloc_type corresponding_reloc_type = typeMap.at(cur_reloc.type);
-                if (cur_reloc.offset == offset && corresponding_reloc_type == (elf_mips_reloc_type)type) {
-                    out = cur_reloc.addend;
-                    return idx;
-                }
-                ++idx;
-            }
-            return -1;
-        };
+// The addend of a HI16 is only complete with the low half of its LO16, and the linker takes the next LO16 against the
+// same symbol for that. So every HI16 goes right before the first LO16 with its symbol and its full addend. Several
+// HI16 can share one LO16. One without any goes to the LO16 with the closest low half, the least likely to give it
+// a wrong carry.
+void PsyqLnkFile::Section::pairHighRelocations(ELFIO::relocation_section_accessor& rela) {
+    struct Entry {
+        ELFIO::Elf64_Addr offset;
+        ELFIO::Elf_Word symbol;
+        unsigned type;
+    };
+    using Target = std::pair<ELFIO::Elf_Word, int32_t>;
 
-        // Do an initial pass to get the full addend for each reloc
-        for (ELFIO::Elf_Xword reloc_idx = 0; reloc_idx < num_relocs; ++reloc_idx) {
-            ELFIO::Elf64_Addr offset;
-            ELFIO::Elf_Word symbol;
-            ELFIO::Elf_Word type;
-            ELFIO::Elf_Sxword fake_addend;  // Addend isn't encoded in the reloc, so this value is useless
-            rela.get_entry(reloc_idx, offset, symbol, type, fake_addend);
+    std::map<std::pair<unsigned, uint32_t>, int32_t> addends;
+    for (auto& relocation : relocations) {
+        addends.emplace(std::make_pair(unsigned(typeMap.at(relocation.type)), relocation.offset), relocation.addend);
+    }
 
-            // We need to correlate Relocation objects to elf reloc table entries in order to get full addends, since
-            // they're not in the same order
-            find_reloc((elf_mips_reloc_type)type, (uint32_t)offset, reloc_addends[reloc_idx]);
+    const ELFIO::Elf_Xword count = rela.get_entries_num();
+    std::vector<Entry> entries(count);
+    auto target = [&](const Entry& entry) {
+        return Target(entry.symbol, addends[std::make_pair(entry.type, uint32_t(entry.offset))]);
+    };
+    std::map<Target, std::vector<Entry>> highs;
+    std::set<Target> lows;
+    for (ELFIO::Elf_Xword i = 0; i < count; i++) {
+        auto& entry = entries[i];
+        ELFIO::Elf_Sxword ignored;
+        rela.get_entry(i, entry.offset, entry.symbol, entry.type, ignored);
+        if (entry.type == unsigned(elf_mips_reloc_type::R_MIPS_HI16)) highs[target(entry)].push_back(entry);
+        if (entry.type == unsigned(elf_mips_reloc_type::R_MIPS_LO16)) lows.insert(target(entry));
+    }
+
+    // The low half that `alone` can be put before, or lows.end() when its symbol has none.
+    auto closestLow = [&](const Target& alone) {
+        auto best = lows.end();
+        for (auto low = lows.lower_bound(Target(alone.first, INT32_MIN)); low != lows.end(); ++low) {
+            if (low->first != alone.first) break;
+            auto distance = [&](auto& it) { return std::abs(int16_t(it->second) - int16_t(alone.second)); };
+            if (best == lows.end() || distance(low) < distance(best)) best = low;
         }
-
-        // Check every entry to see if it's a stray HI16
-        for (ELFIO::Elf_Xword reloc_idx = 0; reloc_idx < num_relocs; ++reloc_idx) {
-            ELFIO::Elf64_Addr offset;
-            ELFIO::Elf_Word symbol;
-            ELFIO::Elf_Word type;
-            ELFIO::Elf_Sxword fake_addend;  // Addend isn't encoded in the reloc, so this value is useless
-            rela.get_entry(reloc_idx, offset, symbol, type, fake_addend);
-
-            // Check if this is a HI16
-            if ((elf_mips_reloc_type)type == elf_mips_reloc_type::R_MIPS_HI16) {
-                int32_t addend = reloc_addends[reloc_idx];  // The full 32 bit addend
-                bool stray_reloc;
-                if (reloc_idx + 1 >= num_relocs) {
-                    // Make sure that we don't overrun the reloc table
-                    stray_reloc = true;
-                } else {
-                    ELFIO::Elf_Xword checked_idx = reloc_idx + 1;
-                    ELFIO::Elf64_Addr checked_offset;
-                    ELFIO::Elf_Word checked_symbol;
-                    ELFIO::Elf_Word checked_type;
-                    ELFIO::Elf_Sxword checked_fake_addend;
-                    int32_t checked_addend;
-                    // Loop through relocs until we hit one that isn't identical to the current one or until we hit the
-                    // end of the symbol table
-                    do {
-                        rela.get_entry(checked_idx, checked_offset, checked_symbol, checked_type, checked_fake_addend);
-                        checked_addend = reloc_addends[checked_idx];
-                        ++checked_idx;
-                    } while (checked_idx + 1 < num_relocs &&
-                             (elf_mips_reloc_type)checked_type == elf_mips_reloc_type::R_MIPS_HI16 &&
-                             symbol == checked_symbol && addend == checked_addend);
-
-                    // Check if we ended up at a LO16 with the same symbol and full addend as the HI16
-                    // If so, then this HI16 (and any that we passed over) is paired correctly
-                    if ((elf_mips_reloc_type)checked_type == elf_mips_reloc_type::R_MIPS_LO16 &&
-                        symbol == checked_symbol && addend == checked_addend) {
-                        stray_reloc = false;
-                        // We can skip straight to the next reloc, as we've also verified all of the ones up the LO16 we
-                        // found
-                        reloc_idx = checked_idx + 1;
-                    } else {
-                        stray_reloc = true;
-                    }
-                }
-                if (stray_reloc) {
-                    // Find the matching LO16
-                    ELFIO::Elf_Xword checked_idx;
-                    ELFIO::Elf64_Addr checked_offset;
-                    ELFIO::Elf_Word checked_symbol;
-                    ELFIO::Elf_Word checked_type;
-                    ELFIO::Elf_Sxword checked_fake_addend;
-                    int32_t checked_addend;
-
-                    ELFIO::Elf_Xword matching_idx = -1;
-
-                    // Loop through relocs until we find a LO16 with a matching offset, symbol, and addend
-                    for (checked_idx = 0; checked_idx < num_relocs; ++checked_idx) {
-                        rela.get_entry(checked_idx, checked_offset, checked_symbol, checked_type, checked_fake_addend);
-                        checked_addend = reloc_addends[checked_idx];
-                        // Check if this is a LO16 that matches
-                        if (checked_symbol == symbol && checked_addend == addend &&
-                            (elf_mips_reloc_type)checked_type == elf_mips_reloc_type::R_MIPS_LO16) {
-                            matching_idx = checked_idx;
-                            break;
-                        }
-                    }
-
-                    if (matching_idx != -1) {
-                        if (matching_idx < reloc_idx) {
-                            // Move the HI16 backwards so it's before the LO16
-                            // This is effectively rotating the subset of the reloc table to the right
-                            //   so that the HI16 ends up at the start of the rotated output
-                            std::rotate(std::make_reverse_iterator(reloc_table_copy.begin() + reloc_idx + 1),
-                                        std::make_reverse_iterator(reloc_table_copy.begin() + reloc_idx),
-                                        std::make_reverse_iterator(reloc_table_copy.begin() + matching_idx));
-                            std::rotate(std::make_reverse_iterator(reloc_addends.begin() + reloc_idx + 1),
-                                        std::make_reverse_iterator(reloc_addends.begin() + reloc_idx),
-                                        std::make_reverse_iterator(reloc_addends.begin() + matching_idx));
-                        } else {
-                            // Shift the HI16 forwards so it's before the LO16
-                            // This is effectively rotating the subset of the reloc table to the left
-                            //   so that the HI16 ends up at the start of the rotated output
-                            std::rotate(reloc_table_copy.begin() + reloc_idx, reloc_table_copy.begin() + reloc_idx + 1,
-                                        reloc_table_copy.begin() + matching_idx);
-                            std::rotate(reloc_addends.begin() + reloc_idx, reloc_addends.begin() + reloc_idx + 1,
-                                        reloc_addends.begin() + matching_idx);
-                        }
-
-                        // Update the reloc table so that get_entry is valid for the next iteration
-                        rel_sec->set_data((char*)reloc_table_copy.data(), num_relocs * sizeof(reloc_t));
-                    }
-                }
+        return best;
+    };
+    std::map<Target, std::vector<Entry>> pending;
+    std::set<Target> unpaired;
+    for (auto& [wanted, list] : highs) {
+        auto low = lows.find(wanted);
+        if (low == lows.end()) {
+            for (auto& entry : list) {
+                fmt::print(stderr, "No low half for the relocation at {:08x}, the linked address can be off by 64kB\n",
+                           entry.offset);
             }
+            low = closestLow(wanted);
+        }
+        if (low == lows.end()) {
+            unpaired.insert(wanted);
+        } else {
+            auto& target = pending[*low];
+            target.insert(target.end(), list.begin(), list.end());
         }
     }
-    return true;
+
+    ELFIO::Elf_Xword out = 0;
+    auto emit = [&](const Entry& entry) { rela.set_entry(out++, entry.offset, entry.symbol, entry.type, 0); };
+    for (auto& entry : entries) {
+        if (entry.type == unsigned(elf_mips_reloc_type::R_MIPS_HI16)) {
+            if (unpaired.find(target(entry)) == unpaired.end()) continue;
+        } else if (entry.type == unsigned(elf_mips_reloc_type::R_MIPS_LO16)) {
+            auto high = pending.find(target(entry));
+            if (high != pending.end()) {
+                for (auto& waiting : high->second) emit(waiting);
+                pending.erase(high);
+            }
+        }
+        emit(entry);
+    }
 }
 
 bool PsyqLnkFile::Relocation::generateElf(ElfRelocationPass pass, const std::string& prefix, PsyqLnkFile* psyq,
@@ -1039,6 +998,10 @@ bool PsyqLnkFile::Relocation::generateElf(ElfRelocationPass pass, const std::str
             offset -= 0x2;
         }
         auto elfType = typeMap.find(type);
+        if (section->isBss() || (uint64_t(offset) + 4 > section->section->get_size())) {
+            psyq->setElfConversionError("Relocation at {:08x} is outside of section {}.", offset, section->name);
+            return false;
+        }
         // TODO get_entries_num to get the new entry index and insert the symbolOffset into a vector for referencing
         // later to be used for reloc pairing
         rela.add_entry(offset, elfSym, (unsigned char)elfType->second);
@@ -1131,6 +1094,8 @@ bool PsyqLnkFile::Relocation::generateElf(ElfRelocationPass pass, const std::str
         return true;
     };
     auto localSymbolReloc = [&, this](uint16_t sectionIndex, int32_t symbolOffset) {
+        // The symbol of the ELF relocation is the section, so the offset in it is the whole addend.
+        this->addend = symbolOffset;
         if (pass == ElfRelocationPass::PASS2) {
             skipped.skipped = true;
             return true;
@@ -1140,6 +1105,7 @@ bool PsyqLnkFile::Relocation::generateElf(ElfRelocationPass pass, const std::str
             psyq->setElfConversionError("Section {} not found in relocation", sectionIndex);
             return false;
         }
+        if (!section->generateElfSection(psyq, writer)) return false;
         constexpr bool useLocalSymOffsets = true;
         std::string symbolName =
             useLocalSymOffsets ? section->name : fmt::format("${}.rel{}@{:08x}", prefix, section->name, symbolOffset);
@@ -1201,40 +1167,8 @@ bool PsyqLnkFile::Relocation::generateElf(ElfRelocationPass pass, const std::str
                 // which means we need to alter the code's byte stream to
                 // compute the proper addend.
                 switch (type) {
-                    case PsyqRelocType::HI16: {
-                        bool success = simpleSymbolReloc(nullptr, elfSym);
-                        if (!success) return false;
-                        ELFIO::Elf_Xword size = section->section->get_size();
-                        const char* original = section->section->get_data();
-                        std::vector<uint8_t> sectionData(original, original + size);
-                        fmt::print("      :: Altering bytestream to account for HI symbol+addend relocation\n");
-                        if (addend < 0) {
-                            fmt::print("        :: Adjusting for negative addend\n");
-                            addend += 0x10000;
-                        }
-                        addend >>= 16;
-                        sectionData[offset + 0] = addend & 0xff;
-                        addend >>= 8;
-                        sectionData[offset + 1] = addend & 0xff;
-                        addend >>= 8;
-                        section->section->set_data(reinterpret_cast<const char*>(sectionData.data()), size);
-                        return true;
-                    }
-                    case PsyqRelocType::LO16: {
-                        bool success = simpleSymbolReloc(nullptr, elfSym);
-                        if (!success) return false;
-                        ELFIO::Elf_Xword size = section->section->get_size();
-                        const char* original = section->section->get_data();
-                        std::vector<uint8_t> sectionData(original, original + size);
-                        fmt::print("      :: Altering bytestream to account for LO symbol+addend relocation\n");
-                        sectionData[offset + 0] = addend & 0xff;
-                        addend >>= 8;
-                        sectionData[offset + 1] = addend & 0xff;
-                        addend >>= 8;
-                        section->section->set_data(reinterpret_cast<const char*>(sectionData.data()), size);
-                        return true;
-                    }
-                    // Handled already
+                    case PsyqRelocType::HI16:
+                    case PsyqRelocType::LO16:
                     case PsyqRelocType::REL32:
                     case PsyqRelocType::REL32_BE:
                     case PsyqRelocType::HI16_BE:

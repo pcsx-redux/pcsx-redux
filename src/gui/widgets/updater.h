@@ -19,6 +19,9 @@
 
 #pragma once
 
+#include <memory>
+#include <optional>
+
 #include "support/version.h"
 
 namespace PCSX {
@@ -33,9 +36,13 @@ class Updater {
     bool draw(GUI* gui);
 
   private:
+    void drawChangelog(GUI* gui);
+
     Update m_update;
     bool m_updateAvailable = false;
     bool m_updateDownloading = false;
+    // Null until the user asks for the list, empty until GitHub has answered. Shared with the request.
+    std::shared_ptr<std::optional<Update::Changelog>> m_changelog;
 };
 
 }  // namespace Widgets

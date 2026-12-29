@@ -395,7 +395,7 @@ uint8_t PCSX::MemoryCard::tickReadCommand(uint8_t value) {
         // Cases 8 through 135 overloaded to default operator below
         default:
             if (m_commandTicks >= 8 && m_commandTicks <= 135) {  // Stay here for 128 bytes
-                if (m_sector >= 1024) {
+                if ((m_sector >= 1024) || (m_dataOffset >= c_cardSize)) {
                     data_out = Responses::BadSector;
                 } else {
                     data_out = m_mcdData[m_dataOffset++];
@@ -467,7 +467,7 @@ uint8_t PCSX::MemoryCard::tickWriteCommand(uint8_t value) {
             if (m_commandTicks >= 5 && m_commandTicks <= 132) {
                 // Store data in temp buffer until checksum verified
                 // no idea if official cards did this, but why not.
-                m_tempBuffer[m_dataOffset] = value;
+                if (m_dataOffset < c_sectorSize) m_tempBuffer[m_dataOffset] = value;
 
                 // Calculate checksum
                 m_checksumOut ^= value;
@@ -506,7 +506,7 @@ uint8_t PCSX::MemoryCard::tickWriteCommand(uint8_t value) {
         case 135:  // 00h
             m_directoryFlag = Flags::DirectoryRead;
             data_out = Responses::GoodReadWrite;
-            memcpy(&m_mcdData[m_sector * 128], &m_tempBuffer, c_sectorSize);
+            if (m_sector < 1024) memcpy(&m_mcdData[m_sector * 128], &m_tempBuffer, c_sectorSize);
             m_savedToDisk = false;
             break;
     }

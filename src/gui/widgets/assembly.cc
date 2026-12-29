@@ -634,6 +634,7 @@ settings, otherwise debugging features may not work.)");
     footerHeight += heightSeparator * 2 + ImGui::GetTextLineHeightWithSpacing();
 
     if (m_region < 0 || m_region >= c_regionCount) m_region = 0;
+    m_numColumns = std::clamp(m_numColumns, 0, 32);
     const DisasmRegion& region = c_regions[m_region];
     uint8_t* const regionBuffer = m_memory->*region.buffer;
     const uint32_t pcPhys = m_registers->pc & 0x1fffffff;
@@ -817,7 +818,7 @@ settings, otherwise debugging features may not work.)");
                 }
                 std::string contextMenuID = fmt::format("assembly address menu {}", dispAddr);
                 if (ImGui::BeginPopupContextItem(contextMenuID.c_str())) {
-                    if (symbol) {
+                    if (symbol && symbol->first == dispAddr) {
                         if (ImGui::MenuItem(_("Remove symbol"))) {
                             cpu->m_symbols.erase(dispAddr);
                         }
@@ -889,7 +890,7 @@ settings, otherwise debugging features may not work.)");
                                 pm.registerPatch(dispAddr, PatchManager::Patch::Type::NOP);
                             }
                         } else {
-                            PatchManager::Patch& patch = pm.getPatch(patchIdx);
+                            const PatchManager::Patch& patch = pm.getPatch(patchIdx);
                             switch (patch.type) {
                                 case PatchManager::Patch::Type::Return:
                                     if (ImGui::MenuItem(_("Delete Return Patch"))) {

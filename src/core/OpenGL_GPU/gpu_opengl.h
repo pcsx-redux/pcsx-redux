@@ -31,7 +31,6 @@ class OpenGL_GPU final : public GPU {
     // Interface functions
     int initBackend(UI *) override;
     int shutdown() override;
-    uint32_t readStatusInternal() override;
     void setOpenGLContext() override;
     void vblank(bool fromGui) override;
     // This backend's vblank() touches no emulated state (no GPUSTAT toggle): it flushes the
@@ -49,7 +48,6 @@ class OpenGL_GPU final : public GPU {
     Slice getVRAM(Ownership) override;
     void partialUpdateVRAM(int x, int y, int w, int h, const uint16_t *pixels, PartialUpdateVram) override;
     void uploadVRAM(int x, int y, int w, int h, const uint16_t *pixels, PartialUpdateVram) override;
-    void restoreStatus(uint32_t status) { m_gpustat = status; }
 
   private:
     // Actual emulation stuff
@@ -91,9 +89,10 @@ class OpenGL_GPU final : public GPU {
 
     enum class TransferMode { CommandTransfer, VRAMTransfer };
 
-    uint32_t m_gpustat = 0x14802000;
     GUI *m_gui = nullptr;
+    // 0 = never, 1 = as GP0(E1h) bit 9 says, 2 = always.
     int m_useDither = 0;
+    bool ditherEnabled() const { return m_useDither == 2 || (m_useDither != 0 && (m_rectTexpage & 0x200)); }
 
     static constexpr int vramWidth = 1024;
     // The VRAM texture is always a full 1024x1024, whatever the fitment: the
@@ -110,7 +109,7 @@ class OpenGL_GPU final : public GPU {
     OpenGL::Texture m_vramTexture;
     OpenGL::Texture m_blankTexture;  // Black texture to display when the display is off
 
-    // We need non-MSAA copies of our texture & FBO when using multisampling
+    // Non-MSAA copies of our texture & FBO, for multisampling and for VRAM copies that overlap themselves
     OpenGL::Texture m_vramTextureNoMSAA;
     OpenGL::Framebuffer m_fboNoMSAA;
     Widgets::ShaderEditor m_shaderEditor = {"hw-renderer"};
@@ -143,7 +142,7 @@ class OpenGL_GPU final : public GPU {
     GLint m_blendFactorsLoc;
     GLint m_blendFactorsIfOpaqueLoc;
     GLint m_vramMaskYLoc;
-    GLint m_texpage2MBLoc;
+    GLint m_openBusLoc;
     // Set when the fitment or the GP1(09h) bank gate moves; the new sampling
     // mask is pushed from renderBatch(), which always runs with our context
     // current, rather than from the GP1 handler itself.
@@ -153,7 +152,7 @@ class OpenGL_GPU final : public GPU {
     bool m_updateDrawOffset = false;
     bool m_syncVRAM = true;
     uint32_t m_rectTexpage = 0;  // Rects have their own texpage settings
-    // NTSC 480i with GP0(E1h).10 (draw to display area) clear: drawing primitives and GP0(02h) do not
+    // 480i with GP0(E1h).10 (draw to display area) clear: drawing primitives and GP0(02h) do not
     // write the VRAM rows whose (y & 1) equals GPUSTAT.31 at the time they are drawn. updateSkipParity()
     // samples that before each drawing primitive and pushes it to the u_skipParity uniform, flushing the
     // batch first, when it changed. -1 skips nothing; s_skipParityUnknown matches nothing, so the next
@@ -197,6 +196,7 @@ class OpenGL_GPU final : public GPU {
     void resolveMSAA(GLint x, GLint y, GLint w, GLint h);
     void blitFromResolved(GLint srcX, GLint srcY, GLint dstX, GLint dstY, GLint w, GLint h);
     void vramConfigChanged() override { m_vramConfigDirty = true; }
+    void flushBatch() override { renderBatch(); }
     void pushVRAMConfig();
     void clearVRAM(float r, float g, float b, float a = 0.0);
     void updateDrawArea();
@@ -235,8 +235,8 @@ class OpenGL_GPU final : public GPU {
                          const int (&walkOrder)[3] = {0, 1, 2});
     void drawRect(int x, int y, int w, int h, uint32_t color);
     void drawRectTextured(int x, int y, int w, int h, uint32_t color, uint16_t clut, unsigned u, unsigned v);
-    void drawLine(int x0, int y0, uint32_t color0, int x1, int y1, uint32_t color1);
-    void drawPixel(int x, int y, uint32_t color);
+    void drawLine(int x0, int y0, uint32_t color0, int x1, int y1, uint32_t color1, uint16_t flags);
+    void drawPixel(int x, int y, uint32_t color, uint16_t flags);
 
     template <Transparency setting>
     void setTransparency();

@@ -34,6 +34,29 @@ SOFTWARE.
 #include "support/slice.h"
 #include "support/windowswrapper.h"
 
+std::filesystem::path PCSX::pathFromBytes(std::string_view bytes) {
+#ifdef _WIN32
+    if (bytes.empty()) return {};
+    auto convert = [&bytes](UINT codePage, DWORD flags) -> std::wstring {
+        int needed = MultiByteToWideChar(codePage, flags, bytes.data(), int(bytes.size()), nullptr, 0);
+        if (needed <= 0) return {};
+        std::wstring ret(needed, L'\0');
+        MultiByteToWideChar(codePage, flags, bytes.data(), int(bytes.size()), ret.data(), needed);
+        return ret;
+    };
+    auto wide = convert(CP_UTF8, MB_ERR_INVALID_CHARS);
+    if (!wide.empty()) return wide;
+    // Not CP_ACP, which our manifest turns into UTF-8.
+    DWORD codePage = 0;
+    GetLocaleInfoEx(LOCALE_NAME_SYSTEM_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER,
+                    reinterpret_cast<LPWSTR>(&codePage), sizeof(codePage) / sizeof(wchar_t));
+    if ((codePage == 0) || (codePage == CP_UTF8)) codePage = 1252;
+    return convert(codePage, 0);
+#else
+    return bytes;
+#endif
+}
+
 std::optional<bool> PCSX::File::isEquivalent(PCSX::IO<PCSX::File> other) {
     if (other.holds(this)) return true;
     return std::nullopt;
@@ -275,20 +298,37 @@ PCSX::PosixFile::PosixFile(const char *filename, FileOps::ReadWrite) : File(RW_S
 }
 #endif
 
+// A long is 32 bits on Windows, so fseek and ftell stop at 2GB there.
+int PCSX::PosixFile::seekHandle(int64_t pos, int wheel) {
+#ifdef _WIN32
+    return _fseeki64(m_handle, pos, wheel);
+#else
+    return fseek(m_handle, pos, wheel);
+#endif
+}
+
+int64_t PCSX::PosixFile::tellHandle() {
+#ifdef _WIN32
+    return _ftelli64(m_handle);
+#else
+    return ftell(m_handle);
+#endif
+}
+
 ssize_t PCSX::PosixFile::rSeek(ssize_t pos, int wheel) {
     if (failed()) throw std::runtime_error("Invalid file");
     ssize_t ret = 0;
     switch (wheel) {
         case SEEK_SET:
         case SEEK_END:
-            ret = fseek(m_handle, pos, wheel);
+            ret = seekHandle(pos, wheel);
             break;
         case SEEK_CUR:
-            ret = fseek(m_handle, pos + m_ptrR, SEEK_SET);
+            ret = seekHandle(pos + m_ptrR, SEEK_SET);
             break;
     }
     if (ret < 0) throw std::runtime_error("Error seeking file...");
-    m_ptrR = ftell(m_handle);
+    m_ptrR = tellHandle();
     m_atReadPtr = true;
     return m_ptrR;
 }
@@ -299,30 +339,30 @@ ssize_t PCSX::PosixFile::wSeek(ssize_t pos, int wheel) {
     switch (wheel) {
         case SEEK_SET:
         case SEEK_END:
-            ret = fseek(m_handle, pos, wheel);
+            ret = seekHandle(pos, wheel);
             break;
         case SEEK_CUR:
-            ret = fseek(m_handle, pos + m_ptrW, SEEK_SET);
+            ret = seekHandle(pos + m_ptrW, SEEK_SET);
             break;
     }
     if (ret < 0) throw std::runtime_error("Error seeking file...");
-    m_ptrW = ftell(m_handle);
+    m_ptrW = tellHandle();
     m_atReadPtr = false;
     return m_ptrW;
 }
 
 size_t PCSX::PosixFile::size() {
     if (failed()) throw std::runtime_error("Invalid file");
-    ssize_t ret = fseek(m_handle, 0, SEEK_END);
+    ssize_t ret = seekHandle(0, SEEK_END);
     if (ret < 0) throw std::runtime_error("Can't seek file...");
     m_atReadPtr = false;
-    return ftell(m_handle);
+    return tellHandle();
 }
 
 ssize_t PCSX::PosixFile::read(void *dest, size_t size) {
     if (failed()) throw std::runtime_error("Invalid file");
     if (feof(m_handle)) return -1;
-    ssize_t ret = fseek(m_handle, m_ptrR, SEEK_SET);
+    ssize_t ret = seekHandle(m_ptrR, SEEK_SET);
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     ret = fread(dest, 1, size, m_handle);
     if (ret < 0) throw std::runtime_error("Error reading file...");
@@ -333,7 +373,7 @@ ssize_t PCSX::PosixFile::read(void *dest, size_t size) {
 
 ssize_t PCSX::PosixFile::write(const void *src, size_t size) {
     if (failed()) throw std::runtime_error("Invalid file");
-    ssize_t ret = fseek(m_handle, m_ptrW, SEEK_SET);
+    ssize_t ret = seekHandle(m_ptrW, SEEK_SET);
     if (ret < 0) throw std::runtime_error("Error seeking file...");
     ret = fwrite(src, 1, size, m_handle);
     m_atReadPtr = false;

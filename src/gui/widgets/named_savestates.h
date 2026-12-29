@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "gui/widgets/savestate_thumbnail.h"
 #include "imgui.h"
 
 namespace PCSX {
@@ -56,6 +57,7 @@ class NamedSaveStates {
     bool deleteSaveState(GUI* gui, std::filesystem::path saveStatePath);
 
     char m_namedSaveNameString[NAMED_SAVE_STATE_LENGTH_MAX] = "";
+    SaveStateThumbnail m_thumbnail;
 };
 
 }  // namespace Widgets

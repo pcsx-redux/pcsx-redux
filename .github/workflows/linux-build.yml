@@ -62,7 +62,7 @@ jobs:
           apt install -y jq
       - name: Build OpenPSK
         run: |
-          apt install -y gcc-arm-none-eabi
+          apt install -y --no-install-recommends gcc-arm-none-eabi
           make -C src/pocketstation/openpsk
       - name: Packaging
         env:

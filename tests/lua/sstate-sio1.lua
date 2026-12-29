@@ -110,6 +110,8 @@ local function readings(base)
         local a = base - 0x80000000 + i * 2
         r[#r + 1] = bytes[a] + bytes[a + 1] * 256
     end
+    -- STAT bits 11 and up are the baud timer, which moves between reads: sio-baud-timer.lua has it.
+    for _, i in ipairs({ 1, 7, 9, 11, 13 }) do r[i] = bit.band(r[i], 0x7ff) end
     return {
         stat = r[1],
         mode = r[2],

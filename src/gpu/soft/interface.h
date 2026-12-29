@@ -35,7 +35,6 @@ namespace SoftGPU {
 class impl final : public GPU, private SoftRenderer {
     int32_t initBackend(UI *) override;
     int32_t shutdown() override;
-    uint32_t readStatusInternal() override;
     void vblank(bool fromGui) override;
     void presentFromGui() override;
     bool configure() override;
@@ -81,8 +80,6 @@ class impl final : public GPU, private SoftRenderer {
         }
     }
 
-    void restoreStatus(uint32_t status) override;
-
     void updateDisplay(bool fromGui);
     void initDisplay();
     void doBufferSwap(bool fromGui);
@@ -102,6 +99,18 @@ class impl final : public GPU, private SoftRenderer {
             ret.copy(m_vram16, 1024 * 1024 * 2);
         }
         return ret;
+    }
+
+    // Nothing draws after the sync until this thread hands over more to draw.
+    Slice peekVRAM() override {
+        m_queue.sync();
+        Slice ret;
+        ret.borrow(m_vram16, 1024 * 1024 * 2);
+        return ret;
+    }
+
+    void endOfList() override {
+        if (m_queue.running()) m_queue.publish();
     }
 
     void partialUpdateVRAM(int x, int y, int w, int h, const uint16_t *pixels, PartialUpdateVram) override {
@@ -149,7 +158,8 @@ class impl final : public GPU, private SoftRenderer {
         }
     }
 
-    virtual ScreenShot takeScreenShot() override;
+    // Takes the depth the display is drawn with, which follows GP1(08h) at the next vblank.
+    ScreenShot takeScreenShot() override { return GPU::takeScreenShot(m_softDisplay.RGB24); }
 
     GLuint m_vramTexture16;
     GLuint m_vramTexture24;
@@ -192,7 +202,7 @@ class impl final : public GPU, private SoftRenderer {
     }
     template <Shading shading, Shape shape, Textured textured, Blend blend, Modulation modulation>
     void dispatchPoly(Poly<shading, shape, textured, blend, modulation> *);
-    // NTSC 480i with GP0(E1h).10 (draw to display area) clear: drawing primitives and GP0(02h) do not
+    // 480i with GP0(E1h).10 (draw to display area) clear: drawing primitives and GP0(02h) do not
     // write the VRAM rows whose (y & 1) equals GPUSTAT.31 at the time they are drawn. updateSkipParity()
     // samples that on this thread before each drawing primitive is dispatched, and forwards it to the
     // renderer's m_skipParity when it changed. m_pushedSkipParity is this thread's view of the renderer
@@ -215,10 +225,6 @@ class impl final : public GPU, private SoftRenderer {
         dispatch(prim);
     }
     void texturePageStatus(GPU::TPage &tpage);
-    // A textured polygon's texpage only loads GPUSTAT bits 0-8; bits 9 and 10 (dither, drawing to the
-    // display area) keep their GP0(E1h) values, measured on v0 and v2 GPUs.
-    void polygonTexturePageStatus(const GPU::TPage &tpage);
-    void maskBitStatus(const GPU::MaskBit &mask);
     // The emulation thread's copy of SoftRenderer::m_ditherMode, which decides whether a textured polygon's
     // texpage gets its dither bit forced. It follows the same rule over the same texpage sequence.
     bool m_statusDitherMode = false;

@@ -19,6 +19,7 @@
 
 #include "core/commandline.h"
 
+#include <filesystem>
 #include <initializer_list>
 #include <stdexcept>
 #include <vector>
@@ -129,6 +130,16 @@ TEST(CommandLine, UnknownFlag) {
     auto args = parse({"-lodaexe", "a.ps-exe"});
     EXPECT_EQ(args.status(), PCSX::CommandLine::Status::Error);
     EXPECT_NE(args.message().find("lodaexe"), std::string::npos) << args.message();
+}
+
+TEST(CommandLine, PortablePathIsAbsolute) {
+    const auto portablePath = [](std::initializer_list<const char*> argv) {
+        return std::filesystem::path(PCSX::Arguments(parse(argv)).getPortablePath());
+    };
+    EXPECT_EQ(portablePath({"-portable"}), "");
+    const auto expected = std::filesystem::current_path() / "some" / "dir";
+    EXPECT_EQ(portablePath({"-portable", "some/dir"}), expected);
+    EXPECT_EQ(portablePath({"-portable", expected.string().c_str()}), expected);
 }
 
 TEST(CommandLine, StrayArgument) {

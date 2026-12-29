@@ -19,9 +19,11 @@
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "core/system.h"
 #include "json.hpp"
@@ -43,6 +45,11 @@ class UI {
     virtual void close() = 0;
     virtual void update(bool vsync = false) = 0;
 
+    // Puts a disc image in the drive, which can be an archive with one or several in it.
+    void openDiscImage(const std::filesystem::path &path);
+    // The same with an archive which may not have any disc. Returns false in that case.
+    bool openArchivedDisc(const std::filesystem::path &archive);
+
     struct {
         bool empty() const { return filename.empty(); }
         void set(const PCSX::u8string &newfilename) {
@@ -55,6 +62,9 @@ class UI {
         }
         PCSX::u8string &&get() { return std::move(filename); }
         bool hasToPause() { return pauseAfterLoad; }
+        // The emulator runs until the file is loaded, and pauses then.
+        bool loadingToPause() const { return !empty() && pauseAfterLoad; }
+        void dontPause() { pauseAfterLoad = false; }
         bool forcePsExe = false;
 
       private:
@@ -63,6 +73,11 @@ class UI {
     } m_exeToLoad;
 
   protected:
+    static void mountDisc(const std::filesystem::path &path);
+    static void swapDisc(const std::filesystem::path &path);
+    // Without anybody to ask, the first one it is.
+    virtual void pickDisc(std::vector<std::filesystem::path> &&discs);
+
     using json = nlohmann::json;
     json m_settingsJson;
     EventBus::Listener m_listener;

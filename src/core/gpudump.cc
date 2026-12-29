@@ -243,6 +243,7 @@ bool PCSX::GPUDumpPlayer::load(IO<File> file) {
     m_logger.setOwner(m_gpu.get());
     // No UI: a detached GPU must not draw into the main window. Callers read its VRAM instead.
     m_gpu->init(nullptr);
+    m_gpu->setDither(g_emulator->settings.get<Emulator::SettingDither>());
     rewind();
     GPUDumpReader::Packet packet;
     while (m_reader.next(packet)) {
@@ -261,7 +262,7 @@ void PCSX::GPUDumpPlayer::rewind() {
     m_gpu->writeStatus(0x00000000);
     m_gpu->clearVRAM();
     // The player's GPU has no beam of its own; GPUSTAT.31 comes from the dump's field packets.
-    // A dump recorded before field packets existed has none, and keeps the live value.
+    // Until the first one, and all through a dump that has none, no rows are skipped.
     m_gpu->m_fieldOverride = -1;
     GPUDumpReader::Packet packet;
     // Everything before the trace begin marker is state restoration. A dump without one starts live.

@@ -209,3 +209,24 @@ function TestCompression:test_sixteen_bit_literals_roundtrip()
         lu.assertEquals(wide:decode(wide:encode(plain), #plain), plain)
     end
 end
+
+function TestCompression:test_ucl_overlap_margin()
+    local text = string.rep('the quick brown fox jumps over the lazy dog. ', 1000)
+    local packed = PCSX.Misc.uclPack(text)
+    lu.assertTrue(packed.size < #text)
+    local margin = PCSX.Misc.uclGetOverlapMargin(packed, #text)
+    lu.assertTrue(margin > 0)
+    lu.assertTrue(margin < 64)
+
+    -- Literals only: the reader stays ahead by itself, so the extra room is what the data grew by.
+    local noise = {}
+    local x = 0x1234
+    for i = 1, 65536 do
+        x = (x * 1103 + 12345) % 1048573
+        noise[i] = string.char(math.floor(x / 256) % 256)
+    end
+    noise = table.concat(noise)
+    packed = PCSX.Misc.uclPack(noise)
+    lu.assertTrue(packed.size > #noise)
+    lu.assertEquals(PCSX.Misc.uclGetOverlapMargin(packed, #noise), packed.size - #noise)
+end

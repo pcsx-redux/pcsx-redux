@@ -21,6 +21,7 @@
 
 #include "gui/gui.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 #include "thorvg/inc/thorvg.h"
 #include "thorvg/src/bindings/capi/thorvg_capi.h"
 
@@ -32,15 +33,6 @@ void tvgReduxDrawBezierArrow(PCSX::GUI* gui, float width, ImVec2 p1, ImVec2 c1, 
                              float ig, float ib, float ia, float or_, float og, float ob, float oa) {
     gui->drawBezierArrow(width, p1, c1, c2, p2, {ir, ig, ib, ia}, {or_, og, ob, oa});
 }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

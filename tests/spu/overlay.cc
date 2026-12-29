@@ -24,8 +24,8 @@
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "spu/adpcm.h"
 #include "spu/samplepitch.h"
+#include "supportpsx/adpcm.h"
 #include "supportpsx/rootkey.h"
 #include "supportpsx/sf2.h"
 #include "supportpsx/spusample.h"
@@ -139,6 +139,52 @@ TEST(SPUOverlay, LoopWraps) {
     EXPECT_EQ(out, (std::vector<int32_t>{0, 100, 200, 300, 400, 500, 200, 300, 400, 500, 200, 300}));
 }
 
+// A pitch written shortly after the voice's turn takes back the step it had made with the old one.
+TEST(SPUOverlay, StepsAreTakenBack) {
+    auto once = pack({ramp("0000000000000001", 4)});
+    PCSX::SPU::OverlayVoice voice;
+    voice.start(once, once->find(1, 16));
+    for (int i = 0; i < 4; i++) EXPECT_EQ(voice.next(0x10000), i * 100);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 300);
+    // After it has ended too, by as much as it went on since.
+    for (int i = 0; i < 3; i++) voice.next(0x10000);
+    EXPECT_EQ(voice.next(0), 0);
+    voice.advance(-0x20000);
+    EXPECT_EQ(voice.next(0), 0);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 300);
+
+    auto s = ramp("0000000000000001", 6);
+    s.loops = true;
+    s.loopStart = 2;
+    s.loopEnd = 6;
+    auto loop = pack({s});
+    voice.start(loop, loop->find(1, 16));
+    for (int i = 0; i < 2; i++) voice.next(0x10000);
+    // In the part before the loop it is only the way back.
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0x10000), 100);
+    for (int i = 2; i < 6; i++) EXPECT_EQ(voice.next(0x10000), i * 100);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 500);
+
+    // A loop from the start on, and one shorter than the step.
+    s.loopStart = 0;
+    loop = pack({s});
+    voice.start(loop, loop->find(1, 16));
+    for (int i = 0; i < 6; i++) voice.next(0x10000);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 500);
+    s.loopStart = 4;
+    s.loopEnd = 5;
+    loop = pack({s});
+    voice.start(loop, loop->find(1, 16));
+    for (int i = 0; i < 8; i++) voice.next(0x10000);
+    voice.advance(-0x38000);
+    EXPECT_EQ(voice.next(0), 400);
+}
+
 TEST(SPUOverlay, ReplacementIsTunedAgainstTheOriginal) {
     // An exported sample comes back with the root key and correction the export measured, and
     // the original measures the same note, so it plays unchanged: 300 Hz is note 62.37,
@@ -184,12 +230,12 @@ TEST(SPUSamplePitch, LoopDecodeKeepsTheFilterHistory) {
     EXPECT_EQ(pcm.size() % c_samplesPerBlock, 0u);
 
     // Reference: one decoder walking blocks 0, 1, 2, 1, 2, ...
-    PCSX::SPU::AdpcmDecoder decoder;
-    decoder.reset();
+    std::array<int32_t, 2> history = {};
     std::vector<int16_t> expected;
     for (unsigned b = 0; expected.size() < pcm.size(); b = b == 2 ? 1 : b + 1) {
-        decoder.decodeBlock(ram.data() + start + b * c_blockSize);
-        while (!decoder.bufferExhausted()) expected.push_back(int16_t(std::clamp(decoder.takeSample(), -32768, 32767)));
+        int16_t samples[c_samplesPerBlock];
+        PCSX::ADPCM::Decoder::decodeSPUSamples(ram.data() + start + b * c_blockSize, history, samples);
+        expected.insert(expected.end(), std::begin(samples), std::end(samples));
     }
     EXPECT_EQ(pcm, expected);
 

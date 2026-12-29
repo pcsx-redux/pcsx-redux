@@ -25,6 +25,7 @@
 #include <functional>
 #endif
 
+#include <algorithm>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -53,6 +54,7 @@
 #include "support/binpath.h"
 #include "support/uvfile.h"
 #include "support/version.h"
+#include "support/zip.h"
 #include "tracy/Tracy.hpp"
 
 static PCSX::UI *s_ui;
@@ -197,6 +199,18 @@ struct Cleaner {
 
 void handleSignal(int signal) { PCSX::g_system->quit(-1); }
 
+// A file in a zip archive, as in "game.zip/game.cue". A directory can also be the archive itself.
+static bool isInArchive(const std::filesystem::path &path, bool directory) {
+    if (directory) {
+        auto archive = PCSX::ArchiveDirectory::open(path);
+        return archive && archive->exists();
+    }
+    auto member = PCSX::splitMemberPath(path);
+    if (!member) return false;
+    PCSX::ZipArchive archive(PCSX::IO<PCSX::File>(new PCSX::PosixFile(member->archive)));
+    return !archive.failed() && archive.locate(member->name);
+}
+
 // Files given on the command line are otherwise only opened much later, and a missing one
 // is either silently replaced (bios), or merely logged (iso, exe). Check them up front instead.
 // Memory cards are created on demand, and dofile goes through the archive lookup, so neither
@@ -204,7 +218,7 @@ void handleSignal(int signal) { PCSX::g_system->quit(-1); }
 static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
     bool ok = true;
     std::string messages;
-    auto checkPath = [&args, &ok, &messages](const char *name, bool directory) {
+    auto checkPath = [&args, &ok, &messages](const char *name, bool directory, bool inArchives) {
         for (auto value : args.values(name)) {
             if (value.empty()) continue;
             std::string str(value);
@@ -212,7 +226,7 @@ static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
             std::filesystem::path path = PCSX::u8string(MAKEU8(str.c_str()));
             bool found =
                 directory ? std::filesystem::is_directory(path, ec) : std::filesystem::is_regular_file(path, ec);
-            if (found) continue;
+            if (found || (inArchives && isInArchive(path, directory))) continue;
             ok = false;
             std::string message;
             if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory) {
@@ -224,12 +238,15 @@ static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
             messages += message;
         }
     };
-    for (auto name : {"bios", "iso", "loadiso", "disk", "loadexe", "exe", "archive"}) checkPath(name, false);
-    checkPath("pcdrvbase", true);
+    for (auto name : {"bios", "archive"}) checkPath(name, false, false);
+    for (auto name : {"iso", "loadiso", "disk", "loadexe", "exe"}) checkPath(name, false, true);
+    checkPath("pcdrvbase", true, true);
 #if defined(_WIN32) || defined(_WIN64)
     // A plain GUI launch (no -stdout / -no-ui / -cli) has no console, so the stderr output above
-    // goes nowhere and the process would otherwise just exit with no visible trace of why.
-    if (!ok && GetConsoleWindow() == NULL) {
+    // goes nowhere and the process would otherwise just exit with no visible trace of why. A service has none
+    // with any of the three, and nobody there to close a message box.
+    const bool headless = args.has("stdout") || args.has("no-ui") || args.has("cli");
+    if (!ok && !headless && GetConsoleWindow() == NULL) {
         MessageBoxA(NULL, messages.c_str(), "pcsx-redux", MB_ICONERROR | MB_OK);
     }
 #endif
@@ -506,7 +523,7 @@ int pcsxMain(int argc, char **argv) {
     std::filesystem::path isoToOpen = args.value("iso", "");
     if (isoToOpen.empty()) isoToOpen = args.value("loadiso", "");
     if (isoToOpen.empty()) isoToOpen = args.value("disk", "");
-    if (!isoToOpen.empty()) emulator->m_cdrom->setIso(new PCSX::CDRIso(isoToOpen));
+    if (!isoToOpen.empty()) s_ui->openDiscImage(isoToOpen);
     emulator->m_cdrom->parseIso();
 
     // After settings are loaded, we're fine setting the SPU part of the emulation.
@@ -648,11 +665,14 @@ runner.init({
             // Before going into the main loop, let's first load all of the Lua files
             // from the command-line specified using the -dofile switch.
             auto archives = args.values("archive");
+            bool hasDisc = args.has("iso") || args.has("loadiso") || args.has("disk");
             for (auto &archive : archives) {
                 PCSX::IO<PCSX::File> file = new PCSX::PosixFile(archive);
                 if (file->failed()) {
                     throw std::runtime_error(fmt::format("Couldn't load file {}", archive));
                 }
+                // Before the archive's own autoexec.lua, which may want another one.
+                if (!hasDisc) hasDisc = s_ui->openArchivedDisc(archive);
                 PCSX::LuaFFI::addArchive(*L, file);
             }
             auto dofiles = args.values("dofile");
@@ -764,17 +784,54 @@ runner.init({
                 constexpr int c_maxFramesPerCallback = 8;
                 // Catching up runs several emulated frames in one callback, but only while the
                 // callback stays short: on a machine that cannot emulate a frame in a display
-                // frame, eight in a row held the page for hundreds of milliseconds.
-                constexpr double c_callbackBudgetMs = 12.0;
+                // frame, eight in a row held the page for hundreds of milliseconds. Short is most of
+                // a display frame, since a browser saving power or a 30 Hz display calls half as
+                // often and needs two frames from each call. One missed refresh doubles the gap between
+                // two calls, so it takes several long gaps in a row, none of them after a busy call, to
+                // believe in a slower display.
+                constexpr double c_minBudgetMs = 12.0;
+                constexpr double c_maxDisplayFrameMs = 50.0;
+                constexpr unsigned c_longGaps = 8;
+                static double s_displayFrameMs = 1000.0 / 60.0;
+                static double s_shortestLongGap = c_maxDisplayFrameMs;
+                static unsigned s_longGaps = 0;
+                static double s_lastStart = 0.0;
+                static double s_lastEnd = 0.0;
                 const double callbackStart = emscripten_get_now();
+                const double sinceLast = callbackStart - s_lastStart;
+                const bool longGap = sinceLast > s_displayFrameMs && sinceLast < c_maxDisplayFrameMs &&
+                                     (s_lastEnd - s_lastStart) < sinceLast / 2.0;
+                if (longGap) s_shortestLongGap = std::min(s_shortestLongGap, sinceLast);
+                if (longGap && ++s_longGaps == c_longGaps) {
+                    s_displayFrameMs = s_shortestLongGap;
+                } else if (sinceLast < s_displayFrameMs) {
+                    s_displayFrameMs = sinceLast;
+                }
+                if (!longGap || s_longGaps == c_longGaps) {
+                    s_shortestLongGap = c_maxDisplayFrameMs;
+                    s_longGaps = 0;
+                }
+                s_lastStart = callbackStart;
+                struct End {
+                    ~End() { s_lastEnd = emscripten_get_now(); }
+                } end;
+                const double budgetMs = std::max(c_minBudgetMs, s_displayFrameMs * 0.75);
+                // The browser shows only what is there at the end of a callback. So when the CPU is so far behind
+                // that it takes two frames, the first is not drawn. A machine that is a little too slow runs both even
+                // past the budget, as long as the page stays responsive: it saves the drawing, and the rest of a
+                // refresh that each late callback loses.
+                constexpr double c_maxPairMs = 50.0;
+                static double s_frameMs = 0.0;
+                bool hidden = false;
                 for (int frame = 0; frame < c_maxFramesPerCallback; frame++) {
                     if (!system->running() || system->hasPendingSaveStateLoad()) {
                         s_aligned = false;
+                        emulator->presentHiddenFrame();
                         if (frame == 0) oneIteration();
                         return;
                     }
                     const double now = emscripten_get_now();
-                    if (frame > 0 && now - callbackStart > c_callbackBudgetMs) return;
+                    if (frame > 0 && !hidden && now - callbackStart > budgetMs) return;
                     const uint32_t played = emulator->m_spu->getCurrentFrames();
                     if (played != s_lastPlayed) {
                         s_lastPlayed = played;
@@ -806,10 +863,18 @@ runner.init({
                     if (ahead > realign || ahead < -realign) {
                         s_cycleBase = cycle;
                         s_clockBase = clock;
-                    } else if (ahead > lead) {
+                    } else if (ahead > lead && !hidden) {
                         return;
                     }
+                    const double frameSamples = c_sampleRate / 60.0;
+                    hidden = !hidden && frame + 1 < c_maxFramesPerCallback && !emulator->frameStepPending() &&
+                             ahead + frameSamples <= lead && ahead >= -realign &&
+                             now - callbackStart + 2.0 * s_frameMs <= c_maxPairMs;
+                    emulator->hideFrames(hidden);
                     oneIteration();
+                    emulator->hideFrames(false);
+                    if (hidden && PCSX::g_gui) PCSX::g_gui->spendMouseMotion();
+                    s_frameMs += (emscripten_get_now() - now - s_frameMs) / 8.0;
                 }
             };
             emscripten_set_main_loop([]() { s_frame(); }, 0, false);
@@ -819,6 +884,11 @@ runner.init({
             while (!system->quitting()) oneIteration();
 #endif
             system->pause();
+#ifndef __EMSCRIPTEN__
+            // The servers close their connections on Quitting. A peer that stays on the line gets a moment to
+            // read what is left, instead of holding the exit up.
+            PCSX::UvFifo::setLingerTimeout(1000);
+#endif
             system->m_eventBus->signal(PCSX::Events::Quitting{});
 #ifndef __EMSCRIPTEN__
             PCSX::UvHttpRequest::cancelAll();

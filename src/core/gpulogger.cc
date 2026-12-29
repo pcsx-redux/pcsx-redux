@@ -516,19 +516,16 @@ void PCSX::GPULogger::highlight(GPU::Logged* node, bool only) {
 }
 
 PCSX::GPU::CtrlDisplayMode::CtrlDisplayMode(uint32_t value) {
+    // Bit 6 gives 7 video clocks per dot whatever bits 0 and 1 say.
     if ((value >> 6) & 1) {
         switch (value & 3) {
             case 0:
+            case 2:
                 hres = HR_368;
                 break;
             case 1:
-                hres = HR_384;
-                break;
-            case 2:
-                hres = HR_512;
-                break;
             case 3:
-                hres = HR_640;
+                hres = HR_384;
                 break;
         }
     } else {
@@ -759,7 +756,7 @@ void PCSX::GPU::BlitVramRam::cumulateStats(GPUStats* stats) {
 
 void PCSX::GPU::FastFill::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::READ) return;
-    Rect r[2];
+    Rect r[4];
     unsigned n = rects(r);
     for (unsigned i = 0; i < n; i++) {
         int x0 = r[i].x, y0 = r[i].y, x1 = r[i].x + r[i].w, y1 = r[i].y + r[i].h;

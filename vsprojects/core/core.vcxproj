@@ -204,6 +204,7 @@
     <ClInclude Include="..\..\src\core\callstacks.h" />
     <ClInclude Include="..\..\src\core\callprofiler.h" />
     <ClInclude Include="..\..\src\core\shmdisplay.h" />
+    <ClInclude Include="..\..\src\core\cdrom-unlock.h" />
     <ClInclude Include="..\..\src\core\cdrom.h" />
     <ClInclude Include="..\..\src\core\cdromlogger.h" />
     <ClInclude Include="..\..\src\core\commandline.h" />
@@ -251,6 +252,7 @@
     <ClInclude Include="..\..\src\core\psxcounters.h" />
     <ClInclude Include="..\..\src\core\psxdma.h" />
     <ClInclude Include="..\..\src\core\psxhw.h" />
+    <ClInclude Include="..\..\src\core\psxinterpreter.h" />
     <ClInclude Include="..\..\src\core\psxmem.h" />
     <ClInclude Include="..\..\src\core\r3000a.h" />
     <ClInclude Include="..\..\src\core\ramlogger.h" />
@@ -258,6 +260,7 @@
     <ClInclude Include="..\..\src\core\sio.h" />
     <ClInclude Include="..\..\src\core\sio1.h" />
     <ClInclude Include="..\..\src\core\sio1-server.h" />
+    <ClInclude Include="..\..\src\core\siobaudtimer.h" />
     <ClInclude Include="..\..\src\core\spu.h" />
     <ClInclude Include="..\..\src\core\sstate.h" />
     <ClInclude Include="..\..\src\core\system.h" />

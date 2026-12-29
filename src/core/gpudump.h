@@ -74,7 +74,7 @@ class GPUDumper {
         if (m_state == State::Recording) push(GP1, &word, 1);
     }
     void read(unsigned count);
-    // GPUSTAT.31 in NTSC 480i, written ahead of the GP0 traffic it applies to whenever it changes.
+    // GPUSTAT.31 in 480i, written ahead of the GP0 traffic it applies to whenever it changes.
     void field(uint32_t bit31) {
         if ((m_state == State::Recording) && (int32_t(bit31) != m_lastField)) writeField(bit31);
     }

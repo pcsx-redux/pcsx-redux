@@ -128,6 +128,12 @@
     <ClCompile Include="..\..\src\gui\gui.cc" />
     <ClCompile Include="..\..\src\gui\gui-menubar.cc" />
     <ClCompile Include="..\..\src\gui\gui-output.cc" />
+    <ClCompile Include="..\..\src\gui\offscreen-buffers.cc" />
+    <ClCompile Include="..\..\src\gui\fonts.cc" />
+    <ClCompile Include="..\..\src\gui\notifiers.cc" />
+    <ClCompile Include="..\..\src\gui\gui-markdown.cc" />
+    <ClCompile Include="..\..\src\gui\gui-savestates.cc" />
+    <ClCompile Include="..\..\src\gui\gui-thorvg.cc" />
     <ClCompile Include="..\..\src\gui\gui-memeditors.cc" />
     <ClCompile Include="..\..\src\gui\gui-about-ffmpeg.cc" />
     <ClCompile Include="..\..\src\gui\gui-platform-desktop.cc" />
@@ -177,6 +183,7 @@
     <ClCompile Include="..\..\src\gui\widgets\memory_observer.cc" />
     <ClCompile Include="..\..\src\gui\widgets\msan_viewer.cc" />
     <ClCompile Include="..\..\src\gui\widgets\named_savestates.cc" />
+    <ClCompile Include="..\..\src\gui\widgets\savestate_thumbnail.cc" />
     <ClCompile Include="..\..\src\gui\widgets\patches.cc" />
     <ClCompile Include="..\..\src\gui\widgets\pio-cart.cc" />
     <ClCompile Include="..\..\src\gui\widgets\pocketstation.cc" />
@@ -194,6 +201,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\src\gui\gui.h" />
+    <ClInclude Include="..\..\src\gui\offscreen-buffers.h" />
+    <ClInclude Include="..\..\src\gui\fonts.h" />
+    <ClInclude Include="..\..\src\gui\notifiers.h" />
     <ClInclude Include="..\..\src\gui\luaimguiextra.h" />
     <ClInclude Include="..\..\src\gui\luaimplot.h" />
     <ClInclude Include="..\..\src\gui\memeditor-route.h" />
@@ -238,6 +248,7 @@
     <ClInclude Include="..\..\src\gui\widgets\memory_observer.h" />
     <ClInclude Include="..\..\src\gui\widgets\msan_viewer.h" />
     <ClInclude Include="..\..\src\gui\widgets\named_savestates.h" />
+    <ClInclude Include="..\..\src\gui\widgets\savestate_thumbnail.h" />
     <ClInclude Include="..\..\src\gui\widgets\patches.h" />
     <ClInclude Include="..\..\src\gui\widgets\pio-cart.h" />
     <ClInclude Include="..\..\src\gui\widgets\pocketstation.h" />

@@ -67,10 +67,10 @@ void DynaRecCPU::flushRegs() {
     m_allocatedRegisters = 0;
 }
 
-// Write $a0 and $a1 to the guest registers, leaving their allocation as is. The msan hardware registers
-// read their arguments from there, and neither constant propagation nor prepareForCall keeps them current.
-void DynaRecCPU::syncArgumentRegisters() {
-    for (int i = 4; i <= 5; i++) {
+// Write a range of registers to the guest registers, leaving their allocation as is, for something which reads
+// them from there. Neither constant propagation nor prepareForCall keeps them current.
+void DynaRecCPU::syncRegisters(int first, int last) {
+    for (int i = first; i <= last; i++) {
         if (m_gprs[i].isConst()) {
             gen.mov(dword[contextPointer + GPR_OFFSET(i)], m_gprs[i].val);
         } else if (m_gprs[i].isAllocated() && m_gprs[i].writeback) {
