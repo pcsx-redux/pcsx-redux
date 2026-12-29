@@ -3102,7 +3102,7 @@ msgstr "Hoppar framåt"
 
 #: src/gui/widgets/cdrom-viewer.cc:416
 msgid "Activity"
-msgstr "Aktivitet"
+msgstr "Avbrott"
 
 #: src/gui/widgets/cdrom-viewer.cc:427
 msgid "Command"
@@ -3139,7 +3139,7 @@ msgstr " (söker)"
 #: src/gui/widgets/cdrom-viewer.cc:449
 #, c++-format
 msgid "{}, sector {} of {}"
-msgstr "{}, sektor {} av {}"
+msgstr "XA-ADPCM till SPU"
 
 #: src/gui/widgets/cdrom-viewer.cc:450
 msgid "Seek target"
@@ -3152,27 +3152,27 @@ msgstr " (angivet, sökning ej påbörjad)"
 #: src/gui/widgets/cdrom-viewer.cc:455 src/gui/widgets/events.cc:41
 #: src/gui/widgets/sio1.cc:231
 msgid "Mode"
-msgstr "Läge"
+msgstr "XA-filter"
 
 #: src/gui/widgets/cdrom-viewer.cc:459
 msgid "Double speed"
-msgstr "Dubbel hastighet"
+msgstr "Rapportera under uppspelning"
 
 #: src/gui/widgets/cdrom-viewer.cc:460
 msgid "XA-ADPCM to the SPU"
-msgstr "XA-ADPCM till SPU"
+msgstr "Pausa vid spårets slut"
 
 #: src/gui/widgets/cdrom-viewer.cc:461
 msgid "Sectors of 924h bytes"
-msgstr "Sektorer med 924h byte"
+msgstr "Läs ljudsektorer"
 
 #: src/gui/widgets/cdrom-viewer.cc:462
 msgid "Sectors of 918h bytes"
-msgstr "Sektorer med 918h byte"
+msgstr "fil {}, kanal {}"
 
 #: src/gui/widgets/cdrom-viewer.cc:463 src/gui/widgets/cdrom-viewer.cc:474
 msgid "XA filter"
-msgstr "XA-filter"
+msgstr "Data-FIFO"
 
 #: src/gui/widgets/cdrom-viewer.cc:464
 msgid "Report while playing"
@@ -3180,11 +3180,11 @@ msgstr "Rapportera under uppspelning"
 
 #: src/gui/widgets/cdrom-viewer.cc:465
 msgid "Pause at the end of a track"
-msgstr "Pausa vid spårets slut"
+msgstr "Hemlig upplåsning"
 
 #: src/gui/widgets/cdrom-viewer.cc:466
 msgid "Read audio sectors"
-msgstr "Läs ljudsektorer"
+msgstr "Upplåst"
 
 #: src/gui/widgets/cdrom-viewer.cc:474
 #, c++-format
@@ -3482,7 +3482,7 @@ msgstr "Lägg till nod"
 #: src/gui/widgets/dalos.cc:584 src/gui/widgets/isobrowser.cc:595
 msgctxt "File type"
 msgid "File"
-msgstr "Arkiv"
+msgstr "Glöm en sparad nod"
 
 #: src/gui/widgets/dalos.cc:585
 msgid "Slice"
@@ -3602,13 +3602,7 @@ msgid ""
 "Changing this setting requires a reboot to take effect.\n"
 "The dynarec core isn't available for all CPUs, so\n"
 "this setting may not have any effect for you."
-msgstr ""
-"Aktiverar processorkärnan med dynamisk omkompilering.\n"
-"Den är betydligt snabbare än den tolkande processorkärnan,\n"
-"men fungerar sämre med felsökaren.\n"
-"Du måste starta om programmet för att ändringen ska börja gälla.\n"
-"Kärnan med dynamisk omkompilering stöds inte av alla processorer,\n"
-"så inställningen kanske inte påverkar din dator."
+msgstr "OpenGL-GPU *ALFASTADIUM*"
 
 #: src/gui/widgets/emulation-config.cc:79
 msgid "8MB"
@@ -3676,11 +3670,9 @@ msgid ""
 "need it, such as Hot Wheels Turbo Racing. It can\n"
 "change the timing of other games."
 msgstr ""
-"Håller bit 26 i GPUSTAT (redo för ett kommando) nollställd\n"
-"under den uppmätta rittiden för varje primitiv, i stället för att\n"
-"GPU:n slutför varje ritoperation direkt. Vissa spel,\n"
-"som Hot Wheels Turbo Racing, behöver det. Det kan\n"
-"påverka tidsförloppet i andra spel."
+"Sparar ett tillstånd i minnet var N:e bildruta och behåller de senaste M "
+"tillstånden. Tryck på Backsteg eller välj Emulering → Spola tillbaka för att"
+" gå bakåt."
 
 #: src/gui/widgets/emulation-config.cc:107
 msgid "2MB VRAM"
@@ -3826,7 +3818,7 @@ msgstr "Återställ"
 
 #: src/gui/widgets/emulation-config.cc:221
 msgid "Screenshot folder"
-msgstr "Mapp för skärmbilder"
+msgstr "Modifieringschip i CD-ROM-enheten"
 
 #: src/gui/widgets/emulation-config.cc:223
 msgid "Save state folder"
@@ -3837,10 +3829,7 @@ msgid ""
 "This will enable the usage of various breakpoints\n"
 "throughout the execution of mips code. Enabling this\n"
 "can slow down emulation to a noticeable extent."
-msgstr ""
-"Det här aktiverar stöd för olika brytpunkter\n"
-"under körning av MIPS-kod. Funktionen kan göra\n"
-"emuleringen märkbart långsammare."
+msgstr "Fånga åtkomst till expansionsporten"
 
 #: src/gui/widgets/emulation-config.cc:235
 msgid "Catch stale GTE reads"
@@ -4393,7 +4382,7 @@ msgstr "1×: %u  2×: %u  3–4×: %u  5–8×: %u  9×+: %u"
 
 #: src/gui/widgets/gpulogger.cc:457 src/gui/widgets/vram-viewer.cc:662
 msgid "Pixels written"
-msgstr "Skrivna bildpunkter"
+msgstr "Kedjad DMA från"
 
 #: src/gui/widgets/gpulogger.cc:458 src/gui/widgets/vram-viewer.cc:663
 msgid "Pixels read"
@@ -4552,7 +4541,7 @@ msgstr "<KAT>"
 
 #: src/gui/widgets/isobrowser.cc:214 src/gui/widgets/isobrowser.cc:549
 msgid "Extract"
-msgstr "Extrahera"
+msgstr "<{} dolda M1-sektorer>"
 
 #: src/gui/widgets/isobrowser.cc:222 src/gui/widgets/isobrowser.cc:557
 msgid "Replace"
@@ -4779,7 +4768,9 @@ msgstr "ISO-extrahering: kunde inte öppna källområdet.\n"
 #: src/gui/widgets/isobrowser.cc:872
 #, c-format
 msgid "ISO extract: failed to open destination file.\n"
-msgstr "ISO-extrahering: kunde inte öppna målfilen.\n"
+msgstr ""
+"ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Trunkerar "
+"den.\n"
 
 #: src/gui/widgets/isobrowser.cc:882
 #, c-format
@@ -5022,7 +5013,7 @@ msgstr "Ikon"
 
 #: src/gui/widgets/memcard_manager.cc:258
 msgid "Title"
-msgstr "Titel"
+msgstr "%s (%d KB)"
 
 #: src/gui/widgets/memcard_manager.cc:260 src/gui/widgets/uvfiles.cc:39
 msgid "Filename"
@@ -5075,12 +5066,12 @@ msgstr "Flytta##{}"
 #: src/gui/widgets/memcard_manager.cc:346
 #, c++-format
 msgid "Moved file {}({}) from card {} to card {}"
-msgstr "Flyttade filen {} ({}) från kort {} till kort {}"
+msgstr "Importera minneskortsfil"
 
 #: src/gui/widgets/memcard_manager.cc:359
 #, c++-format
 msgid "Export PNG##{}"
-msgstr "Exportera PNG##{}"
+msgstr "Exportera minneskortsfil"
 
 #: src/gui/widgets/memcard_manager.cc:365
 #, c++-format
@@ -5123,7 +5114,7 @@ msgstr "Hexadecimal"
 #: src/gui/widgets/memory_observer.cc:156
 #: src/gui/widgets/memory_observer.cc:519
 msgid "Search"
-msgstr "Sök"
+msgstr "Sök efter förändring över tid"
 
 #: src/gui/widgets/memory_observer.cc:173
 #: src/gui/widgets/memory_observer.cc:418
@@ -5156,7 +5147,7 @@ msgstr "Sök efter förändring över tid"
 
 #: src/gui/widgets/memory_observer.cc:217
 msgid "New scan"
-msgstr "Ny skanning"
+msgstr "Jämför med första sökningen"
 
 #: src/gui/widgets/memory_observer.cc:276
 msgid "Display as fixed-point values"
@@ -5164,7 +5155,7 @@ msgstr "Visa som fixtal"
 
 #: src/gui/widgets/memory_observer.cc:280
 msgid "Value type"
-msgstr "Värdetyp"
+msgstr "Ångra senaste sökningen"
 
 #: src/gui/widgets/memory_observer.cc:298
 #, c++-format
@@ -5193,7 +5184,7 @@ msgstr "Ångra senaste sökningen"
 
 #: src/gui/widgets/memory_observer.cc:398
 msgid "Freeze all"
-msgstr "Frys alla"
+msgstr "Första"
 
 #: src/gui/widgets/memory_observer.cc:408
 msgid "Unfreeze all"
@@ -5680,7 +5671,7 @@ msgstr "Max"
 #: src/gui/widgets/shader-editor.cc:350
 #, c++-format
 msgid "Vertex Shader compilation error: {}\n"
-msgstr "Kompileringsfel i vertexskuggprogrammet: {}\n"
+msgstr "Kompilera"
 
 #: src/gui/widgets/shader-editor.cc:371
 #, c++-format
@@ -6233,7 +6224,7 @@ msgstr "Olive##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:92
 msgid "Themes"
-msgstr "Teman"
+msgstr "Visa ändringar (från GitHub)"
 
 #: src/gui/widgets/ui-config.cc:113
 msgid "System Configuration"
@@ -6241,11 +6232,11 @@ msgstr "Systemkonfiguration"
 
 #: src/gui/widgets/ui-config.cc:115
 msgid "Preload Disk Image files"
-msgstr "Förladda skivavbildningsfiler"
+msgstr "Äldre ändringar visas endast på GitHub."
 
 #: src/gui/widgets/ui-config.cc:116
 msgid "Enable Auto Update"
-msgstr "Aktivera automatisk uppdatering"
+msgstr "Alla incheckningar på GitHub"
 
 #: src/gui/widgets/updater.cc:44
 msgid "The list of changes could not be downloaded."
@@ -6465,7 +6456,7 @@ msgstr "Färgväljare för skrivmarkering"
 
 #: src/gui/widgets/vram-viewer.cc:722 src/gui/widgets/vram-viewer.cc:724
 msgid "Pixel Grid Color Picker"
-msgstr "Färgväljare för bildpunktsrutnät"
+msgstr "Bakgrundssystem"
 
 #: src/gui/widgets/vram-viewer.cc:734 src/gui/widgets/vram-viewer.cc:736
 msgid "TPage Grid Color Picker"
@@ -6478,7 +6469,9 @@ msgstr "%d fler"
 
 #: src/main/main.cc:715
 msgid "Failed to load save state\n"
-msgstr "Det gick inte att läsa in sparat tillstånd\n"
+msgstr ""
+"Mer exakt synkronisering mellan CPU och SPU, men med högre "
+"beräkningsbelastning."
 
 #: src/spu/cfg.cc:28
 msgid "SPU configuration"
