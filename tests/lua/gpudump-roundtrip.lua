@@ -296,8 +296,8 @@ local function checkRetype(path, everyNode)
               '%s: retype frame %d: semi %d/%d nodes changed, Gouraud %d/%d flat nodes changed (%d already Gouraud), raw texture %d/%d changed (%d from logged), %d pixels after revert',
               path, frame, semiChanged, semiNodes, flatChanged, flatNodes, gouraudNodes, rawChanged, rawNodes,
               rawUnmodulated, reverted))
-    if everyNode and (semiChanged ~= semiNodes or flatChanged ~= flatNodes or rawChanged ~= rawNodes or
-        rawUnmodulated == 0) then
+    if everyNode and
+        (semiChanged ~= semiNodes or flatChanged ~= flatNodes or rawChanged ~= rawNodes or rawUnmodulated == 0) then
         ok = false
     end
     return ok and semiChanged > 0 and (flatNodes == 0 or flatChanged > 0) and (rawNodes == 0 or rawChanged > 0) and
@@ -432,8 +432,8 @@ local function checkTextureOff(path)
     print(string.format(
               '%s: texture off frame %d: %d textured nodes, %d changed, %d changed again doubled, %d back after texture on and off, %d took a colour, %d untextured refused, %d flat made raw and Gouraud kept its colour, %d pixels after revert, %d pixels between the frame played and replayed',
               path, busiestFrame, nodes, changed, doubled, undoubled, tinted, refused, inherited, reverted, replayed))
-    return replayed == 0 and nodes > 0 and changed == nodes and doubled == nodes and undoubled == nodes and tinted == nodes and refused > 0 and inherited > 0 and
-               reverted == 0
+    return replayed == 0 and nodes > 0 and changed == nodes and doubled == nodes and undoubled == nodes and tinted ==
+               nodes and refused > 0 and inherited > 0 and reverted == 0
 end
 
 -- Replay starts a frame from the drawing state at its boundary, before its first command, so a disabled
@@ -477,8 +477,8 @@ local function checkDisabledFirstCommand(path)
     print(string.format(
               '%s: first node %s, %d pixels replayed, %d with it disabled, %d enabled again, %d then %d commands logged',
               path, name, replayed, disabled, enabled, logged, relogged))
-    return name == 'Texture Page' and replayed == 0 and disabled == 256 and enabled == 0 and logged == 2 and
-               relogged == 0
+    return name == 'Texture Page' and replayed == 0 and disabled == 256 and enabled == 0 and logged == 2 and relogged ==
+               0
 end
 
 -- One of every GP0 command the logger keeps, and a few GP1 ones, in a frame that starts from a display
@@ -497,8 +497,10 @@ local function writeCommandsDump(path)
     packet(0x00, { 0x02302010, xy(0, 0), xy(320, 240) })
     packet(0x00, { 0x00000000, 0x01000000, 0xe1000128, 0xe2000421 })
     -- An odd pixel count, so the last word is half used, and a copy and a read of it.
-    packet(0x00, { 0xa0000000, xy(10, 10), xy(5, 3), 0x12345678, 0x9abcdef0, 0x0fedcba9, 0x87654321, 0x13572468,
-                   0x24681357, 0x7fff7fff, 0x00001111 })
+    packet(0x00, {
+        0xa0000000, xy(10, 10), xy(5, 3), 0x12345678, 0x9abcdef0, 0x0fedcba9, 0x87654321, 0x13572468, 0x24681357,
+        0x7fff7fff, 0x00001111,
+    })
     packet(0x00, { 0x80000000, xy(10, 10), xy(1020, 20), xy(8, 6) })
     packet(0x00, { 0xc0000000, xy(10, 10), xy(5, 3) })
     packet(0x03, { 8 })
@@ -513,8 +515,10 @@ local function writeCommandsDump(path)
     packet(0x00, { 0x7c406080, xy(200, 50), 0x00000000 })
     packet(0x00, { 0x76808080, xy(220, 50), 0x00000204 })
     packet(0x00, { 0x67000000, xy(200, 80), 0x00000301, xy(13, 9) })
-    packet(0x00, { 0x3e602040, xy(20, 160), 0x00000000, 0x00206040, xy(80, 160), 0x0148000f, 0x00402060, xy(20, 200),
-                   0x00000f00, 0x00806020, xy(80, 200), 0x00000f0f })
+    packet(0x00, {
+        0x3e602040, xy(20, 160), 0x00000000, 0x00206040, xy(80, 160), 0x0148000f, 0x00402060, xy(20, 200), 0x00000f00,
+        0x00806020, xy(80, 200), 0x00000f0f,
+    })
     -- The mask setting makes the second rectangle keep the first one's pixels.
     packet(0x00, { 0xe6000003, 0x600000ff, xy(240, 100), xy(20, 20), 0x6000ff00, xy(230, 110), xy(20, 20) })
     packet(0x00, { 0xe6000000, 0xe3000000 + 130 * 0x400 + 200, 0xe4000000 + 160 * 0x400 + 260 })
@@ -593,9 +597,8 @@ local function checkSaveFrame(path, setup)
         end)
     end
     edit('untextured', function(i) return player.setNodeTextured(i, false) end)
-    edit('untextured, doubled', function(i)
-        return player.setNodeTextured(i, false) and player.setNodeDoubleColors(i, true)
-    end)
+    edit('untextured, doubled',
+         function(i) return player.setNodeTextured(i, false) and player.setNodeDoubleColors(i, true) end)
     for parity = 0, 1 do
         local disabled = {}
         for i = parity, count - 1, 2 do
@@ -705,7 +708,8 @@ local function checkUnfinishedUpload(path)
     os.remove(file)
     os.remove(path)
     local pixels = ffi.cast('const uint16_t*', replayed.data)
-    local rows = pixels[20 * 1024 + 200] == 0x9111 and pixels[21 * 1024 + 202] == 0xa222 and pixels[22 * 1024 + 200] == 0
+    local rows = pixels[20 * 1024 + 200] == 0x9111 and pixels[21 * 1024 + 202] == 0xa222 and pixels[22 * 1024 + 200] ==
+                     0
     print(string.format('%s: unfinished upload, finished rows %s, %d pixels differ in the saved frame', path,
                         rows and 'drawn' or 'missing', saved))
     return rows and saved == 0
@@ -797,9 +801,10 @@ local function checkSaveRefused(path)
     player.setLogging(false)
     os.remove(file)
     os.remove(path)
-    print(string.format('%s: saved %s, second bank %s (kept %s), empty log %s (kept %s), full disk refused %s, no name %s',
-                        path, tostring(plain), tostring(bank), tostring(bankKept), tostring(empty), tostring(emptyKept),
-                        tostring(full), noName and 'accepted' or 'refused'))
+    print(string.format(
+              '%s: saved %s, second bank %s (kept %s), empty log %s (kept %s), full disk refused %s, no name %s', path,
+              tostring(plain), tostring(bank), tostring(bankKept), tostring(empty), tostring(emptyKept), tostring(full),
+              noName and 'accepted' or 'refused'))
     return plain and full and not noName and not bank and bankKept and not empty and emptyKept
 end
 
@@ -861,8 +866,10 @@ local function checkDisabledDrawMode(path)
     packet(0x02, {})
     packet(0x00, { 0xe1003308 })
     packet(0x00, { 0x65000000, xy(20, 20), 0x00000f0f, xy(16, 16) })
-    packet(0x00, { 0x3c404040, xy(100, 20), 0x00000010, 0x00606060, xy(115, 20), 0x0108001f, 0x00808080, xy(100, 35),
-                   0x00000f10, 0x00a0a0a0, xy(115, 35), 0x00000f1f })
+    packet(0x00, {
+        0x3c404040, xy(100, 20), 0x00000010, 0x00606060, xy(115, 20), 0x0108001f, 0x00808080, xy(100, 35), 0x00000f10,
+        0x00a0a0a0, xy(115, 35), 0x00000f1f,
+    })
     packet(0x02, {})
     save()
     local player = PCSX.GPU.DumpPlayer
@@ -893,8 +900,9 @@ local function checkDisabledDrawMode(path)
         return n
     end
     local sprite, polygon = changed(20, 20), changed(100, 20)
-    print(string.format('%s: draw mode disabled, %d sprite and %d polygon pixels change, %d differ in the replay as ' ..
-                        'logged, %d in the saved frame', path, sprite, polygon, plain, saved))
+    print(string.format(
+              '%s: draw mode disabled, %d sprite and %d polygon pixels change, %d differ in the replay as ' ..
+                  'logged, %d in the saved frame', path, sprite, polygon, plain, saved))
     return plain == 0 and sprite > 0 and polygon > 0 and saved == 0
 end
 

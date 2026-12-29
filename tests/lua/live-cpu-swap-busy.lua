@@ -14,13 +14,11 @@
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-
 -- Asks for a CPU switch at two awkward points:
 --  - from an execSlots handler called by a store that PCSX.runSlice() is executing. The switch has
 --    to wait until that is over;
 --  - paused on an mfc2 right after an mtc2, whose write has not landed. That mfc2 must still read
 --    the old value, and a later one the new value.
-
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
 local regs = PCSX.getRegisters()
 

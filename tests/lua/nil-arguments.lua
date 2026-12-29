@@ -1,5 +1,4 @@
 -- nil where a string is expected ends in a Lua error that pcall can catch, never in a crash.
-
 lu = require 'luaunit'
 
 TestNilArguments = {}

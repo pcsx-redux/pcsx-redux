@@ -45,10 +45,22 @@ local function hardThenSoft()
 end
 local rounds = {
     { name = 'soft reset from an exec slot', reset = PCSX.softResetEmulator, address = 0x1f80, imm = 0x2081 },
-    { name = 'hard reset from an exec slot', reset = PCSX.hardResetEmulator, address = 0x1f80, imm = 0x2081, hard = true },
-    { name = 'hard and soft reset from an exec slot', reset = hardThenSoft, address = 0x1f80, imm = 0x2081, hard = true, both = true },
-    { name = 'soft reset from UnknownMemoryWrite', reset = PCSX.softResetEmulator, address = 0x1f40, imm = 0 },
-    { name = 'hard reset from UnknownMemoryWrite', reset = PCSX.hardResetEmulator, address = 0x1f40, imm = 0, hard = true },
+    { name = 'hard reset from an exec slot', reset = PCSX.hardResetEmulator, address = 0x1f80, imm = 0x2081,
+      hard = true }, {
+        name = 'hard and soft reset from an exec slot',
+        reset = hardThenSoft,
+        address = 0x1f80,
+        imm = 0x2081,
+        hard = true,
+        both = true,
+    }, { name = 'soft reset from UnknownMemoryWrite', reset = PCSX.softResetEmulator, address = 0x1f40, imm = 0 },
+    {
+        name = 'hard reset from UnknownMemoryWrite',
+        reset = PCSX.hardResetEmulator,
+        address = 0x1f40,
+        imm = 0,
+        hard = true,
+    },
 }
 local round, vsyncs, asked, resets, failed = 0, 0, 0, 0, 0
 local atReset, sawHard
@@ -67,16 +79,16 @@ RESET_MID_BLOCK = {
         resets = resets + 1
         if event.hard then sawHard = true end
         atReset = counter[0]
-    end),
-    PCSX.Events.createEventListener('GPU::Vsync', function()
+    end), PCSX.Events.createEventListener('GPU::Vsync', function()
         vsyncs = vsyncs + 1
         if vsyncs == 4 and round > 0 then
             local r = rounds[round]
             local pc = tonumber(PCSX.getRegisters().pc)
             local booting = bit.rshift(pc, 20) == 0xbfc
             -- The interpreter does both resets, one after the other. The recompilers do the hard one only.
-            local ok = asked == 1 and (resets == 1 or (r.both and resets == 2)) and counter[0] == atReset and
-                           booting and (sawHard or false) == (r.hard or false)
+            local ok =
+                asked == 1 and (resets == 1 or (r.both and resets == 2)) and counter[0] == atReset and booting and
+                    (sawHard or false) == (r.hard or false)
             print(string.format('%s: %s, asked %d, resets %d, pc %s, counter %d', rounds[round].name,
                                 ok and 'ok' or 'FAILED', asked, resets, bit.tohex(pc), counter[0]))
             if not ok then failed = failed + 1 end

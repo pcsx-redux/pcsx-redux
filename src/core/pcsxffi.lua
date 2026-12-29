@@ -330,9 +330,7 @@ end)
 local overdrawKinds = { 'polygons', 'rectangles', 'lines', 'transfers' }
 local function overdrawKind(kind)
     if kind == nil then return -1 end
-    for i, name in ipairs(overdrawKinds) do
-        if name == kind then return i - 1 end
-    end
+    for i, name in ipairs(overdrawKinds) do if name == kind then return i - 1 end end
     error('unknown overdraw kind: ' .. tostring(kind))
 end
 
@@ -587,7 +585,9 @@ PCSX = {
             getOverdrawSum = function(read, x, y, w, h, kind)
                 return tonumber(C.getGPUDumpPlayerOverdrawSum(read == true, x, y, w, h, overdrawKind(kind)))
             end,
-            getOverdrawStats = function(read) return overdrawStats(C.getGPUDumpPlayerOverdrawStats(read == true)) end,
+            getOverdrawStats = function(read)
+                return overdrawStats(C.getGPUDumpPlayerOverdrawStats(read == true))
+            end,
             getLoggedCount = function() return C.getGPUDumpPlayerLoggedCount() end,
             -- Nodes are indexed from 0 in the order they were logged. An edited node replays with the
             -- edit; the logged node itself is left alone.
@@ -597,12 +597,16 @@ PCSX = {
             end,
             -- Draw the node as its semi-transparent, Gouraud-shaded or raw-textured sibling, or not. False
             -- when the node has no such variant with the same fields.
-            setNodeSemiTransparent = function(index, semi) return C.setGPUDumpPlayerNodeSemiTransparent(index, semi) end,
+            setNodeSemiTransparent = function(index, semi)
+                return C.setGPUDumpPlayerNodeSemiTransparent(index, semi)
+            end,
             setNodeGouraud = function(index, gouraud) return C.setGPUDumpPlayerNodeGouraud(index, gouraud) end,
             setNodeRawTexture = function(index, raw) return C.setGPUDumpPlayerNodeRawTexture(index, raw) end,
             -- Draw a textured node without its texture, and with its colours doubled to make up for a
             -- textured colour of 0x80 being full brightness. False on an untextured node.
-            setNodeTextured = function(index, textured) return C.setGPUDumpPlayerNodeTextured(index, textured) end,
+            setNodeTextured = function(index, textured)
+                return C.setGPUDumpPlayerNodeTextured(index, textured)
+            end,
             setNodeDoubleColors = function(index, double)
                 return C.setGPUDumpPlayerNodeDoubleColors(index, double)
             end,
