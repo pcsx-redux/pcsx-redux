@@ -120,6 +120,29 @@ player.unload()
 
 The player has a GPU logger of its own, separate from the emulator's. `player.setLogging(enabled[, overdrawStats])` turns it on, and with `overdrawStats` it also counts the overdraw of each frame the player steps through. The counts are read with `player.getOverdrawStats([read])` and `player.getOverdrawSum(read, x, y, w, h[, kind])`, which work like the emulator's [`PCSX.GPU.getOverdrawStats` and `PCSX.GPU.getOverdrawSum`](redux-basics.md), about the last frame stepped. Counting needs the OpenGL context of the GUI, so the statistics stay `nil` without it.
 
+With the logging on, the commands of the last frame stepped can be changed and drawn again, which is a quick way to find the one that draws something wrong:
+
+```lua
+player.setLogging(true)
+player.seek(2)                        -- the same as rewind, then two steps
+for i = 0, player.getLoggedCount() - 1 do print(i, player.getNodeName(i)) end
+player.setNodeEnabled(12, false)      -- leave this command out
+player.setNodeTextured(13, false)     -- draw this one without its texture
+player.replay()                       -- draw the frame again, player.getVRAM() has the result
+player.saveFrame('one-frame.gpd')     -- the same frame as a dump of its own
+```
+
+The commands are numbered from 0, in the order they were sent. These functions change how one is drawn, the same way as the [`Edit` button of the GPU logger](../Debugging/gpu-logger.md#editing-a-command). They return `false` if the command doesn't have what they change:
+
+- `setNodeColor(index, vertex, color)`, with the color as `0xBBGGRR` and vertices 0 to 3
+- `setNodeSemiTransparent(index, enabled)`
+- `setNodeGouraud(index, enabled)`
+- `setNodeRawTexture(index, enabled)`
+- `setNodeTextured(index, enabled)`
+- `setNodeDoubleColors(index, enabled)`, for a command drawn without its texture
+
+`clearNodeOverlay(index)` drops the edits of a command. `saveFrame(path)` returns `false` if it couldn't save the frame, for instance because the frame used the second megabyte of VRAM.
+
 `PCSX.GPU.getVRAM()` returns the emulator's own VRAM in the same layout. On the Crash title menu, replaying the dump gives back the displayed frame byte for byte. Other areas of VRAM, such as textures, can differ, depending on what was uploaded around the moment the dump stopped, so comparing the display area is what tells whether the replay reproduces the picture.
 
 From there, the dump is a self-contained test case:
