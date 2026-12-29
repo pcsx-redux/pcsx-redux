@@ -292,12 +292,16 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("phase"), 6> SPULatePhase;
 typedef Protobuf::Message<TYPESTRING("SPULateWrite"), SPULateSample, SPULateReg, SPULateValue, SPULateBefore,
                           SPULateVoices, SPULatePhase>
     SPULateWrite;
-typedef Protobuf::RepeatedVariableField<SPULateWrite, TYPESTRING("lateWrites"), 62> SPULateWrites;
+typedef Protobuf::RepeatedVariableField<SPULateWrite, TYPESTRING("lateWrites"), 1> SPULateWrites;
 // SPU::impl::m_stopFrom plus 1, m_wasOff, m_wasOffBefore and m_offCycle. A state without them has 0 in the first.
-typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("stopFrom"), 63> SPUStopFrom;
-typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOff"), 64> SPUWasOff;
-typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOffBefore"), 65> SPUWasOffBefore;
-typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("offCycle"), 66> SPUOffCycle;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("stopFrom"), 2> SPUStopFrom;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOff"), 3> SPUWasOff;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOffBefore"), 4> SPUWasOffBefore;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("offCycle"), 5> SPUOffCycle;
+// A message of their own, because MSVC runs out of heap space on a longer SPU message in a debug build (C1060).
+typedef Protobuf::Message<TYPESTRING("SPULate"), SPULateWrites, SPUStopFrom, SPUWasOff, SPUWasOffBefore, SPUOffCycle>
+    SPULate;
+typedef Protobuf::MessageField<SPULate, TYPESTRING("late"), 62> SPULateField;
 
 typedef Protobuf::Message<
     TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
@@ -307,7 +311,7 @@ typedef Protobuf::Message<
     SPUXAStepsL, SPUXAStepsR, SPUXAStepPos, SPUXAPhase, SPUXAStepsTaken, SPUXAEmphasis, SPUMainLevelL, SPUMainLevelR,
     SPUKeysOn, SPUKeysOff, SPUKeysCycle, SPUTransferKind, SPUTransferStart, SPUTransferCount, SPUTransferBlock,
     SPUTransferRefill, SPUTransferEnd, SPUFifoCount, SPUFifo, SPUCtrlBefore, SPUCtrlCycle, SPUTransferIrqCycle,
-    SPUTransferSince, SPULateWrites, SPUStopFrom, SPUWasOff, SPUWasOffBefore, SPUOffCycle>
+    SPUTransferSince, SPULateField>
     SPU;
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;
 
@@ -699,9 +703,9 @@ typedef Protobuf::Message<TYPESTRING("SaveState"), SaveStateInfoField, Thumbnail
 
 typedef Protobuf::ProtoFile<SaveStateInfo, Thumbnail, Memory, DelaySlotInfo, GtePendingWriteInfo, Registers, GPU,
                             ADPCMDecode, XA, ::PCSX::SPU::Chan::Data, ::PCSX::SPU::ADSRInfo, ::PCSX::SPU::ADSRInfoEx,
-                            Channel, EnvelopeCheckpoint, SPULateWrite, SPU, PadTransfer, SIO, CDQueueElement, CDMSF,
-                            CDADPCM, CDRom, Hardware, Rcnt, Counters, MDEC, PCdrvFile, Call, CallStack, CallStacks,
-                            PocketStationSlot, SIO1State, SaveState>
+                            Channel, EnvelopeCheckpoint, SPULateWrite, SPULate, SPU, PadTransfer, SIO, CDQueueElement,
+                            CDMSF, CDADPCM, CDRom, Hardware, Rcnt, Counters, MDEC, PCdrvFile, Call, CallStack,
+                            CallStacks, PocketStationSlot, SIO1State, SaveState>
     ProtoFile;
 
 SaveState constructSaveState();

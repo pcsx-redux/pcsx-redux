@@ -2335,7 +2335,7 @@ TEST_F(SPUMix, AStateKeepsTheWritesThatWait) {
                 if (how == 0) names += fmt::format(" {}:{:x}={:x}", w.phase, w.reg, w.value);
             }
             if (how > 0) m_spu->save(*state);
-            if (how == 1) waited += state->get<SPULateWrites>().value.size();
+            if (how == 1) waited += state->get<SPULateField>().get<SPULateWrites>().value.size();
             if (how == 2) m_spu->load(*state);
             m_emulator->m_cpu->m_regs.cycle = now;
             follow();

@@ -50,11 +50,12 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     if (running) RemoveThread();
     // Without a mixer thread the writes that are due are still queued.
     applyDueEvents();
-    saveLateWrites(spu.get<SaveStates::SPULateWrites>());
-    spu.get<SaveStates::SPUStopFrom>().value = m_stopFrom + 1;
-    spu.get<SaveStates::SPUWasOff>().value = m_wasOff;
-    spu.get<SaveStates::SPUWasOffBefore>().value = m_wasOffBefore;
-    spu.get<SaveStates::SPUOffCycle>().value = m_offCycle;
+    auto &late = spu.get<SaveStates::SPULateField>();
+    saveLateWrites(late.get<SaveStates::SPULateWrites>());
+    late.get<SaveStates::SPUStopFrom>().value = m_stopFrom + 1;
+    late.get<SaveStates::SPUWasOff>().value = m_wasOff;
+    late.get<SaveStates::SPUWasOffBefore>().value = m_wasOffBefore;
+    late.get<SaveStates::SPUOffCycle>().value = m_offCycle;
     settleKeys(PCSX::g_emulator->m_cpu->m_regs.cycle);
     for (unsigned ch = 0; ch < MAXCHAN; ch++) {
         // A state has the envelope and the readout of the ENVX walk no more than a sample apart.
@@ -354,7 +355,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
         // Older states have none for a voice that was never given one, and the start of the block for one that
         // starts in the middle. One written just now has yet to get there.
         const uint32_t startRegister = 0xc06 + i * 0x10;
-        const auto &late = spu.get<SaveStates::SPULateWrites>().value;
+        const auto &late = spu.get<SaveStates::SPULateField>().get<SaveStates::SPULateWrites>().value;
         const bool waits = std::any_of(late.begin(), late.end(), [startRegister](const auto &write) {
             return write.template get<SaveStates::SPULateReg>().value == startRegister;
         });
@@ -437,11 +438,11 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     m_wasOff = m_wasOffBefore = spuCtrl & ControlFlags::Enable ? 0 : ~0u;
     // The replays above were queued: apply them now, with the mixer stopped.
     drainEventsNow();
-    loadLateWrites(spu.get<SaveStates::SPULateWrites>());
-    if (const uint32_t stopFrom = spu.get<SaveStates::SPUStopFrom>().value) {
+    loadLateWrites(spu.get<SaveStates::SPULateField>().get<SaveStates::SPULateWrites>());
+    if (const uint32_t stopFrom = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUStopFrom>().value) {
         m_stopFrom = std::min<uint32_t>(stopFrom - 1, MAXCHAN);
-        m_wasOff = spu.get<SaveStates::SPUWasOff>().value;
-        m_wasOffBefore = spu.get<SaveStates::SPUWasOffBefore>().value;
+        m_wasOff = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUWasOff>().value;
+        m_wasOffBefore = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUWasOffBefore>().value;
     }
     m_mainVolume.resumeSweeps(static_cast<int16_t>(spu.get<SaveStates::SPUMainLevelL>().value),
                               static_cast<int16_t>(spu.get<SaveStates::SPUMainLevelR>().value));
@@ -533,7 +534,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     }
     m_ctrlBefore = spu.get<SaveStates::SPUCtrlBefore>().value;
     m_ctrlCycle = spu.get<SaveStates::SPUCtrlCycle>().value;
-    m_offCycle = spu.get<SaveStates::SPUOffCycle>().value;
+    m_offCycle = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUOffCycle>().value;
     // An IRQ9 that is owed already shows at the end of this sample.
     m_transferMatchCycle = 0;
     m_transferIrqCycle = std::min(spu.get<SaveStates::SPUTransferIrqCycle>().value,
