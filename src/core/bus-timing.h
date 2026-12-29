@@ -137,7 +137,8 @@ class BusTiming {
         if (op == 0) return rs || rt || (((code >> 11) & 31) == reg);
         if (op == 1) return rs;
         if (op < 4) return false;
-        if (op >= 0x10) return ((code & 0x02000000) == 0) && rt;
+        // The moves of the coprocessors. In their commands and branches rt is something else.
+        if (op >= 0x10) return ((code & 0x03000000) == 0) && rt;
         return rs || rt;
     }
 
@@ -186,8 +187,10 @@ class BusTiming {
         }
         if (fillWords == 0) {
             // The word may still be on its way, in the line being filled.
-            if ((pc & ~15) == (m_fillPC & ~15) && pc > m_fillPC) {
-                const uint64_t arrives = m_fillFirst + (pc - m_fillPC) / 4;
+            // KUSEG and KSEG0 share the lines.
+            const uint32_t word = pc & 0x1fffffff;
+            if ((word & ~15) == (m_fillWord & ~15) && word > m_fillWord) {
+                const uint64_t arrives = m_fillFirst + (word - m_fillWord) / 4;
                 if (arrives <= m_fillLast) waitUntil(arrives);
             }
             return;
@@ -207,7 +210,7 @@ class BusTiming {
         m_now += 5;
         // A load that lands while the CPU waits for the fetch takes nothing more from it.
         if (m_load.pending && (m_now >= m_load.issued + m_load.latency - 2)) m_load.pending = false;
-        m_fillPC = pc;
+        m_fillWord = pc & 0x1fffffff;
         m_fillFirst = m_now;
         m_fillLast = m_ramFree = m_now + fillWords - 1;
         m_row = c_noRow;
@@ -215,7 +218,7 @@ class BusTiming {
 
     void load(uint32_t address, uint32_t width, uint32_t reg, bool blocking) {
         const Region where = region(address);
-        waitForLoad(m_load.reg == reg);
+        waitForLoad(reg < 32 && m_load.reg == reg);
         if (where == Region::Scratchpad) return;
         const bool usesRAM = (where == Region::RAM) || (where == Region::ROM);
         const unsigned passed = queueLoad(address, where);
@@ -354,7 +357,7 @@ class BusTiming {
     uint64_t m_ramFree = 0;
     uint64_t m_lastRefresh = 0;
     uint32_t m_row = c_noRow;  // the RAM row of the last store, while nothing else used RAM
-    uint32_t m_fillPC = 1;     // the first word of the last line fill, and when it and the last one came in
+    uint32_t m_fillWord = 1;   // the first word of the last line fill, and when it and the last one came in
     uint64_t m_fillFirst = 0;
     uint64_t m_fillLast = 0;
 };
