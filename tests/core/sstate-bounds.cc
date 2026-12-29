@@ -115,6 +115,11 @@ class SaveStateBounds : public ::testing::Test {
         ret.deserialize(&slice, 0);
         return ret;
     }
+    void send(uint8_t value) {
+        m_emulator->m_sio->write8(value);
+        m_emulator->m_sio->transmitterCallback();  // starts the byte
+        m_emulator->m_sio->transmitterCallback();  // and ends it
+    }
     void cardAt(uint8_t command, uint16_t ticks, uint16_t sector, uint32_t offset) {
         Partial damage;
         auto& sio = damage.get<SerialField>();
@@ -189,25 +194,25 @@ TEST_F(SaveStateBounds, PadBuffer) {
     sio.get<BufferMaxIndex>().value = c_far - 1;
     loadDamaged(damage);
     EXPECT_LT(current().get<SerialField>().get<BufferIndex>().value, 0x1010u);
-    m_emulator->m_sio->write8(0);
+    send(0);
     EXPECT_LT(current().get<SerialField>().get<BufferIndex>().value, 0x1010u);
 }
 
 TEST_F(SaveStateBounds, CardWrite) {
     cardAt(0x57, 5, 0, c_far);
-    m_emulator->m_sio->write8(0xaa);
+    send(0xaa);
     EXPECT_EQ(current().get<SerialField>().get<CommandTicks>().value, 6u);
 }
 
 TEST_F(SaveStateBounds, CardWriteCommit) {
     cardAt(0x57, 135, 0xffff, 0);
-    m_emulator->m_sio->write8(0);
+    send(0);
     EXPECT_EQ(current().get<SerialField>().get<CommandTicks>().value, 136u);
 }
 
 TEST_F(SaveStateBounds, CardRead) {
     cardAt(0x52, 8, 0, c_far);
-    m_emulator->m_sio->write8(0);
+    send(0);
     EXPECT_EQ(current().get<SerialField>().get<CommandTicks>().value, 9u);
 }
 
