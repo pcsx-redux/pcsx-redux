@@ -3162,7 +3162,7 @@ msgstr "Rapportera under uppspelning"
 
 #: src/gui/widgets/cdrom-viewer.cc:460
 msgid "XA-ADPCM to the SPU"
-msgstr "Pausa vid spårets slut"
+msgstr "XA-ADPCM till SPU"
 
 #: src/gui/widgets/cdrom-viewer.cc:461
 msgid "Sectors of 924h bytes"
