@@ -265,12 +265,12 @@ msgstr "Exekvering"
 #: src/core/debug.h:54
 msgctxt "Breakpoint type"
 msgid "Read"
-msgstr "Läs"
+msgstr "Läsning"
 
 #: src/core/debug.h:54
 msgctxt "Breakpoint type"
 msgid "Write"
-msgstr "Skriv"
+msgstr "Skrivning"
 
 #: src/core/gdb-server.cc:71
 #, c-format
@@ -817,7 +817,7 @@ msgstr "Välj"
 #: src/core/pad.cc:1526
 msgctxt "Controller button"
 msgid "Start"
-msgstr "Början"
+msgstr "Start"
 
 #: src/core/pad.cc:1533
 msgid "Analog Mode"
@@ -2964,7 +2964,7 @@ msgstr "Stoppa"
 
 #: src/gui/widgets/call_profiler.cc:54 src/gui/widgets/spusamples.cc:363
 msgid "Start"
-msgstr "Början"
+msgstr "Start"
 
 #: src/gui/widgets/call_profiler.cc:72
 #, c-format
@@ -4075,7 +4075,7 @@ msgstr "Spela"
 #: src/gui/widgets/gpudump.cc:135
 msgctxt "Playback"
 msgid "Step"
-msgstr "Steg"
+msgstr "Stega"
 
 #: src/gui/widgets/gpudump.cc:140 src/gui/widgets/spusamples.cc:366
 #: src/gui/widgets/spusamples.cc:451
