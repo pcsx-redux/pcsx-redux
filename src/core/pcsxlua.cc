@@ -468,6 +468,7 @@ PCSX::LuaFFI::LuaFile* getMemoryAsFile() {
 }
 
 void quit(int code) { PCSX::g_system->quit(code); }
+void exitNow(int code) { PCSX::g_system->exitNow(code); }
 
 /* Built on first use, since constructSaveState() binds references to live emulator members and
    there is no point holding twenty megabytes of message for a session that never snapshots.
@@ -603,6 +604,7 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, getRewindStateCount);
     REGISTER(L, getMemoryAsFile);
     REGISTER(L, quit);
+    REGISTER(L, exitNow);
     L.settable();
     L.pop();
 }

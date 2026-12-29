@@ -35,6 +35,7 @@ SOFTWARE.
 #include <uv.h>
 
 #include <atomic>
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <future>
@@ -102,6 +103,10 @@ class UvThreadOp : public UvThreadOpListType::Node {
         return 1000.0f * float(s_dataDownloadLastTick.load(std::memory_order_relaxed)) / float(c_tick);
     }
 
+    // Blocks until every file write asked for so far has reached the system, or the timeout is over.
+    // This is for a process about to end without stopping the thread.
+    static bool waitForWrites(std::chrono::milliseconds timeout);
+
   private:
     virtual void downloadDone(CURLMsg* message) { throw std::runtime_error("Not cachable"); }
 
@@ -133,8 +138,12 @@ class UvThreadOp : public UvThreadOpListType::Node {
     // This isn't really safe, but it's not meant to.
     static bool s_threadRunning;
     static std::thread s_uvThread;
+    struct DetachAtExit;
+    static DetachAtExit s_detachAtExit;
     static uv_async_t s_kicker;
     static uv_timer_t s_timer;
+    // Only the uv thread touches this one.
+    static size_t s_writesInFlight;
     static size_t s_dataReadTotal;
     static size_t s_dataWrittenTotal;
     static size_t s_dataDownloadTotal;

@@ -26,6 +26,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -60,6 +61,14 @@
 static PCSX::UI *s_ui;
 
 class SystemImpl final : public PCSX::System {
+    [[noreturn]] static void finishAndExit(int code) {
+        if (!PCSX::UvThreadOp::waitForWrites(std::chrono::seconds(10))) {
+            fputs("Exiting before every file write was done.\n", stderr);
+        }
+        fflush(nullptr);
+        std::_Exit(code);
+    }
+
     virtual void biosPutc(int c) final override {
         if (c == '\r') return;
         m_putcharBuffer += std::string(1, c);
@@ -171,6 +180,15 @@ class SystemImpl final : public PCSX::System {
     const PCSX::Arguments m_args;
 
   public:
+    // The main loop, the threads and the window are all alive here. exit() would run the destructors of the
+    // globals under them, so this only sees to it that what was written gets to its file.
+    [[noreturn]] virtual void exitNow(int code) final override {
+        if (s_ui) {
+            s_ui->runLast([code]() { finishAndExit(code); });
+        }
+        finishAndExit(code);
+    }
+
     virtual void purgeAllEvents() final override { uv_run(getLoop(), UV_RUN_DEFAULT); }
 
     void setBinDir(std::filesystem::path path) {
@@ -597,6 +615,13 @@ runner.init({
     emulator->m_gpu->setCachedDithering(emuSettings.get<PCSX::Emulator::SettingCachedDithering>());
     emulator->m_gpu->setLinearFiltering();
     emulator->reset();
+
+    if (!PCSX::g_system->getArgs().isPortable() && PCSX::g_system->getPersistentDir().empty()) {
+        PCSX::g_system->log(
+            PCSX::LogClass::SYSTEM,
+            "The settings folder can't be created. Settings and memory cards go to the current folder instead; "
+            "-portable <folder> chooses another one.\n");
+    }
 
     // Left set only when the capture started, so the exit export goes by these rather
     // than by whether the profiler is still running, as Lua may have stopped it.
