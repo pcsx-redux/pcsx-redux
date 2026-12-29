@@ -19,6 +19,10 @@ The top of the GPU Logger window will have the following checkboxes:
 
 The top of the logger can be expanded to display rough frame statistics. These values aren't necessarily too accurate, and are only meant to give a rough idea of the frame complexity.
 
+The `Overdraw statistics` checkbox in the same section counts how many times each VRAM pixel was written and read during the previous frame, from the same buffers as the overdraw heatmap of the VRAM viewer. Below the totals, a table splits the counts by kind of command: polygons, rectangles, lines, and fills and transfers, which covers the GP0(02h) fills, the VRAM copies, uploads and downloads. Each row gives the pixels that kind touched, its touch count, its share of all the touches, and its mean and maximum count per pixel.
+
+While the statistics are on, the `Overdraw per frame` node keeps the statistics of the last 600 frames, one row per frame. Picking a frame in the `A` column and another in the `B` column shows both side by side under the table, with the difference of each value, which helps telling which kind of command a costly frame spends its fill rate on. The list starts over when the frames go backwards, such as when a GPU dump is rewound.
+
 Each row of the logger displays one command sent to the GPU. The first button and checkbox will be used for the replay system. The next three buttons and checkboxes will be used for the highlighting system. The next column will display the command name, and opening the tree node will expand the command parameters.
 
 The expanded node may have buttons which will affect the [main VRAM viewer](vram-viewer.md), either by selecting CLUTs, or zooming in on the corresponding region. The VRAM viewer will also be updated when the replay system is used.
