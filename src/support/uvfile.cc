@@ -33,6 +33,7 @@ SOFTWARE.
 #include <uv.h>
 #include <zlib.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <exception>
@@ -55,9 +56,18 @@ struct CurlContext {
 };
 
 std::thread PCSX::UvThreadOp::s_uvThread;
+// A library or a script can call exit() while the thread runs, and destroying a joinable std::thread calls
+// std::terminate. Defined after the thread, so destroyed before it.
+struct PCSX::UvThreadOp::DetachAtExit {
+    ~DetachAtExit() {
+        if (s_uvThread.joinable()) s_uvThread.detach();
+    }
+};
+PCSX::UvThreadOp::DetachAtExit PCSX::UvThreadOp::s_detachAtExit;
 bool PCSX::UvThreadOp::s_threadRunning = false;
 uv_async_t PCSX::UvThreadOp::s_kicker;
 uv_timer_t PCSX::UvThreadOp::s_timer;
+size_t PCSX::UvThreadOp::s_writesInFlight = 0;
 size_t PCSX::UvThreadOp::s_dataReadTotal;
 size_t PCSX::UvThreadOp::s_dataWrittenTotal;
 size_t PCSX::UvThreadOp::s_dataDownloadTotal;
@@ -232,6 +242,21 @@ void PCSX::UvThreadOp::stopThread() {
     s_threadRunning = false;
 }
 
+bool PCSX::UvThreadOp::waitForWrites(std::chrono::milliseconds timeout) {
+    if (!s_threadRunning) return true;
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (true) {
+        // Shared, as the request can run after this function gave up on it.
+        auto inFlight = std::make_shared<std::promise<size_t>>();
+        auto result = inFlight->get_future();
+        request([inFlight](auto loop) { inFlight->set_value(s_writesInFlight); });
+        if (result.wait_until(deadline) != std::future_status::ready) return false;
+        if (result.get() == 0) return true;
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
 // The decompressor belongs to the uv thread, once the caching has started.
 struct PCSX::UvFile::Inflater {
     Inflater(const std::filesystem::path &archive, const Deflated &member) : archive(archive), member(member) {
@@ -361,6 +386,7 @@ void PCSX::UvFile::afterWrites(PendingCloseInfo *pendingCloseInfo, std::function
 
 void PCSX::UvFile::writeDone(WriteInfo *info, ssize_t result) {
     auto pendingCloseInfo = info->pendingCloseInfo;
+    s_writesInFlight--;
     if (result >= 0) s_dataWrittenTotal += result;
     if (pendingCloseInfo->error == 0) {
         if (result < 0) {
@@ -374,6 +400,7 @@ void PCSX::UvFile::writeDone(WriteInfo *info, ssize_t result) {
 }
 
 void PCSX::UvFile::queueWrite(uv_loop_s *loop, WriteInfo *info, size_t offset) {
+    s_writesInFlight++;
     info->req.data = info;
     info->buf.base = reinterpret_cast<decltype(info->buf.base)>(const_cast<void *>(info->slice.data()));
     afterWrites(info->pendingCloseInfo, [loop, info, offset]() {

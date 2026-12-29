@@ -962,6 +962,22 @@ void DynaRecCPU::recompileUnalignedLoad(uint32_t code) {
 void DynaRecCPU::recLWL(uint32_t code) { recompileUnalignedLoad<true>(code); }
 void DynaRecCPU::recLWR(uint32_t code) { recompileUnalignedLoad<false>(code); }
 
+// For a byte store to an address only known at runtime, once the address is in arg2: if it can be the port of the
+// exec slots, the Lua function behind it gets to read the guest registers. Comparing the low byte is enough, since it
+// does no harm to write them for another address.
+void DynaRecCPU::syncForExecSlot() {
+    Label sync, done;
+    gen.cmp(arg2.cvt8(), c_execSlotPort & 0xff);
+    gen.je(sync, Xbyak::CodeGenerator::T_NEAR);
+    gen.L(done);
+
+    gen.beginCold();
+    gen.L(sync);
+    syncRegisters(1, 31);
+    gen.jmp(done, Xbyak::CodeGenerator::T_NEAR);
+    gen.endCold();
+}
+
 void DynaRecCPU::recSB(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
@@ -986,6 +1002,7 @@ void DynaRecCPU::recSB(uint32_t code) {
         }
 
         gen.mov(arg2, addr);  // Address to write to in arg2 TODO: Optimize
+        if (isExecSlotPort(addr)) syncRegisters(1, 31);
         callWrite(&PCSX::Memory::write8);
     }
 
@@ -999,6 +1016,7 @@ void DynaRecCPU::recSB(uint32_t code) {
 
         allocateReg(_Rs_);
         gen.moveAndAdd(arg2, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address to write to in arg2   TODO: Optimize
+        syncForExecSlot();
         callWrite(&PCSX::Memory::write8);
     }
 }

@@ -152,6 +152,8 @@ uint64_t getProfilerFunctionInclusive(unsigned index, unsigned counter) {
     if ((index >= s_profilerFunctions.size()) || (counter >= PCSX::Profiler::CounterCount)) return 0;
     return s_profilerFunctions[index].inclusive[counter];
 }
+bool applyBackendSettings() { return PCSX::g_emulator->applyBackendSettings(); }
+bool isDynarec() { return PCSX::g_emulator->m_cpu->isDynarec(); }
 
 uint64_t getCpuTraceSize() { return PCSX::g_emulator->m_cpuTrace->size(); }
 void clearCpuTrace() { PCSX::g_emulator->m_cpuTrace->clear(); }
@@ -352,8 +354,7 @@ static bool setGPUDumpPlayerNodeType(unsigned index, std::optional<T> logged,
 }
 bool setGPUDumpPlayerNodeSemiTransparent(unsigned index, bool semi) {
     auto node = getGPUDumpPlayerNode(index);
-    return setGPUDumpPlayerNodeType(index, node ? node->blendType() : std::nullopt,
-                                    &PCSX::GPU::Logged::Overlay::blend,
+    return setGPUDumpPlayerNodeType(index, node ? node->blendType() : std::nullopt, &PCSX::GPU::Logged::Overlay::blend,
                                     semi ? PCSX::GPU::Blend::Semi : PCSX::GPU::Blend::Off);
 }
 bool setGPUDumpPlayerNodeGouraud(unsigned index, bool gouraud) {
@@ -388,9 +389,7 @@ bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled) {
     node->enabled = enabled;
     return true;
 }
-bool saveGPUDumpPlayerFrame(const char* path) {
-    return PCSX::g_emulator->m_gpuDumpPlayer->logger()->saveFrame(path);
-}
+bool saveGPUDumpPlayerFrame(const char* path) { return PCSX::g_emulator->m_gpuDumpPlayer->logger()->saveFrame(path); }
 void clearGPUDumpPlayerNodeOverlay(unsigned index) {
     auto node = getGPUDumpPlayerNode(index);
     if (node) node->overlay.reset();
@@ -466,6 +465,7 @@ PCSX::LuaFFI::LuaFile* getMemoryAsFile() {
 }
 
 void quit(int code) { PCSX::g_system->quit(code); }
+void exitNow(int code) { PCSX::g_system->exitNow(code); }
 
 /* Built on first use, since constructSaveState() binds references to live emulator members and
    there is no point holding twenty megabytes of message for a session that never snapshots.
@@ -533,6 +533,8 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, getProfilerFunctionAddress);
     REGISTER(L, getProfilerFunctionSelf);
     REGISTER(L, getProfilerFunctionInclusive);
+    REGISTER(L, applyBackendSettings);
+    REGISTER(L, isDynarec);
     REGISTER(L, getCpuTraceSize);
     REGISTER(L, clearCpuTrace);
     REGISTER(L, getCpuTraceEnabled);
@@ -599,6 +601,7 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, getRewindStateCount);
     REGISTER(L, getMemoryAsFile);
     REGISTER(L, quit);
+    REGISTER(L, exitNow);
     L.settable();
     L.pop();
 }

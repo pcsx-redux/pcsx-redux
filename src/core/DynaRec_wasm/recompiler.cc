@@ -49,6 +49,8 @@ class DynaRecCPU final : public InterpretedCPU {
   private:
     // isDynarec() stays false. It is asked by the debugger, the profiler and others that need an interpreter, and
     // there is one here.
+    // It follows the setting by itself, see usable(). And it has to stay: the browser may be compiling for it.
+    bool fitsSetting(bool dynarec) override { return true; }
     void Execute() override;
 
     std::unique_ptr<WasmJit> m_jit;
@@ -487,6 +489,7 @@ void DynaRecCPU::execBlocks() {
 
 }  // namespace
 
+static_assert(sizeof(DynaRecCPU) <= PCSX::R3000Acpu::c_storageSize);
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::getDynaRec() { return std::unique_ptr<PCSX::R3000Acpu>(new DynaRecCPU()); }
 
 #endif  // DYNAREC_WASM

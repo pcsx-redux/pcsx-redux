@@ -129,6 +129,7 @@ DynarecCallback* DynaRecCPU::getBlockPointer(uint32_t pc) {
 
 void DynaRecCPU::signalShellReached(DynaRecCPU* that) {
     if (!that->m_shellStarted) {
+        BetweenBlocks betweenBlocks(*that);
         that->m_shellStarted = true;
         PCSX::g_system->m_eventBus->signal(PCSX::Events::ExecutionFlow::ShellReached{});
     }
@@ -140,6 +141,7 @@ void DynaRecCPU::signalShellReached(DynaRecCPU* that) {
 bool DynaRecCPU::invalidBlock() {
     const uint32_t pc = m_regs.pc;  // the reset changes it
     if (failedFetch()) return true;
+    BetweenBlocks betweenBlocks(*this);
     PCSX::g_system->hardReset();
     PCSX::g_system->pause();
     PCSX::g_system->message("Unrecoverable error while running recompiler\nProgram counter: %08X\n", pc);
@@ -375,6 +377,13 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
                                                            : LoadDelayDependencyType::NoDependency;
             break;
         }
+        case 0x28:  // SB
+            // The Lua function of an exec slot can read any register, and doesn't see the loaded value yet.
+            if (m_gprs[rs].isConst() && isExecSlotPort(m_gprs[rs].val + int16_t(instruction))) {
+                return LoadDelayDependencyType::DependencyInsideBlock;
+            }
+            dependencyType = DepIfRsOrRt;
+            break;
         case 0x20:  // LB
         case 0x21:  // LH
         case 0x23:  // LW
@@ -385,7 +394,6 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
                     // A load into the same register in the delay slot cancels our pending load, so we emulate the delay
                     // and let the next load cancel it. LWL/LWR merge with the pending value instead, which never lands
                     // on its own.
-        case 0x28:  // SB
         case 0x29:  // SH
         case 0x2a:  // SWL
         case 0x2b:  // SW
@@ -823,6 +831,7 @@ void DynaRecCPU::handleShellReached() {
     gen.L(alreadyReached);
 }
 
+static_assert(sizeof(DynaRecCPU) <= PCSX::R3000Acpu::c_storageSize);
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::getDynaRec() { return std::unique_ptr<PCSX::R3000Acpu>(new DynaRecCPU()); }
 
 #endif  // DYNAREC_AA64

@@ -1043,7 +1043,7 @@ class CDRomImpl final : public PCSX::CDRom {
     // SCPH-7001, cycles per word: 68 at 20943h with 132Ch, 32 with 1323h, 24 at 20843h with 31125h. 12 at 21020843h,
     // and 21 more with CHCR = 11400100h, which gives the CPU 16 cycles after each word.
     uint32_t dmaCycles(uint32_t words, uint32_t chcr) {
-        auto& mem = *PCSX::g_emulator->m_mem;
+        auto &mem = *PCSX::g_emulator->m_mem;
         const uint32_t delay = mem.readHardwareRegister<0x1018>();
         const uint32_t common = mem.readHardwareRegister<0x1020>();
         uint32_t access = ((delay & 0x20000000) ? (delay >> 24) & 15 : (delay >> 4) & 15) + 2;

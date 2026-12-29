@@ -1273,6 +1273,18 @@ void DynaRecCPU::recRFE(uint32_t code) {
     testSoftwareInterrupt<false>();
 }
 
+// For a byte store to an address only known at runtime, once the address is in arg1: if it can be the port of the
+// exec slots, the Lua function behind it gets to read the guest registers. Comparing the low byte is enough, since it
+// does no harm to write them for another address.
+void DynaRecCPU::syncForExecSlot() {
+    Label done;
+    gen.And(w4, arg1, 0xff);
+    gen.Cmp(w4, c_execSlotPort & 0xff);
+    gen.bne(done);
+    syncRegisters(1, 31);
+    gen.L(done);
+}
+
 void DynaRecCPU::recSB(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
@@ -1297,6 +1309,7 @@ void DynaRecCPU::recSB(uint32_t code) {
         }
 
         gen.Mov(arg1, addr);  // Address to write to in arg1 TODO: Optimize
+        if (isExecSlotPort(addr)) syncRegisters(1, 31);
         callAccess(write8Wrapper);
     }
 
@@ -1310,6 +1323,7 @@ void DynaRecCPU::recSB(uint32_t code) {
 
         allocateReg(_Rs_);
         gen.moveAndAdd(arg1, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address to write to in arg1   TODO: Optimize
+        syncForExecSlot();
         callAccess(write8Wrapper);
     }
 }

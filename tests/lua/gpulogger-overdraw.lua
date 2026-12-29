@@ -69,12 +69,7 @@ local expected = {
     lines = { 64 + 40, 0 },
     transfers = { 512 + 8 + 64, 64 },
 }
-local columns = {
-    polygons = { 0, 200 },
-    rectangles = { 200, 300 },
-    lines = { 300, 400 },
-    transfers = { 400, 1024 },
-}
+local columns = { polygons = { 0, 200 }, rectangles = { 200, 300 }, lines = { 300, 400 }, transfers = { 400, 1024 } }
 
 local function writeDump(path)
     local buf = ffi.new('uint32_t[?]', #words)
@@ -100,11 +95,7 @@ local function changed(x0, x1)
     local vram = PCSX.GPU.DumpPlayer.getVRAM()
     local p = ffi.cast('const uint16_t*', vram.data)
     local n = 0
-    for y = 0, 511 do
-        for x = x0, x1 - 1 do
-            if p[y * 1024 + x] ~= 0 then n = n + 1 end
-        end
-    end
+    for y = 0, 511 do for x = x0, x1 - 1 do if p[y * 1024 + x] ~= 0 then n = n + 1 end end end
     return n
 end
 

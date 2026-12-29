@@ -1081,9 +1081,9 @@ class GPU {
             return isInsideWrapped(x, y, [this](int x, int y) {
                 bool inside = false;
                 forEachDrawnTriangle([&](unsigned a, unsigned b, unsigned c) {
-                    inside |= isInsideTriangle(x, y, this->x[a] + offset.x, this->y[a] + offset.y,
-                                               this->x[b] + offset.x, this->y[b] + offset.y, this->x[c] + offset.x,
-                                               this->y[c] + offset.y);
+                    inside |=
+                        isInsideTriangle(x, y, this->x[a] + offset.x, this->y[a] + offset.y, this->x[b] + offset.x,
+                                         this->y[b] + offset.y, this->x[c] + offset.x, this->y[c] + offset.y);
                 });
                 return inside;
             });
