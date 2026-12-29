@@ -38,3 +38,19 @@ Checking the second checkbox in a logger node will permanently highlight the cor
 ## Replay System
 
 Once a frame has been logged properly, and the emulator is paused, the replay system can be used to replay the frame. The replay system will constantly replay the frame as long as it is activated, and it will update the VRAM viewer accordingly. By default, all nodes in the logger will be selected for replaying. Unselecting the first checkbox in a node will prevent it from being replayed, and the VRAM viewer will show what happens when this primitive isn't executed, and potentially see what is underneath it. Clicking the `[T]` button of a node will select all nodes for replaying until this node, allowing to easily see the frame being built up to this point.
+
+### Editing a command
+
+Polygons, lines and rectangles have an `Edit` button. The replay then draws the edited command instead of the one the game sent, which stays in the log as it was. An edited command has a `*` before its name, and `Revert` in the same popup drops its edits. The edits are gone when the next frame is logged.
+
+Depending on the command, the popup offers:
+
+- the color and the position of each vertex. For a polyline, only the first four can be changed.
+- `Semi-transparent`, and for textured polygons the blending equation.
+- `Gouraud shading`, for polygons and lines. Turning it on gives each vertex a color of its own.
+- `Raw texture`, for textured polygons: draws the texture as it is in VRAM, ignoring the vertex colors.
+- `Texture`, for textured polygons and rectangles: unchecking it draws the shape without the texture. A color of 0x80 is full brightness on a textured primitive, but half brightness on an untextured one, so `Double the colours` makes up for the difference.
+
+### Saving a frame
+
+`Save frame...` writes the logged frame as a GPU dump of one frame: the VRAM and the GPU settings the frame started with, then its commands. The ones unselected for replaying are left out, and the edited ones are saved with their edits. The button is only available while the GPU is stopped, and not for a frame that uses the second megabyte of VRAM. The [Lua dump player](../Lua/playbook-localizing-bugs.md) can load the file.
