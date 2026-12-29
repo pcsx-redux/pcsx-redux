@@ -699,7 +699,7 @@ msgstr "Handkontroll 1"
 
 #: src/core/pad.cc:1366
 msgid "Pad 2"
-msgstr "Sök efter handkontroller igen"
+msgstr "Handkontroll 2"
 
 #: src/core/pad.cc:1369
 msgid "Rescan gamepads"
@@ -740,7 +740,7 @@ msgstr "Spara bindningar..."
 
 #: src/core/pad.cc:1415
 msgid "Load bindings..."
-msgstr "Det gick inte att skriva bindningarna."
+msgstr "Läs in bindningar..."
 
 #: src/core/pad.cc:1439
 msgid "Unable to write the bindings."
@@ -1096,7 +1096,7 @@ msgstr "16-bitarsläsning från användbart men oinitierat MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:397
 #, c-format
 msgid "16-bit read from unusable msan memory: %8.8lx\n"
-msgstr "16-bitarsläsning från oanvändbart msan-minne: %8.8lx\n"
+msgstr "16-bitarsläsning från otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:429
 #, c-format
@@ -1121,7 +1121,7 @@ msgstr "32-bitars läsning från okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:673
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
-msgstr "8-bitarsskrivning till okänd adress: %8.8lx"
+msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:702
 #, c-format
@@ -1131,7 +1131,7 @@ msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:727
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
-msgstr "16-bitarsskrivning till okänd adress: %8.8lx\n"
+msgstr "16-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:757
 #, c-format
@@ -1141,7 +1141,7 @@ msgstr "16-bitars skrivning till okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:794 src/core/psxmem.cc:899
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
-msgstr "32-bitarsskrivning till okänd adress: %8.8lx\n"
+msgstr "32-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:823
 #, c-format
@@ -1535,7 +1535,7 @@ msgstr "Arkiv"
 #: src/gui/gui-menubar.cc:47 src/gui/gui.cc:127
 #: src/gui/widgets/isobrowser.cc:632 src/gui/widgets/isobrowser.h:52
 msgid "Open Disk Image"
-msgstr "Läs in diskavbildningen igen"
+msgstr "Öppna diskavbildning"
 
 #: src/gui/gui-menubar.cc:49
 msgid "Reload Disk Image"
@@ -1629,7 +1629,7 @@ msgstr "Starta emulering"
 
 #: src/gui/gui-menubar.cc:160
 msgid "Pause emulation"
-msgstr "Stega en bildruta"
+msgstr "Pausa emuleringen"
 
 #: src/gui/gui-menubar.cc:163
 msgid "Frame step"
@@ -1922,7 +1922,7 @@ msgstr "Kärnhanterare"
 
 #: src/gui/gui-menubar.cc:369 src/gui/gui.cc:1376
 msgid "Kernel Calls"
-msgstr "Återgivning"
+msgstr "Kärnanrop"
 
 #: src/gui/gui-menubar.cc:372
 msgid "Rendering"
@@ -1946,7 +1946,7 @@ msgstr "Dalos"
 
 #: src/gui/gui-menubar.cc:384
 msgid "Show Canvas"
-msgstr "Hjälp"
+msgstr "Visa Canvas"
 
 #: src/gui/gui-menubar.cc:388
 msgid "Help"
@@ -2178,7 +2178,7 @@ msgstr "Maskinvaruhändelser"
 #: src/gui/gui.cc:1407 src/gui/widgets/typed_debugger.cc:854
 #: src/gui/widgets/typed_debugger.cc:897 src/gui/widgets/typed_debugger.cc:950
 msgid "Breakpoints"
-msgstr "Ändringar"
+msgstr "Brytpunkter"
 
 #: src/gui/gui.cc:1411
 msgid "Patches"
@@ -2457,7 +2457,7 @@ msgstr "Gå till minnesredigeraren nr 1 (vanligt klick)"
 
 #: src/gui/widgets/assembly.cc:368
 msgid "Go to in Memory Editor #2 (Shift+Click)"
-msgstr "Gå till i minnesredigeraren nr 2 (Skift+klick)"
+msgstr "Gå till minnesredigeraren nr 2 (Skift+klicka)"
 
 #: src/gui/widgets/assembly.cc:369
 msgid "Go to in Memory Editor #3 (Ctrl+Click)"
@@ -2545,7 +2545,9 @@ msgstr "Utfyllnad av pseudoinstruktioner"
 msgid ""
 "When combining two instructions into a single pseudo-instruction, add a "
 "placeholder for the second one."
-msgstr "Kolumner"
+msgstr ""
+"När två instruktioner kombineras till en pseudoinstruktion läggs en "
+"platshållare till för den andra instruktionen."
 
 #: src/gui/widgets/assembly.cc:568
 msgid "Delay slot notch"
@@ -2927,7 +2929,7 @@ msgstr "Bryt vid 16-bitarsläsning utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:417
 msgid "Break on word read map"
-msgstr "Bryt vid ordläsning i kartan"
+msgstr "Bryt vid ordläsning utanför kartan"
 
 #: src/gui/widgets/breakpoints.cc:419
 msgid "Break on byte write map"
@@ -2994,11 +2996,11 @@ msgstr "Spara Callgrind-rapport"
 
 #: src/gui/widgets/call_profiler.cc:115
 msgid "Function"
-msgstr "Endast tolken håller reda på anrop. Stäng av dynarec för att se dem."
+msgstr "Funktion"
 
 #: src/gui/widgets/call_profiler.cc:116
 msgid "Self"
-msgstr "Anrop som gjordes innan tolken tog över kan saknas."
+msgstr "Egen"
 
 #: src/gui/widgets/call_profiler.cc:118
 msgid "Self %"
@@ -3054,15 +3056,15 @@ msgstr "Motor"
 #: src/gui/widgets/cdrom-viewer.cc:392 src/gui/widgets/gpulogger.cc:263
 #: src/gui/widgets/pio-cart.cc:53 src/gui/widgets/vram-viewer.cc:661
 msgid "Off"
-msgstr "Läser (ReadN)"
+msgstr "Av"
 
 #: src/gui/widgets/cdrom-viewer.cc:393
 msgid "On, double speed"
-msgstr "Läser (ReadS)"
+msgstr "På, dubbel hastighet"
 
 #: src/gui/widgets/cdrom-viewer.cc:394
 msgid "On, single speed"
-msgstr "Söker"
+msgstr "På, enkel hastighet"
 
 #: src/gui/widgets/cdrom-viewer.cc:396
 msgid "Idle"
@@ -3075,11 +3077,11 @@ msgstr "Startar"
 
 #: src/gui/widgets/cdrom-viewer.cc:404
 msgid "Reading (ReadN)"
-msgstr "Hoppar bakåt"
+msgstr "Läser (ReadN)"
 
 #: src/gui/widgets/cdrom-viewer.cc:404
 msgid "Reading (ReadS)"
-msgstr "Hoppar framåt"
+msgstr "Läser (ReadS)"
 
 #: src/gui/widgets/cdrom-viewer.cc:407
 msgid "Seeking"
@@ -3091,7 +3093,7 @@ msgstr "Fastnat på en oläsbar sektor"
 
 #: src/gui/widgets/cdrom-viewer.cc:410
 msgid "Playing audio"
-msgstr "Ingen pågår"
+msgstr "Spelar upp ljud"
 
 #: src/gui/widgets/cdrom-viewer.cc:413
 msgid "Skipping backward"
@@ -3103,11 +3105,11 @@ msgstr "Hoppar framåt"
 
 #: src/gui/widgets/cdrom-viewer.cc:416
 msgid "Activity"
-msgstr "Avbrott"
+msgstr "Aktivitet"
 
 #: src/gui/widgets/cdrom-viewer.cc:427
 msgid "Command"
-msgstr "Inget väntar"
+msgstr "Kommando"
 
 #: src/gui/widgets/cdrom-viewer.cc:427
 msgid "None in progress"
@@ -3115,7 +3117,7 @@ msgstr "Ingen pågår"
 
 #: src/gui/widgets/cdrom-viewer.cc:428
 msgid "Queued"
-msgstr " (söker)"
+msgstr "Köad"
 
 #: src/gui/widgets/cdrom-viewer.cc:429
 msgid "Last started"
@@ -3140,7 +3142,7 @@ msgstr " (söker)"
 #: src/gui/widgets/cdrom-viewer.cc:449
 #, c++-format
 msgid "{}, sector {} of {}"
-msgstr "XA-ADPCM till SPU"
+msgstr "{}, sektor {} av {}"
 
 #: src/gui/widgets/cdrom-viewer.cc:450
 msgid "Seek target"
@@ -3153,11 +3155,11 @@ msgstr " (angivet, sökning ej påbörjad)"
 #: src/gui/widgets/cdrom-viewer.cc:455 src/gui/widgets/events.cc:41
 #: src/gui/widgets/sio1.cc:231
 msgid "Mode"
-msgstr "XA-filter"
+msgstr "Läge"
 
 #: src/gui/widgets/cdrom-viewer.cc:459
 msgid "Double speed"
-msgstr "Rapportera under uppspelning"
+msgstr "Dubbel hastighet"
 
 #: src/gui/widgets/cdrom-viewer.cc:460
 msgid "XA-ADPCM to the SPU"
@@ -3165,15 +3167,15 @@ msgstr "XA-ADPCM till SPU"
 
 #: src/gui/widgets/cdrom-viewer.cc:461
 msgid "Sectors of 924h bytes"
-msgstr "Läs ljudsektorer"
+msgstr "Sektorer med 924h byte"
 
 #: src/gui/widgets/cdrom-viewer.cc:462
 msgid "Sectors of 918h bytes"
-msgstr "fil {}, kanal {}"
+msgstr "Sektorer med 918h byte"
 
 #: src/gui/widgets/cdrom-viewer.cc:463 src/gui/widgets/cdrom-viewer.cc:474
 msgid "XA filter"
-msgstr "Data-FIFO"
+msgstr "XA-filter"
 
 #: src/gui/widgets/cdrom-viewer.cc:464
 msgid "Report while playing"
@@ -3181,11 +3183,11 @@ msgstr "Rapportera under uppspelning"
 
 #: src/gui/widgets/cdrom-viewer.cc:465
 msgid "Pause at the end of a track"
-msgstr "Hemlig upplåsning"
+msgstr "Pausa vid spårets slut"
 
 #: src/gui/widgets/cdrom-viewer.cc:466
 msgid "Read audio sectors"
-msgstr "Upplåst"
+msgstr "Läs ljudsektorer"
 
 #: src/gui/widgets/cdrom-viewer.cc:474
 #, c++-format
@@ -3483,7 +3485,7 @@ msgstr "Lägg till nod"
 #: src/gui/widgets/dalos.cc:584 src/gui/widgets/isobrowser.cc:595
 msgctxt "File type"
 msgid "File"
-msgstr "Glöm en sparad nod"
+msgstr "Arkiv"
 
 #: src/gui/widgets/dalos.cc:585
 msgid "Slice"
@@ -3605,11 +3607,11 @@ msgid ""
 "this setting may not have any effect for you."
 msgstr ""
 "Aktiverar processorkärnan med dynamisk omkompilering.\n"
-"Den är betydligt snabbare än den tolkade processorn,\n"
-"men fungerar dåligt tillsammans med felsökaren.\n"
-"Inställningen kräver omstart för att börja gälla.\n"
-"Kärnan med dynamisk omkompilering är inte tillgänglig för alla processorer, så\n"
-"inställningen kanske inte har någon effekt för dig."
+"Den är betydligt snabbare än den tolkande processorkärnan,\n"
+"men fungerar sämre med felsökaren.\n"
+"Du måste starta om programmet för att ändringen ska börja gälla.\n"
+"Kärnan med dynamisk omkompilering stöds inte av alla processorer,\n"
+"så inställningen kanske inte påverkar din dator."
 
 #: src/gui/widgets/emulation-config.cc:79
 msgid "8MB"
@@ -3678,7 +3680,10 @@ msgid ""
 "change the timing of other games."
 msgstr ""
 "Håller bit 26 i GPUSTAT (redo för ett kommando) nollställd\n"
-"under den uppmätta rittiden för varje primitiv, i stället för att GPU:n slutför varje ritning på en gång. Vissa spel behöver detta, till exempel Hot Wheels."
+"under den uppmätta rittiden för varje primitiv, i stället för att\n"
+"GPU:n slutför varje ritoperation direkt. Vissa spel,\n"
+"som Hot Wheels Turbo Racing, behöver det. Det kan\n"
+"påverka tidsförloppet i andra spel."
 
 #: src/gui/widgets/emulation-config.cc:107
 msgid "2MB VRAM"
@@ -3824,7 +3829,7 @@ msgstr "Återställ"
 
 #: src/gui/widgets/emulation-config.cc:221
 msgid "Screenshot folder"
-msgstr "Modifieringschip i CD-ROM-enheten"
+msgstr "Mapp för skärmbilder"
 
 #: src/gui/widgets/emulation-config.cc:223
 msgid "Save state folder"
@@ -4391,7 +4396,7 @@ msgstr "1×: %u  2×: %u  3–4×: %u  5–8×: %u  9×+: %u"
 
 #: src/gui/widgets/gpulogger.cc:457 src/gui/widgets/vram-viewer.cc:662
 msgid "Pixels written"
-msgstr "Kedjad DMA från"
+msgstr "Skrivna bildpunkter"
 
 #: src/gui/widgets/gpulogger.cc:458 src/gui/widgets/vram-viewer.cc:663
 msgid "Pixels read"
@@ -4550,7 +4555,7 @@ msgstr "<KAT>"
 
 #: src/gui/widgets/isobrowser.cc:214 src/gui/widgets/isobrowser.cc:549
 msgid "Extract"
-msgstr "<{} dolda M1-sektorer>"
+msgstr "Extrahera"
 
 #: src/gui/widgets/isobrowser.cc:222 src/gui/widgets/isobrowser.cc:557
 msgid "Replace"
@@ -4777,7 +4782,7 @@ msgstr "ISO-extrahering: kunde inte öppna källområdet.\n"
 #: src/gui/widgets/isobrowser.cc:872
 #, c-format
 msgid "ISO extract: failed to open destination file.\n"
-msgstr "ISO-uppackning: kunde inte öppna målfilen.\n"
+msgstr "ISO-extrahering: kunde inte öppna målfilen.\n"
 
 #: src/gui/widgets/isobrowser.cc:882
 #, c-format
@@ -5073,7 +5078,7 @@ msgstr "Flytta##{}"
 #: src/gui/widgets/memcard_manager.cc:346
 #, c++-format
 msgid "Moved file {}({}) from card {} to card {}"
-msgstr "Flyttade filen {}({}) från kort {} till kort {}"
+msgstr "Flyttade filen {} ({}) från kort {} till kort {}"
 
 #: src/gui/widgets/memcard_manager.cc:359
 #, c++-format
@@ -5121,7 +5126,7 @@ msgstr "Hexadecimal"
 #: src/gui/widgets/memory_observer.cc:156
 #: src/gui/widgets/memory_observer.cc:519
 msgid "Search"
-msgstr "Sök efter förändring över tid"
+msgstr "Sök"
 
 #: src/gui/widgets/memory_observer.cc:173
 #: src/gui/widgets/memory_observer.cc:418
@@ -5154,7 +5159,7 @@ msgstr "Sök efter förändring över tid"
 
 #: src/gui/widgets/memory_observer.cc:217
 msgid "New scan"
-msgstr "Jämför med första sökningen"
+msgstr "Ny skanning"
 
 #: src/gui/widgets/memory_observer.cc:276
 msgid "Display as fixed-point values"
@@ -5162,7 +5167,7 @@ msgstr "Visa som fixtal"
 
 #: src/gui/widgets/memory_observer.cc:280
 msgid "Value type"
-msgstr "Ångra senaste sökningen"
+msgstr "Värdetyp"
 
 #: src/gui/widgets/memory_observer.cc:298
 #, c++-format
@@ -5191,7 +5196,7 @@ msgstr "Ångra senaste sökningen"
 
 #: src/gui/widgets/memory_observer.cc:398
 msgid "Freeze all"
-msgstr "Första"
+msgstr "Frys alla"
 
 #: src/gui/widgets/memory_observer.cc:408
 msgid "Unfreeze all"
@@ -5678,7 +5683,7 @@ msgstr "Max"
 #: src/gui/widgets/shader-editor.cc:350
 #, c++-format
 msgid "Vertex Shader compilation error: {}\n"
-msgstr "Kompilera"
+msgstr "Kompileringsfel i vertexskuggprogrammet: {}\n"
 
 #: src/gui/widgets/shader-editor.cc:371
 #, c++-format
@@ -6231,7 +6236,7 @@ msgstr "Olive##Temanamn"
 
 #: src/gui/widgets/ui-config.cc:92
 msgid "Themes"
-msgstr "Visa ändringar (från GitHub)"
+msgstr "Teman"
 
 #: src/gui/widgets/ui-config.cc:113
 msgid "System Configuration"
@@ -6239,7 +6244,7 @@ msgstr "Systemkonfiguration"
 
 #: src/gui/widgets/ui-config.cc:115
 msgid "Preload Disk Image files"
-msgstr "Äldre ändringar visas endast på GitHub."
+msgstr "Förladda skivavbildningsfiler"
 
 #: src/gui/widgets/ui-config.cc:116
 msgid "Enable Auto Update"
@@ -6463,7 +6468,7 @@ msgstr "Färgväljare för skrivmarkering"
 
 #: src/gui/widgets/vram-viewer.cc:722 src/gui/widgets/vram-viewer.cc:724
 msgid "Pixel Grid Color Picker"
-msgstr "Bakgrundssystem"
+msgstr "Färgväljare för bildpunktsrutnät"
 
 #: src/gui/widgets/vram-viewer.cc:734 src/gui/widgets/vram-viewer.cc:736
 msgid "TPage Grid Color Picker"
@@ -6476,7 +6481,7 @@ msgstr "%d fler"
 
 #: src/main/main.cc:715
 msgid "Failed to load save state\n"
-msgstr "Det gick inte att läsa in det sparade tillståndet\n"
+msgstr "Det gick inte att läsa in sparat tillstånd\n"
 
 #: src/spu/cfg.cc:28
 msgid "SPU configuration"
