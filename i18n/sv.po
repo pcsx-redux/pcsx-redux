@@ -448,7 +448,7 @@ msgstr "8 bitar"
 
 #: src/core/gpulogger.cc:607
 msgid "16 bits"
-msgstr "Dithering: %s"
+msgstr "16 bitar"
 
 #: src/core/gpulogger.cc:614
 #, c-format
@@ -971,7 +971,7 @@ msgstr "Ojusterad adress 0x%08x i SH från 0x%08x\n"
 #: src/core/psxinterpreter.cc:712
 #, c-format
 msgid "Unaligned address 0x%08x in SW from 0x%08x\n"
-msgstr "Instruktionsbussfel från 0x%08x\n"
+msgstr "Ojusterad adress 0x%08x i SW från 0x%08x\n"
 
 #: src/core/psxinterpreter.cc:841 src/core/r3000a.cc:649
 #, c-format
@@ -1267,7 +1267,9 @@ msgstr "SIO1-klienten anslöts\n"
 msgid ""
 "SIO1 TCP session closing due to unreliable connection.\n"
 "Restart SIO1 server/client and try again."
-msgstr "Det sparade tillståndet använder ett annat BIOS: %s ersätter %s.\n"
+msgstr ""
+"SIO1 TCP-sessionen stängs eftersom anslutningen är instabil.\n"
+"Starta om SIO1-servern eller klienten och försök igen."
 
 #: src/core/sstate.cc:127
 #, c-format
@@ -4768,9 +4770,7 @@ msgstr "ISO-extrahering: kunde inte öppna källområdet.\n"
 #: src/gui/widgets/isobrowser.cc:872
 #, c-format
 msgid "ISO extract: failed to open destination file.\n"
-msgstr ""
-"ISO-ersättning: ersättningsfilen är större än målet (%zu > %u). Trunkerar "
-"den.\n"
+msgstr "ISO-uppackning: kunde inte öppna målfilen.\n"
 
 #: src/gui/widgets/isobrowser.cc:882
 #, c-format
@@ -5013,7 +5013,7 @@ msgstr "Ikon"
 
 #: src/gui/widgets/memcard_manager.cc:258
 msgid "Title"
-msgstr "%s (%d KB)"
+msgstr "Titel"
 
 #: src/gui/widgets/memcard_manager.cc:260 src/gui/widgets/uvfiles.cc:39
 msgid "Filename"
