@@ -155,6 +155,8 @@ class MemoryCard {
     // ~60us before the first byte completes; the kernel acknowledges within a few hundred cycles,
     // so the budget is a timeout, not a cost.
     static constexpr uint64_t c_pocketstationSelectLead = 250;
+    // From the release to the end of the kernel's command handler.
+    static constexpr uint64_t c_pocketstationReleaseTail = 1000;
     static constexpr uint64_t c_pocketstationAckStep = 64;
     static constexpr uint64_t c_pocketstationAckBudget = 4096;
 
