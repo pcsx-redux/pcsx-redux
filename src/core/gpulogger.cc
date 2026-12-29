@@ -591,9 +591,7 @@ void PCSX::GPULogger::replay(GPU* gpu) {
     gpu->vblank(true);
 }
 
-bool PCSX::GPULogger::canSaveFrame() const {
-    return m_vram.data() && !m_list.empty() && !m_secondBankOpen;
-}
+bool PCSX::GPULogger::canSaveFrame() const { return m_vram.data() && !m_list.empty() && !m_secondBankOpen; }
 
 bool PCSX::GPULogger::saveFrame(const std::filesystem::path& path) {
     if (!canSaveFrame()) return false;

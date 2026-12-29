@@ -14,7 +14,6 @@
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-
 -- Switches the CPU core under a running guest, 16 times, through PCSX.applyBackendSettings(). The
 -- guest is a loop that
 --  - keeps a xorshift32 in $t0, published at 0x80100200 before a count at 0x80100204, which the
@@ -24,7 +23,6 @@
 --    unwinds right there, with the load in flight;
 --  - reads 4 more bytes of a PCdrv args:// buffer into 0x80100220 when 0x8010020c is set. Save
 --    states do not carry that file, so it has to outlive the switch some other way.
-
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
 local value, count, bad, mailbox, bytes = 0x100200 / 4, 0x100204 / 4, 0x100208 / 4, 0x10020c / 4, 0x100220
 local code = [[
@@ -181,9 +179,7 @@ local function swap()
         end
         if regs ~= PCSX.getRegisters() then return fail(9, 'the registers moved') end
         local symbol
-        for address, name in PCSX.iterateSymbols() do
-            if address == 0x8010002c then symbol = name end
-        end
+        for address, name in PCSX.iterateSymbols() do if address == 0x8010002c then symbol = name end end
         if symbol ~= 'live_swap_loop' then return fail(10, 'the symbol was lost') end
         swaps = swaps + 1
         if swaps == 16 then return PCSX.quit(0) end

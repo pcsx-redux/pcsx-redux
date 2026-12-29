@@ -2645,9 +2645,7 @@ void PCSX::GPU::BlitRamVram::encodeLandedRows(GPUDumper &out, uint32_t mask) con
     out.gp0LE(reinterpret_cast<const uint32_t *>(m_data.data()), (m_stride * m_rowsLanded + 1) / 2);
 }
 
-void PCSX::GPU::encodeUnfinishedUpload(GPUDumper &out) const {
-    m_blitRamVram.encodeLandedRows(out, m_envRaw[6]);
-}
+void PCSX::GPU::encodeUnfinishedUpload(GPUDumper &out) const { m_blitRamVram.encodeLandedRows(out, m_envRaw[6]); }
 
 void PCSX::GPU::BlitVramRam::encode(GPUDumper &out) const {
     out.gp0(0xc0000000);

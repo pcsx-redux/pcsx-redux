@@ -85,9 +85,7 @@ void outlineNode(PCSX::GPU::Logged& logged, ToScreen&& toScreen, Emit&& emit) {
 }  // namespace
 
 PCSX::Widgets::GPULogger::GPULogger(bool& show, std::vector<std::string>& favorites)
-    : m_show(show),
-      m_listener(g_system->m_eventBus),
-      m_saveDialog([]() { return _("Save GPU frame"); }, favorites) {
+    : m_show(show), m_listener(g_system->m_eventBus), m_saveDialog([]() { return _("Save GPU frame"); }, favorites) {
     m_listener.listen<Events::GUI::VRAMHover>([this](auto event) {
         if (!m_filterProbing) return;
         m_filter.x = event.x;

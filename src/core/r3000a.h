@@ -407,9 +407,9 @@ class R3000Acpu {
   protected:
     // Held by what the recompilers call between two blocks and which can run a listener.
     struct BetweenBlocks {
-        explicit BetweenBlocks(R3000Acpu& cpu) : flag(cpu.m_betweenBlocks), previous(flag) { flag = true; }
+        explicit BetweenBlocks(R3000Acpu &cpu) : flag(cpu.m_betweenBlocks), previous(flag) { flag = true; }
         ~BetweenBlocks() { flag = previous; }
-        bool& flag;
+        bool &flag;
         const bool previous;
     };
     bool m_betweenBlocks = false;
@@ -958,7 +958,7 @@ Formula One 2001
         std::optional<PCdrvArchive> pcdrvArchive;
     };
     std::unique_ptr<Handoff> release();
-    void adopt(std::unique_ptr<Handoff>&& handoff);
+    void adopt(std::unique_ptr<Handoff> &&handoff);
     // Whether another cpu can take over at this point. Not while RunUntil() or RunSlice() is on the
     // stack. Not while the branch before the next instruction has yet to jump: the recompilers run a
     // branch and its delay slot as one.
@@ -971,8 +971,8 @@ Formula One 2001
     // one replaces another: Lua scripts hold on to PCSX.getRegisters().
     static constexpr size_t c_storageSize = 64 * 1024;
     static constexpr std::align_val_t c_storageAlignment{64};
-    static void* operator new(size_t size);
-    static void operator delete(void* ptr);
+    static void *operator new(size_t size);
+    static void operator delete(void *ptr);
 
     void closeAllPCdrvFiles() {
         m_pcdrvFiles.destroyAll();
