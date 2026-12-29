@@ -709,21 +709,47 @@ TEST_F(GPULoggerHitTest, SplitUploadIsNotInTheStartingVram) {
     }
 }
 
-// GP1(01h) ends an upload that is never logged, so what it wrote belongs to the starting VRAM.
-TEST_F(GPULoggerHitTest, EndedUploadIsInTheStartingVram) {
-    clearVram();
-    logger()->setFrame(1);
-    logger()->clearFrameLog();
-    const auto words = upload(40, 100, 16, 8);
-    for (unsigned i = 0; i < 40; i++) gpu()->writeData(words[i]);
-    // A frame that starts in the middle of the upload.
-    gpu()->writeStatus(0x05000000);
-    gpu()->writeStatus(0x01000000);
-    gp0({0x60000000 | c_white, xy(200, 200), xy(4, 4)});
-    const auto drawn = vram();
-    ASSERT_NE(drawn[100 * 1024 + 40], 0);
-    logger()->replay(gpu());
-    EXPECT_EQ(vram(), drawn);
+// GP1(01h) ends an upload, and what it wrote is logged: the finished rows, then the partial one.
+TEST_F(GPULoggerHitTest, CutUploadIsLogged) {
+    uint64_t frame = 0;
+    // The words sent: no finished row, 4 rows and 10 pixels, and 4 rows exactly. A row is 8 words.
+    for (unsigned pixelWords : {3u, 37u, 32u}) {
+        for (bool startsInUpload : {false, true}) {
+            SCOPED_TRACE(std::to_string(pixelWords) + (startsInUpload ? ", frame starts in the upload" : ""));
+            const unsigned rows = pixelWords / 8, held = (pixelWords % 8) * 2;
+            clearVram();
+            logger()->setFrame(++frame);
+            logger()->clearFrameLog();
+            if (!startsInUpload) gp0({0x60000000 | 0xff, xy(30, 100), xy(40, 8)});
+            const auto start = vram();
+            const auto words = upload(1020, 100, 16, 8);
+            for (unsigned i = 0; i < 3 + pixelWords; i++) gpu()->writeData(words[i]);
+            if (startsInUpload) gpu()->writeStatus(0x05000000);
+            gpu()->writeStatus(0x01000000);
+            gp0({0x60000000 | c_white, xy(200, 200), xy(4, 4)});
+            const auto drawn = vram();
+            unsigned changed = 0;
+            for (size_t i = 0; i < drawn.size(); i++) changed += drawn[i] != start[i];
+            EXPECT_EQ(changed, pixelWords * 2 + 16);
+            std::vector<std::pair<unsigned, unsigned>> parts;
+            for (auto& node : logger()->frameLog()) {
+                if (auto blit = dynamic_cast<PCSX::GPU::BlitRamVram*>(&node)) parts.emplace_back(blit->w, blit->h);
+            }
+            decltype(parts) expected;
+            if (rows) expected.emplace_back(16, rows);
+            if (held) expected.emplace_back(held, 1);
+            EXPECT_EQ(parts, expected);
+            logger()->replay(gpu());
+            EXPECT_EQ(vram(), drawn);
+            // Without them none of the upload is left.
+            for (auto& node : logger()->frameLog()) {
+                if (dynamic_cast<PCSX::GPU::BlitRamVram*>(&node)) node.enabled = false;
+            }
+            logger()->replay(gpu());
+            const auto without = vram();
+            for (unsigned y = 100; y < 108; y++) EXPECT_EQ(without[y * 1024 + 1020], 0) << "row " << y;
+        }
+    }
 }
 
 // A replay with a disabled node leaves the GPU drawing as the emulated machine set it up.
