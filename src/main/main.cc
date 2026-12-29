@@ -124,6 +124,15 @@ class SystemImpl final : public PCSX::System {
 
     virtual void softReset() final override {
         // debugger or UI is requesting a reset
+        if (m_hardResetQueued && hasPendingRestore()) {
+            // The hard one also does what this one would.
+            hardReset();
+            return;
+        }
+        if (PCSX::g_emulator->m_cpu->insideCompiledBlock()) {
+            scheduleRestore([this]() { softReset(); });
+            return;
+        }
         cancelPendingSaveStateLoad();
         PCSX::g_emulator->m_cpu->psxReset();
         m_eventBus->signal(PCSX::Events::ExecutionFlow::Reset{});
@@ -131,6 +140,12 @@ class SystemImpl final : public PCSX::System {
 
     virtual void hardReset() final override {
         // debugger or UI is requesting a reset
+        if (PCSX::g_emulator->m_cpu->insideCompiledBlock()) {
+            scheduleRestore([this]() { hardReset(); });
+            m_hardResetQueued = true;
+            return;
+        }
+        m_hardResetQueued = false;
         cancelPendingSaveStateLoad();
         PCSX::g_emulator->reset();
         m_eventBus->signal(PCSX::Events::ExecutionFlow::Reset{true});
@@ -180,6 +195,8 @@ class SystemImpl final : public PCSX::System {
         m_logfile.setFile(new PCSX::UvFile(filename, PCSX::FileOps::TRUNCATE));
     }
     bool m_inStartup = true;
+    // The queued restore is a hard reset, asked for in the middle of a compiled block
+    bool m_hardResetQueued = false;
 };
 
 struct Cleaner {

@@ -629,6 +629,7 @@ void PCSX::R3000Acpu::restorePCdrvFile(const std::string& filename, uint16_t fd,
 }
 
 void PCSX::R3000Acpu::branchTest() {
+    BetweenBlocks betweenBlocks(*this);
     branchTestEvents();
     // Last, so that a snapshot taken at a vsync doesn't leave the scheduled callbacks and the
     // interrupt check of this branchTest() for whoever restores it: Execute() starts by

@@ -39,8 +39,8 @@
 -- planted at 0x80100000, waits for that change, so nothing here depends on how fast the socket is.
 -- Its results land at 0x80110000, with a flag at the end when it is done.
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
--- Has to match the -sio1-port the runner passes.
-local PORT = 6817
+-- The runner sets FREE_PORT to the free port it passed as -sio1-port, but only after this file has run.
+local function port() return FREE_PORT or 6817 end
 local RESULTS, DONE = 0x110000, 63
 
 -- 115200 bauds, 8 data bits, no parity, 1 stop bit: 10 bits of 18 * 16 cycles.
@@ -474,7 +474,7 @@ SIO1RxListener = PCSX.Events.createEventListener('GPU::Vsync', function()
     if frames == 20 then
         deadline = luv.now() + 60000
         client = luv.new_tcp()
-        client:connect('127.0.0.1', PORT, function(err)
+        client:connect('127.0.0.1', port(), function(err)
             if err then
                 print('sio1-rx: cannot connect to the SIO1 server: ' .. err)
                 return finish(2)

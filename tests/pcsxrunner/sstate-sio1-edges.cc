@@ -19,13 +19,17 @@
 
 #include "gtest/gtest.h"
 #include "main/main.h"
+#include "tests/pcsxrunner/free-port.h"
 
 // SIO1 state across save/load and rewind, with the SIO1 server running in protobuf mode and
 // tests/lua/sstate-sio1-edges.lua connected to it as the peer: registers, IRQ flag, the RX FIFO
 // replaced and not merged, the interrupt delay, a state without the SIO1 message, an unknown version.
 TEST(SaveStateSIO1Edges, RoundTrip) {
+    auto port = freePort(6790);
+    auto global = testPortGlobal(port);
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
-                        "-softgpu", "-sio1-server", "-sio1-port", "6790", "-dofile", "tests/lua/sstate-sio1-edges.lua");
+                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", global.c_str(), "-dofile",
+                        "tests/lua/sstate-sio1-edges.lua");
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }

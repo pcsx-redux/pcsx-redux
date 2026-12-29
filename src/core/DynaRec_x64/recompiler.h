@@ -281,6 +281,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
     void syncArgumentRegisters() { syncRegisters(4, 5); }
     void syncRegisters(int first, int last);
+    // A byte written there calls the Lua function in PCSX.execSlots (see psxhw.cc), which gets to read the
+    // guest registers. What it writes to them can be lost.
+    static constexpr uint32_t c_execSlotPort = 0x1f802081;
+    static bool isExecSlotPort(uint32_t addr) {
+        return (addr == c_execSlotPort) || (addr == (c_execSlotPort | 0x80000000)) ||
+               (addr == (c_execSlotPort | 0xa0000000));
+    }
+    void syncForExecSlot();
     void handleKernelCall();
     void emitDispatcher();
     void uncompileAll();
@@ -294,6 +302,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     virtual void Reset() final;
     virtual void Shutdown() final;
     virtual bool isDynarec() final { return true; }
+    virtual bool insideCompiledBlock() const final { return PCSX::g_system->inExecute() && !m_betweenBlocks; }
     virtual void Execute() final {
         ZoneScoped;         // Tell the Tracy profiler to do its thing
         (*m_dispatcher)();  // Jump to assembly dispatcher
