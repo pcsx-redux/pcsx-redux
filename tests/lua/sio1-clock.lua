@@ -28,8 +28,8 @@
 -- Exit codes: 2 stuck, 10 the answer never came, 11 too many packets, 12 the first byte didn't wait for RTS, 13 the second
 -- one didn't
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
--- The runner sets FREE_PORT to the free port it passed as -sio1-port.
-local PORT = FREE_PORT or 6819
+-- The runner sets FREE_PORT to the free port it passed as -sio1-port, but only after this file has run.
+local function port() return FREE_PORT or 6819 end
 local RESULTS = 0x110000
 
 local function peer(port)
@@ -200,7 +200,7 @@ SIO1ClockListener = PCSX.Events.createEventListener('GPU::Vsync', function()
     if frames == 20 then
         deadline = luv.now() + 60000
         ram[RESULTS / 4 + 2] = 0
-        thread = luv.new_thread(peer, PORT)
+        thread = luv.new_thread(peer, port())
         PCSX.Assembler.New():parse(source):compileToMemory(PCSX.getMemPtr(), 0x80100000, 0x80000000)
         PCSX.invalidateCache()
         PCSX.pauseEmulator()

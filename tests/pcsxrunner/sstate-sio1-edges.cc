@@ -26,9 +26,10 @@
 // replaced and not merged, the interrupt delay, a state without the SIO1 message, an unknown version.
 TEST(SaveStateSIO1Edges, RoundTrip) {
     auto port = freePort(6790);
-    auto script = testPortDofile(port, "tests/lua/sstate-sio1-edges.lua");
+    auto global = testPortGlobal(port);
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
-                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", script.c_str());
+                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", global.c_str(), "-dofile",
+                        "tests/lua/sstate-sio1-edges.lua");
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }

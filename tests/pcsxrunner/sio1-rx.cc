@@ -25,9 +25,10 @@
 // mode and tests/lua/sio1-rx.lua connected to it as the peer.
 TEST(SIO1Rx, Peer) {
     auto port = freePort(6817);
-    auto script = testPortDofile(port, "tests/lua/sio1-rx.lua");
+    auto global = testPortGlobal(port);
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
-                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", script.c_str());
+                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", global.c_str(), "-dofile",
+                        "tests/lua/sio1-rx.lua");
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
@@ -35,9 +36,10 @@ TEST(SIO1Rx, Peer) {
 // Two linked emulators keep each other in step, with tests/lua/sio1-clock.lua as a peer that falls behind.
 TEST(SIO1Rx, Clock) {
     auto port = freePort(6819);
-    auto script = testPortDofile(port, "tests/lua/sio1-clock.lua");
+    auto global = testPortGlobal(port);
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
-                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", script.c_str());
+                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", global.c_str(), "-dofile",
+                        "tests/lua/sio1-clock.lua");
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }

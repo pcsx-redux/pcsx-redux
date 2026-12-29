@@ -15,8 +15,8 @@
 --   Free Software Foundation, Inc.,
 local bytes = ffi.cast('uint8_t*', PCSX.getMemPtr())
 
--- The runner sets FREE_PORT to the free port it passed as -sio1-port.
-local PORT = FREE_PORT or 3470
+-- The runner sets FREE_PORT to the free port it passed as -sio1-port, but only after this file has run.
+local function port() return FREE_PORT or 3470 end
 
 local pb = require 'pb'
 local protoc = require 'protoc'
@@ -219,7 +219,7 @@ step(function()
         check(got.after[i] == 0x0385, 'no FIFO: STAT after DATA read ' .. i .. ' is ' .. hex(got.after[i]))
     end
     client = luv.new_tcp()
-    client:connect('127.0.0.1', PORT, function(err) connected = not err end)
+    client:connect('127.0.0.1', port(), function(err) connected = not err end)
 end)
 
 step(function()

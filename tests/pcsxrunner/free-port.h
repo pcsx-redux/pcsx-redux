@@ -55,8 +55,3 @@ inline std::string freePort(int fallback) {
 
 // The Lua side reads the port back from FREE_PORT.
 inline std::string testPortGlobal(const std::string& port) { return "FREE_PORT = " + port; }
-
-// For -exec: runs a Lua file which reads the port. -dofile runs its files before anything in -exec.
-inline std::string testPortDofile(const std::string& port, const std::string& file) {
-    return testPortGlobal(port) + " dofile '" + file + "'";
-}

@@ -22,9 +22,10 @@
 #include "tests/pcsxrunner/free-port.h"
 TEST(SaveStateSIO1, MidTransferSurvivesLoad) {
     auto port = freePort(3470);
-    auto script = testPortDofile(port, "tests/lua/sstate-sio1.lua");
+    auto global = testPortGlobal(port);
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
-                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", script.c_str());
+                        "-softgpu", "-sio1-server", "-sio1-port", port.c_str(), "-exec", global.c_str(), "-dofile",
+                        "tests/lua/sstate-sio1.lua");
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }

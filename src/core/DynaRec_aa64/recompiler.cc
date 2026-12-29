@@ -375,6 +375,13 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
                                                            : LoadDelayDependencyType::NoDependency;
             break;
         }
+        case 0x28:  // SB
+            // The Lua function of an exec slot can read any register, and doesn't see the loaded value yet.
+            if (m_gprs[rs].isConst() && isExecSlotPort(m_gprs[rs].val + int16_t(instruction))) {
+                return LoadDelayDependencyType::DependencyInsideBlock;
+            }
+            dependencyType = DepIfRsOrRt;
+            break;
         case 0x20:  // LB
         case 0x21:  // LH
         case 0x23:  // LW
@@ -385,7 +392,6 @@ DynaRecCPU::LoadDelayDependencyType DynaRecCPU::getLoadDelayDependencyType(int i
                     // A load into the same register in the delay slot cancels our pending load, so we emulate the delay
                     // and let the next load cancel it. LWL/LWR merge with the pending value instead, which never lands
                     // on its own.
-        case 0x28:  // SB
         case 0x29:  // SH
         case 0x2a:  // SWL
         case 0x2b:  // SW
