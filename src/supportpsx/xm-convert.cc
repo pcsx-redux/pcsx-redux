@@ -508,14 +508,21 @@ static bool loadMOD(PCSX::IO<PCSX::File>& file, std::string_view name, unsigned 
         return false;
     }
     std::vector<uint8_t> orders(128);
-    unsigned numPatterns = 0;
-    for (auto& o : orders) {
-        o = file->read<uint8_t>();
-        numPatterns = std::max(numPatterns, o + 1u);
+    for (auto& o : orders) o = file->read<uint8_t>();
+    // Startrekker stores an 8-channel pattern as two 4-channel ones, channels 1 to 4 and then 5 to 8. Its
+    // order list counts those, so the entries are even.
+    const bool halves = readString(4) == "FLT8";
+    if (halves) {
+        for (unsigned i = 0; i < m.songLength; i++) {
+            if ((orders[i] & 1) == 0) continue;
+            log("Odd entry {} in the order list of an FLT8 module.\n", orders[i]);
+            return false;
+        }
+        for (auto& o : orders) o /= 2;
     }
+    const unsigned numPatterns = *std::max_element(orders.begin(), orders.end()) + 1u;
     orders.resize(m.songLength);
     m.orders = std::move(orders);
-    file->skip(4);  // the tag
 
     const size_t patternsSize = size_t(numPatterns) * channels * 256;
     size_t samplesSize = 0;
@@ -549,7 +556,9 @@ static bool loadMOD(PCSX::IO<PCSX::File>& file, std::string_view name, unsigned 
     for (auto& pattern : m.patterns) {
         pattern.rows = 64;
         pattern.cells.resize(64 * channels);
-        for (auto& c : pattern.cells) {
+        for (unsigned i = 0; i < pattern.cells.size(); i++) {
+            // In halves, cell i is in row i / 4 % 64, and in the second half from cell 256 on.
+            Cell& c = pattern.cells[halves ? i / 4 % 64 * 8 + i / 256 * 4 + i % 4 : i];
             const uint8_t b0 = file->read<uint8_t>(), b1 = file->read<uint8_t>();
             const uint8_t b2 = file->read<uint8_t>(), b3 = file->read<uint8_t>();
             c.instrument = (b0 & 0xf0) | (b2 >> 4);
