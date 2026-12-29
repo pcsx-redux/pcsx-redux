@@ -159,6 +159,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-raster.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpulogger-overdraw.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-command.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -256,6 +259,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\gpulogger-filter.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc">
