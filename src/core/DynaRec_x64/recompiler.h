@@ -302,6 +302,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     virtual void Reset() final;
     virtual void Shutdown() final;
     virtual bool isDynarec() final { return true; }
+    virtual bool insideCompiledBlock() const final { return PCSX::g_system->inExecute() && !m_betweenBlocks; }
     virtual void Execute() final {
         ZoneScoped;         // Tell the Tracy profiler to do its thing
         (*m_dispatcher)();  // Jump to assembly dispatcher

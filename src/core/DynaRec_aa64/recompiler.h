@@ -480,6 +480,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
     virtual void Shutdown() final;
     virtual bool isDynarec() final { return true; }
+    virtual bool insideCompiledBlock() const final { return PCSX::g_system->inExecute() && !m_betweenBlocks; }
 
     virtual void invalidateCache() override final {
         memset(m_regs.iCacheAddr, 0xff, sizeof(m_regs.iCacheAddr));

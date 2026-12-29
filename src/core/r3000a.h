@@ -396,6 +396,19 @@ class R3000Acpu {
     uint32_t exceptionCE(Exception e) const;
     bool targetsNextInstruction(uint32_t branch) const;
     void branchTest();
+    // True while compiled code is in the middle of a block. It would write its registers and its next PC over those of
+    // a reset, and go on in what the reset freed, so the reset has to wait until Execute() has returned.
+    virtual bool insideCompiledBlock() const { return false; }
+
+  protected:
+    // Held by what the recompilers call between two blocks and which can run a listener.
+    struct BetweenBlocks {
+        explicit BetweenBlocks(R3000Acpu& cpu) : flag(cpu.m_betweenBlocks), previous(flag) { flag = true; }
+        ~BetweenBlocks() { flag = previous; }
+        bool& flag;
+        const bool previous;
+    };
+    bool m_betweenBlocks = false;
 
   private:
     void branchTestEvents();

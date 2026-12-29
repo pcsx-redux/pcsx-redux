@@ -138,6 +138,7 @@ DynarecCallback* DynaRecCPU::getBlockPointer(uint32_t pc) {
 
 void DynaRecCPU::signalShellReached(DynaRecCPU* that) {
     if (!that->m_shellStarted) {
+        BetweenBlocks betweenBlocks(*that);
         that->m_shellStarted = true;
         PCSX::g_system->m_eventBus->signal(PCSX::Events::ExecutionFlow::ShellReached{});
     }
@@ -149,6 +150,7 @@ void DynaRecCPU::signalShellReached(DynaRecCPU* that) {
 bool DynaRecCPU::invalidBlock() {
     const uint32_t pc = m_regs.pc;  // the reset changes it
     if (failedFetch()) return true;
+    BetweenBlocks betweenBlocks(*this);
     PCSX::g_system->hardReset();
     PCSX::g_system->pause();
     PCSX::g_system->message("Unrecoverable error while running recompiler\nProgram counter: %08X\n", pc);
