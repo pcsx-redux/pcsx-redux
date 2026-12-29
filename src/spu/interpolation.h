@@ -137,6 +137,8 @@ class Interpolator {
     }
     void setStep(int32_t step) { m_sinc = step; }
     int32_t step() const { return m_sinc; }
+    // The last one it took, for a pitch that was written since.
+    int32_t lastStep() const { return m_advanced[0] == kNotAdvanced ? m_sinc : m_advanced[0]; }
     int32_t position() const { return m_spos; }
 
     // A psx-pitch change happened: in simple-interpolation mode, flag that the

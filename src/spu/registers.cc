@@ -1192,7 +1192,7 @@ void PCSX::SPU::impl::stopStart(SPUCHAN* voice, int fetch, bool offBefore, bool 
         return;
     }
     // The readout runs already.
-    const int32_t step = voice->interp.step();
+    const int32_t step = voice->interp.lastStep();
     moveInRing(voice, fetch == start ? step : 0, step);
 }
 

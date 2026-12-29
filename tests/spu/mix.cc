@@ -2898,6 +2898,63 @@ TEST_F(SPUMix, OffAndOnAroundATurn) {
     }
 }
 
+// A pitch and SPUCNT bit 15 = 0 in one sample, both before the voice's turn, while a key-on starts it. The pitch is the
+// same as at the end of the sample before.
+TEST_F(SPUMix, APitchAndOffWhileAVoiceStarts) {
+    constexpr uint32_t base = 0x0c00 + 15 * 0x10;
+    std::vector<uint16_t> blocks(64 * 8, 0x1111);
+    for (int b = 0; b < 64; b++) blocks[b * 8] = b == 0 ? 0x0400 : b == 63 ? 0x0300 : 0;
+    upload(0x4000, blocks);
+    playLevel(15);
+    mix(100);
+    catchUp();
+    auto start = std::make_unique<PCSX::SaveStates::SPU>(), state = std::make_unique<PCSX::SaveStates::SPU>();
+    m_spu->save(*start);
+    const uint64_t cycle = m_emulator->m_cpu->m_regs.cycle, sample = m_sample;
+    // Where the old note is counts, so it is the same one each time.
+    const auto place = [&](int after, unsigned parity, bool before) {
+        m_emulator->m_cpu->m_regs.cycle = cycle;
+        m_sample = sample;
+        m_spu->load(*start);
+        follow();
+        const auto at = [&](uint32_t cycles, uint32_t reg, uint16_t value) {
+            m_emulator->m_cpu->m_regs.cycle += cycles;
+            write(reg, value);
+            m_emulator->m_cpu->m_regs.cycle -= cycles;
+        };
+        write(H_SPUctrl, 0xc000);
+        write(base + 4, 0x1080);
+        write(base + 6, 0x4000 >> 3);
+        write(base + 8, 0x00ff);
+        write(base + 10, 0x1fc0);
+        mix(40 + ((m_sample & 1) != parity));
+        write(H_SPUon1, 1 << 15);
+        for (int i = 0; i < 100; i++) {
+            if (i == after && !before) at(700, base + 4, 0x3800);
+            if (i == after + 1) {
+                if (before) at(100, base + 4, 0x3800);
+                at(200, H_SPUctrl, 0x4000);
+            }
+            if (i == after + 5) write(H_SPUctrl, 0xc000);
+            mix(1);
+        }
+        catchUp();
+        m_spu->save(*state);
+        follow();
+        using namespace PCSX::SPU;
+        const auto& voice = state->get<PCSX::SaveStates::Channels>().value[15].get<PCSX::SaveStates::Data>();
+        const auto slot = [&](int i) { return voice.get<Chan::SB>().value[i].value; };
+        const int block = (slot(AdpcmDecoder::kBlockSlot) - 1 - 0x4000) / 16;
+        const int taken = block * 28 + slot(AdpcmDecoder::kGroupSlot) * 4 - slot(AdpcmDecoder::kQueuedSlot);
+        return taken * 0x10000 + voice.get<Chan::spos>().value;
+    };
+    for (int after = 0; after < 10; after++) {
+        for (const unsigned parity : {0, 1}) {
+            EXPECT_EQ(place(after, parity, true), place(after, parity, false)) << after << " " << parity;
+        }
+    }
+}
+
 // A state saved while the SPU is off knows which voices that has reached.
 TEST_F(SPUMix, AStateWhileOffAndOnAgain) {
     constexpr int c_voice = 15;

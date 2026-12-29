@@ -75,6 +75,11 @@ int32_t PCSX::SPU::OverlayVoice::next(int32_t step) {
         advance(step);
         return 0;
     }
+    // Only here, so that a step can be taken back over the end of the first round, into what comes before the loop.
+    while (m_entry->loops && m_pos >= m_entry->loopEnd) {
+        m_pos -= m_entry->loopEnd - m_entry->loopStart;
+        m_looped = true;
+    }
     const auto& pcm = m_entry->pcm;
     const size_t i = size_t(m_pos);
     const double frac = m_pos - double(i);
@@ -92,13 +97,8 @@ void PCSX::SPU::OverlayVoice::advance(int32_t step) {
     const auto& pcm = m_entry->pcm;
     m_pos += double(step) / 65536.0 * m_ratio;
     if (m_entry->loops) {
-        const double length = m_entry->loopEnd - m_entry->loopStart;
-        while (m_pos >= m_entry->loopEnd) {
-            m_pos -= length;
-            m_looped = true;
-        }
         // Back over the jump, for a step that is taken back.
-        while (m_looped && m_pos < m_entry->loopStart) m_pos += length;
+        while (m_looped && m_pos < m_entry->loopStart) m_pos += m_entry->loopEnd - m_entry->loopStart;
     } else {
         // Silence, not the original, for the rest of the note.
         m_ended = m_pos >= double(pcm.size());
