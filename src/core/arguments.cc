@@ -43,9 +43,14 @@ PCSX::Arguments::Arguments(const PCSX::CommandLine& args) {
         auto absolutePath = std::filesystem::absolute(portablePath.value(), ec);
         m_portablePath = ec ? std::string(portablePath.value()) : absolutePath.string();
     }
-    if (std::filesystem::exists("pcsx.json")) m_portable = true;
-    if (std::filesystem::exists(std::filesystem::path("vsprojects") / "pcsx-redux.sln")) m_portable = true;
-    if (std::filesystem::exists(std::filesystem::path("..") / "pcsx-redux.sln")) m_portable = true;
+    // A file we aren't allowed to look at is as good as absent.
+    auto exists = [](const std::filesystem::path& path) {
+        std::error_code ec;
+        return std::filesystem::exists(path, ec);
+    };
+    if (exists("pcsx.json")) m_portable = true;
+    if (exists(std::filesystem::path("vsprojects") / "pcsx-redux.sln")) m_portable = true;
+    if (exists(std::filesystem::path("..") / "pcsx-redux.sln")) m_portable = true;
     if (!m_portable) {
         // The probes above are relative to the current directory, which is only the install
         // directory when the binary was started from it. A shortcut with its own start-in, a
@@ -54,7 +59,7 @@ PCSX::Arguments::Arguments(const PCSX::CommandLine& args) {
         // what matched. Without this, whether an install is portable depends on how it was
         // launched rather than on where it lives.
         std::filesystem::path binDir = std::filesystem::path(BinPath::getExecutablePath()).parent_path();
-        if (!binDir.empty() && std::filesystem::exists(binDir / "pcsx.json")) {
+        if (!binDir.empty() && exists(binDir / "pcsx.json")) {
             m_portable = true;
             m_portablePath = binDir.string();
         }

@@ -956,8 +956,12 @@ void PCSX::GUI::saveCfg() {
         if (!ec) return;
     }
 #endif
-    if (std::filesystem::copy_file(cfgTmpPath, cfgPath, std::filesystem::copy_options::overwrite_existing)) {
-        std::filesystem::remove(cfgTmpPath);
+    std::error_code copyError;
+    if (std::filesystem::copy_file(cfgTmpPath, cfgPath, std::filesystem::copy_options::overwrite_existing, copyError)) {
+        std::filesystem::remove(cfgTmpPath, copyError);
+    } else {
+        g_system->log(LogClass::UI, "Couldn't write %s, the settings aren't saved: %s\n", cfgPath.string(),
+                      copyError.message());
     }
 }
 
