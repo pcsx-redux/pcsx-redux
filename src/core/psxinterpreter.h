@@ -148,6 +148,13 @@ class InterpretedCPU : public PCSX::R3000Acpu {
         m_issueCycles = on ? 1 : PCSX::Emulator::BIAS;
         m_accessCycles = on ? 0 : 1;
     }
+    // Whether the setting is for this CPU. It isn't for a recompiler that interprets some of the code.
+    virtual bool takesBusTiming() { return true; }
+    void followBusTiming() {
+        const bool on = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingBusTiming>().value && takesBusTiming();
+        if (on != m_busTimingOn) [[unlikely]]
+            setBusTiming(on);
+    }
     struct InstructionScope {
         bool& flag;
         explicit InstructionScope(bool& f) : flag(f) { flag = true; }
@@ -533,11 +540,7 @@ template <bool debug, bool trace, bool detached, bool bare>
 inline bool InterpretedCPU::execBlock() {
     bool ranDelaySlot = false;
     bool stackTripped = false;
-    // The browser's recompiler runs this too. What it leaves to the interpreter costs what its fragments do.
-    const bool busTiming = !bare && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingBusTiming>().value &&
-                           !PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDynarec>().value;
-    if (busTiming != m_busTimingOn) [[unlikely]]
-        setBusTiming(busTiming);
+    if constexpr (!bare) followBusTiming();
     do {
         if (m_nextIsDelaySlot) {
             m_inDelaySlot = true;
