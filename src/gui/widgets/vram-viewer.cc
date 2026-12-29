@@ -455,19 +455,13 @@ void PCSX::Widgets::VRAMViewer::drawVRAM(GUI *gui, GLuint textureID) {
     ImVec2 dimensions = m_cornerBR - m_cornerTL;
     ImVec2 texTL = ImVec2(0.0f, 0.0f) - m_cornerTL / dimensions;
     ImVec2 texBR = ImVec2(1.0f, 1.0f) - (m_cornerBR - m_resolution) / dimensions;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::ImageButton("vram", textureID, m_resolution, texTL, texBR);
-    ImGui::PopStyleVar();
+    const bool clicked = drawImage("vram", textureID, texTL, texBR);
     if (m_clutDestination && m_selectingClut) {
         m_clutDestination->m_clut = m_mouseUV;
     }
 
-    bool hovered = m_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_None);
-    bool clicked = false;
-    if (ImGui::IsItemClicked()) {
-        clicked = true;
-        m_selectingClut = false;
-    }
+    const bool hovered = m_hovered;
+    if (clicked) m_selectingClut = false;
 
     drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
     // Without sampler objects, the backend's filter mode survives the reset.
@@ -522,7 +516,7 @@ void PCSX::Widgets::VRAMViewer::drawVRAM(GUI *gui, GLuint textureID) {
             const float step = std::pow(increment, io.MouseWheel);
             zoom(step, m_mouseUV);
         }
-    } else if (io.MouseDown[2] || (io.MouseDown[0] && io.MouseDown[1])) {
+    } else if (!m_dragging && (io.MouseDown[2] || (io.MouseDown[0] && io.MouseDown[1]))) {
         m_cornerTL += io.MouseDelta;
         m_cornerBR = m_cornerTL + dimensions;
     }

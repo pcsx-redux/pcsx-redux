@@ -101,6 +101,14 @@ void PCSX::GUI::openUrl(std::string_view url) {
     auto cmd = fmt::format("open {}", url);
     system(cmd.c_str());
 }
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+void PCSX::GUI::openUrl(std::string_view url) {
+    std::string storage = std::string(url);
+    // clang-format off
+    EM_ASM({ Module["pcsxOpenUrl"]?.(UTF8ToString($0)); }, storage.c_str());
+    // clang-format on
+}
 #else
 #include <stdlib.h>
 void PCSX::GUI::openUrl(std::string_view url) {
@@ -127,6 +135,7 @@ PCSX::GUI::GUI(std::vector<std::string>& favorites)
       m_systemConfig(m_showSysCfg),
       m_pioCart(settings.get<ShowPIOCartConfig>().value, favorites),
       m_gpuDump(settings.get<ShowGPUDump>().value, favorites),
+      m_gpuLogger(settings.get<ShowGPULogger>().value, favorites),
       m_spuLoggerWidget(settings.get<ShowSPULogger>().value, settings.get<SPULoggerEnabled>().value, favorites),
       m_spuSamplesWidget(settings.get<ShowSPUSamples>().value, favorites) {
     assert(g_gui == nullptr);
@@ -202,6 +211,10 @@ void PCSX::GUI::setFullscreen(bool fullscreen) {
 
 void PCSX::GUI::resetWindowSize() { SDL_SetWindowSize(m_window, WindowSizeX().value, WindowSizeY().value); }
 
+void PCSX::GUI::toggleMenu() {
+    if (!g_emulator->settings.get<Emulator::SettingKioskMode>().value) m_showMenu = !m_showMenu;
+}
+
 void PCSX::GUI::centreWindow() {
     // Centre once sized, as resizing keeps the top-left corner. Read the result back so that
     // setFullscreen() restores this position instead of the unset 0, 0.
@@ -211,6 +224,8 @@ void PCSX::GUI::centreWindow() {
 }
 
 ImVec2 PCSX::GUI::getMouseMotion() {
+    if (m_mouseMotionSpent) return {};
+    m_mouseMotionRead = true;
     // While the mouse is captured, SDL still keeps its position inside the window, so the difference between
     // two positions stops at the edges.
     return SDL_GetWindowRelativeMouseMode(m_window) ? m_capturedMotion : ImGui::GetIO().MouseDelta;
@@ -747,12 +762,18 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
 
     ImGui_ImplSDL3_InitForOpenGL(m_window, m_glContext);
     ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
-    io.SetClipboardTextFn = [](void*, const char* text) -> void { clip::set_text(text); };
-    io.GetClipboardTextFn = [](void*) -> const char* {
+#ifdef __EMSCRIPTEN__
+    // The keys are the system's, not the ones of the system this was built on.
+    // clang-format off
+    io.ConfigMacOSXBehaviors = EM_ASM_INT({ return /^(Mac|iP)/.test(navigator.platform) ? 1 : 0; });
+    // clang-format on
+    // SDL has no clipboard in a browser, only a string of its own. clip's gets out of the page.
+    platform_io.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { clip::set_text(text); };
+    platform_io.Platform_GetClipboardTextFn = [](ImGuiContext*) -> const char* {
         static std::string clipboard;
-        clip::get_text(clipboard);
-        return clipboard.c_str();
+        return clip::get_text(clipboard) ? clipboard.c_str() : nullptr;
     };
+#endif
     m_onChangedViewportOldCallback = platform_io.Platform_OnChangedViewport;
     platform_io.Platform_OnChangedViewport = [](ImGuiViewport* viewport) {
         if (g_gui->m_onChangedViewportOldCallback) g_gui->m_onChangedViewportOldCallback(viewport);
@@ -936,8 +957,12 @@ void PCSX::GUI::saveCfg() {
         if (!ec) return;
     }
 #endif
-    if (std::filesystem::copy_file(cfgTmpPath, cfgPath, std::filesystem::copy_options::overwrite_existing)) {
-        std::filesystem::remove(cfgTmpPath);
+    std::error_code copyError;
+    if (std::filesystem::copy_file(cfgTmpPath, cfgPath, std::filesystem::copy_options::overwrite_existing, copyError)) {
+        std::filesystem::remove(cfgTmpPath, copyError);
+    } else {
+        g_system->log(LogClass::UI, "Couldn't write %s, the settings aren't saved: %s\n", cfgPath.string(),
+                      copyError.message());
     }
 }
 
@@ -997,6 +1022,7 @@ void PCSX::GUI::startFrame() {
         hasPendingWheel = false;
     };
     m_capturedMotion = {};
+    m_mouseMotionRead = m_mouseMotionSpent = false;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_MOUSE_WHEEL) {
             if (hasPendingWheel &&
@@ -1128,7 +1154,7 @@ void PCSX::GUI::startFrame() {
     // Check hotkeys (TODO: Make configurable)
     // Not when a text box or an editor has a use for the key.
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner)) {
-        m_showMenu = !m_showMenu;
+        toggleMenu();
     }
     if (io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Enter)) setFullscreen(!m_fullscreen);
@@ -1201,7 +1227,7 @@ void PCSX::GUI::endFrame() {
     const int h = m_framebufferSize.y;
 
     auto& io = ImGui::GetIO();
-    if (ImGui::IsKeyDown(ImGuiKey_PrintScreen) && io.KeyCtrl) {
+    if (ImGui::IsKeyPressed(ImGuiKey_PrintScreen, false) && io.KeyCtrl) {
         auto screenshot = g_emulator->m_gpu->takeScreenShot();
         clip::image img = PCSX::ScreenShot::convertScreenshotToImage(std::move(screenshot));
         clip::set_image(img);
@@ -1243,8 +1269,7 @@ void PCSX::GUI::endFrame() {
         changed = true;
         std::vector<PCSX::u8string> fileToOpen = m_openIsoFileDialog.selected();
         if (!fileToOpen.empty()) {
-            PCSX::g_emulator->m_cdrom->setIso(new CDRIso(reinterpret_cast<const char*>(fileToOpen[0].c_str())));
-            PCSX::g_emulator->m_cdrom->parseIso();
+            openDiscImage(reinterpret_cast<const char*>(fileToOpen[0].c_str()));
         }
     }
 
@@ -1278,6 +1303,7 @@ void PCSX::GUI::endFrame() {
         std::vector<PCSX::u8string> fileToOpen = m_openArchiveDialog.selected();
         if (!fileToOpen.empty()) {
             IO<File> file = new PosixFile(fileToOpen[0]);
+            openArchivedDisc(reinterpret_cast<const char*>(fileToOpen[0].c_str()));
             try {
                 auto& archive = LuaFFI::addArchive(*g_emulator->m_lua, file);
                 if (!archive.failed()) {
@@ -1288,6 +1314,8 @@ void PCSX::GUI::endFrame() {
             }
         }
     }
+
+    drawDiscPicker();
 
     if (m_showDemo) ImGui::ShowDemoWindow();
     if (m_showImPlotDemo) ImPlot::ShowDemoWindow();
@@ -1715,6 +1743,7 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
                 case 0x02014b50:
                 case 0x04034b50:
                 case 0x06054b50: {
+                    openArchivedDisc(path);
                     auto& archive = LuaFFI::addArchive(*g_emulator->m_lua, file);
                     if (!archive.failed()) {
                         g_system->log(LogClass::UI, "Added %s to our list of loaded archives.\n", path.string());
@@ -1728,6 +1757,72 @@ void PCSX::GUI::magicOpen(const char* pathStr) {
     }
 
     // Iso loader is last because its detection is the most broken at the moment.
-    g_emulator->m_cdrom->setIso(new CDRIso(path));
-    g_emulator->m_cdrom->parseIso();
+    mountDisc(path);
+}
+
+// Where the disc is in its archive, as several can have the same name in different directories.
+static std::string discLabel(const std::filesystem::path& disc) {
+    auto member = PCSX::splitMemberPath(disc);
+    std::string label = member ? member->name : disc.filename().generic_string();
+    // ImGui has its own use for this.
+    for (size_t pos; (pos = label.find("##")) != std::string::npos;) label.replace(pos, 2, "# #");
+    return label;
+}
+
+void PCSX::GUI::pickDisc(std::vector<std::filesystem::path>&& discs) {
+    m_discsToPickFrom = std::move(discs);
+    m_pickingOver = g_emulator->m_cdrom->getIso();
+}
+
+void PCSX::GUI::drawDiscPicker() {
+    if (m_discsToPickFrom.empty()) return;
+    const auto title = fmt::format("{}###DiscPicker", _("Which disc?"));
+    // Waits for its turn, as opening it closes what is open.
+    if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) ImGui::OpenPopup("###DiscPicker");
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::TextUnformatted(_("There are several discs in this archive."));
+    // Another disc has been opened since.
+    bool done = m_pickingOver.lock() != g_emulator->m_cdrom->getIso();
+    for (auto& disc : m_discsToPickFrom) {
+        // Two discs can have the same label.
+        ImGui::PushID(&disc);
+        if (ImGui::Selectable(discLabel(disc).c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups)) {
+            swapDisc(disc);
+            done = true;
+        }
+        ImGui::PopID();
+    }
+    ImGui::Separator();
+    ImGui::TextUnformatted(_("The others are in the menu File, Discs."));
+    if (ImGui::Button(_("Cancel"))) done = true;
+    if (done) {
+        m_discsToPickFrom.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void PCSX::GUI::drawArchivedDiscsMenu() {
+    auto iso = g_emulator->m_cdrom->getIso();
+    if (!iso || !iso->getFiles().inArchive()) return;
+    const auto& archive = iso->getFiles().archivePath();
+    // The archive can be another one with the same path each time it gets opened.
+    if (m_archivedDiscsOf.lock() != iso) {
+        m_archivedDiscsOf = iso;
+        m_archivedDiscs.clear();
+        m_archivedDiscs = ImageFiles::findDiscs(archive);
+    }
+    if (m_archivedDiscs.size() < 2) return;
+    if (!ImGui::BeginMenu(_("Discs"))) return;
+    const auto current = iso->getIsoPath();
+    for (auto& disc : m_archivedDiscs) {
+        const bool inDrive = disc == current;
+        ImGui::PushID(&disc);
+        if (ImGui::MenuItem(discLabel(disc).c_str(), nullptr, inDrive) && !inDrive) {
+            swapDisc(disc);
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndMenu();
 }

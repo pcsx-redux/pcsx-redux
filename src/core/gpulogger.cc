@@ -23,12 +23,15 @@
 #include <limits>
 #include <utility>
 
+#include "core/cdrom.h"
 #include "core/gpu.h"
+#include "core/gpudump.h"
 #include "core/gte.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "imgui/imgui.h"
+#include "support/file.h"
 
 namespace {
 
@@ -134,6 +137,8 @@ PCSX::GPULogger::GPULogger(bool followEmulator) : m_listener(g_system->m_eventBu
 }
 
 void PCSX::GPULogger::enable() {
+    // Without the GUI, such as with -no-ui, nothing loaded the OpenGL entry points.
+    if (!glGetIntegerv) return;
     GLint textureUnits;
     glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &textureUnits);
     if (textureUnits < 5) return;
@@ -156,6 +161,14 @@ void PCSX::GPULogger::enable() {
         m_readHighlightTex.create(1024, 1024, GL_R32F);
         m_writtenAccumTex.create(1024, 1024, GL_R32F);
         m_readAccumTex.create(1024, 1024, GL_R32F);
+        m_writtenKindsTex.create(1024, 1024, GL_RGBA32F);
+        m_readKindsTex.create(1024, 1024, GL_RGBA32F);
+        if (!m_writtenKindsTex.exists()) return;
+        if (!m_readKindsTex.exists()) return;
+        m_writtenKindsFB.createWithTexture(m_writtenKindsTex);
+        m_readKindsFB.createWithTexture(m_readKindsTex);
+        if (!m_writtenKindsFB.exists()) return;
+        if (!m_readKindsFB.exists()) return;
         if (!m_writtenAccumTex.exists()) return;
         if (!m_readAccumTex.exists()) return;
         m_writtenAccumFB.createWithTexture(m_writtenAccumTex);
@@ -265,22 +278,36 @@ void PCSX::GPULogger::triggerVramBreakpoint(GPU::Logged* node, unsigned hit, con
 void PCSX::GPULogger::setFrame(uint64_t frame) {
     // Read the counts back at the end of the frame, not when the next frame starts drawing, so the
     // last frame before the GPU goes idle is still reported.
-    if (m_overdrawStats && m_overdrawDirty && m_hasFramebuffers) {
+    // A frame during which the statistics were turned on is not counted in full, and is not published.
+    bool published = false;
+    if (m_overdrawStats && m_overdrawDirty && m_hasFramebuffers && m_kindsComplete) {
         GLint oldReadFBO;
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &oldReadFBO);
-        readOverdraw(m_writtenAccumFB, m_writtenOverdraw, m_writtenOverdrawPixels);
-        readOverdraw(m_readAccumFB, m_readOverdraw, m_readOverdrawPixels);
+        readOverdraw(m_writtenKindsFB, m_writtenOverdraw, m_writtenOverdrawPixels);
+        readOverdraw(m_readKindsFB, m_readOverdraw, m_readOverdrawPixels);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, oldReadFBO);
         m_hasOverdrawStats = true;
-    } else if (m_overdrawStats && m_hasOverdrawStats) {
+        published = true;
+    } else if (m_overdrawStats && m_hasOverdrawStats && (!m_overdrawDirty || !m_hasFramebuffers)) {
         // Nothing was drawn this frame.
         m_writtenOverdraw = {};
         m_readOverdraw = {};
         m_writtenOverdrawPixels.clear();
         m_readOverdrawPixels.clear();
+        published = true;
+    }
+    // Keep the published frames for the comparisons. Going backwards starts them over.
+    if (frame <= m_frameCounter) clearOverdrawHistory();
+    if (published && frame == m_frameCounter + 1) {
+        if (m_overdrawHistory.size() >= c_overdrawHistorySize) m_overdrawHistory.pop_front();
+        m_overdrawHistory.push_back({m_frameCounter, m_writtenOverdraw, m_readOverdraw});
     }
     m_overdrawDirty = false;
     m_frameCounter = frame;
+    if (gpu()) {
+        m_frameEnvironment = gpu()->drawEnvironment();
+        m_frameEnvironmentValid = true;
+    }
     if (frame > 0) dropFramesBefore(frame - 1);
 }
 
@@ -298,7 +325,7 @@ void PCSX::GPULogger::dropFramesBefore(uint64_t frame) {
 }
 
 void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin origin, uint32_t value, uint32_t length,
-                                      bool clipped) {
+                                      bool clipped, OverdrawKind kind) {
     auto frame = m_frameCounter;
 
     bool gotNewFrame = std::exchange(m_pendingNewFrame, false);
@@ -314,8 +341,13 @@ void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin ori
     node->length = length;
     node->pc = m_followEmulator ? g_emulator->m_cpu->m_regs.pc : 0;
     node->frame = frame;
+    // A dump without field packets does not say which field it was in, and is drawn without skipping rows.
+    const bool unknownField = gpu()->isDetached() && (gpu()->m_fieldOverride < 0);
+    if (gpu()->is480i() && !unknownField) node->field = gpu()->readStatusFromBus() >> 31;
     node->generateStatsInfo();
     m_list.push_back(node);
+    // GP1(09h) is logged before it applies, so a frame that closes the gate still counts as having it open.
+    m_secondBankOpen |= gpu()->vram2MBGateOpen();
     checkVramBreakpoints(node);
 
     if (!m_hasFramebuffers) return;
@@ -331,7 +363,7 @@ void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin ori
     // The heatmaps count how many times each pixel is touched during the current frame.
     if (gotNewFrame) publishHeatmaps();
 
-    accumulateOverdraw(node, clipped);
+    accumulateOverdraw(node, clipped, kind);
 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldFBO);
     g_emulator->m_gpu->setOpenGLContext();
@@ -348,13 +380,27 @@ void PCSX::GPULogger::publishHeatmaps() {
     glBlitFramebuffer(0, 0, 1024, 1024, 0, 0, 1024, 1024, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, oldReadFBO);
     OpenGL::setClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    GLboolean oldMask[4];
+    glGetBooleanv(GL_COLOR_WRITEMASK, oldMask);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     m_writtenAccumFB.bind(OpenGL::DrawFramebuffer);
     OpenGL::clearColor();
     m_readAccumFB.bind(OpenGL::DrawFramebuffer);
     OpenGL::clearColor();
+    m_writtenKindsFB.bind(OpenGL::DrawFramebuffer);
+    OpenGL::clearColor();
+    m_readKindsFB.bind(OpenGL::DrawFramebuffer);
+    OpenGL::clearColor();
+    glColorMask(oldMask[0], oldMask[1], oldMask[2], oldMask[3]);
+    m_kindsComplete = m_overdrawStats;
 }
 
-void PCSX::GPULogger::accumulateOverdraw(GPU::Logged* node, bool clipped) {
+void PCSX::GPULogger::drawFootprint(GPU::Logged* node, GPU::Logged::PixelOp op) {
+    node->getVertices([this](auto v1, auto v2, auto v3) { addTri(v1, v2, v3); }, op);
+    flush();
+}
+
+void PCSX::GPULogger::accumulateOverdraw(GPU::Logged* node, bool clipped, OverdrawKind kind) {
     // The OpenGL renderer caches its blend state, so put back exactly what it had set.
     const bool blendWasEnabled = glIsEnabled(GL_BLEND);
     GLint srcRGB, dstRGB, srcAlpha, dstAlpha, eqRGB, eqAlpha;
@@ -368,55 +414,98 @@ void PCSX::GPULogger::accumulateOverdraw(GPU::Logged* node, bool clipped) {
     glBlendEquation(GL_FUNC_ADD);
     glBlendFunc(GL_ONE, GL_ONE);
 
+    // The counts by kind go to the channel of the command's kind only.
+    const bool kinds = m_overdrawStats;
+    if (!kinds) m_kindsComplete = false;
+    GLboolean oldMask[4];
+    glGetBooleanv(GL_COLOR_WRITEMASK, oldMask);
+    const unsigned channel = unsigned(kind);
+    auto maskKind = [channel]() { glColorMask(channel == 0, channel == 1, channel == 2, channel == 3); };
+    auto unmask = []() { glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); };
+
     OpenGL::setViewport(m_writtenAccumTex.width(), m_writtenAccumTex.height());
-    m_writtenAccumFB.bind(OpenGL::DrawFramebuffer);
     if (clipped) {
         int w = int(m_drawingAreaX1) - int(m_drawingAreaX0) + 1;
         int h = int(m_drawingAreaY1) - int(m_drawingAreaY0) + 1;
         OpenGL::enableScissor();
         OpenGL::setScissor(m_drawingAreaX0, m_drawingAreaY0, std::max(w, 0), std::max(h, 0));
     }
-    node->getVertices([this](auto v1, auto v2, auto v3) { addTri(v1, v2, v3); }, GPU::Logged::PixelOp::WRITE);
-    flush();
+    m_writtenAccumFB.bind(OpenGL::DrawFramebuffer);
+    unmask();
+    drawFootprint(node, GPU::Logged::PixelOp::WRITE);
+    if (kinds) {
+        m_writtenKindsFB.bind(OpenGL::DrawFramebuffer);
+        maskKind();
+        drawFootprint(node, GPU::Logged::PixelOp::WRITE);
+    }
     OpenGL::disableScissor();
 
     OpenGL::setViewport(m_readAccumTex.width(), m_readAccumTex.height());
     m_readAccumFB.bind(OpenGL::DrawFramebuffer);
-    node->getVertices([this](auto v1, auto v2, auto v3) { addTri(v1, v2, v3); }, GPU::Logged::PixelOp::READ);
-    flush();
+    unmask();
+    drawFootprint(node, GPU::Logged::PixelOp::READ);
+    if (kinds) {
+        m_readKindsFB.bind(OpenGL::DrawFramebuffer);
+        maskKind();
+        drawFootprint(node, GPU::Logged::PixelOp::READ);
+    }
+    glColorMask(oldMask[0], oldMask[1], oldMask[2], oldMask[3]);
 
     glBlendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha);
     glBlendEquationSeparate(eqRGB, eqAlpha);
     if (!blendWasEnabled) glDisable(GL_BLEND);
 }
 
+void PCSX::GPULogger::OverdrawCounts::add(unsigned count) {
+    if (count == 0) return;
+    total += count;
+    pixels++;
+    if (count > max) max = count;
+    unsigned bucket = count == 1 ? 0 : count == 2 ? 1 : count <= 4 ? 2 : count <= 8 ? 3 : 4;
+    buckets[bucket]++;
+}
+
 void PCSX::GPULogger::readOverdraw(OpenGL::Framebuffer& fb, OverdrawStats& stats, std::vector<float>& pixels) {
-    pixels.resize(1024 * 1024);
+    pixels.resize(1024 * 1024 * c_overdrawKinds);
     fb.bind(OpenGL::ReadFramebuffer);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glReadPixels(0, 0, 1024, 1024, GL_RED, GL_FLOAT, pixels.data());
+    glReadPixels(0, 0, 1024, 1024, GL_RGBA, GL_FLOAT, pixels.data());
     stats = {};
-    for (float f : pixels) {
-        unsigned count = unsigned(f + 0.5f);
-        if (count == 0) continue;
-        stats.total += count;
-        stats.pixels++;
-        if (count > stats.max) stats.max = count;
-        unsigned bucket = count == 1 ? 0 : count == 2 ? 1 : count <= 4 ? 2 : count <= 8 ? 3 : 4;
-        stats.buckets[bucket]++;
+    for (size_t i = 0; i < pixels.size(); i += c_overdrawKinds) {
+        unsigned all = 0;
+        for (unsigned k = 0; k < c_overdrawKinds; k++) {
+            unsigned count = unsigned(pixels[i + k] + 0.5f);
+            stats.byKind[k].add(count);
+            all += count;
+        }
+        stats.add(all);
     }
 }
 
-uint64_t PCSX::GPULogger::getOverdrawSum(bool read, int x, int y, int w, int h) const {
-    auto& pixels = read ? m_readOverdrawPixels : m_writtenOverdrawPixels;
-    if (pixels.size() != 1024 * 1024) return 0;
+static uint64_t sumOverdraw(const std::vector<float>& pixels, int x, int y, int w, int h, unsigned first,
+                            unsigned last) {
+    constexpr unsigned kinds = PCSX::GPULogger::c_overdrawKinds;
+    if (pixels.size() != 1024 * 1024 * kinds) return 0;
     int x0 = std::max(x, 0), y0 = std::max(y, 0);
     int x1 = int(std::min<int64_t>(int64_t(x) + w, 1024)), y1 = int(std::min<int64_t>(int64_t(y) + h, 1024));
     uint64_t sum = 0;
     for (int py = y0; py < y1; py++) {
-        for (int px = x0; px < x1; px++) sum += unsigned(pixels[py * 1024 + px] + 0.5f);
+        for (int px = x0; px < x1; px++) {
+            const float* p = &pixels[(py * 1024 + px) * kinds];
+            for (unsigned k = first; k <= last; k++) sum += unsigned(p[k] + 0.5f);
+        }
     }
     return sum;
+}
+
+uint64_t PCSX::GPULogger::getOverdrawSum(bool read, int x, int y, int w, int h) const {
+    return sumOverdraw(read ? m_readOverdrawPixels : m_writtenOverdrawPixels, x, y, w, h, 0, c_overdrawKinds - 1);
+}
+
+uint64_t PCSX::GPULogger::getOverdrawSum(bool read, int x, int y, int w, int h, OverdrawKind kind) const {
+    if (unsigned(kind) >= c_overdrawKinds) return 0;
+    return sumOverdraw(read ? m_readOverdrawPixels : m_writtenOverdrawPixels, x, y, w, h, unsigned(kind),
+                       unsigned(kind));
 }
 
 PCSX::GPU* PCSX::GPULogger::gpu() const { return m_owner ? m_owner : g_emulator->m_gpu.get(); }
@@ -449,23 +538,84 @@ void PCSX::GPULogger::clearFrameIfRequested() {
     fill.drawResolved(gpu());
 }
 
-void PCSX::GPULogger::startNewFrame() { m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE); }
+void PCSX::GPULogger::uploadSplit() {
+    if (m_enabled) m_uploadVram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+}
+
+void PCSX::GPULogger::uploadEnded(bool logged) {
+    if (!logged && m_startedInUpload && m_vram.data()) m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+    m_uploadVram.reset();
+    m_startedInUpload = false;
+}
+
+void PCSX::GPULogger::startNewFrame() {
+    m_startedInUpload = m_uploadVram.data() != nullptr;
+    m_vram = m_startedInUpload ? m_uploadVram : gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+    m_secondBankOpen = false;
+    // By the time a frame's first command is logged, the decoder has already applied its state change. A
+    // log started or cleared mid-frame has no boundary yet, and starts from the state at its first command,
+    // that command's own change included.
+    m_environment = m_frameEnvironmentValid ? m_frameEnvironment : gpu()->drawEnvironment();
+}
 
 void PCSX::GPULogger::replay(GPU* gpu) {
+    // The commands leave the drawing environment and the display mode of the frame behind. The GPU goes on with
+    // the ones it has now.
+    const auto live = gpu->drawEnvironment();
     // The snapshot holds every row getVRAM() returned, which includes the 2MB bank.
     if (m_vram.data()) {
         const int rows = m_vram.size() / (1024 * sizeof(uint16_t));
         gpu->partialUpdateVRAM(0, 0, 1024, rows, m_vram.data<uint16_t>());
+        // The last pass may have left another texture page or drawing area behind, through an edit or a
+        // disabled node, and a sprite drawn before the frame sets its own would use it.
+        gpu->restoreDrawEnvironment(m_environment);
+        gpu->setReplayDisplayMode(m_environment.displayMode());
     }
+    // Each command draws in the field it was logged in, not in the one the GPU is in now.
+    const int8_t oldField = gpu->m_fieldOverride;
+    bool display = false;
     for (auto& node : m_list) {
         if (!node.enabled) continue;
+        if (node.field >= 0) gpu->m_fieldOverride = node.field;
+        if (dynamic_cast<GPU::LoggedControl*>(&node)) display = true;
+        if (dynamic_cast<GPU::CtrlDisplayMode*>(&node)) gpu->setReplayDisplayMode(node.value);
+        if (dynamic_cast<GPU::CtrlReset*>(&node)) gpu->setReplayDisplayMode(0x08000000);
         if (node.overlay && !node.overlay->empty()) {
             node.executeEdited(gpu, *node.overlay);
         } else {
             node.execute(gpu);
         }
     }
+    gpu->m_fieldOverride = oldField;
+    gpu->endReplay(live, display);
     gpu->vblank(true);
+}
+
+bool PCSX::GPULogger::canSaveFrame() const {
+    return m_vram.data() && !m_list.empty() && !m_secondBankOpen;
+}
+
+bool PCSX::GPULogger::saveFrame(const std::filesystem::path& path) {
+    if (!canSaveFrame()) return false;
+    auto posix = new PosixFile(path, FileOps::TRUNCATE);
+    IO<File> file = posix;
+    if (file->failed()) return false;
+    GPUDumper out;
+    out.beginFrame(file, m_vram.data<uint16_t>(), m_environment,
+                   m_followEmulator ? g_emulator->m_cdrom->getCDRomID() : g_emulator->m_gpuDumpPlayer->gameID());
+    for (auto& node : m_list) {
+        if (!node.enabled) continue;
+        if (node.field >= 0) out.field(node.field);
+        if (node.overlay && !node.overlay->empty()) {
+            node.encodeEdited(out, *node.overlay);
+        } else {
+            node.encode(out);
+        }
+    }
+    gpu()->encodeUnfinishedUpload(out);
+    // Data still buffered can fail to be written at the close.
+    const bool written = out.endFrame();
+    return (posix->closeChecked() == 0) && written;
 }
 
 void PCSX::GPULogger::highlight(GPU::Logged* node, bool only) {
@@ -557,22 +707,22 @@ void PCSX::GPU::FastFill::drawLogNode(unsigned itemIndex, const DrawLogSettings&
 void PCSX::GPU::BlitVramVram::drawLogNode(unsigned, const DrawLogSettings&) {
     ImGui::Text("  Sent from X: %i, Y: %i, to X: %i, Y: %i, W: %i, H: %i", sX, sY, dX, dY, w, h);
     const auto r = resolved();
-    ImGui::Text("  From X: %i, Y: %i", r.sX, r.sY);
-    ImGui::Text("  To X: %i, Y: %i", r.dX, r.dY);
+    ImGui::Text("  From X: %i, Y: %i", r.sX, r.sY & (rows.wrap - 1));
+    ImGui::Text("  To X: %i, Y: %i", r.dX, r.dY & (rows.wrap - 1));
     ImGui::Text("  W: %i, H: %i", r.w, r.h);
 }
 
 void PCSX::GPU::BlitRamVram::drawLogNode(unsigned, const DrawLogSettings&) {
     ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
     const auto a = decoded();
-    ImGui::Text("  X: %i, Y: %i", a.x, a.y);
+    ImGui::Text("  X: %i, Y: %i", a.x, a.y & (rows.wrap - 1));
     ImGui::Text("  W: %i, H: %i", a.w, a.h);
 }
 
 void PCSX::GPU::BlitVramRam::drawLogNode(unsigned, const DrawLogSettings&) {
     ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
     const auto a = decoded();
-    ImGui::Text("  X: %i, Y: %i", a.x, a.y);
+    ImGui::Text("  X: %i, Y: %i", a.x, a.y & (rows.wrap - 1));
     ImGui::Text("  W: %i, H: %i", a.w, a.h);
 }
 
@@ -741,17 +891,16 @@ void PCSX::GPU::FastFill::cumulateStats(GPUStats* stats) {
 }
 void PCSX::GPU::BlitVramVram::cumulateStats(GPUStats* stats) {
     const auto r = resolved();
-    auto s = r.h * r.w;
-    stats->pixelWrites += s;
-    stats->pixelReads += s;
+    stats->pixelWrites += rows.count(r.dY, r.h) * r.w;
+    stats->pixelReads += rows.count(r.sY, r.h) * r.w;
 }
 void PCSX::GPU::BlitRamVram::cumulateStats(GPUStats* stats) {
     const auto a = decoded();
-    stats->pixelWrites += a.h * a.w;
+    stats->pixelWrites += rows.count(a.y, a.h) * a.w;
 }
 void PCSX::GPU::BlitVramRam::cumulateStats(GPUStats* stats) {
     const auto a = decoded();
-    stats->pixelReads += a.h * a.w;
+    stats->pixelReads += rows.count(a.y, a.h) * a.w;
 }
 
 void PCSX::GPU::FastFill::getVertices(AddTri&& add, PixelOp op) {
@@ -764,34 +913,39 @@ void PCSX::GPU::FastFill::getVertices(AddTri&& add, PixelOp op) {
         add({x1, y1}, {x0, y1}, {x0, y0});
     }
 }
-// A transfer rectangle, split in two where its columns run past 1023 and wrap to 0.
-static void addTransferRect(PCSX::GPU::Logged::AddTri& add, unsigned x, unsigned y, unsigned w, unsigned h) {
+// A transfer rectangle, split where its columns run past 1023 or its rows past the wrap.
+static void addTransferRect(PCSX::GPU::Logged::AddTri& add, const PCSX::GPU::TransferRows& rows, unsigned x, unsigned y,
+                            unsigned w, unsigned h) {
     const unsigned first = std::min(w, 1024 - x);
-    auto rect = [&](int x0, int x1) {
-        const int y0 = y, y1 = y + h;
-        add({x0, y0}, {x1, y0}, {x1, y1});
-        add({x1, y1}, {x0, y1}, {x0, y0});
-    };
-    rect(x, x + first);
-    if (first < w) rect(0, w - first);
+    PCSX::GPU::TransferRows::Span spans[2];
+    const unsigned n = rows.spans(y, h, spans);
+    for (unsigned i = 0; i < n; i++) {
+        const int y0 = spans[i].y, y1 = spans[i].y + spans[i].h;
+        auto rect = [&](int x0, int x1) {
+            add({x0, y0}, {x1, y0}, {x1, y1});
+            add({x1, y1}, {x0, y1}, {x0, y0});
+        };
+        rect(x, x + first);
+        if (first < w) rect(0, w - first);
+    }
 }
 void PCSX::GPU::BlitVramVram::getVertices(AddTri&& add, PixelOp op) {
     const auto r = resolved();
     if (op == PixelOp::READ) {
-        addTransferRect(add, r.sX, r.sY, r.w, r.h);
+        addTransferRect(add, rows, r.sX, r.sY, r.w, r.h);
     } else if (op == PixelOp::WRITE) {
-        addTransferRect(add, r.dX, r.dY, r.w, r.h);
+        addTransferRect(add, rows, r.dX, r.dY, r.w, r.h);
     }
 }
 void PCSX::GPU::BlitRamVram::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::READ) return;
     const auto a = decoded();
-    addTransferRect(add, a.x, a.y, a.w, a.h);
+    addTransferRect(add, rows, a.x, a.y, a.w, a.h);
 }
 void PCSX::GPU::BlitVramRam::getVertices(AddTri&& add, PixelOp op) {
     if (op == PixelOp::WRITE) return;
     const auto a = decoded();
-    addTransferRect(add, a.x, a.y, a.w, a.h);
+    addTransferRect(add, rows, a.x, a.y, a.w, a.h);
 }
 
 void PCSX::GPU::Logged::addLine(AddTri&& add, int x1, int y1, int x2, int y2) {

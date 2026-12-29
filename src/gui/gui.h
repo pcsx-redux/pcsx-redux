@@ -277,6 +277,8 @@ class GUI final : public UI {
     void setRawMouseMotion();
     // How far the mouse moved this frame, without the window's edges getting in the way of a captured mouse.
     ImVec2 getMouseMotion();
+    // For a frame of the emulation that comes without an update(): it must not see motion again that was read.
+    void spendMouseMotion() { m_mouseMotionSpent = m_mouseMotionRead; }
     bool addLog(LogClass logClass, const std::string &msg) {
         return m_log.addLog(magic_enum::enum_integer(logClass), msg);
     }
@@ -313,6 +315,9 @@ class GUI final : public UI {
     void saveCfg();
     // Back to the size the window has by default.
     void resetWindowSize();
+    bool isMenuShown() const { return m_showMenu; }
+    // What Esc does.
+    void toggleMenu();
 
   private:
     void centreWindow();
@@ -339,6 +344,7 @@ class GUI final : public UI {
   private:
     SDL_Window *m_window = nullptr;
     ImVec2 m_capturedMotion;
+    bool m_mouseMotionRead = false, m_mouseMotionSpent = false;
     bool m_captureChordHeld = false;
     std::vector<std::string> m_droppedFiles;
     bool m_dropping = false;
@@ -469,6 +475,16 @@ class GUI final : public UI {
     Widgets::FileDialog<> m_openIsoFileDialog;
     Widgets::FileDialog<> m_openBinaryDialog;
     Widgets::FileDialog<> m_openArchiveDialog;
+
+    void pickDisc(std::vector<std::filesystem::path> &&discs) override;
+    void drawDiscPicker();
+    void drawArchivedDiscsMenu();
+    std::vector<std::filesystem::path> m_discsToPickFrom;
+    // The discs next to the one in the drive, and the archive this was read from.
+    std::vector<std::filesystem::path> m_archivedDiscs;
+    std::weak_ptr<CDRIso> m_archivedDiscsOf;
+    // What was in the drive when the question came up.
+    std::weak_ptr<CDRIso> m_pickingOver;
     Widgets::NamedSaveStates m_namedSaveStates = {settings.get<ShowNamedSaveStates>().value};
     Widgets::SaveStateThumbnail m_saveStateThumbnail;
     Widgets::Breakpoints m_breakpoints = {settings.get<ShowBreakpoints>().value};
@@ -505,7 +521,7 @@ class GUI final : public UI {
     Widgets::GPUDump m_gpuDump;
     Widgets::SIO1 m_sio1 = {settings.get<ShowSIO1>().value};
 
-    Widgets::GPULogger m_gpuLogger{settings.get<ShowGPULogger>().value};
+    Widgets::GPULogger m_gpuLogger;
     Widgets::SPULogger m_spuLoggerWidget;
     Widgets::SPUSamples m_spuSamplesWidget;
     Widgets::HeapViewer m_heapViewer{settings.get<ShowHeapViewer>().value};

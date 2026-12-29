@@ -890,7 +890,7 @@ settings, otherwise debugging features may not work.)");
                                 pm.registerPatch(dispAddr, PatchManager::Patch::Type::NOP);
                             }
                         } else {
-                            PatchManager::Patch& patch = pm.getPatch(patchIdx);
+                            const PatchManager::Patch& patch = pm.getPatch(patchIdx);
                             switch (patch.type) {
                                 case PatchManager::Patch::Type::Return:
                                     if (ImGui::MenuItem(_("Delete Return Patch"))) {

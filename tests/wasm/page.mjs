@@ -6,11 +6,45 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png' };
 
-export async function startChrome(bundle) {
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A PS-X EXE of these instructions, at 80010000h.
+export function program(code) {
+  const exe = new DataView(new ArrayBuffer(4096));
+  [...'PS-X EXE'].forEach((c, i) => exe.setUint8(i, c.charCodeAt(0)));
+  exe.setUint32(0x10, 0x80010000, true);
+  exe.setUint32(0x18, 0x80010000, true);
+  exe.setUint32(0x1c, 2048, true);
+  exe.setUint32(0x30, 0x801ff000, true);
+  code.forEach((word, i) => exe.setUint32(2048 + 4 * i, word, true));
+  return new Uint8Array(exe.buffer);
+}
+
+// Starts Chrome for a test called with a bundle directory and how many seconds it may take. quit() ends the
+// test, which also happens when the time is up or the page dies.
+export async function startTest() {
+  const seconds = Number(process.argv[3] ?? 300);
+  const page = await startChrome(process.argv[2]);
+  let timer;
+  const quit = async (code, message) => {
+    clearTimeout(timer);
+    console.log(message);
+    await page.close();
+    process.exit(code);
+  };
+  timer = setTimeout(() => quit(1, `Not done after ${seconds} seconds.`), seconds * 1000);
+  page.onDeath = (why) => quit(1, why);
+  return { page, quit };
+}
+
+// isolated is false for a server that doesn't isolate the page, like GitHub Pages, and flags are more for
+// Chrome's command line.
+export async function startChrome(bundle, { isolated = true, flags = [] } = {}) {
   // What the next page load starts the emulator with: its command line, unless the address says that,
-  // and files by path, which are also on the server.
+  // files by path, which are also on the server, and a script to run once the emulator is there.
   let next = { args: [], files: {} };
 
   const server = createServer(async (request, response) => {
@@ -27,13 +61,12 @@ export async function startChrome(bundle) {
         const inject = `${next.args ? `Module.arguments = ${JSON.stringify(next.args)};` : ''}
           Module.preRun.push(() => { for (const [file, contents] of ${JSON.stringify(files)})
             FS.writeFile(file, Uint8Array.from(atob(contents), (c) => c.charCodeAt(0))); });
-          Module.postRun.push(() => { globalThis.emulatorStarted = true; });`;
+          Module.postRun.push(() => { ${next.script ?? ''}; globalThis.emulatorStarted = true; });`;
         data = html.slice(0, at) + '<script>' + inject + '</script>' + html.slice(at);
       }
       response.writeHead(200, {
         'Content-Type': types[extname(name)] ?? 'application/octet-stream',
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'require-corp',
+        ...(isolated && { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' }),
       });
       response.end(data);
     } catch (error) {
@@ -47,7 +80,7 @@ export async function startChrome(bundle) {
   const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
     '--headless=new', '--no-sandbox', '--no-first-run', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
     // ImGui asserts on a window larger than the screen, which is 800x600 by default.
-    '--screen-info={1600x1200}', '--window-size=1280,1024', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+    '--screen-info={1600x1200}', '--window-size=1280,1024', '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...flags, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   const removeProfile = () => rm(profile, { recursive: true, force: true, maxRetries: 5 });
   const fail = async (why) => {
@@ -95,8 +128,8 @@ export async function startChrome(bundle) {
     // Called with each line the page logs, and with what went wrong if the page or the emulator died.
     onLine: () => {},
     onDeath: () => {},
-    async load(args, files, query = '') {
-      next = { args, files };
+    async load(args, files, query = '', script = '') {
+      next = { args, files, script };
       await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/${query}` });
     },
     // A DevTools command, for what the methods here don't cover.

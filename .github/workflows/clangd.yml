@@ -1,0 +1,26 @@
+name: clangd
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clangd:
+    uses: pcsx-redux/.github/.github/workflows/clangd.yml@b6e6e1b68840bafd300fddddf8c53e01343701c5
+    with:
+      # A few which need different flags and libraries. clangd takes a minute or two and up to 7 GB for one.
+      only: "^src/(cdrom/cdriso-cbin|core/psxemulator|gui/widgets/dynarec_disassembly|lua/completion)[.]cc$\
+        |^src/(support/ffmpeg-audio-file[.]cc|supportpsx/ucl-glue[.]c)$\
+        |^src/(core/psxemulator|support/imgui-helpers|support/gnu-c[+][+]-demangler-grammar|mips-common/util/buffer)[.]hh?$\
+        |^tests/(core/sstate-bounds|supportpsx/ps1-packer-overlap)[.]cc$"
+      jobs: "1"
+      packages: libavcodec-dev libavformat-dev libavutil-dev libswresample-dev
+      prepare: make -C third_party/luajit/src luajit.h

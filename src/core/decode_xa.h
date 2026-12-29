@@ -22,15 +22,18 @@
 #include "core/psxemulator.h"
 
 struct ADPCM_Decode_t {
-    int32_t y0, y1;
+    int32_t y0 = 0, y1 = 0;  // the last two samples
+    int32_t fraction = 0;    // six more bits of each, y0's lowest
 };
 
 struct xa_decode_t {
-    int freq;
-    int nbits;
-    int stereo;
-    int nsamples;
+    int freq = 0;
+    int nbits = 0;
+    int stereo = 0;
+    int emphasis = 0;
+    int nsamples = 0;
     ADPCM_Decode_t left, right;
+    uint8_t header = 0;  // the last unit's, for one whose copies disagree
     short pcm[16384];
 };
 

@@ -21,6 +21,8 @@
 
 #include <stdint.h>
 
+#include <map>
+#include <span>
 #include <vector>
 
 namespace PCSX {
@@ -33,14 +35,13 @@ class PatchManager {
         Patch(uint32_t addr, Type type) : addr(addr), type(type) {}
 
         uint32_t addr;
-        uint32_t org0 = 0;
-        uint32_t org1 = 0;
-        bool active = true;
+        bool active = false;
         Type type;
+        uint64_t activation = 0;
     };
 
     int getNumPatches() const { return (int)m_patches.size(); }
-    Patch& getPatch(int index) { return m_patches[index]; }
+    const Patch& getPatch(int index) const { return m_patches[index]; }
 
     int registerPatch(uint32_t address, Patch::Type type);
     int findPatch(uint32_t address) const;
@@ -53,10 +54,22 @@ class PatchManager {
     void undoPatch(int index) { undoPatch(m_patches[index]); }
 
   private:
+    // What a patched word held before its first active patch, and how many are active on it. Patches can overlap, and
+    // then the word shows the one switched on last.
+    struct Word {
+        uint32_t original = 0;
+        unsigned patches = 0;
+    };
+
+    static uint32_t physical(uint32_t address) { return address & 0x1fffffff; }
+    static std::span<const uint32_t> codeOf(Patch::Type type);
+    uint32_t newestCodeAt(uint32_t address) const;
     void doPatch(Patch& patch);
     void undoPatch(Patch& patch);
 
     std::vector<Patch> m_patches;
+    std::map<uint32_t, Word> m_words;
+    uint64_t m_activations = 0;
 };
 
 }  // namespace PCSX

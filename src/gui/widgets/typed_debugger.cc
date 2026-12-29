@@ -162,6 +162,12 @@ void PCSX::Widgets::TypedDebugger::import(std::string_view fileContents, ImportT
     }
 }
 
+// A block the recompiler has already built would go on running the old code.
+static void writeCode(const void* code, size_t size, uint32_t address) {
+    PCSX::g_emulator->m_mem->getMemoryAsFile()->writeAt(code, size, address);
+    PCSX::g_emulator->m_cpu->invalidateCache();
+}
+
 PCSX::Widgets::TypedDebugger::TypedDebugger(bool& show, std::vector<std::string>& favorites)
     : m_show(show),
       m_listener(g_system->m_eventBus),
@@ -180,19 +186,17 @@ PCSX::Widgets::TypedDebugger::TypedDebugger(bool& show, std::vector<std::string>
     m_listener.listen<PCSX::Events::ExecutionFlow::SaveStateLoaded>([this](const auto& event) {
         // When loading a savestate, ensure instructions and functions that have been toggled off are disabled, just in
         // case they weren't when the savestate was created.
-        IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
-
         for (const auto& disabledInstruction : m_disabledInstructions) {
             const auto instructionAddress = disabledInstruction.first;
             constexpr uint32_t nop = Mips::Encoder::nop();
-            memFile->writeAt<uint32_t>(nop, instructionAddress);
+            writeCode(&nop, 4, instructionAddress);
         }
 
         for (const auto& disabledFunction : m_disabledFunctions) {
             const auto functionAddress = disabledFunction.first;
             using namespace Mips::Encoder;
             constexpr uint32_t jr_ra[2] = {jr(Reg::RA), nop()};
-            memFile->writeAt(jr_ra, sizeof(jr_ra), functionAddress);
+            writeCode(jr_ra, sizeof(jr_ra), functionAddress);
         }
     });
 }
@@ -343,16 +347,15 @@ void PCSX::Widgets::TypedDebugger::displayBreakpointOptions(WatchTreeNode* node,
                 auto toggleButtonName = functionToggledOff ? fmt::format(f_("Re-enable##{}"), instructionAddress)
                                                            : fmt::format(f_("Disable##{}"), instructionAddress);
                 if (ImGui::Button(toggleButtonName.c_str())) {
-                    IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
                     if (functionToggledOff) {
-                        memFile->writeAt(m_disabledInstructions[instructionAddress].data(), 4, instructionAddress);
+                        writeCode(m_disabledInstructions[instructionAddress].data(), 4, instructionAddress);
                         m_disabledInstructions.erase(instructionAddress);
                     } else {
                         uint8_t instructions[4];
-                        memFile->readAt(instructions, 4, instructionAddress);
+                        g_emulator->m_mem->getMemoryAsFile()->readAt(instructions, 4, instructionAddress);
                         m_disabledInstructions[instructionAddress] = std::to_array(instructions);
                         constexpr uint32_t nop = Mips::Encoder::nop();
-                        memFile->writeAt(&nop, 4, instructionAddress);
+                        writeCode(&nop, 4, instructionAddress);
                     }
                 }
                 ImGui::TableNextColumn();  // New value.
@@ -830,11 +833,10 @@ Arrays and pointers are specified as for data types)"));
             if (m_disabledInstructions.size() > 0) {
                 ImGui::SameLine();
                 if (ImGui::Button(_("Restore disabled instructions"))) {
-                    IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
                     for (const auto& instruction : m_disabledInstructions) {
                         const auto instructionAddress = instruction.first;
                         const auto& instructions = instruction.second;
-                        memFile->writeAt(instructions.data(), 4, instructionAddress);
+                        writeCode(instructions.data(), 4, instructionAddress);
                     }
                     m_disabledInstructions.clear();
                 }
@@ -875,11 +877,10 @@ Arrays and pointers are specified as for data types)"));
             if (m_disabledFunctions.size() > 0) {
                 ImGui::SameLine();
                 if (ImGui::Button(_("Restore disabled functions"))) {
-                    IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
                     for (const auto& function : m_disabledFunctions) {
                         const auto functionAddress = function.first;
                         const auto& instructionsToRestore = function.second;
-                        memFile->writeAt(instructionsToRestore.data(), 8, functionAddress);
+                        writeCode(instructionsToRestore.data(), 8, functionAddress);
                     }
                     m_disabledFunctions.clear();
                 }
@@ -1051,17 +1052,16 @@ Arrays and pointers are specified as for data types)"));
                         auto toggleButtonName = functionToggledOff ? fmt::format(f_("Re-enable##{}"), row)
                                                                    : fmt::format(f_("Disable##{}"), row);
                         if (ImGui::Button(toggleButtonName.c_str())) {
-                            IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
                             if (functionToggledOff) {
-                                memFile->writeAt(m_disabledFunctions[currentAddress].data(), 8, currentAddress);
+                                writeCode(m_disabledFunctions[currentAddress].data(), 8, currentAddress);
                                 m_disabledFunctions.erase(currentAddress);
                             } else {
                                 uint8_t instructions[8];
-                                memFile->readAt(instructions, 8, currentAddress);
+                                g_emulator->m_mem->getMemoryAsFile()->readAt(instructions, 8, currentAddress);
                                 m_disabledFunctions[currentAddress] = std::to_array(instructions);
                                 using namespace Mips::Encoder;
                                 constexpr uint32_t jr_ra[2] = {jr(Reg::RA), nop()};
-                                memFile->writeAt(jr_ra, 8, currentAddress);
+                                writeCode(jr_ra, 8, currentAddress);
                             }
                         }
                     }

@@ -32,3 +32,9 @@ function TestAssembler:test_shift_by_register()
     lu.assertEquals(words('srav $s0, $s1, $s2'), { 0x02518007 })
     lu.assertEquals(words('sllv $t0, $t1'), { 0x01284004 })
 end
+
+-- Like the GNU assembler: with two arguments, the first one gets the return address.
+function TestAssembler:test_jalr()
+    lu.assertEquals(words('jalr $s0'), { 0x0200f809 })
+    lu.assertEquals(words('jalr $v1, $s0'), { 0x02001809 })
+end

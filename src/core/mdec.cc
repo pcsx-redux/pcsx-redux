@@ -31,6 +31,7 @@
 #include "core/logger.h"
 #include "core/mdec-decoder.h"
 #include "core/psxemulator.h"
+#include "core/psxhw.h"
 #include "core/system.h"
 
 // MDEC1, read.
@@ -485,6 +486,7 @@ void PCSX::MDEC::dmaStopped(unsigned channel) {
 void PCSX::MDEC::scheduledCallback0() {
     auto &mem = g_emulator->m_mem;
     mem->clearDMABusy<0>();
+    g_emulator->m_hw->dmaServed(0);
     mem->dmaInterrupt<0>();
 }
 
@@ -508,6 +510,7 @@ void PCSX::MDEC::scheduledCallback1() {
     if (!dma.finishing) return;
     dma.finishing = 0;
     mem->clearDMABusy<1>();
+    g_emulator->m_hw->dmaServed(1);
     mem->dmaInterrupt<1>();
     run();
 }

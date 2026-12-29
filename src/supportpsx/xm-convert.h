@@ -30,8 +30,9 @@ namespace XMConvert {
 
 struct Options {
     unsigned amplification = 224;  // of the samples, in 1/256ths; the default leaves headroom for ADPCM overshoot
-    bool fit = false;              // halve the rate of the largest samples until they fit in SPU memory
+    bool fit = false;              // halve the rate of the largest samples until they fit in spuMemory
     std::function<void(std::string_view)> log;  // what the conversion does and why it fails, in pieces of lines
+    unsigned spuMemory = 512 * 1024 - 0x1010;   // the most the samples may take, in bytes
 };
 
 // Converts a FastTracker 2 .xm module (or a .mod, read as the Amiga-period subset of XM) into the two files

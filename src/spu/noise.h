@@ -34,8 +34,7 @@ namespace SPU {
 //
 // Unlike the per-voice ADPCM/ADSR/interpolation helpers this is a single
 // per-SPU instance, so it lives in the impl rather than in SPUCHAN. getVal()
-// just reports the level; parking it where the simple interpolation modes look
-// for it is the interpolator's business, since that slot is its state.
+// just reports the level.
 class NoiseGenerator {
   public:
     // The SPUCTRL noise shift+step selector (register bits 13..8, already
@@ -49,10 +48,7 @@ class NoiseGenerator {
     // once per output sample, before any voice consumes the level.
     void step();
 
-    // The current noise output sample, sign-extended to 16 bits (was
-    // impl::iGetNoiseVal()). In the no/simple interpolation modes the value is
-    // also parked in the voice's "current sample" slot SB[29], exactly as
-    // before, so the linear resampler sees it.
+    // The current noise output sample, sign-extended to 16 bits.
     int getVal() const;
 
     // Savestate bridge (freeze.cc only): mirror the LFSR state to/from the three

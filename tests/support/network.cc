@@ -33,15 +33,15 @@ using namespace PCSX;
 
 namespace {
 
-constexpr int c_serverPort = 47841;
-constexpr int c_busyPort = 47843;
-constexpr int c_restartPort = 47845;
-constexpr int c_deadPort = 47847;
-constexpr int c_busyStopPort = 47849;
-constexpr int c_doubleStartPort = 47851;
-constexpr int c_undeliveredPort = 47853;
-constexpr int c_oldPort = 47855;
-constexpr int c_newPort = 47857;
+constexpr int c_serverPort = 27841;
+constexpr int c_busyPort = 27843;
+constexpr int c_restartPort = 27845;
+constexpr int c_deadPort = 27847;
+constexpr int c_busyStopPort = 27849;
+constexpr int c_doubleStartPort = 27851;
+constexpr int c_undeliveredPort = 27853;
+constexpr int c_oldPort = 27855;
+constexpr int c_newPort = 27857;
 
 void pump(uv_loop_t* loop, int milliseconds = 300) {
     auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
@@ -236,7 +236,8 @@ TEST(NetworkServer, StartWhileStartingIsIgnored) {
 
     TestServer server;
     server.start(&loop, c_doubleStartPort);
-    ASSERT_EQ(server.status(), Network::Status::Starting);
+    // The uv thread may have it listening by now. An ASSERT here would leave it up, and the uv thread waits for it.
+    EXPECT_TRUE((server.status() == Network::Status::Starting) || server.isRunning());
     server.start(&loop, c_doubleStartPort);
     pump(&loop);
     EXPECT_EQ(server.status(), Network::Status::Running);

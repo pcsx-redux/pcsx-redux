@@ -106,8 +106,8 @@ let
     ({
       owner = "rixnobis";
       repo = "cueparser";
-      rev = "9eacf51e56ff98dc5c9f53fbe55869abbddf156c";
-      hash = "sha256-Ek4gXKwuMFfDt5prrDLYD0pHMaiRMYyiyXurg2H0g6c=";
+      rev = "a377857da2b324be6c95e1b62d1d79f6a136406f";
+      hash = "sha256-x11Xiz/AbX5gi/zZhABbk73rY+6a5j5TVY59vam/ptQ=";
     })
     ({
       owner = "ArthurSonzogni";
@@ -121,8 +121,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "nugget";
-      rev = "3a906d5fbaae3eececd264b171ce585930e2a5ef";
-      hash = "sha256-6v1JKsvhwS8F7i8IyYyNgIV7uuJEcTwVFYsOzrd6QOA=";
+      rev = "8b157ceb04a2963611ac773d0767ab45093042dc";
+      hash = "sha256-R7w+FnIBTPYRoNY6eUS8dgaetnz5PWqCIt3ee0yyFKo=";
       dest = "src/mips";
     })
     ({

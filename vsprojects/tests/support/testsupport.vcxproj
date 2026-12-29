@@ -93,6 +93,7 @@
     <ClCompile Include="..\..\..\tests\supportpsx\sf3.cc" />
     <ClCompile Include="..\..\..\tests\supportpsx\str.cc" />
     <ClCompile Include="..\..\..\tests\supportpsx\xa.cc" />
+    <ClCompile Include="..\..\..\tests\supportpsx\xm-convert.cc" />
     <ClCompile Include="..\..\..\tests\support\binpath.cc" />
     <ClCompile Include="..\..\..\tests\support\binstruct.cc" />
     <ClCompile Include="..\..\..\tests\support\changelog.cc" />

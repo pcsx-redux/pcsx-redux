@@ -72,6 +72,7 @@ class PadsImpl : public PCSX::Pads {
     void setTransferState(Port port, const TransferState& state) override;
     void rescanGamepads() override;
     int portForController(int controllerId) override;
+    void setTouchButtons(uint16_t pressed) override { m_pads[0].m_data.touchButtons = pressed ^ 0xffff; }
     void map();
     // Both work on the pad selected in the configuration window.
     void saveBindings(PCSX::GUI* gui, std::filesystem::path path);
@@ -174,6 +175,9 @@ class PadsImpl : public PCSX::Pads {
         // input from a host application, see ShmDisplay
         uint16_t hostButtons = 0xffff;
 
+        // input from a touch screen, see setTouchButtons
+        uint16_t touchButtons = 0xffff;
+
         // Analog stick values in range (0 - 255) where 128 = center
         uint8_t rightJoyX, rightJoyY, leftJoyX, leftJoyY;
     };
@@ -240,6 +244,13 @@ class PadsImpl : public PCSX::Pads {
         // all -- after that the old method is gone for good.
         uint8_t m_motorMapping[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
         bool m_configCommandsUsed = false;
+        // The Analog button was pushed after config commands: the second ID byte is then 00h and not 5Ah.
+        bool m_analogButtonUsed = false;
+        void setAnalogFromButton(bool analog) {
+            if (analog == m_analogMode) return;
+            m_analogMode = analog;
+            if (m_configCommandsUsed) m_analogButtonUsed = true;
+        }
         uint8_t m_motorSmall = 0, m_motorLarge = 0;
         uint8_t m_oldMethodLatch = 0;
         uint16_t m_rumbleAppliedSmall = 0, m_rumbleAppliedLarge = 0;
@@ -623,6 +634,7 @@ void PadsImpl::getTransferState(Port port, TransferState& state) {
     std::memcpy(state.motorMapping, pad.m_motorMapping, sizeof(state.motorMapping));
     state.configCommandsUsed = pad.m_configCommandsUsed;
     state.oldMethodLatch = pad.m_oldMethodLatch;
+    state.analogButtonUsed = pad.m_analogButtonUsed;
 }
 
 void PadsImpl::setTransferState(Port port, const TransferState& state) {
@@ -637,6 +649,7 @@ void PadsImpl::setTransferState(Port port, const TransferState& state) {
     std::memcpy(pad.m_motorMapping, state.motorMapping, sizeof(pad.m_motorMapping));
     pad.m_configCommandsUsed = state.configCommandsUsed;
     pad.m_oldMethodLatch = state.oldMethodLatch;
+    pad.m_analogButtonUsed = state.analogButtonUsed;
 }
 
 void PadsImpl::Pad::reset() {
@@ -649,6 +662,7 @@ void PadsImpl::Pad::reset() {
     m_data.overrides = 0xffff;
     lockRumble();
     m_configCommandsUsed = false;
+    m_analogButtonUsed = false;
 }
 
 // The controller watchdog resets the pad, and hence stops and locks the motors,
@@ -1225,7 +1239,7 @@ uint8_t PadsImpl::Pad::startPoll() {
 
 uint8_t PadsImpl::Pad::read() {
     const PadData& pad = m_data;
-    uint16_t buttonStatus = pad.buttonStatus & pad.overrides & pad.hostButtons;
+    uint16_t buttonStatus = pad.buttonStatus & pad.overrides & pad.hostButtons & pad.touchButtons;
     if (!m_settings.get<SettingConnected>() && !m_hostConnected) {
         m_bufferLen = 0;
         return 0xff;
@@ -1293,6 +1307,7 @@ uint8_t PadsImpl::Pad::read() {
                 m_analogpar[7] = pad.leftJoyY;
 
                 memcpy(m_buf, m_analogpar, 8);
+                if (m_analogButtonUsed && !m_configMode) m_buf[1] = 0x00;
                 m_bufferLen = 8;
                 return m_configMode ? 0xf3 : 0x73;
             }
@@ -1303,6 +1318,7 @@ uint8_t PadsImpl::Pad::read() {
             m_stdpar[3] = buttonStatus >> 8;
 
             memcpy(m_buf, m_stdpar, 4);
+            if (m_analogButtonUsed && m_activeType == PadType::Analog) m_buf[1] = 0x00;
             m_bufferLen = 4;
             return 0x41;
             break;
@@ -1322,7 +1338,7 @@ void PadsImpl::analogKeyReleased(int scancode) {
     if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) return;
     for (auto& pad : m_pads) {
         if (pad.m_type == PadType::Analog && pad.m_settings.get<Keyboard_AnalogMode>() == scancode) {
-            pad.m_analogMode = !pad.m_analogMode;
+            pad.setAnalogFromButton(!pad.m_analogMode);
         }
     }
 }
@@ -1541,7 +1557,8 @@ bool PadsImpl::Pad::configure() {
         ImGui::BeginDisabled();
     }
 
-    ImGui::Checkbox(_("Analog mode"), &m_analogMode);
+    bool analogMode = m_analogMode;
+    if (ImGui::Checkbox(_("Analog mode"), &analogMode)) setAnalogFromButton(analogMode);
 
     if (m_type != PadType::Analog) {
         ImGui::EndDisabled();
@@ -1861,8 +1878,9 @@ void PadsImpl::setLua(PCSX::Lua L) {
                 auto buttons = m_pads[pad].m_data.buttonStatus;
                 auto overrides = m_pads[pad].m_data.overrides;
                 auto hostButtons = m_pads[pad].m_data.hostButtons;
+                auto touchButtons = m_pads[pad].m_data.touchButtons;
                 unsigned button = L.checknumber(1);
-                L.push(((overrides & buttons & hostButtons) & (1 << button)) == 0);
+                L.push(((overrides & buttons & hostButtons & touchButtons) & (1 << button)) == 0);
                 return 1;
             },
             -1);
@@ -1905,9 +1923,9 @@ void PadsImpl::setLua(PCSX::Lua L) {
             [this, pad](PCSX::Lua L) -> int {
                 int n = L.gettop();
                 if (n == 0) {
-                    m_pads[pad].m_analogMode = false;
+                    m_pads[pad].setAnalogFromButton(false);
                 } else {
-                    m_pads[pad].m_analogMode = L.toboolean();
+                    m_pads[pad].setAnalogFromButton(L.toboolean());
                 }
                 return 0;
             },

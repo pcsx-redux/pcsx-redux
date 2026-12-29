@@ -1,21 +1,9 @@
 // Checks that a staged browser build keeps the screen on while a program runs, and only then.
 //   node tests/wasm/wake-lock.mjs <bundle directory> [seconds]
 // Exits with 0 if it does.
-import { startChrome } from './page.mjs';
+import { sleep, startTest } from './page.mjs';
 
-const seconds = Number(process.argv[3] ?? 300);
-const page = await startChrome(process.argv[2]);
-
-let timer;
-const quit = async (code, message) => {
-  clearTimeout(timer);
-  console.log(message);
-  await page.close();
-  process.exit(code);
-};
-timer = setTimeout(() => quit(1, `Not done after ${seconds} seconds.`), seconds * 1000);
-page.onDeath = (why) => quit(1, why);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { page, quit } = await startTest();
 
 // The page's own locks, which it has no reason to show.
 await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `

@@ -37,16 +37,17 @@ using namespace PCSX;
 
 namespace {
 
-// Ports picked high and odd to reduce the odds of colliding with anything real
-// on a developer box or CI runner.
-constexpr unsigned c_squattedPort = 47821;
-constexpr unsigned c_freePort = 47823;
-constexpr unsigned c_notifyPort = 47825;
-constexpr unsigned c_deadPort = 47827;
-constexpr unsigned c_flushPort = 47829;
-constexpr unsigned c_dropPort = 47831;
-constexpr unsigned c_cyclePort = 47833;
-constexpr unsigned c_clientDropPort = 47835;
+// Odd ports to reduce the odds of colliding with anything real on a developer
+// box or CI runner, and below 32768: Linux takes the ports of outgoing
+// connections from there on up, and one of those makes the bind fail.
+constexpr unsigned c_squattedPort = 27821;
+constexpr unsigned c_freePort = 27823;
+constexpr unsigned c_notifyPort = 27825;
+constexpr unsigned c_deadPort = 27827;
+constexpr unsigned c_flushPort = 27829;
+constexpr unsigned c_dropPort = 27831;
+constexpr unsigned c_cyclePort = 27833;
+constexpr unsigned c_clientDropPort = 27835;
 
 // Pump the caller-side loop for a while, giving the uv worker thread time to
 // service the queued request() and hand anything back through the async.

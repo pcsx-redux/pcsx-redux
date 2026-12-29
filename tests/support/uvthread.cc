@@ -37,3 +37,14 @@ TEST(UvThread, EmergencyExitDoesNotTerminate) {
         },
         testing::ExitedWithCode(0), "");
 }
+
+// The same when something calls exit() while the thread is still in use.
+TEST(UvThread, ExitWhileRunningDoesNotTerminate) {
+    testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_EXIT(
+        {
+            PCSX::UvThreadOp::UvThread uvThread;
+            std::exit(3);
+        },
+        testing::ExitedWithCode(3), "");
+}

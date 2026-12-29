@@ -465,3 +465,45 @@ TEST(MidiConverterFit, HighBandShareIgnoresThePostLoopTail) {
     EXPECT_LT(sa, 0.001);
     EXPECT_NEAR(sa, sb, 1e-9) << "post-loop tail moved the score from " << sa << " to " << sb;
 }
+
+// MidiFile is tested here too: midi-converter.h builds TinySoundFont, so only one file of the tests can include it.
+
+// A format 0 file with the given division, one tempo event of the given value, one note, and the end of the track.
+static bool parseMidi(PCSX::MidiConverter::MidiFile& midi, uint16_t division, uint32_t tempo) {
+    const uint8_t head[] = {'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, uint8_t(division >> 8), uint8_t(division)};
+    const uint8_t track[] = {'M', 'T', 'r', 'k', 0, 0, 0, 19};
+    const uint8_t setTempo[] = {0, 0xff, 0x51, 3, uint8_t(tempo >> 16), uint8_t(tempo >> 8), uint8_t(tempo)};
+    const uint8_t noteAndEnd[] = {0, 0x90, 60, 100, 96, 0x80, 60, 0, 0, 0xff, 0x2f, 0};
+    PCSX::IO<PCSX::File> file(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
+    file->write(head, sizeof(head));
+    file->write(track, sizeof(track));
+    file->write(setTempo, sizeof(setTempo));
+    file->write(noteAndEnd, sizeof(noteAndEnd));
+    return midi.parse(file);
+}
+
+TEST(MidiFile, TicksPerQuarterNote) {
+    PCSX::MidiConverter::MidiFile midi;
+    ASSERT_TRUE(parseMidi(midi, 480, 600000));
+    EXPECT_EQ(midi.tpqn, 480);
+    ASSERT_EQ(midi.events.size(), 3u);
+    EXPECT_EQ(midi.events[0].data1, PCSX::MidiConverter::MIDI_META_TEMPO);
+    EXPECT_EQ(midi.events[0].tempo, 600000u);
+}
+
+TEST(MidiFile, RefusesSmpteDivision) {
+    PCSX::MidiConverter::MidiFile midi;
+    EXPECT_FALSE(parseMidi(midi, 0xe728, 600000));  // 25 frames per second, 40 ticks per frame
+}
+
+TEST(MidiFile, RefusesZeroDivision) {
+    PCSX::MidiConverter::MidiFile midi;
+    EXPECT_FALSE(parseMidi(midi, 0, 600000));
+}
+
+TEST(MidiFile, IgnoresZeroTempo) {
+    PCSX::MidiConverter::MidiFile midi;
+    ASSERT_TRUE(parseMidi(midi, 480, 0));
+    ASSERT_EQ(midi.events.size(), 2u);
+    EXPECT_EQ(midi.events[0].type, PCSX::MidiConverter::MIDI_NOTE_ON);
+}

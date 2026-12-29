@@ -464,8 +464,6 @@ void PCSX::SIO::write8(uint8_t value) {
     }
 }
 
-void PCSX::SIO::writeStatus16(uint16_t value) {}
-
 void PCSX::SIO::writeMode16(uint16_t value) {
     if (baudTimerSum(value) != baudTimerSum(m_regs.mode)) {
         m_baudTimer.carryOn(g_emulator->m_cpu->m_regs.cycle, baudTimerSum(m_regs.mode), false);

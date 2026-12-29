@@ -100,7 +100,6 @@ class SIO {
     SIO();
 
     void write8(uint8_t value);
-    void writeStatus16(uint16_t value);
     void writeMode16(uint16_t value);
     void writeCtrl16(uint16_t value);
     void writeBaud16(uint16_t value);
@@ -108,8 +107,8 @@ class SIO {
     uint8_t read8();
     uint16_t readStatus16();
     uint32_t readStatus32();
-    uint16_t readMode16() { return m_regs.mode; }
-    uint16_t readCtrl16() { return m_regs.control; }
+    uint16_t readMode16() { return m_regs.mode & 0x013f; }
+    uint16_t readCtrl16() { return m_regs.control & 0x3f2f; }
     uint16_t readBaud16() { return m_regs.baud; }
 
     // For save states: the received bytes nobody read yet, oldest first.
@@ -123,6 +122,17 @@ class SIO {
     void setRxFifo(const uint8_t (&bytes)[c_rxFifoSize], size_t count) {
         m_rxFIFO.clear();
         for (size_t i = 0; i < std::min(count, c_rxFifoSize); i++) m_rxFIFO.push(bytes[i]);
+        updateFIFOStatus();
+    }
+    // Also for save states: the byte each card answers with next, the multitap's cards after the two ports'.
+    static constexpr size_t c_allCardCount = c_cardCount + c_tapCardCount;
+    void getCardReplies(uint8_t (&replies)[c_allCardCount]) const {
+        for (size_t i = 0; i < c_cardCount; i++) replies[i] = m_memoryCard[i].m_spdr;
+        for (size_t i = 0; i < c_tapCardCount; i++) replies[c_cardCount + i] = m_tapMemoryCard[i].m_spdr;
+    }
+    void setCardReplies(const uint8_t (&replies)[c_allCardCount]) {
+        for (size_t i = 0; i < c_cardCount; i++) m_memoryCard[i].m_spdr = replies[i];
+        for (size_t i = 0; i < c_tapCardCount; i++) m_tapMemoryCard[i].m_spdr = replies[c_cardCount + i];
     }
 
     void acknowledge();

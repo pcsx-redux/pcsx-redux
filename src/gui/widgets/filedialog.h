@@ -55,7 +55,10 @@ class FileDialog : public FileDialogBase {
         setDeleteTexture();
     }
     virtual ~FileDialog() = default;
-    void setToCurrentPath() { m_currentPath = std::filesystem::current_path(); }
+    void setToCurrentPath() {
+        std::error_code ec;
+        m_currentPath = std::filesystem::current_path(ec);
+    }
     void openDialog() {
         restoreFavorites();
         if constexpr (mode == FileDialogMode::Open) {

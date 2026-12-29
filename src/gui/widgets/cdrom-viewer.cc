@@ -329,11 +329,8 @@ void PCSX::Widgets::CDRomViewer::drawDisc(GUI *gui) {
 
     auto *logger = g_emulator->m_cdromLogger.get();
     GLuint texID = logger->getDataHeatmapID();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::ImageButton("cdrom", (ImTextureID)(intptr_t)texID, m_resolution, texTL, texBR);
-    ImGui::PopStyleVar();
-
-    bool hovered = m_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_None);
+    drawImage("cdrom", (ImTextureID)(intptr_t)texID, texTL, texBR);
+    const bool hovered = m_hovered;
 
     drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
     // Without sampler objects, the backend's filter mode survives the reset.

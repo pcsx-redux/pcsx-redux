@@ -238,24 +238,26 @@ typedef Protobuf::RepeatedField<Protobuf::Int32, 20, TYPESTRING("reverbFirOutR")
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("reverbCurrAddr"), 28> SPUReverbCurrAddr;
 // The noise clock's position in its period, in samples. Older states carry noiseCount instead.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("noisePosition"), 29> SPUNoisePosition;
-// CPU cycle at which SPUSTAT bits 7 and 9 rise after a sound RAM write DMA; 0 while they are low
-typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("writeDMALandedCycle"), 30> SPUWriteDMALandedCycle;
-// The XA decoder's 44.1 kHz resampler (SPU::impl::FeedXA): its last 32 inputs, where the next one
-// goes, how many it has taken since its last output, and the last sample of the stream, which an
-// 18.9 kHz stream averages with the next. A state saved without them loads all zeroes, a resampler
-// that has taken nothing, as an SPU just opened has it.
+// Skip ID 30, a cycle that the transfer fields below give.
+// The XA resampler (SPU::XAResampler): its last 32 inputs and where the next one goes, its last 64
+// steps at 132.3 kHz, its position, and the de-emphasis filters. A state saved without them loads
+// zeroes, and one from before the steps were saved loads silence for them.
 typedef Protobuf::RepeatedField<Protobuf::Int16, 32, TYPESTRING("xaRingL"), 31> SPUXARingL;
 typedef Protobuf::RepeatedField<Protobuf::Int16, 32, TYPESTRING("xaRingR"), 32> SPUXARingR;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("xaRingPos"), 33> SPUXARingPos;
-typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("xaInputsTaken"), 34> SPUXAInputsTaken;
-typedef Protobuf::Field<Protobuf::Int16, TYPESTRING("xaLastL"), 35> SPUXALastL;
-typedef Protobuf::Field<Protobuf::Int16, TYPESTRING("xaLastR"), 36> SPUXALastR;
+// skip ids 34 to 36, an older resampler's
 // CPU cycle of the last CD audio fed (SPU::impl::cdFeedCycle). 0, as in a state saved without it,
 // means the CD has fed nothing.
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("cdFeedCycle"), 37> SPUCDFeedCycle;
 // A sync-1 DMA4 waiting between blocks for SPUCNT's transfer mode. False in a state saved without it.
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("dmaWaiting"), 38> SPUDMAWaiting;
-// ids 39 to 44 are taken by the XA resampler
+typedef Protobuf::RepeatedField<Protobuf::Int16, 64, TYPESTRING("xaStepsL"), 39> SPUXAStepsL;
+typedef Protobuf::RepeatedField<Protobuf::Int16, 64, TYPESTRING("xaStepsR"), 40> SPUXAStepsR;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("xaStepPos"), 41> SPUXAStepPos;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("xaPhase"), 42> SPUXAPhase;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("xaStepsTaken"), 43> SPUXAStepsTaken;
+// Left input and output, then right input and output.
+typedef Protobuf::RepeatedField<Protobuf::Int16, 4, TYPESTRING("xaEmphasis"), 44> SPUXAEmphasis;
 // Main volume's level, for a sweep. A state saved without it starts the sweep over from 0.
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelL"), 45> SPUMainLevelL;
 typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelR"), 46> SPUMainLevelR;
@@ -264,14 +266,31 @@ typedef Protobuf::Field<Protobuf::Int32, TYPESTRING("mainLevelR"), 46> SPUMainLe
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keysOn"), 47> SPUKeysOn;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keysOff"), 48> SPUKeysOff;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("keysCycle"), 49> SPUKeysCycle;
+// The last sound RAM transfer (SPU::Transfer), the halfwords in the FIFO, and SPUCNT as it was before
+// its last write, with the cycle of that. A state saved without them loads as no transfer at all.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferKind"), 50> SPUTransferKind;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferStart"), 51> SPUTransferStart;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferCount"), 52> SPUTransferCount;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferBlock"), 53> SPUTransferBlock;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferRefill"), 54> SPUTransferRefill;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("transferEnd"), 55> SPUTransferEnd;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("fifoCount"), 56> SPUFifoCount;
+typedef Protobuf::RepeatedField<Protobuf::Int16, 32, TYPESTRING("fifo"), 57> SPUFifo;
+typedef Protobuf::Field<Protobuf::UInt16, TYPESTRING("ctrlBefore"), 58> SPUCtrlBefore;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("ctrlCycle"), 59> SPUCtrlCycle;
+// When SPUSTAT shows an IRQ9 that the transfer address has raised already; 0 for none.
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferIrqCycle"), 60> SPUTransferIrqCycle;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferSince"), 61> SPUTransferSince;
 
-typedef Protobuf::Message<
-    TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
-    CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx,
-    SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR,
-    SPUReverbCurrAddr, SPUNoisePosition, SPUWriteDMALandedCycle, SPUXARingL, SPUXARingR, SPUXARingPos, SPUXAInputsTaken,
-    SPUXALastL, SPUXALastR, SPUCDFeedCycle, SPUDMAWaiting, SPUMainLevelL, SPUMainLevelR,
-    SPUKeysOn, SPUKeysOff, SPUKeysCycle>
+typedef Protobuf::Message<TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl,
+                          SPUStat, CBStartIndex, CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight,
+                          SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx, SPUMainVolWritten, EnvelopeCheckpoints,
+                          SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR, SPUReverbCurrAddr,
+                          SPUNoisePosition, SPUXARingL, SPUXARingR, SPUXARingPos, SPUCDFeedCycle, SPUDMAWaiting,
+                          SPUXAStepsL, SPUXAStepsR, SPUXAStepPos, SPUXAPhase, SPUXAStepsTaken, SPUXAEmphasis,
+                          SPUMainLevelL, SPUMainLevelR, SPUKeysOn, SPUKeysOff, SPUKeysCycle, SPUTransferKind,
+                          SPUTransferStart, SPUTransferCount, SPUTransferBlock, SPUTransferRefill, SPUTransferEnd,
+                          SPUFifoCount, SPUFifo, SPUCtrlBefore, SPUCtrlCycle, SPUTransferIrqCycle, SPUTransferSince>
     SPU;
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;
 
@@ -369,8 +388,10 @@ typedef Protobuf::Field<Protobuf::FixedBytes<256>, TYPESTRING("buffer"), 7> PadB
 typedef Protobuf::Field<Protobuf::FixedBytes<6>, TYPESTRING("motor_mapping"), 8> PadMotorMapping;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("config_commands_used"), 9> PadConfigCommandsUsed;
 typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("old_method_latch"), 10> PadOldMethodLatch;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("analog_button_used"), 11> PadAnalogButtonUsed;
 typedef Protobuf::Message<TYPESTRING("PadTransfer"), PadPresent, PadCmd, PadConfigMode, PadAnalogMode, PadBufferLen,
-                          PadCurrentByte, PadBuffer, PadMotorMapping, PadConfigCommandsUsed, PadOldMethodLatch>
+                          PadCurrentByte, PadBuffer, PadMotorMapping, PadConfigCommandsUsed, PadOldMethodLatch,
+                          PadAnalogButtonUsed>
     PadTransfer;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad1"), 81> SIOPad1;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad2"), 82> SIOPad2;
@@ -382,6 +403,9 @@ typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("rx_fifo"), 86> SIOR
 typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("rx_fifo_count"), 87> SIORxFifoCount;
 // The byte written last: it is still to be sent while the transmitter is disabled.
 typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("data_reg"), 88> SIODataReg;
+// The byte each memory card answers with at its next exchange: port 1, port 2, then the multitap slots in the
+// order of SIO::m_tapMemoryCard. A state without them leaves the cards at FFh, their answer when idle.
+typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("mcd_replies"), 91> SIOMCDReplies;
 
 typedef Protobuf::Message<
     TYPESTRING("SIO"), SIOBuffer, SIOStatusReg, SIOModeReg, SIOCtrlReg, SIOBaudReg, SIOBufferMaxIndex, SIOBufferIndex,
@@ -398,7 +422,8 @@ typedef Protobuf::Message<
     SIOMCD2CDirectoryFlag, SIOMCD2CChecksumIn, SIOMCD2CChecksumOut, SIOMCD2CCommandTicks, SIOMCD2CCurrentCommand,
     SIOMCD2CSector, SIOMCD2CDataOffset, SIOMCD2DTempBuffer, SIOMCD2DDirectoryFlag, SIOMCD2DChecksumIn,
     SIOMCD2DChecksumOut, SIOMCD2DCommandTicks, SIOMCD2DCurrentCommand, SIOMCD2DSector, SIOMCD2DDataOffset, SIOPad1,
-    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg>
+    SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg,
+    SIOMCDReplies>
     SIO;
 typedef Protobuf::MessageField<SIO, TYPESTRING("sio"), 7> SIOField;
 // skip id 8
@@ -416,10 +441,10 @@ typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("cycle_start"), 8> RcntCycl
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("gate_started"), 9> RcntGateStarted;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("rate_den"), 10> RcntRateDen;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("start_frac"), 11> RcntStartFrac;
-typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("pause_until"), 12> RcntPauseUntil;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("blank_end"), 12> RcntBlankEnd;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("hold_from"), 13> RcntHoldFrom;
 typedef Protobuf::Message<TYPESTRING("Rcnt"), RcntMode, RcntTarget, RcntRate, RcntIRQ, RcntCounterState, RcntIRQState,
-                          RcntCycle, RcntCycleStart, RcntGateStarted, RcntRateDen, RcntStartFrac, RcntPauseUntil,
+                          RcntCycle, RcntCycleStart, RcntGateStarted, RcntRateDen, RcntStartFrac, RcntBlankEnd,
                           RcntHoldFrom>
     Rcnt;
 typedef Protobuf::RepeatedField<Rcnt, 4, TYPESTRING("rcnts"), 1> Rcnts;
@@ -497,7 +522,12 @@ typedef Protobuf::Message<TYPESTRING("Calls"), Calls, LowSP, HighSP, PresumedRA,
 
 typedef Protobuf::RepeatedVariableField<CallStack, TYPESTRING("CallStacks"), 1> CallStacksMessageField;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("currentSP"), 2> CallStacksCurrentSP;
-typedef Protobuf::Message<TYPESTRING("CallStacks"), CallStacksMessageField, CallStacksCurrentSP> CallStacks;
+// Whether every call is known. States without has_complete infer it from there being any call stack.
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("complete"), 3> CallStacksComplete;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("has_complete"), 4> HasCallStacksComplete;
+typedef Protobuf::Message<TYPESTRING("CallStacks"), CallStacksMessageField, CallStacksCurrentSP, CallStacksComplete,
+                          HasCallStacksComplete>
+    CallStacks;
 typedef Protobuf::MessageField<CallStacks, TYPESTRING("callstacks"), 14> CallStacksField;
 
 typedef Protobuf::FieldPtr<Protobuf::FixedBytes<16>, TYPESTRING("payload"), 1> CDQueuePayload;
@@ -516,7 +546,8 @@ typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("f"), 3> CDMSFFrame;
 typedef Protobuf::Message<TYPESTRING("CDMSF"), CDMSFMinute, CDMSFSecond, CDMSFFrame> CDMSF;
 typedef Protobuf::FieldRef<Protobuf::Int32, TYPESTRING("y0"), 1> CDADPCMY0;
 typedef Protobuf::FieldRef<Protobuf::Int32, TYPESTRING("y1"), 2> CDADPCMY1;
-typedef Protobuf::Message<TYPESTRING("CDADPCM"), CDADPCMY0, CDADPCMY1> CDADPCM;
+typedef Protobuf::FieldRef<Protobuf::Int32, TYPESTRING("fraction"), 3> CDADPCMFraction;
+typedef Protobuf::Message<TYPESTRING("CDADPCM"), CDADPCMY0, CDADPCMY1, CDADPCMFraction> CDADPCM;
 
 typedef Protobuf::FieldPtr<Protobuf::FixedBytes<2352>, TYPESTRING("dataFIFO"), 1> CDDataFIFO;
 typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("dataFIFOIndex"), 2> CDDataFIFOIndex;
@@ -582,6 +613,14 @@ typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("skipCommandCycle"), 61>
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("hasSkipCommands"), 62> CDHasSkipCommands;
 typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("unlockStep"), 63> CDUnlockStep;
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("unlocked"), 64> CDUnlocked;
+typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("xaHeader"), 66> CDXAHeader;
+typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("spinUpUntil"), 65> CDSpinUpUntil;
+typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("raisedAt"), 67> CDRaisedAt;
+typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("nextResponseAt"), 68> CDNextResponseAt;
+typedef Protobuf::FieldPtr<Protobuf::FixedBytes<2352>, TYPESTRING("pendingSector"), 69> CDPendingSector;
+typedef Protobuf::FieldPtr<Protobuf::FixedBytes<2352>, TYPESTRING("newestSector"), 70> CDNewestSector;
+typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("newestSectorSize"), 71> CDNewestSectorSize;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("hasPendingSector"), 72> CDHasPendingSector;
 typedef Protobuf::Message<
     TYPESTRING("CDRom"), CDDataFIFO, CDDataFIFOIndex, CDDataFIFOSize, CDDataFIFOPending, CDRegisterAddress, CDMotorOn,
     CDSpeedChanged, CDInvalidLocL, CDDataRequested, CDSubheaderFilter, CDRealtime, CDReadingState, CDStartPlaying,
@@ -592,7 +631,8 @@ typedef Protobuf::Message<
     CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset,
     CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending, CDSkipBackward, CDSkipPlayed,
     CDFirstSectorPlayed, CDHasFirstSectorPlayed, CDSkipCommands, CDSkipCommandCycle, CDHasSkipCommands, CDUnlockStep,
-    CDUnlocked>
+    CDUnlocked, CDXAHeader, CDSpinUpUntil, CDRaisedAt, CDNextResponseAt, CDPendingSector, CDNewestSector,
+    CDNewestSectorSize, CDHasPendingSector>
     CDRom;
 typedef Protobuf::MessageField<CDRom, TYPESTRING("cdrom"), 15> CDRomField;
 
@@ -667,7 +707,7 @@ bool load(std::string_view data);
 // the middle of Counters::update() and R3000Acpu::branchTest(). Returns false
 // if the data does not parse as a save state, or if a load done right away
 // failed. A queued load that parsed fine is applied by the main loop.
-bool loadSafe(std::string &&data);
+bool loadSafe(std::string&& data);
 // True when the file is a save state, compressed or not: what the GUI writes is, and what
 // PCSX.createSaveState() returns to Lua isn't.
 bool looksLikeSaveState(IO<File> file);
@@ -691,8 +731,8 @@ std::optional<Picture> readThumbnail(IO<File> file);
    restore() deliberately does NOT call m_cpu->Reset() the way load() does, so a caller that
    wants a transparent snapshot keeps its icache and delayed-load state - which also means it
    owes the code cache an invalidation for anything it rewound. */
-void capture(SaveState &state);
-void restore(SaveState &state);
+void capture(SaveState& state);
+void restore(SaveState& state);
 }  // namespace SaveStates
 
 }  // namespace PCSX

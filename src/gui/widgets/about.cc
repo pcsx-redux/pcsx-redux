@@ -76,6 +76,8 @@ bool PCSX::Widgets::About::draw(const char* title, GUI* gui) {
                 if (ImGui::SmallButton(version.changeset.c_str())) {
                     gui->openUrl(fmt::format("https://github.com/pcsx-redux/pcsx-redux/commit/{}", version.changeset));
                 }
+                ImGui::SameLine();
+                if (ImGui::SmallButton(_("Copy"))) clip::set_text(version.changeset);
                 std::tm tm = *std::localtime(&version.timestamp);
                 std::string timestamp = fmt::format("{:%Y-%m-%d %H:%M:%S}", tm);
                 ImGui::Text(_("Date & time: %s"), timestamp.c_str());

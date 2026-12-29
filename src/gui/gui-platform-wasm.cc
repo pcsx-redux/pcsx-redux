@@ -34,11 +34,14 @@ SOFTWARE.
 #include <deque>
 #include <string>
 
+#include "core/pad.h"
 #include "core/psxemulator.h"
+#include "core/r3000a.h"
 #include "core/spu.h"
 #include "core/system.h"
 #include "gui/gui-platform.h"
 #include "gui/gui.h"
+#include "support/zip.h"
 
 namespace PCSX {
 namespace GUIPlatform {
@@ -88,6 +91,20 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxOpenFile(const char* path) {
     SDL_PushEvent(&event);
 }
 
+// The files in a zip archive that can be read, a line for each, and nothing at all when it isn't one. For the page to
+// say what to boot in it, so this gets called before main().
+extern "C" EMSCRIPTEN_KEEPALIVE const char* pcsxListArchive(const char* path) {
+    static std::string s_names;
+    PCSX::ZipArchive archive(PCSX::IO<PCSX::File>(new PCSX::PosixFile(path)));
+    s_names.clear();
+    if (archive.failed()) return "";
+    archive.listAllFiles([&archive](std::string_view name) {
+        if ((name.find('\n') == name.npos) && archive.locate(std::string(name))) s_names += std::string(name) + '\n';
+    });
+    if (s_names.empty()) s_names = "\n";
+    return s_names.c_str();
+}
+
 // The page's audio latency control: the SPU's LatencyMargin setting, in milliseconds, the same
 // value as the slider in the SPU configuration window.
 extern "C" EMSCRIPTEN_KEEPALIVE int pcsxGetLatencyMargin() { return PCSX::g_emulator->m_spu->getLatencyMargin(); }
@@ -119,6 +136,24 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxRestoreWindow() {
 // Whether a program runs, which is not yet so while the BIOS only does to load one that will wait.
 extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsRunning() {
     return PCSX::g_system->running() && !(PCSX::g_gui && PCSX::g_gui->m_exeToLoad.loadingToPause());
+}
+
+// The emulated CPU's clock, for the page to tell how fast the emulation goes. A number in JavaScript holds it
+// exactly for eight years of play.
+extern "C" EMSCRIPTEN_KEEPALIVE double pcsxGetCycles() {
+    return double(uint64_t(PCSX::g_emulator->m_cpu->m_regs.cycle));
+}
+
+// Whether the menu bar is there, which Esc and the touch pad's MENU switch.
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsMenuShown() { return PCSX::g_gui && PCSX::g_gui->isMenuShown(); }
+
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxToggleMenu() {
+    if (PCSX::g_gui) PCSX::g_gui->toggleMenu();
+}
+
+// The buttons held on the page's touch pad, see Pads::setTouchButtons.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetTouchButtons(int pressed) {
+    PCSX::g_emulator->m_pads->setTouchButtons(pressed);
 }
 
 // Called by the page when it is hidden or about to go away. The settings file lives in the

@@ -34,6 +34,8 @@
 #include "gtest/gtest.h"
 #include "support/file.h"
 #include "support/mem4g.h"
+#include "support/zip.h"
+#include "tests/core/make-zip.h"
 
 namespace {
 
@@ -154,6 +156,27 @@ TEST_F(BinaryLoaderPSF, LibrariesAreLoaded) {
     EXPECT_EQ(loaded.memory->lowestAddress(), 0x80010000);
     EXPECT_EQ(loaded.memory->highestAddress(), 0x80030800);
     EXPECT_EQ(loaded.errors, "");
+}
+
+// In an archive, the libraries are the ones next to it in there, and not the ones on disk.
+TEST_F(BinaryLoaderPSF, LibrariesInAnArchive) {
+    auto str = [](const std::vector<uint8_t>& data) { return std::string(data.begin(), data.end()); };
+    auto zip = PCSX::Tests::makeZip({
+        {"music/main.minipsf", str(makePSF(0x80010000, "_lib=a.psflib\n_lib2=lib/b.psflib\n")), true},
+        {"music/a.psflib", str(makePSF(0x80020000, "")), true},
+        {"music/lib/b.psflib", str(makePSF(0x80030000, ""))},
+        {"music/broken.minipsf", str(makePSF(0x80010000, "_lib=c.psflib\n"))},
+    });
+    const auto data = zip->readStringAt(zip->size(), 0);
+    write("music.zip", {data.begin(), data.end()});
+    write("c.psflib", makePSF(0x80040000, ""));
+    auto loaded = load(PCSX::openFileOrMember(m_dir / "music.zip/music/main.minipsf"));
+    EXPECT_TRUE(loaded.success);
+    EXPECT_EQ(loaded.info.pc, 0x80020000);
+    EXPECT_EQ(loaded.memory->lowestAddress(), 0x80010000);
+    EXPECT_EQ(loaded.memory->highestAddress(), 0x80030800);
+    EXPECT_EQ(loaded.errors, "");
+    EXPECT_FALSE(load(PCSX::openFileOrMember(m_dir / "music.zip/music/broken.minipsf")).success);
 }
 
 TEST_F(BinaryLoaderPSF, MissingLibraryFails) {

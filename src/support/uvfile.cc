@@ -31,9 +31,13 @@ SOFTWARE.
 
 #include <curl/curl.h>
 #include <uv.h>
+#include <zlib.h>
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <set>
 
 struct CurlContext {
@@ -52,9 +56,18 @@ struct CurlContext {
 };
 
 std::thread PCSX::UvThreadOp::s_uvThread;
+// A library or a script can call exit() while the thread runs, and destroying a joinable std::thread calls
+// std::terminate. Defined after the thread, so destroyed before it.
+struct PCSX::UvThreadOp::DetachAtExit {
+    ~DetachAtExit() {
+        if (s_uvThread.joinable()) s_uvThread.detach();
+    }
+};
+PCSX::UvThreadOp::DetachAtExit PCSX::UvThreadOp::s_detachAtExit;
 bool PCSX::UvThreadOp::s_threadRunning = false;
 uv_async_t PCSX::UvThreadOp::s_kicker;
 uv_timer_t PCSX::UvThreadOp::s_timer;
+size_t PCSX::UvThreadOp::s_writesInFlight = 0;
 size_t PCSX::UvThreadOp::s_dataReadTotal;
 size_t PCSX::UvThreadOp::s_dataWrittenTotal;
 size_t PCSX::UvThreadOp::s_dataDownloadTotal;
@@ -229,6 +242,47 @@ void PCSX::UvThreadOp::stopThread() {
     s_threadRunning = false;
 }
 
+bool PCSX::UvThreadOp::waitForWrites(std::chrono::milliseconds timeout) {
+    if (!s_threadRunning) return true;
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (true) {
+        // Shared, as the request can run after this function gave up on it.
+        auto inFlight = std::make_shared<std::promise<size_t>>();
+        auto result = inFlight->get_future();
+        request([inFlight](auto loop) { inFlight->set_value(s_writesInFlight); });
+        if (result.wait_until(deadline) != std::future_status::ready) return false;
+        if (result.get() == 0) return true;
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+// The decompressor belongs to the uv thread, once the caching has started.
+struct PCSX::UvFile::Inflater {
+    Inflater(const std::filesystem::path &archive, const Deflated &member) : archive(archive), member(member) {
+        if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) throw std::runtime_error("inflateInit2 didn't work");
+    }
+    ~Inflater() { inflateEnd(&stream); }
+    void publish(size_t size, bool isLast) {
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            available = size;
+            last = isLast;
+        }
+        moved.notify_all();
+    }
+    const std::filesystem::path archive;
+    const Deflated member;
+    z_stream stream = {};
+    size_t in = 0;  // how much of the member was read
+    uint8_t buffer[64 * 1024];
+
+    std::mutex lock;
+    std::condition_variable moved;
+    size_t available = 0;  // how much of the cache can be read
+    bool last = false;     // and whether that's all there will be
+};
+
 void PCSX::UvFile::closeInternal() {
     if (m_cachingDone) {
         std::lock_guard<std::recursive_mutex> guard(m_cachingDone->lock);
@@ -273,12 +327,13 @@ void PCSX::UvFile::closeInternal() {
     }
     free(m_cache);
     m_cache = nullptr;
+    if (m_inflater) m_inflater->publish(0, true);
     m_download = false;
     m_cacheProgress.store(0.0f);
     if (m_handle < 0) return;
     request([handle = m_handle, pendingCloseInfo = m_pendingCloseInfo, closeDone = m_closeWaiter](auto loop) {
         pendingCloseInfo->closeDone = closeDone;
-        if (pendingCloseInfo->pendingWrites != 0) {
+        if (pendingCloseInfo->writing) {
             pendingCloseInfo->closePending = true;
             return;
         }
@@ -321,8 +376,17 @@ void PCSX::UvFile::closeUVHandle(uv_file handle, uv_loop_s *loop, PendingCloseIn
     }
 }
 
-void PCSX::UvFile::writeDone(WriteInfo *info, uv_loop_s *loop, ssize_t result) {
+void PCSX::UvFile::afterWrites(PendingCloseInfo *pendingCloseInfo, std::function<void()> &&operation) {
+    if (pendingCloseInfo && pendingCloseInfo->writing) {
+        pendingCloseInfo->waiting.push_back(std::move(operation));
+    } else {
+        operation();
+    }
+}
+
+void PCSX::UvFile::writeDone(WriteInfo *info, ssize_t result) {
     auto pendingCloseInfo = info->pendingCloseInfo;
+    s_writesInFlight--;
     if (result >= 0) s_dataWrittenTotal += result;
     if (pendingCloseInfo->error == 0) {
         if (result < 0) {
@@ -331,24 +395,36 @@ void PCSX::UvFile::writeDone(WriteInfo *info, uv_loop_s *loop, ssize_t result) {
             pendingCloseInfo->error = UV_EIO;
         }
     }
-    if ((--pendingCloseInfo->pendingWrites == 0) && pendingCloseInfo->closePending) {
-        closeUVHandle(info->handle, loop, pendingCloseInfo);
-    }
+    pendingCloseInfo->writing = false;
     delete info;
 }
 
 void PCSX::UvFile::queueWrite(uv_loop_s *loop, WriteInfo *info, size_t offset) {
+    s_writesInFlight++;
     info->req.data = info;
     info->buf.base = reinterpret_cast<decltype(info->buf.base)>(const_cast<void *>(info->slice.data()));
-    info->pendingCloseInfo->pendingWrites++;
-    int ret = uv_fs_write(loop, &info->req, info->handle, &info->buf, 1, offset, [](uv_fs_t *req) {
-        ssize_t result = req->result;
-        auto info = reinterpret_cast<WriteInfo *>(req->data);
-        auto loop = req->loop;
-        uv_fs_req_cleanup(req);
-        writeDone(info, loop, result);
+    afterWrites(info->pendingCloseInfo, [loop, info, offset]() {
+        info->pendingCloseInfo->writing = true;
+        int ret = uv_fs_write(loop, &info->req, info->handle, &info->buf, 1, offset, [](uv_fs_t *req) {
+            ssize_t result = req->result;
+            auto info = reinterpret_cast<WriteInfo *>(req->data);
+            auto loop = req->loop;
+            auto handle = info->handle;
+            auto pendingCloseInfo = info->pendingCloseInfo;
+            uv_fs_req_cleanup(req);
+            writeDone(info, result);
+            auto &waiting = pendingCloseInfo->waiting;
+            while (!pendingCloseInfo->writing && !waiting.empty()) {
+                auto operation = std::move(waiting.front());
+                waiting.pop_front();
+                operation();
+            }
+            if (!pendingCloseInfo->writing && pendingCloseInfo->closePending) {
+                closeUVHandle(handle, loop, pendingCloseInfo);
+            }
+        });
+        if (ret != 0) writeDone(info, ret);
     });
-    if (ret != 0) writeDone(info, loop, ret);
 }
 
 void PCSX::UvFile::openwrapper(const char *filename, int flags) {
@@ -406,14 +482,15 @@ void PCSX::UvFile::openwrapper(const char *filename, int flags) {
 std::optional<bool> PCSX::UvFile::isEquivalent(PCSX::IO<PCSX::File> other) {
     if (other.holds(this)) return true;
     // A download's bytes come from the network, and its name is a URL, not a path.
-    if (m_failed || m_download || !other) return std::nullopt;
+    if ((m_failed && !(m_inflater && m_identity)) || m_download || !other) return std::nullopt;
     auto theirs = other->identity();
     if (m_identity && theirs) return *m_identity == *theirs;
     return other->isEquivalent(m_filename);
 }
 
 std::optional<bool> PCSX::UvFile::isEquivalent(std::filesystem::path path) {
-    if (m_failed) return std::nullopt;
+    // A damaged member still is in its archive.
+    if (m_failed && !(m_inflater && m_identity)) return std::nullopt;
     if (m_download) return false;
     if (!m_identity) return equivalentPaths(m_filename, path);
     if (path.empty()) return std::nullopt;
@@ -430,6 +507,8 @@ std::optional<bool> PCSX::UvFile::isEquivalent(std::filesystem::path path) {
     return result;
 }
 
+PCSX::UvFile::~UvFile() = default;
+
 PCSX::UvFile::UvFile(const char *filename) : File(RO_SEEKABLE), m_filename(filename) {
     openwrapper(filename, UV_FS_O_RDONLY);
 }
@@ -443,9 +522,29 @@ PCSX::UvFile::UvFile(const char *filename, FileOps::ReadWrite) : File(RW_SEEKABL
     openwrapper(filename, UV_FS_O_RDWR);
 }
 
+PCSX::UvFile::UvFile(const std::filesystem::path &archive, const Deflated &member, const std::filesystem::path &name)
+    : File(RO_SEEKABLE), m_filename(name) {
+    openwrapper(reinterpret_cast<const char *>(archive.u8string().c_str()), UV_FS_O_RDONLY);
+    if (m_failed) return;
+    m_inflater = std::make_unique<Inflater>(archive, member);
+    // Deflate can't do better than this, so the archive is wrong about the size. That much memory isn't
+    // asked for.
+    if (member.size / 1032 > member.compressedSize) {
+        m_failed = true;
+        m_size = 0;
+        m_inflater->publish(0, true);
+        m_cacheBarrier.set_value();
+        return;
+    }
+    m_size = member.size;
+    startCaching(nullptr, nullptr);
+}
+
+PCSX::File *PCSX::UvFile::dupDeflated() { return new UvFile(m_inflater->archive, m_inflater->member, m_filename); }
+
 PCSX::UvFile::UvFile(const std::string_view &url, std::function<void()> &&callbackDone, uv_loop_t *otherLoop,
                      DownloadUrl)
-    : File(RO_SEEKABLE), m_download(true), m_failed(false), m_filename(url) {
+    : File(RO_SEEKABLE), m_failed(false), m_download(true), m_filename(url) {
     s_allOps.push_back(this);
     std::string urlCopy(url);
     cacheCallbackSetup(std::move(callbackDone), otherLoop);
@@ -550,7 +649,8 @@ ssize_t PCSX::UvFile::rSeek(ssize_t pos, int wheel) {
         return 0;
     }
     waitDownload();
-    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
+    const size_t end = size();
+    m_ptrR = seekTarget(m_ptrR, end, pos, wheel, end);
     return m_ptrR;
 }
 
@@ -560,17 +660,40 @@ ssize_t PCSX::UvFile::wSeek(ssize_t pos, int wheel) {
     return m_ptrW;
 }
 
-// m_size of a download is written by the uv thread until the barrier; nothing reads it before then.
+// The size of a download is only final once it is done.
 void PCSX::UvFile::waitDownload() {
     if (m_download && (m_cacheProgress.load(std::memory_order_acquire) != 1.0f)) m_cacheDone.wait();
 }
 
 size_t PCSX::UvFile::size() {
+    // What the archive says, and not how much of it is good, which is only known at the end.
+    if (m_inflater && !m_failed) return m_inflater->member.size;
     waitDownload();
     return m_size;
 }
 
+ssize_t PCSX::UvFile::readDeflated(void *dest, size_t size, size_t ptr) {
+    size_t available;
+    {
+        constexpr size_t max = std::numeric_limits<size_t>::max();
+        const size_t end = size > max - ptr ? max : ptr + size;
+        std::unique_lock<std::mutex> guard(m_inflater->lock);
+        m_inflater->moved.wait(guard, [&]() { return m_inflater->last || (m_inflater->available >= end); });
+        available = m_inflater->available;
+    }
+    if (ptr >= available) return -1;
+    size = std::min(available - ptr, size);
+    if (size == 0) return -1;
+    memcpy(dest, m_cache + ptr, size);
+    return size;
+}
+
 ssize_t PCSX::UvFile::read(void *dest, size_t size) {
+    if (m_inflater) {
+        const ssize_t ret = readDeflated(dest, size, m_ptrR);
+        if (ret > 0) m_ptrR += ret;
+        return ret;
+    }
     float progress = m_cacheProgress.load(std::memory_order_acquire);
 
     if (progress != 1.0f) {
@@ -591,6 +714,7 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
                 closeUVHandle(handle, loop, pendingCloseInfo);
             });
             m_handle = -1;
+            m_pendingCloseInfo = nullptr;
         }
         memcpy(dest, m_cache + m_ptrR, size);
         m_ptrR += size;
@@ -605,17 +729,19 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
     info.req.data = &info;
     info.buf.base = reinterpret_cast<decltype(info.buf.base)>(dest);
     info.buf.len = size;
-    request([&info, handle = m_handle, offset = m_ptrR](auto loop) {
-        int ret = uv_fs_read(loop, &info.req, handle, &info.buf, 1, offset, [](uv_fs_t *req) {
-            auto info = reinterpret_cast<Info *>(req->data);
-            ssize_t ret = req->result;
-            uv_fs_req_cleanup(req);
-            info->res.set_value(ret);
-            if (ret >= 0) s_dataReadTotal += ret;
+    request([&info, handle = m_handle, offset = m_ptrR, pendingCloseInfo = m_pendingCloseInfo](auto loop) {
+        afterWrites(pendingCloseInfo, [&info, handle, offset, loop]() {
+            int ret = uv_fs_read(loop, &info.req, handle, &info.buf, 1, offset, [](uv_fs_t *req) {
+                auto info = reinterpret_cast<Info *>(req->data);
+                ssize_t ret = req->result;
+                uv_fs_req_cleanup(req);
+                info->res.set_value(ret);
+                if (ret >= 0) s_dataReadTotal += ret;
+            });
+            if (ret != 0) {
+                info.res.set_exception(std::make_exception_ptr(std::runtime_error("uv_fs_read failed")));
+            }
         });
-        if (ret != 0) {
-            info.res.set_exception(std::make_exception_ptr(std::runtime_error("uv_fs_read failed")));
-        }
     });
     size = -1;
     try {
@@ -628,8 +754,9 @@ ssize_t PCSX::UvFile::read(void *dest, size_t size) {
 
 ssize_t PCSX::UvFile::write(const void *src, size_t size) {
     if (!writable() || (m_handle < 0)) return -1;
+    if (size == 0) return 0;
     if (m_cache) {
-        while (m_cacheProgress.load(std::memory_order_relaxed) != 1.0);
+        m_cacheDone.wait();
         size_t newSize = m_ptrW + size;
         if (newSize > m_size) {
             m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, newSize));
@@ -653,9 +780,9 @@ ssize_t PCSX::UvFile::write(const void *src, size_t size) {
 }
 
 void PCSX::UvFile::write(Slice &&slice) {
-    if (!writable() || (m_handle < 0)) return;
+    if (!writable() || (m_handle < 0) || (slice.size() == 0)) return;
     if (m_cache) {
-        while (m_cacheProgress.load(std::memory_order_relaxed) != 1.0);
+        m_cacheDone.wait();
         size_t newSize = m_ptrW + slice.size();
         if (newSize > m_size) {
             m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, newSize));
@@ -679,6 +806,7 @@ void PCSX::UvFile::write(Slice &&slice) {
 }
 
 ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
+    if (m_inflater) return readDeflated(dest, size, ptr);
     float progress = m_cacheProgress.load(std::memory_order_acquire);
 
     if (progress != 1.0f) {
@@ -698,6 +826,7 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
                 closeUVHandle(handle, loop, pendingCloseInfo);
             });
             m_handle = -1;
+            m_pendingCloseInfo = nullptr;
         }
         memcpy(dest, m_cache + ptr, size);
         return size;
@@ -711,17 +840,19 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
     info.req.data = &info;
     info.buf.base = reinterpret_cast<decltype(info.buf.base)>(dest);
     info.buf.len = size;
-    request([&info, handle = m_handle, offset = ptr](auto loop) {
-        int ret = uv_fs_read(loop, &info.req, handle, &info.buf, 1, offset, [](uv_fs_t *req) {
-            auto info = reinterpret_cast<Info *>(req->data);
-            ssize_t ret = req->result;
-            uv_fs_req_cleanup(req);
-            info->res.set_value(ret);
-            if (ret >= 0) s_dataReadTotal += ret;
+    request([&info, handle = m_handle, offset = ptr, pendingCloseInfo = m_pendingCloseInfo](auto loop) {
+        afterWrites(pendingCloseInfo, [&info, handle, offset, loop]() {
+            int ret = uv_fs_read(loop, &info.req, handle, &info.buf, 1, offset, [](uv_fs_t *req) {
+                auto info = reinterpret_cast<Info *>(req->data);
+                ssize_t ret = req->result;
+                uv_fs_req_cleanup(req);
+                info->res.set_value(ret);
+                if (ret >= 0) s_dataReadTotal += ret;
+            });
+            if (ret != 0) {
+                info.res.set_exception(std::make_exception_ptr(std::runtime_error("uv_fs_read failed")));
+            }
         });
-        if (ret != 0) {
-            info.res.set_exception(std::make_exception_ptr(std::runtime_error("uv_fs_read failed")));
-        }
     });
     size = -1;
     try {
@@ -733,8 +864,9 @@ ssize_t PCSX::UvFile::readAt(void *dest, size_t size, size_t ptr) {
 
 ssize_t PCSX::UvFile::writeAt(const void *src, size_t size, size_t ptr) {
     if (!writable() || (m_handle < 0)) return -1;
+    if (size == 0) return 0;
     if (m_cache) {
-        while (m_cacheProgress.load(std::memory_order_acquire) != 1.0);
+        m_cacheDone.wait();
         size_t newSize = ptr + size;
         if (newSize > m_size) {
             m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, newSize));
@@ -750,14 +882,14 @@ ssize_t PCSX::UvFile::writeAt(const void *src, size_t size, size_t ptr) {
     info->handle = m_handle;
     info->pendingCloseInfo = m_pendingCloseInfo;
     request([info, offset = ptr](auto loop) { queueWrite(loop, info, offset); });
-    if ((size != 0) && (ptr + size > m_size)) m_size = ptr + size;
+    if (ptr + size > m_size) m_size = ptr + size;
     return size;
 }
 
 void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
-    if (!writable() || (m_handle < 0)) return;
+    if (!writable() || (m_handle < 0) || (slice.size() == 0)) return;
     if (m_cache) {
-        while (m_cacheProgress.load(std::memory_order_acquire) != 1.0);
+        m_cacheDone.wait();
         size_t newSize = ptr + slice.size();
         if (newSize > m_size) {
             m_cache = reinterpret_cast<uint8_t *>(realloc(m_cache, newSize));
@@ -774,7 +906,7 @@ void PCSX::UvFile::writeAt(Slice &&slice, size_t ptr) {
     info->handle = m_handle;
     info->pendingCloseInfo = m_pendingCloseInfo;
     request([info, offset = ptr](auto loop) { queueWrite(loop, info, offset); });
-    if ((size != 0) && (ptr + size > m_size)) m_size = ptr + size;
+    if (ptr + size > m_size) m_size = ptr + size;
 }
 
 bool PCSX::UvFile::eof() {
@@ -784,6 +916,7 @@ bool PCSX::UvFile::eof() {
 
 void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
     if (m_cachePtr >= m_size) {
+        if (m_inflater) m_inflater->publish(m_size, true);
         m_cacheProgress.store(1.0f, std::memory_order_release);
         if (m_cbAsync) uv_async_send(m_cbAsync);
         m_cacheBarrier.set_value();
@@ -791,10 +924,18 @@ void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
     }
     ssize_t delta = m_size - m_cachePtr;
     m_cacheReq.data = this;
-    m_cacheBuf.base = reinterpret_cast<decltype(m_cacheBuf.base)>(m_cache + m_cachePtr);
-    m_cacheBuf.len = std::min(delta, ssize_t(64 * 1024));
+    size_t offset = m_cachePtr;
+    if (m_inflater) {
+        const auto &member = m_inflater->member;
+        offset = member.offset + m_inflater->in;
+        m_cacheBuf.base = reinterpret_cast<decltype(m_cacheBuf.base)>(m_inflater->buffer);
+        m_cacheBuf.len = std::min(member.compressedSize - m_inflater->in, sizeof(m_inflater->buffer));
+    } else {
+        m_cacheBuf.base = reinterpret_cast<decltype(m_cacheBuf.base)>(m_cache + m_cachePtr);
+        m_cacheBuf.len = std::min(delta, ssize_t(64 * 1024));
+    }
 
-    int ret = uv_fs_read(loop, &m_cacheReq, m_handle, &m_cacheBuf, 1, m_cachePtr, [](uv_fs_t *req) {
+    int ret = uv_fs_read(loop, &m_cacheReq, m_handle, &m_cacheBuf, 1, offset, [](uv_fs_t *req) {
         auto file = reinterpret_cast<UvFile *>(req->data);
         file->readCacheChunkResult();
     });
@@ -805,9 +946,10 @@ void PCSX::UvFile::readCacheChunk(uv_loop_t *loop) {
 }
 
 // This runs on the uv thread, where a throw is std::terminate. The cache ends at what was read, so a
-// file shorter than its stat size reads to its real end, and a read error also fails the file.
+// file shorter than its stat size reads to its real end, and a read error also fails the file. A damaged member
+// is a file which is too short, unless nothing of it is good.
 void PCSX::UvFile::stopCaching(uv_loop_t *loop, bool error) {
-    if (error) m_failed = true;
+    if (error && (!m_inflater || (m_cachePtr == 0))) m_failed = true;
     m_size = m_cachePtr;
     readCacheChunk(loop);
 }
@@ -819,25 +961,70 @@ void PCSX::UvFile::readCacheChunkResult() {
     uv_fs_req_cleanup(&m_cacheReq);
 
     if (res <= 0) {
-        stopCaching(loop, res < 0);
+        // A member has all its bytes in the archive.
+        stopCaching(loop, (res < 0) || m_inflater);
         return;
     }
 
     s_dataReadTotal += res;
 
+    if (m_inflater) {
+        // Closing the file moves the end of the cache.
+        if (m_cachePtr < m_size) res = inflateCacheChunk(res);
+        if (res < 0) {
+            stopCaching(loop, true);
+            return;
+        }
+        m_inflater->publish(m_cachePtr + res, false);
+    }
+
     m_cachePtr += res;
     if (m_cachePtr < m_size) {
-        m_cacheProgress.store(float(m_cachePtr) / float(m_size), std::memory_order_release);
+        // 1 means done. Just below it, the division rounds up to it in large files.
+        m_cacheProgress.store(std::min(float(m_cachePtr) / float(m_size), 0.99f), std::memory_order_release);
     }
     readCacheChunk(loop);
 }
 
+// What was read of the member goes into the cache. Returns how much that gave, or -1 when the data is damaged,
+// or ends too early.
+ssize_t PCSX::UvFile::inflateCacheChunk(size_t size) {
+    auto &stream = m_inflater->stream;
+    m_inflater->in += size;
+    stream.next_in = m_inflater->buffer;
+    stream.avail_in = size;
+    size_t done = 0;
+    while (true) {
+        const uInt room = std::min(m_size - m_cachePtr - done, size_t(std::numeric_limits<uInt>::max()));
+        stream.next_out = m_cache + m_cachePtr + done;
+        stream.avail_out = room;
+        const int res = inflate(&stream, Z_NO_FLUSH);
+        done += room - stream.avail_out;
+        if (m_cachePtr + done == m_size) return done;
+        if ((res != Z_OK) && (res != Z_BUF_ERROR)) {
+            // Keeps what is good.
+            m_cachePtr += done;
+            return -1;
+        }
+        if (stream.avail_in == 0) return done;
+    }
+}
+
 void PCSX::UvFile::startCaching(std::function<void()> &&completed, uv_loop_t *loop) {
     if (m_cache || m_download) throw std::runtime_error("File is already cached");
+    if (!failed() && (m_handle < 0)) throw std::runtime_error("File is closed");
     cacheCallbackSetup(std::move(completed), loop);
     if (failed()) return;
-    m_cache = reinterpret_cast<uint8_t *>(malloc(m_size));
-    request([this](auto loop) { readCacheChunk(loop); });
+    m_cache = reinterpret_cast<uint8_t *>(malloc(std::max<size_t>(m_size, 1)));
+    if (!m_cache) {
+        if (!m_inflater) throw std::runtime_error("Out of memory");
+        m_failed = true;
+        m_size = 0;
+        m_inflater->publish(0, true);
+        m_cacheBarrier.set_value();
+        return;
+    }
+    request([this](auto loop) { afterWrites(m_pendingCloseInfo, [this, loop]() { readCacheChunk(loop); }); });
 }
 
 void PCSX::UvFile::cacheCallbackSetup(std::function<void()> &&callbackDone, uv_loop_t *otherLoop) {
@@ -932,6 +1119,8 @@ PCSX::UvFifo::UvFifo(const std::string_view address, unsigned port) : File(File:
 
 void PCSX::UvFifo::startRead(Control *control) {
     control->m_tcp->data = control;
+    // SIO1 and the debuggers send small messages and wait for the answers.
+    uv_tcp_nodelay(control->m_tcp, 1);
     uv_read_start(
         reinterpret_cast<uv_stream_t *>(control->m_tcp),
         [](uv_handle_t *handle, size_t suggested_size, uv_buf_t *buf) {
@@ -1249,6 +1438,7 @@ void PCSX::UvHttpRequest::start(Request &&request, uv_loop_t *loop, std::functio
     op->m_async->data = op;
     uv_async_init(loop, op->m_async, [](uv_async_t *handle) -> void {
         auto *op = reinterpret_cast<UvHttpRequest *>(handle->data);
+        if (!op->m_finished.load(std::memory_order_acquire)) return;
         uv_close(reinterpret_cast<uv_handle_t *>(handle),
                  [](uv_handle_t *handle_) { delete reinterpret_cast<uv_async_t *>(handle_); });
         auto done = std::move(op->m_done);
@@ -1273,7 +1463,7 @@ void PCSX::UvHttpRequest::cancelAll() {
 void PCSX::UvHttpRequest::begin() {
     if (s_httpCancelled) {
         m_response.error = "Cancelled";
-        uv_async_send(m_async);
+        wakeCaller();
         return;
     }
     s_httpInFlight.insert(this);
@@ -1327,8 +1517,14 @@ void PCSX::UvHttpRequest::finish() {
     curl_slist_free_all(m_headers);
     m_curlHandle = nullptr;
     m_headers = nullptr;
-    // The loop thread owns this object from here on.
-    uv_async_send(m_async);
+    wakeCaller();
+}
+
+// The loop thread owns this object from here on.
+void PCSX::UvHttpRequest::wakeCaller() {
+    auto *async = m_async;
+    m_finished.store(true, std::memory_order_release);
+    uv_async_send(async);
 }
 
 #endif
