@@ -28,6 +28,8 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <new>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -371,6 +373,8 @@ class R3000Acpu {
 
     static int psxInit();
     virtual bool isDynarec() = 0;
+    // Whether this is the cpu to run with SettingDynarec set to that.
+    virtual bool fitsSetting(bool dynarec) { return isDynarec() == dynarec; }
     void psxReset();
     void psxShutdown();
 
@@ -920,6 +924,43 @@ Formula One 2001
     void pcdrvReadNet(PCdrvFile &file, IO<File> &memFile);
 
   public:
+    // Replacing the running cpu, see Emulator::applyPendingBackendSwap(). release() takes everything
+    // the machine or the user put in this cpu, and adopt() hands it to a new one, after its Init().
+    // A new member that has to outlive the cpu goes in here.
+    struct Handoff {
+        ~Handoff() { pcdrvFiles.destroyAll(); }
+        psxRegisters regs = {};
+        std::map<uint32_t, std::string> symbols;
+        float scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {};
+        bool shellStarted = false;
+        bool frameDone = false;
+        bool inISR = false;
+        StackBounds stackBounds;
+        std::array<DelayedLoadInfo, 2> delayedLoadInfo;
+        unsigned currentDelayedLoad = 0;
+        std::array<GTEPendingWrite, 3> gtePending;
+        uint32_t gtePendingCount = 0;
+        PCdrvFiles pcdrvFiles;
+        std::list<uint16_t> availableFDs;
+        std::optional<PCdrvArchive> pcdrvArchive;
+    };
+    std::unique_ptr<Handoff> release();
+    void adopt(std::unique_ptr<Handoff>&& handoff);
+    // Whether another cpu can take over at this point. Not while RunUntil() or RunSlice() is on the
+    // stack. Not while the branch before the next instruction has yet to jump: the recompilers run a
+    // branch and its delay slot as one.
+    bool canRelease() const {
+        return !m_inRunUntil && !m_nextIsDelaySlot && !m_nextIsBranchSlot && !m_delayedLoadInfo[0].pcActive &&
+               !m_delayedLoadInfo[1].pcActive;
+    }
+
+    // A cpu is built in the storage of the last one deleted, so that m_regs keeps its address when
+    // one replaces another: Lua scripts hold on to PCSX.getRegisters().
+    static constexpr size_t c_storageSize = 64 * 1024;
+    static constexpr std::align_val_t c_storageAlignment{64};
+    static void* operator new(size_t size);
+    static void operator delete(void* ptr);
+
     void closeAllPCdrvFiles() {
         m_pcdrvFiles.destroyAll();
         m_pcdrvArchive.reset();
