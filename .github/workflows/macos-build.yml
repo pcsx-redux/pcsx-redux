@@ -76,7 +76,7 @@ jobs:
       with:
         name: macos-test-binaries
         path: test-binaries.tar.gz
-        retention-days: 1
+        retention-days: 7
     - name: Download OpenBIOS build
       uses: actions/download-artifact@v8
       with:
