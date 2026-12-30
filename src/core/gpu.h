@@ -767,9 +767,7 @@ class GPU {
         // GP1(00h) or GP1(01h), the word in value, ends an unfinished upload. What it wrote is logged as uploads
         // of their own. With GP1(01h) that includes the partial row, which is written here.
         void endEarly(uint32_t value, bool writeHeldRow);
-        bool landedRowsNeedBank() const {
-            return (m_rowsLanded != 0) && (m_landedInBank || m_gpu->vram2MBGateOpen());
-        }
+        bool landedRowsNeedBank() const { return (m_rowsLanded != 0) && (m_landedInBank || m_gpu->vram2MBGateOpen()); }
         // Writes the rows an unfinished upload has completed once more.
         void landRowsAgain();
         void encodeLandedRows(GPUDumper &, uint32_t mask) const;
@@ -961,8 +959,8 @@ class GPU {
         }
         void encode(GPUDumper &) const override;
         void withEdits(const Overlay &edits, const EditedSink &sink) override {
-            withEditedShading<shading, blend>(
-                edits, [&]<Shading s, Blend b>() { withEditedModulation<s, b>(edits, sink); });
+            withEditedShading<shading, blend>(edits,
+                                              [&]<Shading s, Blend b>() { withEditedModulation<s, b>(edits, sink); });
         }
         template <Shading s, Blend b>
         void withEditedModulation(const Overlay &edits, const EditedSink &sink) const {

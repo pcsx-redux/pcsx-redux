@@ -130,7 +130,7 @@ void PCSX::SPU::ReverbUnit::reset() {
 
 namespace {
 // 1F801DC0h and up.
-constexpr int PCSX::SPU::REVERBInfo::* c_registers[] = {
+constexpr int PCSX::SPU::REVERBInfo::*c_registers[] = {
     &PCSX::SPU::REVERBInfo::FB_SRC_A,    &PCSX::SPU::REVERBInfo::FB_SRC_B,    &PCSX::SPU::REVERBInfo::IIR_ALPHA,
     &PCSX::SPU::REVERBInfo::ACC_COEF_A,  &PCSX::SPU::REVERBInfo::ACC_COEF_B,  &PCSX::SPU::REVERBInfo::ACC_COEF_C,
     &PCSX::SPU::REVERBInfo::ACC_COEF_D,  &PCSX::SPU::REVERBInfo::IIR_COEF,    &PCSX::SPU::REVERBInfo::FB_ALPHA,
