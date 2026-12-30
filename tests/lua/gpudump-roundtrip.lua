@@ -752,7 +752,7 @@ local function checkCutUpload(path, control, held)
         local rows = pixel(200, 0) == 0x1111 and pixel(202, 1) == 0x2222 and (pixel(201, 2) == 0x3333) == held and
                          pixel(300, 0) == 0x1111
         print(string.format('%s: upload cut by %08x, frame %d, rows %s, %d pixels differ in the replay, %d in the ' ..
-                            'saved frame', path, control, frame, rows and 'as expected' or 'wrong', replayed, saved))
+                                'saved frame', path, control, frame, rows and 'as expected' or 'wrong', replayed, saved))
         ok = ok and rows and replayed == 0 and saved == 0
     end
     os.remove(path)
@@ -845,9 +845,10 @@ local function checkSaveRefused(path)
     player.setLogging(false)
     os.remove(file)
     os.remove(path)
-    print(string.format('%s: saved %s, second bank %s (kept %s), upload to it %s (kept %s), empty log %s (kept %s), full disk refused %s, no name %s',
-                        path, tostring(plain), tostring(bank), tostring(bankKept), tostring(upload), tostring(uploadKept),
-                        tostring(empty), tostring(emptyKept), tostring(full), noName and 'accepted' or 'refused'))
+    print(string.format(
+              '%s: saved %s, second bank %s (kept %s), upload to it %s (kept %s), empty log %s (kept %s), full disk refused %s, no name %s',
+              path, tostring(plain), tostring(bank), tostring(bankKept), tostring(upload), tostring(uploadKept),
+              tostring(empty), tostring(emptyKept), tostring(full), noName and 'accepted' or 'refused'))
     return plain and full and not noName and not bank and bankKept and not upload and uploadKept and not empty and
                emptyKept
 end
