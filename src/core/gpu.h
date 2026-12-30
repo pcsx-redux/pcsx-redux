@@ -246,8 +246,12 @@ class GPU {
     void endReplay(const DrawEnvironment &live, bool display);
     // Writes the rows of an unfinished GP0(A0h) to a dump as an upload of their own.
     void encodeUnfinishedUpload(GPUDumper &) const;
+    // Whether an unfinished GP0(A0h), whose rows aren't in the log yet, has written any that need the second bank.
+    bool unfinishedUploadNeedsBank() const { return m_blitRamVram.landedRowsNeedBank(); }
 
   private:
+    // A reset isn't logged, so nothing logged before it can be replayed.
+    void clearLog();
     void restoreState(uint32_t status, const uint16_t *vram, unsigned vramRows, const uint8_t *env);
     uint32_t s_usedAddr[3];
     bool CheckForEndlessLoop(uint32_t laddr);
@@ -283,6 +287,7 @@ class GPU {
 
     virtual void setDither(int setting) = 0;
     void reset() {
+        clearLog();
         resetBackend();
         m_irq1Flag = false;
         drainRenderer();
@@ -451,11 +456,35 @@ class GPU {
         virtual std::optional<Modulation> modulationType() const { return {}; }
         // Set on textured nodes only: an untextured node has no texture fields to turn on.
         virtual std::optional<Textured> texturedType() const { return {}; }
-        virtual void executeEdited(GPU *gpu, const Overlay &) { execute(gpu); }
+        // Calls sink with an edited copy of the node, of the type the edits ask for, or with the node itself if it
+        // can't be edited.
+        using EditedSink = std::function<void(Logged &)>;
+        virtual void withEdits(const Overlay &, const EditedSink &sink) { sink(*this); }
+        void executeEdited(GPU *gpu, const Overlay &edits) {
+            withEdits(edits, [gpu](Logged &node) { node.execute(gpu); });
+        }
         // Writes the node to a GPU dump, as the GP0 or GP1 words that decode to it.
         virtual void encode(GPUDumper &) const = 0;
-        virtual void encodeEdited(GPUDumper &out, const Overlay &) const { encode(out); }
+        void encodeEdited(GPUDumper &out, const Overlay &edits) {
+            withEdits(edits, [&out](Logged &node) { node.encode(out); });
+        }
         virtual void drawEditor(Overlay &) {}
+        // Calls f with the shading and the blending the edits ask for, for the nodes that can change both.
+        template <Shading shading, Blend blend, typename F>
+        static void withEditedShading(const Overlay &edits, F &&f) {
+            const auto withBlend = [&]<Shading s>() {
+                if (edits.blend.value_or(blend) == Blend::Off) {
+                    f.template operator()<s, Blend::Off>();
+                } else {
+                    f.template operator()<s, Blend::Semi>();
+                }
+            };
+            if (edits.shading.value_or(shading) == Shading::Flat) {
+                withBlend.template operator()<Shading::Flat>();
+            } else {
+                withBlend.template operator()<Shading::Gouraud>();
+            }
+        }
         void addLine(AddTri &&, int x1, int y1, int x2, int y2);
         static uint32_t encodeXY(int x, int y) { return (uint32_t(x) & 0x7ff) | ((uint32_t(y) & 0x7ff) << 16); }
 
@@ -735,8 +764,12 @@ class GPU {
         BlitRamVram(BlitRamVram &&) = delete;
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         void reset() override;
-        // GP1(01h) during an unfinished upload: writes the partial row, then the upload ends.
-        void flushHeldRow();
+        // GP1(00h) or GP1(01h), the word in value, ends an unfinished upload. What it wrote is logged as uploads
+        // of their own. With GP1(01h) that includes the partial row, which is written here.
+        void endEarly(uint32_t value, bool writeHeldRow);
+        bool landedRowsNeedBank() const {
+            return (m_rowsLanded != 0) && (m_landedInBank || m_gpu->vram2MBGateOpen());
+        }
         // Writes the rows an unfinished upload has completed once more.
         void landRowsAgain();
         void encodeLandedRows(GPUDumper &, uint32_t mask) const;
@@ -757,9 +790,12 @@ class GPU {
         // Pixels per row in the data stream: the effective width before any X clip.
         unsigned m_stride = 0;
         unsigned m_rowsLanded = 0;
-        void writeRow(GPU *gpu, unsigned row, const uint16_t *src, unsigned count,
+        // Whether one of them came while the gate to the second bank was open.
+        bool m_landedInBank = false;
+        void writeRow(GPU *gpu, const TransferRows &bank, unsigned row, const uint16_t *src, unsigned count,
                       PartialUpdateVram = PartialUpdateVram::Synchronous);
         void landRows(const uint16_t *src, size_t pixels);
+        void logPart(unsigned row, unsigned width, unsigned height, uint32_t value);
     };
 
     struct BlitVramRam final : public Command, public Logged {
@@ -923,32 +959,13 @@ class GPU {
             if constexpr (textured == Textured::Yes) return textured;
             return {};
         }
-        void executeEdited(GPU *gpu, const Overlay &edits) override {
-            withEdits(edits, [gpu](auto &copy) { gpu->write0(&copy); });
-        }
         void encode(GPUDumper &) const override;
-        void encodeEdited(GPUDumper &out, const Overlay &edits) const override {
-            withEdits(edits, [&out](auto &copy) { copy.encode(out); });
+        void withEdits(const Overlay &edits, const EditedSink &sink) override {
+            withEditedShading<shading, blend>(
+                edits, [&]<Shading s, Blend b>() { withEditedModulation<s, b>(edits, sink); });
         }
-        // Calls sink with an edited copy of the node, of the type the edits ask for.
-        template <typename Sink>
-        void withEdits(const Overlay &edits, Sink &&sink) const {
-            if (edits.shading.value_or(shading) == Shading::Flat) {
-                withEditedBlend<Shading::Flat>(edits, sink);
-            } else {
-                withEditedBlend<Shading::Gouraud>(edits, sink);
-            }
-        }
-        template <Shading s, typename Sink>
-        void withEditedBlend(const Overlay &edits, Sink &&sink) const {
-            if (edits.blend.value_or(blend) == Blend::Off) {
-                withEditedModulation<s, Blend::Off>(edits, sink);
-            } else {
-                withEditedModulation<s, Blend::Semi>(edits, sink);
-            }
-        }
-        template <Shading s, Blend b, typename Sink>
-        void withEditedModulation(const Overlay &edits, Sink &&sink) const {
+        template <Shading s, Blend b>
+        void withEditedModulation(const Overlay &edits, const EditedSink &sink) const {
             // The modulation bit only exists in the layout of textured polygons.
             if constexpr (textured == Textured::No) {
                 withEditsAs<textured, s, b, modulation>(edits, sink);
@@ -970,8 +987,8 @@ class GPU {
         }
         // Every instantiation of one shape and texturing holds the same fields, so the edited copy can
         // be any of them. An untextured copy of a textured node takes every field but the texture ones.
-        template <Textured t, Shading s, Blend b, Modulation m, typename Sink>
-        void withEditsAs(const Overlay &edits, Sink &&sink) const {
+        template <Textured t, Shading s, Blend b, Modulation m>
+        void withEditsAs(const Overlay &edits, const EditedSink &sink) const {
             Poly<s, shape, t, b, m> copy;
             static_cast<Command &>(copy) = *this;
             static_cast<Logged &>(copy) = *this;
@@ -1125,32 +1142,12 @@ class GPU {
         }
         std::optional<Blend> blendType() const override { return blend; }
         std::optional<Shading> shadingType() const override { return shading; }
-        void executeEdited(GPU *gpu, const Overlay &edits) override {
-            withEdits(edits, [gpu](auto &copy) { gpu->write0(&copy); });
-        }
         void encode(GPUDumper &) const override;
-        void encodeEdited(GPUDumper &out, const Overlay &edits) const override {
-            withEdits(edits, [&out](auto &copy) { copy.encode(out); });
+        void withEdits(const Overlay &edits, const EditedSink &sink) override {
+            withEditedShading<shading, blend>(edits, [&]<Shading s, Blend b>() { withEditsAs<s, b>(edits, sink); });
         }
-        // Calls sink with an edited copy of the node, of the type the edits ask for.
-        template <typename Sink>
-        void withEdits(const Overlay &edits, Sink &&sink) const {
-            if (edits.shading.value_or(shading) == Shading::Flat) {
-                withEditedBlend<Shading::Flat>(edits, sink);
-            } else {
-                withEditedBlend<Shading::Gouraud>(edits, sink);
-            }
-        }
-        template <Shading s, typename Sink>
-        void withEditedBlend(const Overlay &edits, Sink &&sink) const {
-            if (edits.blend.value_or(blend) == Blend::Off) {
-                withEditsAs<s, Blend::Off>(edits, sink);
-            } else {
-                withEditsAs<s, Blend::Semi>(edits, sink);
-            }
-        }
-        template <Shading s, Blend b, typename Sink>
-        void withEditsAs(const Overlay &edits, Sink &&sink) const {
+        template <Shading s, Blend b>
+        void withEditsAs(const Overlay &edits, const EditedSink &sink) const {
             Line<s, lineType, b> copy;
             static_cast<Command &>(copy) = *this;
             static_cast<Logged &>(copy) = *this;
@@ -1238,24 +1235,16 @@ class GPU {
             return {};
         }
         // No blend function edit: the renderers draw a rectangle with the current texture page, not this one.
-        void executeEdited(GPU *gpu, const Overlay &edits) override {
-            withEdits(edits, [gpu](auto &copy) { gpu->write0(&copy); });
-        }
         void encode(GPUDumper &) const override;
-        void encodeEdited(GPUDumper &out, const Overlay &edits) const override {
-            withEdits(edits, [&out](auto &copy) { copy.encode(out); });
-        }
-        // Calls sink with an edited copy of the node, of the type the edits ask for.
-        template <typename Sink>
-        void withEdits(const Overlay &edits, Sink &&sink) const {
+        void withEdits(const Overlay &edits, const EditedSink &sink) override {
             if ((textured == Textured::Yes) && (edits.textured == Textured::No)) {
                 withEditedBlend<Textured::No>(edits, sink);
             } else {
                 withEditedBlend<textured>(edits, sink);
             }
         }
-        template <Textured t, typename Sink>
-        void withEditedBlend(const Overlay &edits, Sink &&sink) const {
+        template <Textured t>
+        void withEditedBlend(const Overlay &edits, const EditedSink &sink) const {
             if (edits.blend.value_or(blend) == Blend::Off) {
                 withEditsAs<t, Blend::Off>(edits, sink);
             } else {
@@ -1263,8 +1252,8 @@ class GPU {
             }
         }
         // The untextured rectangles are only instantiated without modulation.
-        template <Textured t, Blend b, typename Sink>
-        void withEditsAs(const Overlay &edits, Sink &&sink) const {
+        template <Textured t, Blend b>
+        void withEditsAs(const Overlay &edits, const EditedSink &sink) const {
             constexpr Modulation m = t == Textured::No ? Modulation::Off : modulation;
             Rect<size, t, b, m> copy;
             static_cast<Command &>(copy) = *this;

@@ -709,19 +709,91 @@ TEST_F(GPULoggerHitTest, SplitUploadIsNotInTheStartingVram) {
     }
 }
 
-// GP1(01h) ends an upload that is never logged, so what it wrote belongs to the starting VRAM.
-TEST_F(GPULoggerHitTest, EndedUploadIsInTheStartingVram) {
-    clearVram();
-    logger()->setFrame(1);
-    logger()->clearFrameLog();
+// GP1(01h) ends an upload, and what it wrote is logged: the finished rows, then the partial one.
+TEST_F(GPULoggerHitTest, CutUploadIsLogged) {
+    uint64_t frame = 0;
+    // The words sent: no finished row, 4 rows and 10 pixels, and 4 rows exactly. A row is 8 words.
+    for (unsigned pixelWords : {3u, 37u, 32u}) {
+        for (bool startsInUpload : {false, true}) {
+            SCOPED_TRACE(std::to_string(pixelWords) + (startsInUpload ? ", frame starts in the upload" : ""));
+            const unsigned rows = pixelWords / 8, held = (pixelWords % 8) * 2;
+            clearVram();
+            logger()->setFrame(++frame);
+            logger()->clearFrameLog();
+            if (!startsInUpload) gp0({0x60000000 | 0xff, xy(30, 100), xy(40, 8)});
+            const auto start = vram();
+            const auto words = upload(1020, 100, 16, 8);
+            for (unsigned i = 0; i < 3 + pixelWords; i++) gpu()->writeData(words[i]);
+            if (startsInUpload) gpu()->writeStatus(0x05000000);
+            gpu()->writeStatus(0x01000000);
+            gp0({0x60000000 | c_white, xy(200, 200), xy(4, 4)});
+            const auto drawn = vram();
+            unsigned changed = 0;
+            for (size_t i = 0; i < drawn.size(); i++) changed += drawn[i] != start[i];
+            EXPECT_EQ(changed, pixelWords * 2 + 16);
+            std::vector<std::pair<unsigned, unsigned>> parts;
+            for (auto& node : logger()->frameLog()) {
+                if (auto blit = dynamic_cast<PCSX::GPU::BlitRamVram*>(&node)) parts.emplace_back(blit->w, blit->h);
+            }
+            decltype(parts) expected;
+            if (rows) expected.emplace_back(16, rows);
+            if (held) expected.emplace_back(held, 1);
+            EXPECT_EQ(parts, expected);
+            logger()->replay(gpu());
+            EXPECT_EQ(vram(), drawn);
+            // Without them none of the upload is left.
+            for (auto& node : logger()->frameLog()) {
+                if (dynamic_cast<PCSX::GPU::BlitRamVram*>(&node)) node.enabled = false;
+            }
+            logger()->replay(gpu());
+            const auto without = vram();
+            for (unsigned y = 100; y < 108; y++) EXPECT_EQ(without[y * 1024 + 1020], 0) << "row " << y;
+        }
+    }
+}
+
+// An upload replays into the bank it was written to, whether the gate is closed later or it is ended early.
+TEST_F(GPULoggerHitTest, UploadReplayKeepsItsBank) {
+    m_emulator->settings.get<PCSX::Emulator::Setting2MBVRAM>() = true;
+    auto pixel = [this](int x, int y) {
+        gpu()->drainRenderer();
+        auto slice = gpu()->getVRAM(PCSX::GPU::Ownership::ACQUIRE);
+        return slice.data<uint16_t>()[y * 1024 + x];
+    };
+    const uint16_t black = 0;
+    for (bool cut : {false, true}) {
+        SCOPED_TRACE(cut ? "cut" : "complete");
+        gpu()->writeStatus(0x09000001);
+        gpu()->vramConfigChanged();
+        clearVram();
+        gpu()->partialUpdateVRAM(40, 520, 1, 1, &black);
+        logger()->clearFrameLog();
+        const auto words = upload(40, 520, 16, 8);
+        for (unsigned i = 0; i < (cut ? 20 : words.size()); i++) gpu()->writeData(words[i]);
+        gpu()->writeStatus(0x09000000);
+        // Closing the gate doesn't make the rows of an unfinished upload fit in a dump.
+        EXPECT_FALSE(logger()->canSaveFrame());
+        if (cut) gpu()->writeStatus(0x01000000);
+        ASSERT_EQ(pixel(40, 520), 0x7fff);
+        logger()->replay(gpu());
+        EXPECT_EQ(pixel(40, 520), 0x7fff);
+        EXPECT_EQ(pixel(40, 8), 0);
+    }
+}
+
+// Nothing logged before a reset can be replayed: the reset clears VRAM, and isn't in the log.
+TEST_F(GPULoggerHitTest, ResetClearsTheLog) {
     const auto words = upload(40, 100, 16, 8);
-    for (unsigned i = 0; i < 40; i++) gpu()->writeData(words[i]);
-    // A frame that starts in the middle of the upload.
+    for (unsigned i = 0; i < 20; i++) gpu()->writeData(words[i]);
     gpu()->writeStatus(0x05000000);
-    gpu()->writeStatus(0x01000000);
-    gp0({0x60000000 | c_white, xy(200, 200), xy(4, 4)});
+    ASSERT_NE(logger()->loggedCount(), 0u);
+    gpu()->reset();
+    EXPECT_EQ(logger()->loggedCount(), 0u);
+    EXPECT_FALSE(logger()->canSaveFrame());
+    gp0({0xe3000000, 0xe4000000 | (511 << 10) | 1023, 0xe5000000, 0x60000000 | c_white, xy(200, 200), xy(4, 4)});
     const auto drawn = vram();
-    ASSERT_NE(drawn[100 * 1024 + 40], 0);
+    EXPECT_EQ(drawn[100 * 1024 + 40], 0);
+    EXPECT_NE(drawn[200 * 1024 + 200], 0);
     logger()->replay(gpu());
     EXPECT_EQ(vram(), drawn);
 }

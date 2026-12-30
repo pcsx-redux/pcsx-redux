@@ -646,6 +646,18 @@ local function checkSaveFrame(path, setup)
     return bad == 0 and edited > 0 and display
 end
 
+-- Saves the logged frame to file and plays it. Returns how many pixels differ from vram, or -1 if it wasn't saved.
+local function savedDiffs(file, vram)
+    local player = PCSX.GPU.DumpPlayer
+    local diffs = -1
+    if player.saveFrame(file) and player.load(file) then
+        player.step()
+        diffs = countDiffs(vram, player.getVRAM())
+    end
+    os.remove(file)
+    return diffs
+end
+
 -- After a rewind, the first frame starts from the VRAM the dump sets up, not from the last frame played.
 local function checkFirstFrame(path)
     local packet, save = dumpWriter(path)
@@ -667,14 +679,8 @@ local function checkFirstFrame(path)
     local played = player.getVRAM()
     player.replay()
     local replayed = countDiffs(played, player.getVRAM())
-    local file = path .. '-saved'
-    local saved = -1
-    if player.saveFrame(file) and player.load(file) then
-        player.step()
-        saved = countDiffs(played, player.getVRAM())
-    end
+    local saved = savedDiffs(path .. '-saved', played)
     player.setLogging(false)
-    os.remove(file)
     os.remove(path)
     print(string.format('%s: first frame, %d pixels differ in the replay, %d in the saved frame', path, replayed, saved))
     return countDiffs(played, last) > 0 and replayed == 0 and saved == 0
@@ -698,14 +704,8 @@ local function checkUnfinishedUpload(path)
     player.setNodeEnabled(0, false)
     player.replay()
     local replayed = player.getVRAM()
-    local file = path .. '-saved'
-    local saved = -1
-    if player.saveFrame(file) and player.load(file) then
-        player.step()
-        saved = countDiffs(replayed, player.getVRAM())
-    end
+    local saved = savedDiffs(path .. '-saved', replayed)
     player.setLogging(false)
-    os.remove(file)
     os.remove(path)
     local pixels = ffi.cast('const uint16_t*', replayed.data)
     local rows = pixels[20 * 1024 + 200] == 0x9111 and pixels[21 * 1024 + 202] == 0xa222 and pixels[22 * 1024 + 200] ==
@@ -713,6 +713,50 @@ local function checkUnfinishedUpload(path)
     print(string.format('%s: unfinished upload, finished rows %s, %d pixels differ in the saved frame', path,
                         rows and 'drawn' or 'missing', saved))
     return rows and saved == 0
+end
+
+-- GP1(00h) and GP1(01h) end an upload in the middle, and what it wrote stays in VRAM. The frame that has the end of
+-- it draws the same in the replay and when saved, whether it has the start of the upload or not.
+local function checkCutUpload(path, control, held)
+    local packet, save = dumpWriter(path)
+    packet(0x01, { 0x00000000 })
+    packet(0x00, { 0xe3000000, 0xe4000000 + 511 * 0x400 + 1023 })
+    packet(0x05, {})
+    local function part(y)
+        packet(0x00, { 0xa0000000, xy(200, y), xy(3, 4), 0x11111111, 0x22221111, 0x22222222, 0x33333333 })
+    end
+    packet(0x00, { 0x600000ff, xy(200, 20), xy(20, 20) })
+    part(20)
+    packet(0x01, { control })
+    packet(0x00, { 0x80000000, xy(200, 20), xy(300, 20), xy(16, 16) })
+    packet(0x02, {})
+    part(40)
+    packet(0x02, {})
+    packet(0x01, { control })
+    packet(0x00, { 0x80000000, xy(200, 40), xy(300, 40), xy(16, 16) })
+    packet(0x02, {})
+    save()
+    local player = PCSX.GPU.DumpPlayer
+    local ok = true
+    for frame, y in pairs({ [1] = 20, [3] = 40 }) do
+        if not player.load(path) then return false end
+        player.setLogging(true)
+        player.seek(frame)
+        local played = player.getVRAM()
+        player.replay()
+        local replayed = countDiffs(played, player.getVRAM())
+        local saved = savedDiffs(path .. '-saved', played)
+        player.setLogging(false)
+        local pixels = ffi.cast('const uint16_t*', played.data)
+        local function pixel(x, row) return pixels[(y + row) * 1024 + x] end
+        local rows = pixel(200, 0) == 0x1111 and pixel(202, 1) == 0x2222 and (pixel(201, 2) == 0x3333) == held and
+                         pixel(300, 0) == 0x1111
+        print(string.format('%s: upload cut by %08x, frame %d, rows %s, %d pixels differ in the replay, %d in the ' ..
+                            'saved frame', path, control, frame, rows and 'as expected' or 'wrong', replayed, saved))
+        ok = ok and rows and replayed == 0 and saved == 0
+    end
+    os.remove(path)
+    return ok
 end
 
 -- In 480i a command skips the rows of the field it was sent in, and the field can change inside a frame.
@@ -736,14 +780,8 @@ local function checkFields(path)
     local played = player.getVRAM()
     player.replay()
     local replayed = countDiffs(played, player.getVRAM())
-    local file = path .. '-saved'
-    local saved = -1
-    if player.saveFrame(file) and player.load(file) then
-        player.step()
-        saved = countDiffs(played, player.getVRAM())
-    end
+    local saved = savedDiffs(path .. '-saved', played)
     player.setLogging(false)
-    os.remove(file)
     os.remove(path)
     local function drawn(x, y) return ffi.cast('const uint16_t*', played.data)[y * 1024 + x] ~= 0 end
     -- Each rectangle has only one of these two rows, and not the same one.
@@ -755,7 +793,8 @@ local function checkFields(path)
 end
 
 -- A frame that cannot be saved is refused without touching the file: one that had the second 1MB of VRAM
--- open, even if it closed it again, and an empty log. So is a file that takes no bytes.
+-- open, even if it closed it again, or that has it open during an unfinished upload, and an empty log. So is a file
+-- that takes no bytes.
 local function checkSaveRefused(path)
     local packet, save = dumpWriter(path)
     packet(0x01, { 0x00000000 })
@@ -767,6 +806,9 @@ local function checkSaveRefused(path)
     packet(0x00, { 0x600000ff, xy(10, 10), xy(20, 20) })
     packet(0x01, { 0x09000000 })
     packet(0x00, { 0x6000ff00, xy(40, 10), xy(20, 20) })
+    packet(0x02, {})
+    packet(0x01, { 0x09000001 })
+    packet(0x00, { 0xa0000000, xy(200, 520), xy(2, 3), 0x11111111, 0x22222222 })
     packet(0x02, {})
     save()
     if not PCSX.GPU.DumpPlayer.load(path) then return false end
@@ -794,6 +836,8 @@ local function checkSaveRefused(path)
     end
     player.seek(3)
     local bank, bankKept = attempt()
+    player.seek(4)
+    local upload, uploadKept = attempt()
     player.setLogging(false)
     player.setLogging(true)
     local empty, emptyKept = attempt()
@@ -801,11 +845,11 @@ local function checkSaveRefused(path)
     player.setLogging(false)
     os.remove(file)
     os.remove(path)
-    print(string.format(
-              '%s: saved %s, second bank %s (kept %s), empty log %s (kept %s), full disk refused %s, no name %s', path,
-              tostring(plain), tostring(bank), tostring(bankKept), tostring(empty), tostring(emptyKept), tostring(full),
-              noName and 'accepted' or 'refused'))
-    return plain and full and not noName and not bank and bankKept and not empty and emptyKept
+    print(string.format('%s: saved %s, second bank %s (kept %s), upload to it %s (kept %s), empty log %s (kept %s), full disk refused %s, no name %s',
+                        path, tostring(plain), tostring(bank), tostring(bankKept), tostring(upload), tostring(uploadKept),
+                        tostring(empty), tostring(emptyKept), tostring(full), noName and 'accepted' or 'refused'))
+    return plain and full and not noName and not bank and bankKept and not upload and uploadKept and not empty and
+               emptyKept
 end
 
 -- GP1(00h) clears the texture page the command decoder keeps, so the replay of a frame that follows one starts
@@ -882,14 +926,8 @@ local function checkDisabledDrawMode(path)
     player.setNodeEnabled(0, false)
     player.replay()
     local replayed = player.getVRAM()
-    local file = path .. '-saved'
-    local saved = -1
-    if player.saveFrame(file) and player.load(file) then
-        player.step()
-        saved = countDiffs(replayed, player.getVRAM())
-    end
+    local saved = savedDiffs(path .. '-saved', replayed)
     player.setLogging(false)
-    os.remove(file)
     os.remove(path)
     local function changed(x0, y0)
         local a, b = ffi.cast('const uint16_t*', played.data), ffi.cast('const uint16_t*', replayed.data)
@@ -945,6 +983,8 @@ Listener = PCSX.Events.createEventListener('GPU::Vsync', function()
         ok = checkSaveRefused(tmp .. '-5.gpd') and ok
         ok = checkDisabledDrawMode(tmp .. '-9.gpd') and ok
         ok = checkUnfinishedUpload(tmp .. '-10.gpd') and ok
+        ok = checkCutUpload(tmp .. '-11.gpd', 0x01000000, true) and ok
+        ok = checkCutUpload(tmp .. '-12.gpd', 0x00000000, false) and ok
         ok = checkSaveFrame(first) and ok
         ok = checkSaveFrame(synthetic, {}) and ok
         writeCommandsDump(synthetic)

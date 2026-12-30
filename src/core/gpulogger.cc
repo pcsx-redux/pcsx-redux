@@ -542,15 +542,8 @@ void PCSX::GPULogger::uploadSplit() {
     if (m_enabled) m_uploadVram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
 }
 
-void PCSX::GPULogger::uploadEnded(bool logged) {
-    if (!logged && m_startedInUpload && m_vram.data()) m_vram = gpu()->getVRAM(GPU::Ownership::ACQUIRE);
-    m_uploadVram.reset();
-    m_startedInUpload = false;
-}
-
 void PCSX::GPULogger::startNewFrame() {
-    m_startedInUpload = m_uploadVram.data() != nullptr;
-    m_vram = m_startedInUpload ? m_uploadVram : gpu()->getVRAM(GPU::Ownership::ACQUIRE);
+    m_vram = m_uploadVram.data() ? m_uploadVram : gpu()->getVRAM(GPU::Ownership::ACQUIRE);
     m_secondBankOpen = false;
     // By the time a frame's first command is logged, the decoder has already applied its state change. A
     // log started or cleared mid-frame has no boundary yet, and starts from the state at its first command,
@@ -591,7 +584,11 @@ void PCSX::GPULogger::replay(GPU* gpu) {
     gpu->vblank(true);
 }
 
-bool PCSX::GPULogger::canSaveFrame() const { return m_vram.data() && !m_list.empty() && !m_secondBankOpen; }
+bool PCSX::GPULogger::canSaveFrame() const {
+    if (!m_vram.data() || m_list.empty() || m_secondBankOpen) return false;
+    // The rows of an unfinished upload aren't logged yet, so m_secondBankOpen doesn't know about them.
+    return !gpu()->unfinishedUploadNeedsBank();
+}
 
 bool PCSX::GPULogger::saveFrame(const std::filesystem::path& path) {
     if (!canSaveFrame()) return false;
@@ -710,19 +707,17 @@ void PCSX::GPU::BlitVramVram::drawLogNode(unsigned, const DrawLogSettings&) {
     ImGui::Text("  W: %i, H: %i", r.w, r.h);
 }
 
-void PCSX::GPU::BlitRamVram::drawLogNode(unsigned, const DrawLogSettings&) {
-    ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
-    const auto a = decoded();
-    ImGui::Text("  X: %i, Y: %i", a.x, a.y & (rows.wrap - 1));
+template <typename Transfer>
+static void drawTransfer(const Transfer& t) {
+    ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", t.x, t.y, t.w, t.h);
+    const auto a = t.decoded();
+    ImGui::Text("  X: %i, Y: %i", a.x, a.y & (t.rows.wrap - 1));
     ImGui::Text("  W: %i, H: %i", a.w, a.h);
 }
 
-void PCSX::GPU::BlitVramRam::drawLogNode(unsigned, const DrawLogSettings&) {
-    ImGui::Text("  Sent X: %i, Y: %i, W: %i, H: %i", x, y, w, h);
-    const auto a = decoded();
-    ImGui::Text("  X: %i, Y: %i", a.x, a.y & (rows.wrap - 1));
-    ImGui::Text("  W: %i, H: %i", a.w, a.h);
-}
+void PCSX::GPU::BlitRamVram::drawLogNode(unsigned, const DrawLogSettings&) { drawTransfer(*this); }
+
+void PCSX::GPU::BlitVramRam::drawLogNode(unsigned, const DrawLogSettings&) { drawTransfer(*this); }
 
 void PCSX::GPU::TPage::drawLogNodeCommon() {
     ImGui::Text(_("Texture Page X: %i, Texture Page Y: %i"), tx, ty);
