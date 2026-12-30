@@ -211,7 +211,7 @@ Making games:
 - OpenGL renderer: fewer games have been tried with it than with the software one. It draws at the console's resolution: [upscaling and PGXP](https://github.com/pcsx-redux/pcsx-redux/issues/2807) are planned.
 - Controllers: no light guns and no NeGcon. A multitap can be plugged in, but no gamepad or key can be assigned to its three extra controllers.
 - Discs: no CHD, no conversion from one format to another, no switching between the discs of a pbp file, and no lookup of a disc on redump.org.
-- Switching between the recompiler and the interpreter, or between the two renderers, needs a restart.
+- Switching between the two renderers needs a restart.
 - The browser build has [no OpenGL renderer](https://github.com/pcsx-redux/pcsx-redux/issues/2812), no GDB or web server and no link cable.
 - There is no build for [Windows on arm64](https://github.com/pcsx-redux/pcsx-redux/issues/2810) yet.
 
