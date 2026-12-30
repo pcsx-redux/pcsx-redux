@@ -594,6 +594,57 @@ TEST(ITConvert, FollowsTheSongToFindUnusedSamples) {
     ASSERT_TRUE(c.ok) << c.log;
 }
 
+TEST(ITConvert, SkipsCellsWithoutASample) {
+    TestSong song;
+    for (unsigned i = 0; i < 2; i++) song.samples.push_back(pcm16(280, [](unsigned) { return 0; }));
+    song.instruments = {instrument(1), instrument(2)};
+    song.instruments[0][0x41 + 2 * 62] = 0;
+    song.flags = 0x0d;
+    song.orders = {0, 255};
+    PCSX::ITConvert::Options options;
+    options.dropUnused = true;
+    // the jump next to the note without a sample doesn't happen, unless the instrument isn't in the cell
+    for (const uint8_t ins : {1, 0}) {
+        song.cells = {{0, 0, 60, 1, 0, 0}, {1, 0, 62, ins, 2, 0}, {2, 1, 60, 2, 0, 0}};
+        song.cells.push_back({3, 0, -1, 0, 2, 0});
+        const auto c = convert(build(song), options);
+        ASSERT_TRUE(c.ok) << c.log;
+        EXPECT_NE(get32(c.song, samplesAt(c) + 4), 0) << c.log;
+        EXPECT_EQ(get32(c.song, samplesAt(c) + 48 + 4) != 0, ins == 1) << c.log;
+    }
+}
+
+TEST(ITConvert, OldEffectsStartANoteAgainAtAKeyOff) {
+    TestSong song;
+    for (unsigned i = 0; i < 2; i++) song.samples.push_back(pcm16(280, [](unsigned) { return 0; }));
+    song.instruments = {instrument(1), instrument(2)};
+    song.orders = {0, 255};
+    song.cells = {{0, 0, 60, 1, 0, 0}, {8, 0, 255, 2, 0, 0}};
+    PCSX::ITConvert::Options options;
+    options.dropUnused = true;
+    for (const bool old : {false, true}) {
+        song.flags = old ? 0x1d : 0x0d;
+        const auto c = convert(build(song), options);
+        ASSERT_TRUE(c.ok) << c.log;
+        EXPECT_NE(get32(c.song, samplesAt(c) + 4), 0) << c.log;
+        EXPECT_EQ(get32(c.song, samplesAt(c) + 48 + 4) != 0, old) << c.log;
+    }
+}
+
+TEST(ITConvert, KeepsTheSampleThroughTonePortamento) {
+    TestSong song;
+    for (unsigned i = 0; i < 2; i++) song.samples.push_back(pcm16(2800, [](unsigned) { return 0; }));
+    song.samples[0].c5speed = 44100;
+    song.instruments = {instrument(1)};
+    song.instruments[0][0x41 + 2 * 86] = 2;
+    song.flags = 0x0d;
+    // the first sample slides up to a note that has the second one, and has to be stored at half its rate for that
+    song.cells = {{0, 0, 60, 1, 0, 0}, {1, 0, 86, 0, 7, 0xff}};
+    const auto c = convert(build(song));
+    ASSERT_TRUE(c.ok) << c.log;
+    EXPECT_EQ(get32(c.song, samplesAt(c) + 36), 32768) << c.log;
+}
+
 TEST(ITConvert, RefusesLoopsThatTakeTooLongToGoThrough) {
     TestSong song;
     song.samples.push_back(pcm16(280, [](unsigned) { return 0; }));

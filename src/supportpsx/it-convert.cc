@@ -419,7 +419,7 @@ bool PCSX::ITConvert::convert(IO<File> input, IO<File> song, IO<File> samplesOut
     bool keyOffs = false;
     unsigned droppedMacros = 0, midiPan = 0, budget = c_maxPlayedRows;
     struct Channel {
-        uint8_t instrument = 0, macro = 0, special = 0, loopRow = 0, loopCount = 0;
+        uint8_t instrument = 0, sample = 0, macro = 0, special = 0, loopRow = 0, loopCount = 0;
         int16_t lastNote = -1;
         bool operator==(const Channel&) const = default;
     };
@@ -439,9 +439,6 @@ bool PCSX::ITConvert::convert(IO<File> input, IO<File> song, IO<File> samplesOut
         }
         if (orders[order] >= 254) {
             for (order = 0; orders[order] >= 254; order++);
-        }
-        if (order != at.order) {
-            for (auto& ch : at.channels) ch.loopRow = 0;
         }
         at.order = order;
         at.row = row < it.patterns[orders[order]].rows ? row : 0;
@@ -475,17 +472,27 @@ bool PCSX::ITConvert::convert(IO<File> input, IO<File> song, IO<File> samplesOut
         if (cell.instrument) ch.instrument = cell.instrument;
         if (cell.hasNote && cell.note == 255) keyOffs = true;
         if (cell.hasNote && cell.note < 120) ch.lastNote = cell.note;
-        // an instrument number alone can start the last note again
-        if (!(cell.hasNote ? cell.note < 120 : cell.instrument != 0) || ch.lastNote < 0) return true;
+        // an instrument number alone can start the last note again, and with old effects also next to a key off or a
+        // note fade
+        const bool again = cell.instrument && (!cell.hasNote || (cell.note != 254 && (it.flags & 0x10)));
+        if (!(cell.hasNote && cell.note < 120) && !again) return true;
+        if (ch.lastNote < 0) return true;
         if (!ch.instrument || ch.instrument > it.instruments.size()) return true;
         auto& ins = it.instruments[ch.instrument - 1];
         usedInstrument[ch.instrument - 1] = true;
         if (ins.nna == 2 || (ins.dct && ins.dca == 1)) keyOffs = true;
         auto& km = ins.keymap[ch.lastNote];
         if (!km[1] || km[1] > samples.size()) return true;
-        auto& s = samples[km[1] - 1];
-        s.frequency =
-            std::max(s.frequency, it.samples[km[1] - 1].c5speed * ::pow(2.0, (std::min<int>(km[0], 119) - 60) / 12.0));
+        const auto plays = [&](unsigned sample) {
+            auto& s = samples[sample - 1];
+            s.frequency = std::max(
+                s.frequency, it.samples[sample - 1].c5speed * ::pow(2.0, (std::min<int>(km[0], 119) - 60) / 12.0));
+        };
+        plays(km[1]);
+        // tone portamento can take the sample that plays to the note
+        const bool porta = cell.effect == 7 || cell.effect == 12 || (cell.volume >= 193 && cell.volume <= 202);
+        if (porta && ch.sample) plays(ch.sample);
+        if (!porta || !ch.sample || (cell.instrument && !(it.flags & 0x20))) ch.sample = km[1];
         return true;
     };
     for (unsigned start = 0; start < orders.size(); start++) {
@@ -505,13 +512,30 @@ bool PCSX::ITConvert::convert(IO<File> input, IO<File> song, IO<File> samplesOut
             rows.resize(p.rows);
             const bool firstTime = !rows[at.row];
             rows[at.row] = true;
-            int jumpTo = -1, breakTo = -1, loopTo = -1;
+            int jumpTo = -1, breakTo = -1, loopTo = -1, delay = -1;
             for (unsigned c = 0; c < channels; c++) {
-                auto& cell = p.cells[at.row * 64 + c];
                 auto& ch = at.channels[c];
+                auto cell = p.cells[at.row * 64 + c];
+                if (cell.hasNote && cell.note < 120) {
+                    // a note its instrument has no sample for: it isn't played, and if the instrument is in the
+                    // cell, nothing in the cell is
+                    const unsigned ins =
+                        cell.instrument && cell.instrument <= it.instruments.size() ? cell.instrument : ch.instrument;
+                    if (ins && ins <= it.instruments.size()) {
+                        const unsigned sample = it.instruments[ins - 1].keymap[cell.note][1];
+                        if (!sample || sample > samples.size()) {
+                            if (cell.instrument) {
+                                cell = {};
+                            } else {
+                                cell.hasNote = false;
+                            }
+                        }
+                    }
+                }
                 if (!playCell(cell, ch, c, firstTime)) return false;
-                if (cell.effect == 2) jumpTo = cell.param;
+                if (cell.effect == 2) jumpTo = cell.param, loopTo = -1;
                 if (cell.effect == 3) breakTo = cell.param;
+                if (cell.effect == 19 && (ch.special >> 4) == 0xe && delay < 0) delay = ch.special & 15;
                 if (cell.effect != 19 || (ch.special >> 4) != 0xb) continue;
                 const unsigned x = ch.special & 15;
                 if (x == 0) {
@@ -525,9 +549,13 @@ bool PCSX::ITConvert::convert(IO<File> input, IO<File> song, IO<File> samplesOut
                     ch.loopRow = at.row + 1;
                 }
             }
+            // a jump runs again when the row does, a loop doesn't
+            if (delay > 0 && jumpTo >= 0) loopTo = -1;
             if (loopTo < 0 && jumpTo < 0 && breakTo < 0 && ++at.row < p.rows) continue;
             if (loopTo >= 0) {
-                move(at, at.order, loopTo);
+                // the start can be from an earlier, longer pattern
+                const bool inside = unsigned(loopTo) < p.rows;
+                move(at, inside ? at.order : at.order + 1, inside ? loopTo : 0);
             } else {
                 move(at, jumpTo >= 0 ? jumpTo : at.order + 1, std::max(breakTo, 0));
             }
