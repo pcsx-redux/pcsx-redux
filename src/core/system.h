@@ -245,10 +245,11 @@ class System {
     }
     // And for a snapshot already in memory, such as the one Lua's restoreState()
     // brings back. It replaces anything queued before it, like a load would.
-    void scheduleRestore(std::function<void()> &&restore) {
+    void scheduleRestore(std::function<void()> &&restore, bool isHardReset = false) {
         m_pendingSaveStateLoad.clear();
         m_pendingRewinds = 0;
         m_pendingRestore = std::move(restore);
+        m_pendingRestoreIsHardReset = isHardReset;
         if (!m_hasPendingSaveStateLoad) m_resumeAfterPendingLoad = m_running;
         m_hasPendingSaveStateLoad = true;
         m_running = false;
@@ -272,6 +273,8 @@ class System {
     unsigned pendingRewinds() const { return m_pendingRewinds; }
     // When set, the queued load is this restore rather than a save state.
     bool hasPendingRestore() const { return static_cast<bool>(m_pendingRestore); }
+    // When set, that restore is a hard reset, asked for in the middle of a compiled block.
+    bool hasPendingHardReset() const { return hasPendingRestore() && m_pendingRestoreIsHardReset; }
     // Hands over the queued save state and puts the emulation back the way it
     // was. Only ever call this from the main loop, with nothing of the
     // emulation left on the stack.
@@ -385,6 +388,8 @@ class System {
     std::string m_pendingSaveStateLoad;
     unsigned m_pendingRewinds = 0;
     std::function<void()> m_pendingRestore;
+    // Only says something while there is a queued restore.
+    bool m_pendingRestoreIsHardReset = false;
     int m_exitCode = 0;
     struct LocaleInfo {
         const std::string filename;

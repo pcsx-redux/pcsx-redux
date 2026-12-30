@@ -354,8 +354,7 @@ static bool setGPUDumpPlayerNodeType(unsigned index, std::optional<T> logged,
 }
 bool setGPUDumpPlayerNodeSemiTransparent(unsigned index, bool semi) {
     auto node = getGPUDumpPlayerNode(index);
-    return setGPUDumpPlayerNodeType(index, node ? node->blendType() : std::nullopt,
-                                    &PCSX::GPU::Logged::Overlay::blend,
+    return setGPUDumpPlayerNodeType(index, node ? node->blendType() : std::nullopt, &PCSX::GPU::Logged::Overlay::blend,
                                     semi ? PCSX::GPU::Blend::Semi : PCSX::GPU::Blend::Off);
 }
 bool setGPUDumpPlayerNodeGouraud(unsigned index, bool gouraud) {
@@ -390,9 +389,7 @@ bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled) {
     node->enabled = enabled;
     return true;
 }
-bool saveGPUDumpPlayerFrame(const char* path) {
-    return PCSX::g_emulator->m_gpuDumpPlayer->logger()->saveFrame(path);
-}
+bool saveGPUDumpPlayerFrame(const char* path) { return PCSX::g_emulator->m_gpuDumpPlayer->logger()->saveFrame(path); }
 void clearGPUDumpPlayerNodeOverlay(unsigned index) {
     auto node = getGPUDumpPlayerNode(index);
     if (node) node->overlay.reset();

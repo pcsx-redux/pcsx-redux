@@ -111,6 +111,7 @@ jobs:
         vsprojects/x64/ReleaseWithClangCL/exe2iso.exe
         vsprojects/x64/ReleaseWithClangCL/exe2sys573.exe
         vsprojects/x64/ReleaseWithClangCL/modconv.exe
+        vsprojects/x64/ReleaseWithClangCL/itconv.exe
         vsprojects/x64/ReleaseWithClangCL/xmconv.exe
         vsprojects/x64/ReleaseWithClangCL/vag.exe
         vsprojects/x64/ReleaseWithClangCL/ps1-packer.exe
@@ -137,6 +138,7 @@ jobs:
         !**\exe2sys573.exe
         !**\mdec.exe
         !**\modconv.exe
+        !**\itconv.exe
         !**\xmconv.exe
         !**\vag.exe
         !**\midi2psm.exe

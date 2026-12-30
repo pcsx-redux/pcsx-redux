@@ -160,8 +160,8 @@ class GPULogger {
     // Called before the first row of a GP0(A0h) upload is written ahead of its last word. The upload is logged
     // when that word arrives, so a frame starting before then starts from the VRAM as it is now.
     void uploadSplit();
-    // Called when an upload ends. One cut short is not logged, so what it wrote is part of the starting VRAM.
-    void uploadEnded(bool logged);
+    // Called when an upload has ended and what it wrote is logged.
+    void uploadEnded() { m_uploadVram.reset(); }
     float getGuestFPS() const { return m_guestFPS; }
     const OverdrawStats& getWrittenOverdraw() const { return m_writtenOverdraw; }
     const OverdrawStats& getReadOverdraw() const { return m_readOverdraw; }
@@ -276,9 +276,8 @@ class GPULogger {
     unsigned m_overdrawGeneration = 0;
     GPU::LoggedList m_list;
     Slice m_vram;
-    // The VRAM before an upload still in progress, and whether the logged frame started from it.
+    // The VRAM before an upload still in progress.
     Slice m_uploadVram;
-    bool m_startedInUpload = false;
     GPU::DrawEnvironment m_environment = {};
     // Read at each frame boundary, before the frame's first command changes it.
     GPU::DrawEnvironment m_frameEnvironment = {};

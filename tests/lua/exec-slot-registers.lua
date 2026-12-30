@@ -44,14 +44,12 @@ local clear = [[
 -- With the address of the port known when the code is compiled, as constants and as values from memory. Then
 -- with an address which comes from memory, so that it is not known. The last call comes right after a load, which
 -- hasn't landed then.
-local code = string.format('li $a0, 0x%x\nli $t0, 5\nlui $t1, 0x1f80\nlw $t2, 16($a0)\nnop\n', DATA) ..
-    setConstants .. 'sb $t0, 0x2081($t1)\n' .. clear ..
-    setLoaded .. 'sb $t0, 0x2081($t1)\n' .. clear ..
-    setConstants .. 'sb $t0, 0x2081($t2)\n' .. clear ..
-    setLoaded .. 'sb $t0, 0x2081($t2)\n' ..
-    string.format('b @0x%x\nnop\n', CODE + 0x200)
+local code = string.format('li $a0, 0x%x\nli $t0, 5\nlui $t1, 0x1f80\nlw $t2, 16($a0)\nnop\n', DATA) .. setConstants ..
+                 'sb $t0, 0x2081($t1)\n' .. clear .. setLoaded .. 'sb $t0, 0x2081($t1)\n' .. clear .. setConstants ..
+                 'sb $t0, 0x2081($t2)\n' .. clear .. setLoaded .. 'sb $t0, 0x2081($t2)\n' ..
+                 string.format('b @0x%x\nnop\n', CODE + 0x200)
 local afterLoad = 'li $t0, 6\nlui $t1, 0x1f80\nli $v1, 0x55\nnop\nlw $v1, 0($a0)\nsb $t0, 0x2081($t1)\nnop\n' ..
-    string.format('b @0x%x\nnop\n', CODE + 0x400)
+                      string.format('b @0x%x\nnop\n', CODE + 0x400)
 local idle = string.format('nop\nb @0x%x\nnop\n', CODE + 0x400)
 local function asm(address, source)
     PCSX.Assembler.New():parse(source):compileToMemory(PCSX.getMemPtr(), address, 0x80000000)
