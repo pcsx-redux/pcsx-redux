@@ -35,6 +35,7 @@
 #include "core/r3000a.h"
 #include "core/sio.h"
 #include "core/sio1.h"
+#include "pocketstation/pocketstation.h"
 #include "spu/interface.h"
 #include "support/zfile.h"
 
@@ -536,8 +537,8 @@ std::string PCSX::SaveStates::save() {
     g_emulator->m_callStacks->serialize(&wrapper);
     serializePads(state);
 
-    g_emulator->m_sio->getMemoryCard(0)->savePocketstationState(state.get<PocketStation1Field>());
-    g_emulator->m_sio->getMemoryCard(1)->savePocketstationState(state.get<PocketStation2Field>());
+    g_emulator->m_sio->getMemoryCard(0)->savePocketstationState(&wrapper);
+    g_emulator->m_sio->getMemoryCard(1)->savePocketstationState(&wrapper);
     g_emulator->m_sio1->serialize(&wrapper);
 
     Protobuf::OutSlice slice;
@@ -580,8 +581,8 @@ void PCSX::SaveStates::capture(SaveState& state) {
     /* The snapshot is reused, so a slot whose device went away must not keep the old blob. */
     state.get<PocketStation1Field>().get<PocketStationDevice>().value.clear();
     state.get<PocketStation2Field>().get<PocketStationDevice>().value.clear();
-    g_emulator->m_sio->getMemoryCard(0)->savePocketstationState(state.get<PocketStation1Field>());
-    g_emulator->m_sio->getMemoryCard(1)->savePocketstationState(state.get<PocketStation2Field>());
+    g_emulator->m_sio->getMemoryCard(0)->savePocketstationState(&wrapper);
+    g_emulator->m_sio->getMemoryCard(1)->savePocketstationState(&wrapper);
     g_emulator->m_sio1->serialize(&wrapper);
 
     /* And this is the half that never existed: the flat live -> copy for the ref/ptr fields. */
@@ -609,8 +610,8 @@ static void restoreDevices(PCSX::SaveStates::SaveState& state, PCSX::SaveStateWr
     g_emulator->m_mdec->deserialize(&wrapper);
     g_emulator->m_cdrom->headRestored();
     deserializePads(state);
-    g_emulator->m_sio->getMemoryCard(0)->loadPocketstationState(state.get<PocketStation1Field>());
-    g_emulator->m_sio->getMemoryCard(1)->loadPocketstationState(state.get<PocketStation2Field>());
+    g_emulator->m_sio->getMemoryCard(0)->loadPocketstationState(&wrapper);
+    g_emulator->m_sio->getMemoryCard(1)->loadPocketstationState(&wrapper);
 
     auto& xa = state.get<SPUField>().get<SaveStates::XAField>();
 
@@ -783,6 +784,53 @@ void PCSX::Counters::serialize(SaveStateWrapper* w) {
     counters.get<PSXNextCounter>().value = m_psxNextCounter;
     counters.get<CountersBeam>().value = 1 | (m_lastLine ? 2 : 0) | (m_inVBlank ? 4 : 0) | (m_framePresented ? 8 : 0);
     counters.get<LineRemainder>().value = m_lineRemainder;
+}
+
+static PCSX::SaveStates::PocketStationSlot& pocketstationSlot(PCSX::SaveStates::SaveState& state, size_t index) {
+    using namespace PCSX::SaveStates;
+    if (index == 0) return state.get<PocketStation1Field>();
+    return state.get<PocketStation2Field>();
+}
+
+void PCSX::MemoryCard::savePocketstationState(SaveStateWrapper* w) {
+    using namespace SaveStates;
+    if (!m_pocketstation) return;
+    auto& slot = pocketstationSlot(w->state, this - m_sio->m_memoryCard);
+    const auto blob = m_pocketstation->saveState();
+    slot.get<PocketStationDevice>().value.assign(reinterpret_cast<const char*>(blob.data()), blob.size());
+    slot.get<PocketStationDocked>().value = m_pocketstationDocked;
+    slot.get<PocketStationManualDock>().value = m_pocketstationManualDock;
+    slot.get<PocketStationSelected>().value = m_pocketstationSelected;
+    slot.get<PocketStationLeadPending>().value = m_pocketstationLeadPending;
+    slot.get<PocketStationPrepaid>().value = m_pocketstationPrepaid;
+    slot.get<PocketStationArmAccum>().value = m_sio->m_psxArmAccum[this - m_sio->m_memoryCard];
+}
+
+void PCSX::MemoryCard::loadPocketstationState(const SaveStateWrapper* w) {
+    using namespace SaveStates;
+    auto& slot = pocketstationSlot(w->state, this - m_sio->m_memoryCard);
+    const auto& blob = slot.get<PocketStationDevice>().value;
+    if (blob.empty()) return;  // the state has no device for this slot; leave ours running as it is.
+    if (!m_pocketstation) {
+        PCSX::g_system->printf(_("PocketStation: the savestate has a device in slot %i, but that slot has none.\n"),
+                               int(this - m_sio->m_memoryCard) + 1);
+        return;
+    }
+    syncPocketstationFlash();
+    if (!m_pocketstation->loadState(reinterpret_cast<const uint8_t*>(blob.data()), blob.size())) {
+        PCSX::g_system->printf(_("PocketStation: the device state in this savestate is not one this build reads.\n"));
+        return;
+    }
+    // A savestate does not roll back the card file, as with an ordinary card: the next sync pushes
+    // m_mcdData over the flash the state carried.
+    m_pocketstationFlashShadow.assign(m_pocketstation->flashData(),
+                                      m_pocketstation->flashData() + m_pocketstation->flashSize());
+    m_pocketstationDocked = slot.get<PocketStationDocked>().value;
+    m_pocketstationManualDock = slot.get<PocketStationManualDock>().value;
+    m_pocketstationSelected = slot.get<PocketStationSelected>().value;
+    m_pocketstationLeadPending = slot.get<PocketStationLeadPending>().value;
+    m_pocketstationPrepaid = slot.get<PocketStationPrepaid>().value;
+    m_sio->m_psxArmAccum[this - m_sio->m_memoryCard] = slot.get<PocketStationArmAccum>().value;
 }
 
 void PCSX::SIO1::serialize(SaveStateWrapper* w) {

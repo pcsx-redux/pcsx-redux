@@ -28,7 +28,6 @@
 #include "core/psxmem.h"
 #include "core/r3000a.h"
 #include "core/siobaudtimer.h"
-#include "core/sstate.h"
 #include "support/eventbus.h"
 
 namespace PCSX {
