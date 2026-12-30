@@ -306,7 +306,7 @@ void PCSX::Memory::shutdown() {
 }
 
 uint8_t PCSX::Memory::read8(uint32_t address, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
         return 0;
     if (isolatedLoad(address)) [[unlikely]] {
@@ -370,7 +370,7 @@ uint8_t PCSX::Memory::read8(uint32_t address, bool guest) {
 }
 
 uint16_t PCSX::Memory::read16(uint32_t address, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
         return 0;
     if (isolatedLoad(address)) [[unlikely]] {
@@ -480,7 +480,7 @@ void PCSX::Memory::fillScratchpad(uint32_t address) {
 uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
     const bool isData = readType != ReadType::Instr;
     const bool guest = readType == ReadType::Guest;
-    if (isData) g_emulator->m_cpu->m_regs.cycle += 1;
+    if (isData) g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && isData && sandboxBlocks(address)) [[unlikely]]
         return 0;
     if (isData && isolatedLoad(address)) [[unlikely]] {
@@ -653,7 +653,7 @@ bool PCSX::Memory::sendWriteToLua(const uint32_t address, const size_t size, uin
 }
 
 void PCSX::Memory::write8(uint32_t address, uint32_t value, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocksByteStore(address, value)) [[unlikely]]
         return;
     if (isolatedStore(address)) [[unlikely]] {
@@ -707,7 +707,7 @@ void PCSX::Memory::write8(uint32_t address, uint32_t value, bool guest) {
 }
 
 void PCSX::Memory::write16(uint32_t address, uint32_t value, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
         return;
     if (isolatedStore(address)) [[unlikely]] {
@@ -774,7 +774,7 @@ void PCSX::Memory::writeBIU(uint32_t value) {
 }
 
 void PCSX::Memory::write32(uint32_t address, uint32_t value, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
         return;
     if (isolatedStore(address)) [[unlikely]] {
@@ -836,7 +836,7 @@ static constexpr bool isFIFOPort(uint32_t address) {
 
 uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
             return 0;
         switch (msanGetStatus(address, byteMask)) {
@@ -857,7 +857,7 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
     // A register that takes more than the bytes stored gets what is on the bus, and that is 0 there.
     if ((byteMask == 0) && (isFIFOPort(address) || (HW::storeWidth(address) != HW::StoreWidth::Bytes)) &&
         !isolatedLoad(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         return 0;
     }
     return read32(address, byteMask == 0 ? ReadType::Preserved : ReadType::Guest);
@@ -868,7 +868,7 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
    counts nothing, and the store that follows counts the one forbidden access. */
 uint32_t PCSX::Memory::read32Preserved(uint32_t address) {
     if (m_sandbox && !sandboxAllowsData(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         return 0;
     }
     return read32Masked(address, 0);
@@ -883,7 +883,7 @@ uint32_t PCSX::Memory::read32ForMerge(uint32_t address) {
         if (!luaHandlesUnknown(false)) return 0;
         // A gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
         if (!m_sandbox || sandboxAllowsData(address)) {
-            g_emulator->m_cpu->m_regs.cycle += 1;
+            g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
             return busErrorRead(address, 4);
         }
     }
@@ -892,7 +892,7 @@ uint32_t PCSX::Memory::read32ForMerge(uint32_t address) {
 
 void PCSX::Memory::write32Masked(uint32_t address, uint32_t value, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
             return;
         if (!msanValidateWrite(address, byteMask)) {

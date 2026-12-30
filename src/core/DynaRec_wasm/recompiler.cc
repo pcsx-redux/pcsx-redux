@@ -51,6 +51,8 @@ class DynaRecCPU final : public InterpretedCPU {
     // there is one here.
     // It follows the setting by itself, see usable(). And it has to stay: the browser may be compiling for it.
     bool fitsSetting(bool dynarec) override { return true; }
+    // Fragments charge the flat costs, so what is interpreted between them does too.
+    bool takesBusTiming() override { return !PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDynarec>().value; }
     void Execute() override;
 
     std::unique_ptr<WasmJit> m_jit;
@@ -397,6 +399,7 @@ uint32_t DynaRecCPU::checkLine(uint32_t exit) {
 // long as nothing is due in between.
 void DynaRecCPU::execBlocks() {
     using Jit = WasmJit;
+    followBusTiming();
     m_clean = false;
     // An instruction can turn on what fragments leave out.
     while (m_clean || usable()) {

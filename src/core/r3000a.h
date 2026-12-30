@@ -487,7 +487,7 @@ class R3000Acpu {
     // for it. A new command waits for the previous one to finish.
     void gteStart(uint32_t latency) {
         gteStall();
-        m_regs.gteReady = m_regs.cycle + latency + PCSX::Emulator::BIAS;
+        m_regs.gteReady = m_regs.cycle + latency + m_issueCycles;
     }
     // Called by mfc2, cfc2 and swc2, which wait for a running command to
     // finish whichever register they access. mtc2, ctc2 and lwc2 don't wait.
@@ -508,7 +508,7 @@ class R3000Acpu {
     // The result can be read by an instruction issuing latency cycles later.
     // A mul/div issued while the unit is busy does not wait: it replaces the
     // running operation.
-    void muldivStart(uint32_t latency) { m_regs.muldivReady = m_regs.cycle + latency + PCSX::Emulator::BIAS; }
+    void muldivStart(uint32_t latency) { m_regs.muldivReady = m_regs.cycle + latency + m_issueCycles; }
     // Called when hi/lo is read: waits for the running operation to complete.
     void muldivStall() {
         if (m_regs.cycle < m_regs.muldivReady) m_regs.cycle = m_regs.muldivReady;
@@ -521,6 +521,12 @@ class R3000Acpu {
     // Set by a guest load or store which takes a data bus error: see Memory::takeBusError
     bool m_busErrorTaken = false;
     psxRegisters m_regs;
+    // Cycles charged for an instruction, and on top of it for a memory access from Memory.
+    uint32_t m_issueCycles = PCSX::Emulator::BIAS;
+    uint32_t m_accessCycles = 1;
+    // Words the last i-cache miss fetched, and the address it missed on.
+    uint32_t m_fillWords = 0;
+    uint32_t m_fillPC = 0;
     float m_scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
                                                                            1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     bool m_shellStarted = false;
@@ -778,6 +784,10 @@ Formula One 2001
         memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
     }
 
+    // Forgets the accesses the bus timing model has under way. A snapshot doesn't hold them, so taking a
+    // rewind checkpoint does this too: the run that goes on then takes the same cycles as a replay from it.
+    virtual void dropTimingState() {}
+
     /* The i-cache is 256 lines of four words. Each line has one tag holding the physical page
        (bits 31-12) of the code it caches and a valid bit per word (bits 3-0); the tag sits in the
        first word of the line's slot in iCacheAddr, the other three are unused. A fetch hits when
@@ -816,6 +826,8 @@ Formula One 2001
             }
             const uint32_t last = rom ? word : (g_emulator->m_mem->getBIU() & 0x100) ? 3 : (word | 1);
             const uint32_t base = pc & ~0xf;
+            m_fillWords = last - word + 1;
+            m_fillPC = pc;
             for (uint32_t w = word; w <= last; w++) {
                 const uint32_t opcode = g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr);
                 if (m_faultedFetch == pc) [[unlikely]]
