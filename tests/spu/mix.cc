@@ -1141,10 +1141,11 @@ TEST_F(SPUMix, ARateWrittenBeforeTheStepShows) {
     for (int block = 0; block < 4; block++) data[block * 8] = block == 3 ? 0x0100 : 0;
     upload(0x3000, data);
     playLevel(c_voice);
+    auto state = std::make_unique<PCSX::SaveStates::SPU>();
     int steps = 0, ends = 0;
     for (int length = 5; length < 130; length++) {
-        std::array<std::array<int, 3>, 2> seen;
-        for (const bool writes : {false, true}) {
+        std::array<std::array<int, 3>, 3> seen;
+        for (int how = 0; how < 3; how++) {
             write(base + 6, 0x3000 >> 3);
             write(base + 8, 0x2fff);
             write(base + 10, 0x1fc0);
@@ -1153,15 +1154,20 @@ TEST_F(SPUMix, ARateWrittenBeforeTheStepShows) {
             auto& cycle = m_emulator->m_cpu->m_regs.cycle;
             const auto from = cycle;
             cycle = from + 373;
-            if (writes) write(base + 8, 0x2fff);
+            if (how > 0) write(base + 8, 0x2fff);
             for (int i = 0; i < 3; i++) {
                 cycle = from + 374 + i;
-                seen[writes][i] = m_spu->readRegister(base + 12);
+                if (how == 2 && i == 0) {
+                    m_spu->save(*state);
+                    m_spu->load(*state);
+                }
+                seen[how][i] = m_spu->readRegister(base + 12);
             }
             cycle = from;
             mix(200);
         }
         EXPECT_EQ(seen[1], seen[0]) << length;
+        EXPECT_EQ(seen[2], seen[0]) << length;
         if (seen[0][1] < seen[0][2]) steps++;
         if (seen[0][1] && !seen[0][2]) ends++;
     }
