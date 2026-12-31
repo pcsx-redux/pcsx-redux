@@ -116,7 +116,7 @@ The savestates of the File menu are also available from Lua, with these function
  - `PCSX.GUI.SaveStates.exists(where)`
  - `PCSX.GUI.SaveStates.names()    -- a table with the named savestates of the current game`
 
-`where` is a slot number, a name, or `PCSX.GUI.SaveStates.GLOBAL`. Slot 0 is the one of the F1 and F2 keys, slots 1 to 9 are those of the menu, and a string is the name of a named savestate. The first four return `true` on success and `false` otherwise, and raise an error when `where` is none of these. They work on the same files as the menu, so slots and names belong to the current game. `load` called while the emulated CPU is running waits for the CPU loop to return, like `PCSX.loadSaveState`. These functions don't exist when running with `-no-ui` or `-cli`.
+`where` is a slot number, a name, or `PCSX.GUI.SaveStates.GLOBAL`. Slot 0 is the one of the F1 and F2 keys, slots 1 to 9 are those of the menu, and a string is the name of a named savestate. The first four return `true` on success and `false` otherwise, and raise an error when `where` is none of these. They work on the same files as the menu, so slots and names belong to the current game. `load` called while the emulated CPU is running waits for the CPU loop to return, like `PCSX.loadSaveState`. Until then `save` fails, since it would store the state from before the load. A name has at most 128 characters. These functions don't exist when running with `-no-ui` or `-cli`.
 
 Overall, this means the following is possible:
 
