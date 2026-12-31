@@ -1,6 +1,7 @@
 // Serves a staged browser build and opens it in headless Chrome, for the tests next to this file.
 // Needs Node 22 and Chrome, from $CHROME or as google-chrome.
 import { spawn } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -82,6 +83,16 @@ export async function startChrome(bundle, { isolated = true, flags = [] } = {}) 
     // ImGui asserts on a window larger than the screen, which is 800x600 by default.
     '--screen-info={1600x1200}', '--window-size=1280,1024', '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...flags, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // However this process ends, Chrome ends with it.
+  process.once('exit', () => {
+    if (!existsSync(profile)) return;
+    chrome.kill('SIGKILL');
+    // Its other processes write there until they notice.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  });
+  // A signal can come twice: timeout sends one to the process and one to its group.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
   const removeProfile = () => rm(profile, { recursive: true, force: true, maxRetries: 5 });
   const fail = async (why) => {
     lost = () => {};
