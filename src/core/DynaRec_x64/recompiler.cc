@@ -168,6 +168,7 @@ void DynaRecCPU::uncompileAll() {
         m_biosBlocks[i] = m_uncompiledBlock;
     }
     m_uncachedBlocks.clear();
+    m_links.clear();
 }
 
 DynarecCallback DynaRecCPU::enterUncachedBlock() {
@@ -426,6 +427,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
     // Pointer to where we'll store the addr of the emitted code
     DynarecCallback* callback = m_uncachedBlock ? &m_uncachedBlock->code : getBlockPointer(m_pc);
     *callback = blockStart;
+    m_links.erase(callback);
 
     if (!m_fullLoadDelayEmulation) {
         const auto isActiveOffset = (uintptr_t)&m_runtimeLoadDelay.active - (uintptr_t)this;
@@ -668,8 +670,8 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
 
     gen.add(qword[contextPointer + CYCLE_OFFSET],
             (count + extra * PCSX::Emulator::ROM_EXTRA_BIAS) * PCSX::Emulator::BIAS);  // Add block cycles;
-    if (m_linkedPC && ENABLE_BLOCK_LINKING && m_linkedPC.value() != startingPC) {
-        handleLinking();
+    if (m_linkedPC && ENABLE_BLOCK_LINKING) {
+        handleLinking(callback);
     } else {
         gen.jmp((void*)m_returnFromBlock);
     }
@@ -706,13 +708,25 @@ void DynaRecCPU::handleKernelCall() {
 
 // Emits a jump to the dispatcher if there's no block to link to.
 // Otherwise, handle linking blocks
-void DynaRecCPU::handleLinking() {
+void DynaRecCPU::handleLinking(DynarecCallback* block) {
     // Don't link unless the next PC is valid, and there's over 1MB of free space in the code cache
     if (isPcValid(m_linkedPC.value()) && PCSX::g_emulator->m_mem->getPointer<uint32_t>(m_linkedPC.value()) &&
         gen.getRemainingSize() > 0x100000) {
         const auto nextPC = m_linkedPC.value();
         const auto nextBlockPointer = getBlockPointer(nextPC);
         const auto nextBlockOffset = (size_t)nextBlockPointer - (size_t)this;
+
+        // Nothing but the dispatcher looks at the clock, so linked blocks must not form a loop. Follow the links
+        // from there. The same RAM has one block for all segments, and a block that isn't compiled has no link.
+        for (auto* linked = nextBlockPointer; linked;) {
+            if (linked == block) {
+                gen.jmp((void*)m_returnFromBlock);
+                return;
+            }
+            const auto next = *linked == m_uncompiledBlock ? m_links.end() : m_links.find(linked);
+            linked = next == m_links.end() ? nullptr : next->second;
+        }
+        m_links[block] = nextBlockPointer;
 
         if (*nextBlockPointer == m_uncompiledBlock) {  // If the next block hasn't been compiled yet
             // Check that the block hasn't been invalidated/moved

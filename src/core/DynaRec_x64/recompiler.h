@@ -640,7 +640,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     DynarecCallback recompile(uint32_t pc, bool fullLoadDelayEmulation, bool align = true);
     bool invalidBlock();
     void flushCache();
-    void handleLinking();
+    void handleLinking(DynarecCallback* block);
+    // Which block each block jumps to without the dispatcher. An entry goes when its block is compiled anew. The
+    // compiled blocks never form a loop here.
+    std::unordered_map<DynarecCallback*, DynarecCallback*> m_links;
     void handleShellReached();
     void emitBlockLookup(Xbyak::Label& misaligned);
 
