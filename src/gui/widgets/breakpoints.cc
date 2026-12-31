@@ -342,6 +342,11 @@ void PCSX::Widgets::Breakpoints::draw(const char* title) {
                         g_system->pause();
                         return true;
                     case Debug::BreakpointType::Write:
+                        // Only a DMA has a cause. What it writes isn't known yet, so it stops whatever the condition.
+                        if (*cause) {
+                            g_system->pause();
+                            return true;
+                        }
                         // We can't rely on data in memory since the bp triggers before the instruction executes
                         // So we grab the value to be written directly from the instruction itself
                         value = Debug::watchedPart(getValueAboutToWrite(*cpu), width, self->address(), self->width());
