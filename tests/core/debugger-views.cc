@@ -197,6 +197,15 @@ TEST(WriteBreakpoint, ComparesTheBytesItWatches) {
     EXPECT_EQ(part(0xbb, 1, 0x100000, 4), 0xbb);
 }
 
+TEST(WriteBreakpoint, SeesNoChangeInAByteThatStaysTheSame) {
+    const auto after = PCSX::Debug::afterStore;
+    EXPECT_EQ(after(0x12340000, 0, 1, 0x80100000, 0x100000, 4), 0x12340000);
+    EXPECT_EQ(after(0x12340000, 0x56, 1, 0x80100003, 0x100000, 4), 0x56340000);
+    EXPECT_EQ(after(0x12345678, 0xabcd, 2, 0x80100002, 0x100000, 4), 0xabcd5678);
+    EXPECT_EQ(after(0x1234, 0xffffff56, 1, 0x80100001, 0x100000, 2), 0x5634);
+    EXPECT_EQ(after(0x12345678, 0xabcd0123, 4, 0x80100000, 0x100000, 4), 0xabcd0123);
+}
+
 TEST_F(DebuggerViews, ABreakpointTellsADMAFromAStore) {
     using Debug = PCSX::Debug;
     auto& debug = m_emulator->m_debug;

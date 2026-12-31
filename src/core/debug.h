@@ -81,6 +81,14 @@ class Debug {
         if ((storeSize > 4) || (size == 0) || (offset + size > storeSize) || (size >= 4)) return value;
         return (value >> (offset * 8)) & ((1u << (size * 8)) - 1);
     }
+    // What size bytes at address, now old, hold after a store of fewer bytes at storeAddress inside of them.
+    static constexpr uint32_t afterStore(uint32_t old, uint32_t value, unsigned storeSize, uint32_t storeAddress,
+                                         uint32_t address, unsigned size) {
+        if ((storeSize >= size) || (address & (size - 1))) return value;
+        const unsigned shift = (storeAddress & (size - 1)) * 8;
+        const uint32_t mask = ((1u << (storeSize * 8)) - 1) << shift;
+        return (old & ~mask) | ((value << shift) & mask);
+    }
     static uint32_t gprAboutToBeRead(unsigned reg);
     enum class BreakpointCondition { Always, Change, Greater, Less, Equal };
 
