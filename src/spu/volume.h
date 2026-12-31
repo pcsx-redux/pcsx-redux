@@ -119,8 +119,8 @@ class VoiceVolume {
 
     // The same for main volume, whose registers were written again before: the level a sweep had.
     void resumeSweeps(int32_t left, int32_t right) {
-        if (isSweep(m_left.mixRaw)) m_left.mix.level = m_left.reader.level = left;
-        if (isSweep(m_right.mixRaw)) m_right.mix.level = m_right.reader.level = right;
+        if (isSweep(m_left.mixRaw)) m_left.mix.level = m_left.reader.level = m_left.readerBefore = left;
+        if (isSweep(m_right.mixRaw)) m_right.mix.level = m_right.reader.level = m_right.readerBefore = right;
     }
 
   private:
@@ -133,6 +133,7 @@ class VoiceVolume {
         Track mix;
         Track reader;
         uint64_t readerSample = 0;
+        int32_t readerBefore = 0;  // its level a sample earlier
         bool readerValid = false;
     };
 

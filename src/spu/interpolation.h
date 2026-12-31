@@ -151,6 +151,10 @@ class Interpolator {
     // later getVal() can weight it.
     void storeVal(int fa, int interpolationType);
 
+    // Another value for one that is stored, `back` samples before the last one. For the interpolations with four
+    // samples: the others take none in the sample they are read in.
+    void storeAgain(int back, int fa);
+
     // Produce one resampled output sample at the current fractional pitch
     // position (gauss/cubic) / pitch increment (linear).
     int getVal(int interpolationType);

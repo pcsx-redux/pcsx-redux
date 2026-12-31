@@ -57,6 +57,11 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     late.get<SaveStates::SPUWasOff>().value = m_wasOff;
     late.get<SaveStates::SPUWasOffBefore>().value = m_wasOffBefore;
     late.get<SaveStates::SPUOffCycle>().value = m_offCycle;
+    uint32_t loops = 0;
+    for (unsigned ch = 0; ch < MAXCHAN; ch++) {
+        if (isLoopWaiting(ch, PCSX::g_emulator->m_cpu->m_regs.cycle)) loops |= 1u << ch;
+    }
+    late.get<SaveStates::SPULoopsWritten>().value = loops;
     settleKeys(PCSX::g_emulator->m_cpu->m_regs.cycle);
     for (unsigned ch = 0; ch < MAXCHAN; ch++) {
         // A state has the envelope and the readout of the ENVX walk no more than a sample apart.
@@ -498,6 +503,10 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     m_keys = {{uint16_t(on), uint16_t(on >> 16)}, {uint16_t(off), uint16_t(off >> 16)}};
     m_keysPending = on || off;
     m_keySlot = {};
+    const uint32_t loops = spu.get<SaveStates::SPULateField>().get<SaveStates::SPULoopsWritten>().value;
+    for (unsigned ch = 0; ch < MAXCHAN; ch++) {
+        m_loopWritten[ch] = loops & (1u << ch) ? PCSX::g_emulator->m_cpu->m_regs.cycle + 1 : 0;
+    }
     m_keySlot.cycle = spu.get<SaveStates::SPUKeysCycle>().value;
     m_keySlot.keys = m_keys;
     m_keySlot.pending = m_keysPending && !keysLookedAt(PCSX::g_emulator->m_cpu->m_regs.cycle);
@@ -579,6 +588,9 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
     for (unsigned i = 0; i < MAXCHAN; i++) {
         auto &cp = m_envelopeCheckpoint[i];
         cp = EnvelopeCheckpoint{};
+        // For a walk that is where the mixer is.
+        cp.jumped = s_chan[i].adpcm.jumped();
+        if (const uint8_t *loop = s_chan[i].adpcm.loopBeforeFetch()) cp.loopBefore = loop - spuRamBase;
         // Older states count whole blocks in the walk. Theirs only serves for a voice that is about to start.
         const bool present = checkpoints.count == MAXCHAN;
         const uint32_t readout = present ? checkpoints.value[i].get<SaveStates::ECPReadout>().value : 0;
@@ -590,7 +602,9 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.keyedOn = in.get<SaveStates::ECPKeyedOn>().value;
             cp.cachedSample = in.get<SaveStates::ECPCachedSample>().value;
             cp.cachedState = in.get<SaveStates::ECPCachedState>().value;
-            cp.cachedVol = in.get<SaveStates::ECPCachedVol>().value;
+            cp.cachedVol = cp.volBefore = in.get<SaveStates::ECPCachedVol>().value;
+            const uint32_t volBefore = in.get<SaveStates::ECPVolBefore>().value;
+            if (volBefore) cp.volBefore = static_cast<int16_t>(volBefore - 1);
             cp.cachedOn = in.get<SaveStates::ECPCachedOn>().value;
             cp.block = offset(in.get<SaveStates::ECPBlock>().value, 0);
             cp.loop = offset(in.get<SaveStates::ECPLoop>().value, 0);
@@ -612,9 +626,12 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.readoutSteps = cp.cachedSample + (readout & c_readoutAhead ? 1 : 0);
             // With the readout ahead, it has just found the end.
             cp.endStep = readout & c_readoutAhead ? cp.cachedSample : 0;
+            if (cp.ended && volBefore && cp.cachedSample && !(readout & c_readoutAhead)) {
+                cp.endStep = cp.cachedSample - 1;
+            }
             if (!(readout & c_readoutPresent)) {
                 cp.cachedSample = 0;
-                cp.cachedState = cp.cachedVol = 0;
+                cp.cachedState = cp.cachedVol = cp.volBefore = 0;
                 cp.cachedOn = true;
                 resetReadoutWalk(i);
             }
@@ -630,7 +647,7 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
         cp.serviceSample = now >= AdpcmDecoder::kKeyOnSilentSamples ? now - AdpcmDecoder::kKeyOnSilentSamples : 0;
         cp.cachedSample = 1;
         cp.cachedState = ex.get<exState>().value;
-        cp.cachedVol = ex.get<exEnvelopeVol>().value;
+        cp.cachedVol = cp.volBefore = ex.get<exEnvelopeVol>().value;
         cp.cachedOn = on;
         cp.readoutSteps = 1;
         cp.ended = s_chan[i].adsr.killed();
@@ -667,6 +684,8 @@ void PCSX::SPU::impl::saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &c
         out.get<SaveStates::ECPCachedSample>().value = cp.cachedSample;
         out.get<SaveStates::ECPCachedState>().value = cp.cachedState;
         out.get<SaveStates::ECPCachedVol>().value = cp.cachedVol;
+        const bool over = cp.ended && cp.cachedSample > cp.endStep + 1;
+        out.get<SaveStates::ECPVolBefore>().value = over ? 0 : uint32_t(uint16_t(cp.volBefore)) + 1;
         out.get<SaveStates::ECPCachedOn>().value = cp.cachedOn;
         out.get<SaveStates::ECPBlock>().value = cp.block;
         out.get<SaveStates::ECPLoop>().value = cp.loop;
