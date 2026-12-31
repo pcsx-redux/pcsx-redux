@@ -32,11 +32,13 @@ SOFTWARE.
 #include <emscripten/html5_webgl.h>
 
 #include <deque>
+#include <filesystem>
 #include <string>
 
 #include "core/pad.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
+#include "core/sio.h"
 #include "core/spu.h"
 #include "core/system.h"
 #include "gui/gui-platform.h"
@@ -154,6 +156,32 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxToggleMenu() {
 // The buttons held on the page's touch pad, see Pads::setTouchButtons.
 extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetTouchButtons(int pressed) {
     PCSX::g_emulator->m_pads->setTouchButtons(pressed);
+}
+
+// Where the page finds the save states and the file of memory card 1 or 2, to save them somewhere else.
+extern "C" EMSCRIPTEN_KEEPALIVE const char* pcsxGetSaveStateDir() {
+    static std::string s_path;
+    s_path = PCSX::g_gui->getSaveStateDir().string();
+    return s_path.c_str();
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE const char* pcsxGetMemoryCardPath(int card) {
+    static std::string s_path;
+    auto& settings = PCSX::g_emulator->settings;
+    std::filesystem::path path = card == 1 ? settings.get<PCSX::Emulator::SettingMcd1>().value
+                                           : settings.get<PCSX::Emulator::SettingMcd2>().value;
+    if (path.is_relative()) path = PCSX::g_system->getPersistentDir() / path;
+    s_path = path.string();
+    return s_path.c_str();
+}
+
+// Puts what is in a file on memory card 1 or 2, which is written out from then on. The emulator holds the cards in
+// memory, so writing to the card's own file would not do it. The card stays as it is if the file isn't one.
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxReplaceMemoryCard(int card, const char* path) {
+    auto& sio = *PCSX::g_emulator->m_sio;
+    if (!sio.loadMcd(PCSX::u8string(reinterpret_cast<const char8_t*>(path)), card)) return false;
+    sio.saveMcd(card);
+    return true;
 }
 
 // Called by the page when it is hidden or about to go away. The settings file lives in the
