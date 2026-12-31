@@ -456,6 +456,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-pad.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\pad-densha.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\stack-bounds.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
