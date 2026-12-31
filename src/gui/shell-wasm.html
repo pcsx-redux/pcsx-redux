@@ -832,7 +832,8 @@
               handles.set(id, { file, access: await file.createSyncAccessHandle() });
             },
             async file({ id }) {
-              var { file, access } = handles.get(id);
+              var { file, access, broken } = handles.get(id);
+              if (broken) throw broken;
               access.flush();
               return file.getFile();
             },
@@ -853,6 +854,8 @@
                 states[2 * slot + 1] = parts[act](handles.get(id), bytes.subarray(data.from, data.from + data.length), data.at);
               } catch (e) {
                 console.error('A file for a download could not be written: ' + e);
+                // It is asked for once more when it is closed, and then it has to fail as well.
+                handles.get(id).broken = e;
                 state = 2;
               }
               return Atomics.store(states, 2 * slot, state);
@@ -892,7 +895,8 @@
           await ask('start', { shared, partCount, headerSize, name: 'pcsx-redux-' + crypto.randomUUID() });
         })();
         var failed = () => {
-          stop('The file could not be written');
+          stop('it could not be written');
+          loadFailed('A file for a download could not be written. The browser may be out of space for this page.');
           throw new FS.ErrnoError(29);
         };
         // Waits until the worker is done with a part, which is any of them without one given.
@@ -972,7 +976,8 @@
               return length;
             },
           };
-          return () => {
+          return async () => {
+            if (!worker) throw new Error('it could not be written');
             flush();
             return ask('file', { id });
           };
@@ -1362,15 +1367,17 @@
       async function addFiles(list) {
         var dir = '/tmp/load/' + (loadCount++);
         FS.mkdirTree(dir);
-        await Promise.all(list.map((f) => addFile(dir + '/' + f.name, f)));
+        // The emulator gets several paths as lines.
+        var pathOf = (f) => dir + '/' + f.name.replace(/\n/g, '_');
+        await Promise.all(list.map((f) => addFile(pathOf(f), f)));
         var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
         // A page can't reach the files next to the one it was given.
         var missing = !/\.cue$/i.test(pick.name) ? [] :
-          cueTracks(FS.readFile(dir + '/' + pick.name)).map((t) => t.split(/[\\/]/).pop())
+          cueTracks(FS.readFile(pathOf(pick))).map((t) => t.split(/[\\/]/).pop())
             .filter((t) => !list.some((f) => f.name.toLowerCase() === t.toLowerCase()));
         return {
-          paths: list.map((f) => dir + '/' + f.name),
-          first: dir + '/' + pick.name,
+          paths: list.map(pathOf),
+          first: pathOf(pick),
           missing: missing.length && pick.name + ' also needs ' + missing.join(', ') + '. Pick or drop them together.',
         };
       }
