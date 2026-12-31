@@ -1053,6 +1053,10 @@ TEST_F(SPUMix, AnAddressBeforeTheVoiceTakesIt) {
                             m_spu->load(*state);
                         }
                         writes();
+                        if (saves) {
+                            m_spu->save(*state);
+                            m_spu->load(*state);
+                        }
                         if (!starts) EXPECT_EQ(m_spu->readRegister(reg), to);
                     });
                 }
@@ -1126,6 +1130,43 @@ TEST_F(SPUMix, PitchAndModulationCountFromTheirPlace) {
         EXPECT_EQ(play(w.reg, w.value, 10, w.taken - 1), now);
         EXPECT_EQ(play(w.reg, w.value, 10, w.taken), later);
     }
+}
+
+// The rates are taken shortly before the step of the envelope shows in ENVX. A read in between still has the level
+// from before, also in the sample that ends the voice.
+TEST_F(SPUMix, ARateWrittenBeforeTheStepShows) {
+    constexpr int c_voice = 15;
+    constexpr uint32_t base = 0x0c00 + c_voice * 0x10;
+    std::vector<uint16_t> data(4 * 8, 0x7777);
+    for (int block = 0; block < 4; block++) data[block * 8] = block == 3 ? 0x0100 : 0;
+    upload(0x3000, data);
+    playLevel(c_voice);
+    int steps = 0, ends = 0;
+    for (int length = 5; length < 130; length++) {
+        std::array<std::array<int, 3>, 2> seen;
+        for (const bool writes : {false, true}) {
+            write(base + 6, 0x3000 >> 3);
+            write(base + 8, 0x2fff);
+            write(base + 10, 0x1fc0);
+            write(H_SPUon1, 1 << c_voice);
+            mix(length + ((m_sample + length) & 1));
+            auto& cycle = m_emulator->m_cpu->m_regs.cycle;
+            const auto from = cycle;
+            cycle = from + 373;
+            if (writes) write(base + 8, 0x2fff);
+            for (int i = 0; i < 3; i++) {
+                cycle = from + 374 + i;
+                seen[writes][i] = m_spu->readRegister(base + 12);
+            }
+            cycle = from;
+            mix(200);
+        }
+        EXPECT_EQ(seen[1], seen[0]) << length;
+        if (seen[0][1] < seen[0][2]) steps++;
+        if (seen[0][1] && !seen[0][2]) ends++;
+    }
+    EXPECT_GT(steps, 10);
+    EXPECT_GT(ends, 0);
 }
 
 // A sweep that is written after VOLX has shown the step of its sample, and before the voice takes it, has that step

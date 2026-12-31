@@ -731,6 +731,7 @@ class impl final : public SPUInterface {
         uint64_t cachedSample = 0;
         int32_t cachedState = 0;
         int32_t cachedVol = 0;
+        int32_t volBefore = 0;  // a step earlier
         bool cachedOn = true;
         // The readout, walked alongside the envelope so the walk knows the sample where an end block
         // without repeat stops the voice (AdpcmDecoder). Offsets into SPU RAM.
@@ -798,6 +799,10 @@ class impl final : public SPUInterface {
     void readRepeatAddresses();
     // The cycle after the last write to each repeat address.
     std::array<uint64_t, MAXCHAN> m_loopWritten = {};
+    // Whether the voice has yet to come to it, and so to what it reads there.
+    bool isLoopWaiting(int ch, uint64_t cycle) const {
+        return m_loopWritten[ch] && addressesTaken(ch, m_loopWritten[ch] - 1) == addressesTaken(ch, cycle);
+    }
     // The repeat address of the voice's next sample, or kNoLoop.
     uint32_t repeatAddress(int ch) const;
     // The sample from which on a voice goes by an address written at `cycle`.

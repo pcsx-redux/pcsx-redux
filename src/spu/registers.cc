@@ -81,8 +81,9 @@ uint16_t PCSX::SPU::impl::reconstructEnvelope(int ch, uint64_t cycle) {
     // It reads 0 from its turn on while the SPU is off, but may not be over yet: its samples count all the same.
     const bool off = !(m_ctrlShadow & ControlFlags::Enable) && last >= offSample(ch);
     uint64_t steps = last >= firstStep ? last - firstStep + 1 : 0;
-    // From a loaded state it can be a step ahead.
-    if (steps + 1 == cp.cachedSample) steps = cp.cachedSample;
+    // It can be a step ahead: from a loaded state, or after a write to the rates, which come before the step shows.
+    const bool ahead = steps + 1 == cp.cachedSample;
+    if (ahead) steps = cp.cachedSample;
 
     // Copy the CPU-side shadow of the envelope for its CONFIGURATION only - attack/
     // decay/sustain/release rates, the exponential flags, the sustain level - as of
@@ -96,7 +97,7 @@ uint16_t PCSX::SPU::impl::reconstructEnvelope(int ch, uint64_t cycle) {
         walk.keyOn();
         cp.cachedSample = 0;
         cp.cachedState = walk.ex().get<exState>().value;
-        cp.cachedVol = 0;
+        cp.cachedVol = cp.volBefore = 0;
         cp.cachedOn = true;
         resetReadoutWalk(ch);
     }
@@ -104,9 +105,10 @@ uint16_t PCSX::SPU::impl::reconstructEnvelope(int ch, uint64_t cycle) {
     // An end block without repeat stops the voice: Release, envelope 0, and nothing
     // the envelope does afterwards can bring it back short of another KEY ON.
     walkReadoutTo(ch, last);
-    if (cp.ended && steps > cp.endStep) {
+    const bool over = cp.ended && steps > cp.endStep;
+    if (over && cp.cachedSample > cp.endStep) {
         cp.cachedSample = steps;
-        return 0;
+        return ahead && !off && steps == cp.endStep + 1 ? (uint16_t)cp.volBefore : 0;
     }
 
     walk.ex().get<exState>().value = cp.cachedState;
@@ -121,13 +123,18 @@ uint16_t PCSX::SPU::impl::reconstructEnvelope(int ch, uint64_t cycle) {
     }
 
     bool on = cp.cachedOn;
-    for (uint64_t s = cp.cachedSample; s < steps; s++) walk.step(s >= releaseAt, on, firstStep + s);
+    // The step that ends it has no level of its own.
+    for (uint64_t s = cp.cachedSample; s < (over ? cp.endStep : steps); s++) {
+        cp.volBefore = walk.ex().get<exEnvelopeVol>().value;
+        walk.step(s >= releaseAt, on, firstStep + s);
+    }
+    if (over) cp.volBefore = walk.ex().get<exEnvelopeVol>().value;
 
     cp.cachedSample = steps;
     cp.cachedState = walk.ex().get<exState>().value;
     cp.cachedVol = walk.ex().get<exEnvelopeVol>().value;
     cp.cachedOn = on;
-    return off ? 0 : (uint16_t)cp.cachedVol;
+    return off || over ? 0 : (uint16_t)(ahead ? cp.volBefore : cp.cachedVol);
 }
 
 // The readout's part of that walk, up to and with sample `last`. It can get a sample ahead of the envelope, which
@@ -190,7 +197,7 @@ void PCSX::SPU::impl::SetEnvelope(int ch, uint16_t val, uint64_t cycle) {
     envelope.setLevel(static_cast<int16_t>(val));
     cp.cachedOn = true;
     cp.cachedState = envelope.state();
-    cp.cachedVol = envelope.level();
+    cp.cachedVol = cp.volBefore = envelope.level();
 }
 
 // CPU side of SPUCNT bit 15. It ends every voice at its turn, and every key-on that is serviced while it is 0.
@@ -772,11 +779,7 @@ uint16_t PCSX::SPU::impl::readRegister(uint32_t reg) {
             // Get the loop address.
             case 14: {
                 const int ch = (r >> 4) - 0xc0;
-                // The voice has not come to one just written yet, and so not to what it reads there either.
-                const uint64_t written = m_loopWritten[ch];
-                if (written && addressesTaken(ch, written - 1) == addressesTaken(ch, readerCycle())) {
-                    return regArea[(r - 0xc00) >> 1];
-                }
+                if (isLoopWaiting(ch, readerCycle())) return regArea[(r - 0xc00) >> 1];
                 // The mixer latches this from the sample data as it plays.
                 catchUp(readerCycle());
                 // One that the voice has yet to take reads back all the same.
@@ -1025,7 +1028,7 @@ void PCSX::SPU::impl::SoundOn(int start, int end, uint16_t val, uint64_t cycle) 
         cp.keyedOn = true;
         cp.cachedSample = 0;
         cp.cachedState = 0;  // AdsrEnvelope's Attack
-        cp.cachedVol = 0;
+        cp.cachedVol = cp.volBefore = 0;
         cp.cachedOn = true;
         resetReadoutWalk(ch);
     }

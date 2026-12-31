@@ -298,8 +298,11 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("stopFrom"), 2> SPUStopFrom
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOff"), 3> SPUWasOff;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOffBefore"), 4> SPUWasOffBefore;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("offCycle"), 5> SPUOffCycle;
+// The voices that have yet to come to a repeat address the CPU has written.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("loopsWritten"), 6> SPULoopsWritten;
 // A message of their own, because MSVC runs out of heap space on a longer SPU message in a debug build (C1060).
-typedef Protobuf::Message<TYPESTRING("SPULate"), SPULateWrites, SPUStopFrom, SPUWasOff, SPUWasOffBefore, SPUOffCycle>
+typedef Protobuf::Message<TYPESTRING("SPULate"), SPULateWrites, SPUStopFrom, SPUWasOff, SPUWasOffBefore, SPUOffCycle,
+                          SPULoopsWritten>
     SPULate;
 typedef Protobuf::MessageField<SPULate, TYPESTRING("late"), 62> SPULateField;
 
