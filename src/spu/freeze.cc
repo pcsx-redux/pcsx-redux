@@ -495,6 +495,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     m_keys = {{uint16_t(on), uint16_t(on >> 16)}, {uint16_t(off), uint16_t(off >> 16)}};
     m_keysPending = on || off;
     m_keySlot = {};
+    m_loopWritten = {};
     m_keySlot.cycle = spu.get<SaveStates::SPUKeysCycle>().value;
     m_keySlot.keys = m_keys;
     m_keySlot.pending = m_keysPending && !keysLookedAt(PCSX::g_emulator->m_cpu->m_regs.cycle);
@@ -573,6 +574,9 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
     for (unsigned i = 0; i < MAXCHAN; i++) {
         auto &cp = m_envelopeCheckpoint[i];
         cp = EnvelopeCheckpoint{};
+        // For a walk that is where the mixer is.
+        cp.jumped = s_chan[i].adpcm.jumped();
+        if (const uint8_t *loop = s_chan[i].adpcm.loopBeforeFetch()) cp.loopBefore = loop - spuRamBase;
         // Older states count whole blocks in the walk. Theirs only serves for a voice that is about to start.
         const bool present = checkpoints.count == MAXCHAN;
         const uint32_t readout = present ? checkpoints.value[i].get<SaveStates::ECPReadout>().value : 0;
