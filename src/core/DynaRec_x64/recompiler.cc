@@ -717,18 +717,26 @@ void DynaRecCPU::handleLinking(DynarecCallback* block) {
         const auto nextBlockOffset = (size_t)nextBlockPointer - (size_t)this;
 
         // Nothing but the dispatcher looks at the clock, so linked blocks must not form a loop. Follow the links
-        // from there. The same RAM has one block for all segments, and a block that isn't compiled has no link.
+        // from there. The same RAM has one block for all segments, and a block that isn't compiled has no link. A row
+        // that is too long to follow gets no link either.
+        unsigned links = 0;
         for (auto* linked = nextBlockPointer; linked;) {
-            if (linked == block) {
+            if (linked == block || links++ == MAX_LINKS) {
                 gen.jmp((void*)m_returnFromBlock);
                 return;
             }
             const auto next = *linked == m_uncompiledBlock ? m_links.end() : m_links.find(linked);
             linked = next == m_links.end() ? nullptr : next->second;
         }
+        // The next block is compiled from here, which takes some of the stack for each block in a row.
+        const bool compiled = *nextBlockPointer != m_uncompiledBlock;
+        if (!compiled && m_linkDepth == MAX_LINKS) {
+            gen.jmp((void*)m_returnFromBlock);
+            return;
+        }
         m_links[block] = nextBlockPointer;
 
-        if (*nextBlockPointer == m_uncompiledBlock) {  // If the next block hasn't been compiled yet
+        if (!compiled) {  // If the next block hasn't been compiled yet
             // Check that the block hasn't been invalidated/moved
             // The value will be patched later. Since all code is within the same 32MB segment,
             // We can get away with only checking the low 32 bits of the block pointer
@@ -741,7 +749,9 @@ void DynaRecCPU::handleLinking(DynarecCallback* block) {
 
             const auto pointer = gen.getCurr<uint8_t*>();
             gen.jne((void*)m_returnFromBlock);  // Return if the block addr changed
-            recompile(nextPC, false);           // Fallthrough to next block
+            m_linkDepth++;
+            recompile(nextPC, false);  // Fallthrough to next block
+            m_linkDepth--;
 
             const uint32_t patchValue = (uint32_t)(uintptr_t)*nextBlockPointer;
             std::memcpy(pointer - 4, &patchValue, sizeof(patchValue));  // Patch comparison value
