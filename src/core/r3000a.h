@@ -190,6 +190,7 @@ enum class Schedule : unsigned {
     CDRDMA,
     LUA,
     SPUIRQ,
+    SIOTX,
 };
 
 // The program counter. Reads convert to uint32_t. Outside the cpu core, writes go through
@@ -527,8 +528,8 @@ class R3000Acpu {
     // Words the last i-cache miss fetched, and the address it missed on.
     uint32_t m_fillWords = 0;
     uint32_t m_fillPC = 0;
-    float m_scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-                                                                           1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    float m_scheduleScales[static_cast<unsigned>(Schedule::SIOTX) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+                                                                          1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     bool m_shellStarted = false;
     // Set by Emulator::vsync(), consumed by hasToRun(). It makes Execute()
     // RETURN once per emulated frame rather than only when the emulator is

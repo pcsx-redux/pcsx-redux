@@ -155,17 +155,20 @@ void PCSX::SIO::stepPocketstationWallClock() {
     syncPocketstationFlash();
 }
 
-// clk cycle byte
-// 4us * 8bits = (PCSX::g_emulator->m_psxClockSpeed / 1000000) * 32; (linuzappz)
-// TODO: add SioModePrescaler
-#define SIO_CYCLES (m_regs.baud * 8)
+uint32_t PCSX::SIO::characterCycles() const {
+    const uint32_t bits = 5 + ((m_regs.mode >> 2) & 3);
+    return std::max<uint32_t>(baudTimerSum(m_regs.mode) * bits, 1);
+}
 
+// The device has taken a byte and wants another one. Its /ACK pulse comes a while after the byte's last bit, and
+// ACK_IRQEN counts at that moment.
 void PCSX::SIO::acknowledge() {
-    if (m_regs.control & ControlFlags::TX_ENABLE) {
-        if (m_regs.control & ControlFlags::ACK_IRQEN) {
-            scheduleInterrupt(SIO_CYCLES);
-        }
-    }
+    if ((m_regs.control & (ControlFlags::ACK_IRQEN | ControlFlags::TX_IRQEN)) == ControlFlags::TX_IRQEN) return;
+    scheduleInterrupt(c_ackDelay);
+}
+
+void PCSX::SIO::scheduledCallback() {
+    if (m_regs.control & (ControlFlags::ACK_IRQEN | ControlFlags::TX_IRQEN)) raiseInterrupt();
 }
 
 void PCSX::SIO::init() {
@@ -209,11 +212,10 @@ bool PCSX::SIO::isReceiveIRQReady() {
 }
 
 bool PCSX::SIO::isTransmitReady() {
-    const bool txEnabled = m_regs.control & ControlFlags::TX_ENABLE;
-    const bool txFinished = m_regs.status & StatusFlags::TX_FINISHED;
+    const bool txEnabled = m_txEnabledAtWrite || (m_regs.control & ControlFlags::TX_ENABLE);
     const bool txDataNotEmpty = !(m_regs.status & StatusFlags::TX_DATACLEAR);
 
-    return (txEnabled && txFinished && txDataNotEmpty);
+    return txEnabled && txDataNotEmpty;
 }
 
 void PCSX::SIO::reset() {
@@ -224,6 +226,9 @@ void PCSX::SIO::reset() {
     m_regs.control = 0;
     m_regs.baud = 0;
     m_baudTimer = {};
+    m_txState = TransmitterState::Idle;
+    m_txEnabledAtWrite = false;
+    m_txDeselected = false;
     m_bufferIndex = 0;
     deselectCards();
     m_currentDevice = DeviceType::None;
@@ -332,17 +337,54 @@ void PCSX::SIO::writePad(uint8_t value) {
     acknowledge();
 }
 
-void PCSX::SIO::transmitData() {
-    m_regs.status &= ~StatusFlags::TX_FINISHED;
-    g_emulator->m_mem->writeHardwareRegister<0x1044>(m_regs.status);
+// The transmitter looks for a byte once per bit, as the baud timer ends its second load.
+void PCSX::SIO::startTransmitter() {
+    if (m_txState != TransmitterState::Idle || !isTransmitReady()) return;
+    m_txState = TransmitterState::Starting;
+    const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+    g_emulator->m_cpu->schedule(Schedule::SIOTX, m_baudTimer.untilBothEnd(cycle, baudTimerSum(m_regs.mode)));
+}
 
+// A byte that was about to start waits for the new count.
+void PCSX::SIO::baudTimerChanged() {
+    if (m_txState != TransmitterState::Starting) return;
+    m_txState = TransmitterState::Idle;
+    g_emulator->m_cpu->unschedule(Schedule::SIOTX);
+    startTransmitter();
+}
+
+void PCSX::SIO::transmitterCallback() {
+    if (m_txState == TransmitterState::Shifting) {
+        m_txState = TransmitterState::Idle;
+        m_regs.status |= StatusFlags::TX_FINISHED;
+        exchangeByte();
+    }
+    m_txState = TransmitterState::Idle;
+    if (isTransmitReady()) {
+        m_txState = TransmitterState::Shifting;
+        m_txShifter = m_regs.data;
+        m_txDeselected = !(m_regs.control & ControlFlags::SELECT_ENABLE);
+        m_regs.status |= StatusFlags::TX_DATACLEAR;
+        m_regs.status &= ~StatusFlags::TX_FINISHED;
+        g_emulator->m_cpu->schedule(Schedule::SIOTX, characterCycles());
+    }
+    g_emulator->m_mem->writeHardwareRegister<0x1044>(m_regs.status);
+}
+
+// All bits of m_txShifter are out, and as many came in.
+void PCSX::SIO::exchangeByte() {
     uint8_t m_rxBuffer = 0xff;
+    // No device got the whole byte.
+    if (m_txDeselected) {
+        if (m_regs.control & (ControlFlags::SELECT_ENABLE | ControlFlags::RX_ENABLE)) receiveByte(m_rxBuffer);
+        return;
+    }
 
     const bool select = m_currentDevice == DeviceType::None;
     const unsigned portIndex = (m_regs.control & ControlFlags::WHICH_PORT) == SelectedPort::Port2 ? 1 : 0;
     if (select) {
-        m_currentDevice = m_regs.data;
-        m_padAddress = m_regs.data;
+        m_currentDevice = m_txShifter;
+        m_padAddress = m_txShifter;
         const auto port = portIndex ? Pads::Port::Port2 : Pads::Port::Port1;
         // A multitap also answers 02h to 04h, its slots B to D.
         if (m_currentDevice >= 0x02 && m_currentDevice <= 0x04) {
@@ -362,7 +404,7 @@ void PCSX::SIO::transmitData() {
     switch (m_currentDevice) {
         case DeviceType::PAD:
             // Pad Process events
-            writePad(m_regs.data);
+            writePad(m_txShifter);
             m_rxBuffer = m_buffer[m_bufferIndex];
             break;
 
@@ -372,7 +414,7 @@ void PCSX::SIO::transmitData() {
                     // A card whose file failed to load answers like a slot with no card in it.
                     if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingMcd1Inserted>() &&
                         !m_memoryCardFailed[0]) {
-                        m_rxBuffer = m_memoryCard[0].transceive(m_regs.data);
+                        m_rxBuffer = m_memoryCard[0].transceive(m_txShifter);
                         if (m_memoryCard[0].dataChanged()) {
                             m_memoryCard[0].commit(
                                 PCSX::g_emulator->settings.get<PCSX::Emulator::SettingMcd1>().string().c_str());
@@ -388,7 +430,7 @@ void PCSX::SIO::transmitData() {
                     // A card whose file failed to load answers like a slot with no card in it.
                     if (PCSX::g_emulator->settings.get<PCSX::Emulator::SettingMcd2Inserted>() &&
                         !m_memoryCardFailed[1]) {
-                        m_rxBuffer = m_memoryCard[1].transceive(m_regs.data);
+                        m_rxBuffer = m_memoryCard[1].transceive(m_txShifter);
                         if (m_memoryCard[1].dataChanged()) {
                             m_memoryCard[1].commit(
                                 PCSX::g_emulator->settings.get<PCSX::Emulator::SettingMcd2>().string().c_str());
@@ -427,7 +469,7 @@ void PCSX::SIO::transmitData() {
                 break;
             }
             // The card itself only knows 81h.
-            m_rxBuffer = card.transceive(select ? DeviceType::MemoryCard : m_regs.data);
+            m_rxBuffer = card.transceive(select ? DeviceType::MemoryCard : m_txShifter);
             if (card.dataChanged()) card.commit(path);
             break;
         }
@@ -442,26 +484,25 @@ void PCSX::SIO::transmitData() {
             break;
     }
 
-    m_rxFIFO.push(m_rxBuffer);
-    updateFIFOStatus();
-    m_regs.data = m_rxBuffer;
-    g_emulator->m_mem->writeHardwareRegister<0x1040, uint8_t>(m_rxBuffer);
+    receiveByte(m_rxBuffer);
+}
 
-    if (isReceiveIRQReady() && !(m_regs.status & StatusFlags::IRQ)) {
-        scheduleInterrupt(SIO_CYCLES);
-    }
-    m_regs.status |= StatusFlags::TX_DATACLEAR | StatusFlags::TX_FINISHED;
-    g_emulator->m_mem->writeHardwareRegister<0x1044>(m_regs.status);
+void PCSX::SIO::receiveByte(uint8_t value) {
+    m_rxFIFO.push(value);
+    updateFIFOStatus();
+    g_emulator->m_mem->writeHardwareRegister<0x1040, uint8_t>(value);
+
+    if (isReceiveIRQReady() && !(m_regs.status & StatusFlags::IRQ)) raiseInterrupt();
 }
 
 void PCSX::SIO::write8(uint8_t value) {
+    // A byte that was still waiting is replaced, and so is what TXEN was at its write.
     m_regs.data = value;
+    m_txEnabledAtWrite = m_regs.control & ControlFlags::TX_ENABLE;
     m_regs.status &= ~StatusFlags::TX_DATACLEAR;
     g_emulator->m_mem->writeHardwareRegister<0x1044>(m_regs.status);
 
-    if (isTransmitReady()) {
-        transmitData();
-    }
+    startTransmitter();
 }
 
 void PCSX::SIO::writeMode16(uint16_t value) {
@@ -469,6 +510,7 @@ void PCSX::SIO::writeMode16(uint16_t value) {
         m_baudTimer.carryOn(g_emulator->m_cpu->m_regs.cycle, baudTimerSum(m_regs.mode), false);
     }
     m_regs.mode = value;
+    baudTimerChanged();
 }
 
 void PCSX::SIO::writeCtrl16(uint16_t value) {
@@ -479,12 +521,17 @@ void PCSX::SIO::writeCtrl16(uint16_t value) {
     const bool portSwitched = (m_regs.control & ControlFlags::SELECT_ENABLE) && (value & ControlFlags::SELECT_ENABLE) &&
                               ((m_regs.control ^ value) & ControlFlags::WHICH_PORT);
     const unsigned oldPort = (m_regs.control & ControlFlags::WHICH_PORT) ? 1 : 0;
-    const bool wasReady = isTransmitReady();
 
     m_regs.control = value;
 
     if (selected && (m_regs.control & ControlFlags::TX_IRQEN) && !(m_regs.status & StatusFlags::IRQ)) {
-        scheduleInterrupt(SIO_CYCLES);
+        scheduleInterrupt(characterCycles());
+    }
+
+    if (deselected || portSwitched) {
+        // The byte being shifted never gets to a device in full, and one that has its byte doesn't pulse /ACK any more.
+        m_txDeselected = true;
+        g_emulator->m_cpu->unschedule(Schedule::SIO);
     }
 
     if (deselected || portChanged) {
@@ -525,6 +572,8 @@ void PCSX::SIO::writeCtrl16(uint16_t value) {
         m_regs.status = StatusFlags::TX_DATACLEAR | StatusFlags::TX_FINISHED;
         g_emulator->m_mem->writeHardwareRegister<0x1044>(m_regs.status);
         g_emulator->m_cpu->unschedule(Schedule::SIO);
+        g_emulator->m_cpu->unschedule(Schedule::SIOTX);
+        m_txState = TransmitterState::Idle;
         m_regs.mode = 0;
         m_regs.baud = 0;
         m_baudTimer = {};
@@ -539,14 +588,13 @@ void PCSX::SIO::writeCtrl16(uint16_t value) {
         g_emulator->m_mem->writeHardwareRegister<0x1044>(m_regs.status);
     }
 
-    if (wasReady == false && isTransmitReady()) {
-        transmitData();
-    }
+    startTransmitter();
 }
 
 void PCSX::SIO::writeBaud16(uint16_t value) {
     m_regs.baud = value;
     m_baudTimer.load(g_emulator->m_cpu->m_regs.cycle);
+    baudTimerChanged();
 }
 
 uint32_t PCSX::SIO::baudTimerSum(uint16_t mode) const {
@@ -574,7 +622,7 @@ uint32_t PCSX::SIO::readStatus32() {
 
 uint16_t PCSX::SIO::readStatus16() { return readStatus32(); }
 
-void PCSX::SIO::scheduledCallback() {
+void PCSX::SIO::raiseInterrupt() {
     m_regs.status |= StatusFlags::IRQ;
     g_emulator->m_mem->writeHardwareRegister<0x1044>(m_regs.status);
     g_emulator->m_mem->setIRQ(0x80);

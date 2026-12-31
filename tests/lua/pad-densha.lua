@@ -30,6 +30,11 @@ for i, b in ipairs({ 0x01, 0x42, 0x00, 0x00, 0x00 }) do
     code = code .. string.format([[
     ori   $t1, $zero, 0x%x
     sb    $t1, 0x1040($t0)
+    lhu   $t2, 0x1044($t0)
+    nop
+    andi  $t2, $t2, 2
+    beq   $t2, $zero, -4 # until the reply is in
+    nop
     lbu   $t2, 0x1040($t0)
     nop
     sb    $t2, %d($t3)

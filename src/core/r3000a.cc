@@ -721,6 +721,7 @@ void PCSX::R3000Acpu::branchTestEvents() {
             memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
         });
         checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->eventDue(); });
+        checkAndUpdate(Schedule::SIOTX, g_emulator->m_sio->transmitterCallback);
     }
     auto& mem = g_emulator->m_mem;
     auto istat = mem->readHardwareRegister<Memory::ISTAT>();

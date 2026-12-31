@@ -146,6 +146,8 @@ void PCSX::SaveStates::Access::boundIndices() {
     sio.m_maxBufferIndex = std::min<uint32_t>(sio.m_maxBufferIndex, sizeof(sio.m_buffer) - 1);
     sio.m_bufferIndex = std::min(sio.m_bufferIndex, sio.m_maxBufferIndex);
     auto& cpu = *g_emulator->m_cpu;
+    // Nothing else would let it go on.
+    if (!cpu.isScheduled(Schedule::SIOTX)) sio.m_txState = 0;
     cpu.m_currentDelayedLoad &= 1;
     for (auto& delayedLoad : cpu.m_delayedLoadInfo) {
         if (delayedLoad.index < 32) continue;
@@ -318,6 +320,12 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             SIORxFifoCount{},
             SIODataReg{g_emulator->m_sio->m_regs.data},
             SIOMCDReplies{},
+            SIOTransmitterField{
+                SIOTxState{g_emulator->m_sio->m_txState},
+                SIOTxShifter{g_emulator->m_sio->m_txShifter},
+                SIOTxEnabledAtWrite{g_emulator->m_sio->m_txEnabledAtWrite},
+                SIOTxDeselected{g_emulator->m_sio->m_txDeselected},
+            },
         },
         Hardware{},
         Counters{},
