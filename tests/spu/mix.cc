@@ -1062,7 +1062,7 @@ TEST_F(SPUMix, AnAddressBeforeTheVoiceTakesIt) {
                 }
                 at(730, [&] {
                     const uint32_t registers[] = {base + 12, base + 14, H_SPUstat,
-                                                  voice < 16 ? H_SPUMute1 : H_SPUMute2};
+                                                  uint32_t(voice < 16 ? H_SPUMute1 : H_SPUMute2)};
                     for (const uint32_t r : registers) {
                         // The write itself shows from when it is made.
                         const bool shows = r != base + 14 || i > 4;
