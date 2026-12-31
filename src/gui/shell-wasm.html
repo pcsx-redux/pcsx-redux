@@ -1452,26 +1452,32 @@
       function listSaves() {
         var box = document.getElementById('saves'), list = box.querySelector('ul'), shown;
         var call = (name, type, ...args) => Module.ccall(name, type, args.map((a) => typeof a), args);
-        // Slots are numbered, slot 0 being the one of F1 and F2. States with a name are in a directory for each game,
-        // and their files get both names.
+        // A state with a name is in a directory for its game, or for none. Its file is called after both, with " - "
+        // in between, and browsers add " (1)" to a name they have already. What looks like one of these in the names
+        // themselves is written in another way, so that the file finds its place again.
+        var quote = (name) => name.replace(/=/g, '=3D').replace(/\((?=\d+\)$)/, '=28');
+        var quoteDash = (name) => quote(name).replace(/-(?= |$)/g, '=2D');
+        var unquote = (name) => name.replace(/=(3D|28|2D)/g, (all, code) => String.fromCharCode(parseInt(code, 16)));
+        // Slots are numbered, slot 0 being the one of F1 and F2.
         var states = () => {
           var root = call('pcsxGetSaveStateDir', 'string'), found = [];
           var add = (path, file, label) => found.push({ path, file, label, ...FS.stat(path) });
           for (var name of FS.readdir(root)) {
             var path = root + '/' + name, slot = name.match(/^(.+)\.sstate(\d+)$/);
-            if (slot) add(path, name, slot[1] + (slot[2] === '0' ? ', quick save' : ', slot ' + slot[2]));
-            else if (name.endsWith('.sstate')) add(path, name, name.slice(0, -7));
+            if (slot) add(path, quote(slot[1]) + '.sstate' + slot[2], slot[1] + (slot[2] === '0' ? ', quick save' : ', slot ' + slot[2]));
+            else if (name.endsWith('.sstate')) add(path, quoteDash(name.slice(0, -7)) + '.sstate', name.slice(0, -7));
             else if (!name.startsWith('.') && FS.isDir(FS.stat(path).mode))
               for (var inside of FS.readdir(path).filter((f) => f.endsWith('.sstate')))
-                add(path + '/' + inside, name + ' - ' + inside, name + ', ' + inside.slice(0, -7));
+                add(path + '/' + inside, quoteDash(name) + ' - ' + quote(inside.slice(0, -7)) + '.sstate', name + ', ' + inside.slice(0, -7));
           }
           return found.sort((a, b) => a.label.localeCompare(b.label));
         };
-        // Where a file with one of the names above goes. Browsers number a second download of the same name.
+        // Where a file with one of these names goes.
         var placeOf = (file) => {
-          var root = call('pcsxGetSaveStateDir', 'string') + '/';
-          var slot = file.match(/^(.+?)(?: ?\(\d+\))?(\.sstate\d+)$/), named = file.match(/^(.+?) - (.+\.sstate)$/);
-          return slot ? root + slot[1] + slot[2] : named ? root + named[1] + '/' + named[2] : root + file;
+          var [, name, end] = file.match(/^(.+?)(?: ?\(\d+\))?(\.sstate\d*)$/);
+          var dash = end === '.sstate' ? name.indexOf(' - ') : -1;
+          var parts = dash > 0 ? [name.slice(0, dash), name.slice(dash + 3)] : [name];
+          return call('pcsxGetSaveStateDir', 'string') + '/' + parts.map(unquote).join('/') + end;
         };
         var button = (text, act) => {
           var b = document.createElement('button');
@@ -1513,12 +1519,14 @@
             var item = document.createElement('li');
             item.append('Memory card ' + card, button('Save to a file', () => save(path, 'memcard' + card + '.mcd')),
                         button('Replace...', () => pick(false, (name, data) => {
+                          // As it is, or with the header of a VGS or a DexDrive card.
+                          if (![0, 64, 3904].includes(data.length - 131072)) throw new Error('it is not a memory card image');
                           if (!confirm('Replace everything on memory card ' + card + ' with ' + name + '?')) return;
                           var copy = '/tmp/card';
                           FS.writeFile(copy, data);
                           var done = call('pcsxReplaceMemoryCard', 'boolean', card, copy);
                           FS.unlink(copy);
-                          if (!done) throw new Error('it is not a memory card image');
+                          if (!done) throw new Error('the emulator could not read it');
                         })));
             return item;
           }), ...found.map(({ path, file, label, size, mtime }) => {
@@ -1531,7 +1539,7 @@
         var add = document.getElementById('addStates');
         add.disabled = false;
         add.addEventListener('click', () => pick(true, (name, data) => {
-          if (!/\.sstate\d*$/.test(name)) throw new Error('the name of a save state ends in .sstate, or .sstate and a number');
+          if (!/.\.sstate\d*$/.test(name)) throw new Error('the name of a save state ends in .sstate, or .sstate and a number');
           var path = placeOf(name);
           if (FS.analyzePath(path).exists && !confirm('There is a save state ' + name + ' already. Replace it?')) return;
           FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
