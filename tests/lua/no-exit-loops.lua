@@ -51,9 +51,8 @@ for blocks = 1, 4 do
     round(blocks .. ' blocks in a ring', function() ring(blocks, function(at) jump(at, CODE) end) end)
     round(blocks .. ' blocks in a ring, through KUSEG', function() ring(blocks, function(at) far(at, 0x00100000) end) end)
 end
-round('a ring whose last block was compiled first', function()
-    ring(3, function(at) jump(at, CODE) end)
-    jump(CODE + 0x300, CODE + 0x200)
+round('a ring entered from a block outside it', function()
+    ring(4, function(at) jump(at, CODE + 0x100) end)
 end)
 -- lui $k0, 0x1f80; ori $k1, $zero, 7; sb $k1, 0x2081($k0); nop; syscall. The store runs the Lua function.
 round('pause in the handler', function() handler(0x3c1a1f80, 0x341b0007, 0xa35b2081, 0, 0x0000000c) end, true)
