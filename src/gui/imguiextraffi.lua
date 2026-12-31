@@ -29,6 +29,15 @@ float imguiGetViewportDpiScale(unsigned id);
 void imguiLogText(const char* text);
 void guiUseMainFont();
 void guiUseMonoFont();
+
+typedef struct { char opaque[?]; } LuaFileDialog;
+LuaFileDialog* guiCreateFileDialog(const char* title, const char* mode);
+void guiDeleteFileDialog(LuaFileDialog*);
+bool guiFileDialogsDownload();
+void guiOpenFileDialog(LuaFileDialog*, const char* name);
+bool guiDrawFileDialog(LuaFileDialog*);
+uint32_t guiFileDialogCount(LuaFileDialog*);
+const char* guiFileDialogPath(LuaFileDialog*, uint32_t index);
 ]]
 
 local C = ffi.load 'IMGUIEXTRA'
@@ -71,5 +80,29 @@ imgui.extra = {
 
 PCSX.GUI.useMainFont = C.guiUseMainFont
 PCSX.GUI.useMonoFont = C.guiUseMonoFont
+
+-- A file dialog. The mode is 'open', which is the default, 'many' for several files, or 'save'. Once open() was
+-- called, draw() belongs in each frame, inside of the script's window. It returns nothing until the user is done, and
+-- then the paths, none if nothing was picked. In a browser, that shows its own dialogs, and files are downloaded when
+-- they are closed. There, open() takes the name to save as, and asks for one without it, and each file needs a dialog:
+-- another one written next to it isn't downloaded. PCSX.GUI.fileDialogsDownload says whether it is like that.
+PCSX.GUI.fileDialogsDownload = C.guiFileDialogsDownload()
+PCSX.GUI.createFileDialog = function(title, mode)
+    if type(title) ~= 'string' then error 'PCSX.GUI.createFileDialog requires a title' end
+    local dialog = C.guiCreateFileDialog(title, mode or 'open')
+    if dialog == nil then error("PCSX.GUI.createFileDialog: the mode is 'open', 'many' or 'save'") end
+    return {
+        _wrapper = ffi.gc(dialog, C.guiDeleteFileDialog),
+        open = function(self, name) C.guiOpenFileDialog(self._wrapper, name or '') end,
+        draw = function(self)
+            if not C.guiDrawFileDialog(self._wrapper) then return end
+            local paths = {}
+            for i = 1, C.guiFileDialogCount(self._wrapper) do
+                paths[i] = ffi.string(C.guiFileDialogPath(self._wrapper, i - 1))
+            end
+            return paths
+        end,
+    }
+end
 
 -- )EOF"

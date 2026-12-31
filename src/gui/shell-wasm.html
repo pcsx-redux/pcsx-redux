@@ -140,6 +140,8 @@
         <span class="hint">Then Emulation &rarr; Start. Esc shows or hides the menu while it runs.</span>
       </div>
 
+      <p class="note" id="downloads" hidden>Saved, or click to save again:</p>
+
       <div class="spinner" id='spinner'></div>
       <div id="status">Downloading...</div>
       <progress value="0" max="100" id="progress" hidden=1></progress>
@@ -672,6 +674,8 @@
         };
       };
 
+      var isSafari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
+
       // Puts a file the browser holds, a File or another Blob, into the emulator's file system. A large one isn't
       // copied into this page's memory, where a disc takes 700 MB: a worker reads parts of it into shared memory
       // when they are asked for, and the emulator, which runs in this thread, waits for them. Safari's workers
@@ -758,7 +762,6 @@
           if ((index + 1) * partSize < size) request(id, index + 1);
           return count;
         };
-        var isSafari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
         return async (path, blob) => {
           var slash = path.lastIndexOf('/'), name = path.slice(slash + 1);
           FS.mkdirTree(path.slice(0, slash));
@@ -792,6 +795,213 @@
               length = Math.min(length, size - position);
               while (done < length) done += read(id, name, size, buffer.subarray(offset + done, offset + length), position + done);
               return done;
+            },
+          };
+        };
+      })();
+
+      // Makes a file for the emulator to write that the browser then downloads, each time the emulator closes it. What
+      // is written goes to a worker, which has it on the disk in the part the browser keeps for this page, as a disc
+      // image takes 700 MB. The emulator, which runs in this thread, only waits for it to have room again, or to read
+      // something back. Where the browser doesn't have that, the file is in memory until it is closed.
+      var createDownload = (() => {
+        var partSize = 1 << 20, partCount = 8, headerSize = 8 * partCount;
+        // For each part: whether the worker is at it (0 no, 1 yes, 2 it failed), and how many bytes it has read.
+        var shared = null, states = null, bytes = null, worker = null, nextId = 0;
+        // What is being put together to be written: a part, the file it is for, and the place in it.
+        var slot = -1, owner = null, start = 0, filled = 0;
+        var waiting = new Map();
+        var work = () => {
+          var handles = new Map(), directory, states, bytes;
+          var acts = {
+            async start(data) {
+              states = new Int32Array(data.shared, 0, 2 * data.partCount);
+              bytes = new Uint8Array(data.shared, data.headerSize);
+              // Held for as long as this page is there. Files of a page that is gone can go.
+              await new Promise((resolve) => navigator.locks.request(data.name, () => (resolve(), new Promise(() => {}))));
+              var root = await navigator.storage.getDirectory();
+              directory = await root.getDirectoryHandle(data.name, { create: true });
+              for await (var name of root.keys()) {
+                if (!name.startsWith('pcsx-redux-') || name === data.name) continue;
+                await navigator.locks.request(name, { ifAvailable: true },
+                                              (lock) => lock && root.removeEntry(name, { recursive: true }));
+              }
+            },
+            async create({ id }) {
+              var file = await directory.getFileHandle(String(id), { create: true });
+              handles.set(id, { file, access: await file.createSyncAccessHandle() });
+            },
+            async file({ id }) {
+              var { file, access } = handles.get(id);
+              access.flush();
+              return file.getFile();
+            },
+          };
+          var parts = {
+            write: ({ access }, part, at) => {
+              if (access.write(part, { at }) !== part.length) throw new Error('there is no room for it');
+              return 0;
+            },
+            read: ({ access }, part, at) => access.read(part, { at }),
+            truncate: ({ access }, part, at) => (access.truncate(at), 0),
+          };
+          onmessage = async ({ data }) => {
+            var { act, id, slot } = data;
+            if (parts[act]) {
+              var state = 0;
+              try {
+                states[2 * slot + 1] = parts[act](handles.get(id), bytes.subarray(data.from, data.from + data.length), data.at);
+              } catch (e) {
+                console.error('A file for a download could not be written: ' + e);
+                state = 2;
+              }
+              return Atomics.store(states, 2 * slot, state);
+            }
+            try {
+              postMessage({ answer: data.request, value: await acts[act](data) });
+            } catch (e) {
+              postMessage({ answer: data.request, error: String(e) });
+            }
+          };
+        };
+        var ask = (act, data) => new Promise((resolve, reject) => {
+          var request = nextId++;
+          waiting.set(request, { resolve, reject });
+          worker.postMessage({ act, request, ...data });
+        });
+        var stop = (why) => {
+          worker?.terminate();
+          worker = null;
+          waiting.forEach(({ reject }) => reject(new Error(why)));
+          waiting.clear();
+        };
+        // The worker, once it has answered: it needs this thread to start, so nothing may wait for it before.
+        var started = null;
+        var getWorker = () => started ??= (async () => {
+          shared = new SharedArrayBuffer(headerSize + partCount * partSize);
+          states = new Int32Array(shared, 0, 2 * partCount);
+          bytes = new Uint8Array(shared, headerSize);
+          worker = new Worker(URL.createObjectURL(new Blob(['(' + work + ')()'], { type: 'text/javascript' })));
+          worker.onmessage = ({ data }) => {
+            var { resolve, reject } = waiting.get(data.answer);
+            waiting.delete(data.answer);
+            if (data.error) reject(new Error(data.error));
+            else resolve(data.value);
+          };
+          worker.onerror = (e) => stop(e.message);
+          await ask('start', { shared, partCount, headerSize, name: 'pcsx-redux-' + crypto.randomUUID() });
+        })();
+        var failed = () => {
+          stop('The file could not be written');
+          throw new FS.ErrnoError(29);
+        };
+        // Waits until the worker is done with a part, which is any of them without one given.
+        var waitFor = (wanted) => {
+          for (var since = performance.now(); worker;) {
+            for (var i = 0; i < partCount; i++) {
+              var state = Atomics.load(states, 2 * i);
+              if (state === 2) failed();
+              if (!state && (wanted === undefined || wanted === i)) return i;
+            }
+            if (performance.now() - since > 60000) break;
+          }
+          failed();
+        };
+        var send = (act, id, part, at, length) => {
+          Atomics.store(states, 2 * part, 1);
+          worker.postMessage({ act, id, slot: part, from: part * partSize, length, at });
+        };
+        var flush = () => {
+          if (slot >= 0) send('write', owner, slot, start, filled);
+          slot = -1;
+        };
+        // Has the worker do something with a file and waits for it. It takes things in the order they are asked for.
+        var run = (act, id, at, length) => {
+          flush();
+          var part = waitFor();
+          send(act, id, part, at, length);
+          waitFor(part);
+          return part;
+        };
+        var onDisk = async (node) => {
+          await getWorker();
+          if (!worker) throw new Error('The worker is gone');
+          var id = nextId++, size = 0;
+          await ask('create', { id });
+          var { llseek } = node.stream_ops, { setattr } = node.node_ops;
+          Object.defineProperty(node, 'usedBytes', { get: () => size, set: () => {} });
+          node.node_ops = {
+            ...node.node_ops,
+            setattr: (node, attributes) => {
+              var { size: wanted, ...others } = attributes;
+              if (wanted !== undefined && wanted !== size) {
+                run('truncate', id, wanted, 0);
+                size = wanted;
+              }
+              setattr(node, others);
+            },
+          };
+          node.stream_ops = {
+            llseek,
+            read: (stream, buffer, offset, length, position) => {
+              var done = 0;
+              length = Math.max(0, Math.min(length, size - position));
+              while (done < length) {
+                var part = run('read', id, position + done, Math.min(length - done, partSize)), count = states[2 * part + 1];
+                if (!count) failed();
+                buffer.set(bytes.subarray(part * partSize, part * partSize + count), offset + done);
+                done += count;
+              }
+              return done;
+            },
+            write: (stream, buffer, offset, length, position) => {
+              for (var done = 0; done < length;) {
+                if (slot >= 0 && (owner !== id || start + filled !== position + done || filled === partSize)) flush();
+                if (slot < 0) {
+                  slot = waitFor();
+                  owner = id;
+                  start = position + done;
+                  filled = 0;
+                }
+                var count = Math.min(length - done, partSize - filled);
+                bytes.set(buffer.subarray(offset + done, offset + done + count), slot * partSize + filled);
+                filled += count;
+                done += count;
+              }
+              size = Math.max(size, position + length);
+              return length;
+            },
+          };
+          return () => {
+            flush();
+            return ask('file', { id });
+          };
+        };
+        // The download, and a link for it that stays: the browser can refuse the first without telling.
+        var offer = (name, link, file) => {
+          URL.revokeObjectURL(link.href);
+          link.href = URL.createObjectURL(file);
+          link.download = link.textContent = name;
+          var list = document.getElementById('downloads');
+          list.hidden = false;
+          list.append(' ', link);
+          link.click();
+        };
+        return async (path) => {
+          var slash = path.lastIndexOf('/'), name = path.slice(slash + 1);
+          FS.mkdirTree(path.slice(0, slash));
+          var node = FS.createFile(path.slice(0, slash), name, {}, true, true);
+          var inMemory = async () => new Blob([node.contents.subarray(0, node.usedBytes)]);
+          var getFile = isSafari ? inMemory : await onDisk(node).catch((e) => (console.log('Downloads are put together in memory: ' + e), inMemory));
+          var link = document.createElement('a'), last = 0;
+          node.stream_ops = {
+            ...node.stream_ops,
+            close: (stream) => {
+              // Not for one that only read it, or gave up before there was anything in it.
+              if (!(stream.flags & 3) || !node.usedBytes) return;
+              var mine = ++last;
+              getFile().then((file) => mine === last && offer(name, link, file))
+                .catch((e) => loadFailed('Could not save ' + name + ': ' + e.message));
             },
           };
         };
@@ -1148,6 +1358,56 @@
         note.textContent = why;
         document.getElementById('controls').before(note);
       }
+      // Where they are then, the one to open first, and what is missing for that.
+      async function addFiles(list) {
+        var dir = '/tmp/load/' + (loadCount++);
+        FS.mkdirTree(dir);
+        await Promise.all(list.map((f) => addFile(dir + '/' + f.name, f)));
+        var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
+        // A page can't reach the files next to the one it was given.
+        var missing = !/\.cue$/i.test(pick.name) ? [] :
+          cueTracks(FS.readFile(dir + '/' + pick.name)).map((t) => t.split(/[\\/]/).pop())
+            .filter((t) => !list.some((f) => f.name.toLowerCase() === t.toLowerCase()));
+        return {
+          paths: list.map((f) => dir + '/' + f.name),
+          first: dir + '/' + pick.name,
+          missing: missing.length && pick.name + ' also needs ' + missing.join(', ') + '. Pick or drop them together.',
+        };
+      }
+      // The emulator's file dialogs, see Widgets::FileDialog. The answer to each is a line for every path, and nothing
+      // when there is none. The browser lets a page ask for files shortly after a click or a key.
+      var answerDialog = (id, paths) => Module.ccall('pcsxAnswerFileDialog', null, ['number', 'string'], [id, paths.join('\n')]);
+      Module.pcsxPickFiles = (id, many) => {
+        var input = document.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.addEventListener('cancel', () => answerDialog(id, []));
+        input.addEventListener('change', async () => {
+          var list = Array.from(input.files);
+          try {
+            document.getElementById('loadError')?.remove();
+            var { paths, first, missing } = await addFiles(list);
+            if (missing && !many) throw new Error(missing);
+            answerDialog(id, many ? paths : [first]);
+          } catch (e) {
+            loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message);
+            answerDialog(id, []);
+          }
+        });
+        input.click();
+      };
+      Module.pcsxSaveFile = async (id, title, name) => {
+        name = (name || prompt(title + '\nFile name:') || '').replace(/[\\/\n]/g, '_');
+        if (!name) return answerDialog(id, []);
+        var path = '/tmp/save/' + (loadCount++) + '/' + name;
+        try {
+          await createDownload(path);
+          answerDialog(id, [path]);
+        } catch (e) {
+          loadFailed('Could not save ' + name + ': ' + e.message);
+          answerDialog(id, []);
+        }
+      };
       // mayOpen is asked once more when the files are read, which can take a while.
       function loadFiles(files, mayOpen = () => true) {
         var list = Array.from(files || []);
@@ -1157,23 +1417,16 @@
           (window.pcsxPending = window.pcsxPending || []).push([list, mayOpen]);
           return;
         }
-        var dir = '/tmp/load/' + (loadCount++);
-        try { FS.mkdir('/tmp/load'); } catch (e) {}
-        FS.mkdir(dir);
-        Promise.all(list.map((f) => addFile(dir + '/' + f.name, f)))
-          .then(() => {
-            var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
-            // A page can't reach the files next to the one it was given.
-            var missing = !/\.cue$/i.test(pick.name) ? [] :
-              cueTracks(FS.readFile(dir + '/' + pick.name)).map((t) => t.split(/[\\/]/).pop())
-                .filter((t) => !list.some((f) => f.name.toLowerCase() === t.toLowerCase()));
-            if (missing.length) return loadFailed(pick.name + ' also needs ' + missing.join(', ') + '. Pick or drop them together.');
-            if (!mayOpen(pick.name)) return list.forEach((f) => FS.unlink(dir + '/' + f.name));
+        addFiles(list)
+          .then(({ paths, first, missing }) => {
+            var name = first.split('/').pop();
+            if (missing) return loadFailed(missing);
+            if (!mayOpen(name)) return paths.forEach((path) => FS.unlink(path));
             addressReplaced = true;
             opened++;
             // What the disc before this one still had to say.
             document.getElementById('loadError')?.remove();
-            Module.ccall('pcsxOpenFile', null, ['string'], [dir + '/' + pick.name]);
+            Module.ccall('pcsxOpenFile', null, ['string'], [first]);
           })
           .catch((e) => loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message));
       }
