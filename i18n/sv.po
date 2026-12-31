@@ -1996,7 +1996,7 @@ msgstr "Ljudbuffert: %.2f ms (%i ljudramar)"
 #: src/gui/gui-menubar.cc:411
 msgctxt "Audio status"
 msgid "Idle"
-msgstr "Inaktiv"
+msgstr "Viloläge"
 
 #: src/gui/gui-menubar.cc:415
 msgid "Turbo"
