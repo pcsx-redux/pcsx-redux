@@ -82,9 +82,10 @@ class Debug {
         return (value >> (offset * 8)) & ((1u << (size * 8)) - 1);
     }
     // What size bytes at address, now old, hold after a store of fewer bytes at storeAddress inside of them.
+    // Just the value for a range of more than a word, which has no value to compare with.
     static constexpr uint32_t afterStore(uint32_t old, uint32_t value, unsigned storeSize, uint32_t storeAddress,
                                          uint32_t address, unsigned size) {
-        if ((storeSize >= size) || (address & (size - 1))) return value;
+        if ((storeSize >= size) || (size > 4) || (address & (size - 1))) return value;
         const unsigned shift = (storeAddress & (size - 1)) * 8;
         const uint32_t mask = ((1u << (storeSize * 8)) - 1) << shift;
         return (old & ~mask) | ((value << shift) & mask);

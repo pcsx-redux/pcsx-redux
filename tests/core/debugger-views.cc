@@ -204,6 +204,9 @@ TEST(WriteBreakpoint, SeesNoChangeInAByteThatStaysTheSame) {
     EXPECT_EQ(after(0x12345678, 0xabcd, 2, 0x80100002, 0x100000, 4), 0xabcd5678);
     EXPECT_EQ(after(0x1234, 0xffffff56, 1, 0x80100001, 0x100000, 2), 0x5634);
     EXPECT_EQ(after(0x12345678, 0xabcd0123, 4, 0x80100000, 0x100000, 4), 0xabcd0123);
+    // A range of eight bytes.
+    EXPECT_EQ(after(0, 0x12345678, 4, 0x80100000, 0x100000, 8), 0x12345678);
+    EXPECT_EQ(after(0, 0x56, 1, 0x80100004, 0x100000, 8), 0x56);
 }
 
 TEST_F(DebuggerViews, ABreakpointTellsADMAFromAStore) {
