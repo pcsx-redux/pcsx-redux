@@ -59,8 +59,8 @@ msgstr "Se ha cargado la imagen de CD: %s"
 msgid "There is no disc in %s, or none that can be read.\n"
 msgstr ""
 
-#: src/core/DynaRec_aa64/recompiler.h:379 src/core/DynaRec_x64/recompiler.h:530
-#: src/core/psxinterpreter.h:322
+#: src/core/DynaRec_aa64/recompiler.h:387 src/core/DynaRec_x64/recompiler.h:539
+#: src/core/psxinterpreter.h:348
 #, c-format
 msgid "Data bus error from 0x%08x\n"
 msgstr ""
@@ -157,22 +157,22 @@ msgstr "Rastreador de asignaciones"
 msgid "Allocator tracker return"
 msgstr "Retorno del rastreador de asignaciones"
 
-#: src/core/cdrom.cc:2351
+#: src/core/cdrom.cc:2393
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "Etiqueta de CD-ROM: %.32s\n"
 
-#: src/core/cdrom.cc:2352
+#: src/core/cdrom.cc:2394
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "ID de CD-ROM: %.9s\n"
 
-#: src/core/cdrom.cc:2353
+#: src/core/cdrom.cc:2395
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "Nombre de ejecutable del CD-ROM: %.255s\n"
 
-#: src/core/cdrom.cc:2356
+#: src/core/cdrom.cc:2398
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
@@ -332,92 +332,124 @@ msgstr ""
 msgid "GDB client"
 msgstr "Cliente GDB"
 
-#: src/core/gpu.cc:562 src/core/gpu.cc:1304 src/core/psxhw.h:147
+#: src/core/gpu.cc:561 src/core/gpu.cc:1308 src/core/psxhw.h:155
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 "Un DMA de la GPU ha ido a memoria de msan utilizable, pero sin inicializar: "
 "%8.8lx\n"
 
-#: src/core/gpu.cc:567 src/core/gpu.cc:1309 src/core/psxhw.h:152
+#: src/core/gpu.cc:566 src/core/gpu.cc:1313 src/core/psxhw.h:160
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr "Un DMA de la GPU ha ido a memoria de msan no utilizable: %8.8lx\n"
 
-#: src/core/gpu.cc:1944
+#: src/core/gpu.cc:2052
 msgid "Color"
 msgstr "Color"
 
-#: src/core/gpu.cc:1959 src/core/gpulogger.cc:588
+#: src/core/gpu.cc:2067 src/core/gpulogger.cc:731
 msgid "100% Back + 100% Front"
 msgstr "100 % de fondo + 100 % de frente"
 
-#: src/core/gpu.cc:1959 src/core/gpulogger.cc:591
+#: src/core/gpu.cc:2067 src/core/gpulogger.cc:734
 msgid "100% Back - 100% Front"
 msgstr "100 % de fondo - 100 % de frente"
 
-#: src/core/gpu.cc:1959 src/core/gpulogger.cc:585
+#: src/core/gpu.cc:2067 src/core/gpulogger.cc:728
 msgid "50% Back + 50% Front"
 msgstr "50 % de fondo + 50 % de frente"
 
-#: src/core/gpu.cc:1960 src/core/gpulogger.cc:594
+#: src/core/gpu.cc:2068 src/core/gpulogger.cc:737
 msgid "100% Back + 25% Front"
 msgstr "100 % de fondo + 25 % de frente"
 
-#: src/core/gpu.cc:1962
+#: src/core/gpu.cc:2070
 msgid "Blending"
 msgstr "Mezcla"
 
-#: src/core/gpu.cc:1971 src/core/gpu.cc:2072
+#: src/core/gpu.cc:2076
+#, fuzzy
+msgid "Semi-transparent"
+msgstr "Mezcla de semitransparencias"
+
+#: src/core/gpu.cc:2088
+msgid "Gouraud shading"
+msgstr ""
+
+#: src/core/gpu.cc:2100
+#, fuzzy
+msgid "Texture"
+msgstr "Texturización"
+
+#: src/core/gpu.cc:2109
+#, fuzzy
+msgid "Double the colours"
+msgstr "Seleccionar color de escrituras"
+
+#: src/core/gpu.cc:2111
+msgid ""
+"A textured colour of 0x80 is full brightness, while an untextured colour is "
+"drawn as is. Without doubling, the colours of a node drawn without its "
+"texture show at half brightness. Untextured semi-transparency takes its "
+"blend mode from the draw mode (GP0(E1h)), not from the node."
+msgstr ""
+
+#: src/core/gpu.cc:2118
+#, fuzzy
+msgid "Raw texture"
+msgstr "Texturización"
+
+#: src/core/gpu.cc:2134 src/core/gpu.cc:2245
 msgid "Shading: Flat"
 msgstr "Sombreado: plano"
 
-#: src/core/gpu.cc:1974 src/core/gpu.cc:2075
+#: src/core/gpu.cc:2137 src/core/gpu.cc:2248
 msgid "Shading: Gouraud"
 msgstr "Sombreado: Gouraud"
 
-#: src/core/gpu.cc:1978
+#: src/core/gpu.cc:2141
 msgid "Textured"
 msgstr "Texturización"
 
-#: src/core/gpu.cc:1981 src/core/gpu.cc:2078 src/core/gpu.cc:2132
+#: src/core/gpu.cc:2144 src/core/gpu.cc:2251 src/core/gpu.cc:2310
 msgid "Semi-transparency blending"
 msgstr "Mezcla de semitransparencias"
 
-#: src/core/gpu.cc:1998 src/core/gpu.cc:2057 src/core/gpu.cc:2114
+#: src/core/gpu.cc:2161 src/core/gpu.cc:2222 src/core/gpu.cc:2289
 #, c-format
 msgid "Vertex %i"
 msgstr "Vértice %i"
 
-#: src/core/gpu.cc:2022 src/core/gpu.cc:2103 src/core/gpu.cc:2145
+#: src/core/gpu.cc:2185 src/core/gpu.cc:2276 src/core/gpu.cc:2323
 #, c++-format
 msgid "Go to primitive##{}"
 msgstr "Ir a primitivo##{}"
 
-#: src/core/gpu.cc:2030 src/core/gpu.cc:2155
+#: src/core/gpu.cc:2193 src/core/gpu.cc:2333
 #, c++-format
 msgid "Go to texture##{}"
 msgstr "Ir a textura##{}"
 
-#: src/core/gpu.cc:2041 src/core/gpu.cc:2166
+#: src/core/gpu.cc:2204 src/core/gpu.cc:2344
 #, c++-format
 msgid "Go to CLUT##{}"
 msgstr "Ir a CLUT##{}"
 
-#: src/core/gpu.cc:2084
+#: src/core/gpu.cc:2257
 #, c-format
 msgid "Line %i"
 msgstr "Línea %i"
 
-#: src/core/gpulogger.cc:221
+#: src/core/gpulogger.cc:234
 msgid "write"
 msgstr "escritura"
 
-#: src/core/gpulogger.cc:224
+#: src/core/gpulogger.cc:237
 msgid "read"
 msgstr "lectura"
 
-#: src/core/gpulogger.cc:256
+#: src/core/gpulogger.cc:269
 #, c-format
 msgid ""
 "VRAM breakpoint %i triggered: %.*s did a %s intersecting %ix%i at %i,%i - PC "
@@ -426,146 +458,146 @@ msgstr ""
 "Activado punto de interrupción de VRAM %i: %.*s hizo una %s que se cruza en "
 "%i×%i en %i,%i - PC = 0x%08x\n"
 
-#: src/core/gpulogger.cc:549
+#: src/core/gpulogger.cc:694
 msgid "  Decodes to an empty fill: nothing written"
 msgstr ""
 
-#: src/core/gpulogger.cc:580
+#: src/core/gpulogger.cc:723
 #, c-format
 msgid "Texture Page X: %i, Texture Page Y: %i"
 msgstr "Página X de texturas: %i, página Y de texturas: %i"
 
-#: src/core/gpulogger.cc:581
+#: src/core/gpulogger.cc:724
 msgid "Blending:"
 msgstr "Mezcla:"
 
-#: src/core/gpulogger.cc:597
+#: src/core/gpulogger.cc:740
 msgid "Texture depth:"
 msgstr "Profundidad de color de textura:"
 
-#: src/core/gpulogger.cc:601
+#: src/core/gpulogger.cc:744
 msgid "4 bits"
 msgstr "4 bits"
 
-#: src/core/gpulogger.cc:604
+#: src/core/gpulogger.cc:747
 msgid "8 bits"
 msgstr "8 bits"
 
-#: src/core/gpulogger.cc:607
+#: src/core/gpulogger.cc:750
 msgid "16 bits"
 msgstr "16 bits"
 
-#: src/core/gpulogger.cc:614
+#: src/core/gpulogger.cc:757
 #, c-format
 msgid "Dithering: %s"
 msgstr "Tramado: %s"
 
-#: src/core/gpulogger.cc:614 src/core/gpulogger.cc:630
-#: src/core/gpulogger.cc:699 src/core/gpulogger.cc:712
+#: src/core/gpulogger.cc:757 src/core/gpulogger.cc:773
+#: src/core/gpulogger.cc:842 src/core/gpulogger.cc:855
 msgid "No"
 msgstr "No"
 
-#: src/core/gpulogger.cc:614 src/core/gpulogger.cc:630
-#: src/core/gpulogger.cc:699 src/core/gpulogger.cc:712
+#: src/core/gpulogger.cc:757 src/core/gpulogger.cc:773
+#: src/core/gpulogger.cc:842 src/core/gpulogger.cc:855
 msgid "Yes"
 msgstr "Sí"
 
-#: src/core/gpulogger.cc:630
+#: src/core/gpulogger.cc:773
 #, c++-format
 msgid "Set: {}, Check: {}"
 msgstr "  Activo: {}, comprobar: {}"
 
-#: src/core/gpulogger.cc:639
+#: src/core/gpulogger.cc:782
 #, fuzzy
 msgid "Upper bank closed"
 msgstr "Abrir y volver a cerrar tapa de disco"
 
-#: src/core/gpulogger.cc:639
+#: src/core/gpulogger.cc:782
 msgid "Upper bank open"
 msgstr ""
 
-#: src/core/gpulogger.cc:645
+#: src/core/gpulogger.cc:788
 msgid "Display Enabled"
 msgstr "Mostrar activados"
 
-#: src/core/gpulogger.cc:647
+#: src/core/gpulogger.cc:790
 msgid "Display Disabled"
 msgstr "Mostrar desactivados"
 
-#: src/core/gpulogger.cc:654
+#: src/core/gpulogger.cc:797
 msgid "DMA Off"
 msgstr "DMA desactivado"
 
-#: src/core/gpulogger.cc:657
+#: src/core/gpulogger.cc:800
 msgid "FIFO Query"
 msgstr "Consulta FIFO"
 
-#: src/core/gpulogger.cc:660
+#: src/core/gpulogger.cc:803
 msgid "DMA Read"
 msgstr "Lectura del DMA"
 
-#: src/core/gpulogger.cc:663
+#: src/core/gpulogger.cc:806
 msgid "DMA Write"
 msgstr "Escritura al DMA"
 
-#: src/core/gpulogger.cc:677
+#: src/core/gpulogger.cc:820
 msgid "Horizontal resolution:"
 msgstr "Resolución horizontal:"
 
-#: src/core/gpulogger.cc:699
+#: src/core/gpulogger.cc:842
 #, c-format
 msgid "Extended width mode: %s"
 msgstr "Modo de ancho extendido: %s"
 
-#: src/core/gpulogger.cc:700
+#: src/core/gpulogger.cc:843
 msgid "Vertical resolution:"
 msgstr "Resolución vertical:"
 
-#: src/core/gpulogger.cc:710
+#: src/core/gpulogger.cc:853
 #, c-format
 msgid "Output mode: %s"
 msgstr "Modo de salida: %s"
 
-#: src/core/gpulogger.cc:711 src/gpu/soft/gpu.cc:341
+#: src/core/gpulogger.cc:854 src/gpu/soft/gpu.cc:341
 msgid "15 bits"
 msgstr "15 bits"
 
-#: src/core/gpulogger.cc:711 src/gpu/soft/gpu.cc:341
+#: src/core/gpulogger.cc:854 src/gpu/soft/gpu.cc:341
 msgid "24 bits"
 msgstr "24 bits"
 
-#: src/core/gpulogger.cc:711
+#: src/core/gpulogger.cc:854
 #, c-format
 msgid "Display depth: %s"
 msgstr "Profundidad de colores de imagen: %s"
 
-#: src/core/gpulogger.cc:712
+#: src/core/gpulogger.cc:855
 #, c-format
 msgid "Interlaced: %s"
 msgstr "Entrelazado: %s"
 
-#: src/core/gpulogger.cc:718
+#: src/core/gpulogger.cc:861
 msgid "Texture Window"
 msgstr "Ventana de texturas"
 
-#: src/core/gpulogger.cc:721
+#: src/core/gpulogger.cc:864
 msgid "Draw Area Start"
 msgstr "Inicio de área de dibujado"
 
-#: src/core/gpulogger.cc:724
+#: src/core/gpulogger.cc:867
 msgid "Draw Area End"
 msgstr "Fin de área de dibujado"
 
-#: src/core/gpulogger.cc:727
+#: src/core/gpulogger.cc:870
 msgid "Draw Offset"
 msgstr "Desplazamiento de dibujado"
 
-#: src/core/gpulogger.cc:730
+#: src/core/gpulogger.cc:873
 #, fuzzy
 msgid "GPU Type"
 msgstr "Tipo"
 
-#: src/core/gpulogger.cc:733 src/gui/widgets/breakpoints.cc:53
+#: src/core/gpulogger.cc:876 src/gui/widgets/breakpoints.cc:53
 msgid "Unknown"
 msgstr "Elemento desconocido"
 
@@ -623,7 +655,7 @@ msgstr ""
 "Un hardware real no tendría un valor predeterminado y lo descodificaría en "
 "gris plano, hay que enviar MDEC(3) antes de MDEC(1).\n"
 
-#: src/core/memorycard.cc:167
+#: src/core/memorycard.cc:174
 #, c-format
 msgid ""
 "PocketStation: kernel image %s could not be opened; device not started.\n"
@@ -631,7 +663,7 @@ msgstr ""
 "PocketStation: no se ha podido abrir la imagen del kernel %s; no se ha "
 "iniciado el dispositivo.\n"
 
-#: src/core/memorycard.cc:182
+#: src/core/memorycard.cc:189
 #, c-format
 msgid ""
 "PocketStation: kernel image %s is %zu bytes, expected 16384; device not "
@@ -640,46 +672,28 @@ msgstr ""
 "PocketStation: la imagen del kernel %s ocupa %zu bytes y se esperaban 16384; "
 "no se ha iniciado el dispositivo.\n"
 
-#: src/core/memorycard.cc:222
-#, c-format
-msgid ""
-"PocketStation: the savestate has a device in slot %i, but that slot has "
-"none.\n"
-msgstr ""
-"PocketStation: el estado de guardado tiene un dispositivo en la ranura %i, "
-"pero esa ranura está vacía.\n"
-
-#: src/core/memorycard.cc:228
-#, c-format
-msgid ""
-"PocketStation: the device state in this savestate is not one this build "
-"reads.\n"
-msgstr ""
-"PocketStation: el estado del dispositivo almacenado en este estado de "
-"guardado no se corresponde con el de esta compilación.\n"
-
-#: src/core/memorycard.cc:609
+#: src/core/memorycard.cc:579
 #, c-format
 msgid "The memory card %s doesn't exist - creating it\n"
 msgstr "La Memory Card %s no existe, creando una nueva.\n"
 
-#: src/core/memorycard.cc:616
+#: src/core/memorycard.cc:586
 #, c-format
 msgid "Memory card %s failed to load: %s\n"
 msgstr "Error al cargar Memory Card %s: %s\n"
 
-#: src/core/memorycard.cc:621
+#: src/core/memorycard.cc:591
 #, c-format
 msgid "Loading memory card %s\n"
 msgstr "Cargando Memory Card %s\n"
 
-#: src/core/memorycard.cc:634
+#: src/core/memorycard.cc:604
 #, c-format
 msgid "Memory card %s failed to load: short read (%zu of %zu bytes)\n"
 msgstr ""
 "Error al cargar Memory Card %s: lectura demasiado corta (%zu de %zu bytes)\n"
 
-#: src/core/memorycard.cc:670
+#: src/core/memorycard.cc:640
 #, c-format
 msgid "Saving memory card %s\n"
 msgstr "Guardando Memory Card %s\n"
@@ -810,8 +824,8 @@ msgstr "Tecla de teclado desconocida: {}"
 msgid "Keyboard {}"
 msgstr "Teclado {}"
 
-#: src/core/pad.cc:1516 src/gui/widgets/emulation-config.cc:140
-#: src/gui/widgets/gpulogger.cc:274
+#: src/core/pad.cc:1516 src/gui/widgets/emulation-config.cc:145
+#: src/gui/widgets/gpulogger.cc:304
 msgid "Auto"
 msgstr "Elegir automáticamente"
 
@@ -937,6 +951,15 @@ msgstr "Lectura desconocida de 8 bits en EXP1/PIO: %8.8lx\n"
 msgid "Unknown 8-bit write in EXP1/PIO: %8.8lx\n"
 msgstr "Escritura desconocida de 8 bits en EXP1/PIO: %8.8lx\n"
 
+#: src/core/psxemulator.cc:494
+msgid "The dynarec does not check the stack bounds the guest has set.\n"
+msgstr ""
+
+#: src/core/psxemulator.cc:501 src/core/r3000a.cc:67
+#, c-format
+msgid "CPU type: %s\n"
+msgstr "Tipo de CPU: %s\n"
+
 #: src/core/psxhw.cc:513
 #, c-format
 msgid "Called msanGetChainPtr with invalid header pointer %8.8lx\n"
@@ -991,12 +1014,12 @@ msgstr "Dirección 0x%08x no alineada en SH de 0x%08x\n"
 msgid "Unaligned address 0x%08x in SW from 0x%08x\n"
 msgstr "Dirección 0x%08x no alineada en SW de 0x%08x\n"
 
-#: src/core/psxinterpreter.cc:841 src/core/r3000a.cc:649
+#: src/core/psxinterpreter.cc:841 src/core/r3000a.cc:655
 #, c-format
 msgid "Instruction bus error from 0x%08x\n"
 msgstr ""
 
-#: src/core/psxinterpreter.cc:845 src/core/r3000a.cc:652
+#: src/core/psxinterpreter.cc:845 src/core/r3000a.cc:658
 #, c-format
 msgid "Encountered reserved opcode from 0x%08x, firing an exception\n"
 msgstr "Encontrado un opcode reservado en 0x%08x, provocando excepción.\n"
@@ -1015,7 +1038,7 @@ msgstr ""
 msgid "Attempted to access COP3 from 0x%08x. Ignored\n"
 msgstr "Se ha intentado acceder a COP3 desde 0x%08x. Ignorando.\n"
 
-#: src/core/psxinterpreter.h:410
+#: src/core/psxinterpreter.h:436
 #, c-format
 msgid ""
 "%s at 0x%08x reads GTE %s register %u as 0x%08x, before a write making it "
@@ -1214,22 +1237,17 @@ msgstr "Puntero no válido transmitido a MsanRealloc: %08x\n"
 msgid "Unregistered msan chain header at %08x\n"
 msgstr "Cabecera de cadena msan sin registrar en %08x\n"
 
-#: src/core/r3000a.cc:51
+#: src/core/r3000a.cc:56
 #, c-format
 msgid "PCSX-Redux booting\n"
 msgstr "Arrancando PCSX-Redux\n"
 
-#: src/core/r3000a.cc:52
+#: src/core/r3000a.cc:57
 #, c-format
 msgid "Copyright (C) 2019-%i PCSX-Redux authors\n"
 msgstr "Copyright (C) 2019-%i los autores de PCSX-Redux\n"
 
-#: src/core/r3000a.cc:62
-#, c-format
-msgid "CPU type: %s\n"
-msgstr "Tipo de CPU: %s\n"
-
-#: src/core/r3000a.cc:69
+#: src/core/r3000a.cc:74
 #, c-format
 msgid ""
 "Stack %s: instruction at 0x%08x moved $sp to 0x%08x, outside [0x%08x, "
@@ -1237,15 +1255,15 @@ msgid ""
 msgstr ""
 "%s de pila: instrucción en 0x%08x ha sacado $sp a 0x%08x [0x%08x, 0x%08x]\n"
 
-#: src/core/r3000a.cc:70
+#: src/core/r3000a.cc:75
 msgid "overflow"
 msgstr "Desbordamiento"
 
-#: src/core/r3000a.cc:70
+#: src/core/r3000a.cc:75
 msgid "underflow"
 msgstr "Subdesbordamiento"
 
-#: src/core/r3000a.cc:131
+#: src/core/r3000a.cc:136
 #, c-format
 msgid ""
 "Heap over stack: memory at [0x%08x, 0x%08x] is allocated, inside stack "
@@ -1255,7 +1273,7 @@ msgstr ""
 "dentro de los límites del montón [0x%08x, 0x%08x], se ha visto cuando la "
 "instrucción de 0x%08x ha movido $sp\n"
 
-#: src/core/r3000a.h:828
+#: src/core/r3000a.h:857
 #, fuzzy, c-format
 msgid "Jump to unaligned address 0x%08x\n"
 msgstr "Dirección 0x%08x no alineada en LH de 0x%08x\n"
@@ -1296,10 +1314,28 @@ msgstr ""
 "Sesión TCP del SIO1 cerrada por una conexión inestable.\n"
 "Reinicia el servidor o el cliente SIO1 y vuelve a intentarlo."
 
-#: src/core/sstate.cc:127
+#: src/core/sstate.cc:128
 #, c-format
 msgid "The save state carries a different BIOS: %s replaces %s.\n"
 msgstr ""
+
+#: src/core/sstate.cc:815
+#, c-format
+msgid ""
+"PocketStation: the savestate has a device in slot %i, but that slot has "
+"none.\n"
+msgstr ""
+"PocketStation: el estado de guardado tiene un dispositivo en la ranura %i, "
+"pero esa ranura está vacía.\n"
+
+#: src/core/sstate.cc:821
+#, c-format
+msgid ""
+"PocketStation: the device state in this savestate is not one this build "
+"reads.\n"
+msgstr ""
+"PocketStation: el estado del dispositivo almacenado en este estado de "
+"guardado no se corresponde con el de esta compilación.\n"
 
 #: src/core/web-server.cc:866
 #, c-format
@@ -1403,7 +1439,7 @@ msgstr "no"
 msgid "enabled"
 msgstr "sí"
 
-#: src/gpu/soft/gpu.cc:347 src/gui/widgets/gpulogger.cc:274
+#: src/gpu/soft/gpu.cc:347 src/gui/widgets/gpulogger.cc:304
 msgid "Display area"
 msgstr "Área de visualización"
 
@@ -1672,7 +1708,7 @@ msgstr "Reinicio rápido"
 msgid "Hard Reset"
 msgstr "Reinicio completo"
 
-#: src/gui/gui-menubar.cc:172 src/gui/widgets/gpudump.cc:138
+#: src/gui/gui-menubar.cc:172 src/gui/widgets/gpudump.cc:139
 msgid "Rewind"
 msgstr "Rebobinado"
 
@@ -1729,7 +1765,7 @@ msgstr "SPU"
 msgid "PIO Cartridge"
 msgstr "Cartucho PIO"
 
-#: src/gui/gui-menubar.cc:237 src/gui/gui.cc:1461
+#: src/gui/gui-menubar.cc:237 src/gui/gui.cc:1466
 msgid "Network"
 msgstr "Red"
 
@@ -1787,10 +1823,11 @@ msgid "Show DynaRec Disassembly"
 msgstr "Mostrar desensamblador del DynaRec"
 
 #: src/gui/gui-menubar.cc:280
+#, fuzzy
 msgid ""
 "DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling "
 "[Dynarec CPU]\n"
-"in Configuration->Emulation, restart PCSX-Redux, then try again."
+"in Configuration->Emulation first."
 msgstr ""
 "El desensamblador del DynaRec no se encuentra disponible\n"
 "en el modo de CPU interpretada. Prueba a activar\n"
@@ -1955,7 +1992,7 @@ msgstr "Eventos del kernel"
 msgid "Kernel Handlers"
 msgstr "Controladores del kernel"
 
-#: src/gui/gui-menubar.cc:369 src/gui/gui.cc:1376
+#: src/gui/gui-menubar.cc:369 src/gui/gui.cc:1381
 msgid "Kernel Calls"
 msgstr "Llamadas al kernel"
 
@@ -1999,7 +2036,7 @@ msgstr "Mostrar demostración de ImPlot"
 msgid "Show UvFile information"
 msgstr "Mostrar información de UvFile"
 
-#: src/gui/gui-menubar.cc:394 src/gui/gui.cc:1430
+#: src/gui/gui-menubar.cc:394 src/gui/gui.cc:1435
 msgid "About"
 msgstr "Acerca de"
 
@@ -2064,9 +2101,9 @@ msgstr ""
 msgid "Reset and reboot"
 msgstr "Restablecer y reiniciar"
 
-#: src/gui/gui-menubar.cc:440 src/gui/gui.cc:1793
+#: src/gui/gui-menubar.cc:440 src/gui/gui.cc:1798
 #: src/gui/widgets/assembly.cc:1134 src/gui/widgets/dalos.cc:636
-#: src/gui/widgets/gpudump.cc:101 src/gui/widgets/sio1.cc:202
+#: src/gui/widgets/gpudump.cc:102 src/gui/widgets/sio1.cc:202
 #: src/gui/widgets/updater.cc:176
 msgid "Cancel"
 msgstr "Cancelar"
@@ -2117,11 +2154,11 @@ msgstr "Abrir binario"
 msgid "Open Archive"
 msgstr "Abrir archivo"
 
-#: src/gui/gui.cc:395
+#: src/gui/gui.cc:396
 msgid "One argument needed to the setText* functions"
 msgstr "Necesario un argumento para las funciones setText*"
 
-#: src/gui/gui.cc:413
+#: src/gui/gui.cc:414
 msgid ""
 "The argument to the setText* functions need to be convertible to a string, "
 "or be a File object"
@@ -2129,17 +2166,17 @@ msgstr ""
 "El argumento de las funciones setText* debe ser convertible a una cadena de "
 "texto o ser un objeto de Archivo"
 
-#: src/gui/gui.cc:418
+#: src/gui/gui.cc:419
 #, c++-format
 msgid "Error compiling new shader code: {}"
 msgstr "Error al compilar el código del shader nuevo: {}"
 
-#: src/gui/gui.cc:559
+#: src/gui/gui.cc:560
 #, c++-format
 msgid "This state uses a different BIOS: {} replaces {}"
 msgstr ""
 
-#: src/gui/gui.cc:804
+#: src/gui/gui.cc:805
 msgid ""
 "Warning: OpenGL error reporting disabled. See About dialog for more "
 "information.\n"
@@ -2147,197 +2184,197 @@ msgstr ""
 "Aviso: se han desactivado los informes de errores de OpenGL. Para más "
 "información, ve a la ventana Acerca de.\n"
 
-#: src/gui/gui.cc:815
+#: src/gui/gui.cc:816
 msgid "Main VRAM Viewer"
 msgstr "Visualizador de VRAM principal"
 
-#: src/gui/gui.cc:816
+#: src/gui/gui.cc:817
 msgid "CLUT VRAM selector"
 msgstr "Selector de CLUT de la VRAM"
 
-#: src/gui/gui.cc:821
+#: src/gui/gui.cc:822
 msgid "Vram Viewer #"
 msgstr "Visualizador de VRAM "
 
-#: src/gui/gui.cc:1352
+#: src/gui/gui.cc:1357
 msgid "Logs"
 msgstr "Registros"
 
-#: src/gui/gui.cc:1358
+#: src/gui/gui.cc:1363
 msgid "Lua Console"
 msgstr "Consola Lua"
 
-#: src/gui/gui.cc:1364
+#: src/gui/gui.cc:1369
 msgid "Lua Inspector"
 msgstr "Inspector de Lua"
 
-#: src/gui/gui.cc:1367
+#: src/gui/gui.cc:1372
 msgid "Lua Editor"
 msgstr "Editor de Lua"
 
-#: src/gui/gui.cc:1370
+#: src/gui/gui.cc:1375
 msgid "Kernel events"
 msgstr "Eventos del kernel"
 
-#: src/gui/gui.cc:1373
+#: src/gui/gui.cc:1378
 msgid "Kernel handlers"
 msgstr "Controladores del kernel"
 
-#: src/gui/gui.cc:1379
+#: src/gui/gui.cc:1384
 msgid "Callstacks"
 msgstr "Pilas de llamadas"
 
-#: src/gui/gui.cc:1382
+#: src/gui/gui.cc:1387
 msgid "Profiler"
 msgstr "Generador de perfiles"
 
-#: src/gui/gui.cc:1388
+#: src/gui/gui.cc:1393
 msgid "Memory Card Manager"
 msgstr "Administrador de Memory Cards"
 
-#: src/gui/gui.cc:1392 src/gui/widgets/registers.cc:103
+#: src/gui/gui.cc:1397 src/gui/widgets/registers.cc:103
 msgid "Registers"
 msgstr "Registros"
 
-#: src/gui/gui.cc:1396
+#: src/gui/gui.cc:1401
 msgid "Assembly"
 msgstr "Ensamblador"
 
-#: src/gui/gui.cc:1400
+#: src/gui/gui.cc:1405
 msgid "DynaRec Disassembler"
 msgstr "Desensamblador del DynaRec"
 
-#: src/gui/gui.cc:1403
+#: src/gui/gui.cc:1408
 msgid "CPU Trace"
 msgstr "Seguimiento de CPU"
 
-#: src/gui/gui.cc:1404
+#: src/gui/gui.cc:1409
 msgid "Hardware Events"
 msgstr "Eventos de hardware"
 
-#: src/gui/gui.cc:1407 src/gui/widgets/typed_debugger.cc:854
+#: src/gui/gui.cc:1412 src/gui/widgets/typed_debugger.cc:854
 #: src/gui/widgets/typed_debugger.cc:897 src/gui/widgets/typed_debugger.cc:950
 msgid "Breakpoints"
 msgstr "Puntos de interrupción"
 
-#: src/gui/gui.cc:1411
+#: src/gui/gui.cc:1416
 msgid "Patches"
 msgstr "Parches"
 
-#: src/gui/gui.cc:1415
+#: src/gui/gui.cc:1420
 msgid "Named Save States"
 msgstr "Estados de guardado con nombres"
 
-#: src/gui/gui.cc:1419 src/gui/widgets/memory_observer.cc:476
+#: src/gui/gui.cc:1424 src/gui/widgets/memory_observer.cc:476
 #: src/gui/widgets/memory_observer.cc:482
 msgid "Memory Observer"
 msgstr "Observador de memoria"
 
-#: src/gui/gui.cc:1423
+#: src/gui/gui.cc:1428
 msgid "MSAN Viewer"
 msgstr "Visualizador de MSAN"
 
-#: src/gui/gui.cc:1427 src/gui/widgets/typed_debugger.cc:1047
+#: src/gui/gui.cc:1432 src/gui/widgets/typed_debugger.cc:1047
 msgid "Typed Debugger"
 msgstr "Depurador con tipos"
 
-#: src/gui/gui.cc:1434
+#: src/gui/gui.cc:1439
 msgid "Output Video"
 msgstr "Salida de vídeo"
 
-#: src/gui/gui.cc:1439
+#: src/gui/gui.cc:1444
 msgid "Offscreen Render"
 msgstr "Renderizado de elementos fuera de pantalla"
 
-#: src/gui/gui.cc:1445
+#: src/gui/gui.cc:1450
 msgid "PIO Cartridge Configuration"
 msgstr "Configuración del cartucho PIO"
 
-#: src/gui/gui.cc:1449
+#: src/gui/gui.cc:1454
 msgid "HW Registers"
 msgstr "Registros de HW"
 
-#: src/gui/gui.cc:1453
+#: src/gui/gui.cc:1458
 msgid "SIO1 Debug"
 msgstr "Depurador de SIO1"
 
-#: src/gui/gui.cc:1457
+#: src/gui/gui.cc:1462
 msgid "ISO Browser"
 msgstr "Explorador de ISO"
 
-#: src/gui/gui.cc:1463
+#: src/gui/gui.cc:1468
 msgid "Dalos Canvas"
 msgstr "Lienzo de Dalos"
 
-#: src/gui/gui.cc:1474
+#: src/gui/gui.cc:1479
 msgid "GPU Logger"
 msgstr "Registro de GPU"
 
-#: src/gui/gui.cc:1475
+#: src/gui/gui.cc:1480
 msgid "GPU Dump"
 msgstr "Volcado de GPU"
 
-#: src/gui/gui.cc:1478
+#: src/gui/gui.cc:1483
 msgid "SPU Logger"
 msgstr "Registro de SPU"
 
-#: src/gui/gui.cc:1480
+#: src/gui/gui.cc:1485
 msgid "SPU Samples"
 msgstr "Muestras de SPU"
 
-#: src/gui/gui.cc:1482
+#: src/gui/gui.cc:1487
 msgid "PSYQo Heap Viewer"
 msgstr "Visualizador del montón de PSYQo"
 
-#: src/gui/gui.cc:1483
+#: src/gui/gui.cc:1488
 msgid "PSYQo Scope Profiler"
 msgstr "Generador de perfiles de ámbito de PSYQo"
 
-#: src/gui/gui.cc:1484
+#: src/gui/gui.cc:1489
 msgid "Allocator Tracker"
 msgstr "Rastreador de asignaciones"
 
-#: src/gui/gui.cc:1493
+#: src/gui/gui.cc:1498
 msgid "PocketStation LCD"
 msgstr "Pantalla LCD de PocketStation"
 
-#: src/gui/gui.cc:1592
+#: src/gui/gui.cc:1597
 msgid "Unknown controller"
 msgstr "Mando desconocido"
 
-#: src/gui/gui.cc:1594
+#: src/gui/gui.cc:1599
 #, c++-format
 msgid "Controller connected: {} (port {})"
 msgstr "Mando conectado: {} (puerto {})"
 
-#: src/gui/gui.cc:1595
+#: src/gui/gui.cc:1600
 #, c++-format
 msgid "Controller disconnected: {} (port {})"
 msgstr "Mando desconectado: {} (puerto {})"
 
-#: src/gui/gui.cc:1599
+#: src/gui/gui.cc:1604
 #, c++-format
 msgid "Controller connected: {}"
 msgstr "Mando conectado: {}"
 
-#: src/gui/gui.cc:1599
+#: src/gui/gui.cc:1604
 #, c++-format
 msgid "Controller disconnected: {}"
 msgstr "Mando desconectado: {}"
 
-#: src/gui/gui.cc:1774
+#: src/gui/gui.cc:1779
 msgid "Which disc?"
 msgstr ""
 
-#: src/gui/gui.cc:1779
+#: src/gui/gui.cc:1784
 msgid "There are several discs in this archive."
 msgstr ""
 
-#: src/gui/gui.cc:1792
+#: src/gui/gui.cc:1797
 msgid "The others are in the menu File, Discs."
 msgstr ""
 
-#: src/gui/gui.cc:1812
+#: src/gui/gui.cc:1817
 msgid "Discs"
 msgstr ""
 
@@ -2554,7 +2591,7 @@ msgid "Pause"
 msgstr "Pausar"
 
 #: src/gui/widgets/assembly.cc:539 src/gui/widgets/assembly.cc:619
-#: src/gui/widgets/gpulogger.cc:197
+#: src/gui/widgets/gpulogger.cc:201
 msgctxt "Emulation"
 msgid "Resume"
 msgstr "Reanudar"
@@ -2619,7 +2656,7 @@ msgstr ""
 msgid "Columns"
 msgstr "Columnas"
 
-#: src/gui/widgets/assembly.cc:594 src/gui/widgets/emulation-config.cc:225
+#: src/gui/widgets/assembly.cc:594 src/gui/widgets/emulation-config.cc:230
 msgid "Enable Debugger"
 msgstr "Activar depurador"
 
@@ -2772,14 +2809,15 @@ msgstr "Ensamblar código para la dirección 0x%08x:"
 #. Clear items button
 #: src/gui/widgets/assembly.cc:1169 src/gui/widgets/call_profiler.cc:57
 #: src/gui/widgets/console.cc:39 src/gui/widgets/cputrace.cc:56
-#: src/gui/widgets/dynarec_disassembly.cc:162 src/gui/widgets/hwevents.cc:51
-#: src/gui/widgets/log.cc:128 src/gui/widgets/pio-cart.cc:41
-#: src/gui/widgets/spulogger.cc:34 src/gui/widgets/typed_debugger.cc:823
+#: src/gui/widgets/dynarec_disassembly.cc:162 src/gui/widgets/gpulogger.cc:547
+#: src/gui/widgets/hwevents.cc:51 src/gui/widgets/log.cc:128
+#: src/gui/widgets/pio-cart.cc:41 src/gui/widgets/spulogger.cc:34
+#: src/gui/widgets/typed_debugger.cc:823
 msgid "Clear"
 msgstr "Borrar"
 
 #: src/gui/widgets/assembly.cc:1171 src/gui/widgets/dynarec_disassembly.cc:145
-#: src/gui/widgets/gpudump.cc:116
+#: src/gui/widgets/gpudump.cc:117
 msgid "Close"
 msgstr "Cerrar"
 
@@ -3081,7 +3119,7 @@ msgstr ""
 
 #: src/gui/widgets/cdrom-viewer.cc:377 src/gui/widgets/cdrom-viewer.cc:428
 #: src/gui/widgets/cdrom-viewer.cc:429 src/gui/widgets/cdrom-viewer.cc:449
-#: src/gui/widgets/gpulogger.cc:163
+#: src/gui/widgets/gpulogger.cc:172
 msgid "None"
 msgstr "Ninguno"
 
@@ -3107,7 +3145,7 @@ msgstr "Abrir tapa de disco"
 msgid "Motor"
 msgstr ""
 
-#: src/gui/widgets/cdrom-viewer.cc:392 src/gui/widgets/gpulogger.cc:263
+#: src/gui/widgets/cdrom-viewer.cc:392 src/gui/widgets/gpulogger.cc:293
 #: src/gui/widgets/pio-cart.cc:53 src/gui/widgets/vram-viewer.cc:661
 msgid "Off"
 msgstr "Apagado"
@@ -3664,11 +3702,12 @@ msgid "Dynarec CPU"
 msgstr "CPU DynaRec"
 
 #: src/gui/widgets/emulation-config.cc:73
+#, fuzzy
 msgid ""
 "Activates the dynamic recompiler CPU core.\n"
 "It is significantly faster than the interpreted CPU,\n"
 "however it doesn't play nicely with the debugger.\n"
-"Changing this setting requires a reboot to take effect.\n"
+"Changing this setting takes effect right away.\n"
 "The dynarec core isn't available for all CPUs, so\n"
 "this setting may not have any effect for you."
 msgstr ""
@@ -3752,10 +3791,22 @@ msgid ""
 msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:107
+msgid "CPU bus timing"
+msgstr ""
+
+#: src/gui/widgets/emulation-config.cc:108
+msgid ""
+"Models what instructions cost on hardware: i-cache\n"
+"misses, loads and stores, instead of a flat cost per\n"
+"instruction. Interpreter only. It can change the\n"
+"timing of games."
+msgstr ""
+
+#: src/gui/widgets/emulation-config.cc:112
 msgid "2MB VRAM"
 msgstr "2 MB de VRAM"
 
-#: src/gui/widgets/emulation-config.cc:108
+#: src/gui/widgets/emulation-config.cc:113
 msgid ""
 "Emulates a console fitted with 2MB of VRAM\n"
 "instead of the stock 1MB, exposing the upper bank through\n"
@@ -3770,15 +3821,15 @@ msgstr ""
 "algunas placas de arcade. Es necesario reiniciar\n"
 "tras cambiar esta opción."
 
-#: src/gui/widgets/emulation-config.cc:117
+#: src/gui/widgets/emulation-config.cc:122
 msgid "Rewind capture interval (frames; 0 = disabled)"
 msgstr "Intervalo de capturas de rebobinado (en fotogramas, 0 = desactivar)"
 
-#: src/gui/widgets/emulation-config.cc:122
+#: src/gui/widgets/emulation-config.cc:127
 msgid "Rewind history depth (snapshots)"
 msgstr "Profundidad del historial de rebobinado (en capturas)"
 
-#: src/gui/widgets/emulation-config.cc:126
+#: src/gui/widgets/emulation-config.cc:131
 msgid ""
 "Captures an in-memory save state every N frames\n"
 "and keeps the last M of them; press Backspace (or\n"
@@ -3796,23 +3847,23 @@ msgstr ""
 "aproximado es del valor de la profundidad * 18 MB.\n"
 "Introduce 0 para desactivar esta característica."
 
-#: src/gui/widgets/emulation-config.cc:140
+#: src/gui/widgets/emulation-config.cc:145
 msgid "NTSC"
 msgstr "NTSC"
 
-#: src/gui/widgets/emulation-config.cc:140
+#: src/gui/widgets/emulation-config.cc:145
 msgid "PAL"
 msgstr "PAL"
 
-#: src/gui/widgets/emulation-config.cc:143
+#: src/gui/widgets/emulation-config.cc:148
 msgid "System Type"
 msgstr "Tipo de sistema"
 
-#: src/gui/widgets/emulation-config.cc:162
+#: src/gui/widgets/emulation-config.cc:167
 msgid "Fast boot"
 msgstr "Arranque rápido"
 
-#: src/gui/widgets/emulation-config.cc:163
+#: src/gui/widgets/emulation-config.cc:168
 msgid ""
 "This will cause the BIOS to skip the shell,\n"
 "which may include additional checks.\n"
@@ -3824,11 +3875,11 @@ msgstr ""
 "También reducirá considerablemente\n"
 "el tiempo de arranque al no mostrar el logotipo."
 
-#: src/gui/widgets/emulation-config.cc:168
+#: src/gui/widgets/emulation-config.cc:173
 msgid "Randomize CD-ROM timings"
 msgstr "Aleatorizar sincronización del CD-ROM"
 
-#: src/gui/widgets/emulation-config.cc:169
+#: src/gui/widgets/emulation-config.cc:174
 msgid ""
 "The CD-ROM drive timings carry a small\n"
 "amount of jitter, like a real drive. By default\n"
@@ -3844,12 +3895,12 @@ msgstr ""
 "opción, se elegirá una secuencia distinta cada vez\n"
 "que se encienda la consola."
 
-#: src/gui/widgets/emulation-config.cc:174
+#: src/gui/widgets/emulation-config.cc:179
 #, fuzzy
 msgid "Strict hardware"
 msgstr "Otro hardware"
 
-#: src/gui/widgets/emulation-config.cc:175
+#: src/gui/widgets/emulation-config.cc:180
 msgid ""
 "Makes the emulator fail where a real console\n"
 "fails, so that a game's error handling gets\n"
@@ -3857,49 +3908,49 @@ msgid ""
 "only apply while this is on."
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:181
+#: src/gui/widgets/emulation-config.cc:186
 msgid "CD-ROM read error rate (1 in N sectors; 0 = off)"
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:183
+#: src/gui/widgets/emulation-config.cc:188
 msgid ""
 "Treats each data sector the drive reads as\n"
 "unreadable with a probability of 1 in N, like a\n"
 "scratched or badly burned disc. 0 disables it."
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:186
+#: src/gui/widgets/emulation-config.cc:191
 #, fuzzy
 msgid "CD-ROM read error seed"
 msgstr "Editor de shaders del CD-ROM"
 
-#: src/gui/widgets/emulation-config.cc:188
+#: src/gui/widgets/emulation-config.cc:193
 msgid ""
 "The same seed and the same sequence of reads\n"
 "pick the same sectors, so a failing run replays."
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:193
+#: src/gui/widgets/emulation-config.cc:198
 msgid "BIOS file"
 msgstr "Archivo de BIOS"
 
-#: src/gui/widgets/emulation-config.cc:199
+#: src/gui/widgets/emulation-config.cc:204
 msgid "(settings folder)"
 msgstr "(carpeta de configuración)"
 
-#: src/gui/widgets/emulation-config.cc:203 src/gui/widgets/free-camera.cc:38
+#: src/gui/widgets/emulation-config.cc:208 src/gui/widgets/free-camera.cc:38
 msgid "Reset"
 msgstr "Reiniciar"
 
-#: src/gui/widgets/emulation-config.cc:221
+#: src/gui/widgets/emulation-config.cc:226
 msgid "Screenshot folder"
 msgstr "Carpeta de capturas de pantalla"
 
-#: src/gui/widgets/emulation-config.cc:223
+#: src/gui/widgets/emulation-config.cc:228
 msgid "Save state folder"
 msgstr "Carpeta de estados de guardado"
 
-#: src/gui/widgets/emulation-config.cc:232
+#: src/gui/widgets/emulation-config.cc:237
 msgid ""
 "This will enable the usage of various breakpoints\n"
 "throughout the execution of mips code. Enabling this\n"
@@ -3909,11 +3960,11 @@ msgstr ""
 "de interrupción durante la ejecución del código MIPS.\n"
 "Podría ralentizar la emulación en gran medida."
 
-#: src/gui/widgets/emulation-config.cc:235
+#: src/gui/widgets/emulation-config.cc:240
 msgid "Catch stale GTE reads"
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:237
+#: src/gui/widgets/emulation-config.cc:242
 msgid ""
 "Logs an MFC2, CFC2 or SWC2 that reads a GTE register\n"
 "too soon after a write to it, which on the console\n"
@@ -3921,11 +3972,11 @@ msgid ""
 "enabled. Requires the interpreter."
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:241
+#: src/gui/widgets/emulation-config.cc:246
 msgid "Modchip in the CD-ROM drive"
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:243
+#: src/gui/widgets/emulation-config.cc:248
 msgid ""
 "Some games look for a modchip by asking the drive how\n"
 "often it saw the license string. This makes the drive\n"
@@ -3933,22 +3984,22 @@ msgid ""
 "checks. All discs work either way."
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:247
+#: src/gui/widgets/emulation-config.cc:252
 msgid "Catch expansion port accesses"
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:249
+#: src/gui/widgets/emulation-config.cc:254
 msgid ""
 "Logs reads and writes to the expansion port while no\n"
 "cartridge is connected. Pauses when the debugger is\n"
 "enabled. The BIOS makes some at boot."
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:252
+#: src/gui/widgets/emulation-config.cc:257
 msgid "Protect GPU linked lists until the flip"
 msgstr ""
 
-#: src/gui/widgets/emulation-config.cc:254
+#: src/gui/widgets/emulation-config.cc:259
 msgid ""
 "Pauses when the CPU or a DMA writes to a linked list\n"
 "that was sent to the GPU, until the program flips the\n"
@@ -4046,117 +4097,122 @@ msgstr "Guardar volcado de GPU"
 msgid "Open GPU dump"
 msgstr "Abrir volcado de GPU"
 
-#: src/gui/widgets/gpudump.cc:58
+#: src/gui/widgets/gpudump.cc:59
 msgid "GPU Dump Logger"
 msgstr "Registro del volcado de GPU"
 
-#: src/gui/widgets/gpudump.cc:67
+#: src/gui/widgets/gpudump.cc:68
 msgid "Unable to create the dump file."
 msgstr "No se ha podido crear el archivo de volcado."
 
-#: src/gui/widgets/gpudump.cc:85
+#: src/gui/widgets/gpudump.cc:86
 msgid "Not a GPU dump file."
 msgstr "El archivo no es un volcado de GPU."
 
-#: src/gui/widgets/gpudump.cc:93
+#: src/gui/widgets/gpudump.cc:94
 msgid "Recorder"
 msgstr "Grabador"
 
-#: src/gui/widgets/gpudump.cc:95
+#: src/gui/widgets/gpudump.cc:96
 #, c-format
 msgid "Recording, %llu frames"
 msgstr "Grabando, %llu fotogramas"
 
-#: src/gui/widgets/gpudump.cc:97
+#: src/gui/widgets/gpudump.cc:98
 msgid "Stop recording"
 msgstr "Detener grabación"
 
-#: src/gui/widgets/gpudump.cc:99
+#: src/gui/widgets/gpudump.cc:100
 msgid "Waiting for the next vsync..."
 msgstr "Esperando a la siguiente sincronización vertical..."
 
-#: src/gui/widgets/gpudump.cc:103
+#: src/gui/widgets/gpudump.cc:104
 msgid "Start recording..."
 msgstr "Iniciar grabación..."
 
-#: src/gui/widgets/gpudump.cc:105
+#: src/gui/widgets/gpudump.cc:106
 msgid "The capture starts at the next vsync, with the full VRAM and GPU state."
 msgstr ""
 "Se empezará a capturar el estado completo de la VRAM y de la GPU a partir de "
 "la próxima sincronización vertical."
 
-#: src/gui/widgets/gpudump.cc:112
+#: src/gui/widgets/gpudump.cc:113
 msgid "Player"
 msgstr "Reproductor"
 
-#: src/gui/widgets/gpudump.cc:113
+#: src/gui/widgets/gpudump.cc:114
 msgid "Open dump..."
 msgstr "Abrir volcado..."
 
-#: src/gui/widgets/gpudump.cc:122
+#: src/gui/widgets/gpudump.cc:123
 #, c-format
 msgid "Game ID: %s"
 msgstr "ID de juego: %s"
 
-#: src/gui/widgets/gpudump.cc:123
+#: src/gui/widgets/gpudump.cc:124
 #, c-format
 msgid "Comment: %s"
 msgstr "Comentario: %s"
 
-#: src/gui/widgets/gpudump.cc:127
+#: src/gui/widgets/gpudump.cc:128
 #, c-format
 msgid "Frame %llu"
 msgstr "Fotograma %llu"
 
-#: src/gui/widgets/gpudump.cc:132
+#: src/gui/widgets/gpudump.cc:133
 msgctxt "Playback"
 msgid "Pause"
 msgstr "Pausar"
 
-#: src/gui/widgets/gpudump.cc:132
+#: src/gui/widgets/gpudump.cc:133
 msgctxt "Playback"
 msgid "Play"
 msgstr "Reproducir"
 
-#: src/gui/widgets/gpudump.cc:135
+#: src/gui/widgets/gpudump.cc:136
 msgctxt "Playback"
 msgid "Step"
 msgstr "Avanzar"
 
-#: src/gui/widgets/gpudump.cc:140 src/gui/widgets/spusamples.cc:366
+#: src/gui/widgets/gpudump.cc:141 src/gui/widgets/spusamples.cc:366
 #: src/gui/widgets/spusamples.cc:451
 msgid "Loop"
 msgstr "Bucle"
 
-#: src/gui/widgets/gpudump.cc:142
+#: src/gui/widgets/gpudump.cc:143
 msgid "Logger"
 msgstr "Registro"
 
-#: src/gui/widgets/gpudump.cc:144
+#: src/gui/widgets/gpudump.cc:145
 msgid "Display area only"
 msgstr "Solo el área de visualización"
 
-#: src/gui/widgets/gpudump.cc:147
+#: src/gui/widgets/gpudump.cc:148
 msgid "Zoom"
 msgstr "Zoom"
 
-#: src/gui/widgets/gpulogger.cc:160
+#: src/gui/widgets/gpulogger.cc:88
+#, fuzzy
+msgid "Save GPU frame"
+msgstr "Guardar seguimiento de CPU"
+
+#: src/gui/widgets/gpulogger.cc:169
 msgid "Settings"
 msgstr "Configuración"
 
-#: src/gui/widgets/gpulogger.cc:162
+#: src/gui/widgets/gpulogger.cc:171
 msgid "Color Format"
 msgstr "Formato de color"
 
-#: src/gui/widgets/gpulogger.cc:167
+#: src/gui/widgets/gpulogger.cc:176
 msgid "Expanded"
 msgstr "Expandido"
 
-#: src/gui/widgets/gpulogger.cc:183
+#: src/gui/widgets/gpulogger.cc:193
 msgid "GPU logging"
 msgstr "Registro de GPU"
 
-#: src/gui/widgets/gpulogger.cc:191
+#: src/gui/widgets/gpulogger.cc:195
 msgid ""
 "Logs each frame's draw calls. When enabled, all the commands sent to the GPU "
 "will be logged and displayed here. This will contain only a single frame "
@@ -4167,15 +4223,15 @@ msgstr ""
 "ventana solo mostrará los comandos de un fotograma. Esta opción puede "
 "necesitar de muchos recursos de CPU y memoria."
 
-#: src/gui/widgets/gpulogger.cc:195
+#: src/gui/widgets/gpulogger.cc:199
 msgid "Breakpoint on vsync"
 msgstr "Interrumpir durante V-Sync"
 
-#: src/gui/widgets/gpulogger.cc:201
+#: src/gui/widgets/gpulogger.cc:205
 msgid "Replay frame"
 msgstr "Repetir fotograma"
 
-#: src/gui/widgets/gpulogger.cc:203
+#: src/gui/widgets/gpulogger.cc:207
 msgid ""
 "When enabled, the framebuffer will be constantly redrawned using the "
 "selected commands, allowing to see the resulting output immediately. This "
@@ -4192,11 +4248,11 @@ msgstr ""
 "casilla de la ventana de registro que hay debajo. El botón [T] seleccionará "
 "todos los comandos desde el primero hasta el que se muestre para repetirlos."
 
-#: src/gui/widgets/gpulogger.cc:208
+#: src/gui/widgets/gpulogger.cc:212
 msgid "Show origins"
 msgstr "Mostrar orígenes"
 
-#: src/gui/widgets/gpulogger.cc:210
+#: src/gui/widgets/gpulogger.cc:214
 msgid ""
 "When enabled, the logger display will also show where did the command come "
 "from, which can be useful to debug or reverse engineer, but will also "
@@ -4206,31 +4262,52 @@ msgstr ""
 "proviene el comando, lo que puede ser útil para tareas de depuración o de "
 "ingeniería inversa, pero también saturará la ventana de registro."
 
-#: src/gui/widgets/gpulogger.cc:218
+#: src/gui/widgets/gpulogger.cc:220
+#, fuzzy
+msgid "Save frame..."
+msgstr "Guardar..."
+
+#: src/gui/widgets/gpulogger.cc:223
+msgid ""
+"Saves the logged frame as a GPU dump: commands unchecked for replay are left "
+"out, and edited ones are saved with their edits. Available while the GPU is "
+"stopped, for frames that only use 1MB of VRAM."
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:234
+msgid "No stopped frame to save."
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:240
+#, fuzzy
+msgid "Unable to write the dump file."
+msgstr "No se ha podido crear el archivo de volcado."
+
+#: src/gui/widgets/gpulogger.cc:248
 msgid "Collapse all nodes"
 msgstr "Contraer todos los nodos"
 
-#: src/gui/widgets/gpulogger.cc:222
+#: src/gui/widgets/gpulogger.cc:252
 msgid "Keep collapsed"
 msgstr "Mantener contraídos"
 
-#: src/gui/widgets/gpulogger.cc:225
+#: src/gui/widgets/gpulogger.cc:255
 msgid "Expand all nodes"
 msgstr "Expandir todos los nodos"
 
-#: src/gui/widgets/gpulogger.cc:229
+#: src/gui/widgets/gpulogger.cc:259
 msgid "Keep expanded"
 msgstr "Mantener expandidos"
 
-#: src/gui/widgets/gpulogger.cc:236
+#: src/gui/widgets/gpulogger.cc:266
 msgid "Remove all highlight selections"
 msgstr "Quitar todas las selecciones resaltadas"
 
-#: src/gui/widgets/gpulogger.cc:239
+#: src/gui/widgets/gpulogger.cc:269
 msgid "Highlight on hover"
 msgstr "Resaltar al pasar el cursor por encima"
 
-#: src/gui/widgets/gpulogger.cc:241
+#: src/gui/widgets/gpulogger.cc:271
 msgid ""
 "When enabled, hovering a command in the logger view will highlight it in the "
 "vram display. Individual commands can be selected for highlight by using the "
@@ -4243,11 +4320,11 @@ msgstr ""
 "casilla de la ventana de registro. Los botones [B] y [E] pueden utilizarse "
 "para especificar el inicio y el final de un rango de comandos a resaltar."
 
-#: src/gui/widgets/gpulogger.cc:244
+#: src/gui/widgets/gpulogger.cc:274
 msgid "Filter by pixel"
 msgstr "Filtrar por píxeles"
 
-#: src/gui/widgets/gpulogger.cc:246
+#: src/gui/widgets/gpulogger.cc:276
 #, fuzzy
 msgid ""
 "When enabled, only the commands that are related to the specified pixel will "
@@ -4261,15 +4338,15 @@ msgstr ""
 "establecer la ubicación del píxel si haces clic con el ratón dentro del "
 "visualizador de VRAM."
 
-#: src/gui/widgets/gpulogger.cc:249
+#: src/gui/widgets/gpulogger.cc:279
 msgid "Pixel location"
 msgstr "Ubicación del píxel"
 
-#: src/gui/widgets/gpulogger.cc:250
+#: src/gui/widgets/gpulogger.cc:280
 msgid "Probe VRAM"
 msgstr "Sondear VRAM"
 
-#: src/gui/widgets/gpulogger.cc:254
+#: src/gui/widgets/gpulogger.cc:284
 #, fuzzy
 msgid ""
 "When enabled, hovering then clicking inside the VRAM viewer or the Output "
@@ -4278,20 +4355,20 @@ msgstr ""
 "Al activar esta opción, se podrá establecer la ubicación del píxel a filtrar "
 "haciendo clic dentro del visualizador de VRAM."
 
-#: src/gui/widgets/gpulogger.cc:260
+#: src/gui/widgets/gpulogger.cc:290
 msgid "Outlines on the Output window:"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:265
+#: src/gui/widgets/gpulogger.cc:295
 msgid "Listed"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:267
+#: src/gui/widgets/gpulogger.cc:297
 #, fuzzy
 msgid "Highlighted"
 msgstr "Resaltar al pasar el cursor por encima"
 
-#: src/gui/widgets/gpulogger.cc:270
+#: src/gui/widgets/gpulogger.cc:300
 msgid ""
 "Draws the edges of the logged commands over the Output window. Listed draws "
 "every command shown in the logger view below, in yellow when highlighted, "
@@ -4299,17 +4376,17 @@ msgid ""
 "highlight on hover is enabled. Busy frames can have thousands of commands."
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:274
+#: src/gui/widgets/gpulogger.cc:304
 #, fuzzy
 msgid "Drawing area"
 msgstr "Dibujado"
 
-#: src/gui/widgets/gpulogger.cc:277
+#: src/gui/widgets/gpulogger.cc:307
 #, fuzzy
 msgid "Output maps to"
 msgstr "Modo de salida: %s"
 
-#: src/gui/widgets/gpulogger.cc:281
+#: src/gui/widgets/gpulogger.cc:311
 msgid ""
 "Which part of VRAM the Output window stands for, for the probe and the "
 "outlines. Display area is the buffer being displayed. A double buffered game "
@@ -4320,11 +4397,11 @@ msgid ""
 msgstr ""
 
 #. Breakpoints pause the emulator, so they only make sense on the emulator's own logger.
-#: src/gui/widgets/gpulogger.cc:390
+#: src/gui/widgets/gpulogger.cc:420
 msgid "VRAM breakpoints"
 msgstr "Puntos de interrupción de la VRAM"
 
-#: src/gui/widgets/gpulogger.cc:392
+#: src/gui/widgets/gpulogger.cc:422
 msgid ""
 "Pauses emulation when a command reads from or writes to one of these VRAM "
 "rectangles. Handy to catch the texture upload that stomped an area, since "
@@ -4341,81 +4418,82 @@ msgstr ""
 "recortadas, así que si un primitivo acaba fuera del área de dibujado, "
 "seguirá contando como escritura."
 
-#: src/gui/widgets/gpulogger.cc:396 src/gui/widgets/memory_observer.cc:425
+#: src/gui/widgets/gpulogger.cc:426 src/gui/widgets/memory_observer.cc:425
 msgid "Add breakpoint"
 msgstr "Añadir punto de interrupción"
 
-#: src/gui/widgets/gpulogger.cc:400
+#: src/gui/widgets/gpulogger.cc:430
 msgid "Enable, then X, Y, width, height:"
 msgstr "Activar, luego X, Y, ancho, alto:"
 
-#: src/gui/widgets/gpulogger.cc:411 src/gui/widgets/typed_debugger.cc:296
+#: src/gui/widgets/gpulogger.cc:441 src/gui/widgets/gpulogger.cc:667
+#: src/gui/widgets/typed_debugger.cc:296
 msgid "Read"
 msgstr "Lectura"
 
-#: src/gui/widgets/gpulogger.cc:413 src/gui/widgets/typed_debugger.cc:298
+#: src/gui/widgets/gpulogger.cc:443 src/gui/widgets/typed_debugger.cc:298
 msgid "Write"
 msgstr "Escritura"
 
-#: src/gui/widgets/gpulogger.cc:415 src/gui/widgets/memory_observer.cc:176
+#: src/gui/widgets/gpulogger.cc:445 src/gui/widgets/memory_observer.cc:176
 #: src/gui/widgets/memory_observer.cc:426
 msgid "Remove"
 msgstr "Eliminar"
 
-#: src/gui/widgets/gpulogger.cc:426
+#: src/gui/widgets/gpulogger.cc:456
 #, c++-format
 msgid "Frame {}###FrameCounterNode"
 msgstr "Fotograma {}###FrameCounterNode"
 
-#: src/gui/widgets/gpulogger.cc:428
+#: src/gui/widgets/gpulogger.cc:458
 msgid "Reset frame counter"
 msgstr "Reiniciar contador de fotogramas"
 
-#: src/gui/widgets/gpulogger.cc:431
+#: src/gui/widgets/gpulogger.cc:461
 #, c-format
 msgid "%i primitives"
 msgstr "%i primitivos"
 
-#: src/gui/widgets/gpulogger.cc:436
+#: src/gui/widgets/gpulogger.cc:466
 #, c-format
 msgid "%i triangles"
 msgstr "%i triángulos"
 
-#: src/gui/widgets/gpulogger.cc:437
+#: src/gui/widgets/gpulogger.cc:467
 #, c-format
 msgid "%i textured triangles"
 msgstr "%i triángulos texturizados"
 
-#: src/gui/widgets/gpulogger.cc:438
+#: src/gui/widgets/gpulogger.cc:468
 #, c-format
 msgid "%i rectangles"
 msgstr "%i rectángulos"
 
-#: src/gui/widgets/gpulogger.cc:439
+#: src/gui/widgets/gpulogger.cc:469
 #, c-format
 msgid "%i sprites"
 msgstr "%i sprites"
 
-#: src/gui/widgets/gpulogger.cc:440
+#: src/gui/widgets/gpulogger.cc:470
 #, c-format
 msgid "%i pixel writes"
 msgstr "%i escrituras a píxeles"
 
-#: src/gui/widgets/gpulogger.cc:441
+#: src/gui/widgets/gpulogger.cc:471
 #, c-format
 msgid "%i pixel reads"
 msgstr "%i lecturas a píxeles"
 
-#: src/gui/widgets/gpulogger.cc:442
+#: src/gui/widgets/gpulogger.cc:472
 #, c-format
 msgid "%i texel reads"
 msgstr "%i lecturas a texels"
 
-#: src/gui/widgets/gpulogger.cc:443
+#: src/gui/widgets/gpulogger.cc:473
 msgid "Overdraw statistics"
 msgstr "Estadísticas de sobredibujado"
 
-#: src/gui/widgets/gpulogger.cc:445
+#: src/gui/widgets/gpulogger.cc:475
 msgid ""
 "Counts how many times each VRAM pixel was touched during the previous frame, "
 "from the same buffers as the overdraw heatmap. Reading them back costs a GPU "
@@ -4426,53 +4504,152 @@ msgstr ""
 "calor de sobredibujado. El cotejado provocará un leve bloqueo en la GPU por "
 "cada fotograma."
 
-#: src/gui/widgets/gpulogger.cc:451
+#: src/gui/widgets/gpulogger.cc:481
 #, c-format
 msgid "%u pixels, %llu touches, mean %.2f, max %u"
 msgstr "%u píxeles, %llu contactos, media %.2f, máximo %u"
 
-#: src/gui/widgets/gpulogger.cc:453
+#: src/gui/widgets/gpulogger.cc:483
 #, c-format
 msgid "1x: %u  2x: %u  3-4x: %u  5-8x: %u  9x+: %u"
 msgstr "× 1: %u  × 2: %u  × 3-4: %u  × 5-8: %u  × 9+: %u"
 
-#: src/gui/widgets/gpulogger.cc:457 src/gui/widgets/vram-viewer.cc:662
+#: src/gui/widgets/gpulogger.cc:487 src/gui/widgets/vram-viewer.cc:662
 msgid "Pixels written"
 msgstr "Píxeles escritos"
 
-#: src/gui/widgets/gpulogger.cc:458 src/gui/widgets/vram-viewer.cc:663
+#: src/gui/widgets/gpulogger.cc:489 src/gui/widgets/vram-viewer.cc:663
 msgid "Pixels read"
 msgstr "Píxeles leídos"
 
-#: src/gui/widgets/gpulogger.cc:473
+#: src/gui/widgets/gpulogger.cc:501
+#, fuzzy
+msgid "Polygons"
+msgstr "Llenar polígonos"
+
+#: src/gui/widgets/gpulogger.cc:503
+#, fuzzy
+msgid "Rectangles"
+msgstr "%i rectángulos"
+
+#: src/gui/widgets/gpulogger.cc:505
+#, fuzzy
+msgid "Lines"
+msgstr "Línea %i"
+
+#: src/gui/widgets/gpulogger.cc:507
+msgid "Fills and transfers"
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:515
+msgid "Kind"
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:516 src/gui/widgets/gpulogger.cc:568
+#: src/gui/widgets/gpulogger.cc:647
+#, fuzzy
+msgid "Pixels"
+msgstr "Píxeles leídos"
+
+#: src/gui/widgets/gpulogger.cc:517 src/gui/widgets/gpulogger.cc:569
+#: src/gui/widgets/gpulogger.cc:648
+msgid "Touches"
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:518
+msgid "Share"
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:519 src/gui/widgets/gpulogger.cc:649
+#: src/gui/widgets/scope_profiler.cc:289
+msgid "Mean"
+msgstr "Media"
+
+#: src/gui/widgets/gpulogger.cc:520 src/gui/widgets/gpulogger.cc:570
+#: src/gui/widgets/gpulogger.cc:650 src/gui/widgets/scope_profiler.cc:291
+msgid "Max"
+msgstr "Máx."
+
+#: src/gui/widgets/gpulogger.cc:545
+#, c++-format
+msgid "Overdraw per frame ({} frames)###OverdrawHistory"
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:554
+msgid ""
+"The overdraw statistics of the last frames, newest last. Pick a frame in the "
+"A column and another in the B column to compare them below. The list starts "
+"over when the frames go backwards, such as when a dump is rewound."
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:567
+#, fuzzy
+msgid "Frame"
+msgstr "Fotograma %llu"
+
+#: src/gui/widgets/gpulogger.cc:572
+#, fuzzy
+msgid "Read touches"
+msgstr "Tasa de lectura: %s"
+
+#: src/gui/widgets/gpulogger.cc:604
+msgid "Pick two frames to compare them."
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:614
+#, c++-format
+msgid "A: frame {}"
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:615
+#, c++-format
+msgid "B: frame {}"
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:655
+#, c++-format
+msgid "{} touches"
+msgstr ""
+
+#: src/gui/widgets/gpulogger.cc:657
+#, fuzzy, c++-format
+msgid "{} pixels"
+msgstr "%i lecturas a píxeles"
+
+#: src/gui/widgets/gpulogger.cc:663
+#, fuzzy
+msgid "Written"
+msgstr "Escritura"
+
+#: src/gui/widgets/gpulogger.cc:680
 #, c-format
 msgid "Data port write: %08x"
 msgstr "Escritura a puerto de datos: %08x"
 
-#: src/gui/widgets/gpulogger.cc:476
+#: src/gui/widgets/gpulogger.cc:683
 #, c-format
 msgid "Control port write: %08x"
 msgstr "Escritura a puerto de control: %08x"
 
-#: src/gui/widgets/gpulogger.cc:479
+#: src/gui/widgets/gpulogger.cc:686
 msgid "Direct DMA from"
 msgstr "Dirigir DMA desde"
 
-#: src/gui/widgets/gpulogger.cc:487
+#: src/gui/widgets/gpulogger.cc:694
 msgid "Chain DMA from"
 msgstr "Encadenar DMA desde "
 
-#: src/gui/widgets/gpulogger.cc:496
+#: src/gui/widgets/gpulogger.cc:703
 msgid "at PC ="
 msgstr "en PC = "
 
 #. Keep the node names in one column whether the row has an Edit button or not.
-#: src/gui/widgets/gpulogger.cc:533 src/gui/widgets/gpulogger.cc:551
+#: src/gui/widgets/gpulogger.cc:738 src/gui/widgets/gpulogger.cc:756
 #: src/gui/widgets/sio1.cc:141
 msgid "Edit"
 msgstr "Editar"
 
-#: src/gui/widgets/gpulogger.cc:542
+#: src/gui/widgets/gpulogger.cc:747
 msgid "Revert"
 msgstr "Revertir"
 
@@ -5710,17 +5887,9 @@ msgstr "Ciclos"
 msgid "Per vsync"
 msgstr "Por sinc. vert."
 
-#: src/gui/widgets/scope_profiler.cc:289
-msgid "Mean"
-msgstr "Media"
-
 #: src/gui/widgets/scope_profiler.cc:290
 msgid "Min"
 msgstr "Mín."
-
-#: src/gui/widgets/scope_profiler.cc:291
-msgid "Max"
-msgstr "Máx."
 
 #: src/gui/widgets/shader-editor.cc:350
 #, c++-format
@@ -6535,9 +6704,13 @@ msgstr "Selector de color de cuadrícula de TPage"
 msgid "%d more"
 msgstr ""
 
-#: src/main/main.cc:715
+#: src/main/main.cc:760
 msgid "Failed to load save state\n"
 msgstr "Error al cargar estado de guardado\n"
+
+#: src/main/main.cc:767
+msgid "The dynarec couldn't start, staying on the interpreter.\n"
+msgstr ""
 
 #: src/spu/cfg.cc:28
 msgid "SPU configuration"
