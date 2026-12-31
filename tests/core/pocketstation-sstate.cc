@@ -194,6 +194,8 @@ class PocketStationSaveState : public ::testing::Test {
         std::vector<uint8_t> rx;
         for (size_t i = from; i < to; i++) {
             m_sio->write8(tx[i]);
+            m_sio->transmitterCallback();  // starts the byte
+            m_sio->transmitterCallback();  // and ends it
             rx.push_back(m_sio->read8());
             run(c_byteCycles);
         }

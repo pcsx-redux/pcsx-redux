@@ -374,6 +374,7 @@
     <ClCompile Include="..\..\..\tests\core\guest-values.cc" />
     <ClCompile Include="..\..\..\tests\core\pad-config.cc" />
     <ClCompile Include="..\..\..\tests\core\lua-completion.cc" />
+    <ClCompile Include="..\..\..\tests\support\settings.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-index.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-json.cc" />
     <ClCompile Include="..\..\..\tests\core\stream-file-eof.cc" />
@@ -419,6 +420,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\reset-mid-block.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-load-delay.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-pad.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\pad-densha.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\stack-bounds.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\strict-cdrom.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\get-random.cc" />

@@ -427,6 +427,14 @@ typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("data_reg"), 88> SIOData
 // The byte each memory card answers with at its next exchange: port 1, port 2, then the multitap slots in the
 // order of SIO::m_tapMemoryCard. A state without them leaves the cards at FFh, their answer when idle.
 typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("mcd_replies"), 91> SIOMCDReplies;
+// The transmitter. In a state without it, it is idle.
+typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("state"), 1> SIOTxState;
+typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("shifter"), 2> SIOTxShifter;
+typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("enabled_at_write"), 3> SIOTxEnabledAtWrite;
+typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("deselected"), 4> SIOTxDeselected;
+typedef Protobuf::Message<TYPESTRING("SIOTransmitter"), SIOTxState, SIOTxShifter, SIOTxEnabledAtWrite, SIOTxDeselected>
+    SIOTransmitter;
+typedef Protobuf::MessageField<SIOTransmitter, TYPESTRING("transmitter"), 92> SIOTransmitterField;
 
 typedef Protobuf::Message<
     TYPESTRING("SIO"), SIOBuffer, SIOStatusReg, SIOModeReg, SIOCtrlReg, SIOBaudReg, SIOBufferMaxIndex, SIOBufferIndex,
@@ -444,7 +452,7 @@ typedef Protobuf::Message<
     SIOMCD2CSector, SIOMCD2CDataOffset, SIOMCD2DTempBuffer, SIOMCD2DDirectoryFlag, SIOMCD2DChecksumIn,
     SIOMCD2DChecksumOut, SIOMCD2DCommandTicks, SIOMCD2DCurrentCommand, SIOMCD2DSector, SIOMCD2DDataOffset, SIOPad1,
     SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg,
-    SIOMCDReplies>
+    SIOMCDReplies, SIOTransmitterField>
     SIO;
 typedef Protobuf::MessageField<SIO, TYPESTRING("sio"), 7> SIOField;
 // skip id 8
@@ -703,9 +711,9 @@ typedef Protobuf::Message<TYPESTRING("SaveState"), SaveStateInfoField, Thumbnail
 
 typedef Protobuf::ProtoFile<SaveStateInfo, Thumbnail, Memory, DelaySlotInfo, GtePendingWriteInfo, Registers, GPU,
                             ADPCMDecode, XA, ::PCSX::SPU::Chan::Data, ::PCSX::SPU::ADSRInfo, ::PCSX::SPU::ADSRInfoEx,
-                            Channel, EnvelopeCheckpoint, SPULateWrite, SPULate, SPU, PadTransfer, SIO, CDQueueElement,
-                            CDMSF, CDADPCM, CDRom, Hardware, Rcnt, Counters, MDEC, PCdrvFile, Call, CallStack,
-                            CallStacks, PocketStationSlot, SIO1State, SaveState>
+                            Channel, EnvelopeCheckpoint, SPULateWrite, SPULate, SPU, PadTransfer, SIOTransmitter, SIO,
+                            CDQueueElement, CDMSF, CDADPCM, CDRom, Hardware, Rcnt, Counters, MDEC, PCdrvFile, Call,
+                            CallStack, CallStacks, PocketStationSlot, SIO1State, SaveState>
     ProtoFile;
 
 SaveState constructSaveState();
