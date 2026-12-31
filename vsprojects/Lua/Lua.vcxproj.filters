@@ -56,6 +56,9 @@
     <ClInclude Include="..\..\src\lua\luawrapper.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\lua\register-symbol.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\lua\sqliteffi.h">
       <Filter>Header Files</Filter>
     </ClInclude>

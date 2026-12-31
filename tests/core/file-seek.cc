@@ -87,6 +87,17 @@ TEST(FileSeek, Mem4G) {
     EXPECT_EQ(f->wSeek(-16, SEEK_END), f->rSeek(-16, SEEK_END));
 }
 
+// Every address is there, and what goes past the last one is cut.
+TEST(FileSeek, Mem4GEnds) {
+    PCSX::IO<PCSX::File> f(new PCSX::Mem4G());
+    char out[8] = {};
+    EXPECT_EQ(f->writeAt("abcd", 4, 0), 4);
+    EXPECT_EQ(f->writeAt("efghij", 6, 0xfffffffc), 4);
+    EXPECT_EQ(f->readAt(out, 4, 0), 4);
+    EXPECT_EQ(f->readAt(out + 4, 4, 0xfffffffc), 4);
+    EXPECT_EQ(std::string(out, 8), "abcdefgh");
+}
+
 // std::ios_base::end carries the same sign as fseek.
 TEST(FileSeek, FileIStreamSeekEnd) {
     char data[] = "0123456789";
@@ -111,6 +122,21 @@ TEST(FileSeek, PosixFileAgrees) {
         ASSERT_FALSE(r->failed());
         EXPECT_EQ(r->rSeek(-4, SEEK_END), 6);
         EXPECT_EQ(r->readString(4), "6789");
+    }
+    std::filesystem::remove(path);
+}
+
+// A file can be larger than what a long holds on Windows. Nothing is written, so this doesn't fill the disk.
+TEST(FileSeek, PosixFilePast2GB) {
+    if (sizeof(ssize_t) < 8) GTEST_SKIP() << "offsets are 32 bits here";
+    auto path = std::filesystem::temp_directory_path() / "pcsx-redux-file-seek-large-test.bin";
+    {
+        PCSX::IO<PCSX::File> f(new PCSX::PosixFile(path, PCSX::FileOps::TRUNCATE));
+        ASSERT_FALSE(f->failed());
+        const ssize_t target = ssize_t(3) * 1024 * 1024 * 1024;
+        EXPECT_EQ(f->rSeek(target, SEEK_SET), target);
+        EXPECT_EQ(f->wSeek(target + 1, SEEK_SET), target + 1);
+        EXPECT_EQ(f->wSeek(-1, SEEK_CUR), target);
     }
     std::filesystem::remove(path);
 }

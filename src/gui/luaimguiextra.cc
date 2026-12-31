@@ -25,31 +25,44 @@
 #include "imgui/imgui.h"
 #include "imgui_stdlib.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 
 namespace {
 
 PCSX::GUI* s_gui = nullptr;
 
 unsigned imguiGetCurrentViewportId() { return ImGui::GetWindowViewport()->ID; }
-unsigned imguiGetViewportFlags(unsigned id) { return ImGui::FindViewportByID(id)->Flags; }
-void imguiSetViewportFlags(unsigned id, unsigned flags) { ImGui::FindViewportByID(id)->Flags = flags; }
-void imguiGetViewportPos(unsigned id, ImVec2* ret) { *ret = ImGui::FindViewportByID(id)->Pos; }
-void imguiGetViewportSize(unsigned id, ImVec2* ret) { *ret = ImGui::FindViewportByID(id)->Size; }
-void imguiGetViewportWorkPos(unsigned id, ImVec2* ret) { *ret = ImGui::FindViewportByID(id)->WorkPos; }
-void imguiGetViewportWorkSize(unsigned id, ImVec2* ret) { *ret = ImGui::FindViewportByID(id)->WorkSize; }
-float imguiGetViewportDpiScale(unsigned id) { return ImGui::FindViewportByID(id)->DpiScale; }
+// A script can hold on to the id of a viewport that is gone since: these then read as 0.
+unsigned imguiGetViewportFlags(unsigned id) {
+    auto viewport = ImGui::FindViewportByID(id);
+    return viewport ? viewport->Flags : 0;
+}
+void imguiSetViewportFlags(unsigned id, unsigned flags) {
+    if (auto viewport = ImGui::FindViewportByID(id)) viewport->Flags = flags;
+}
+void imguiGetViewportPos(unsigned id, ImVec2* ret) {
+    auto viewport = ImGui::FindViewportByID(id);
+    *ret = viewport ? viewport->Pos : ImVec2();
+}
+void imguiGetViewportSize(unsigned id, ImVec2* ret) {
+    auto viewport = ImGui::FindViewportByID(id);
+    *ret = viewport ? viewport->Size : ImVec2();
+}
+void imguiGetViewportWorkPos(unsigned id, ImVec2* ret) {
+    auto viewport = ImGui::FindViewportByID(id);
+    *ret = viewport ? viewport->WorkPos : ImVec2();
+}
+void imguiGetViewportWorkSize(unsigned id, ImVec2* ret) {
+    auto viewport = ImGui::FindViewportByID(id);
+    *ret = viewport ? viewport->WorkSize : ImVec2();
+}
+float imguiGetViewportDpiScale(unsigned id) {
+    auto viewport = ImGui::FindViewportByID(id);
+    return viewport ? viewport->DpiScale : 0.0f;
+}
 void imguiLogText(const char* text) { ImGui::LogText("%s", text); }
 void guiUseMainFont() { s_gui->useMainFont(); }
 void guiUseMonoFont() { s_gui->useMonoFont(); }
-
-template <typename T, size_t S>
-void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);

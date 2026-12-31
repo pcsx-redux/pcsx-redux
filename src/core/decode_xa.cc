@@ -23,46 +23,39 @@
 
 #include "core/decode_xa.h"
 
+#include <algorithm>
+#include <array>
+
+#include "supportpsx/adpcm.h"
+
 //===========================================
 static void ADPCM_InitDecode(ADPCM_Decode_t *decp) {
     decp->y0 = 0;
     decp->y1 = 0;
+    decp->fraction = 0;
 }
 
 //===========================================
 // A sector holds 18 sound groups of 128 bytes: 16 header bytes, then 28 words
 // of 4 bytes. 4-bit audio has 8 blocks per group (block b is nibble b of each
-// word), 8-bit audio has 4 (block b is byte b of each word). The parameters of
-// block b are header byte 4 + b. Stereo puts the left channel in the even
+// word), 8-bit audio has 4 (block b is byte b of each word). Stereo puts the left channel in the even
 // blocks and the right channel in the odd ones.
-static const int s_filterPos[4] = {0, 60, 115, 98};
-static const int s_filterNeg[4] = {0, 0, -52, -55};
-
-static void decodeBlock(ADPCM_Decode_t *state, const uint8_t *group, int block, bool eightBits, short *dest,
-                        int stride) {
-    const uint8_t param = group[4 + block];
-    const int filter = (param >> 4) & 3;
-    int range = param & 0x0f;
-    if (range > 12) range = 9;
+static void decodeBlock(ADPCM_Decode_t *state, const uint8_t *group, uint8_t header, int block, bool eightBits,
+                        short *dest, int stride) {
+    using Decoder = PCSX::ADPCM::Decoder;
+    constexpr int bits = Decoder::kXAFraction;
+    constexpr int mask = (1 << bits) - 1;
     const uint8_t *data = group + 16;
-    int32_t y0 = state->y0, y1 = state->y1;
-    for (int n = 0; n < 28; n++) {
-        int16_t t;
-        if (eightBits) {
-            t = int16_t(data[n * 4 + block] << 8);
-        } else {
-            t = int16_t(((data[n * 4 + block / 2] >> ((block & 1) * 4)) & 0x0f) << 12);
-        }
-        int32_t sample = (t >> range) + ((y0 * s_filterPos[filter] + y1 * s_filterNeg[filter] + 32) >> 6);
-        if (sample < -32768) sample = -32768;
-        if (sample > 32767) sample = 32767;
-        y1 = y0;
-        y0 = sample;
-        *dest = sample;
-        dest += stride;
-    }
-    state->y0 = y0;
-    state->y1 = y1;
+    auto expand = [&](unsigned n) -> int32_t {
+        if (eightBits) return int16_t(data[n * 4 + block] << 8);
+        return int16_t(((data[n * 4 + block / 2] >> ((block & 1) * 4)) & 0x0f) << 12);
+    };
+    std::array<int32_t, 2> history = {(state->y0 << bits) | (state->fraction & mask),
+                                      (state->y1 << bits) | ((state->fraction >> bits) & mask)};
+    Decoder::decodeXASamples(header, expand, history, dest, stride);
+    state->y0 = history[0] >> bits;
+    state->y1 = history[1] >> bits;
+    state->fraction = (history[0] & mask) | ((history[1] & mask) << bits);
 }
 
 static void xa_decode_data(xa_decode_t *xdp, unsigned char *srcp) {
@@ -71,15 +64,14 @@ static void xa_decode_data(xa_decode_t *xdp, unsigned char *srcp) {
     short *dest = xdp->pcm;
     for (int g = 0; g < 18; g++) {
         const uint8_t *group = srcp + g * 128;
-        if (xdp->stereo) {
-            for (int b = 0; b < blocks; b += 2) {
-                decodeBlock(&xdp->left, group, b, eightBits, dest, 2);
-                decodeBlock(&xdp->right, group, b + 1, eightBits, dest + 1, 2);
-                dest += 28 * 2;
-            }
-        } else {
-            for (int b = 0; b < blocks; b++) {
-                decodeBlock(&xdp->left, group, b, eightBits, dest, 1);
+        for (int b = 0; b < blocks; b++) {
+            xdp->header = PCSX::ADPCM::Decoder::xaHeader(group, b, eightBits, xdp->header);
+            if (xdp->stereo) {
+                const bool right = b & 1;
+                decodeBlock(right ? &xdp->right : &xdp->left, group, xdp->header, b, eightBits, dest + right, 2);
+                if (right) dest += 28 * 2;
+            } else {
+                decodeBlock(&xdp->left, group, xdp->header, b, eightBits, dest, 1);
                 dest += 28;
             }
         }
@@ -122,7 +114,9 @@ typedef struct {
 //============================================
 static int parse_xa_audio_sector(xa_decode_t *xdp, xa_subheader_t *subheadp, unsigned char *sectorp,
                                  int is_first_sector) {
-    if (is_first_sector) {
+    // A loaded save state is mid-stream with the format unknown (freq 0) and the history restored.
+    const bool restored = xdp->freq == 0;
+    if (is_first_sector || restored) {
         int freq;
         int nbits;
         int stereo;
@@ -161,13 +155,16 @@ static int parse_xa_audio_sector(xa_decode_t *xdp, xa_subheader_t *subheadp, uns
         }
 
         if (freq == 0) return -1;
+        xdp->emphasis = AUDIO_CODING_GET_EMPHASIS(subheadp->coding);
 
         if ((xdp->freq != freq) || (xdp->nbits != nbits) || (xdp->stereo != stereo)) {
             xdp->freq = freq;
             xdp->nbits = nbits;
             xdp->stereo = stereo;
-            ADPCM_InitDecode(&xdp->left);
-            ADPCM_InitDecode(&xdp->right);
+            if (is_first_sector) {
+                ADPCM_InitDecode(&xdp->left);
+                ADPCM_InitDecode(&xdp->right);
+            }
 
             // 18 groups of 28 samples per block; stereo pairs two blocks per frame.
             xdp->nsamples = 18 * 28 * (nbits == 8 ? 4 : 8);
@@ -198,6 +195,7 @@ int32_t xa_decode_sector(xa_decode_t *xdp, unsigned char *sectorp, int is_first_
 void xa_decode_reset(xa_decode_t *xdp) {
     ADPCM_InitDecode(&xdp->left);
     ADPCM_InitDecode(&xdp->right);
+    xdp->header = 0;
 }
 
 /* EXAMPLE:

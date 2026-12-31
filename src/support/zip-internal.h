@@ -49,6 +49,12 @@ typedef PCSX::BinStruct::Field<PCSX::BinStruct::UInt16, TYPESTRING("InternalFile
 typedef PCSX::BinStruct::Field<PCSX::BinStruct::UInt32, TYPESTRING("ExternalFileAttributes")> ExternalFileAttributes;
 typedef PCSX::BinStruct::Field<PCSX::BinStruct::UInt32, TYPESTRING("RelativeOffsetOfLocalHeader")>
     RelativeOffsetOfLocalHeader;
+typedef PCSX::BinStruct::Field<PCSX::BinStruct::UInt16, TYPESTRING("DiskNumber")> DiskNumber;
+typedef PCSX::BinStruct::Field<PCSX::BinStruct::UInt16, TYPESTRING("CentralDirectoryDisk")> CentralDirectoryDisk;
+typedef PCSX::BinStruct::Field<PCSX::BinStruct::UInt16, TYPESTRING("EntriesOnDisk")> EntriesOnDisk;
+typedef PCSX::BinStruct::Field<PCSX::BinStruct::UInt16, TYPESTRING("Entries")> Entries;
+typedef PCSX::BinStruct::Field<PCSX::BinStruct::UInt32, TYPESTRING("CentralDirectorySize")> CentralDirectorySize;
+typedef PCSX::BinStruct::Field<PCSX::BinStruct::UInt32, TYPESTRING("CentralDirectoryOffset")> CentralDirectoryOffset;
 typedef PCSX::BinStruct::Struct<TYPESTRING("LocalFileHeader"), Signature, MinVersion, GPFlag, CompressionMethod,
                                 FileTime, FileDate, CRC32, CompressedSize, UncompressedSize, FilenameLength,
                                 ExtraFieldLength>
@@ -58,5 +64,8 @@ typedef PCSX::BinStruct::Struct<TYPESTRING("CentralDirectoryFileHeader"), Signat
                                 FilenameLength, ExtraFieldLength, CommentLength, DiskNumberStart,
                                 InternalFileAttributes, ExternalFileAttributes, RelativeOffsetOfLocalHeader>
     CentralDirectoryFileHeader;
+typedef PCSX::BinStruct::Struct<TYPESTRING("EndOfCentralDirectory"), Signature, DiskNumber, CentralDirectoryDisk,
+                                EntriesOnDisk, Entries, CentralDirectorySize, CentralDirectoryOffset, CommentLength>
+    EndOfCentralDirectory;
 
 }  // namespace PCSX

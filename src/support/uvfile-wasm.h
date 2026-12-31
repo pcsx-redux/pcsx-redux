@@ -37,6 +37,7 @@ SOFTWARE.
 // absent, because a PosixFile really is fully available the moment it opens.
 // Nothing in here reports success for work it did not do.
 
+#include <chrono>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -85,6 +86,9 @@ class UvThreadOp {
     static float getReadRate() { return 0.0f; }
     static float getWriteRate() { return 0.0f; }
     static float getDownloadRate() { return 0.0f; }
+
+    // Writes are synchronous, so they are all done.
+    static bool waitForWrites(std::chrono::milliseconds timeout) { return true; }
 };
 
 class UvFile : public PosixFile, public UvThreadOp {

@@ -24,8 +24,8 @@
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "supportpsx/adpcm.h"
 #include "spu/samplepitch.h"
+#include "supportpsx/adpcm.h"
 #include "supportpsx/rootkey.h"
 #include "supportpsx/sf2.h"
 #include "supportpsx/spusample.h"
@@ -137,6 +137,67 @@ TEST(SPUOverlay, LoopWraps) {
     std::vector<int32_t> out;
     for (int i = 0; i < 12; i++) out.push_back(voice.next(0x10000));
     EXPECT_EQ(out, (std::vector<int32_t>{0, 100, 200, 300, 400, 500, 200, 300, 400, 500, 200, 300}));
+}
+
+// The sample before the last step, also when that step went over the end of the loop for the first time.
+TEST(SPUOverlay, TheValueBeforeALoop) {
+    auto s = ramp("0000000000000001", 12);
+    s.loops = true;
+    s.loopStart = 10;
+    s.loopEnd = 11;
+    auto overlay = pack({s});
+    PCSX::SPU::OverlayVoice voice;
+    voice.start(overlay, overlay->find(1, 16));
+    for (const int value : {0, 300, 600, 900, 1000, 1000}) {
+        EXPECT_EQ(voice.next(0x30000), value);
+        EXPECT_EQ(voice.valueBefore(0x30000), value);
+    }
+}
+
+// A pitch written shortly after the voice's turn takes back the step it had made with the old one.
+TEST(SPUOverlay, StepsAreTakenBack) {
+    auto once = pack({ramp("0000000000000001", 4)});
+    PCSX::SPU::OverlayVoice voice;
+    voice.start(once, once->find(1, 16));
+    for (int i = 0; i < 4; i++) EXPECT_EQ(voice.next(0x10000), i * 100);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 300);
+    // After it has ended too, by as much as it went on since.
+    for (int i = 0; i < 3; i++) voice.next(0x10000);
+    EXPECT_EQ(voice.next(0), 0);
+    voice.advance(-0x20000);
+    EXPECT_EQ(voice.next(0), 0);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 300);
+
+    auto s = ramp("0000000000000001", 6);
+    s.loops = true;
+    s.loopStart = 2;
+    s.loopEnd = 6;
+    auto loop = pack({s});
+    voice.start(loop, loop->find(1, 16));
+    for (int i = 0; i < 2; i++) voice.next(0x10000);
+    // In the part before the loop it is only the way back.
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0x10000), 100);
+    for (int i = 2; i < 6; i++) EXPECT_EQ(voice.next(0x10000), i * 100);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 500);
+
+    // A loop from the start on, and one shorter than the step.
+    s.loopStart = 0;
+    loop = pack({s});
+    voice.start(loop, loop->find(1, 16));
+    for (int i = 0; i < 6; i++) voice.next(0x10000);
+    voice.advance(-0x10000);
+    EXPECT_EQ(voice.next(0), 500);
+    s.loopStart = 4;
+    s.loopEnd = 5;
+    loop = pack({s});
+    voice.start(loop, loop->find(1, 16));
+    for (int i = 0; i < 8; i++) voice.next(0x10000);
+    voice.advance(-0x38000);
+    EXPECT_EQ(voice.next(0), 400);
 }
 
 TEST(SPUOverlay, ReplacementIsTunedAgainstTheOriginal) {

@@ -35,7 +35,6 @@ namespace SoftGPU {
 class impl final : public GPU, private SoftRenderer {
     int32_t initBackend(UI *) override;
     int32_t shutdown() override;
-    uint32_t readStatusInternal() override;
     void vblank(bool fromGui) override;
     void presentFromGui() override;
     bool configure() override;
@@ -81,8 +80,6 @@ class impl final : public GPU, private SoftRenderer {
         }
     }
 
-    void restoreStatus(uint32_t status) override;
-
     void updateDisplay(bool fromGui);
     void initDisplay();
     void doBufferSwap(bool fromGui);
@@ -102,6 +99,18 @@ class impl final : public GPU, private SoftRenderer {
             ret.copy(m_vram16, 1024 * 1024 * 2);
         }
         return ret;
+    }
+
+    // Nothing draws after the sync until this thread hands over more to draw.
+    Slice peekVRAM() override {
+        m_queue.sync();
+        Slice ret;
+        ret.borrow(m_vram16, 1024 * 1024 * 2);
+        return ret;
+    }
+
+    void endOfList() override {
+        if (m_queue.running()) m_queue.publish();
     }
 
     void partialUpdateVRAM(int x, int y, int w, int h, const uint16_t *pixels, PartialUpdateVram) override {
@@ -216,10 +225,6 @@ class impl final : public GPU, private SoftRenderer {
         dispatch(prim);
     }
     void texturePageStatus(GPU::TPage &tpage);
-    // A textured polygon's texpage only loads GPUSTAT bits 0-8; bits 9 and 10 (dither, drawing to the
-    // display area) keep their GP0(E1h) values, measured on v0 and v2 GPUs.
-    void polygonTexturePageStatus(const GPU::TPage &tpage);
-    void maskBitStatus(const GPU::MaskBit &mask);
     // The emulation thread's copy of SoftRenderer::m_ditherMode, which decides whether a textured polygon's
     // texpage gets its dither bit forced. It follows the same rule over the same texpage sequence.
     bool m_statusDitherMode = false;
@@ -227,7 +232,12 @@ class impl final : public GPU, private SoftRenderer {
     void exec(ClearCache *) { invalidateClutCache(); }
     void exec(FastFill *);
     void exec(BlitVramVram *);
-    void exec(TPage *prim) { texturePage(prim); }
+    void exec(TPage *prim) {
+        texturePage(prim);
+        // Only GP0(E1h) sets the flips: a textured polygon's texture page leaves them alone.
+        m_rectFlipX = prim->xflip;
+        m_rectFlipY = prim->yflip;
+    }
     void exec(TWindow *prim) { twindow(prim); }
     void exec(DrawingAreaStart *prim) { drawingAreaStart(prim); }
     void exec(DrawingAreaEnd *prim) { drawingAreaEnd(prim); }

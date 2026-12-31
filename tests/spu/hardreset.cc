@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -36,24 +35,11 @@
 #include "gtest/gtest.h"
 #include "spu/interface.h"
 #include "spu/registers.h"
+#include "tests/test-system.h"
 
 namespace {
 
-class TestSystem final : public PCSX::System {
-  public:
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-};
+using PCSX::Tests::TestSystem;
 
 class SPUHardReset : public ::testing::Test {
   protected:
@@ -160,12 +146,10 @@ class SPUHardReset : public ::testing::Test {
         return spu;
     }
 
-    // Every register from 1F801C00h to 1F801E7Eh, as the CPU reads it, except the data port (a read
-    // of it moves the transfer address).
+    // Every register from 1F801C00h to 1F801E7Eh, as the CPU reads it.
     static std::vector<uint16_t> registers(PCSX::SPU::impl& spu) {
         std::vector<uint16_t> regs;
         for (uint32_t reg = 0x1f801c00; reg < 0x1f801e80; reg += 2) {
-            if (reg == 0x1f801da8) continue;
             regs.push_back(spu.readRegister(reg));
         }
         return regs;

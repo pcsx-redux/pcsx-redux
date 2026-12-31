@@ -111,7 +111,9 @@ class File {
     virtual bool failed() { return false; }
     virtual int getc() {
         if (eof()) return -1;
-        return byte();
+        // A file that can't be read, such as a directory, has a size but gives nothing.
+        uint8_t c;
+        return read(&c, 1) == 1 ? c : -1;
     }
     // Whether this file and the other one share their underlying storage. std::nullopt means
     // it can't be told, which callers must not read as false. Wrappers ask what they wrap.
@@ -457,7 +459,7 @@ class PosixFile : public File {
     virtual int getc() final override {
         if (failed()) throw std::runtime_error("Invalid file");
         if (!m_atReadPtr) {
-            if (fseek(m_handle, m_ptrR, SEEK_SET) < 0) throw std::runtime_error("Error seeking file...");
+            if (seekHandle(m_ptrR, SEEK_SET) < 0) throw std::runtime_error("Error seeking file...");
             m_atReadPtr = true;
         }
         int r = fgetc(m_handle);
@@ -499,6 +501,8 @@ class PosixFile : public File {
     int closeChecked();
 
   private:
+    int seekHandle(int64_t pos, int wheel);
+    int64_t tellHandle();
     virtual void closeInternal() final override;
     const std::filesystem::path m_filename;
     FILE* m_handle = nullptr;
@@ -531,7 +535,13 @@ class SubFile : public File {
     virtual ssize_t write(const void* src, size_t size) final override;
     virtual ssize_t writeAt(const void* src, size_t size, size_t ptr) final override;
     virtual bool eof() final override { return m_ptrR == m_size; }
-    virtual File* dup() final override { return new SubFile(m_file, m_start, m_size); }
+    virtual File* dup() final override {
+        auto ret = new SubFile(m_file, m_start, m_size);
+        ret->m_filename = m_filename;
+        return ret;
+    }
+    virtual std::filesystem::path filename() final override { return m_filename; }
+    void setFilename(const std::filesystem::path& filename) { m_filename = filename; }
     virtual bool failed() final override { return m_file->failed(); }
     virtual std::optional<bool> isEquivalent(IO<File> other) final override {
         if (other.holds(this)) return true;
@@ -544,6 +554,7 @@ class SubFile : public File {
 
   private:
     IO<File> m_file;
+    std::filesystem::path m_filename;
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
     const size_t m_start = 0;

@@ -75,11 +75,12 @@ local function connect()
     lu.assertNil(coroutine.yield())
 end
 
-local savedDebug
+local savedDebug, savedTiming
 
 function TestGdbReverse:setUp()
     if PCSX.settings.emulator.Dynarec then lu.skip('reverse execution needs the interpreter') end
     savedDebug = PCSX.settings.emulator.Debug.Debug
+    savedTiming = PCSX.settings.emulator.BusTiming
     PCSX.settings.emulator.Debug.Debug = true
     while PCSX.getRewindStateCount() > 0 do PCSX.rewindState() end
     -- A loop with no branch out of it, so every step stays on known code.
@@ -102,7 +103,10 @@ function TestGdbReverse:tearDown()
         client:close()
         client = nil
     end
-    if savedDebug ~= nil then PCSX.settings.emulator.Debug.Debug = savedDebug end
+    if savedDebug ~= nil then
+        PCSX.settings.emulator.Debug.Debug = savedDebug
+        PCSX.settings.emulator.BusTiming = savedTiming
+    end
     savedDebug = nil
 end
 
@@ -124,6 +128,33 @@ function TestGdbReverse:test_reverse_step()
     -- Back on the snapshot itself: there is nothing older.
     lu.assertEquals(command('bs'), 'T05replaylog:begin;')
     lu.assertEquals(command('g'), regs[1])
+end
+
+-- A snapshot taken with a load on its way. With bus timing on, the replay has to wait for it as the first run did.
+function TestGdbReverse:test_reverse_step_past_a_load()
+    PCSX.settings.emulator.BusTiming = true
+    PCSX.Assembler.New():parse([[
+        lui   $t3, 0x8011
+        lw    $t2, 0($t3)
+        nop
+        addiu $t1, $t2, 3
+        sw    $t1, 4($t3)
+        lw    $t2, 0($t3)
+        nop
+        addiu $t1, $t2, 3
+        b     -9
+        nop
+    ]]):compileToMemory(PCSX.getMemPtr(), CODE, 0x80000000)
+    PCSX.invalidateCache()
+    for snapshotAt = 2, 9 do
+        for _ = 1, snapshotAt do lu.assertEquals(command('s'), 'T05') end
+        PCSX.createRewindState()
+        for _ = 1, 6 do lu.assertEquals(command('s'), 'T05') end
+        local regs = command('g')
+        lu.assertEquals(command('s'), 'T05')
+        lu.assertEquals(command('bs'), 'T05', 'snapshot after ' .. snapshotAt)
+        lu.assertEquals(command('g'), regs)
+    end
 end
 
 function TestGdbReverse:test_reverse_continue()

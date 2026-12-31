@@ -38,7 +38,6 @@ constexpr unsigned c_formatVersion = 1;
 constexpr unsigned c_headerSize = 64;
 constexpr unsigned c_instrumentSize = 208;
 constexpr unsigned c_sampleSize = 32;
-constexpr unsigned c_spuMemory = 512 * 1024 - 0x1010;
 constexpr unsigned c_maxVoices = 24;
 // The SPU pitch register saturates at 0x3fff, a little under 4 times 44100 Hz.
 constexpr double c_maxFrequency = 0x3fff * 44100.0 / 4096.0;
@@ -509,14 +508,35 @@ static bool loadMOD(PCSX::IO<PCSX::File>& file, std::string_view name, unsigned 
         return false;
     }
     std::vector<uint8_t> orders(128);
-    unsigned numPatterns = 0;
-    for (auto& o : orders) {
-        o = file->read<uint8_t>();
-        numPatterns = std::max(numPatterns, o + 1u);
+    for (auto& o : orders) o = file->read<uint8_t>();
+    // Startrekker stores an 8-channel pattern as two 4-channel ones, channels 1 to 4 and then 5 to 8. Its
+    // order list counts those, so the entries are even.
+    const bool halves = readString(4) == "FLT8";
+    if (halves) {
+        for (unsigned i = 0; i < m.songLength; i++) {
+            if ((orders[i] & 1) == 0) continue;
+            log("Odd entry {} in the order list of an FLT8 module.\n", orders[i]);
+            return false;
+        }
+        for (auto& o : orders) o /= 2;
     }
+    const unsigned numPatterns = *std::max_element(orders.begin(), orders.end()) + 1u;
     orders.resize(m.songLength);
     m.orders = std::move(orders);
-    file->skip(4);  // the tag
+
+    const size_t patternsSize = size_t(numPatterns) * channels * 256;
+    size_t samplesSize = 0;
+    for (auto length : lengths) samplesSize += length;
+    const size_t position = file->rTell();
+    const size_t available = file->size() > position ? file->size() - position : 0;
+    if (available < patternsSize) {
+        log("Truncated MOD file.\n");
+        return false;
+    }
+    if (available - patternsSize < samplesSize) {
+        log("Warning: the last {} bytes of the samples are missing, and replaced by silence.\n",
+            samplesSize - (available - patternsSize));
+    }
 
     // Periods to XM notes, at finetune 0: ProTracker period times 4 against the Amiga table the player uses.
     static const uint16_t c_octave3[12] = {3424, 3232, 3048, 2880, 2712, 2560, 2416, 2280, 2152, 2032, 1920, 1812};
@@ -536,7 +556,9 @@ static bool loadMOD(PCSX::IO<PCSX::File>& file, std::string_view name, unsigned 
     for (auto& pattern : m.patterns) {
         pattern.rows = 64;
         pattern.cells.resize(64 * channels);
-        for (auto& c : pattern.cells) {
+        for (unsigned i = 0; i < pattern.cells.size(); i++) {
+            // In halves, cell i is in row i / 4 % 64, and in the second half from cell 256 on.
+            Cell& c = pattern.cells[halves ? i / 4 % 64 * 8 + i / 256 * 4 + i % 4 : i];
             const uint8_t b0 = file->read<uint8_t>(), b1 = file->read<uint8_t>();
             const uint8_t b2 = file->read<uint8_t>(), b3 = file->read<uint8_t>();
             c.instrument = (b0 & 0xf0) | (b2 >> 4);
@@ -664,13 +686,15 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
         while ((frequency(s) / (1 << s.rateShift)) > c_maxFrequency && s.rateShift < 4) s.rateShift++;
     }
 
+    const unsigned allSpuMemory = Options().spuMemory;
+    const unsigned spuMemory = std::min(options.spuMemory, allSpuMemory);
     auto layoutAll = [&]() {
         unsigned total = 0;
         for (auto& s : samples) {
             if (s.pcm.empty()) continue;
             auto p = prepare(s);
             s.layout = PCSX::SPUSampleLayout::compute(p.pcm.size(), p.hasLoop, p.loopStart, p.loopLength, 0, true,
-                                                      c_spuMemory, true);
+                                                      allSpuMemory, true);
             s.encodedLoopStart = p.loopStart;
             s.encodedLoopLength = p.loopLength;
             total += s.layout.encodedLength;
@@ -678,7 +702,7 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
         return total;
     };
     unsigned total = layoutAll();
-    while (options.fit && total >= c_spuMemory) {
+    while (options.fit && total > spuMemory) {
         Sample* biggest = nullptr;
         for (auto& s : samples) {
             if (s.pcm.empty() || s.rateShift >= 4) continue;
@@ -716,12 +740,12 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
         }
         log("\n");
     }
-    if (spuOffset >= c_spuMemory) {
+    if (spuOffset > spuMemory) {
         log("Not enough SPU memory to store all samples; {} bytes required but only {} available.{}\n", spuOffset,
-            c_spuMemory, options.fit ? "" : " Try -f.");
+            spuMemory, options.fit ? "" : " Try -f.");
         return false;
     }
-    log("Used {} bytes of SPU memory, {} still available.\n", spuOffset, c_spuMemory - spuOffset);
+    log("Used {} bytes of SPU memory, {} still available.\n", spuOffset, spuMemory - spuOffset);
 
     // Song file.
     PCSX::IO<PCSX::File> out(new PCSX::BufferFile(PCSX::FileOps::READWRITE));

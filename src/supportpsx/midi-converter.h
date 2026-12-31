@@ -172,6 +172,7 @@ size_t extractAndEncode(tsf* sf2, tsf_region* region, std::vector<SpuSample>& sa
                         const std::map<SampleKey, int>* decimate = nullptr);
 std::vector<int16_t> decimatePcm(const std::vector<int16_t>& pcm, int factor, size_t loopStart = 0, size_t loopEnd = 0);
 double highBandShare(tsf* sf2, const SampleKey& key, int factor);
+int findPreset(tsf* sf2, bool isDrum, int bank, int program);
 int32_t findLoopPointTick(const MidiFile& midi);
 void extractMidiMetadata(const MidiFile& midi, std::string& trackName, std::string& copyright);
 
@@ -245,6 +246,15 @@ inline bool MidiFile::parse(PCSX::IO<PCSX::File> file) {
     format = mthd.get<MThdFormat>().value;
     trackCount = mthd.get<MThdTracks>().value;
     tpqn = mthd.get<MThdDivision>().value;
+    // Bit 15 set means SMPTE time: frames per second and ticks per frame, which no tempo event changes.
+    if (tpqn & 0x8000) {
+        fmt::print(stderr, "Error: MIDI files with an SMPTE time division are not supported\n");
+        return false;
+    }
+    if (tpqn == 0) {
+        fmt::print(stderr, "Error: the MIDI file has a time division of 0\n");
+        return false;
+    }
     // The MThd body is at least the 6 bytes already consumed, and any extra must fit in the stream;
     // otherwise the skip would seek backwards or past EOF (the latter underflows the track-loop gap).
     if (headerLen < 6) return false;
@@ -309,7 +319,8 @@ inline void MidiFile::parseTrack(PCSX::IO<PCSX::File> track) {
                 uint8_t b1 = track->byte();
                 uint8_t b2 = track->byte();
                 ev.tempo = (b0 << 16) | (b1 << 8) | b2;
-                events.push_back(ev);
+                // A quarter note of 0 microseconds has no tick rate.
+                if (ev.tempo != 0) events.push_back(ev);
             } else if (metaType == MIDI_META_MARKER || metaType == MIDI_META_CUE_POINT || metaType == MIDI_META_TEXT ||
                        metaType == MIDI_META_TRACK_NAME || metaType == MIDI_META_COPYRIGHT) {
                 // Text-based meta events
@@ -719,12 +730,23 @@ inline void sf2RegionToSpuADSR(tsf_region* region, bool isDrum, uint16_t& adsrLo
                         (releaseRate & 0x1F));
 }
 
+// Drums live in SF2 bank 128 with the preset number selecting the kit; melodic channels
+// use the bank MSB (SF2/GM fonts don't use bank LSB). A bank or kit the font lacks falls
+// back to bank 0 or kit 0. Negative if that is missing too.
+inline int findPreset(tsf* sf2, bool isDrum, int bank, int program) {
+    int presetIndex = tsf_get_presetindex(sf2, isDrum ? 128 : bank, program);
+    if (presetIndex < 0) presetIndex = tsf_get_presetindex(sf2, isDrum ? 128 : 0, isDrum ? 0 : program);
+    return presetIndex;
+}
+
 inline std::vector<tsf_region*> findRegions(tsf* sf2, int presetIndex, int note, int velocity) {
     std::vector<tsf_region*> result;
     if (presetIndex < 0 || presetIndex >= sf2->presetNum) return result;
     tsf_preset* preset = &sf2->presets[presetIndex];
     for (int i = 0; i < preset->regionNum; i++) {
         tsf_region* r = &preset->regions[i];
+        // An empty sample plays nothing, and has nothing to encode.
+        if (r->offset >= r->end) continue;
         if (note >= r->lokey && note <= r->hikey && velocity >= r->lovel && velocity <= r->hivel) {
             result.push_back(r);
         }

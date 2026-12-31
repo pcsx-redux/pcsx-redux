@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -84,15 +85,15 @@
 #define _ImmU_ _fImmU_(code)
 #define _ImmLU_ _fImmLU_(code)
 
-static uint8_t read8Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read8(address); }
-static uint16_t read16Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read16(address); }
-// Accesses from recompiled code never arm the memory map's data bus error (see Memory::takeBusError):
-// a fault would need the block to stop at the access, which the dynarec can't do, so it keeps the old behaviour.
-static uint32_t read32Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read32(address); }
+static uint8_t read8Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read8(address, true); }
+static uint16_t read16Wrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read16(address, true); }
+static uint32_t read32Wrapper(uint32_t address) {
+    return PCSX::g_emulator->m_mem->read32(address, PCSX::Memory::ReadType::Guest);
+}
 
-static void write8Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write8(address, value); }
-static void write16Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write16(address, value); }
-static void write32Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write32(address, value); }
+static void write8Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write8(address, value, true); }
+static void write16Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write16(address, value, true); }
+static void write32Wrapper(uint32_t address, uint32_t value) { PCSX::g_emulator->m_mem->write32(address, value, true); }
 // LWL/LWR/SWL/SWR: msan only considers the bytes of the aligned word the instruction consumes or overwrites
 static uint32_t lwlReadWrapper(uint32_t address) {
     return PCSX::g_emulator->m_mem->read32Masked(address & ~3, PCSX::Memory::leftByteMask(address));
@@ -100,9 +101,7 @@ static uint32_t lwlReadWrapper(uint32_t address) {
 static uint32_t lwrReadWrapper(uint32_t address) {
     return PCSX::g_emulator->m_mem->read32Masked(address & ~3, PCSX::Memory::rightByteMask(address));
 }
-static uint32_t unalignedStoreReadWrapper(uint32_t address) {
-    return PCSX::g_emulator->m_mem->read32Masked(address, 0);
-}
+static uint32_t unalignedStoreReadWrapper(uint32_t address) { return PCSX::g_emulator->m_mem->read32ForMerge(address); }
 static void swlWriteWrapper(uint32_t address, uint32_t value) {
     PCSX::g_emulator->m_mem->write32Masked(address & ~3, value, PCSX::Memory::leftByteMask(address));
 }
@@ -118,7 +117,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
   private:
     uint64_t m_hostRegisterCache[16];  // An array to backup non-volatile regs temporarily
 
-    DynarecCallback** m_recompilerLUT;
+    // The dispatcher has the address of this table in its code. A reset from a listener writes the dispatcher again
+    // while it runs, and comes back to it, so the table stays where it is and the code stays the same.
+    const std::unique_ptr<DynarecCallback*[]> m_recompilerLUTOwner = std::make_unique<DynarecCallback*[]>(0x10000);
+    DynarecCallback** const m_recompilerLUT = m_recompilerLUTOwner.get();
     DynarecCallback* m_ramBlocks;   // Pointers to compiled RAM blocks (If nullptr then this block needs to be compiled)
     DynarecCallback* m_biosBlocks;  // Pointers to compiled BIOS blocks
     DynarecCallback* m_dummyBlocks;  // This is where invalid pages will point
@@ -128,11 +130,11 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // through enterUncachedBlock, which compiles the block again if one of these words has changed.
     struct UncachedBlock {
         DynarecCallback code;
-        std::vector<std::pair<const uint32_t*, uint32_t>> words;
+        std::vector<std::pair<uint32_t, uint32_t>> words;  // Address and opcode
     };
     std::unordered_map<uint32_t, UncachedBlock> m_uncachedBlocks;
     UncachedBlock* m_uncachedBlock = nullptr;  // The one being compiled, if any
-    DynarecCallback* m_uncachedEntries;        // The LUT page of all KSEG1 RAM, filled with m_enterUncachedBlock
+    DynarecCallback* m_uncachedEntries;        // The LUT page of KSEG1 RAM and cartridges, full of m_enterUncachedBlock
     DynarecCallback m_enterUncachedBlock;
 
     // Functions written in raw assembly
@@ -184,6 +186,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         unsigned count;
     } m_gteQueue;
     uint32_t m_gteWriteValues[3];  // Values of the queued writes, captured at issue
+    // Writes in m_gtePending land while the first two instructions of a block run. When one of the two uses the GTE,
+    // they land one instruction at a time, otherwise all of them at the start. Instructions left to go.
+    unsigned m_gteEntryWindow;
+    static bool usesGTE(uint32_t code) {
+        if ((code >> 26) == 0x3a) return true;  // SWC2
+        // Commands, MFC2 and CFC2
+        return ((code >> 26) == 0x12) && ((code & 0x02000000) || (((code >> 21) & 0x1d) == 0));
+    }
 
     enum class LoadDelayDependencyType { NoDependency, DependencyInsideBlock, DependencyAcrossBlocks };
 
@@ -234,9 +244,12 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // second branch owns it, and an exception there reports it in EPC.
     uint32_t m_slotBranchPC = 0;
     std::optional<uint32_t> m_nestedSlotBranchPC = std::nullopt;
-    // The PC to hand the exception handler: the excepting instruction, or the branch it is the delay slot of plus 4
-    // so that the handler's EPC = PC - 4 for BD lands on that branch.
-    uint32_t exceptionPC() const { return m_inDelaySlot ? m_slotBranchPC + 4 : m_pc - 4; }
+    uint32_t m_instructionPC = 0;  // Address of the instruction being compiled
+    // In a delay slot, where its branch goes. Without a value the branch wrote that to the guest PC.
+    std::optional<uint32_t> m_slotNextPC = std::nullopt;
+    uint32_t m_exceptionNextPC = 0;  // The same at run time, for exceptionWrapper
+    void emitExceptionCall(uint32_t cause);
+    void emitBusErrorCheck();
 
     template <LoadingMode mode = LoadingMode::Load>
     void reserveReg(int index);
@@ -261,10 +274,18 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
     void syncArgumentRegisters() { syncRegisters(4, 5); }
     void syncRegisters(int first, int last);
+    // A byte written there calls the Lua function in PCSX.execSlots (see psxhw.cc), which gets to read the
+    // guest registers. What it writes to them can be lost.
+    static constexpr uint32_t c_execSlotPort = 0x1f802081;
+    static bool isExecSlotPort(uint32_t addr) {
+        return (addr == c_execSlotPort) || (addr == (c_execSlotPort | 0x80000000)) ||
+               (addr == (c_execSlotPort | 0xa0000000));
+    }
+    void syncForExecSlot();
     unsigned int m_allocatedRegisters = 0;  // how many registers have been allocated in this block?
 
-    // Is this RAM through KSEG1?
-    inline bool isUncachedRam(uint32_t addr) { return m_recompilerLUT[addr >> 16] == m_uncachedEntries; }
+    // Is this RAM through KSEG1, or a cartridge?
+    inline bool isUncached(uint32_t addr) { return m_recompilerLUT[addr >> 16] == m_uncachedEntries; }
 
     // Check if we're executing from valid memory
     inline bool isPcValid(uint32_t addr) { return m_recompilerLUT[addr >> 16] != m_dummyBlocks; }
@@ -272,7 +293,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // True for every branch and jump: REGIMM, J, JAL, BEQ, BNE, BLEZ, BGTZ, JR and JALR.
     static bool isBranch(uint32_t code) {
         const uint32_t op = code >> 26;
-        if (op == 0) return (code & 0x3e) == 0x08;  // JR, JALR
+        if (op == 0) return (code & 0x3e) == 0x08;         // JR, JALR
+        if (op >= 0x10 && op <= 0x13) return isBCz(code);  // BCzF, BCzT
         return op >= 1 && op <= 7;
     }
 
@@ -280,11 +302,12 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     // `pc` is the address after the branch, which is the base of a relative branch.
     std::optional<uint32_t> staticBranchTarget(uint32_t code, uint32_t pc) {
         const uint32_t op = code >> 26;
-        if (op == 1 || (op >= 4 && op <= 7)) return (uint32_t)((int16_t)code * 4) + pc;
+        if (op == 1 || (op >= 4 && op <= 7) || (op >= 0x10 && isBranch(code)))
+            return (uint32_t)((int16_t)code * 4) + pc;
         if (op == 2 || op == 3) return (pc & 0xf0000000) | ((code & 0x03ffffff) << 2);
         if (op == 0 && (code & 0x3e) == 0x08) {
             const unsigned rs = (code >> 21) & 0x1f;
-            if (m_gprs[rs].isConst()) return m_gprs[rs].val & ~3;
+            if (m_gprs[rs].isConst()) return m_gprs[rs].val;
         }
         return std::nullopt;
     }
@@ -300,16 +323,19 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         if (!((op >= 0x28 && op <= 0x2b) || op == 0x2e || op == 0x3a)) return false;
         const unsigned rs = (code >> 21) & 0x1f;
         // Uncached code runs what it has just stored, from the third instruction after the store at the latest, so
-        // a block of it stops at a store that may hit the rest. Not with a GTE write in flight, which would land
-        // early.
-        if (!m_gprs[rs].isConst()) return m_uncachedBlock && m_gteQueue.count == 0;
+        // a block of it stops at a store that may hit the rest.
+        if (!m_gprs[rs].isConst()) return m_uncachedBlock;
         const uint32_t window = (MAX_BLOCK_SIZE + 8) * 4;
         const uint32_t address = m_gprs[rs].val + (int16_t)code;
+        // BIU_CONFIG decides how the loads after it compile (Memory::loadFillsScratchpad).
+        if (address == 0xfffe0130) return true;
         // The guest address catches code running across a mirror boundary, the host pointer a
         // store through a RAM mirror or another segment.
         const uint32_t addr = address & 0x1fffffff;
-        // RAM_SIZE: the rest of the block may read other memory at the same address.
-        if (addr == 0x1f801060) return true;
+        // RAM_SIZE and the window of the ROM: the rest of the block may read something else at the same address.
+        if (((addr & ~3) == 0x1f801060) || ((addr & ~3) == 0x1f801010)) return true;
+        // The same for code in a cartridge, which can change banks or answer with something else after a write.
+        if (isCartridge(addr) && isCartridge(m_pc)) return true;
         const uint32_t next = m_pc & 0x1fffffff;
         if (addr >= next && addr - next < window) return true;
         auto& memory = PCSX::g_emulator->m_mem;
@@ -318,29 +344,18 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         return targetPtr && nextPtr && targetPtr >= nextPtr && targetPtr - nextPtr < window;
     }
 
-    // A linking branch compiled with a moved base still links to its own address + 8.
-    void fixDelaySlotBranchLink(uint32_t code, uint32_t link) {
-        const uint32_t op = code >> 26;
-        if (op == 3 || (op == 1 && ((code >> 17) & 0xf) == 8)) {
-            markConst(31, link);
-        } else if (op == 0 && (code & 0x3f) == 0x09) {
-            const unsigned rd = (code >> 11) & 0x1f;
-            if (rd) markConst(rd, link);
-        }
-    }
-
     DynarecCallback* getBlockPointer(uint32_t pc);
     DynarecCallback enterUncachedBlock();
     DynarecCallback recompile(DynarecCallback* callback, uint32_t pc, bool align = true,
                               bool fullLoadDelayEmulation = false);
     LoadDelayDependencyType getLoadDelayDependencyType(int index);
-    void error();
+    bool invalidBlock();
     void flushCache();
     void handleLinking();
     void handleShellReached();
     void handleKernelCall();
     void emitDispatcher();
-    void emitBlockLookup();
+    void emitBlockLookup(vixl::aarch64::Label& misaligned);
     void uncompileAll();
 
     // Class Wrapper Functions
@@ -348,22 +363,61 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
        have to go to the i-cache instead, which Memory decides, so nothing compiled then does that, and
        setting IsC drops the blocks compiled before if one of them did. */
     bool m_directAccessCompiled = false;
-    const void* directAccess(const void* pointer) {
+    const void* directAccess(uint32_t addr, const void* pointer) {
         if (m_regs.CP0.n.Status & 0x10000) return nullptr;
+        // Memory raises the bus error
+        if (PCSX::g_emulator->m_mem->decodesBusError(addr)) return nullptr;
         if (pointer) m_directAccessCompiled = true;
         return pointer;
     }
-    const void* directRead(uint32_t addr) { return directAccess(PCSX::g_emulator->m_mem->pointerRead(addr)); }
+    static bool isCartridge(uint32_t addr) { return ((addr & 0x1fffffff) - 0x1f000000) < 0x800000; }
+    // A cartridge changes banks or answers with something else after a write, and the blocks stay.
+    const void* directRead(uint32_t addr) {
+        return isCartridge(addr) ? nullptr : directAccess(addr, PCSX::g_emulator->m_mem->pointerRead(addr));
+    }
     const void* directWrite(uint32_t addr, int size) {
-        return directAccess(PCSX::g_emulator->m_mem->pointerWrite(addr, size));
+        return directAccess(addr, PCSX::g_emulator->m_mem->pointerWrite(addr, size));
     }
     static void dropDirectAccessWrapper(DynaRecCPU* that) {
         if (that->m_directAccessCompiled) that->uncompileAll();
     }
-    static void exceptionWrapper(DynaRecCPU* that, int32_t e, int32_t bd) { that->exception(e, bd); }
+    // branch: 0, or the address of the branch whose delay slot raised the exception, with bit 0 set.
+    static void exceptionWrapper(DynaRecCPU* that, uint32_t code, uint32_t branch) {
+        if (code == (static_cast<uint32_t>(Exception::DataBusError) << 2)) {
+            PCSX::g_system->log(PCSX::LogClass::CPU, _("Data bus error from 0x%08x\n"), that->m_regs.pc - 4);
+        }
+        if (branch) {
+            that->slotException(code, branch & ~1, that->m_exceptionNextPC);
+        } else {
+            that->exception(code, false);
+        }
+    }
+    // The only load in flight between two blocks is this one, m_delayedLoadInfo belongs to the compiler.
+    void landDelayedLoads() final {
+        if (!m_runtimeLoadDelay.active) return;
+        m_regs.GPR.r[m_runtimeLoadDelay.index] = m_runtimeLoadDelay.value;
+        m_runtimeLoadDelay.active = false;
+    }
+    void exportDelayedLoad() final {
+        m_delayedLoadInfo[m_currentDelayedLoad].active = false;
+        auto& load = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
+        load.active = m_runtimeLoadDelay.active;
+        load.index = m_runtimeLoadDelay.index;
+        load.value = m_runtimeLoadDelay.value;
+        load.mask = 0;
+    }
+    void importDelayedLoad(bool meaningful) final {
+        auto& load = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
+        m_runtimeLoadDelay.active = load.active && meaningful;
+        // Nor would a branch the interpreter was paused behind do anything here, except go on to the next state.
+        for (auto& info : m_delayedLoadInfo) info.active = info.pcActive = info.fromLink = false;
+        if (!m_runtimeLoadDelay.active) return;
+        m_runtimeLoadDelay.index = load.index;
+        m_runtimeLoadDelay.value = (m_regs.GPR.r[load.index] & load.mask) | load.value;
+    }
     static void recClearWrapper(DynaRecCPU* that, uint32_t address) { that->Clear(address, 1); }
     static void recBranchTestWrapper(DynaRecCPU* that) { that->branchTest(); }
-    static void recErrorWrapper(DynaRecCPU* that) { that->error(); }
+    static bool invalidBlockWrapper(DynaRecCPU* that) { return that->invalidBlock(); }
 
     static void signalShellReached(DynaRecCPU* that);
     static DynarecCallback enterUncachedBlockWrapper(DynaRecCPU* that) { return that->enterUncachedBlock(); }
@@ -406,7 +460,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
             // one table of invalid blocks, which has to stay that way.
             while (Size) {
                 const uint32_t run = std::min(Size, (0x10000 - (Addr & 0xffff)) / 4);
-                if (isPcValid(Addr)) std::fill_n(getBlockPointer(Addr), run, m_uncompiledBlock);
+                if (isPcValid(Addr) && !isUncached(Addr)) std::fill_n(getBlockPointer(Addr), run, m_uncompiledBlock);
                 Addr += run * 4;
                 Size -= run;
             }
@@ -426,6 +480,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
     virtual void Shutdown() final;
     virtual bool isDynarec() final { return true; }
+    virtual bool insideCompiledBlock() const final { return PCSX::g_system->inExecute() && !m_betweenBlocks; }
 
     virtual void invalidateCache() override final {
         memset(m_regs.iCacheAddr, 0xff, sizeof(m_regs.iCacheAddr));
@@ -444,8 +499,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
 
     // For the GUI dynarec disassembly widget
-    virtual const uint8_t* getBufferPtr() final { return gen.getCode<const uint8_t*>(); }
-    virtual const size_t getBufferSize() final { return gen.getSize(); }
+    std::vector<HostCode> getHostCode() final { return {{{gen.getCode<const uint8_t*>(), gen.getSize()}, 0}}; }
 
   private:
     // Calculate the number of instructions between the current PC and the branch target
@@ -498,6 +552,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void call(T& func) {
         prepareForCall();
         callFunc(func);
+    }
+
+    // The same for a load or store of the guest
+    template <typename T>
+    void callAccess(T& func) {
+        prepareForCall();
+        callFunc(func);
+        emitBusErrorCheck();
     }
 
     template <typename T>
@@ -592,6 +654,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void recBEQ(uint32_t code);
     void recBGTZ(uint32_t code);
     void recBLEZ(uint32_t code);
+    void recBranchCompareRt(uint32_t code, bool isBLEZ);
     void recBNE(uint32_t code);
     void recBREAK(uint32_t code);
     void recCFC2(uint32_t code);
@@ -603,6 +666,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void emitExceptionExit(uint32_t cause);
     enum class OverflowOp { Add, Sub };
     bool emitOverflowCheck(OverflowOp op, int rs, int rt, std::optional<uint32_t> imm = std::nullopt);
+    bool emitAlignmentCheck(uint32_t code, uint32_t size, Exception e);
     void emitCu2Check() {
         if (m_cu2Checked) return;
         emitCopUnusableCheck(2);
@@ -667,6 +731,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
 
     // GTE instructions
     void recGTEMove(uint32_t code);
+    void recGTENone(uint32_t code) {}
     void recAVSZ3(uint32_t code);
     void recAVSZ4(uint32_t code);
     void recCC(uint32_t code);
@@ -707,7 +772,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void tickGTEWrites();
     static void gteCommandWrapper(DynaRecCPU* that, uint32_t code);
     void drainGTEWrites();
-    static void drainGTEWritesWrapper(DynaRecCPU* that) { that->drainGTEWrites(); }
+    void emitGTEPendingCall(void (*func)(DynaRecCPU* that));
+    static void drainGTEPendingWrapper(DynaRecCPU* that) { that->drainGTEWrites(); }
+    static void tickGTEPendingWrapper(DynaRecCPU* that) { that->gteTickWrites(); }
+    void emitGTEAppendQueue();
+    // info is the register, with bit 5 set for control registers, and the countdown from bit 8 on.
+    static void appendGTEPendingWrapper(DynaRecCPU* that, uint32_t value, uint32_t info) {
+        that->gteQueueWrite({value, info & 31, (info & 32) != 0, info >> 8});
+    }
 
     template <int size, bool signExtend>
     void recompileLoad(uint32_t code);
@@ -756,22 +828,22 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     };
 
     const recompilationFunc m_recGTE[64] = {
-        &DynaRecCPU::recGTEMove, &DynaRecCPU::recRTPS,    &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 00
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recNCLIP,   &DynaRecCPU::recUnknown,  // 04
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 08
-        &DynaRecCPU::recOP,      &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 0c
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recRTPS,    &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 00
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recNCLIP,   &DynaRecCPU::recGTENone,  // 04
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 08
+        &DynaRecCPU::recOP,      &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 0c
         &DynaRecCPU::recDPCS,    &DynaRecCPU::recINTPL,   &DynaRecCPU::recMVMVA,   &DynaRecCPU::recNCDS,     // 10
-        &DynaRecCPU::recCDP,     &DynaRecCPU::recUnknown, &DynaRecCPU::recNCDT,    &DynaRecCPU::recUnknown,  // 14
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recNCCS,     // 18
-        &DynaRecCPU::recCC,      &DynaRecCPU::recUnknown, &DynaRecCPU::recNCS,     &DynaRecCPU::recUnknown,  // 1c
-        &DynaRecCPU::recNCT,     &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 20
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 24
-        &DynaRecCPU::recSQR,     &DynaRecCPU::recDCPL,    &DynaRecCPU::recDPCT,    &DynaRecCPU::recUnknown,  // 28
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recAVSZ3,   &DynaRecCPU::recAVSZ4,   &DynaRecCPU::recUnknown,  // 2c
-        &DynaRecCPU::recRTPT,    &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 30
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 34
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown, &DynaRecCPU::recUnknown,  // 38
-        &DynaRecCPU::recUnknown, &DynaRecCPU::recGPF,     &DynaRecCPU::recGPL,     &DynaRecCPU::recNCCT,     // 3c
+        &DynaRecCPU::recCDP,     &DynaRecCPU::recGTENone, &DynaRecCPU::recNCDT,    &DynaRecCPU::recGTENone,  // 14
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recNCCS,     // 18
+        &DynaRecCPU::recCC,      &DynaRecCPU::recGTENone, &DynaRecCPU::recNCS,     &DynaRecCPU::recGTENone,  // 1c
+        &DynaRecCPU::recNCT,     &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 20
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 24
+        &DynaRecCPU::recSQR,     &DynaRecCPU::recDCPL,    &DynaRecCPU::recDPCT,    &DynaRecCPU::recGTENone,  // 28
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recAVSZ3,   &DynaRecCPU::recAVSZ4,   &DynaRecCPU::recGTENone,  // 2c
+        &DynaRecCPU::recRTPT,    &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 30
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 34
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone, &DynaRecCPU::recGTENone,  // 38
+        &DynaRecCPU::recGTENone, &DynaRecCPU::recGPF,     &DynaRecCPU::recGPL,     &DynaRecCPU::recNCCT,     // 3c
     };
 
     static constexpr bool ENABLE_BLOCK_LINKING = false;

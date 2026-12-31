@@ -67,19 +67,28 @@ class Memory {
     // Returns whether any RAM address reads other memory than before.
     bool setLuts();
 
-    enum class ReadType { Data, Instr };
+    // Preserved is the emulator's read of the bytes SWL and SWR keep. It is a data read which, like the
+    // stores, leaves the scratchpad alone in data cache mode.
+    // Guest is a load of the guest, which can raise a data bus error. So can the other accesses with guest set, see
+    // takeBusError.
+    enum class ReadType { Data, Instr, Preserved, Guest };
 
-    uint8_t read8(uint32_t address);
-    uint16_t read16(uint32_t address);
+    uint8_t read8(uint32_t address, bool guest = false);
+    uint16_t read16(uint32_t address, bool guest = false);
     uint32_t read32(uint32_t address, ReadType = ReadType::Data);
-    void write8(uint32_t address, uint32_t value);
-    void write16(uint32_t address, uint32_t value);
-    void write32(uint32_t address, uint32_t value);
+    void write8(uint32_t address, uint32_t value, bool guest = false);
+    void write16(uint32_t address, uint32_t value, bool guest = false);
+    void write32(uint32_t address, uint32_t value, bool guest = false);
     // Aligned 32-bit accesses for LWL/LWR/SWL/SWR, which only consume or overwrite some bytes of the
     // word. Msan only checks the bytes set in byteMask (bit n = byte n of the word at address).
+    // These are the guest's own accesses, but for a read with no byte set.
     uint32_t read32Masked(uint32_t address, uint32_t byteMask);
     uint32_t read32Preserved(uint32_t address);
+    // The word SWL and SWR merge with, for a CPU which then stores the result with write32Masked
+    uint32_t read32ForMerge(uint32_t address);
     void write32Masked(uint32_t address, uint32_t value, uint32_t byteMask);
+    // FFFE0130h
+    void writeBIU(uint32_t value);
     // Bytes of the aligned word touched by LWL/SWL and LWR/SWR, for the unaligned address
     static constexpr uint32_t leftByteMask(uint32_t address) { return (2 << (address & 3)) - 1; }
     static constexpr uint32_t rightByteMask(uint32_t address) { return (0xf << (address & 3)) & 0xf; }
@@ -166,6 +175,20 @@ class Memory {
 
     static inline bool inMsanRange(uint32_t addr) { return addr >= c_msanStart && addr < c_msanEnd; }
 
+    // Raises a channel's interrupt. Its enable bit alone sets the flag; the master enable, bit 23, only
+    // feeds bit 31 and the IRQ (SCPH-1000, 5501 and 7001, nugget tests/dma/edges).
+    template <unsigned n>
+    void dmaSetFlag() {
+        uint32_t icr = readHardwareRegister<DMA_ICR>();
+        if ((icr & (1 << (16 + n))) == 0) return;
+        const bool raise = (icr & 0x80800000) == 0x00800000;
+        icr |= 1 << (24 + n);
+        if (raise) icr |= 0x80000000;
+        writeHardwareRegister<DMA_ICR>(icr);
+        if (raise) setIRQ(8);
+    }
+
+    // The channel's transfer is over.
     template <unsigned n>
     void dmaInterrupt() {
         uint32_t icr = readHardwareRegister<DMA_ICR>();
@@ -173,24 +196,15 @@ class Memory {
         if (events.armed(HWEvents::Source::DMA)) [[unlikely]] {
             events.record(HWEvents::DMAComplete, n, icr);
         }
-        if ((icr & 0x00800000) == 0) return;
-        bool triggeredIRQ = false;
-        if (icr & (1 << (16 + n))) {
-            icr |= (1 << (24 + n));
-            triggeredIRQ = true;
-        }
-        if (triggeredIRQ) {
-            writeHardwareRegister<DMA_ICR>(icr | 0x80000000);
-            if ((icr & 0x80000000) == 0) {
-                setIRQ(8);
-            }
-        }
+        dmaSetFlag<n>();
     }
 
+    // A bus error needs no enable bit, and sets bit 31 along with bit 15 (SCPH-1000, 1001, 5501 and 7001,
+    // nugget tests/dma/ram-edge). The IRQ comes from bit 31 going up.
     void dmaInterruptError() {
         uint32_t icr = readHardwareRegister<DMA_ICR>();
-        writeHardwareRegister<DMA_ICR>(icr | 0x00008000);
-        setIRQ(8);
+        writeHardwareRegister<DMA_ICR>(icr | 0x80008000);
+        if ((icr & 0x80000000) == 0) setIRQ(8);
     }
 
     template <unsigned n>
@@ -338,6 +352,7 @@ class Memory {
 
     // BIU_CONFIG (0xfffe0130) bits the memory map decodes.
     static constexpr uint32_t c_biuTag = 1 << 2;   // TAG: isolated stores reach the i-cache tags
+    static constexpr uint32_t c_biuRAM = 1 << 3;   // RAM: the data cache's memory is the scratchpad
     static constexpr uint32_t c_biuDS = 1 << 7;    // DS: data cache (scratchpad) enable
     static constexpr uint32_t c_biuIS1 = 1 << 11;  // IS1: i-cache enable
     // The running configuration: i-cache and scratchpad on, tag test mode off. RAM stores take the
@@ -355,32 +370,21 @@ class Memory {
     static uint32_t ramWindow(uint32_t ramSizeRegister);
     // /RAS0 alone, where the chips of a 2MB console sit.
     static uint32_t ramBank0(uint32_t ramSizeRegister);
-    // Data bus errors. The interpreter arms the memory map around a guest load or store; an armed
-    // access that reaches the slow path at an address no device answers takes the fault instead
-    // (nothing is stored, the load value is dropped) and leaves m_busErrorTaken for the CPU to raise
-    // DBE. Debugger, DMA, Lua and dynarec accesses never arm it, so they behave as before: the
-    // dynarec calls the memory map from the middle of a block and has no way to leave it on a fault.
-    bool m_busErrorArmed = false;
-    bool m_busErrorTaken = false;
+    // Data bus errors. A guest access that reaches the slow path at an address no device answers takes the
+    // fault instead (nothing is stored, the load value is dropped) and sets the CPU's m_busErrorTaken, for it
+    // to raise DBE. Debugger, DMA and Lua accesses don't.
     bool decodesBusError(uint32_t address) const;
+    // Where an instruction fetch raises a bus error (IBE).
+    bool fetchFaults(uint32_t address) const;
     // A Lua UnknownMemoryRead/UnknownMemoryWrite handler is a device the script puts in the gap,
     // so it answers instead of the fault.
     bool luaHandlesUnknown(bool write) const;
-    // True when an armed access lands in a gap. The access then goes nowhere else: it either takes
+    // True when a guest access lands in a gap. The access then goes nowhere else: it either takes
     // the fault (m_busErrorTaken) or, with a Lua handler defined, goes to that handler alone.
-    bool takeBusError(uint32_t address, bool write) {
-        if (!m_busErrorArmed) [[likely]]
-            return false;
-        m_busErrorArmed = false;
-        if (!decodesBusError(address)) return false;
-        if (!luaHandlesUnknown(write)) m_busErrorTaken = true;
-        return true;
-    }
+    bool takeBusError(uint32_t address, bool write, bool guest);
     // What a load takeBusError took gets: all ones on a fault, else the Lua handler's answer.
     uint32_t busErrorRead(uint32_t address, size_t size);
-    void busErrorWrite(uint32_t address, size_t size, uint32_t value) {
-        if (!m_busErrorTaken) sendWriteToLua(address, size, value);
-    }
+    void busErrorWrite(uint32_t address, size_t size, uint32_t value);
     // Whether address is in the EXP1 window, as its base and delay/size registers set it, with nothing
     // plugged in. Reads there return all ones and writes are dropped, which programs looking for a
     // cartridge rely on, the BIOS first.
@@ -393,6 +397,15 @@ class Memory {
     bool isolatedLoad(uint32_t address) const;
     bool isolatedStore(uint32_t address) const;
     void writeIsolated(uint32_t address, uint32_t value);
+    void fillScratchpad(uint32_t address);
+    // With DS set and RAM clear the scratchpad's memory works as a data cache whose tag never matches
+    // main RAM: every cached load from RAM misses, and fills one scratchpad word, the one picked by
+    // address bits 9-2, with the whole word holding the loaded value, whatever the load's width.
+    // KSEG1 loads and all stores leave the scratchpad alone. nugget tests/cpu/dcache measures it.
+    static bool biuDataCacheFills(uint32_t biu) { return (biu & (c_biuDS | c_biuRAM)) == c_biuDS; }
+    bool loadFillsScratchpad(uint32_t address) const {
+        return biuDataCacheFills(m_BIU) && ((address & 0x7f800000) == 0) && (m_readLUT[address >> 16] != nullptr);
+    }
     uint8_t *unisolatedRamStore(uint32_t page) const;
     uint32_t getBIU() const { return m_BIU; }
     // For save states: the guest's own write to 0xfffe0130 also invalidates the code cache on
@@ -533,6 +546,8 @@ class Memory {
     // DMA channels only reach the first 8MB, where the RAM window is. The first address past it stops
     // the channel with a bus error (nugget tests/dma/ram-edge, SCPH-1000, 1001, 5501 and 7001).
     static constexpr uint32_t c_dmaWindow = 0x00800000;
+    // A zero in BCR's block count or block size is 10000h.
+    static constexpr uint32_t dmaCount(uint32_t field) { return field ? field : 0x10000; }
     bool dmaReaches(uint32_t address) const {
         return (address < c_dmaWindow) || (msanInitialized() && inMsanRange(address));
     }

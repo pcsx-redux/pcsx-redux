@@ -320,10 +320,10 @@ ssize_t PCSX::FFmpegAudioFile::decompSome(void *dest_, ssize_t size) {
                 ((std::endian::native == std::endian::big) && (m_endianess == Endianness::Big))) {
                 memcpy(dest, m_priv->resampledFrame->data[0] + m_packetPtr, toCopy);
             } else {
-                for (ssize_t i = 0; i < toCopy; i += sampleSize) {
-                    for (unsigned j = 0; j < sampleSize; ++j) {
-                        dest[i + j] = m_priv->resampledFrame->data[0][m_packetPtr + i + sampleSize - j - 1];
-                    }
+                // Each sample of each channel is reversed on its own. A read can start or end inside one.
+                const size_t flip = getSampleSize() - 1;
+                for (ssize_t i = 0; i < toCopy; i++) {
+                    dest[i] = m_priv->resampledFrame->data[0][size_t(m_packetPtr + i) ^ flip];
                 }
             }
             m_packetPtr += toCopy;

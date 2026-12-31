@@ -31,18 +31,6 @@
 #include "support/imgui-helpers.h"
 #include "tracy/Tracy.hpp"
 
-// GP1 status-register bit definitions. Names are protocol-visible and
-// must stay stable - logs and debugger expressions read them out.
-static constexpr uint32_t GPUSTATUS_DMABITS = 0x60000000;
-static constexpr uint32_t GPUSTATUS_READYFORCOMMANDS = 0x10000000;
-static constexpr uint32_t GPUSTATUS_IDLE = 0x04000000;
-static constexpr uint32_t GPUSTATUS_DISPLAYDISABLED = 0x00800000;
-static constexpr uint32_t GPUSTATUS_INTERLACED = 0x00400000;
-static constexpr uint32_t GPUSTATUS_RGB24 = 0x00200000;
-static constexpr uint32_t GPUSTATUS_PAL = 0x00100000;
-static constexpr uint32_t GPUSTATUS_DOUBLEHEIGHT = 0x00080000;
-static constexpr uint32_t GPUSTATUS_WIDTHBITS = 0x00070000;
-
 int32_t PCSX::SoftGPU::impl::initBackend(UI *ui) {
     m_ui = ui;
     m_doVSyncUpdate = true;
@@ -90,11 +78,9 @@ int32_t PCSX::SoftGPU::impl::initBackend(UI *ui) {
     m_softDisplay.Double = 1;
 
     // device initialised already !
-    m_statusRet = 0x14802000;
-    m_statusRet |= GPUSTATUS_IDLE;
-    m_statusRet |= GPUSTATUS_READYFORCOMMANDS;
 
-    setThreaded(g_emulator->settings.get<Emulator::SettingSoftGPUThreaded>());
+    // A dump player shares the dithering table, which either of the two can rebuild, with the emulated machine.
+    setThreaded(!isDetached() && g_emulator->settings.get<Emulator::SettingSoftGPUThreaded>());
     latchPolygonMode();
 
     return 0;
@@ -257,7 +243,6 @@ void PCSX::SoftGPU::impl::updateDisplayIfChanged() {
 void PCSX::SoftGPU::impl::vblank(bool fromGui) {
     // Frame presentation reads VRAM.
     m_queue.sync();
-    m_statusRet ^= 0x80000000;  // odd/even bit
 
     if (m_softDisplay.Interlaced) {
         // interlaced mode?
@@ -290,10 +275,6 @@ void PCSX::SoftGPU::impl::presentFromGui() {
     doBufferSwap(true);
 }
 
-uint32_t PCSX::SoftGPU::impl::readStatusInternal() { return m_statusRet; }
-
-void PCSX::SoftGPU::impl::restoreStatus(uint32_t status) { m_statusRet = status; }
-
 bool PCSX::SoftGPU::impl::configure() {
     // The settings below are read by the renderer thread.
     m_queue.sync();
@@ -301,7 +282,7 @@ bool PCSX::SoftGPU::impl::configure() {
     ImGui::SetNextWindowPos(ImVec2(60, 60), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(300, 200), ImGuiCond_FirstUseEver);
     const char *ditherValues[] = {_("No dithering (fastest)"), _("Game-dependent dithering (slow)"),
-                                  _("Always dither g-shaded polygons (slowest)")};
+                                  _("Always dither (slowest)")};
 
     if (ImGui::Begin(_("Soft GPU configuration"), &m_showCfg)) {
         if (ImGui::Combo(_("Dithering"), &m_useDither, ditherValues, 3)) {
@@ -467,11 +448,16 @@ void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs,
             colors[i] = prim->colors[i];
         }
     }
+    // The lines drawn here are dithered if the filled polygon would be.
+    constexpr bool dithered = textured == Textured::Yes ? modulation == Modulation::On : shading == Shading::Gouraud;
+    const bool ditherMode = m_ditherMode;
+    m_ditherMode = ditherMode && dithered;
     const auto drawn = prim->drawnVertices();
     if (m_polygonMode == 2) {
         for (unsigned i = drawn.first; i < drawn.end; i++) {
             drawLine<Shading::Flat>(xs[i], ys[i], xs[i], ys[i], colors[i], colors[i]);
         }
+        m_ditherMode = ditherMode;
         return;
     }
     // Triangle edges, then for a quad the two outer edges of its second triangle (1,3,2).
@@ -482,6 +468,7 @@ void PCSX::SoftGPU::impl::drawPolygonWireOrPoints(Prim *prim, const int16_t *xs,
         if (!drawn.hasVertex(a) || !drawn.hasVertex(b)) continue;
         drawLine<shading>(xs[a], ys[a], xs[b], ys[b], colors[a], colors[b]);
     }
+    m_ditherMode = ditherMode;
 }
 
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
@@ -529,9 +516,11 @@ void PCSX::SoftGPU::impl::exec(Poly<shading, shape, textured, blend, modulation>
             if constexpr (textured == Textured::Yes) {
                 if (!m_disableTexturesInPolygons) {
                     const auto drawTextured = [&]<TexMode Tex>(int16_t clutX, int16_t clutY) {
-                        if constexpr (shading == Shading::Flat) {
+                        // A texture without modulation has one colour, whatever the shading bit says.
+                        if constexpr (shading == Shading::Flat || modulation == Modulation::Off) {
                             drawPoly3T<Tex>(x[a], y[a], x[b], y[b], x[c], y[c], prim->u[a], prim->v[a], prim->u[b],
-                                            prim->v[b], prim->u[c], prim->v[c], clutX, clutY);
+                                            prim->v[b], prim->u[c], prim->v[c], clutX, clutY,
+                                            modulation == Modulation::On);
                         } else {
                             drawPoly3TG<Tex>(x[a], y[a], x[b], y[b], x[c], y[c], prim->u[a], prim->v[a], prim->u[b],
                                              prim->v[b], prim->u[c], prim->v[c], clutX, clutY, prim->colors[a],
@@ -686,78 +675,9 @@ void PCSX::SoftGPU::impl::exec(Rect<size, textured, blend, modulation> *prim) {
 void PCSX::SoftGPU::impl::write0(BlitVramVram *prim) { dispatch(prim); }
 
 void PCSX::SoftGPU::impl::exec(BlitVramVram *prim) {
-    int16_t imageY0, imageX0, imageY1, imageX1, imageSX, imageSY, i, j;
-
-    imageX0 = prim->sX;
-    imageY0 = prim->sY;
-    imageX1 = prim->dX;
-    imageY1 = prim->dY;
-    imageSX = prim->w;
-    imageSY = prim->h;
-
     // An in-place copy still rewrites every pixel, so it is only a no-op without set-mask.
-    if ((imageX0 == imageX1) && (imageY0 == imageY1) && !getSetMask16()) return;
-    if (imageSX <= 0) return;
-    if (imageSY <= 0) return;
-
-    // The copy honours the GP0(E6h) mask settings, per halfword. The masked case takes
-    // this per-pixel path, which walks in the same order as the fast paths below.
-    if ((imageY0 + imageSY) > VRAM_HEIGHT || (imageX0 + imageSX) > 1024 || (imageY1 + imageSY) > VRAM_HEIGHT ||
-        (imageX1 + imageSX) > 1024 || getCheckMask() || getSetMask16()) {
-        int i, j;
-        for (j = 0; j < imageSY; j++) {
-            // Drop rows written to an opened-but-unpopulated upper bank (1MB
-            // fitment): the destination floats and the write is lost. Source
-            // reads from such a region just return the prefilled 0xFFFF.
-            if (vramOpenBus(imageY1 + j)) continue;
-            for (i = 0; i < imageSX; i++) {
-                uint16_t &dst = m_vram16[(1024 * resolveVramY(imageY1 + j)) + ((imageX1 + i) & VRAM_X_MASK)];
-                if (getCheckMask() && (dst & 0x8000)) continue;
-                dst = m_vram16[(1024 * resolveVramY(imageY0 + j)) + ((imageX0 + i) & VRAM_X_MASK)] | getSetMask16();
-            }
-        }
-
-        m_doVSyncUpdate = true;
-
-        return;
-    }
-
-    if (imageSX & 1) {
-        // not dword aligned? slower func
-        uint16_t *SRCPtr, *DSTPtr;
-        uint16_t LineOffset;
-
-        SRCPtr = m_vram16 + (1024 * imageY0) + imageX0;
-        DSTPtr = m_vram16 + (1024 * imageY1) + imageX1;
-
-        LineOffset = 1024 - imageSX;
-
-        for (j = 0; j < imageSY; j++) {
-            for (i = 0; i < imageSX; i++) *DSTPtr++ = *SRCPtr++;
-            SRCPtr += LineOffset;
-            DSTPtr += LineOffset;
-        }
-    } else {
-        // dword aligned
-        uint32_t *SRCPtr, *DSTPtr;
-        uint16_t LineOffset;
-        int dx = imageSX >> 1;
-
-        SRCPtr = (uint32_t *)(m_vram16 + (1024 * imageY0) + imageX0);
-        DSTPtr = (uint32_t *)(m_vram16 + (1024 * imageY1) + imageX1);
-
-        LineOffset = 512 - dx;
-
-        for (j = 0; j < imageSY; j++) {
-            for (i = 0; i < dx; i++) *DSTPtr++ = *SRCPtr++;
-            SRCPtr += LineOffset;
-            DSTPtr += LineOffset;
-        }
-    }
-
-    imageSX += imageX1;
-    imageSY += imageY1;
-
+    if ((prim->sX == prim->dX) && (prim->sY == prim->dY) && !getSetMask16()) return;
+    copyVramRect(m_vram16, *prim, getSetMask16(), getCheckMask());
     m_doVSyncUpdate = true;
 }
 
@@ -767,19 +687,6 @@ void PCSX::SoftGPU::impl::texturePageStatus(GPU::TPage &tpage) {
     } else {
         m_statusDitherMode = tpage.dither && (m_useDither != 0);
     }
-    m_statusRet &= ~0x07ff;
-    m_statusRet |= tpage.raw & 0x07ff;
-}
-
-void PCSX::SoftGPU::impl::polygonTexturePageStatus(const GPU::TPage &tpage) {
-    m_statusRet &= ~0x01ff;
-    m_statusRet |= tpage.raw & 0x01ff;
-}
-
-void PCSX::SoftGPU::impl::maskBitStatus(const GPU::MaskBit &mask) {
-    m_statusRet &= ~0x1800;
-    if (mask.set) m_statusRet |= 0x0800;
-    if (mask.check) m_statusRet |= 0x1000;
 }
 
 void PCSX::SoftGPU::impl::write0(TPage *prim) {
@@ -791,32 +698,26 @@ void PCSX::SoftGPU::impl::write0(TWindow *prim) { dispatch(prim); }
 void PCSX::SoftGPU::impl::write0(DrawingAreaStart *prim) { dispatch(prim); }
 void PCSX::SoftGPU::impl::write0(DrawingAreaEnd *prim) { dispatch(prim); }
 void PCSX::SoftGPU::impl::write0(DrawingOffset *prim) { dispatch(prim); }
-void PCSX::SoftGPU::impl::write0(MaskBit *prim) {
-    maskBitStatus(*prim);
-    dispatch(prim);
-}
+void PCSX::SoftGPU::impl::write0(MaskBit *prim) { dispatch(prim); }
 
-// A textured polygon loads its texpage into GPUSTAT even when the size limit culls it: the culled
-// polygon draws nothing, but GPUSTAT bits 0-8 and the page the next sprite samples both follow it
-// (measured on SCPH-1000, SCPH-1001, SCPH-5501 and SCPH-7001, nugget gpu-tpage-cull). The dither
-// forcing is a pure function of the primitive and of state this thread mirrors, so it runs here,
+// The dither forcing is a pure function of the primitive and of state this thread mirrors, so it runs here,
 // before the primitive is handed to the renderer.
 template <PCSX::GPU::Shading shading, PCSX::GPU::Shape shape, PCSX::GPU::Textured textured, PCSX::GPU::Blend blend,
           PCSX::GPU::Modulation modulation>
 void PCSX::SoftGPU::impl::dispatchPoly(Poly<shading, shape, textured, blend, modulation> *prim) {
     if constexpr (textured == Textured::Yes) {
-        if (m_statusDitherMode) {
-            prim->tpage.dither = true;
-            prim->tpage.raw |= 0x200;
-        }
-        polygonTexturePageStatus(prim->tpage);
+        // The logger draws a primitive again, and the GP0(E1h) before it may be disabled by then.
+        prim->tpage.dither = m_statusDitherMode;
+        prim->tpage.raw = (prim->tpage.raw & ~0x200) | (m_statusDitherMode ? 0x200 : 0);
     }
     dispatchDraw(prim);
 }
 
 void PCSX::SoftGPU::impl::updateSkipParity() {
     int8_t parity = -1;
-    if (!m_drawToDisplay && is480i() && !deinterlace()) {
+    // A dump recorded before field packets existed does not say which rows were skipped: draw them all.
+    const bool unknownField = isDetached() && (m_fieldOverride < 0);
+    if (!m_drawToDisplay && is480i() && !deinterlace() && !unknownField) {
         parity = readStatusFromBus() >> 31;
     }
     if (parity == m_pushedSkipParity) return;
@@ -832,9 +733,9 @@ void PCSX::SoftGPU::impl::write1(CtrlReset *) {
     m_queue.sync();
     // GP1(00h) clears GP0(E1h), DFE included, and GP1(08h).
     m_drawToDisplay = false;
+    m_statusDitherMode = m_useDither == 2;
     m_pushedSkipParity = s_skipParityUnknown;
     m_display.reset();
-    m_statusRet = 0x14802000;
     m_softDisplay.Disabled = 1;
     m_softDisplay.DrawOffset.x = m_softDisplay.DrawOffset.y = 0;
     resetRenderer();
@@ -853,18 +754,9 @@ void PCSX::SoftGPU::impl::write1(CtrlIrqAck *) { acknowledgeIRQ1(); }
 void PCSX::SoftGPU::impl::write1(CtrlDisplayEnable *ctrl) {
     m_previousDisplay.Disabled = m_softDisplay.Disabled;
     m_softDisplay.Disabled = !ctrl->enable;
-
-    if (m_softDisplay.Disabled) {
-        m_statusRet |= GPUSTATUS_DISPLAYDISABLED;
-    } else {
-        m_statusRet &= ~GPUSTATUS_DISPLAYDISABLED;
-    }
 }
 
-void PCSX::SoftGPU::impl::write1(CtrlDmaSetting *ctrl) {
-    m_statusRet &= ~GPUSTATUS_DMABITS;
-    m_statusRet |= magic_enum::enum_integer(ctrl->dma) << 29;
-}
+void PCSX::SoftGPU::impl::write1(CtrlDmaSetting *) {}
 
 void PCSX::SoftGPU::impl::write1(CtrlDisplayStart *raw) {
     // The decoded Y keeps the upper-bank bit; with the gate closed it folds
@@ -962,35 +854,9 @@ void PCSX::SoftGPU::impl::write1(CtrlDisplayMode *ctrl) {
         }
     }
 
-    m_statusRet &= ~GPUSTATUS_WIDTHBITS;
-    m_statusRet |= ctrl->widthRaw << 16;
-
-    if (m_softDisplay.InterlacedNew) {
-        if (!m_softDisplay.Interlaced) {
-            m_previousDisplay.DisplayPosition.x = m_softDisplay.DisplayPosition.x;
-            m_previousDisplay.DisplayPosition.y = m_softDisplay.DisplayPosition.y;
-        }
-        m_statusRet |= GPUSTATUS_INTERLACED;
-    } else {
-        m_statusRet &= ~GPUSTATUS_INTERLACED;
-    }
-
-    if (m_softDisplay.PAL) {
-        m_statusRet |= GPUSTATUS_PAL;
-    } else {
-        m_statusRet &= ~GPUSTATUS_PAL;
-    }
-
-    if (m_softDisplay.Double == 2) {
-        m_statusRet |= GPUSTATUS_DOUBLEHEIGHT;
-    } else {
-        m_statusRet &= ~GPUSTATUS_DOUBLEHEIGHT;
-    }
-
-    if (m_softDisplay.RGB24New) {
-        m_statusRet |= GPUSTATUS_RGB24;
-    } else {
-        m_statusRet &= ~GPUSTATUS_RGB24;
+    if (m_softDisplay.InterlacedNew && !m_softDisplay.Interlaced) {
+        m_previousDisplay.DisplayPosition.x = m_softDisplay.DisplayPosition.x;
+        m_previousDisplay.DisplayPosition.y = m_softDisplay.DisplayPosition.y;
     }
 
     updateDisplayIfChanged();

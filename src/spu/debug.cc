@@ -423,7 +423,7 @@ void DrawTableAdsrVolume(SPU_CHANNELS_INFO channels, const float rowHeight) {
             ImGui::TableNextColumn();
             ImGui::Text("%i", data.get<exVolume>().value);
             ImGui::TableNextColumn();
-            ImGui::Text("%08X", data.get<exEnvelopeVol>().value);
+            ImGui::Text("%04X", data.get<exEnvelopeVol>().value & 0xffff);
             // @formatter:on
         }
         ImGui::EndTable();

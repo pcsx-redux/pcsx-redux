@@ -29,34 +29,21 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <stdexcept>
 #include <thread>
 #include <vector>
 
+#include "core/decode_xa.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
 #include "spu/interface.h"
 #include "spu/registers.h"
+#include "tests/test-system.h"
 
 namespace {
 
-class TestSystem final : public PCSX::System {
-  public:
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-};
+using PCSX::Tests::TestSystem;
 
 // The SPU reads the CPU cycle and the SPU logger through g_emulator, and its audio sink
 // subscribes to g_system's event bus.
@@ -138,6 +125,15 @@ class SPUSyncMix : public ::testing::Test {
     PCSX::Emulator* m_oldEmulator = nullptr;
 };
 
+// The mixer thread counts frames as mixed before it writes them.
+void waitForDump(const std::filesystem::path& path, size_t frames) {
+    const auto bytes = 44 + frames * 4;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::filesystem::file_size(path) < bytes && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
 bool silent(const std::vector<int16_t>& v) {
     for (auto s : v) {
         if (s != 0) return false;
@@ -183,11 +179,7 @@ TEST_F(SPUSyncMix, MatchesThreadedMixer) {
     m_emulator->m_cpu->m_regs.cycle = cycle;
     spu->advanceTo(cycle);
     spu->readRegister(0x0d9c);
-    const auto bytes = 44 + c_threadedFrames * 4;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (std::filesystem::file_size(path) < bytes && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    waitForDump(path, c_threadedFrames);
     spu->close();
 
     std::vector<int16_t> threaded(c_threadedFrames * 2);
@@ -199,4 +191,63 @@ TEST_F(SPUSyncMix, MatchesThreadedMixer) {
     }
     std::filesystem::remove(path);
     EXPECT_EQ(expected, threaded);
+}
+
+// A mixer that is behind by more than the CD queue holds. The CPU gives it no time to mix until the end,
+// or after each sector.
+TEST_F(SPUSyncMix, LateMixerPlaysAllCDAudio) {
+    constexpr int c_sectors = 20;
+    constexpr int c_sectorFrames = 2016;
+    constexpr size_t c_sectorOutput = c_sectorFrames * 7 / 6;
+    // The queue starts a stream 2,048 frames after its first sector.
+    constexpr size_t c_played = c_sectors * c_sectorOutput + 2048;
+    auto play = [&](bool late) {
+        auto path = std::filesystem::temp_directory_path() / "pcsx-redux-spu-latemix-test.wav";
+        m_emulator->m_cpu->m_regs.cycle = 0;
+        auto spu = std::make_unique<PCSX::SPU::impl>();
+        spu->init();
+        EXPECT_TRUE(spu->open());
+        EXPECT_TRUE(spu->setWavDump(path));
+        spu->writeRegister(H_SPUctrl, 0xc001);
+        spu->writeRegister(H_SPUmvolL, 0x3fff);
+        spu->writeRegister(H_SPUmvolR, 0x3fff);
+        auto xa = std::make_unique<xa_decode_t>();
+        xa->freq = 37800;
+        xa->nbits = 4;
+        xa->stereo = 1;
+        xa->nsamples = c_sectorFrames;
+        auto to = [&](uint64_t frame, bool mix) {
+            const uint64_t cycle = frame * c_cyclesPerSample;
+            m_emulator->m_cpu->m_regs.cycle = cycle;
+            if (!mix) return;
+            // An ENDX read waits for the mixer.
+            spu->advanceTo(cycle);
+            spu->readRegister(0x0d9c);
+        };
+        for (int sector = 0; sector < c_sectors; sector++) {
+            to(1 + sector * c_sectorOutput, !late);
+            for (int i = 0; i < c_sectorFrames; i++) {
+                const int n = sector * c_sectorFrames + i;
+                xa->pcm[i * 2] = int16_t(((n * 731) & 0xffff) - 0x8000) / 2;
+                xa->pcm[i * 2 + 1] = int16_t(0x7fff - ((n * 293) & 0xffff)) / 2;
+            }
+            spu->playADPCMchannel(xa.get());
+        }
+        to(c_played - 1, true);
+        waitForDump(path, c_played);
+        spu->close();
+        std::vector<int16_t> out(c_played * 2);
+        {
+            std::ifstream in(path, std::ios::binary);
+            in.seekg(44);
+            in.read(reinterpret_cast<char*>(out.data()), out.size() * sizeof(int16_t));
+            EXPECT_EQ(in.gcount(), static_cast<std::streamsize>(out.size() * sizeof(int16_t)));
+        }
+        std::filesystem::remove(path);
+        return out;
+    };
+    const auto expected = play(false);
+    EXPECT_FALSE(silent(expected));
+    // Not in an EXPECT_EQ, which prints both.
+    EXPECT_TRUE(expected == play(true));
 }

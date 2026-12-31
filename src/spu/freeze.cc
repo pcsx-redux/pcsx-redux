@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <memory>
 
 #include "core/psxemulator.h"
@@ -30,8 +31,18 @@
 // Set in ECPReadout by every state that has it.
 static constexpr uint32_t c_readoutPresent = 1 << 24;
 static constexpr uint32_t c_readoutEndsNext = 1 << 25;
+// The readout has walked a sample more than the envelope.
+static constexpr uint32_t c_readoutAhead = 1 << 26;
+
+// Whether the voice's next fetch goes by its start address still.
+bool PCSX::SPU::impl::readsStartAddress(int ch) const {
+    const auto &adpcm = s_chan[ch].adpcm;
+    return m_envelopeCheckpoint[ch].keyedOn && adpcm.startupDelayActive() &&
+           adpcm.keyOnAge() - adpcm.keyOnService() < AdpcmDecoder::kKeyOnStartReads;
+}
 
 void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
+    settleTransfer(PCSX::g_emulator->m_cpu->m_regs.cycle);
     // Mix up to the CPU's cycle so every queued write is applied: the saved voice state is
     // then the state at that cycle, and the queue itself never needs saving.
     catchUp(PCSX::g_emulator->m_cpu->m_regs.cycle);
@@ -39,6 +50,22 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     if (running) RemoveThread();
     // Without a mixer thread the writes that are due are still queued.
     applyDueEvents();
+    auto &late = spu.get<SaveStates::SPULateField>();
+    saveLateWrites(late.get<SaveStates::SPULateWrites>());
+    late.get<SaveStates::SPUStopFrom>().value = m_stopFrom + 1;
+    late.get<SaveStates::SPUWasOff>().value = m_wasOff;
+    late.get<SaveStates::SPUWasOffBefore>().value = m_wasOffBefore;
+    late.get<SaveStates::SPUOffCycle>().value = m_offCycle;
+    settleKeys(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    for (unsigned ch = 0; ch < MAXCHAN; ch++) {
+        // A state has the envelope and the readout of the ENVX walk no more than a sample apart.
+        reconstructEnvelope(ch, PCSX::g_emulator->m_cpu->m_regs.cycle);
+        // The addresses that the mixer has got, for the walks. Those still to come are late writes.
+        auto &cp = m_envelopeCheckpoint[ch];
+        if (cp.lateStart.sample > m_mixPos && cp.lateLoop.sample > m_mixPos) continue;
+        walkToMixer(ch, PCSX::g_emulator->m_cpu->m_regs.cycle);
+        takeLateAddresses(cp, m_mixPos);
+    }
 
     // Capture buffer.
     spu.get<SaveStates::CBCDLeft>().copyFrom(reinterpret_cast<uint8_t *>(captureBuffer.CDCapLeft));
@@ -51,6 +78,9 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     spu.get<SaveStates::SPURam>().copyFrom(reinterpret_cast<uint8_t *>(spuMem));
     spu.get<SaveStates::SPUPorts>().copyFrom(reinterpret_cast<uint8_t *>(regArea));
     auto &xa = spu.get<SaveStates::XAField>();
+    // CD audio is still there when a loaded state is saved again before the next sector. States are used again for
+    // rewinding, so this is always written.
+    xa.get<SaveStates::XAFrequency>().value = m_cdIsCDDA ? 44100 : 0;
     if (xapGlobal) {
         xa.get<SaveStates::XAFrequency>().value = xapGlobal->freq;
         xa.get<SaveStates::XANBits>().value = xapGlobal->nbits;
@@ -81,13 +111,33 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
         s_chan[i].volume.saveTo(data.get<Chan::LeftVolume>(), data.get<Chan::RightVolume>(),
                                 data.get<Chan::LeftVolRaw>(), data.get<Chan::RightVolRaw>());
         s_chan[i].interp.saveTo(data.get<Chan::SB>().value.data(), data.get<Chan::spos>(), data.get<Chan::sinc>());
+        saveUnheard(i, data.get<Chan::SB>().value.data());
     }
 
     spu.get<SaveStates::SPUAddr>().value = spuAddr;
     spu.get<SaveStates::SPUCtrl>().value = spuCtrl;
     spu.get<SaveStates::SPUStat>().value = spuStat;
     spu.get<SaveStates::SPUEndx>().value = spuEndx;
-    spu.get<SaveStates::SPUWriteDMALandedCycle>().value = m_writeDMALandedCycle;
+    spu.get<SaveStates::SPUTransferKind>().value = static_cast<uint32_t>(m_transfer.kind);
+    spu.get<SaveStates::SPUTransferStart>().value = m_transfer.start;
+    spu.get<SaveStates::SPUTransferCount>().value = m_transfer.count;
+    spu.get<SaveStates::SPUTransferBlock>().value = m_transfer.block;
+    spu.get<SaveStates::SPUTransferRefill>().value = m_transfer.refill;
+    spu.get<SaveStates::SPUTransferEnd>().value = m_transfer.end;
+    spu.get<SaveStates::SPUTransferSince>().value = m_transfer.since;
+    spu.get<SaveStates::SPUFifoCount>().value = m_fifoCount;
+    auto &fifo = spu.get<SaveStates::SPUFifo>();
+    fifo.count = Transfer::kFifoSize;
+    for (unsigned i = 0; i < Transfer::kFifoSize; i++) fifo.value[i].value = m_fifo[i];
+    if ((m_ctrlShadow & ControlFlags::RAMTransferModeMask) == ControlFlags::TransferDMAWrite) {
+        // The FIFO takes nothing by hand in this mode: what a DMA write replaced goes there.
+        spu.get<SaveStates::SPUFifoCount>().value = m_replacedCount;
+        for (unsigned i = 0; i < Transfer::kFifoSize; i++) fifo.value[i].value = m_replaced[i];
+    }
+    spu.get<SaveStates::SPUCtrlBefore>().value = m_ctrlBefore;
+    spu.get<SaveStates::SPUCtrlCycle>().value = m_ctrlCycle;
+    const bool owed = m_transferIrqCycle && PCSX::g_emulator->m_cpu->m_regs.cycle >= m_transferMatchCycle;
+    spu.get<SaveStates::SPUTransferIrqCycle>().value = owed ? m_transferIrqCycle : 0;
     spu.get<SaveStates::SPUDMAWaiting>().value = m_dmaWaiting;
     spu.get<SaveStates::SPUMainVolWritten>().value = mixVolumeWrittenMask();
     spu.get<SaveStates::SPUMainLevelL>().value = m_mainVolume.leftLevel();
@@ -96,7 +146,6 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     m_noise.saveTo(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
                    spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
 
-    settleKeys(PCSX::g_emulator->m_cpu->m_regs.cycle);
     saveEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
     const Keys keys = m_keysPending ? m_keys : m_keySlot.pending ? m_keySlot.keys : Keys{};
     spu.get<SaveStates::SPUKeysOn>().value = keys.on[0] | uint32_t(keys.on[1] & 0xff) << 16;
@@ -107,23 +156,138 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
                     spu.get<SaveStates::SPUReverbFirOutL>(), spu.get<SaveStates::SPUReverbFirOutR>());
     spu.get<SaveStates::SPUReverbCurrAddr>().value = m_reverb.rvb.CurrAddr;
 
-    // The state holds the 32 entries of each ring.
-    static_assert(sizeof(xaRingL) / sizeof(xaRingL[0]) == 32 && sizeof(xaRingR) / sizeof(xaRingR[0]) == 32);
-    auto &ringL = spu.get<SaveStates::SPUXARingL>();
-    auto &ringR = spu.get<SaveStates::SPUXARingR>();
-    for (unsigned i = 0; i < 32; i++) {
-        ringL.value[i].value = xaRingL[i];
-        ringR.value[i].value = xaRingR[i];
-    }
-    ringL.count = ringR.count = 32;
-    spu.get<SaveStates::SPUXARingPos>().value = xaRingPos;
-    // xaSixStep counts down to the next output; the state counts up from the last, 0 to 5.
-    spu.get<SaveStates::SPUXAInputsTaken>().value = 6 - xaSixStep;
-    spu.get<SaveStates::SPUXALastL>().value = xaLastL;
-    spu.get<SaveStates::SPUXALastR>().value = xaLastR;
+    const auto &xaState = xaResampler.state;
+    static_assert(XAResampler::kInputs == 32 && XAResampler::kSteps == 64);
+    auto put = [](auto &field, const auto &from) {
+        field.count = std::size(from);
+        for (unsigned i = 0; i < std::size(from); i++) field.value[i].value = from[i];
+    };
+    put(spu.get<SaveStates::SPUXARingL>(), xaState.left.inputs);
+    put(spu.get<SaveStates::SPUXARingR>(), xaState.right.inputs);
+    put(spu.get<SaveStates::SPUXAStepsL>(), xaState.left.steps);
+    put(spu.get<SaveStates::SPUXAStepsR>(), xaState.right.steps);
+    const int16_t emphasis[4] = {xaState.left.emphasisIn, xaState.left.emphasisOut, xaState.right.emphasisIn,
+                                 xaState.right.emphasisOut};
+    put(spu.get<SaveStates::SPUXAEmphasis>(), emphasis);
+    spu.get<SaveStates::SPUXARingPos>().value = xaState.inputPos;
+    spu.get<SaveStates::SPUXAStepPos>().value = xaState.stepPos;
+    spu.get<SaveStates::SPUXAPhase>().value = xaState.phase;
+    spu.get<SaveStates::SPUXAStepsTaken>().value = xaState.stepsTaken;
     spu.get<SaveStates::SPUCDFeedCycle>().value = cdFeedCycle;
 
     if (running) SetupThread();
+}
+
+// What the mixer goes by now, in a register that a load writes again as the CPU sees it.
+uint16_t PCSX::SPU::impl::valueBefore(const LateWrite &write) const {
+    if (write.voices == LateWrite::ToReverb) return m_reverb.value(write.reg);
+    switch (write.reg) {
+        case H_SPUmvolL:
+            return m_mainVolume.appliedLeft();
+        case H_SPUmvolR:
+            return m_mainVolume.appliedRight();
+        case H_CDLeft:
+            return m_cdVolumeLeft;
+        case H_CDRight:
+            return m_cdVolumeRight;
+        case H_SPUctrl: {
+            const bool unmuted = write.voices & LateWrite::Send      ? m_sends
+                                 : write.voices & LateWrite::MixLeft ? m_mixesLeft
+                                                                     : m_mixesRight;
+            return unmuted ? ControlFlags::Mute : 0;
+        }
+    }
+    return m_reverb.value(write.reg);
+}
+
+void PCSX::SPU::impl::saveLateWrites(SaveStates::SPULateWrites &field) const {
+    field.reset();
+    for (const auto &write : m_late) {
+        auto &out = field.value.emplace_back();
+        out.get<SaveStates::SPULateSample>().value = write.sample;
+        out.get<SaveStates::SPULateReg>().value = write.reg;
+        out.get<SaveStates::SPULateValue>().value = write.value;
+        out.get<SaveStates::SPULateBefore>().value = valueBefore(write);
+        out.get<SaveStates::SPULateVoices>().value = write.voices;
+        out.get<SaveStates::SPULatePhase>().value = write.phase;
+    }
+    field.count = field.value.size();
+}
+
+// After the registers have been written again. That was a sample or two early for these.
+void PCSX::SPU::impl::loadLateWrites(const SaveStates::SPULateWrites &field) {
+    for (const auto &in : field.value) {
+        LateWrite write{in.get<SaveStates::SPULateSample>().value, in.get<SaveStates::SPULateReg>().value,
+                        in.get<SaveStates::SPULateValue>().value, in.get<SaveStates::SPULateVoices>().value};
+        write.phase = std::min(in.get<SaveStates::SPULatePhase>().value, 767u);
+        // Nothing else is ever put off, or for longer.
+        if (write.sample <= m_mixPos || write.sample > m_mixPos + kHeardAfter) continue;
+        const uint32_t r = write.reg;
+        const uint32_t which = r & 0x0f;
+        const bool toReverb = write.voices == LateWrite::ToReverb;
+        const LateWrite before{m_mixPos, r, in.get<SaveStates::SPULateBefore>().value, write.voices};
+        if (r >= 0x0c00 && r < 0x0d80 && !toReverb) {
+            // The voice came with what it goes by.
+            if (which != 0 && which != 2 && which != 6 && which != 14) continue;
+        } else if (r == H_Noise1 || r == H_Noise2) {
+            const uint32_t mask = r == H_Noise2 ? 0xff0000 : 0xffff;
+            m_noiseTaken = (m_noiseTaken & ~mask) | ((uint32_t(write.value) << (r == H_Noise2 ? 16 : 0)) & mask);
+        } else if (r == H_SPUmvolL || r == H_SPUmvolR || r == H_CDLeft || r == H_CDRight) {
+            // One that was never written before has not been written again either.
+            const bool written = r == H_SPUmvolL   ? m_mainLeftWritten
+                                 : r == H_SPUmvolR ? m_mainRightWritten
+                                 : r == H_CDLeft   ? m_cdLeftWritten
+                                                   : m_cdRightWritten;
+            if (written) {
+                applyLate(before);
+                if (r == H_SPUmvolL) m_mainVolume.setLeft(before.value, m_mixPos);
+                if (r == H_SPUmvolR) m_mainVolume.setRight(before.value, m_mixPos);
+            }
+        } else if (r == H_SPUctrl || (!(r & 1) && (r == H_SPUReverbAddr || r == H_SPUrvolL || r == H_SPUrvolR ||
+                                                   (r >= H_Reverb && r < H_Reverb + 64)))) {
+            applyLate(before);
+        } else if (r != H_RVBon1 && r != H_RVBon2) {
+            continue;
+        }
+        m_late.push_back(write);
+    }
+}
+
+// The noise is the same for all of them.
+void PCSX::SPU::impl::saveUnheard(int ch, Protobuf::Int32 *sb) const {
+    const auto &unheard = m_unheard[ch];
+    sb[kUnheardSlot].value = unheard.steps + 1;
+    sb[kUnheardSlot + 1].value = unheard.state;
+    for (int i = 0; i < kHeardAfter; i++) {
+        sb[kUnheardSlot + 2 + i].value = unheard.sample[i];
+        sb[kUnheardSlot + 4 + i].value = unheard.envelope[i];
+        sb[kUnheardSlot + 6 + i].value = noiseLevel[i];
+    }
+}
+
+void PCSX::SPU::impl::loadUnheard(int ch, const Protobuf::Int32 *sb) {
+    auto &unheard = m_unheard[ch];
+    unheard = {};
+    if (sb[kUnheardSlot].value) {
+        unheard.steps = std::clamp(sb[kUnheardSlot].value - 1, 0, kHeardAfter);
+        unheard.state = sb[kUnheardSlot + 1].value;
+        for (int i = 0; i < kHeardAfter; i++) {
+            // Cubic interpolation goes past 16 bits. The limit is for a damaged state: an envelope times it has to
+            // fit in 32 bits.
+            unheard.sample[i] = std::clamp(sb[kUnheardSlot + 2 + i].value, -0xffff, 0xffff);
+            unheard.envelope[i] = static_cast<int16_t>(sb[kUnheardSlot + 4 + i].value);
+            noiseLevel[i] = static_cast<int16_t>(sb[kUnheardSlot + 6 + i].value);
+        }
+        return;
+    }
+    // An older state: the voice as it is, for these samples too.
+    auto &voice = s_chan[ch];
+    for (int i = 0; i < kHeardAfter; i++) noiseLevel[i] = m_noise.getVal();
+    if (!voice.data.get<Chan::On>().value || voice.adpcm.startupDelayActive()) return;
+    for (int i = 0; i < kHeardAfter; i++) {
+        unheard.sample[i] = voice.interp.valueBefore(kHeardAfter - i, settings.get<Interpolation>());
+        unheard.envelope[i] = voice.adsr.level();
+    }
 }
 
 void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
@@ -132,14 +296,17 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     if (running) RemoveThread();
     // Writes still queued from before the load belong to the state being replaced.
     m_eventsApplied = m_eventsPushed.load();
+    m_late.clear();
+    // So does its transfer: the replay of SPUCNT below must not finish it over the sound RAM of the state.
+    forgetTransfer();
     // The CPU registers are already restored: restart the mixer clock at their cycle.
     resync(PCSX::g_emulator->m_cpu->m_regs.cycle);
 
     spu.get<SaveStates::CBCDLeft>().copyTo(reinterpret_cast<uint8_t *>(captureBuffer.CDCapLeft));
     spu.get<SaveStates::CBCDRight>().copyTo(reinterpret_cast<uint8_t *>(captureBuffer.CDCapRight));
     captureBuffer.currIndex = spu.get<SaveStates::CBCurrIndex>().value;
-    captureBuffer.endIndex = spu.get<SaveStates::CBEndIndex>().value;
-    captureBuffer.startIndex = spu.get<SaveStates::CBStartIndex>().value;
+    captureBuffer.endIndex = uint32_t(spu.get<SaveStates::CBEndIndex>().value) % CaptureBuffer::CB_SIZE;
+    captureBuffer.startIndex = uint32_t(spu.get<SaveStates::CBStartIndex>().value) % CaptureBuffer::CB_SIZE;
     capBufVoiceIndex = spu.get<SaveStates::CBVoiceIndex>().value;
 
     spu.get<SaveStates::SPURam>().copyTo(reinterpret_cast<uint8_t *>(spuMem));
@@ -154,11 +321,15 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
 #endif
 
     xapGlobal = 0;
+    m_cdIsCDDA = spu.get<SaveStates::XAField>().get<SaveStates::XAFrequency>().value == 44100;
 
     spuIrq = spu.get<SaveStates::SPUIrq>().value;
     const auto &pSpuIrqIn = spu.get<SaveStates::SPUIrqPtr>().value;
     // 0 is an address like any other.
     irqAddress = spuRamBase + pSpuIrqIn;
+
+    m_noise.loadFrom(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
+                     spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
 
     for (unsigned i = 0; i < MAXCHAN; i++) {
         const auto &channel = spu.get<SaveStates::Channels>().value[i];
@@ -181,11 +352,22 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
         s_chan[i].adpcm.loadFrom(data.get<Chan::s_1>(), data.get<Chan::s_2>(), data.get<Chan::StartPtr>(),
                                  data.get<Chan::CurrPtr>(), data.get<Chan::LoopPtr>(), spuRamBase,
                                  data.get<Chan::SB>().value.data(), data.get<Chan::SBPos>());
-        // Older states have no start address for a voice that was never given one.
-        if (!s_chan[i].adpcm.start()) s_chan[i].adpcm.setStart(spuRamBase + startAddress(i));
+        // Older states have none for a voice that was never given one, and the start of the block for one that
+        // starts in the middle. One written just now has yet to get there.
+        const uint32_t startRegister = 0xc06 + i * 0x10;
+        const auto &late = spu.get<SaveStates::SPULateField>().get<SaveStates::SPULateWrites>().value;
+        const bool waits = std::any_of(late.begin(), late.end(), [startRegister](const auto &write) {
+            return write.template get<SaveStates::SPULateReg>().value == startRegister;
+        });
+        if (!waits || !s_chan[i].adpcm.start()) s_chan[i].adpcm.setStart(spuRamBase + startAddress(i));
+        // A voice that is starting has a block to look at.
+        auto &adpcm = s_chan[i].adpcm;
+        if (adpcm.startupDelayActive() && (!adpcm.curr() || adpcm.stopped())) adpcm.setCurr(adpcm.start());
         s_chan[i].volume.loadFrom(data.get<Chan::LeftVolume>(), data.get<Chan::RightVolume>(),
                                   data.get<Chan::LeftVolRaw>(), data.get<Chan::RightVolRaw>());
         s_chan[i].interp.loadFrom(data.get<Chan::SB>().value.data(), data.get<Chan::spos>(), data.get<Chan::sinc>());
+        s_chan[i].interp.loadedAdvanced(s_chan[i].adpcm.readouts(), settings.get<Interpolation>());
+        loadUnheard(i, data.get<Chan::SB>().value.data());
         // Older states hold the pitch saturated at 3FFFh. The register file has it as written.
         const uint16_t pitch = regArea[(i * 0x10 + 4) >> 1];
         auto &rawPitch = s_chan[i].data.get<Chan::RawPitch>().value;
@@ -195,33 +377,35 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
         s_chan[i].data.get<Chan::IrqDone>().value = 0;
     }
 
-    // openWith() used to start the transfer address at 0xffffffff, so a state saved before the guest
-    // set it holds that, outside sound RAM. It loads as 0, where an SPU opened now starts.
-    const uint32_t savedAddr = spu.get<SaveStates::SPUAddr>().value;
-    spuAddr = savedAddr < c_spuRamSize ? savedAddr : 0;
     spuCtrl = spu.get<SaveStates::SPUCtrl>().value;
     // Only the IRQ9 flag and the capture-half bit are the SPU's own; older states can carry
     // whatever a guest wrote over the rest.
     spuStat = spu.get<SaveStates::SPUStat>().value & (StatusFlags::IRQFlag | StatusFlags::CBIndex);
     spuEndx = spu.get<SaveStates::SPUEndx>().value & 0xffffff;
-    // Older states lack it and load as 0, bits 7 and 9 low.
-    m_writeDMALandedCycle = spu.get<SaveStates::SPUWriteDMALandedCycle>().value;
-    m_dmaWaiting = spu.get<SaveStates::SPUDMAWaiting>().value;
+    m_dmaWaiting = false;
 
     // Older states lack the XA resampler and the CD feed cycle, and load them as an SPU just opened
     // has them.
-    for (unsigned i = 0; i < 32; i++) {
-        xaRingL[i] = spu.get<SaveStates::SPUXARingL>().value[i].value;
-        xaRingR[i] = spu.get<SaveStates::SPUXARingR>().value[i].value;
-    }
-    xaRingPos = spu.get<SaveStates::SPUXARingPos>().value;
-    xaSixStep = 6 - int(std::min(spu.get<SaveStates::SPUXAInputsTaken>().value, 5u));
-    xaLastL = spu.get<SaveStates::SPUXALastL>().value;
-    xaLastR = spu.get<SaveStates::SPUXALastR>().value;
+    auto &xaState = xaResampler.state;
+    auto take = [](auto &to, const auto &field) {
+        for (unsigned i = 0; i < std::size(to); i++) to[i] = field.value[i].value;
+    };
+    take(xaState.left.inputs, spu.get<SaveStates::SPUXARingL>());
+    take(xaState.right.inputs, spu.get<SaveStates::SPUXARingR>());
+    take(xaState.left.steps, spu.get<SaveStates::SPUXAStepsL>());
+    take(xaState.right.steps, spu.get<SaveStates::SPUXAStepsR>());
+    int16_t emphasis[4];
+    take(emphasis, spu.get<SaveStates::SPUXAEmphasis>());
+    xaState.left.emphasisIn = emphasis[0];
+    xaState.left.emphasisOut = emphasis[1];
+    xaState.right.emphasisIn = emphasis[2];
+    xaState.right.emphasisOut = emphasis[3];
+    xaState.inputPos = spu.get<SaveStates::SPUXARingPos>().value;
+    xaState.stepPos = spu.get<SaveStates::SPUXAStepPos>().value;
+    // The interpolator's table has 7 rows and an output takes 3 steps.
+    xaState.phase = std::min(spu.get<SaveStates::SPUXAPhase>().value, 6u);
+    xaState.stepsTaken = std::min(spu.get<SaveStates::SPUXAStepsTaken>().value, 2u);
     cdFeedCycle = spu.get<SaveStates::SPUCDFeedCycle>().value;
-
-    m_noise.loadFrom(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
-                     spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
 
     // Repair some globals. The reverb unit is reset first so nothing from before the load
     // survives; the filter history comes from the state (zero, a reset filter, when
@@ -239,8 +423,27 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     const int interpolation = settings.get<Interpolation>();
     for (unsigned i = 0; i < MAXCHAN; i++) s_chan[i].interp.resetAfterLoad(interpolation);
 
+    m_noiseTaken = 0;
+    for (unsigned i = 0; i < MAXCHAN; i++) {
+        if (s_chan[i].data.get<Chan::Noise>().value) m_noiseTaken |= 1u << i;
+        // A voice modulates the one above it and no other, whatever the state says.
+        constexpr int target = static_cast<int>(FModRole::Target), source = static_cast<int>(FModRole::Source);
+        const auto modulated = [&](unsigned ch) {
+            return ch > 0 && ch < MAXCHAN && (s_chan[ch].data.get<Chan::FMod>().value & target);
+        };
+        s_chan[i].data.get<Chan::FMod>().value = (modulated(i) ? target : 0) | (modulated(i + 1) ? source : 0);
+    }
+
+    m_stopFrom = MAXCHAN;
+    m_wasOff = m_wasOffBefore = spuCtrl & ControlFlags::Enable ? 0 : ~0u;
     // The replays above were queued: apply them now, with the mixer stopped.
     drainEventsNow();
+    loadLateWrites(spu.get<SaveStates::SPULateField>().get<SaveStates::SPULateWrites>());
+    if (const uint32_t stopFrom = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUStopFrom>().value) {
+        m_stopFrom = std::min<uint32_t>(stopFrom - 1, MAXCHAN);
+        m_wasOff = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUWasOff>().value;
+        m_wasOffBefore = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUWasOffBefore>().value;
+    }
     m_mainVolume.resumeSweeps(static_cast<int16_t>(spu.get<SaveStates::SPUMainLevelL>().value),
                               static_cast<int16_t>(spu.get<SaveStates::SPUMainLevelR>().value));
     // The reverb address replay moved the work-area address back to the start of the area. A
@@ -250,16 +453,44 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     if (currAddr >= m_reverb.rvb.StartAddr && currAddr <= 0x3ffff) {
         m_reverb.rvb.CurrAddr = currAddr;
     }
-    // The sweeps the CPU side reads go on from here.
-    const uint64_t now = cycleToSample(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    // The sweeps the CPU side reads go on from here. The mixer is behind with their steps, by those that are
+    // not heard yet.
+    const uint64_t stepped = m_mixPos - std::min<uint64_t>(m_mixPos, kHeardAfter + 1);
     for (auto &voice : s_chan) {
-        voice.volume.currentLeft(now);
-        voice.volume.currentRight(now);
+        voice.volume.currentLeft(stepped);
+        voice.volume.currentRight(stepped);
     }
-    m_mainVolume.currentLeft(now);
-    m_mainVolume.currentRight(now);
+    m_mainVolume.currentLeft(stepped);
+    m_mainVolume.currentRight(stepped);
+    // Volumes that wait: the CPU side has them from the last sample it could see at the write.
+    for (const auto &write : m_late) {
+        const uint64_t seen = write.sample - std::min<uint64_t>(write.sample, kHeardAfter + 1);
+        const bool voice = write.reg < 0x0d80;
+        if (write.voices == LateWrite::ToReverb || (!voice && write.reg != H_SPUmvolL && write.reg != H_SPUmvolR)) {
+            continue;
+        }
+        auto &volume = voice ? s_chan[(write.reg >> 4) - 0xc0].volume : m_mainVolume;
+        const uint32_t which = write.reg & 0x0f;
+        if (which == 0) volume.setLeft(write.value, seen);
+        if (which == 2) volume.setRight(write.value, seen);
+    }
     rebuildShadows();
     loadEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
+    // Older states have the start of the block for a voice that is about to start in the middle of it.
+    for (unsigned ch = 0; ch < MAXCHAN; ch++) {
+        auto &cp = m_envelopeCheckpoint[ch];
+        const bool starts = readsStartAddress(ch);
+        if (starts) cp.keyOnBlock = cp.block = s_chan[ch].adpcm.start() - spuRamBase;
+        for (const auto &write : m_late) {
+            const uint32_t address = uint32_t(write.value) << 3;
+            if (starts && write.reg == 0xc06 + ch * 0x10 &&
+                write.sample < cp.serviceSample + AdpcmDecoder::kKeyOnStartReads) {
+                cp.keyOnBlock = address;
+                cp.lateStart = {write.sample, address};
+            }
+            if (cp.keyedOn && write.reg == 0xc0e + ch * 0x10) cp.lateLoop = {write.sample, address};
+        }
+    }
     const uint32_t on = spu.get<SaveStates::SPUKeysOn>().value, off = spu.get<SaveStates::SPUKeysOff>().value;
     m_keys = {{uint16_t(on), uint16_t(on >> 16)}, {uint16_t(off), uint16_t(off >> 16)}};
     m_keysPending = on || off;
@@ -268,6 +499,48 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     m_keySlot.keys = m_keys;
     m_keySlot.pending = m_keysPending && !keysLookedAt(PCSX::g_emulator->m_cpu->m_regs.cycle);
     readRepeatAddresses();
+
+    // After the replay of SPUCNT above, which would start a transfer.
+    m_dmaWaiting = spu.get<SaveStates::SPUDMAWaiting>().value;
+    // openWith() used to start the transfer address at 0xffffffff, so a state saved before the guest
+    // set it holds that, outside sound RAM. It loads as 0, where an SPU opened now starts.
+    const uint32_t savedAddr = spu.get<SaveStates::SPUAddr>().value;
+    spuAddr = savedAddr < c_spuRamSize ? savedAddr : 0;
+    m_transfer = {};
+    const uint32_t kind = spu.get<SaveStates::SPUTransferKind>().value;
+    const uint32_t block = spu.get<SaveStates::SPUTransferBlock>().value;
+    if (kind <= static_cast<uint32_t>(Transfer::Kind::Read) && block <= Transfer::kFifoSize) {
+        m_transfer.kind = static_cast<Transfer::Kind>(kind);
+        m_transfer.start = spu.get<SaveStates::SPUTransferStart>().value;
+        // BCR counts no more blocks than this.
+        m_transfer.count = std::min(spu.get<SaveStates::SPUTransferCount>().value, 0xffff * Transfer::kFifoSize);
+        m_transfer.block = block;
+        m_transfer.refill = spu.get<SaveStates::SPUTransferRefill>().value;
+        m_transfer.end = spu.get<SaveStates::SPUTransferEnd>().value & Transfer::kAddressMask;
+        m_transfer.landed = m_transfer.landing(m_transfer.count);
+        m_transfer.since = spu.get<SaveStates::SPUTransferSince>().value;
+    }
+    m_fifoCount = std::min(spu.get<SaveStates::SPUFifoCount>().value, Transfer::kFifoSize);
+    for (unsigned i = 0; i < Transfer::kFifoSize; i++) m_fifo[i] = spu.get<SaveStates::SPUFifo>().value[i].value;
+    // save() has put into sound RAM what had moved by then.
+    m_fifoMoving = m_transfer.kind == Transfer::Kind::Manual
+                       ? std::min(m_transfer.left(PCSX::g_emulator->m_cpu->m_regs.cycle), m_fifoCount)
+                       : 0;
+    m_replacedCount = 0;
+    if ((m_ctrlShadow & ControlFlags::RAMTransferModeMask) == ControlFlags::TransferDMAWrite) {
+        std::copy(std::begin(m_fifo), std::end(m_fifo), m_replaced);
+        m_replacedCount = m_fifoCount;
+        m_fifoCount = m_fifoMoving = 0;
+    }
+    m_ctrlBefore = spu.get<SaveStates::SPUCtrlBefore>().value;
+    m_ctrlCycle = spu.get<SaveStates::SPUCtrlCycle>().value;
+    m_offCycle = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUOffCycle>().value;
+    // An IRQ9 that is owed already shows at the end of this sample.
+    m_transferMatchCycle = 0;
+    m_transferIrqCycle = std::min(spu.get<SaveStates::SPUTransferIrqCycle>().value,
+                                  sampleToCycle(sampleAfter(PCSX::g_emulator->m_cpu->m_regs.cycle)));
+    lookForIrq(PCSX::g_emulator->m_cpu->m_regs.cycle);
+    armEvents();
 
     // Start sound processing again.
     if (running) SetupThread();
@@ -294,6 +567,8 @@ void PCSX::SPU::impl::reset() {
 }
 
 void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoints &checkpoints) {
+    // Offsets into sound RAM, or the value that says there is none: a damaged state must not point past it.
+    auto offset = [](uint32_t value, uint32_t none) { return value < c_spuRamSize ? value & ~1 : none; };
     const uint64_t now = cycleToSample(PCSX::g_emulator->m_cpu->m_regs.cycle);
     for (unsigned i = 0; i < MAXCHAN; i++) {
         auto &cp = m_envelopeCheckpoint[i];
@@ -311,20 +586,24 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.cachedState = in.get<SaveStates::ECPCachedState>().value;
             cp.cachedVol = in.get<SaveStates::ECPCachedVol>().value;
             cp.cachedOn = in.get<SaveStates::ECPCachedOn>().value;
-            cp.block = in.get<SaveStates::ECPBlock>().value % sizeof(spuMem);
-            cp.loop = in.get<SaveStates::ECPLoop>().value;
+            cp.block = offset(in.get<SaveStates::ECPBlock>().value, 0);
+            cp.loop = offset(in.get<SaveStates::ECPLoop>().value, 0);
             cp.ignoreLoop = in.get<SaveStates::ECPIgnoreLoop>().value;
-            cp.queued = in.get<SaveStates::ECPLeft>().value;
-            cp.pos = in.get<SaveStates::ECPPos>().value;
-            cp.pitchStep = in.get<SaveStates::ECPPitchStep>().value;
+            // In a damaged state these could keep the walk busy for a long time.
+            constexpr int32_t most = Interpolator::kMaxPitch << 4;
+            cp.queued = std::clamp<int32_t>(in.get<SaveStates::ECPLeft>().value, -64, 64);
+            cp.pos = std::clamp<int32_t>(in.get<SaveStates::ECPPos>().value, -16 * most, 16 * most);
+            cp.pitchStep = std::clamp<int32_t>(in.get<SaveStates::ECPPitchStep>().value, 0, most);
             cp.ended = in.get<SaveStates::ECPEnded>().value;
             cp.untracked = in.get<SaveStates::ECPUntracked>().value;
-            cp.keyOnBlock = in.get<SaveStates::ECPKeyOnBlock>().value;
-            cp.keyOnLoop = in.get<SaveStates::ECPKeyOnLoop>().value;
+            cp.keyOnBlock = offset(in.get<SaveStates::ECPKeyOnBlock>().value, 0);
+            cp.keyOnLoop = offset(in.get<SaveStates::ECPKeyOnLoop>().value, EnvelopeCheckpoint::kNoLoop);
             cp.group = std::min<int>(readout & 0xff, AdpcmDecoder::kGroupsPerBlock);
             cp.lead = std::min<int>((readout >> 16) & 0xff, AdpcmDecoder::kKeyOnSilentSamples);
             cp.endsNext = readout & c_readoutEndsNext;
-            cp.loop %= sizeof(spuMem);
+            cp.readoutSteps = cp.cachedSample + (readout & c_readoutAhead ? 1 : 0);
+            // With the readout ahead, it has just found the end.
+            cp.endStep = readout & c_readoutAhead ? cp.cachedSample : 0;
             if (!(readout & c_readoutPresent)) {
                 cp.cachedSample = 0;
                 cp.cachedState = cp.cachedVol = 0;
@@ -345,6 +624,7 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
         cp.cachedState = ex.get<exState>().value;
         cp.cachedVol = ex.get<exEnvelopeVol>().value;
         cp.cachedOn = on;
+        cp.readoutSteps = 1;
         cp.ended = s_chan[i].adsr.killed();
         cp.untracked = m_fmodShadow[i] == 1;
         const auto &adpcm = s_chan[i].adpcm;
@@ -354,10 +634,13 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
         cp.loop = offset(adpcm.loop());
         cp.block = adpcm.group() ? offset(adpcm.block()) : adpcm.stopped() ? cp.loop : offset(adpcm.curr());
         cp.group = adpcm.group();
-        cp.queued = adpcm.queued();
+        // The readout of a voice that is starting has the beginning of the ring to come.
+        const bool reading = !adpcm.startupDelayActive() || adpcm.readouts();
+        cp.queued = reading ? adpcm.queued() : 0;
         cp.endsNext = adpcm.endsNext();
         cp.ignoreLoop = s_chan[i].data.get<Chan::IgnoreLoop>().value;
-        cp.pos = s_chan[i].interp.position();
+        cp.pos = reading ? s_chan[i].interp.position()
+                         : Interpolator::window(settings.get<Interpolation>()) * Interpolator::kUnity;
         cp.pitchStep = m_pitchShadow[i] << 4;
         cp.keyOnBlock = cp.block;
         cp.keyOnLoop = cp.loop;
@@ -368,6 +651,7 @@ void PCSX::SPU::impl::saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &c
     for (unsigned i = 0; i < MAXCHAN; i++) {
         const auto &cp = m_envelopeCheckpoint[i];
         auto &out = checkpoints.value[i];
+        const bool ahead = cp.readoutSteps > cp.cachedSample && (!cp.ended || cp.endStep >= cp.cachedSample);
         out.get<SaveStates::ECPKeyOnCycle>().value = cp.keyOnCycle;
         out.get<SaveStates::ECPServiceSample>().value = cp.serviceSample;
         out.get<SaveStates::ECPKeyOffCycle>().value = cp.keyOffCycle;
@@ -380,7 +664,8 @@ void PCSX::SPU::impl::saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &c
         out.get<SaveStates::ECPLoop>().value = cp.loop;
         out.get<SaveStates::ECPIgnoreLoop>().value = cp.ignoreLoop;
         out.get<SaveStates::ECPLeft>().value = cp.queued;
-        out.get<SaveStates::ECPReadout>().value = c_readoutPresent | (cp.endsNext ? c_readoutEndsNext : 0) | cp.lead << 16 | cp.group;
+        out.get<SaveStates::ECPReadout>().value = c_readoutPresent | (cp.endsNext ? c_readoutEndsNext : 0) |
+                                                  (ahead ? c_readoutAhead : 0) | cp.lead << 16 | cp.group;
         out.get<SaveStates::ECPPos>().value = cp.pos;
         out.get<SaveStates::ECPPitchStep>().value = cp.pitchStep;
         out.get<SaveStates::ECPEnded>().value = cp.ended;

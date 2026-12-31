@@ -157,6 +157,7 @@
     <ClCompile Include="..\..\src\cdrom\cdriso-pbp.cc" />
     <ClCompile Include="..\..\src\cdrom\cdriso-sbi.cc" />
     <ClCompile Include="..\..\src\cdrom\cdriso-toc.cc" />
+    <ClCompile Include="..\..\src\cdrom\image-files.cc" />
     <ClCompile Include="..\..\src\cdrom\cdriso.cc" />
     <ClCompile Include="..\..\src\cdrom\file.cc" />
     <ClCompile Include="..\..\src\cdrom\iso9660-index.cc" />
@@ -168,6 +169,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\src\cdrom\cdriso.h" />
+    <ClInclude Include="..\..\src\cdrom\image-files.h" />
     <ClInclude Include="..\..\src\cdrom\file.h" />
     <ClInclude Include="..\..\src\cdrom\iso9660-highlevel.h" />
     <ClInclude Include="..\..\src\cdrom\iso9660-index.h" />

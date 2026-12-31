@@ -158,6 +158,8 @@ uint8_t dirTreeGetDateDay(IsoDirTree* node);
 
 local C = ffi.load 'CORE_ISO'
 
+local function notNil(value, what) return Support._internal.notNil(value, what) end
+
 -- Mounting signals IsoMounted, whose Lua listeners run inside the call: see noJit in pcsxffi.lua.
 local function noJit(f)
     if type(rawget(_G, 'jit')) == 'table' and jit.off then jit.off(f) end
@@ -167,7 +169,10 @@ end
 local function createIsoReaderWrapper(isoReader)
     local reader = {
         _wrapper = ffi.gc(isoReader, C.deleteIsoReader),
-        open = function(self, fname) return Support.File._createFileWrapper(C.readerOpen(self._wrapper, fname)) end,
+        open = function(self, fname)
+            notNil(fname, 'open: the filename')
+            return Support.File._createFileWrapper(C.readerOpen(self._wrapper, fname))
+        end,
         findGaps = function(self)
             local gapList = ffi.gc(C.readerFindGaps(self._wrapper), C.deleteGapList)
             local count = C.gapListCount(gapList)
@@ -295,11 +300,13 @@ end
 
 local function nodeKey(node) return tonumber(ffi.cast('uintptr_t', node)) end
 
-local function createDirTreeWrapper(node, xaFollowing)
+-- The nodes belong to the builder, so every wrapper keeps it alive.
+local function createDirTreeWrapper(node, builder)
     if node == nil then return nil end
     local wrapper = {
         _node = node,
-        _xaFollowing = xaFollowing,
+        _builder = builder,
+        _xaFollowing = builder._xaFollowing,
         getName = function(self) return ffi.string(C.dirTreeGetName(self._node)) end,
         getSize = function(self) return C.dirTreeGetSize(self._node) end,
         getLBA = function(self) return C.dirTreeGetLBA(self._node) end,
@@ -349,13 +356,9 @@ local function createDirTreeWrapper(node, xaFollowing)
         end,
         getXAFileNum = function(self) return C.dirTreeGetXAFileNum(self._node) end,
         setXAFileNum = function(self, val) C.dirTreeSetXAFileNum(self._node, val) end,
-        parent = function(self) return createDirTreeWrapper(C.dirTreeParent(self._node), self._xaFollowing) end,
-        firstChild = function(self)
-            return createDirTreeWrapper(C.dirTreeFirstChild(self._node), self._xaFollowing)
-        end,
-        nextSibling = function(self)
-            return createDirTreeWrapper(C.dirTreeNextSibling(self._node), self._xaFollowing)
-        end,
+        parent = function(self) return createDirTreeWrapper(C.dirTreeParent(self._node), self._builder) end,
+        firstChild = function(self) return createDirTreeWrapper(C.dirTreeFirstChild(self._node), self._builder) end,
+        nextSibling = function(self) return createDirTreeWrapper(C.dirTreeNextSibling(self._node), self._builder) end,
         setDate = function(self, year, month, day, hour, minute, second, offset)
             C.dirTreeSetDate(self._node, year or 0, month or 0, day or 0, hour or 0, minute or 0, second or 0,
                              offset or 0)
@@ -370,6 +373,7 @@ local sectorDataSize = { RAW = 2352, M2_RAW = 2336, M2_FORM1 = 2048, M2_FORM2 = 
 -- Normalizes the (data[, size]) pair of the raw sector writers. Strings carry their own size; anything
 -- else is a pointer and needs one spelled out.
 local function sectorData(data, size, mode)
+    if data == nil then error('the data of the sector cannot be nil') end
     if size == nil then
         if type(data) ~= 'string' then error('a size is required when writing a sector from a pointer') end
         size = #data
@@ -397,6 +401,9 @@ local function createIsoBuilderWrapper(wrapper)
             getter(self._wrapper, pvdBuf, 513)
             return ffi.string(pvdBuf)
         end
+    end
+    local function pvdSetter(setter, name)
+        return function(self, val) setter(self._wrapper, notNil(val, name .. ': the value')) end
     end
     local builder = {
         _wrapper = ffi.gc(wrapper, C.deleteIsoBuilder),
@@ -445,26 +452,26 @@ local function createIsoBuilderWrapper(wrapper)
         getAbstractFileIdent = pvdGetter(C.hlPvdGetAbstractFileIdent),
         getBibliographicFileIdent = pvdGetter(C.hlPvdGetBibliographicFileIdent),
         -- PVD setters
-        setSystemIdent = function(self, val) C.hlPvdSetSystemIdent(self._wrapper, val) end,
-        setVolumeIdent = function(self, val) C.hlPvdSetVolumeIdent(self._wrapper, val) end,
-        setVolSetIdent = function(self, val) C.hlPvdSetVolSetIdent(self._wrapper, val) end,
-        setPublisherIdent = function(self, val) C.hlPvdSetPublisherIdent(self._wrapper, val) end,
-        setDataPreparerIdent = function(self, val) C.hlPvdSetDataPreparerIdent(self._wrapper, val) end,
-        setApplicationIdent = function(self, val) C.hlPvdSetApplicationIdent(self._wrapper, val) end,
-        setCopyrightFileIdent = function(self, val) C.hlPvdSetCopyrightFileIdent(self._wrapper, val) end,
-        setAbstractFileIdent = function(self, val) C.hlPvdSetAbstractFileIdent(self._wrapper, val) end,
-        setBibliographicFileIdent = function(self, val) C.hlPvdSetBibliographicFileIdent(self._wrapper, val) end,
+        setSystemIdent = pvdSetter(C.hlPvdSetSystemIdent, 'setSystemIdent'),
+        setVolumeIdent = pvdSetter(C.hlPvdSetVolumeIdent, 'setVolumeIdent'),
+        setVolSetIdent = pvdSetter(C.hlPvdSetVolSetIdent, 'setVolSetIdent'),
+        setPublisherIdent = pvdSetter(C.hlPvdSetPublisherIdent, 'setPublisherIdent'),
+        setDataPreparerIdent = pvdSetter(C.hlPvdSetDataPreparerIdent, 'setDataPreparerIdent'),
+        setApplicationIdent = pvdSetter(C.hlPvdSetApplicationIdent, 'setApplicationIdent'),
+        setCopyrightFileIdent = pvdSetter(C.hlPvdSetCopyrightFileIdent, 'setCopyrightFileIdent'),
+        setAbstractFileIdent = pvdSetter(C.hlPvdSetAbstractFileIdent, 'setAbstractFileIdent'),
+        setBibliographicFileIdent = pvdSetter(C.hlPvdSetBibliographicFileIdent, 'setBibliographicFileIdent'),
         -- Tree building
         createRoot = function(self, sectorCount)
-            return createDirTreeWrapper(C.hlCreateRoot(self._wrapper, sectorCount or 1), self._xaFollowing)
+            return createDirTreeWrapper(C.hlCreateRoot(self._wrapper, sectorCount or 1), self)
         end,
         createDir = function(self, parent, name, sectorCount)
-            return createDirTreeWrapper(C.hlCreateDir(self._wrapper, parent._node, name, sectorCount or 1),
-                                        self._xaFollowing)
+            notNil(name, 'createDir: the name')
+            return createDirTreeWrapper(C.hlCreateDir(self._wrapper, parent._node, name, sectorCount or 1), self)
         end,
         createFile = function(self, parent, name, fileHandle)
-            return createDirTreeWrapper(C.hlCreateFile(self._wrapper, parent._node, name, fileHandle._wrapper),
-                                        self._xaFollowing)
+            notNil(name, 'createFile: the name')
+            return createDirTreeWrapper(C.hlCreateFile(self._wrapper, parent._node, name, fileHandle._wrapper), self)
         end,
         -- Adds an audio track, written to a file of its own. The output is a filename, which gets created by
         -- close(), or a File along with opts.name, the name the cue sheet should have for it.
@@ -502,11 +509,11 @@ local function createIsoBuilderWrapper(wrapper)
             return track
         end,
         createAudioFile = function(self, parent, name, track)
+            notNil(name, 'createAudioFile: the name')
             if type(track) ~= 'table' or track._builder ~= self then
                 error('createAudioFile: requires a track from addAudioTrack')
             end
-            return createDirTreeWrapper(C.hlCreateAudioFile(self._wrapper, parent._node, name, track:getNumber()),
-                                        self._xaFollowing)
+            return createDirTreeWrapper(C.hlCreateAudioFile(self._wrapper, parent._node, name, track:getNumber()), self)
         end,
         -- The cue sheet of the disc. dataName is the file name of the data track.
         getCueSheet = function(self, dataName)
@@ -568,6 +575,7 @@ PCSX.isoTools = {
         return dec
     end,
     toBCD = function(dec)
+        if not (dec >= 0 and dec < math.huge) then error('Invalid value for BCD: ' .. tostring(dec)) end
         local bcd = 0
         local mul = 1
         while dec ~= 0 do

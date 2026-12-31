@@ -83,7 +83,7 @@ PCSX.Assembler.Internals.specialInstructions = {
     jalr = function(args)
         if #args < 1 or #args > 2 then error('jalr takes one or two arguments') end
         if #args == 1 then return { base = 0x00000009, rs = checkGPR(args[1]), rd = 31 } end
-        return { base = 0x00000009, rs = checkGPR(args[1]), rd = checkGPR(args[2]) }
+        return { base = 0x00000009, rd = checkGPR(args[1]), rs = checkGPR(args[2]) }
     end,
 
     syscall = function(args)

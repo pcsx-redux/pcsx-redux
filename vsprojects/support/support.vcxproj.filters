@@ -90,6 +90,9 @@
     <ClInclude Include="..\..\src\support\tool-args.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\support\tool-output.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\support\binstruct.h">
       <Filter>Header Files</Filter>
     </ClInclude>

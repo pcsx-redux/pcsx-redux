@@ -46,8 +46,9 @@ void PCSX::Widgets::Log::deserialize(const json& j) {
         auto c = m_classes.find(magic_enum::enum_integer(logClass));
         std::string name = std::string{magic_enum::enum_name(logClass)};
         if ((j.count(name) == 1) && j[name].is_object()) {
-            c->enabled = j[name]["enabled"];
-            c->displayed = j[name]["displayed"];
+            const auto& flags = j[name];
+            if (auto it = flags.find("enabled"); it != flags.end() && it->is_boolean()) c->enabled = *it;
+            if (auto it = flags.find("displayed"); it != flags.end() && it->is_boolean()) c->displayed = *it;
         }
     }
 }

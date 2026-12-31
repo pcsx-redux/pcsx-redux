@@ -22,9 +22,12 @@
 #include <stdint.h>
 
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "core/gpu.h"
+#include "core/gpulogger.h"
+#include "gui/widgets/filedialog.h"
 #include "imgui.h"
 #include "support/eventbus.h"
 
@@ -34,7 +37,7 @@ namespace Widgets {
 
 class GPULogger {
   public:
-    GPULogger(bool& show);
+    GPULogger(bool& show, std::vector<std::string>& favorites);
     // replayAllowed: whether the GPU the logger records is stopped, so a replay will not be overwritten.
     void draw(PCSX::GPULogger* logger, const char* title, bool replayAllowed);
     // Called from inside the Output window, right after the frame image was drawn at pos with the given size.
@@ -56,10 +59,15 @@ class GPULogger {
     };
     void drawMenuBar();
     void drawLoggerOptions(PCSX::GPULogger* logger);
+    void drawSaveFrame(PCSX::GPULogger* logger, bool allowed);
+    void handleSaveDialog(PCSX::GPULogger* logger, bool allowed);
     void drawNodeButtons(NodeFlags& flags);
     void drawHighlightOptions(NodeFlags& flags);
     void drawVramBreakpoints(PCSX::GPULogger* logger);
     void drawFrameStats(PCSX::GPULogger* logger);
+    void drawOverdrawKinds(const char* id, const PCSX::GPULogger::OverdrawStats& stats);
+    void drawOverdrawHistory(PCSX::GPULogger* logger);
+    void drawOverdrawCompare(const PCSX::GPULogger::OverdrawFrame& a, const PCSX::GPULogger::OverdrawFrame& b);
     void drawOrigin(GPU::Logged& logged);
     void drawNode(PCSX::GPULogger* logger, GPU::Logged& logged, int n, NodeFlags& flags);
     void drawOutputOptions();
@@ -76,6 +84,13 @@ class GPULogger {
     bool m_setHighlightRange = false;
     bool m_hoverHighlight = false;
     uint64_t m_frameCounterOrigin = 0;
+    // Counted from the last reset of the counter, so negative for a frame before it.
+    int64_t frameNumber(uint64_t frame) const { return int64_t(frame - m_frameCounterOrigin); }
+    // The two frames of the overdraw history being compared, by frame number. Unset while ~0.
+    uint64_t m_compareA = ~uint64_t(0);
+    uint64_t m_compareB = ~uint64_t(0);
+    // The history they were picked in.
+    unsigned m_compareGeneration = 0;
     unsigned m_beginHighlight = 0;
     unsigned m_endHighlight = std::numeric_limits<unsigned>::max();
     union {
@@ -102,6 +117,8 @@ class GPULogger {
     std::vector<OutlineLine> m_outlineLines;
     EventBus::Listener m_listener;
     GPU::Logged::DrawLogSettings m_settings;
+    FileDialog<FileDialogMode::Save> m_saveDialog;
+    std::string m_saveError;
 };
 
 }  // namespace Widgets

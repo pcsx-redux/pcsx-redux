@@ -56,6 +56,7 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
                 PCSX::g_emulator->m_cdrom->setIso(new CDRIso(new FailedFile));
                 PCSX::g_emulator->m_cdrom->parseIso();
             }
+            drawArchivedDiscsMenu();
             if (ImGui::MenuItem(_("Load binary"))) {
                 showOpenBinaryDialog = true;
             }
@@ -277,7 +278,7 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
                     ImGui::MenuItem(_("Show DynaRec Disassembly"), nullptr, false, false);
                     ImGuiHelpers::ShowHelpMarker(_(
                         R"(DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling [Dynarec CPU]
-in Configuration->Emulation, restart PCSX-Redux, then try again.)"));
+in Configuration->Emulation first.)"));
                 }
                 ImGui::MenuItem(_("Show CPU Trace"), nullptr, &m_cpuTrace.m_show);
                 ImGui::MenuItem(_("Show Hardware Events"), nullptr, &m_hwEvents.m_show);

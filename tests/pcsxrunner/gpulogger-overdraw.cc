@@ -17,15 +17,19 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#include "core/wasm-jit.h"
+#include <cstdlib>
 
-// Only a browser can run what WasmJit makes.
-#ifndef __EMSCRIPTEN__
+#include "gtest/gtest.h"
+#include "main/main.h"
 
-bool PCSX::WasmJit::available() { return false; }
-void PCSX::WasmJit::instantiate(uint32_t, const std::vector<uint8_t>&, const std::vector<uint32_t>&, const uint32_t*,
-                                uint32_t) {}
-uint32_t PCSX::WasmJit::growTable(uint32_t) { return 0; }
-void PCSX::WasmJit::recordState(const psxRegisters&) {}
+static bool haveDisplay() { return std::getenv("DISPLAY") || std::getenv("WAYLAND_DISPLAY"); }
 
-#endif  // !__EMSCRIPTEN__
+// The overdraw counts come from the GPU logger's heatmaps, which need the OpenGL context of the GUI, so this
+// runs without -no-ui.
+TEST(GPULogger, OverdrawKindsAndRewind) {
+    if (!haveDisplay()) GTEST_SKIP() << "no display";
+    MainInvoker invoker("-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-no-gui-log", "-interpreter",
+                        "-dofile", "tests/lua/gpulogger-overdraw.lua");
+    int ret = invoker.invoke();
+    EXPECT_EQ(ret, 0);
+}

@@ -33,6 +33,7 @@
 #include "core/cdrom.h"
 #include "core/psxemulator.h"
 #include "fmt/format.h"
+#include "gui/gui.h"
 #include "iec-60908b/correct.h"
 #include "iec-60908b/edcecc.h"
 #include "imgui/imgui.h"
@@ -650,8 +651,7 @@ void PCSX::Widgets::IsoBrowser::draw(CDRom* cdrom, const char* title) {
         isoPath.value = m_openIsoFileDialog.m_currentPath;
         std::vector<PCSX::u8string> fileToOpen = m_openIsoFileDialog.selected();
         if (!fileToOpen.empty()) {
-            g_emulator->m_cdrom->setIso(new CDRIso(reinterpret_cast<const char*>(fileToOpen[0].c_str())));
-            g_emulator->m_cdrom->parseIso();
+            g_gui->openDiscImage(reinterpret_cast<const char*>(fileToOpen[0].c_str()));
         }
     }
     auto iso = cdrom->m_iso.get();
@@ -1014,7 +1014,7 @@ recomputed.)"));
         }
         ImGui::SameLine();
         if (ImGui::Button(_("Save PPF"))) {
-            currentIso->getPPF()->save(currentIso->getIsoPath());
+            currentIso->savePPF();
         }
     }
 

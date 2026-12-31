@@ -33,7 +33,8 @@ std::vector<int16_t> PCSX::SPU::decodeSample(const uint8_t* spuRam, const SPUSam
     auto decodeRange = [&](uint32_t from) {
         for (uint32_t addr = from; addr + c_blockSize <= extent.end; addr += c_blockSize) {
             out.resize(out.size() + SPUSample::c_samplesPerBlock);
-            ADPCM::Decoder::decodeSPUSamples(spuRam + addr, history, out.data() + out.size() - SPUSample::c_samplesPerBlock);
+            ADPCM::Decoder::decodeSPUSamples(spuRam + addr, history,
+                                             out.data() + out.size() - SPUSample::c_samplesPerBlock);
         }
     };
     decodeRange(extent.start);

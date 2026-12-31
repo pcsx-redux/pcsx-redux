@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -259,6 +260,50 @@ TEST(SF2, LoadsBackWithTinySoundFont) {
             EXPECT_EQ(r.loop_mode, TSF_LOOPMODE_NONE);
         }
     }
+    tsf_close(font);
+}
+
+// Fields of the pdta tables that index another table, set past its end.
+TEST(SF2, TinySoundFontChecksTheIndices) {
+    std::vector<PCSX::SF2::Sample> samples(2);
+    for (auto& s : samples) {
+        s.name = "s";
+        s.pcm.assign(100, 1000);
+    }
+    const auto good = PCSX::SF2::write(samples, "bank", "");
+    auto load = [&good](const char* table, size_t field, uint16_t value) {
+        auto data = good;
+        const auto at = std::search(data.begin(), data.end(), table, table + 4);
+        const size_t offset = at - data.begin() + 8 + field;
+        EXPECT_LT(offset + 1, data.size());
+        data[offset] = value & 0xff;
+        data[offset + 1] = value >> 8;
+        return tsf_load_memory(data.data(), int(data.size()));
+    };
+
+    // The second record of each table, or its terminal record.
+    EXPECT_EQ(load("phdr", 38 + 24, 0xffff), nullptr);
+    EXPECT_EQ(load("phdr", 2 * 38 + 24, 3), nullptr);
+    EXPECT_EQ(load("pbag", 4, 0xffff), nullptr);
+    EXPECT_EQ(load("inst", 22 + 20, 0xffff), nullptr);
+    EXPECT_EQ(load("inst", 2 * 22 + 20, 3), nullptr);
+    EXPECT_EQ(load("ibag", 4, 0xffff), nullptr);
+
+    // A zone naming an instrument or a sample that does not exist is dropped. Instrument 2 is
+    // the terminal record.
+    for (auto [table, value] : {std::pair{"pgen", 2}, std::pair{"pgen", 0xffff}, std::pair{"igen", 0xffff}}) {
+        tsf* font = load(table, 2, value);
+        ASSERT_NE(font, nullptr) << table;
+        EXPECT_EQ(font->presets[0].regionNum, 0) << table;
+        EXPECT_EQ(font->presets[1].regionNum, 1) << table;
+        tsf_close(font);
+    }
+
+    // A sample starting past the end of the data is empty.
+    tsf* font = load("shdr", 20 + 2, 0xffff);
+    ASSERT_NE(font, nullptr);
+    ASSERT_EQ(font->presets[0].regionNum, 1);
+    EXPECT_EQ(font->presets[0].regions[0].offset, font->presets[0].regions[0].end);
     tsf_close(font);
 }
 

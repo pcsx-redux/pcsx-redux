@@ -100,8 +100,7 @@ struct MSF {
             auto &sv = tokens[index];
             uint8_t r;
             auto result = std::from_chars(sv.data(), sv.data() + sv.size(), r);
-            if (result.ec == std::errc::invalid_argument) return 0;
-            return r;
+            return result.ec == std::errc() ? r : 0;
         };
         m = conv(0);
         s = conv(1);

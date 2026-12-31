@@ -33,6 +33,8 @@ SOFTWARE.
 
 #include <algorithm>
 #include <limits>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -71,7 +73,10 @@ class Slice {
         return *this;
     }
     void concatenate(const Slice &other) {
-        auto newSize = size() + other.size();
+        if (other.size() > std::numeric_limits<uint32_t>::max() - size()) {
+            throw std::length_error("Slice would be larger than 4GB");
+        }
+        const uint32_t newSize = size() + other.size();
         if (m_data.index() == 0) {
             copy(other.data(), other.size());
         } else if (std::holds_alternative<Owned>(m_data)) {
@@ -96,7 +101,10 @@ class Slice {
             m_data = Owned{newSize, malloc(newSize)};
         } else if (std::holds_alternative<Owned>(m_data)) {
             auto &data = std::get<Owned>(m_data);
-            data.ptr = realloc(data.ptr, newSize);
+            void *const ptr = realloc(data.ptr, newSize);
+            // The old block is still there.
+            if (!ptr && (newSize != 0)) throw std::bad_alloc();
+            data.ptr = ptr;
             data.size = newSize;
         } else if (std::holds_alternative<std::string>(m_data)) {
             auto &data = std::get<std::string>(m_data);

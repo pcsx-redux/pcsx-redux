@@ -1,0 +1,11 @@
+# On top of compile_flags.txt. The emulator's .h are C++, and clangd would take them for C.
+If:
+  PathMatch: (src|tests|tools|resources)/.*\.h
+  PathExclude: src/(mips|pocketstation)/.*
+CompileFlags:
+  Add: [-xc++-header]
+---
+If:
+  PathMatch: .*\.c
+CompileFlags:
+  Remove: [-std=c++2b]

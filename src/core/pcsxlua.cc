@@ -39,6 +39,7 @@
 #include "core/sstate.h"
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 
 namespace {
 
@@ -83,15 +84,15 @@ LuaBreakpoint* addBreakpoint(uint32_t address, PCSX::Debug::BreakpointType type,
     return ret;
 }
 void enableBreakpoint(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return;
+    if (!wrapper || wrapper->wrapper.empty()) return;
     wrapper->wrapper.begin()->enable();
 }
 void disableBreakpoint(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return;
+    if (!wrapper || wrapper->wrapper.empty()) return;
     wrapper->wrapper.begin()->disable();
 }
 bool breakpointEnabled(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return false;
+    if (!wrapper || wrapper->wrapper.empty()) return false;
     return wrapper->wrapper.begin()->enabled();
 }
 void setBreakpointSkipKernel(LuaBreakpoint* wrapper, bool skip) {
@@ -104,7 +105,7 @@ bool breakpointSkipsKernel(LuaBreakpoint* wrapper) {
 }
 void removeBreakpoint(LuaBreakpoint* wrapper) {
     if (!wrapper) return;
-    wrapper->wrapper.destroyAll();
+    PCSX::g_emulator->m_debug->removeBreakpoints(wrapper->wrapper);
     delete wrapper;
 }
 void pauseEmulator() { PCSX::g_system->pause(); }
@@ -160,6 +161,8 @@ uint64_t getProfilerFunctionInclusive(unsigned index, unsigned counter) {
     if ((index >= s_profilerFunctions.size()) || (counter >= PCSX::Profiler::CounterCount)) return 0;
     return s_profilerFunctions[index].inclusive[counter];
 }
+bool applyBackendSettings() { return PCSX::g_emulator->applyBackendSettings(); }
+bool isDynarec() { return PCSX::g_emulator->m_cpu->isDynarec(); }
 
 uint64_t getCpuTraceSize() { return PCSX::g_emulator->m_cpuTrace->size(); }
 void clearCpuTrace() { PCSX::g_emulator->m_cpuTrace->clear(); }
@@ -256,29 +259,46 @@ void setGPULogging(bool enabled, bool overdrawStats) {
     logger->m_overdrawStats = overdrawStats;
 }
 
-struct LuaOverdrawStats {
-    bool valid;
+struct LuaOverdrawCounts {
     uint64_t total;
     uint32_t pixels, max;
     uint32_t buckets[5];
 };
 
-uint64_t getOverdrawSum(bool read, int x, int y, int w, int h) {
-    return PCSX::g_emulator->m_gpuLogger->getOverdrawSum(read, x, y, w, h);
+struct LuaOverdrawStats {
+    bool valid;
+    LuaOverdrawCounts all;
+    LuaOverdrawCounts byKind[PCSX::GPULogger::c_overdrawKinds];
+};
+
+static void copyOverdrawCounts(LuaOverdrawCounts& to, const PCSX::GPULogger::OverdrawCounts& from) {
+    to.total = from.total;
+    to.pixels = from.pixels;
+    to.max = from.max;
+    for (unsigned i = 0; i < 5; i++) to.buckets[i] = from.buckets[i];
 }
 
-LuaOverdrawStats getOverdrawStats(bool read) {
+// A negative kind sums every kind of command.
+static uint64_t overdrawSum(PCSX::GPULogger* logger, bool read, int x, int y, int w, int h, int kind) {
+    if (kind < 0) return logger->getOverdrawSum(read, x, y, w, h);
+    return logger->getOverdrawSum(read, x, y, w, h, PCSX::GPULogger::OverdrawKind(kind));
+}
+
+static LuaOverdrawStats overdrawStats(PCSX::GPULogger* logger, bool read) {
     LuaOverdrawStats ret = {};
-    auto logger = PCSX::g_emulator->m_gpuLogger.get();
     if (!logger->hasOverdrawStats()) return ret;
     auto& stats = read ? logger->getReadOverdraw() : logger->getWrittenOverdraw();
     ret.valid = true;
-    ret.total = stats.total;
-    ret.pixels = stats.pixels;
-    ret.max = stats.max;
-    for (unsigned i = 0; i < 5; i++) ret.buckets[i] = stats.buckets[i];
+    copyOverdrawCounts(ret.all, stats);
+    for (unsigned k = 0; k < PCSX::GPULogger::c_overdrawKinds; k++) copyOverdrawCounts(ret.byKind[k], stats.byKind[k]);
     return ret;
 }
+
+uint64_t getOverdrawSum(bool read, int x, int y, int w, int h, int kind) {
+    return overdrawSum(PCSX::g_emulator->m_gpuLogger.get(), read, x, y, w, h, kind);
+}
+
+LuaOverdrawStats getOverdrawStats(bool read) { return overdrawStats(PCSX::g_emulator->m_gpuLogger.get(), read); }
 
 void startGPUDump(PCSX::LuaFFI::LuaFile* file) { PCSX::g_emulator->m_gpuDumper->start(file->file); }
 void stopGPUDump() { PCSX::g_emulator->m_gpuDumper->stop(); }
@@ -293,7 +313,19 @@ void rewindGPUDumpPlayer() { PCSX::g_emulator->m_gpuDumpPlayer->rewind(); }
 uint64_t getGPUDumpPlayerFrame() { return PCSX::g_emulator->m_gpuDumpPlayer->frame(); }
 uint64_t getGPUDumpPlayerFrameCount() { return PCSX::g_emulator->m_gpuDumpPlayer->frameCount(); }
 bool seekGPUDumpPlayer(uint64_t frame) { return PCSX::g_emulator->m_gpuDumpPlayer->seek(frame); }
-void setGPUDumpPlayerLogging(bool enabled) { PCSX::g_emulator->m_gpuDumpPlayer->logger()->setLogging(enabled); }
+void setGPUDumpPlayerLogging(bool enabled, bool overdrawStats) {
+    auto logger = PCSX::g_emulator->m_gpuDumpPlayer->logger();
+    logger->setLogging(enabled);
+    // The overdraw counts need the heatmaps, which need an OpenGL context.
+    if (enabled && overdrawStats) logger->enable();
+    logger->m_overdrawStats = overdrawStats;
+}
+LuaOverdrawStats getGPUDumpPlayerOverdrawStats(bool read) {
+    return overdrawStats(PCSX::g_emulator->m_gpuDumpPlayer->logger(), read);
+}
+uint64_t getGPUDumpPlayerOverdrawSum(bool read, int x, int y, int w, int h, int kind) {
+    return overdrawSum(PCSX::g_emulator->m_gpuDumpPlayer->logger(), read, x, y, w, h, kind);
+}
 uint32_t getGPUDumpPlayerLoggedCount() { return PCSX::g_emulator->m_gpuDumpPlayer->logger()->loggedCount(); }
 // Index is the node's position in the player logger's list.
 static PCSX::GPU::Logged* getGPUDumpPlayerNode(unsigned index) {
@@ -310,11 +342,63 @@ const char* getGPUDumpPlayerNodeName(unsigned index) {
 }
 bool setGPUDumpPlayerNodeColor(unsigned index, unsigned vertex, uint32_t color) {
     auto node = getGPUDumpPlayerNode(index);
-    if (!node || !node->editable() || (vertex >= 4) || !node->colorEditable(vertex)) return false;
+    if (!node || !node->editable() || (vertex >= 4) || !node->colorEditable(vertex, node->overlay.get())) return false;
     if (!node->overlay) node->overlay = std::make_unique<PCSX::GPU::Logged::Overlay>();
     node->overlay->colors[vertex] = color & 0xffffff;
     return true;
 }
+// A type edit is stored only while it differs from the logged type, so setting it back reverts it.
+template <typename T>
+static bool setGPUDumpPlayerNodeType(unsigned index, std::optional<T> logged,
+                                     std::optional<T> PCSX::GPU::Logged::Overlay::*field, T value) {
+    auto node = getGPUDumpPlayerNode(index);
+    if (!node || !node->editable() || !logged) return false;
+    if (!node->overlay) node->overlay = std::make_unique<PCSX::GPU::Logged::Overlay>();
+    if (value == *logged) {
+        ((*node->overlay).*field).reset();
+    } else {
+        (*node->overlay).*field = value;
+    }
+    return true;
+}
+bool setGPUDumpPlayerNodeSemiTransparent(unsigned index, bool semi) {
+    auto node = getGPUDumpPlayerNode(index);
+    return setGPUDumpPlayerNodeType(index, node ? node->blendType() : std::nullopt, &PCSX::GPU::Logged::Overlay::blend,
+                                    semi ? PCSX::GPU::Blend::Semi : PCSX::GPU::Blend::Off);
+}
+bool setGPUDumpPlayerNodeGouraud(unsigned index, bool gouraud) {
+    auto node = getGPUDumpPlayerNode(index);
+    return setGPUDumpPlayerNodeType(index, node ? node->shadingType() : std::nullopt,
+                                    &PCSX::GPU::Logged::Overlay::shading,
+                                    gouraud ? PCSX::GPU::Shading::Gouraud : PCSX::GPU::Shading::Flat);
+}
+bool setGPUDumpPlayerNodeRawTexture(unsigned index, bool raw) {
+    auto node = getGPUDumpPlayerNode(index);
+    return setGPUDumpPlayerNodeType(index, node ? node->modulationType() : std::nullopt,
+                                    &PCSX::GPU::Logged::Overlay::modulation,
+                                    raw ? PCSX::GPU::Modulation::Off : PCSX::GPU::Modulation::On);
+}
+bool setGPUDumpPlayerNodeDoubleColors(unsigned index, bool doubleColors) {
+    auto node = getGPUDumpPlayerNode(index);
+    if (!node || !node->editable() || !node->texturedType()) return false;
+    if (!node->overlay) node->overlay = std::make_unique<PCSX::GPU::Logged::Overlay>();
+    node->overlay->doubleColors = doubleColors;
+    return true;
+}
+bool setGPUDumpPlayerNodeTextured(unsigned index, bool textured) {
+    auto node = getGPUDumpPlayerNode(index);
+    return setGPUDumpPlayerNodeType(index, node ? node->texturedType() : std::nullopt,
+                                    &PCSX::GPU::Logged::Overlay::textured,
+                                    textured ? PCSX::GPU::Textured::Yes : PCSX::GPU::Textured::No) &&
+           (!textured || setGPUDumpPlayerNodeDoubleColors(index, false));
+}
+bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled) {
+    auto node = getGPUDumpPlayerNode(index);
+    if (!node) return false;
+    node->enabled = enabled;
+    return true;
+}
+bool saveGPUDumpPlayerFrame(const char* path) { return PCSX::g_emulator->m_gpuDumpPlayer->logger()->saveFrame(path); }
 void clearGPUDumpPlayerNodeOverlay(unsigned index) {
     auto node = getGPUDumpPlayerNode(index);
     if (node) node->overlay.reset();
@@ -390,6 +474,7 @@ PCSX::LuaFFI::LuaFile* getMemoryAsFile() {
 }
 
 void quit(int code) { PCSX::g_system->quit(code); }
+void exitNow(int code) { PCSX::g_system->exitNow(code); }
 
 /* Built on first use, since constructSaveState() binds references to live emulator members and
    there is no point holding twenty megabytes of message for a session that never snapshots.
@@ -413,15 +498,6 @@ PCSX::SaveStates::SaveState& guestState() {
 }
 
 }  // namespace
-
-template <typename T, size_t S>
-static void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 static void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);
@@ -468,6 +544,8 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, getProfilerFunctionAddress);
     REGISTER(L, getProfilerFunctionSelf);
     REGISTER(L, getProfilerFunctionInclusive);
+    REGISTER(L, applyBackendSettings);
+    REGISTER(L, isDynarec);
     REGISTER(L, getCpuTraceSize);
     REGISTER(L, clearCpuTrace);
     REGISTER(L, getCpuTraceEnabled);
@@ -510,8 +588,17 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, seekGPUDumpPlayer);
     REGISTER(L, setGPUDumpPlayerLogging);
     REGISTER(L, getGPUDumpPlayerLoggedCount);
+    REGISTER(L, getGPUDumpPlayerOverdrawStats);
+    REGISTER(L, getGPUDumpPlayerOverdrawSum);
     REGISTER(L, getGPUDumpPlayerNodeName);
     REGISTER(L, setGPUDumpPlayerNodeColor);
+    REGISTER(L, setGPUDumpPlayerNodeSemiTransparent);
+    REGISTER(L, setGPUDumpPlayerNodeGouraud);
+    REGISTER(L, setGPUDumpPlayerNodeRawTexture);
+    REGISTER(L, setGPUDumpPlayerNodeTextured);
+    REGISTER(L, setGPUDumpPlayerNodeDoubleColors);
+    REGISTER(L, setGPUDumpPlayerNodeEnabled);
+    REGISTER(L, saveGPUDumpPlayerFrame);
     REGISTER(L, clearGPUDumpPlayerNodeOverlay);
     REGISTER(L, replayGPUDumpPlayer);
     REGISTER(L, getGPUDumpPlayerVRAM);
@@ -525,6 +612,7 @@ static void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, getRewindStateCount);
     REGISTER(L, getMemoryAsFile);
     REGISTER(L, quit);
+    REGISTER(L, exitNow);
     L.settable();
     L.pop();
 }
@@ -663,6 +751,14 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
             const uint32_t savedPC = regs.pc;
             const uint32_t savedCode = regs.code;
             const uint64_t savedCycle = regs.cycle;
+            // Points on the same clock: left behind, they would stall the next access for as long as the call took.
+            const uint64_t savedMuldivReady = regs.muldivReady;
+            const uint64_t savedGteReady = regs.gteReady;
+            const auto rewindClock = [&]() {
+                regs.cycle = savedCycle;
+                regs.muldivReady = savedMuldivReady;
+                regs.gteReady = savedGteReady;
+            };
             /* Read-only peek at the callstack monitor. We deliberately don't drive it: a frame
                is opened by the callee spilling $ra, not by us, and CallStacks::setSP has a
                branch that destroys non-matching stacks, so a naive save/restore is unsafe. */
@@ -796,7 +892,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 undoInputs();
                 regs.GPR = savedGPR;
                 regs.pc.raw() = savedPC;
-                regs.cycle = savedCycle;
+                rewindClock();
                 return L.error(
                     "callGuest can't be nested: this one was called from inside another guest call, or from a Lua "
                     "handler run by a guest access, such as a PCSX.execSlots function. An ExecutionFlow event "
@@ -806,7 +902,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 undoInputs();
                 regs.GPR = savedGPR;
                 regs.pc.raw() = savedPC;
-                regs.cycle = savedCycle;
+                rewindClock();
                 return L.error(
                     "callGuest needs the interpreter: the recompilers emit no per-instruction checks, so they can't "
                     "be stopped on an arbitrary pc. Start with -interpreter, or turn the dynarec off in Emulation "
@@ -859,7 +955,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
             regs.CP2C = savedCP2C;
             regs.pc.raw() = savedPC;
             regs.code = savedCode;
-            regs.cycle = savedCycle;
+            rewindClock();
 
             L.newtable();
             L.push("status");

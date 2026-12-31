@@ -17,8 +17,8 @@
 local lu = require 'luaunit'
 local ffi = require 'ffi'
 
--- Needs -webserver -webserver-port 18197 (see tests/pcsxrunner/lua.cc).
-local base = 'http://127.0.0.1:18197/api/v1/lua/'
+-- Needs -webserver, and its port in FREE_PORT (see tests/pcsxrunner/lua.cc).
+local base = string.format('http://127.0.0.1:%d/api/v1/lua/', FREE_PORT or 18197)
 
 local passes = 0
 local function eq(actual, expected, msg)
@@ -166,14 +166,18 @@ function TestHttpRequest:test_zzNeverAnswersIsCancelledAtExit()
         int socket(int, int, int);
         int bind(int, const void*, uint32_t);
         int listen(int, int);
+        int getsockname(int, void*, uint32_t*);
+        uint16_t ntohs(uint16_t);
     ]]
     local fd = ffi.C.socket(2, 1, 0)
     lu.assertTrue(fd >= 0)
-    local addr = ffi.new('httpreq_sockaddr_in', { 2, 0x1e4b, 0x0100007f }) -- 127.0.0.1:19230, network order
+    local addr = ffi.new('httpreq_sockaddr_in', { 2, 0, 0x0100007f }) -- 127.0.0.1, any free port
     lu.assertEquals(ffi.C.bind(fd, addr, ffi.sizeof(addr)), 0)
     lu.assertEquals(ffi.C.listen(fd, 8), 0)
+    local len = ffi.new('uint32_t[1]', ffi.sizeof(addr))
+    lu.assertEquals(ffi.C.getsockname(fd, addr, len), 0)
     NeverAnswersFd = fd
-    Support.File.httpRequest({ url = 'http://127.0.0.1:19230/' }, function() end)
+    Support.File.httpRequest({ url = string.format('http://127.0.0.1:%d/', ffi.C.ntohs(addr.port)) }, function() end)
     passes = passes + 3
 end
 

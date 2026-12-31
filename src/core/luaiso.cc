@@ -33,6 +33,7 @@
 #include "core/system.h"
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
+#include "lua/register-symbol.h"
 #include "support/strings-helpers.h"
 #include "support/uvfile.h"
 #include "supportpsx/iec-60908b.h"
@@ -52,7 +53,7 @@ struct MSF {
 void deleteIso(LuaIso* wrapper) { delete wrapper; }
 bool isIsoFailed(LuaIso* wrapper) { return wrapper->iso->failed(); }
 void isoClearPPF(LuaIso* wrapper) { wrapper->iso->getPPF()->clear(); }
-void isoSavePPF(LuaIso* wrapper) { wrapper->iso->getPPF()->save(wrapper->iso->getIsoPath()); }
+void isoSavePPF(LuaIso* wrapper) { wrapper->iso->savePPF(); }
 LuaIso* getCurrentIso() { return new LuaIso(PCSX::g_emulator->m_cdrom->getIso()); }
 LuaIso* openIso(const char* path) { return new LuaIso(std::make_shared<PCSX::CDRIso>(path)); }
 LuaIso* openIsoFromFile(PCSX::LuaFFI::LuaFile* wrapper) {
@@ -482,15 +483,6 @@ uint8_t dirTreeGetDateDay(PCSX::ISO9660::DirTree* node) {
 }
 
 }  // namespace
-
-template <typename T, size_t S>
-static void registerSymbol(PCSX::Lua L, const char (&name)[S], const T ptr) {
-    L.push<S>(name);
-    L.push((void*)ptr);
-    L.settable();
-}
-
-#define REGISTER(L, s) registerSymbol(L, #s, s)
 
 static void registerCDRomSymbols(PCSX::Lua L) {
     REGISTER(L, cdromSetIso);

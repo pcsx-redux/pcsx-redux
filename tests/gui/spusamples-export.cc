@@ -21,7 +21,6 @@
 
 #include <map>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -31,6 +30,7 @@
 #include "gui/widgets/spusamples.h"
 #include "supportpsx/sf2.h"
 #include "supportpsx/spusample.h"
+#include "tests/test-system.h"
 
 namespace {
 
@@ -74,21 +74,7 @@ void add(Samples& samples, const std::vector<uint8_t>& ram, uint32_t start, std:
     return ::testing::AssertionSuccess();
 }
 
-class TestSystem final : public PCSX::System {
-  public:
-    void softReset() override {}
-    void hardReset() override {}
-    void biosPutc(int) override {}
-    const PCSX::Arguments& getArgs() const override { throw std::logic_error("unused"); }
-    void printf(std::string&&) override {}
-    void log(PCSX::LogClass, std::string&&) override {}
-    void message(std::string&&) override {}
-    void luaMessage(const std::string&, bool) override {}
-    void update(bool) override {}
-    void close() override {}
-    void purgeAllEvents() override {}
-    void testQuit(int) override {}
-};
+using PCSX::Tests::TestSystem;
 
 // The export's messages go through the translation table, which lives on g_system.
 class SPUSamplesExport : public ::testing::Test {

@@ -228,7 +228,7 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
         } else if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) {
             buffer.GetMode()->AddKeyPress(Zep::ExtKeys::PAGEUP, mod);
             return;
-        } else if (io.KeyCtrl) {
+        } else if (io.KeyCtrl && !io.KeyAlt) {
             if (ImGui::IsKeyPressed(ImGuiKey_1)) {
                 m_editor->SetGlobalMode(Zep::ZepMode_Standard::StaticName());
                 handled = true;
@@ -251,6 +251,8 @@ void PCSX::Widgets::ZepEditor::draw(GUI* gui) {
         }
 
         if (!handled) {
+            // Windows reports AltGr as Ctrl and Alt: this is text, not a command.
+            if (io.KeyCtrl && io.KeyAlt) mod &= ~Zep::ModifierKey::Ctrl;
             for (int n = 0; n < io.InputQueueCharacters.Size && io.InputQueueCharacters[n]; n++) {
                 // Ignore '\r' - sometimes ImGui generates it!
                 if (io.InputQueueCharacters[n] == '\r') continue;

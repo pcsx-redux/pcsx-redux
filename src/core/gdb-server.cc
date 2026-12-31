@@ -177,7 +177,7 @@ PCSX::GdbClient::~GdbClient() {
         g_emulator->m_debug->stopReplay();
         g_emulator->suppressRewindCapture(false);
     }
-    m_breakpoints.destroyAll();
+    if (!m_breakpoints.empty()) g_emulator->m_debug->removeBreakpoints(m_breakpoints);
 }
 
 void PCSX::GdbClient::startReverse(bool isContinue) {

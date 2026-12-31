@@ -34,9 +34,13 @@ check('file viewer', function()
     tim:writeU32(0x10)
     tim:writeU32(2)
     tim:writeU32(12 + 512)
-    tim:writeU16(0) tim:writeU16(0) tim:writeU16(16) tim:writeU16(16)
+    tim:writeU16(0)
+    tim:writeU16(0)
+    tim:writeU16(16)
+    tim:writeU16(16)
     for i = 1, 256 do tim:writeU16(i * 97 % 0x8000) end
-    viewer = PCSX.FileViewers.open(tim._wrapper)
+    -- The viewer owns the file from here on, and deletes it.
+    viewer = PCSX.FileViewers.open(ffi.gc(tim._wrapper, nil))
 end)
 
 -- The viewers catch their own decoding and upload errors, and draw them as text.
@@ -52,7 +56,7 @@ wasmBootVsync = PCSX.Events.createEventListener('GPU::Vsync', function() vsyncs 
 function DrawImguiFrame()
     if done then return end
     check('drawing', function()
-        while gl.glGetError() ~= 0 do end  -- whatever the frame left behind so far
+        while gl.glGetError() ~= 0 do end -- whatever the frame left behind so far
         imgui.safe.Begin('wasm boot test', true, viewer.draw)
         frames = frames + 1
         local err = gl.glGetError()
