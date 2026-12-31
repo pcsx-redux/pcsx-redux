@@ -495,6 +495,46 @@ TEST_F(SPUTransfer, IRQ9FromATransferByHandWithSPUCNTWrittenAgain) {
     EXPECT_EQ(lost, 0) << "of " << tries;
 }
 
+// Between two blocks of a DMA the address stands still, with more to come. An IRQ9 enabled there comes at the end of a
+// sample, as with an address at rest.
+TEST_F(SPUTransfer, IRQ9EnabledBetweenTwoDMABlocks) {
+    constexpr unsigned c_words = 128;
+    unsigned tries = 0;
+    for (unsigned place = 0; place < 2 * c_sample; place += 8) {
+        ctrl(0);
+        samples(8);
+        address(c_area);
+        // Of long blocks, only the last FIFO's worth of each is counted.
+        write(H_SPUirqAddr, (c_area + 2 * c_words * 4 - Transfer::kFifoSize * 2) >> 3);
+        ctrl(0x20);
+        samples(2);
+        Transfer t;
+        t.start = cycle();
+        t.count = 2 * Transfer::kFifoSize;
+        t.block = Transfer::kFifoSize;
+        t.refill = c_words * 17 / 4 - 16;
+        dma(2, true, c_words);
+        const uint64_t from = t.landing(Transfer::kFifoSize), to = t.landing(Transfer::kFifoSize + 1);
+        const uint64_t enabled = from + place;
+        // The voice that starts next is the first one that compares it.
+        const uint64_t compared = std::min(Transfer::afterSlots(enabled, 1), to);
+        if (enabled >= to) break;
+        tries++;
+        cycle() = enabled;
+        due();
+        ctrl(0x60);
+        ASSERT_EQ(stat() & 0x40, 0) << place;
+        const uint64_t expected = (compared / c_sample + 1) * c_sample;
+        while (cycle() < expected) {
+            ASSERT_EQ(stat() & 0x40, 0) << place << " at " << cycle() - enabled;
+            cycle() += 8 - cycle() % 8;
+            due();
+        }
+        EXPECT_EQ(stat() & 0x40, 0x40) << place;
+    }
+    EXPECT_GT(tries, 60);
+}
+
 // While the flag is up no other IRQ9 comes, so the CPU has nothing to wait for, whatever it writes meanwhile.
 // Only an acknowledge starts it again.
 TEST_F(SPUTransfer, NoEventsWhileTheIRQ9FlagStays) {
