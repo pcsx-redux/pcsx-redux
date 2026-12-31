@@ -765,6 +765,8 @@ void InterpretedCPU::psxSWR(uint32_t code) {
  * Format:  OP rt, fs                                     *
  *********************************************************/
 void InterpretedCPU::psxMFC0(uint32_t code) {
+    if (PCSX::Debug::cop0BreakpointsExist()) [[unlikely]]
+        checkCop0Breakpoints(code, 0);
     // load delay = 1 latency
     if (!_Rt_) return;
     uint32_t value = m_regs.CP0.r[_Rd_];
@@ -782,7 +784,7 @@ void InterpretedCPU::psxMFC0(uint32_t code) {
 void InterpretedCPU::psxTestSWInts() {
     if (m_regs.CP0.n.Cause & m_regs.CP0.n.Status & 0x0300 && m_regs.CP0.n.Status & 0x1) {
         if (m_inBranchSlot) {
-            m_pendingSWInt = true;
+            m_afterInstruction |= c_testSWInt;
             return;
         }
         exception(Exception::Interrupt, false);
@@ -808,7 +810,20 @@ inline void InterpretedCPU::MTC0(int reg, uint32_t val) {
     }
 }
 
-void InterpretedCPU::psxMTC0(uint32_t code) { MTC0(_Rd_, _rRt_); }
+void InterpretedCPU::psxMTC0(uint32_t code) {
+    if (PCSX::Debug::cop0BreakpointsExist()) [[unlikely]]
+        checkCop0Breakpoints(code, _rRt_);
+    MTC0(_Rd_, _rRt_);
+}
+
+// The breakpoints run before the move. When one pauses, the move completes, and execBlock stops right
+// after it, the way the dynarec ends its block there.
+void InterpretedCPU::checkCop0Breakpoints(uint32_t code, uint32_t value) {
+    // Like the other breakpoints, these stay out of guest calls: a pause can't stop one midway.
+    if (m_inRunUntil) return;
+    PCSX::g_emulator->m_debug->checkCop0(code, m_regs.pc - 4, value);
+    if (!PCSX::g_system->running()) m_afterInstruction |= c_stopBlock;
+}
 
 void InterpretedCPU::psxMFC2(uint32_t code) {
     gteDrainIfStalling();
@@ -1357,7 +1372,7 @@ void InterpretedCPU::Reset() {
     m_inDelaySlot = false;
     m_nextIsBranchSlot = false;
     m_inBranchSlot = false;
-    m_pendingSWInt = false;
+    m_afterInstruction = 0;
     m_delayedLoadInfo[0].active = false;
     m_delayedLoadInfo[1].active = false;
     m_delayedLoadInfo[0].pcActive = false;

@@ -22,6 +22,7 @@
 #include <string>
 
 #include "lua/luawrapper.h"
+#include "support/settings.h"
 
 namespace PCSX {
 class Lua;
@@ -30,20 +31,27 @@ namespace Widgets {
 
 class LuaInspector {
   public:
-    LuaInspector(bool& show) : m_show(show) {}
+    enum class Display {
+        GLOBALS,
+        STACK,
+        REGISTRY,
+    };
+
+    typedef Setting<Display, TYPESTRING("Display"), Display::GLOBALS> DisplayMode;
+    typedef Setting<bool, TYPESTRING("Raw"), true> Raw;
+    typedef Settings<DisplayMode, Raw> ViewSettings;
+
+    LuaInspector(bool& show, ViewSettings& view) : m_show(show), m_view(view) {}
     void draw(const char* title, Lua L, GUI* gui);
 
     bool& m_show;
 
   private:
     void dumpTree(const std::string& label, Lua L, int i);
-    enum class Display {
-        GLOBALS,
-        STACK,
-        REGISTRY,
-    } m_display = Display::GLOBALS;
 
-    bool m_raw = true;
+    ViewSettings& m_view;
+    Display& m_display = m_view.get<DisplayMode>().value;
+    bool& m_raw = m_view.get<Raw>().value;
 };
 
 }  // namespace Widgets

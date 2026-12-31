@@ -30,6 +30,7 @@
 #include "gui/widgets/filedialog.h"
 #include "imgui.h"
 #include "support/eventbus.h"
+#include "support/settings.h"
 
 namespace PCSX {
 class GUI;
@@ -37,9 +38,12 @@ namespace Widgets {
 
 class TypedDebugger {
   public:
+    typedef Setting<bool, TYPESTRING("Hex"), false> Hex;
+    typedef Settings<Hex> ViewSettings;
+
     void draw(const char* title, GUI* gui);
     bool& m_show;
-    TypedDebugger(bool& show, std::vector<std::string>& favorites);
+    TypedDebugger(bool& show, ViewSettings& view, std::vector<std::string>& favorites);
     ~TypedDebugger();
 
   private:
@@ -122,7 +126,8 @@ class TypedDebugger {
     std::deque<AddressNodeTuple> m_displayedWatchData;
     PCSX::Debug::BreakpointUserListType m_watchBreakpoints;
     std::unordered_map<uint32_t, std::array<uint8_t, 4>> m_disabledInstructions;
-    bool m_hex = false;
+    ViewSettings& m_view;
+    bool& m_hex = m_view.get<Hex>().value;
     std::unordered_map<uint32_t, uint64_t> m_newValues;
 
     /**
