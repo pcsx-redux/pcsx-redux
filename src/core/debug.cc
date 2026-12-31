@@ -510,8 +510,7 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
 
 bool PCSX::Debug::protectsGPUChains() const {
     const auto& settings = g_emulator->settings.get<Emulator::SettingDebugSettings>();
-    return settings.get<Emulator::DebugSettings::Debug>() &&
-           settings.get<Emulator::DebugSettings::ProtectGPUChains>();
+    return settings.get<Emulator::DebugSettings::Debug>() && settings.get<Emulator::DebugSettings::ProtectGPUChains>();
 }
 
 std::optional<uint32_t> PCSX::Debug::chainKey(uint32_t address) {

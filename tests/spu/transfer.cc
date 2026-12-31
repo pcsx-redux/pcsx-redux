@@ -150,15 +150,9 @@ TEST_F(SPUTransfer, OneHalfwordPerVoiceSlot) {
         unsigned n;
         unsigned over[8];
     } c_rows[] = {
-        {1, {1, 1, 1, 1, 1, 1, 2, 2}},
-        {4, {1, 1, 1, 1, 1, 2, 2, 2}},
-        {8, {1, 1, 1, 1, 2, 2, 2, 2}},
-        {16, {1, 1, 2, 2, 2, 2, 2, 2}},
-        {20, {1, 2, 2, 2, 2, 2, 2, 2}},
-        {23, {2, 2, 2, 2, 2, 2, 2, 2}},
-        {24, {2, 2, 2, 2, 2, 2, 2, 2}},
-        {25, {2, 2, 2, 2, 2, 2, 3, 3}},
-        {31, {2, 2, 2, 2, 3, 3, 3, 3}},
+        {1, {1, 1, 1, 1, 1, 1, 2, 2}},  {4, {1, 1, 1, 1, 1, 2, 2, 2}},  {8, {1, 1, 1, 1, 2, 2, 2, 2}},
+        {16, {1, 1, 2, 2, 2, 2, 2, 2}}, {20, {1, 2, 2, 2, 2, 2, 2, 2}}, {23, {2, 2, 2, 2, 2, 2, 2, 2}},
+        {24, {2, 2, 2, 2, 2, 2, 2, 2}}, {25, {2, 2, 2, 2, 2, 2, 3, 3}}, {31, {2, 2, 2, 2, 3, 3, 3, 3}},
         {32, {2, 2, 2, 2, 3, 3, 3, 3}},
     };
     for (const auto& row : c_rows) {
@@ -228,7 +222,8 @@ TEST_F(SPUTransfer, AStopCutsADMAWrite) {
 TEST_F(SPUTransfer, DMATakesAsLongAsTheFifo) {
     static constexpr struct {
         unsigned blocks, cycles, within;
-    } c_writes[] = {{1, 120, 40}, {2, 1140, 250}, {4, 3365, 250}, {16, 16600, 300}, {256, 282900, 600}, {607, 672250, 900}};
+    } c_writes[] = {{1, 120, 40},     {2, 1140, 250},     {4, 3365, 250},
+                    {16, 16600, 300}, {256, 282900, 600}, {607, 672250, 900}};
     for (const auto& row : c_writes) {
         address(0);
         ctrl(0x20);
@@ -425,6 +420,39 @@ TEST_F(SPUTransfer, IRQ9FromATransferByHand) {
             cycle() = from;
             samples(6);
         }
+    }
+}
+
+// While the flag is up no other IRQ9 comes, so the CPU has nothing to wait for, whatever it writes meanwhile.
+// Only an acknowledge starts it again.
+TEST_F(SPUTransfer, NoEventsWhileTheIRQ9FlagStays) {
+    const auto scheduled = [&] { return m_emulator->m_cpu->isScheduled(PCSX::Schedule::SPUIRQ); };
+    address(c_area);
+    for (const uint16_t irq : {0, 0x100 >> 3}) {
+        SCOPED_TRACE(::testing::Message() << "IRQ address " << irq);
+        write(H_SPUirqAddr, irq);
+        for (unsigned round = 0; round < 3; round++) {
+            ctrl(0x40);
+            EXPECT_TRUE(scheduled());
+            samples(2);
+            for (unsigned s = 0; s < 520 && !(stat() & 0x40); s++) samples(1);
+            EXPECT_NE(stat() & 0x40, 0);
+            // The transfer mode changes, IRQ9 stays enabled.
+            ctrl(0x60);
+            EXPECT_FALSE(scheduled());
+            write(H_SPUirqAddr, irq);
+            EXPECT_FALSE(scheduled());
+            samples(2);
+            ctrl(0x40);
+            EXPECT_FALSE(scheduled());
+            samples(2);
+            EXPECT_NE(stat() & 0x40, 0);
+            // An acknowledge, and enabled again before the mixer has seen it.
+            ctrl(0);
+        }
+        ctrl(0);
+        samples(2);
+        EXPECT_EQ(stat() & 0x40, 0);
     }
 }
 

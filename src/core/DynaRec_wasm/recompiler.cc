@@ -49,6 +49,10 @@ class DynaRecCPU final : public InterpretedCPU {
   private:
     // isDynarec() stays false. It is asked by the debugger, the profiler and others that need an interpreter, and
     // there is one here.
+    // It follows the setting by itself, see usable(). And it has to stay: the browser may be compiling for it.
+    bool fitsSetting(bool dynarec) override { return true; }
+    // Fragments charge the flat costs, so what is interpreted between them does too.
+    bool takesBusTiming() override { return !PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDynarec>().value; }
     void Execute() override;
 
     std::unique_ptr<WasmJit> m_jit;
@@ -78,10 +82,11 @@ class DynaRecCPU final : public InterpretedCPU {
     void finishInstruction();
     // What fragments call.
     static void leaveLoading(uint32_t reg, uint32_t value);
-    static void leaveInSlot(uint32_t branch, uint32_t links, uint32_t taken, uint32_t target);
+    static uint32_t leave(uint32_t exit, uint32_t spent, uint32_t load0, uint32_t load1, uint32_t taken,
+                          uint32_t target, uint32_t lastCode);
     static uint32_t gteInstruction(uint32_t code, uint32_t value, uint32_t cycles, uint32_t ticks);
     static void gteTicks(uint32_t ticks);
-    static uint32_t checkLine(uint32_t pc, uint32_t number, uint32_t words);
+    static uint32_t checkLine(uint32_t exit);
     static int32_t slowRead(uint32_t address, uint32_t width);
     static int32_t slowWrite(uint32_t address, uint32_t width, uint32_t value);
 };
@@ -133,7 +138,7 @@ void DynaRecCPU::createJit() {
     l.multLatency = function(+[](uint32_t rs, uint32_t isSigned) { return multLatency(rs, isSigned); });
     l.checkLine = function(&checkLine);
     l.leaveLoading = function(&leaveLoading);
-    l.leaveInSlot = function(&leaveInSlot);
+    l.leave = function(&leave);
     l.gte = function(&gteInstruction);
     l.gteTicks = function(&gteTicks);
     m_jit = std::make_unique<WasmJit>(l);
@@ -198,16 +203,28 @@ void DynaRecCPU::leaveLoading(uint32_t reg, uint32_t value) {
     load.active = true;
 }
 
-void DynaRecCPU::leaveInSlot(uint32_t branch, uint32_t links, uint32_t taken, uint32_t target) {
+// A fragment stops, with its registers written back.
+uint32_t DynaRecCPU::leave(uint32_t number, uint32_t spent, uint32_t load0, uint32_t load1, uint32_t taken,
+                           uint32_t target, uint32_t lastCode) {
     auto& cpu = *static_cast<DynaRecCPU*>(PCSX::g_emulator->m_cpu.get());
+    const auto& exit = cpu.m_jit->exit(number);
+    cpu.m_regs.cycle += int32_t(spent) + int32_t(exit.cycles);
+    cpu.m_regs.code = exit.lastCode ? lastCode : exit.code;
+    if (exit.loading) leaveLoading(exit.loading, exit.secondLoad ? load1 : load0);
+    gteTicks(exit.owed);
+    if (!exit.targetLocal) target = exit.target;
+    const bool stops = exit.result == uint32_t(WasmJit::Result::Stopped);
+    cpu.m_regs.pc.raw() = stops ? exit.pc : target;
+    if (!exit.slot) return exit.result;
     cpu.m_nextIsBranchSlot = true;
-    cpu.m_nextSlotBranchPC = branch;
-    if (!taken) return;
+    cpu.m_nextSlotBranchPC = exit.pc - 4;
+    if (exit.conditional && !taken) return exit.result;
     cpu.m_nextIsDelaySlot = true;
-    auto& load = cpu.m_delayedLoadInfo[cpu.m_currentDelayedLoad ^ 1];
-    load.pcValue = target;
-    load.pcActive = true;
-    load.fromLink = links;
+    auto& branch = cpu.m_delayedLoadInfo[cpu.m_currentDelayedLoad ^ 1];
+    branch.pcValue = target;
+    branch.pcActive = true;
+    branch.fromLink = exit.links;
+    return exit.result;
 }
 
 // The accesses fragments have no fast path for. NotRun is for a read that went
@@ -327,10 +344,12 @@ void DynaRecCPU::refill(uint32_t pc) {
     iCacheKnown(pc) = 0;
 }
 
-// Does what fetching these words, all in one line, does to the i-cache, and tells whether they are the ones
-// a fragment was compiled from.
-uint32_t DynaRecCPU::checkLine(uint32_t pc, uint32_t number, uint32_t words) {
+// Does what fetching the words at an exit, all in one line, does to the i-cache, and tells whether they are the
+// ones the fragment was compiled from.
+uint32_t DynaRecCPU::checkLine(uint32_t exit) {
     auto& cpu = *static_cast<DynaRecCPU*>(PCSX::g_emulator->m_cpu.get());
+    const auto& at = cpu.m_jit->exit(exit);
+    const uint32_t pc = at.pc, number = at.line, words = at.words;
     const uint32_t word = (pc >> 2) & 3;
     // Nearly always the line holds other code, and memory has the right one.
     if (!(pc & 0xf)) {
@@ -380,6 +399,7 @@ uint32_t DynaRecCPU::checkLine(uint32_t pc, uint32_t number, uint32_t words) {
 // long as nothing is due in between.
 void DynaRecCPU::execBlocks() {
     using Jit = WasmJit;
+    followBusTiming();
     m_clean = false;
     // An instruction can turn on what fragments leave out.
     while (m_clean || usable()) {
@@ -472,6 +492,7 @@ void DynaRecCPU::execBlocks() {
 
 }  // namespace
 
+static_assert(sizeof(DynaRecCPU) <= PCSX::R3000Acpu::c_storageSize);
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::getDynaRec() { return std::unique_ptr<PCSX::R3000Acpu>(new DynaRecCPU()); }
 
 #endif  // DYNAREC_WASM

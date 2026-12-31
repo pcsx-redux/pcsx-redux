@@ -90,7 +90,7 @@ local function buildCase(n, case)
         %s
         lw    $v1, 8($fp)
     ]], record, slot + DONE, case.loaded and 'lw $a0, 4($fp)' or 'li $a0, ' .. case.target,
-        case.loaded and 'jalr $a0' or 'jr $a0'))
+                                case.loaded and 'jalr $a0' or 'jr $a0'))
     case.link = case.loaded and at or 0
     if case.slot then ram[word(at - 4)], case.epc = case.slot, at - 4 end
     assert(at <= slot + DONE)
@@ -118,8 +118,15 @@ local function checkCase(n, case)
         BadVAddr = ram[r + 13],
     }
     local expected = {
-        v0 = 1, v1 = case.slot and 0 or LOADED, ra = case.link,
-        traps = 0, code = 0, BD = 0, BT = 0, EPC = 0, BadVAddr = 0,
+        v0 = 1,
+        v1 = case.slot and 0 or LOADED,
+        ra = case.link,
+        traps = 0,
+        code = 0,
+        BD = 0,
+        BT = 0,
+        EPC = 0,
+        BadVAddr = 0,
     }
     if not case.runs then
         expected.v0, expected.traps, expected.code = case.v0 or 0, 1, case.code or 6
@@ -145,9 +152,8 @@ local marker = word(RECORDS + #cases * RECORD)
 local frames = 0
 local done = false
 -- A recompiler that can't go on resets and pauses.
-FetchFaultsPause = PCSX.Events.createEventListener('ExecutionFlow::Pause', function()
-    if not done then PCSX.quit(3) end
-end)
+FetchFaultsPause = PCSX.Events.createEventListener('ExecutionFlow::Pause',
+                                                   function() if not done then PCSX.quit(3) end end)
 FetchFaultsVsync = PCSX.Events.createEventListener('GPU::Vsync', function()
     frames = frames + 1
     if frames == 120 then
@@ -182,9 +188,7 @@ FetchFaultsVsync = PCSX.Events.createEventListener('GPU::Vsync', function()
         registers.pc = FIRST
     elseif frames > 120 and ram[marker] == 0x600d then
         local failures = 0
-        for i, case in ipairs(cases) do
-            if not checkCase(i - 1, case) then failures = failures + 1 end
-        end
+        for i, case in ipairs(cases) do if not checkCase(i - 1, case) then failures = failures + 1 end end
         print(string.format('%d cases, %d failures', #cases, failures))
         done = true
         PCSX.quit(failures == 0 and 0 or 1)

@@ -26,6 +26,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -54,11 +55,20 @@
 #include "support/binpath.h"
 #include "support/uvfile.h"
 #include "support/version.h"
+#include "support/zip.h"
 #include "tracy/Tracy.hpp"
 
 static PCSX::UI *s_ui;
 
 class SystemImpl final : public PCSX::System {
+    [[noreturn]] static void finishAndExit(int code) {
+        if (!PCSX::UvThreadOp::waitForWrites(std::chrono::seconds(10))) {
+            fputs("Exiting before every file write was done.\n", stderr);
+        }
+        fflush(nullptr);
+        std::_Exit(code);
+    }
+
     virtual void biosPutc(int c) final override {
         if (c == '\r') return;
         m_putcharBuffer += std::string(1, c);
@@ -123,6 +133,15 @@ class SystemImpl final : public PCSX::System {
 
     virtual void softReset() final override {
         // debugger or UI is requesting a reset
+        if (hasPendingHardReset()) {
+            // The hard one also does what this one would.
+            hardReset();
+            return;
+        }
+        if (PCSX::g_emulator->m_cpu->insideCompiledBlock()) {
+            scheduleRestore([this]() { softReset(); });
+            return;
+        }
         cancelPendingSaveStateLoad();
         PCSX::g_emulator->m_cpu->psxReset();
         m_eventBus->signal(PCSX::Events::ExecutionFlow::Reset{});
@@ -130,6 +149,10 @@ class SystemImpl final : public PCSX::System {
 
     virtual void hardReset() final override {
         // debugger or UI is requesting a reset
+        if (PCSX::g_emulator->m_cpu->insideCompiledBlock()) {
+            scheduleRestore([this]() { hardReset(); }, true);
+            return;
+        }
         cancelPendingSaveStateLoad();
         PCSX::g_emulator->reset();
         m_eventBus->signal(PCSX::Events::ExecutionFlow::Reset{true});
@@ -155,6 +178,15 @@ class SystemImpl final : public PCSX::System {
     const PCSX::Arguments m_args;
 
   public:
+    // The main loop, the threads and the window are all alive here. exit() would run the destructors of the
+    // globals under them, so this only sees to it that what was written gets to its file.
+    [[noreturn]] virtual void exitNow(int code) final override {
+        if (s_ui) {
+            s_ui->runLast([code]() { finishAndExit(code); });
+        }
+        finishAndExit(code);
+    }
+
     virtual void purgeAllEvents() final override { uv_run(getLoop(), UV_RUN_DEFAULT); }
 
     void setBinDir(std::filesystem::path path) {
@@ -198,6 +230,18 @@ struct Cleaner {
 
 void handleSignal(int signal) { PCSX::g_system->quit(-1); }
 
+// A file in a zip archive, as in "game.zip/game.cue". A directory can also be the archive itself.
+static bool isInArchive(const std::filesystem::path &path, bool directory) {
+    if (directory) {
+        auto archive = PCSX::ArchiveDirectory::open(path);
+        return archive && archive->exists();
+    }
+    auto member = PCSX::splitMemberPath(path);
+    if (!member) return false;
+    PCSX::ZipArchive archive(PCSX::IO<PCSX::File>(new PCSX::PosixFile(member->archive)));
+    return !archive.failed() && archive.locate(member->name);
+}
+
 // Files given on the command line are otherwise only opened much later, and a missing one
 // is either silently replaced (bios), or merely logged (iso, exe). Check them up front instead.
 // Memory cards are created on demand, and dofile goes through the archive lookup, so neither
@@ -205,7 +249,7 @@ void handleSignal(int signal) { PCSX::g_system->quit(-1); }
 static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
     bool ok = true;
     std::string messages;
-    auto checkPath = [&args, &ok, &messages](const char *name, bool directory) {
+    auto checkPath = [&args, &ok, &messages](const char *name, bool directory, bool inArchives) {
         for (auto value : args.values(name)) {
             if (value.empty()) continue;
             std::string str(value);
@@ -213,7 +257,7 @@ static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
             std::filesystem::path path = PCSX::u8string(MAKEU8(str.c_str()));
             bool found =
                 directory ? std::filesystem::is_directory(path, ec) : std::filesystem::is_regular_file(path, ec);
-            if (found) continue;
+            if (found || (inArchives && isInArchive(path, directory))) continue;
             ok = false;
             std::string message;
             if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory) {
@@ -225,12 +269,15 @@ static bool checkCommandLinePaths(const PCSX::CommandLine &args) {
             messages += message;
         }
     };
-    for (auto name : {"bios", "iso", "loadiso", "disk", "loadexe", "exe", "archive"}) checkPath(name, false);
-    checkPath("pcdrvbase", true);
+    for (auto name : {"bios", "archive"}) checkPath(name, false, false);
+    for (auto name : {"iso", "loadiso", "disk", "loadexe", "exe"}) checkPath(name, false, true);
+    checkPath("pcdrvbase", true, true);
 #if defined(_WIN32) || defined(_WIN64)
     // A plain GUI launch (no -stdout / -no-ui / -cli) has no console, so the stderr output above
-    // goes nowhere and the process would otherwise just exit with no visible trace of why.
-    if (!ok && GetConsoleWindow() == NULL) {
+    // goes nowhere and the process would otherwise just exit with no visible trace of why. A service has none
+    // with any of the three, and nobody there to close a message box.
+    const bool headless = args.has("stdout") || args.has("no-ui") || args.has("cli");
+    if (!ok && !headless && GetConsoleWindow() == NULL) {
         MessageBoxA(NULL, messages.c_str(), "pcsx-redux", MB_ICONERROR | MB_OK);
     }
 #endif
@@ -480,6 +527,13 @@ int pcsxMain(int argc, char **argv) {
             emuSettings.get<PCSX::Emulator::SettingGpuDrawTiming>() = false;
         }
 
+        if (args.has("bustiming")) {
+            emuSettings.get<PCSX::Emulator::SettingBusTiming>() = true;
+        }
+        if (args.has("no-bustiming")) {
+            emuSettings.get<PCSX::Emulator::SettingBusTiming>() = false;
+        }
+
         if (args.has("openglgpu")) {
             emuSettings.get<PCSX::Emulator::SettingHardwareRenderer>() = true;
         }
@@ -507,7 +561,7 @@ int pcsxMain(int argc, char **argv) {
     std::filesystem::path isoToOpen = args.value("iso", "");
     if (isoToOpen.empty()) isoToOpen = args.value("loadiso", "");
     if (isoToOpen.empty()) isoToOpen = args.value("disk", "");
-    if (!isoToOpen.empty()) emulator->m_cdrom->setIso(new PCSX::CDRIso(isoToOpen));
+    if (!isoToOpen.empty()) s_ui->openDiscImage(isoToOpen);
     emulator->m_cdrom->parseIso();
 
     // After settings are loaded, we're fine setting the SPU part of the emulation.
@@ -564,6 +618,13 @@ runner.init({
     emulator->m_gpu->setCachedDithering(emuSettings.get<PCSX::Emulator::SettingCachedDithering>());
     emulator->m_gpu->setLinearFiltering();
     emulator->reset();
+
+    if (!PCSX::g_system->getArgs().isPortable() && PCSX::g_system->getPersistentDir().empty()) {
+        PCSX::g_system->log(
+            PCSX::LogClass::SYSTEM,
+            "The settings folder can't be created. Settings and memory cards go to the current folder instead; "
+            "-portable <folder> chooses another one.\n");
+    }
 
     // Left set only when the capture started, so the exit export goes by these rather
     // than by whether the profiler is still running, as Lua may have stopped it.
@@ -649,11 +710,14 @@ runner.init({
             // Before going into the main loop, let's first load all of the Lua files
             // from the command-line specified using the -dofile switch.
             auto archives = args.values("archive");
+            bool hasDisc = args.has("iso") || args.has("loadiso") || args.has("disk");
             for (auto &archive : archives) {
                 PCSX::IO<PCSX::File> file = new PCSX::PosixFile(archive);
                 if (file->failed()) {
                     throw std::runtime_error(fmt::format("Couldn't load file {}", archive));
                 }
+                // Before the archive's own autoexec.lua, which may want another one.
+                if (!hasDisc) hasDisc = s_ui->openArchivedDisc(archive);
                 PCSX::LuaFFI::addArchive(*L, file);
             }
             auto dofiles = args.values("dofile");
@@ -694,6 +758,13 @@ runner.init({
                         emulator->rewindStateNow(rewinds);
                     } else if (!PCSX::SaveStates::load(system->takePendingSaveStateLoad())) {
                         PCSX::g_system->message(_("Failed to load save state\n"));
+                    }
+                } else if (emulator->backendSwapReady()) {
+                    // The CPU core was asked to change from inside Execute(), see
+                    // Emulator::applyBackendSettings(). Execute() unwinds at every vsync, so this
+                    // is at most a frame late.
+                    if (!emulator->applyPendingBackendSwap()) {
+                        PCSX::g_system->message("%s", _("The dynarec couldn't start, staying on the interpreter.\n"));
                     }
                 } else if (system->running()) {
                     // Runs until the emulated hardware vsyncs, or until paused.

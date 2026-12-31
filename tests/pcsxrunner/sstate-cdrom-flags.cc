@@ -24,7 +24,7 @@
 // counter flag (field 51) must survive a save state. The script sets both in a saved
 // state, loads it, saves again and checks both come back set. It then loads the same
 // state with both fields removed, the shape of a state saved before they existed, and
-// checks both come back cleared.
+// checks both come back cleared. At the end it loads a state from before pendingSector.
 TEST(SaveStateCDRom, FlagsSurviveSaveState) {
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
                         "-dofile", "tests/lua/sstate-cdrom-flags.lua");

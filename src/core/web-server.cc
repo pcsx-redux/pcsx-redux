@@ -582,7 +582,7 @@ class CDExecutor : public PCSX::WebExecutor {
                     return true;
                 }
                 if (function->second == "save") {
-                    iso->getPPF()->save(iso->getIsoPath());
+                    iso->savePPF();
                 } else if (function->second == "clear") {
                     iso->getPPF()->clear();
                 } else {

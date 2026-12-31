@@ -233,6 +233,15 @@ void PCSX::TerminalUI::close() {
     m_app.reset();
 }
 
+void PCSX::TerminalUI::runLast(std::function<void()> last) {
+    // This can come from a key press, so from inside the loop, which can't be destroyed then.
+    if (m_loop) {
+        m_app->WithRestoredIO(last)();
+    } else {
+        last();
+    }
+}
+
 void PCSX::TerminalUI::update(bool vsync) {
     tick();
     if (!m_loop && m_layout) m_loop = std::make_unique<ftxui::Loop>(m_app.get(), m_layout);

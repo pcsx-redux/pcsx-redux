@@ -293,8 +293,8 @@ function TestFile:test_pbSliceIsEmptyAfterItsMemoryMoved()
     long:write(('x'):rep(50))
     for _, move in ipairs({
         function(slice) slice:resize(100000) end, function(slice) slice.size = 3 end,
-        function(slice) long:readAt(slice, 50, 0) end,
-        function(slice) f:writeMoveSlice(slice) end, function(slice) f:writeAtMoveSlice(slice, 0) end,
+        function(slice) long:readAt(slice, 50, 0) end, function(slice) f:writeMoveSlice(slice) end,
+        function(slice) f:writeAtMoveSlice(slice, 0) end,
     }) do
         local slice, other = helloFile():readAtToSlice(11, 0), helloFile():readAtToSlice(11, 0)
         local first, second = Support.sliceToPBSlice(slice), Support.sliceToPBSlice(slice)

@@ -25,11 +25,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <chrono>
+#include <cstring>
+#include <iterator>
 #include <magic_enum/magic_enum_all.hpp>
 #include <memory>
+#include <new>
 #include <optional>
 #include <thread>
+#include <utility>
 
 #include "core/cdrom.h"
 #include "core/debug.h"
@@ -43,6 +48,8 @@
 #include "core/spu.h"
 #include "fmt/format.h"
 #include "support/uvfile.h"
+#include "support/zfile.h"
+#include "support/zip.h"
 #include "supportpsx/memory.h"
 
 int PCSX::R3000Acpu::psxInit() {
@@ -211,6 +218,17 @@ std::optional<std::string> pcdrvBufferContents(std::string_view name) {
 
 }  // namespace
 
+PCSX::R3000Acpu::PCdrvFile* PCSX::R3000Acpu::openPCdrvMember(const std::string& filename, bool writable) {
+    auto& debugSettings = g_emulator->settings.get<Emulator::SettingDebugSettings>();
+    std::filesystem::path base = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
+    if (!m_pcdrvArchive || (m_pcdrvArchive->base != base)) m_pcdrvArchive.emplace(base, ArchiveDirectory::open(base));
+    auto& archive = m_pcdrvArchive->directory;
+    if (!archive) return nullptr;
+    IO<File> file(writable ? new FailedFile() : archive->openFile(filename));
+    if (file.isA<ZReader>()) file = IO<File>(new ZCache(file.asA<ZReader>()));
+    return new PCdrvFile(std::move(file), PCdrvFile::Kind::Member);
+}
+
 void PCSX::R3000Acpu::psxShutdown() { Shutdown(); }
 
 // CE holds bits 27-26 of the opcode that raised the exception, or that an interrupt was taken on. A data bus
@@ -307,8 +325,9 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     }
                     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
                     fd = m_availableFDs.front();
-                    auto file =
-                        m_pcdrvFiles.insert(fd, new PCdrvFile(basepath / pathFromBytes(filename), FileOps::TRUNCATE));
+                    auto member = openPCdrvMember(filename, true);
+                    auto file = m_pcdrvFiles.insert(
+                        fd, member ? member : new PCdrvFile(basepath / pathFromBytes(filename), FileOps::TRUNCATE));
                     file->m_relativeFilename = filename;
                     if ((*file)->failed()) {
                         regs.v0 = -1;
@@ -354,7 +373,9 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     PCdrvFiles::iterator file;
                     auto path = basepath / pathFromBytes(filename);
                     fd = m_availableFDs.front();
-                    if (regs.a2 == 0) {
+                    if (auto member = openPCdrvMember(filename, regs.a2 != 0)) {
+                        file = m_pcdrvFiles.insert(fd, member);
+                    } else if (regs.a2 == 0) {
                         file = m_pcdrvFiles.insert(fd, new PCdrvFile(path));
                     } else {
                         file = m_pcdrvFiles.insert(fd, new PCdrvFile(path, FileOps::READWRITE));
@@ -396,7 +417,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                         m_regs.pc.increment();
                         return false;
                     }
-                    if (filei->m_kind == PCdrvFile::Kind::Buffer) {
+                    if (filei->isBuffer()) {
                         // Unlike a file, the end of the buffer reads as 0 bytes, not as an error.
                         IO<File> file = *filei;
                         // Clamped first: read() allocates the size it is given.
@@ -467,7 +488,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                         m_regs.pc.increment();
                         return false;
                     }
-                    if ((filei->m_kind != PCdrvFile::Kind::File) && (filei->m_kind != PCdrvFile::Kind::Buffer)) {
+                    if ((filei->m_kind != PCdrvFile::Kind::File) && !filei->isBuffer()) {
                         regs.v0 = -1;
                         regs.v1 = -1;
                         m_regs.pc.increment();
@@ -566,7 +587,9 @@ void PCSX::R3000Acpu::restorePCdrvFile(const std::string& filename, uint16_t fd,
     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
     auto path = basepath / pathFromBytes(filename);
     PCdrvFile* file;
-    if (writable) {
+    if (auto member = openPCdrvMember(filename, writable)) {
+        file = member;
+    } else if (writable) {
         // Neither truncate nor append: the guest's writes go where its write position says.
         file = new PCdrvFile(path, FileOps::READWRITE);
         if ((*file)->failed()) {
@@ -606,6 +629,7 @@ void PCSX::R3000Acpu::restorePCdrvFile(const std::string& filename, uint16_t fd,
 }
 
 void PCSX::R3000Acpu::branchTest() {
+    BetweenBlocks betweenBlocks(*this);
     branchTestEvents();
     // Last, so that a snapshot taken at a vsync doesn't leave the scheduled callbacks and the
     // interrupt check of this branchTest() for whoever restores it: Execute() starts by
@@ -741,6 +765,68 @@ void PCSX::R3000Acpu::branchTestEvents() {
 void PCSX::R3000Acpu::psxSetPGXPMode(uint32_t pgxpMode) {
     SetPGXPMode(pgxpMode);
     // g_emulator->m_cpu->Reset();
+}
+
+std::unique_ptr<PCSX::R3000Acpu::Handoff> PCSX::R3000Acpu::release() {
+    auto handoff = std::make_unique<Handoff>();
+    memcpy(reinterpret_cast<void*>(&handoff->regs), &m_regs, sizeof(m_regs));
+    handoff->symbols = std::move(m_symbols);
+    std::copy(std::begin(m_scheduleScales), std::end(m_scheduleScales), std::begin(handoff->scheduleScales));
+    handoff->shellStarted = m_shellStarted;
+    handoff->frameDone = m_frameDone;
+    handoff->inISR = m_inISR;
+    handoff->stackBounds = m_stackBounds;
+    exportDelayedLoad();
+    handoff->delayedLoadInfo = m_delayedLoadInfo;
+    handoff->currentDelayedLoad = m_currentDelayedLoad;
+    std::copy(std::begin(m_gtePending), std::end(m_gtePending), handoff->gtePending.begin());
+    handoff->gtePendingCount = m_gtePendingCount;
+    while (!m_pcdrvFiles.empty()) {
+        auto file = m_pcdrvFiles.begin();
+        handoff->pcdrvFiles.insert(file->getKey(), &*file);
+    }
+    handoff->availableFDs = std::move(m_availableFDs);
+    handoff->pcdrvArchive = std::move(m_pcdrvArchive);
+    return handoff;
+}
+
+void PCSX::R3000Acpu::adopt(std::unique_ptr<Handoff>&& handoff) {
+    memcpy(reinterpret_cast<void*>(&m_regs), &handoff->regs, sizeof(m_regs));
+    m_symbols = std::move(handoff->symbols);
+    std::copy(std::begin(handoff->scheduleScales), std::end(handoff->scheduleScales), std::begin(m_scheduleScales));
+    m_shellStarted = handoff->shellStarted;
+    m_frameDone = handoff->frameDone;
+    m_inISR = handoff->inISR;
+    m_stackBounds = handoff->stackBounds;
+    m_delayedLoadInfo = handoff->delayedLoadInfo;
+    m_currentDelayedLoad = handoff->currentDelayedLoad;
+    importDelayedLoad(true);
+    std::copy(handoff->gtePending.begin(), handoff->gtePending.end(), std::begin(m_gtePending));
+    m_gtePendingCount = handoff->gtePendingCount;
+    while (!handoff->pcdrvFiles.empty()) {
+        auto file = handoff->pcdrvFiles.begin();
+        m_pcdrvFiles.insert(file->getKey(), &*file);
+    }
+    m_availableFDs = std::move(handoff->availableFDs);
+    m_pcdrvArchive = std::move(handoff->pcdrvArchive);
+    // The recompilers do not keep the i-cache up to date.
+    invalidateCache();
+}
+
+// What the last cpu deleted was built in, which the next one gets.
+static void* s_freeStorage = nullptr;
+
+void* PCSX::R3000Acpu::operator new(size_t size) {
+    assert(size <= c_storageSize);
+    if (s_freeStorage) return std::exchange(s_freeStorage, nullptr);
+    return ::operator new(c_storageSize, c_storageAlignment);
+}
+
+void PCSX::R3000Acpu::operator delete(void* ptr) {
+    if (!ptr) return;
+    // With several emulators alive, as in the tests, there can be one already.
+    void* const old = std::exchange(s_freeStorage, ptr);
+    if (old) ::operator delete(old, c_storageAlignment);
 }
 
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::Interpreted() {

@@ -103,7 +103,7 @@ static bool dma4Block(uint32_t chcr, uint32_t madr, uint32_t words) {
     }
     if (filled) spu->writeDMAMem(fifo, filled);
     if (i && PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
-                     .get<PCSX::Emulator::DebugSettings::Debug>()) {
+                 .get<PCSX::Emulator::DebugSettings::Debug>()) {
         // One that steps down covers its words ending at madr.
         const uint32_t low = (chcr & 2) ? madr - (i - 1) * 4 : madr;
         PCSX::g_emulator->m_debug->checkDMA(4, low, i * 4, !toSpu);
@@ -262,9 +262,8 @@ bool dma4(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // SPU
     if ((chcr & 0x00000700) == 0x00000300) return true;
     // Sync 1 with any other bit set, as forced (28) or backwards (1), that the SPU is not asking for yet, with
     // blocks its FIFO has no room for, or that reads with too short a strobe.
-    if ((chcr & 0x00000600) == 0x00000200 &&
-        ((chcr & ~1u) != 0x01000200 || !spuRequests(chcr) || (bcr & 0xffff) > c_spuFifoWords ||
-         (!(chcr & 1) && spuReadsLate()))) {
+    if ((chcr & 0x00000600) == 0x00000200 && ((chcr & ~1u) != 0x01000200 || !spuRequests(chcr) ||
+                                              (bcr & 0xffff) > c_spuFifoWords || (!(chcr & 1) && spuReadsLate()))) {
         return dma4Sync1(chcr);
     }
     auto &mem = PCSX::g_emulator->m_mem;

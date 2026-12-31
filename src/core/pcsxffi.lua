@@ -96,6 +96,8 @@ void jumpToPC(uint32_t address);
 void jumpToMemory(uint32_t address, unsigned width);
 void invalidateCache();
 void scheduleInterrupt(uint32_t eCycle);
+bool applyBackendSettings();
+bool isDynarec();
 
 typedef struct {
     uint32_t pc, code, regRs, regRt, regRd, hilo, cop, memValue;
@@ -152,13 +154,17 @@ LuaScreenShot takeScreenShot();
 double getGuestFPS();
 void setGPULogging(bool enabled, bool overdrawStats);
 typedef struct {
-    bool valid;
     uint64_t total;
     uint32_t pixels, max;
     uint32_t buckets[5];
+} LuaOverdrawCounts;
+typedef struct {
+    bool valid;
+    LuaOverdrawCounts all;
+    LuaOverdrawCounts byKind[4];
 } LuaOverdrawStats;
 LuaOverdrawStats getOverdrawStats(bool read);
-uint64_t getOverdrawSum(bool read, int x, int y, int w, int h);
+uint64_t getOverdrawSum(bool read, int x, int y, int w, int h, int kind);
 void startGPUDump(LuaFile*);
 void stopGPUDump();
 bool isGPUDumpArmed();
@@ -171,10 +177,19 @@ void rewindGPUDumpPlayer();
 uint64_t getGPUDumpPlayerFrame();
 uint64_t getGPUDumpPlayerFrameCount();
 bool seekGPUDumpPlayer(uint64_t frame);
-void setGPUDumpPlayerLogging(bool enabled);
+void setGPUDumpPlayerLogging(bool enabled, bool overdrawStats);
 uint32_t getGPUDumpPlayerLoggedCount();
+LuaOverdrawStats getGPUDumpPlayerOverdrawStats(bool read);
+uint64_t getGPUDumpPlayerOverdrawSum(bool read, int x, int y, int w, int h, int kind);
 const char* getGPUDumpPlayerNodeName(unsigned index);
 bool setGPUDumpPlayerNodeColor(unsigned index, unsigned vertex, uint32_t color);
+bool setGPUDumpPlayerNodeSemiTransparent(unsigned index, bool semi);
+bool setGPUDumpPlayerNodeGouraud(unsigned index, bool gouraud);
+bool setGPUDumpPlayerNodeRawTexture(unsigned index, bool raw);
+bool setGPUDumpPlayerNodeTextured(unsigned index, bool textured);
+bool setGPUDumpPlayerNodeDoubleColors(unsigned index, bool doubleColors);
+bool setGPUDumpPlayerNodeEnabled(unsigned index, bool enabled);
+bool saveGPUDumpPlayerFrame(const char* path);
 void clearGPUDumpPlayerNodeOverlay(unsigned index);
 void replayGPUDumpPlayer();
 LuaSlice* getGPUDumpPlayerVRAM();
@@ -199,9 +214,12 @@ uint32_t getRewindStateCount();
 LuaFile* getMemoryAsFile();
 
 void quit(int code);
+void exitNow(int code);
 ]]
 
 local C = ffi.load 'PCSX'
+
+local function notNil(value, what) return Support._internal.notNil(value, what) end
 
 -- These C calls signal events, and the Lua listeners run before the call returns. LuaJIT
 -- can't have such a call inside a trace: the nested Lua leaves the VM state set to the
@@ -308,6 +326,33 @@ local jumpToMemory = noJit(function(address, width)
     C.jumpToMemory(address, width)
 end)
 
+-- The kinds of commands the overdraw counts are split by, in the order of GPULogger::OverdrawKind.
+local overdrawKinds = { 'polygons', 'rectangles', 'lines', 'transfers' }
+local function overdrawKind(kind)
+    if kind == nil then return -1 end
+    for i, name in ipairs(overdrawKinds) do if name == kind then return i - 1 end end
+    error('unknown overdraw kind: ' .. tostring(kind))
+end
+
+local function overdrawCounts(c)
+    local total = tonumber(c.total)
+    return {
+        total = total,
+        pixels = c.pixels,
+        max = c.max,
+        mean = c.pixels > 0 and total / c.pixels or 0,
+        buckets = { c.buckets[0], c.buckets[1], c.buckets[2], c.buckets[3], c.buckets[4] },
+    }
+end
+
+local function overdrawStats(s)
+    if not s.valid then return nil end
+    local ret = overdrawCounts(s.all)
+    ret.byKind = {}
+    for i, name in ipairs(overdrawKinds) do ret.byKind[name] = overdrawCounts(s.byKind[i - 1]) end
+    return ret
+end
+
 local function scheduleInterrupt(eCycle)
     if type(eCycle) ~= 'number' then error 'PCSX.scheduleInterrupt requires a numeric cycle count' end
     if (eCycle < 0) or (eCycle > 0xffffffff) or (eCycle % 1 ~= 0) then
@@ -341,10 +386,15 @@ PCSX = {
     hardResetEmulator = noJit(function() C.hardResetEmulator() end),
     invalidateCache = function() C.invalidateCache() end,
     scheduleInterrupt = scheduleInterrupt,
+    -- Switches the CPU core to match settings.emulator.Dynarec, keeping the machine running.
+    -- From an event listener the switch waits for the next vsync, and this returns true once
+    -- it is queued. PCSX.CPU.isDynarec() tells which core is running.
+    applyBackendSettings = noJit(function() return C.applyBackendSettings() end),
     log = function(...) printLike(function(msg) C.luaLog(msg .. '\n') end, ...) end,
     GUI = { jumpToPC = jumpToPC, jumpToMemory = jumpToMemory },
     WebServer = { Handlers = {} },
     CPU = {
+        isDynarec = function() return C.isDynarec() end,
         -- Binary CPU trace. Records are fixed PCSX_TraceEntry structs; the store is
         -- chunked, so read() flattens a range into a fresh FFI array
         -- you can inspect, ffi.string(), or write to a File. getLine() renders the
@@ -371,9 +421,9 @@ PCSX = {
                 local got = tonumber(C.readCpuTrace(arr, start, count))
                 return arr, got
             end,
-            exportText = function(path) return C.exportCpuTraceText(path) end,
-            save = function(path) return C.saveCpuTrace(path) end,
-            load = function(path) return C.loadCpuTrace(path) end,
+            exportText = function(path) return C.exportCpuTraceText(notNil(path, 'exportText: the path')) end,
+            save = function(path) return C.saveCpuTrace(notNil(path, 'save: the path')) end,
+            load = function(path) return C.loadCpuTrace(notNil(path, 'load: the path')) end,
         },
     },
     -- Exact call-path profiler, interpreter only. Counters: instructions, calls.
@@ -403,8 +453,8 @@ PCSX = {
             end
             return ret
         end,
-        savePprof = function(path) return C.saveProfilerPprof(path) end,
-        saveCallgrind = function(path) return C.saveProfilerCallgrind(path) end,
+        savePprof = function(path) return C.saveProfilerPprof(notNil(path, 'savePprof: the path')) end,
+        saveCallgrind = function(path) return C.saveProfilerCallgrind(notNil(path, 'saveCallgrind: the path')) end,
     },
     -- Structured hardware events, fixed PCSX_HWEvent records (src/core/hwevents.h).
     -- Nothing is recorded until a source is armed: arm('IRQ', 'DMA'). read() works
@@ -426,8 +476,8 @@ PCSX = {
             SPUKeyOff = 0x0503,
         },
         size = function() return tonumber(C.getHWEventsSize()) end,
-        save = function(path) return C.saveHWEvents(path) end,
-        load = function(path) return C.loadHWEvents(path) end,
+        save = function(path) return C.saveHWEvents(notNil(path, 'save: the path')) end,
+        load = function(path) return C.loadHWEvents(notNil(path, 'load: the path')) end,
         clear = function() C.clearHWEvents() end,
         mask = function() return C.getHWEventsMask() end,
         -- True once the store has hit its limit and stopped recording.
@@ -496,19 +546,10 @@ PCSX = {
         end,
         getGuestFPS = function() return C.getGuestFPS() end,
         setLogging = function(enabled, overdrawStats) C.setGPULogging(enabled, overdrawStats == true) end,
-        getOverdrawSum = function(read, x, y, w, h) return tonumber(C.getOverdrawSum(read == true, x, y, w, h)) end,
-        getOverdrawStats = function(read)
-            local s = C.getOverdrawStats(read == true)
-            if not s.valid then return nil end
-            local total = tonumber(s.total)
-            return {
-                total = total,
-                pixels = s.pixels,
-                max = s.max,
-                mean = s.pixels > 0 and total / s.pixels or 0,
-                buckets = { s.buckets[0], s.buckets[1], s.buckets[2], s.buckets[3], s.buckets[4] },
-            }
+        getOverdrawSum = function(read, x, y, w, h, kind)
+            return tonumber(C.getOverdrawSum(read == true, x, y, w, h, overdrawKind(kind)))
         end,
+        getOverdrawStats = function(read) return overdrawStats(C.getOverdrawStats(read == true)) end,
         getVRAM = function() return Support.File._createSliceWrapper(C.getVRAM()) end,
         startDump = function(file)
             if type(file) == 'string' then file = Support.File.open(file, 'TRUNCATE') end
@@ -537,7 +578,16 @@ PCSX = {
             -- Ends up where rewind() then that many step() calls would. False past the last frame.
             seek = function(frame) return C.seekGPUDumpPlayer(frame) end,
             -- The player's own GPU logger, holding the commands of the last frame played.
-            setLogging = function(enabled) C.setGPUDumpPlayerLogging(enabled) end,
+            -- overdrawStats needs the heatmaps, so an OpenGL context: it does nothing without the GUI.
+            setLogging = function(enabled, overdrawStats)
+                C.setGPUDumpPlayerLogging(enabled, overdrawStats == true)
+            end,
+            getOverdrawSum = function(read, x, y, w, h, kind)
+                return tonumber(C.getGPUDumpPlayerOverdrawSum(read == true, x, y, w, h, overdrawKind(kind)))
+            end,
+            getOverdrawStats = function(read)
+                return overdrawStats(C.getGPUDumpPlayerOverdrawStats(read == true))
+            end,
             getLoggedCount = function() return C.getGPUDumpPlayerLoggedCount() end,
             -- Nodes are indexed from 0 in the order they were logged. An edited node replays with the
             -- edit; the logged node itself is left alone.
@@ -545,8 +595,32 @@ PCSX = {
             setNodeColor = function(index, vertex, color)
                 return C.setGPUDumpPlayerNodeColor(index, vertex, color)
             end,
+            -- Draw the node as its semi-transparent, Gouraud-shaded or raw-textured sibling, or not. False
+            -- when the node has no such variant with the same fields.
+            setNodeSemiTransparent = function(index, semi)
+                return C.setGPUDumpPlayerNodeSemiTransparent(index, semi)
+            end,
+            setNodeGouraud = function(index, gouraud) return C.setGPUDumpPlayerNodeGouraud(index, gouraud) end,
+            setNodeRawTexture = function(index, raw) return C.setGPUDumpPlayerNodeRawTexture(index, raw) end,
+            -- Draw a textured node without its texture, and with its colours doubled to make up for a
+            -- textured colour of 0x80 being full brightness. False on an untextured node.
+            setNodeTextured = function(index, textured)
+                return C.setGPUDumpPlayerNodeTextured(index, textured)
+            end,
+            setNodeDoubleColors = function(index, double)
+                return C.setGPUDumpPlayerNodeDoubleColors(index, double)
+            end,
+            -- A disabled node is skipped by replay, as with its checkbox in the logger.
+            setNodeEnabled = function(index, enabled) return C.setGPUDumpPlayerNodeEnabled(index, enabled) end,
             clearNodeOverlay = function(index) C.clearGPUDumpPlayerNodeOverlay(index) end,
             replay = function() C.replayGPUDumpPlayer() end,
+            -- Writes the logged frame as a dump of its own, drawing what replay() does: edits applied, disabled
+            -- nodes left out. False when no frame is logged, when the frame had the second 1MB of VRAM open,
+            -- or when the file cannot be written. A refused frame leaves an existing file alone.
+            saveFrame = function(path)
+                if type(path) ~= 'string' then error('saveFrame requires a filename') end
+                return C.saveGPUDumpPlayerFrame(path)
+            end,
             getVRAM = function() return Support.File._createSliceWrapper(C.getGPUDumpPlayerVRAM()) end,
         },
     },
@@ -579,6 +653,19 @@ PCSX = {
     getRewindStateCount = function() return C.getRewindStateCount() end,
     quit = function(code) C.quit(code or 0) end,
 }
+
+-- Leaves at once with the given code. What was written to files gets there, but nothing else is saved, neither
+-- the settings nor the memory cards. PCSX.quit is the orderly way out.
+os.exit = function(code)
+    if code == nil or code == true then
+        code = 0
+    elseif code == false then
+        code = 1
+    else
+        code = tonumber(code) or error('os.exit needs a number or a boolean', 2)
+    end
+    C.exitNow(code)
+end
 
 print = function(...) printLike(function(s) C.luaMessage(s, false) end, ...) end
 printError = function(...) printLike(function(s) C.luaMessage(s, true) end, ...) end

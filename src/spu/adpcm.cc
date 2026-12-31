@@ -47,10 +47,12 @@ void PCSX::SPU::AdpcmDecoder::saveTo(Protobuf::Int32 &history1, Protobuf::Int32 
     sb[kWriteSlot].value = m_write;
     sb[kQueuedSlot].value = m_queued;
     sb[kGroupSlot].value = m_group;
-    sb[kPendingSlot].value = m_endPending | m_irqPending << 1 | m_endsNext << 2;
+    sb[kPendingSlot].value = m_endPending | m_irqPending << 1 | m_endsNext << 2 | m_keepsPlace << 3;
     sb[kBlockSlot].value = m_block ? m_block - ramBase + 1 : 0;
-    sb[kKeyOnAgeSlot].value = startupDelayActive() ? m_keyOnAge + 1 : 0;
-    sb[kKeyOnServiceSlot].value = startupDelayActive() ? m_keyOnService : 0;
+    // One sample longer than it is silent: SPUCNT bit 15 can still reach back to the last of these.
+    const bool starting = m_keyOnAge <= m_keyOnService + kKeyOnSilentSamples;
+    sb[kKeyOnAgeSlot].value = starting ? m_keyOnAge + 1 : 0;
+    sb[kKeyOnServiceSlot].value = starting ? m_keyOnService : 0;
     sbPos.value = kSamplesPerBlock;
 }
 
@@ -77,7 +79,7 @@ void PCSX::SPU::AdpcmDecoder::loadFrom(const Protobuf::Int32 &history1, const Pr
     const int age = sb[kKeyOnAgeSlot].value;
     m_keyOnAge = age > 0 ? age - 1 : kPlaying;
     m_keyOnService = age > 0 ? std::clamp<int>(sb[kKeyOnServiceSlot].value, 1, 2) : 0;
-    m_endPending = m_irqPending = m_endsNext = m_midway = m_midwayHeader = false;
+    m_endPending = m_irqPending = m_endsNext = m_midway = m_midwayHeader = m_keepsPlace = false;
     if (sb[kVersionSlot].value == kVersion) {
         for (int i = 0; i < kRingSize; i++) m_ring[i] = sb[i].value;
         m_write = std::clamp(sb[kWriteSlot].value / kSamplesPerGroup, 0, 2) * kSamplesPerGroup;
@@ -86,6 +88,7 @@ void PCSX::SPU::AdpcmDecoder::loadFrom(const Protobuf::Int32 &history1, const Pr
         m_endPending = sb[kPendingSlot].value & 1;
         m_irqPending = sb[kPendingSlot].value & 2;
         m_endsNext = sb[kPendingSlot].value & 4;
+        m_keepsPlace = sb[kPendingSlot].value & 8;
         return;
     }
     // An older state has all 28 samples of the block being played, how many of them are taken, and

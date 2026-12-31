@@ -35,14 +35,33 @@ local function emit(address, code)
 end
 
 local ops = {
-    lb = 0x20, lh = 0x21, lwl = 0x22, lw = 0x23, lbu = 0x24, lhu = 0x25, lwr = 0x26, lwc2 = 0x32,
-    sb = 0x28, sh = 0x29, swl = 0x2a, sw = 0x2b, swr = 0x2e, swc2 = 0x3a,
+    lb = 0x20,
+    lh = 0x21,
+    lwl = 0x22,
+    lw = 0x23,
+    lbu = 0x24,
+    lhu = 0x25,
+    lwr = 0x26,
+    lwc2 = 0x32,
+    sb = 0x28,
+    sh = 0x29,
+    swl = 0x2a,
+    sw = 0x2b,
+    swr = 0x2e,
+    swc2 = 0x3a,
 }
 local partial = { lwl = true, lwr = true, swl = true, swr = true }
 -- What the opcodes make of MEMORY and of $v0 = OLD. SWC2 stores a GTE register, and LWC2 loads one.
 local MEMORY = 0x81c2d384
 local loads = {
-    lb = 0xffffff84, lbu = 0x84, lh = 0xffffd384, lhu = 0xd384, lw = MEMORY, lwl = 0x84111111, lwr = MEMORY, lwc2 = OLD,
+    lb = 0xffffff84,
+    lbu = 0x84,
+    lh = 0xffffd384,
+    lhu = 0xd384,
+    lw = MEMORY,
+    lwl = 0x84111111,
+    lwr = MEMORY,
+    lwc2 = OLD,
 }
 local stores = { sb = 0x81c2d311, sh = 0x81c21111, sw = OLD, swl = 0x81c2d311, swr = OLD }
 local taken, untaken = 0x10000008, 0x14000008 -- b, bnez $0
@@ -124,8 +143,8 @@ local function buildCase(n, case)
     at = emit(at + 4, 'addiu $v1, $v1, 1\nxori $t9, $zero, 0\nb 7\nnop\nnop\nnop\nnop\nnop\nnop\nnop')
     at = emit(at, 'jr $s7\naddiu $v1, $v1, 1')
     assert(at <= slot + DONE)
-    at = emit(slot + DONE, 'sw $v0, 0x0c($fp)\nsw $v1, 0x10($fp)\nsw $t7, 0x18($fp)\n' .. store(ROM_WINDOW,
-        PCSX.getMemoryAsFile():readU32At(0x1f801010)))
+    at = emit(slot + DONE, 'sw $v0, 0x0c($fp)\nsw $v1, 0x10($fp)\nsw $t7, 0x18($fp)\n' ..
+                  store(ROM_WINDOW, PCSX.getMemoryAsFile():readU32At(0x1f801010)))
     emit(at, string.format('b %d\nnop', (slot + SLOT - at - 4) / 4))
     local r = word(record)
     for i = 0, RECORD / 4 - 1 do ram[r + i] = 0 end
@@ -161,9 +180,16 @@ local function checkCase(n, case)
     else
         local slot = type(case.before) == 'number'
         expected = {
-            v0 = (case.before == 'load' or case.before == 'block') and LOADED or OLD, ran = 0, traps = 1, code = 7, CE = 2,
-            BD = slot and 1 or 0, BT = case.before == taken and 1 or 0,
-            EPC = case.access + (slot and -4 or 4), BadVAddr = BADV, firstRun = case.again and 0 or nil,
+            v0 = (case.before == 'load' or case.before == 'block') and LOADED or OLD,
+            ran = 0,
+            traps = 1,
+            code = 7,
+            CE = 2,
+            BD = slot and 1 or 0,
+            BT = case.before == taken and 1 or 0,
+            EPC = case.access + (slot and -4 or 4),
+            BadVAddr = BADV,
+            firstRun = case.again and 0 or nil,
         }
     end
     local wrong = {}
@@ -175,7 +201,7 @@ local function checkCase(n, case)
     if #wrong == 0 then return true end
     local before = type(case.before) == 'number' and string.format('%08x', case.before) or case.before
     print(string.format('case %d, %s %08x, loaded %s, before %s: %s', n, case.op, case.address, case.loaded, before,
-        table.concat(wrong, ', ')))
+                        table.concat(wrong, ', ')))
     return false
 end
 
@@ -184,9 +210,8 @@ assert(last < RECORDS)
 local marker = word(RECORDS + 0x100 + #cases * RECORD)
 local frames = 0
 local done = false
-DataFaultsPause = PCSX.Events.createEventListener('ExecutionFlow::Pause', function()
-    if not done then PCSX.quit(3) end
-end)
+DataFaultsPause = PCSX.Events.createEventListener('ExecutionFlow::Pause',
+                                                  function() if not done then PCSX.quit(3) end end)
 DataFaultsVsync = PCSX.Events.createEventListener('GPU::Vsync', function()
     frames = frames + 1
     if frames == 120 then
@@ -220,9 +245,7 @@ DataFaultsVsync = PCSX.Events.createEventListener('GPU::Vsync', function()
         registers.pc = FIRST
     elseif frames > 120 and ram[marker] == 0x600d then
         local failures = 0
-        for i, case in ipairs(cases) do
-            if not checkCase(i - 1, case) then failures = failures + 1 end
-        end
+        for i, case in ipairs(cases) do if not checkCase(i - 1, case) then failures = failures + 1 end end
         print(string.format('%d cases, %d failures', #cases, failures))
         done = true
         PCSX.quit(failures == 0 and 0 or 1)

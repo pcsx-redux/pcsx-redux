@@ -159,6 +159,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-raster.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpulogger-overdraw.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-command.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -258,6 +261,9 @@
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\gpulogger-filter.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -351,6 +357,9 @@
     <ClCompile Include="..\..\..\tests\core\zfile-seek.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\zip.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\sstate-magic.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -426,6 +435,12 @@
     <ClCompile Include="..\..\..\tests\core\cdriso-sbi.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\cdriso-archive.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\uvfile-deflated.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\file-isequivalent.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -460,6 +475,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-threaded.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\live-swap.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\sio1-misc.cc">

@@ -14,7 +14,6 @@
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-
 -- The clocks of two linked emulators. The program sends the same packet over and over until the peer answers. The
 -- peer, a thread of its own, answers every clock of the emulator with one of its own that is a little further, and
 -- stops for 50 ms of real time when the first packet comes. An emulator that doesn't wait for the peer's clock sends
@@ -29,8 +28,8 @@
 -- Exit codes: 2 stuck, 10 the answer never came, 11 too many packets, 12 the first byte didn't wait for RTS, 13 the second
 -- one didn't
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
--- Has to match the -sio1-port the runner passes.
-local PORT = 6819
+-- The runner sets FREE_PORT to the free port it passed as -sio1-port, but only after this file has run.
+local function port() return FREE_PORT or 6819 end
 local RESULTS = 0x110000
 
 local function peer(port)
@@ -201,7 +200,7 @@ SIO1ClockListener = PCSX.Events.createEventListener('GPU::Vsync', function()
     if frames == 20 then
         deadline = luv.now() + 60000
         ram[RESULTS / 4 + 2] = 0
-        thread = luv.new_thread(peer, PORT)
+        thread = luv.new_thread(peer, port())
         PCSX.Assembler.New():parse(source):compileToMemory(PCSX.getMemPtr(), 0x80100000, 0x80000000)
         PCSX.invalidateCache()
         PCSX.pauseEmulator()

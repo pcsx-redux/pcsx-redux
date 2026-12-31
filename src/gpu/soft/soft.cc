@@ -257,7 +257,7 @@ void PCSX::SoftGPU::SoftRenderer::fillArea(int16_t x0, int16_t y0, int16_t x1, i
 // Measured on SCPH-5501 and SCPH-9002; SCPH-1000 differs only in ignoring the flips, and that is not modelled.
 template <PCSX::SoftGPU::TexMode Tex>
 void PCSX::SoftGPU::SoftRenderer::drawSprite(int16_t x, int16_t y, int16_t w, int16_t h, int16_t u, int16_t v,
-                                             int16_t clX, int16_t clY, bool xflip, bool yflip) {
+                                             int16_t clX, int16_t clY) {
     if (w <= 0 || h <= 0) return;
 
     // Clip to draw area (m_drawW / m_drawH are inclusive bottom-right).
@@ -277,7 +277,7 @@ void PCSX::SoftGPU::SoftRenderer::drawSprite(int16_t x, int16_t y, int16_t w, in
         const int32_t i = col - x;
         auto window = [&rs](int32_t t) { return (t & rs.texMaskX) | rs.texWindowX0; };
         int32_t t;
-        if (xflip) {
+        if (m_rectFlipX) {
             t = window((u | 1) - i);
         } else if ((u & 1) && (i & 1)) {
             t = window(u + i - 1);
@@ -293,7 +293,7 @@ void PCSX::SoftGPU::SoftRenderer::drawSprite(int16_t x, int16_t y, int16_t w, in
     auto draw = [&]<WriteMode Mode>() {
         using Writer = PixelWriter<true, GPU::Shading::Flat, Mode>;
         for (int32_t row = y0; row < y1; row++) {
-            const int32_t posY = (yflip ? v - (row - y) : v + (row - y)) * 0x10000;
+            const int32_t posY = (m_rectFlipY ? v - (row - y) : v + (row - y)) * 0x10000;
             const int32_t *texel = texelX.data();
             int32_t col = x0;
             // Packed pairs of texels while at least two columns remain.
@@ -314,11 +314,11 @@ void PCSX::SoftGPU::SoftRenderer::drawSprite(int16_t x, int16_t y, int16_t w, in
 
 // Explicit instantiations: one rectangle blitter per texture mode.
 template void PCSX::SoftGPU::SoftRenderer::drawSprite<PCSX::SoftGPU::TexMode::Clut4>(int16_t, int16_t, int16_t, int16_t,
-                                                                                     int16_t, int16_t, int16_t, int16_t,
-                                                                                     bool, bool);
+                                                                                     int16_t, int16_t, int16_t,
+                                                                                     int16_t);
 template void PCSX::SoftGPU::SoftRenderer::drawSprite<PCSX::SoftGPU::TexMode::Clut8>(int16_t, int16_t, int16_t, int16_t,
-                                                                                     int16_t, int16_t, int16_t, int16_t,
-                                                                                     bool, bool);
+                                                                                     int16_t, int16_t, int16_t,
+                                                                                     int16_t);
 template void PCSX::SoftGPU::SoftRenderer::drawSprite<PCSX::SoftGPU::TexMode::Direct15>(int16_t, int16_t, int16_t,
                                                                                         int16_t, int16_t, int16_t,
-                                                                                        int16_t, int16_t, bool, bool);
+                                                                                        int16_t, int16_t);

@@ -126,8 +126,8 @@ TEST_F(DiscImage, PpfCutShortInTheHeader) {
 }
 
 TEST_F(DiscImage, PpfCutShortInARecord) {
-    write("disc.ppf", "PPF10" + std::string(1, '\0') + std::string(50, ' ') + le32(16) + "\x01\xaa" + le32(32) +
-                          "\x08\xbb\xbb");
+    write("disc.ppf",
+          "PPF10" + std::string(1, '\0') + std::string(50, ' ') + le32(16) + "\x01\xaa" + le32(32) + "\x08\xbb\xbb");
     PCSX::PPF ppf;
     ASSERT_TRUE(ppf.load(m_dir / "disc.bin"));
     uint8_t sector[2352] = {};
@@ -410,7 +410,10 @@ TEST_F(DiscImage, DirectoryWithAnImpossibleSize) {
             iso.replace(16 * 2048 + 156 + 10, 4, le32(size));
             iso.replace(16 * 2048 + 156 + 25, 1, "\2");
             iso.replace(16 * 2048 + 156 + 32, 1, "\1");
-            iso.replace(17 * 2048, 7, "\xff" "CD001\1", 7);
+            iso.replace(17 * 2048, 7,
+                        "\xff"
+                        "CD001\1",
+                        7);
             iso.replace(20 * 2048, 2048, std::string(2048, fill));
             PCSX::ISO9660Reader reader(std::make_shared<PCSX::CDRIso>(write("disc.iso", iso)));
             ASSERT_FALSE(reader.failed());

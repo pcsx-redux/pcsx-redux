@@ -39,6 +39,7 @@ SOFTWARE.
 #include "support/stream-file.h"
 #include "support/strings-helpers.h"
 #include "support/zfile.h"
+#include "support/zip.h"
 
 namespace PCSX {
 
@@ -246,7 +247,7 @@ bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
             if (num == 1) continue;
             break;
         }
-        IO<File> libFile(new PosixFile(file->filename().parent_path() / lib->second));
+        IO<File> libFile(openFileOrMember(file->filename().parent_path() / lib->second));
         if (libFile->failed()) {
             throw IncompleteBinary(fmt::format("the PSF library {} can't be opened", lib->second));
         }
@@ -254,7 +255,7 @@ bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
 
     if (pairs.find("_lib") != pairs.end()) {
         std::filesystem::path subFilePath(file->filename());
-        IO<File> subFile(new PosixFile(subFilePath.parent_path() / pairs["_lib"]));
+        IO<File> subFile(openFileOrMember(subFilePath.parent_path() / pairs["_lib"]));
         if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, loads, seenRefresh, depth + 1);
     }
 
@@ -268,7 +269,7 @@ bool loadPSF(IO<File> file, IO<File> dest, BinaryLoader::Info& info, std::map<ui
         std::string libName = fmt::format("_lib{}", libNum++);
         if (pairs.find(libName) == pairs.end()) break;
         std::filesystem::path subFilePath(file->filename());
-        IO<File> subFile(new PosixFile(subFilePath.parent_path() / pairs[libName]));
+        IO<File> subFile(openFileOrMember(subFilePath.parent_path() / pairs[libName]));
         if (!subFile->failed()) loadPSF(subFile, dest, info, symbols, seenExe, loads, seenRefresh, depth + 1);
     }
 
@@ -389,7 +390,7 @@ bool PCSX::BinaryLoader::load(IO<File> in, IO<File> dest, Info& info, std::map<u
     // before libps.exe gets loaded underneath.
     if (info.forcePsExe && (in->failed() || in->size() <= 2048)) return false;
     {
-        IO<File> ny(new PosixFile(in->filename().parent_path() / "libps.exe"));
+        IO<File> ny(openFileOrMember(in->filename().parent_path() / "libps.exe"));
         if (!ny->failed()) loadPSEXE(ny, dest, info, symbols);
     }
 

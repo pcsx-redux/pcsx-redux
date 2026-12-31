@@ -13,8 +13,8 @@
 -- Guest code is planted at 0x80100000 and spins when done; results land at 0x80110000.
 local ram = ffi.cast('uint32_t*', PCSX.getMemPtr())
 local bytes = ffi.cast('uint8_t*', PCSX.getMemPtr())
--- Has to match the -sio1-port the runner passes.
-local PORT = 6790
+-- The runner sets FREE_PORT to the free port it passed as -sio1-port, but only after this file has run.
+local function port() return FREE_PORT or 6790 end
 local RESULTS = 0x110000
 local MARKER = 0x120000 / 4
 
@@ -206,7 +206,7 @@ end
 -- connect early; the server is up once settings are loaded
 step(20, function()
     client = luv.new_tcp()
-    client:connect('127.0.0.1', PORT, function(err)
+    client:connect('127.0.0.1', port(), function(err)
         if err then
             print('sstate-sio1: cannot connect to the SIO1 server: ' .. err)
             finish(2)

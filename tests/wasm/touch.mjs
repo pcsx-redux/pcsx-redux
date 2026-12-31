@@ -96,6 +96,16 @@ await turn(915, 412);
 await sleep(1000);
 await check('in full screen');
 
+// A screen this wide has room for all of them beside the picture.
+const over = await page.evaluate(`(() => {
+  const half = innerHeight * 2 / 3, middle = innerWidth / 2;
+  return [...document.querySelectorAll('#pad b')].filter((b) => {
+    const { left, right, top, bottom } = b.getBoundingClientRect();
+    return right > middle - half && left < middle + half || left < 0 || right > innerWidth || top < 0 || bottom > innerHeight;
+  }).map((b) => b.dataset.bit ?? b.textContent);
+})()`);
+if (over.length) await quit(1, `Buttons over the picture or off the screen: ${over}.`);
+
 // With a finger on a button, a gamepad takes over.
 await touch('touchStart', [{ ...await at('cross'), id: 1 }]);
 await reads('cross', ['cross']);

@@ -281,16 +281,37 @@ typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("ctrlCycle"), 59> SPUCtrlCy
 // When SPUSTAT shows an IRQ9 that the transfer address has raised already; 0 for none.
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferIrqCycle"), 60> SPUTransferIrqCycle;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("transferSince"), 61> SPUTransferSince;
+// Register writes that count from a coming sample on (SPU::impl::LateWrite), with the value the mixer goes by until
+// then. Older states have them applied already.
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("sample"), 1> SPULateSample;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("reg"), 2> SPULateReg;
+typedef Protobuf::Field<Protobuf::UInt16, TYPESTRING("value"), 3> SPULateValue;
+typedef Protobuf::Field<Protobuf::UInt16, TYPESTRING("before"), 4> SPULateBefore;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("voices"), 5> SPULateVoices;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("phase"), 6> SPULatePhase;
+typedef Protobuf::Message<TYPESTRING("SPULateWrite"), SPULateSample, SPULateReg, SPULateValue, SPULateBefore,
+                          SPULateVoices, SPULatePhase>
+    SPULateWrite;
+typedef Protobuf::RepeatedVariableField<SPULateWrite, TYPESTRING("lateWrites"), 1> SPULateWrites;
+// SPU::impl::m_stopFrom plus 1, m_wasOff, m_wasOffBefore and m_offCycle. A state without them has 0 in the first.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("stopFrom"), 2> SPUStopFrom;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOff"), 3> SPUWasOff;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOffBefore"), 4> SPUWasOffBefore;
+typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("offCycle"), 5> SPUOffCycle;
+// A message of their own, because MSVC runs out of heap space on a longer SPU message in a debug build (C1060).
+typedef Protobuf::Message<TYPESTRING("SPULate"), SPULateWrites, SPUStopFrom, SPUWasOff, SPUWasOffBefore, SPUOffCycle>
+    SPULate;
+typedef Protobuf::MessageField<SPULate, TYPESTRING("late"), 62> SPULateField;
 
 typedef Protobuf::Message<
     TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
     CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx,
     SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR,
-    SPUReverbCurrAddr, SPUNoisePosition, SPUXARingL, SPUXARingR, SPUXARingPos, SPUCDFeedCycle,
-    SPUDMAWaiting, SPUXAStepsL, SPUXAStepsR, SPUXAStepPos, SPUXAPhase, SPUXAStepsTaken, SPUXAEmphasis,
-    SPUMainLevelL, SPUMainLevelR, SPUKeysOn, SPUKeysOff, SPUKeysCycle, SPUTransferKind,
-    SPUTransferStart, SPUTransferCount, SPUTransferBlock, SPUTransferRefill, SPUTransferEnd, SPUFifoCount, SPUFifo,
-    SPUCtrlBefore, SPUCtrlCycle, SPUTransferIrqCycle, SPUTransferSince>
+    SPUReverbCurrAddr, SPUNoisePosition, SPUXARingL, SPUXARingR, SPUXARingPos, SPUCDFeedCycle, SPUDMAWaiting,
+    SPUXAStepsL, SPUXAStepsR, SPUXAStepPos, SPUXAPhase, SPUXAStepsTaken, SPUXAEmphasis, SPUMainLevelL, SPUMainLevelR,
+    SPUKeysOn, SPUKeysOff, SPUKeysCycle, SPUTransferKind, SPUTransferStart, SPUTransferCount, SPUTransferBlock,
+    SPUTransferRefill, SPUTransferEnd, SPUFifoCount, SPUFifo, SPUCtrlBefore, SPUCtrlCycle, SPUTransferIrqCycle,
+    SPUTransferSince, SPULateField>
     SPU;
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;
 
@@ -388,8 +409,10 @@ typedef Protobuf::Field<Protobuf::FixedBytes<256>, TYPESTRING("buffer"), 7> PadB
 typedef Protobuf::Field<Protobuf::FixedBytes<6>, TYPESTRING("motor_mapping"), 8> PadMotorMapping;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("config_commands_used"), 9> PadConfigCommandsUsed;
 typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("old_method_latch"), 10> PadOldMethodLatch;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("analog_button_used"), 11> PadAnalogButtonUsed;
 typedef Protobuf::Message<TYPESTRING("PadTransfer"), PadPresent, PadCmd, PadConfigMode, PadAnalogMode, PadBufferLen,
-                          PadCurrentByte, PadBuffer, PadMotorMapping, PadConfigCommandsUsed, PadOldMethodLatch>
+                          PadCurrentByte, PadBuffer, PadMotorMapping, PadConfigCommandsUsed, PadOldMethodLatch,
+                          PadAnalogButtonUsed>
     PadTransfer;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad1"), 81> SIOPad1;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad2"), 82> SIOPad2;
@@ -613,6 +636,12 @@ typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("unlockStep"), 63> CDUnlo
 typedef Protobuf::FieldRef<Protobuf::Bool, TYPESTRING("unlocked"), 64> CDUnlocked;
 typedef Protobuf::FieldRef<Protobuf::UInt8, TYPESTRING("xaHeader"), 66> CDXAHeader;
 typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("spinUpUntil"), 65> CDSpinUpUntil;
+typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("raisedAt"), 67> CDRaisedAt;
+typedef Protobuf::FieldRef<Protobuf::UInt64, TYPESTRING("nextResponseAt"), 68> CDNextResponseAt;
+typedef Protobuf::FieldPtr<Protobuf::FixedBytes<2352>, TYPESTRING("pendingSector"), 69> CDPendingSector;
+typedef Protobuf::FieldPtr<Protobuf::FixedBytes<2352>, TYPESTRING("newestSector"), 70> CDNewestSector;
+typedef Protobuf::FieldRef<Protobuf::UInt32, TYPESTRING("newestSectorSize"), 71> CDNewestSectorSize;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("hasPendingSector"), 72> CDHasPendingSector;
 typedef Protobuf::Message<
     TYPESTRING("CDRom"), CDDataFIFO, CDDataFIFOIndex, CDDataFIFOSize, CDDataFIFOPending, CDRegisterAddress, CDMotorOn,
     CDSpeedChanged, CDInvalidLocL, CDDataRequested, CDSubheaderFilter, CDRealtime, CDReadingState, CDStartPlaying,
@@ -623,7 +652,8 @@ typedef Protobuf::Message<
     CDResponseFifo0, CDResponseFifo1, CDXALeft, CDXARight, CDSectorReadSinceSeek, CDScexCountersReset,
     CDStrictReadCount, CDStrictStalled, CDStrictReadStartCycle, CDStrictSpinDownPending, CDSkipBackward, CDSkipPlayed,
     CDFirstSectorPlayed, CDHasFirstSectorPlayed, CDSkipCommands, CDSkipCommandCycle, CDHasSkipCommands, CDUnlockStep,
-    CDUnlocked, CDXAHeader, CDSpinUpUntil>
+    CDUnlocked, CDXAHeader, CDSpinUpUntil, CDRaisedAt, CDNextResponseAt, CDPendingSector, CDNewestSector,
+    CDNewestSectorSize, CDHasPendingSector>
     CDRom;
 typedef Protobuf::MessageField<CDRom, TYPESTRING("cdrom"), 15> CDRomField;
 
@@ -673,9 +703,9 @@ typedef Protobuf::Message<TYPESTRING("SaveState"), SaveStateInfoField, Thumbnail
 
 typedef Protobuf::ProtoFile<SaveStateInfo, Thumbnail, Memory, DelaySlotInfo, GtePendingWriteInfo, Registers, GPU,
                             ADPCMDecode, XA, ::PCSX::SPU::Chan::Data, ::PCSX::SPU::ADSRInfo, ::PCSX::SPU::ADSRInfoEx,
-                            Channel, EnvelopeCheckpoint, SPU, PadTransfer, SIO, CDQueueElement, CDMSF, CDADPCM, CDRom,
-                            Hardware, Rcnt, Counters, MDEC, PCdrvFile, Call, CallStack, CallStacks, PocketStationSlot,
-                            SIO1State, SaveState>
+                            Channel, EnvelopeCheckpoint, SPULateWrite, SPULate, SPU, PadTransfer, SIO, CDQueueElement,
+                            CDMSF, CDADPCM, CDRom, Hardware, Rcnt, Counters, MDEC, PCdrvFile, Call, CallStack,
+                            CallStacks, PocketStationSlot, SIO1State, SaveState>
     ProtoFile;
 
 SaveState constructSaveState();
@@ -698,7 +728,7 @@ bool load(std::string_view data);
 // the middle of Counters::update() and R3000Acpu::branchTest(). Returns false
 // if the data does not parse as a save state, or if a load done right away
 // failed. A queued load that parsed fine is applied by the main loop.
-bool loadSafe(std::string &&data);
+bool loadSafe(std::string&& data);
 // True when the file is a save state, compressed or not: what the GUI writes is, and what
 // PCSX.createSaveState() returns to Lua isn't.
 bool looksLikeSaveState(IO<File> file);
@@ -722,8 +752,8 @@ std::optional<Picture> readThumbnail(IO<File> file);
    restore() deliberately does NOT call m_cpu->Reset() the way load() does, so a caller that
    wants a transparent snapshot keeps its icache and delayed-load state - which also means it
    owes the code cache an invalidation for anything it rewound. */
-void capture(SaveState &state);
-void restore(SaveState &state);
+void capture(SaveState& state);
+void restore(SaveState& state);
 }  // namespace SaveStates
 
 }  // namespace PCSX

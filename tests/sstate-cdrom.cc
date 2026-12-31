@@ -89,6 +89,11 @@ struct State {
     bool unlocked = false;
     uint8_t xaHeader = 0;
     uint64_t spinupuntil = 0;
+    uint64_t raisedat = 0;
+    uint64_t nextresponseat = 0;
+    uint8_t pendingsector[2352] = {};
+    uint8_t newestsector[2352] = {};
+    uint32_t newestsectorsize = 0;
 };
 
 CDRom bind(State& s) {
@@ -176,6 +181,12 @@ CDRom bind(State& s) {
         CDUnlocked{s.unlocked},
         CDXAHeader{s.xaHeader},
         CDSpinUpUntil{s.spinupuntil},
+        CDRaisedAt{s.raisedat},
+        CDNextResponseAt{s.nextresponseat},
+        CDPendingSector{s.pendingsector},
+        CDNewestSector{s.newestsector},
+        CDNewestSectorSize{s.newestsectorsize},
+        CDHasPendingSector{},
     };
 }
 
@@ -270,6 +281,11 @@ void fill(State& s) {
     s.unlocked = true;
     s.xaHeader = 0x24;
     s.spinupuntil = 0x1122334455667788ull;
+    s.raisedat = 0x1122334455772517ull;
+    s.nextresponseat = 0x1122334455877246ull;
+    for (unsigned i = 0; i < 2352; i++) s.pendingsector[i] = static_cast<uint8_t>(i * 11 + 5);
+    for (unsigned i = 0; i < 2352; i++) s.newestsector[i] = static_cast<uint8_t>(i * 13 + 9);
+    s.newestsectorsize = 0x80000000u + 628374;
     s.firstsectorplayed = true;
     s.skipcommands = 300;
     s.skipcommandcycle = 0x0123456789abcdefull;
@@ -384,6 +400,13 @@ TEST(SaveStateCDRom, EveryFieldRoundTrips) {
     EXPECT_EQ(out.unlocked, in.unlocked) << "unlocked";
     EXPECT_EQ(out.xaHeader, in.xaHeader) << "xaHeader";
     EXPECT_EQ(out.spinupuntil, in.spinupuntil) << "spinupuntil";
+    EXPECT_EQ(out.raisedat, in.raisedat) << "raisedat";
+    EXPECT_EQ(out.nextresponseat, in.nextresponseat) << "nextresponseat";
+    for (unsigned i = 0; i < 2352; i++) {
+        EXPECT_EQ(out.pendingsector[i], in.pendingsector[i]) << "pendingsector[" << i << "]";
+        EXPECT_EQ(out.newestsector[i], in.newestsector[i]) << "newestsector[" << i << "]";
+    }
+    EXPECT_EQ(out.newestsectorsize, in.newestsectorsize) << "newestsectorsize";
     EXPECT_EQ(out.firstsectorplayed, in.firstsectorplayed) << "firstsectorplayed";
     EXPECT_EQ(out.skipcommands, in.skipcommands) << "skipcommands";
     EXPECT_EQ(out.skipcommandcycle, in.skipcommandcycle) << "skipcommandcycle";

@@ -316,6 +316,8 @@ class GUI final : public UI {
     // Back to the size the window has by default.
     void resetWindowSize();
     bool isMenuShown() const { return m_showMenu; }
+    // What Esc does.
+    void toggleMenu();
 
   private:
     void centreWindow();
@@ -473,6 +475,16 @@ class GUI final : public UI {
     Widgets::FileDialog<> m_openIsoFileDialog;
     Widgets::FileDialog<> m_openBinaryDialog;
     Widgets::FileDialog<> m_openArchiveDialog;
+
+    void pickDisc(std::vector<std::filesystem::path> &&discs) override;
+    void drawDiscPicker();
+    void drawArchivedDiscsMenu();
+    std::vector<std::filesystem::path> m_discsToPickFrom;
+    // The discs next to the one in the drive, and the archive this was read from.
+    std::vector<std::filesystem::path> m_archivedDiscs;
+    std::weak_ptr<CDRIso> m_archivedDiscsOf;
+    // What was in the drive when the question came up.
+    std::weak_ptr<CDRIso> m_pickingOver;
     Widgets::NamedSaveStates m_namedSaveStates = {settings.get<ShowNamedSaveStates>().value};
     Widgets::SaveStateThumbnail m_saveStateThumbnail;
     Widgets::Breakpoints m_breakpoints = {settings.get<ShowBreakpoints>().value};
@@ -509,7 +521,7 @@ class GUI final : public UI {
     Widgets::GPUDump m_gpuDump;
     Widgets::SIO1 m_sio1 = {settings.get<ShowSIO1>().value};
 
-    Widgets::GPULogger m_gpuLogger{settings.get<ShowGPULogger>().value};
+    Widgets::GPULogger m_gpuLogger;
     Widgets::SPULogger m_spuLoggerWidget;
     Widgets::SPUSamples m_spuSamplesWidget;
     Widgets::HeapViewer m_heapViewer{settings.get<ShowHeapViewer>().value};

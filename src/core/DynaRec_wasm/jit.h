@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 
+#include <deque>
 #include <memory>
 #include <unordered_map>
 #include <utility>
@@ -60,10 +61,10 @@ class WasmJit {
         uint32_t slowWrite;     // (address, bytes, value)
         uint32_t multLatency;   // (rs, signed) -> cycles
         uint32_t leaveLoading;  // (register, value): a load by the last instruction, for the way out
-        uint32_t leaveInSlot;   // (branch pc, links, taken, target): the way out in front of a delay slot
         uint32_t gte;           // (code, value, cycles, ticks): a GTE instruction, see DynaRecCPU::gteInstruction()
         uint32_t gteTicks;      // (ticks): that many more instructions ran
-        uint32_t checkLine;     // (pc, line number, words) -> whether they are in the i-cache, once fetched
+        uint32_t checkLine;     // (exit) -> whether the code there is in the i-cache, once fetched
+        uint32_t leave;         // (exit, spent, load0, load1, taken, target, last code) -> Result: see Exit
     };
     // What a fragment did.
     enum class Result : int32_t {
@@ -74,6 +75,27 @@ class WasmJit {
         BlockEndLoading = 4,  // The same as BlockEnd, with a load on its way to a register
     };
     using Fragment = int32_t (*)();
+    // A rare way out of a fragment. Each memory access and each line of code has one or two, and with all that
+    // leaving takes they would be most of the code. So the fragment only writes its registers back, and tells which
+    // one it is. What else makes the machine whole is here, or in the locals of the fragment that a flag stands for.
+    struct Exit {
+        uint32_t pc;
+        uint32_t code;    // The last instruction, unless lastCode
+        uint32_t target;  // Where the branch goes, in and behind its delay slot, unless targetLocal
+        uint32_t line;    // For checkLine: the number of the line of code at pc,
+        uint8_t words;    // and how many words of it
+        uint8_t loading;  // The register a load is on its way to, or 0
+        uint16_t cycles;  // Those that aren't in the clock or in spent yet
+        uint8_t result : 3;
+        uint8_t owed : 2;  // Instructions the queue of GTE writes doesn't know of
+        bool secondLoad : 1, lastCode : 1, targetLocal : 1;
+        bool slot : 1, conditional : 1, links : 1;  // In front of a delay slot, and what its branch is
+    };
+    uint32_t addExit(const Exit& exit) {
+        m_exits.push_back(exit);
+        return m_exits.size() - 1;
+    }
+    const Exit& exit(uint32_t number) const { return m_exits[number]; }
     // What is known of the code at one pc.
     struct Entry {
         Fragment fragment = nullptr;
@@ -141,6 +163,7 @@ class WasmJit {
         alignas(8) uint32_t code[4];
         uint32_t before = 0;  // Another one that was at the same address
     };
+    std::deque<Exit> m_exits;  // They stay when their fragment is dropped
     std::vector<Line> m_lines{1};
     std::unordered_map<uint32_t, uint32_t> m_lineNumbers;  // The last for each address
     static uint32_t digest(const uint32_t* code, uint32_t words);

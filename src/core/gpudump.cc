@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <stdexcept>
 
 #include "core/cdrom.h"
 #include "core/gpu.h"
@@ -77,7 +78,10 @@ void PCSX::GPUDumper::vsync(GPU* gpu, uint64_t cycle) {
             if (m_armedVsyncs < 3) m_armedVsyncs++;
             if ((m_armedVsyncs < 3) && g_emulator->settings.get<Emulator::SettingDeinterlace>()) return;
             // Wait until the GP0 parser is between commands, or the replay would start mid-packet.
-            if (gpu->isIdle()) begin(gpu);
+            if (gpu->isIdle()) {
+                Slice vram = gpu->getVRAM(GPU::Ownership::ACQUIRE);
+                begin(vram.data<uint16_t>(), gpu->drawEnvironment(), g_emulator->m_cdrom->getCDRomID());
+            }
             return;
         case State::Recording: {
             flushPending();
@@ -89,8 +93,27 @@ void PCSX::GPUDumper::vsync(GPU* gpu, uint64_t cycle) {
     }
 }
 
-void PCSX::GPUDumper::begin(GPU* gpu) {
+void PCSX::GPUDumper::beginFrame(IO<File> file, const uint16_t* vram, const GPU::DrawEnvironment& env,
+                                 std::string_view gameID) {
+    stop();
+    m_file = file;
+    m_frames = 0;
+    begin(vram, env, gameID);
+}
+
+bool PCSX::GPUDumper::endFrame() {
+    flushPending();
+    const uint32_t stamp[2] = {0, 0};
+    packet(VSync, stamp, 2);
+    flushFile();
+    m_file.reset();
+    m_state = State::Idle;
+    return !m_writeFailed;
+}
+
+void PCSX::GPUDumper::begin(const uint16_t* pixels, const GPU::DrawEnvironment& env, std::string_view gameID) {
     m_out.clear();
+    m_writeFailed = false;
     m_pending.clear();
     m_pendingReads = 0;
     m_pendingType = 0;
@@ -103,29 +126,28 @@ void PCSX::GPUDumper::begin(GPU* gpu) {
 
     uint32_t version = 2;
     packet(GPUVersion, &version, 1);
-    auto& id = g_emulator->m_cdrom->getCDRomID();
-    if (!id.empty()) string(GameID, id);
-
-    std::vector<uint32_t> gp0, gp1;
-    gpu->getRestoreSequence(gp0, gp1);
-    string(VideoFormat, (gp1[2] & 0x08) ? "PAL" : "NTSC");
+    if (!gameID.empty()) string(GameID, gameID);
+    string(VideoFormat, (env.displayMode() & 0x08) ? "PAL" : "NTSC");
     string(Comment, "PCSX-Redux");
 
     // Reset first, so the VRAM upload below is not affected by a mask bit setting.
-    packet(GP1, gp1.data(), 1);
+    const uint32_t reset = 0x00000000;
+    packet(GP1, &reset, 1);
 
-    Slice vram = gpu->getVRAM(GPU::Ownership::ACQUIRE);
     std::vector<uint32_t> upload;
     upload.reserve(3 + 1024 * 512 / 2);
     upload.push_back(0xa0000000);
     upload.push_back(0x00000000);
     upload.push_back(0x02000400);
-    const uint16_t* pixels = vram.data<uint16_t>();
     for (unsigned i = 0; i < 1024 * 512; i += 2) upload.push_back(pixels[i] | (uint32_t(pixels[i + 1]) << 16));
     packet(GP0, upload.data(), upload.size());
 
-    packet(GP0, gp0.data(), gp0.size());
-    packet(GP1, gp1.data() + 1, gp1.size() - 1);
+    const uint32_t gp0[] = {0xe1000000 | env.tpage,   0xe2000000 | env.twindow, 0xe3000000 | env.areaStart,
+                            0xe4000000 | env.areaEnd, 0xe5000000 | env.offset,  0xe6000000 | env.mask};
+    packet(GP0, gp0, 6);
+    packet(GP1, env.display, 6);
+    const uint32_t bankOpen = 0x09000001;
+    if (env.bankOpen) packet(GP1, &bankOpen, 1);
     packet(TraceBegin, nullptr, 0);
     flushFile();
     m_state = State::Recording;
@@ -168,7 +190,13 @@ void PCSX::GPUDumper::string(uint8_t type, std::string_view str) {
 void PCSX::GPUDumper::flushFile() {
     if (m_out.empty()) return;
     for (auto& w : m_out) w = SWAP_LE32(w);
-    m_file->write(m_out.data(), m_out.size() * 4);
+    const ssize_t size = m_out.size() * 4;
+    // A file can also throw, such as when the seek before the write cannot flush what is still buffered.
+    try {
+        if (m_file->write(m_out.data(), size) != size) m_writeFailed = true;
+    } catch (const std::runtime_error&) {
+        m_writeFailed = true;
+    }
     m_out.clear();
 }
 
@@ -256,8 +284,9 @@ bool PCSX::GPUDumpPlayer::load(IO<File> file) {
 void PCSX::GPUDumpPlayer::rewind() {
     if (!m_gpu) return;
     m_frame = 0;
-    m_logger.clearFrameLog();
-    m_logger.setFrame(0);
+    // The state restoration is not part of the first frame, which starts from the VRAM it leaves.
+    const bool logging = m_logger.isLogging();
+    m_logger.setLogging(false);
     m_reader.rewind();
     m_gpu->writeStatus(0x00000000);
     m_gpu->clearVRAM();
@@ -278,6 +307,9 @@ void PCSX::GPUDumpPlayer::rewind() {
         }
         execute(packet);
     }
+    m_logger.setLogging(logging);
+    m_logger.clearFrameLog();
+    m_logger.setFrame(0);
     m_traceStart = start;
 }
 

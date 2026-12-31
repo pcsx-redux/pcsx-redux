@@ -14,7 +14,6 @@
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-
 -- GetID (1Ah), straight at the registers: what the drive says about no disc, about a disc with
 -- nothing but music on it, and about one with a game. The program is poked into RAM once the BIOS has
 -- set the machine up, and before it uses the drive.
@@ -110,7 +109,8 @@ local function check(name, cause, pattern)
     for i = 1, ram[OUT + 17] do bytes[i] = string.format('%02x', ram[OUT + 17 + i]) end
     local answer = table.concat(bytes, ' ')
     local ok = ram[OUT] == 3 and ram[OUT + 16] == cause and answer:match('^' .. pattern .. '$')
-    print(string.format('GetID, %s: causes %d and %d, %s, %s', name, ram[OUT], ram[OUT + 16], answer, ok and 'ok' or 'WRONG'))
+    print(string.format('GetID, %s: causes %d and %d, %s, %s', name, ram[OUT], ram[OUT + 16], answer,
+                        ok and 'ok' or 'WRONG'))
     if not ok then failures = failures + 1 end
 end
 
@@ -121,7 +121,7 @@ local function insert(kind)
     bin:close()
     local cue = assert(io.open(base .. '.cue', 'wb'))
     cue:write('FILE "' .. (base .. '.bin'):match('[^/\\]+$') .. '" BINARY\n', '  TRACK 01 ' .. kind .. '\n',
-        '    INDEX 01 00:00:00\n', '  TRACK 02 AUDIO\n', '    INDEX 01 00:02:00\n')
+              '    INDEX 01 00:00:00\n', '  TRACK 02 AUDIO\n', '    INDEX 01 00:02:00\n')
     cue:close()
     PCSX.CDRom.setIso(PCSX.openIso(base .. '.cue'))
     return function()

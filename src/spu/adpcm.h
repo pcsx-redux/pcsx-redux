@@ -53,11 +53,12 @@ namespace SPU {
 // The flags' effects on the voice, ENDX and the SPU interrupt stay in the mixer, which owns them.
 class AdpcmDecoder {
   public:
-    // Key-on: back to the start address, and to the beginning of the ring. An interrupt that is owed stays.
+    // Key-on: back to the start address. The place in the ring follows with startReadout(). An interrupt that is
+    // owed stays.
     void keyOn() {
         m_curr = m_start;
         m_block = nullptr;
-        m_group = m_write = m_queued = 0;
+        m_group = 0;
         m_endPending = m_endsNext = m_midway = m_midwayHeader = false;
     }
 
@@ -88,6 +89,7 @@ class AdpcmDecoder {
     void startKeyOn(uint64_t applied) {
         m_keyOnAge = 0;
         m_keyOnService = static_cast<int>(keyOnServiceSample(applied) - applied);
+        m_keepsPlace = false;
     }
     // The timeline is active until the first audible sample.
     bool startupDelayActive() const { return m_keyOnAge < m_keyOnService + kKeyOnSilentSamples; }
@@ -101,6 +103,25 @@ class AdpcmDecoder {
     bool readoutLeads() const {
         return startupDelayActive() && m_keyOnAge >= m_keyOnService + kKeyOnSilentSamples - kKeyOnReadoutLead;
     }
+    // At its turns from the sample before the service to the one 3 after it, the SPU sets a voice's place in the
+    // ring back to the beginning, and then steps on. A voice whose turn comes while SPUCNT bit 15 is 0 only steps,
+    // and one that is switched off from the service on is over: none of the later turns sets it back either. So it
+    // goes on in the ring from the last time it was set back, or from where the old note was (SCPH-1001).
+    bool keepsPlace() const { return m_keepsPlace; }
+    void keepPlace(bool keep) { m_keepsPlace = keep; }
+    // The place of the next sample to take, until startReadout(). `window` is how many samples the interpolation
+    // starts with.
+    int place(int window) const { return m_write - m_queued - window; }
+    void setBack(int window) { m_queued = (m_write + kRingSize - window) % kRingSize; }
+    // How far such a voice is from where the others are, from its place in the ring at the last turn before the
+    // readout and the step after that. All of it 16.16. The first group is there to be read, and for the rest it
+    // waits for the write to come around.
+    static constexpr int32_t shift(int64_t placeBefore, int32_t step) {
+        constexpr int64_t ring = int64_t(kRingSize) << 16;
+        const int64_t at = (placeBefore % ring + ring) % ring;
+        return at + step - (at < int64_t(kSamplesPerGroup) << 16 ? 0 : ring);
+    }
+    void startReadout() { m_write = m_queued = 0; }
     // On how many samples it has run already, 2 for that many or more.
     int readouts() const {
         return std::clamp(m_keyOnAge - m_keyOnService - (kKeyOnSilentSamples - kKeyOnReadoutLead), 0, 2);
@@ -230,7 +251,7 @@ class AdpcmDecoder {
     static constexpr int kWriteSlot = 34;
     static constexpr int kQueuedSlot = 35;
     static constexpr int kGroupSlot = 36;
-    static constexpr int kPendingSlot = 37;   // 1 for ENDX, 2 for the interrupt, 4 for endsNext()
+    static constexpr int kPendingSlot = 37;   // 1 for ENDX, 2 for the interrupt, 4 for endsNext(), 8 for keepsPlace()
     static constexpr int kBlockSlot = 38;     // 0 for none, or one more than the offset
     static constexpr int kKeyOnAgeSlot = 39;  // 0 once the voice plays, or one more than the age
     static constexpr int kKeyOnServiceSlot = 40;
@@ -305,22 +326,23 @@ class AdpcmDecoder {
         return ends(flags()) ? kStopped : ramBase + (uint32_t(m_block - ramBase) + 16) % kRamSize;
     }
 
-    uint8_t *m_start = nullptr;                // start pointer into sound RAM
-    uint8_t *m_curr = nullptr;                 // current position in sound RAM
-    uint8_t *m_loop = nullptr;                 // loop pointer into sound RAM
-    uint8_t *m_block = nullptr;                // block being read
-    int m_group = 0;                           // groups of the block already read, 0 for one at m_curr
-    int32_t m_ring[kRingSize] = {};            // decoded samples
-    int m_write = 0;                           // where the next one goes
-    int m_queued = 0;                          // how many before that are still to be taken
+    uint8_t *m_start = nullptr;      // start pointer into sound RAM
+    uint8_t *m_curr = nullptr;       // current position in sound RAM
+    uint8_t *m_loop = nullptr;       // loop pointer into sound RAM
+    uint8_t *m_block = nullptr;      // block being read
+    int m_group = 0;                 // groups of the block already read, 0 for one at m_curr
+    int32_t m_ring[kRingSize] = {};  // decoded samples
+    int m_write = 0;                 // where the next one goes
+    int m_queued = 0;                // how many before that are still to be taken
     bool m_endPending = false;
     bool m_irqPending = false;
     bool m_endsNext = false;
-    bool m_midway = false;        // the voice has jumped to the middle of a block in this sample
-    bool m_midwayHeader = false;  // the next group has its header there
-    static constexpr int kPlaying = 1 << 30;   // an age past any key-on
-    int m_keyOnAge = kPlaying;                 // samples since key-on reached the mixer
-    int m_keyOnService = 0;                    // samples from that to the key-on service
+    bool m_midway = false;                    // the voice has jumped to the middle of a block in this sample
+    bool m_midwayHeader = false;              // the next group has its header there
+    static constexpr int kPlaying = 1 << 30;  // an age past any key-on
+    int m_keyOnAge = kPlaying;                // samples since key-on reached the mixer
+    int m_keyOnService = 0;                   // samples from that to the key-on service
+    bool m_keepsPlace = false;
 };
 
 }  // namespace SPU
