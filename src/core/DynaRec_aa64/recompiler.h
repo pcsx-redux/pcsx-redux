@@ -846,6 +846,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         &DynaRecCPU::recGTENone, &DynaRecCPU::recGPF,     &DynaRecCPU::recGPL,     &DynaRecCPU::recNCCT,     // 3c
     };
 
+    // Before this goes on, handleLinking() must refuse links that form a loop, as the x64 one does.
     static constexpr bool ENABLE_BLOCK_LINKING = false;
 };
 

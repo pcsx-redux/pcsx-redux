@@ -159,6 +159,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Lua", "Lua", "{394627A0-57E
 		..\tests\lua\mdec.lua = ..\tests\lua\mdec.lua
 		..\tests\lua\mds.lua = ..\tests\lua\mds.lua
 		..\tests\lua\nil-arguments.lua = ..\tests\lua\nil-arguments.lua
+		..\tests\lua\no-exit-loops.lua = ..\tests\lua\no-exit-loops.lua
 		..\tests\lua\odd-opcodes.lua = ..\tests\lua\odd-opcodes.lua
 		..\tests\lua\openbios-fallback.lua = ..\tests\lua\openbios-fallback.lua
 		..\tests\lua\overflow.lua = ..\tests\lua\overflow.lua

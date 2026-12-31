@@ -443,6 +443,7 @@ void DynaRecCPU::execBlocks() {
                         Jit::s_blocksRun++;
                         [[fallthrough]];
                     case Jit::Result::BlockEnd:
+                        m_exceptionsInBlock = 0;
                         if (!Jit::plainTarget(m_regs.pc)) m_clean = false;
                         if (onlyClockCounts() || nothingDue()) {
                             if (!Jit::plainTarget(m_regs.pc)) InterceptBIOS<true>(m_regs.pc);
@@ -459,6 +460,12 @@ void DynaRecCPU::execBlocks() {
                             m_jit->changed(*entry);
                         } else {
                             entry->misses = 0;
+                        }
+                        // A store in an exception handler that raises one itself: it would run again for ever.
+                        if (m_exceptionsInBlock > 1) {
+                            m_exceptionsInBlock = 0;
+                            branchTest();
+                            return;
                         }
                         continue;
                     case Jit::Result::NotRun:

@@ -99,6 +99,7 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     bool exception(uint32_t code, bool bd, bool cop0 = false) override {
         bd = bd || m_inBranchSlot;
         bool taken = R3000Acpu::exception(code, bd, cop0);
+        if (taken) m_exceptionsInBlock++;
         if (taken && bd) {
             auto& branch = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
             m_regs.CP0.n.Cause = (m_regs.CP0.n.Cause & ~c_causeBT) | (branch.pcActive ? c_causeBT : 0);
@@ -115,6 +116,9 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     }
     bool m_inBranchSlot = false;
     uint32_t m_slotBranchPC = 0;
+    // How many exceptions there were since the last taken branch. A handler that raises one itself starts over
+    // without reaching a branch, so the second one ends the block.
+    uint32_t m_exceptionsInBlock = 0;
     // What is left to do once the current instruction completes. One variable, so that the common case is one test.
     // A software interrupt raised in a branch slot is taken once the slot completes, at the next instruction in
     // execution order, with BD clear. A COP0 breakpoint which paused stops the block.
@@ -233,8 +237,9 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     cIntFunc_t* s_pPsxCP2 = NULL;
     cIntFunc_t* s_pPsxCP2BSC = NULL;
 
-    // Returns whether it stopped after the delay slot of a taken branch, which is where a block ends. A bare one
-    // has neither the profiler nor stack bounds nor PGXP, and stops when one of the first two is switched on.
+    // Returns whether it stopped where a block ends: after the delay slot of a taken branch, or at the second
+    // exception without one in between. A bare one has neither the profiler nor stack bounds nor PGXP, and stops when
+    // one of the first two is switched on.
     template <bool debug, bool trace, bool detached = false, bool bare = false>
     bool execBlock();
     // Runs one block, or one instruction with the debugger on, with everything that is switched on.
@@ -542,7 +547,7 @@ inline void InterpretedCPU::doBranch(uint32_t target, bool fromLink) {
 // interpreter execution
 template <bool debug, bool trace, bool detached, bool bare>
 inline bool InterpretedCPU::execBlock() {
-    bool ranDelaySlot = false;
+    bool blockEnded = false;
     bool stopBlock = false;
     if constexpr (!bare) followBusTiming();
     do {
@@ -619,9 +624,10 @@ inline bool InterpretedCPU::execBlock() {
             if (todo & c_testSWInt) psxTestSWInts();
             if (todo & c_stopBlock) stopBlock = true;
         }
-        if (m_inDelaySlot) {
+        if (m_inDelaySlot || (m_exceptionsInBlock > 1)) {
             m_inDelaySlot = false;
-            ranDelaySlot = true;
+            m_exceptionsInBlock = 0;
+            blockEnded = true;
             /* A detached block runs the cpu with nothing else attached to it: no counters,
                no scheduled interrupts, and in particular no Counters::update() -> SPU
                waitForGoal(), which is a real-time sleep. RunUntil() wants the cpu alone. */
@@ -655,6 +661,6 @@ inline bool InterpretedCPU::execBlock() {
         if constexpr (bare) {
             if ((code >> 30) == 2 && (m_stackBounds.active || PCSX::g_emulator->m_profiler->m_running)) break;
         }
-    } while (!ranDelaySlot && !cop0Armed());
-    return ranDelaySlot;
+    } while (!blockEnded && !cop0Armed());
+    return blockEnded;
 }

@@ -1372,6 +1372,7 @@ void InterpretedCPU::Reset() {
     m_inDelaySlot = false;
     m_nextIsBranchSlot = false;
     m_inBranchSlot = false;
+    m_exceptionsInBlock = 0;
     m_afterInstruction = 0;
     m_delayedLoadInfo[0].active = false;
     m_delayedLoadInfo[1].active = false;
