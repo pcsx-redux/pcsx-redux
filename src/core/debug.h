@@ -171,6 +171,8 @@ class Debug {
         // the first 64kB of RAM, where the exception handler lives.
         bool skipKernel() const { return m_skipKernel; }
         void skipKernel(bool skip) const { m_skipKernel = skip; }
+        // Whether the cause given to the invoker is that of a DMA. An access of the CPU has the source for one.
+        bool isDMA(const char* cause) const { return m_source != cause; }
 
       private:
         bool trigger(uint32_t address, unsigned width, const char* cause) {

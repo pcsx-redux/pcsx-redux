@@ -724,8 +724,6 @@ uint64_t PCSX::Debug::gprsReadBy(uint32_t code) {
             }
             break;
         case 0x01:  // bltz, bgez, bltzal, bgezal
-        case 0x06:  // blez
-        case 0x07:  // bgtz
         case 0x08:  // addi
         case 0x09:  // addiu
         case 0x0a:  // slti
@@ -744,6 +742,8 @@ uint64_t PCSX::Debug::gprsReadBy(uint32_t code) {
             break;
         case 0x04:  // beq
         case 0x05:  // bne
+        case 0x06:  // blez, which compares with rt too
+        case 0x07:  // bgtz, likewise
         case 0x22:  // lwl, which keeps a part of rt
         case 0x26:  // lwr, likewise
         case 0x28:  // sb
@@ -754,7 +754,7 @@ uint64_t PCSX::Debug::gprsReadBy(uint32_t code) {
             mask = rs | rt;
             break;
         case 0x10:  // mtc0
-            if (cop == 4) mask = rt;
+            if (R3000Acpu::decodeCOP0(code) == R3000Acpu::COP0Op::MTC0) mask = rt;
             break;
         case 0x12:  // mtc2, ctc2
             if ((cop == 4) || (cop == 6)) mask = rt;
@@ -831,7 +831,7 @@ uint64_t PCSX::Debug::gprsWrittenBy(uint32_t code) {
             mask = rt;
             break;
         case 0x10:  // mfc0
-            if (cop == 0) mask = rt;
+            if (R3000Acpu::decodeCOP0(code) == R3000Acpu::COP0Op::MFC0) mask = rt;
             break;
         case 0x12:  // mfc2, cfc2
             if ((cop == 0) || (cop == 2)) mask = rt;
@@ -874,11 +874,13 @@ void PCSX::Debug::checkGprWrites(uint32_t oldPC, uint32_t newPC, uint32_t oldCod
     const auto& cp0 = g_emulator->m_cpu->m_regs.CP0.n;
     // An instruction that raised an exception wrote nothing. With an exception code of 0, the exception
     // is an interrupt, taken once the instruction had completed. jalr sets its link register before
-    // its target faults.
+    // its target faults. The EPC of a data bus error is the instruction after the access.
     const uint32_t vector = newPC & 0x1fffffff;
     const bool isJALR = ((oldCode >> 26) == 0) && ((oldCode & 0x3f) == 0x09);
-    const bool faulted = ((vector == 0x80) || (vector == 0x1fc00180)) && (((cp0.Cause >> 2) & 0x1f) != 0) &&
-                         ((cp0.EPC == oldPC) || (cp0.EPC == oldPC - 4)) && !isJALR;
+    const unsigned exception = (cp0.Cause >> 2) & 0x1f;
+    const bool busError = (exception == 7) && (cp0.EPC == oldPC + 4);
+    const bool faulted = ((vector == 0x80) || (vector == 0x1fc00180)) && (exception != 0) &&
+                         ((cp0.EPC == oldPC) || (cp0.EPC == oldPC - 4) || busError) && !isJALR;
     if (!faulted) checkGprMask(gprsWrittenBy(oldCode), BreakpointType::GprWrite, oldPC);
 }
 

@@ -23,6 +23,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "core/debug.h"
 #include "core/gpu.h"
@@ -194,6 +195,24 @@ TEST(WriteBreakpoint, ComparesTheBytesItWatches) {
     EXPECT_EQ(part(0x4433aabb, 64, 0x100004, 1), 0x4433aabb);
     // A byte stored in a word that is watched.
     EXPECT_EQ(part(0xbb, 1, 0x100000, 4), 0xbb);
+}
+
+TEST_F(DebuggerViews, ABreakpointTellsADMAFromAStore) {
+    using Debug = PCSX::Debug;
+    auto& debug = m_emulator->m_debug;
+    auto& regs = m_emulator->m_cpu->m_regs;
+    std::vector<bool> hits;
+    debug->addBreakpoint(0x80010000, Debug::BreakpointType::Write, 4, "GUI",
+                         [&](const Debug::Breakpoint* self, uint32_t, unsigned, const char* cause) {
+                             hits.push_back(self->isDMA(cause));
+                             return true;
+                         });
+    regs.GPR.n.t0 = 0x80010000;
+    regs.pc.raw() = 0x80020004;
+    debug->process(0x80020000, 0x80020004, 0, 0xad000000, false);  // sw $zero, 0($t0)
+    debug->checkDMA(2, 0x00010000, 4, true);
+    debug->removeAllBreakpoints();
+    EXPECT_EQ(hits, (std::vector<bool>{false, true}));
 }
 
 TEST_F(DebuggerViews, PeekingAtACounterModeKeepsItsFlags) {

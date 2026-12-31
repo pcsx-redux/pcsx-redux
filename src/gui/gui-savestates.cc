@@ -53,8 +53,10 @@ std::string PCSX::GUI::getSaveStatePrefix(bool includeSeparator) {
         return fmt::format("{}{}", gameID, includeSeparator ? "_" : "");
     } else {
         // For games without IDs, identify them via filename
-        const auto& iso = g_emulator->m_cdrom->getIso()->getIsoPath().filename();
-        const auto lastFile = iso.empty() ? "BIOS" : iso.string();
+        // There is no iso while the listeners of IsoMounted run for the one that was taken out
+        const auto iso = g_emulator->m_cdrom->getIso();
+        const auto path = iso ? iso->getIsoPath().filename() : std::filesystem::path();
+        const auto lastFile = path.empty() ? "BIOS" : path.string();
         return fmt::format("{}{}", lastFile, includeSeparator ? "_" : "");
     }
 }
@@ -103,7 +105,7 @@ void PCSX::GUI::setLuaSaveStates(Lua L) {
             using Named = Widgets::NamedSaveStates;
             const bool valid =
                 std::all_of(name.begin(), name.end(), [](char c) { return Named::TextFilters::isValid(c); });
-            if (!name.empty() && name.size() < Named::NAMED_SAVE_STATE_LENGTH_MAX && valid) {
+            if (!name.empty() && name.size() <= Named::NAMED_SAVE_STATE_LENGTH_MAX && valid) {
                 if (create) return Named::createSaveStatePath(gui, name);
                 return gui->getSaveStateDir() / gui->getSaveStatePrefix(false) / (name + getSaveStatePostfix());
             }
@@ -147,6 +149,11 @@ void PCSX::GUI::setLuaSaveStates(Lua L) {
 }
 
 bool PCSX::GUI::saveSaveState(std::filesystem::path filename) {
+    if (g_system->hasPendingSaveStateLoad()) {
+        // This would save the state from before the load.
+        addNotice(fmt::format(f_("Failed to save state to {}"), filename.filename().string()), NoticeKind::Error);
+        return false;
+    }
     if (filename.is_relative()) {
         filename = getSaveStateDir() / filename;
     }

@@ -56,7 +56,7 @@ class NamedSaveStates {
     bool loadSaveState(GUI* gui, std::filesystem::path saveStatePath);
     bool deleteSaveState(GUI* gui, std::filesystem::path saveStatePath);
 
-    char m_namedSaveNameString[NAMED_SAVE_STATE_LENGTH_MAX] = "";
+    char m_namedSaveNameString[NAMED_SAVE_STATE_LENGTH_MAX + 1] = "";
     SaveStateThumbnail m_thumbnail;
 };
 

@@ -96,11 +96,11 @@ bool breakpointEnabled(LuaBreakpoint* wrapper) {
     return wrapper->wrapper.begin()->enabled();
 }
 void setBreakpointSkipKernel(LuaBreakpoint* wrapper, bool skip) {
-    if (wrapper->wrapper.size() == 0) return;
+    if (!wrapper || wrapper->wrapper.empty()) return;
     wrapper->wrapper.begin()->skipKernel(skip);
 }
 bool breakpointSkipsKernel(LuaBreakpoint* wrapper) {
-    if (wrapper->wrapper.size() == 0) return false;
+    if (!wrapper || wrapper->wrapper.empty()) return false;
     return wrapper->wrapper.begin()->skipKernel();
 }
 void removeBreakpoint(LuaBreakpoint* wrapper) {

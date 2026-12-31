@@ -119,6 +119,11 @@ local function instructions()
         { 'jalr $s0', 's0', 'ra' },
         { 'mfc0 $t0, $sr', '', 't0' },
         { 'mtc0 $t0, $bpc', 't0', '' },
+        -- As words: blez and bgtz with an rt, then mfc0 and mtc0 of register 16, which do nothing.
+        { 0x19090004, 't0 t1', '' },
+        { 0x1d090004, 't0 t1', '' },
+        { 0x40088000, '', '' },
+        { 0x40888000, '', '' },
         { 'mfc2 $t0, 1', '', 't0' },
         { 'cfc2 $t0, 1', '', 't0' },
         { 'mtc2 $t0, 1', 't0', '' },
@@ -168,9 +173,14 @@ function TestGprBreakpoints:test_every_instruction()
     local reads = PCSX.addBreakpoint(0, 'GprRead', 34, 'reads', record('reads'))
     local writes = PCSX.addBreakpoint(0, 'GprWrite', 34, 'writes', record('writes'))
     for _, entry in ipairs(instructions()) do
+        local code = entry[1]
         -- The reads of an instruction are looked at after the one before it, so start there. Branches land
         -- among the nops.
-        asm(CODE - 4, 'nop\n%s\nnop\nnop\nnop\nnop\nnop\nnop\nnop\nj 0x%x\nnop', entry[1], seg(CODE + 32))
+        asm(CODE - 4, 'nop\n%s\nnop\nnop\nnop\nnop\nnop\nnop\nnop\nj 0x%x\nnop',
+            type(code) == 'string' and code or 'nop', seg(CODE + 32))
+        if type(code) == 'number' then
+            ffi.cast('uint32_t*', PCSX.getMemPtr() + (CODE - 0x80000000))[0] = code
+        end
         PCSX.invalidateCache()
         for i = 1, 31 do regs.GPR.r[i] = i end
         regs.GPR.n.s0 = CODE + 12
@@ -178,8 +188,8 @@ function TestGprBreakpoints:test_every_instruction()
         seen = { reads = {}, writes = {} }
         regs.pc = CODE - 4
         runUntilPaused(co)
-        lu.assertEquals(seen.reads, set(entry[2]), entry[1] .. ': reads')
-        lu.assertEquals(seen.writes, set(entry[3]), entry[1] .. ': writes')
+        lu.assertEquals(seen.reads, set(entry[2]), code .. ': reads')
+        lu.assertEquals(seen.writes, set(entry[3]), code .. ': writes')
     end
     reads:remove()
     writes:remove()
@@ -319,11 +329,14 @@ function TestGprBreakpoints:test_faulting_instructions_write_nothing()
         { 'add $t0, $t1, $t1', T0, true },
         { 'addu $t0, $t1, $t1', T0, false },
         { 'jalr $t3', RA, false },
+        -- A data bus error. The handler goes on one instruction later.
+        { 'lw $t0, 0($s2)\nnop', T0, true },
     }) do
         local code, reg, faults = entry[1], entry[2], entry[3]
         asm(CODE, 'nop\n%s\naddiu $t2, $zero, 7\nj 0x%x\nnop', code, seg(CODE + 12))
         PCSX.invalidateCache()
         regs.GPR.n.s1 = DATA
+        regs.GPR.n.s2 = 0x1f801024
         regs.GPR.n.t1 = 0x7fffffff
         regs.GPR.n.t2 = 0
         regs.GPR.n.t3 = CODE + 2
@@ -337,6 +350,13 @@ function TestGprBreakpoints:test_faulting_instructions_write_nothing()
     end
     ffi.copy(vector, saved, 20)
     PCSX.invalidateCache()
+end
+
+function TestGprBreakpoints:test_removed()
+    local bp = PCSX.addBreakpoint(T0, 'GprRead', 1, 'reads')
+    bp:remove()
+    bp:setSkipKernel(true)
+    lu.assertFalse(bp:skipsKernel())
 end
 
 function TestGprBreakpoints:test_kernel_filter()
