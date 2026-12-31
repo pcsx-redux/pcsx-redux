@@ -220,10 +220,13 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("keyOnLoop"), 19> ECPKeyOnL
 // Where the walk is in the block: halfwords read in bits 0 to 7, output samples before the
 // first envelope step in 16 to 23. Bit 24 marks the field present, bit 25 a voice about to end.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("readout"), 20> ECPReadout;
+// One more than the level from before the last step, 0 for the same as cachedVol. For a voice that has ended it is only
+// there right after the step that ended it.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("volBefore"), 21> ECPVolBefore;
 typedef Protobuf::Message<TYPESTRING("EnvelopeCheckpoint"), ECPKeyOnCycle, ECPServiceSample, ECPKeyOffCycle, ECPKeyedOn,
                           ECPCachedSample, ECPCachedState, ECPCachedVol, ECPCachedFraction, ECPCachedOn, ECPBlock,
                           ECPLoop, ECPIgnoreLoop, ECPLeft, ECPPos, ECPPitchStep, ECPEnded, ECPUntracked, ECPKeyOnBlock,
-                          ECPKeyOnLoop, ECPReadout>
+                          ECPKeyOnLoop, ECPReadout, ECPVolBefore>
     EnvelopeCheckpoint;
 typedef Protobuf::RepeatedField<EnvelopeCheckpoint, 24, TYPESTRING("envelopeCheckpoint"), 21> EnvelopeCheckpoints;
 
@@ -298,8 +301,11 @@ typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("stopFrom"), 2> SPUStopFrom
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOff"), 3> SPUWasOff;
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("wasOffBefore"), 4> SPUWasOffBefore;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("offCycle"), 5> SPUOffCycle;
+// The voices that have yet to come to a repeat address the CPU has written.
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("loopsWritten"), 6> SPULoopsWritten;
 // A message of their own, because MSVC runs out of heap space on a longer SPU message in a debug build (C1060).
-typedef Protobuf::Message<TYPESTRING("SPULate"), SPULateWrites, SPUStopFrom, SPUWasOff, SPUWasOffBefore, SPUOffCycle>
+typedef Protobuf::Message<TYPESTRING("SPULate"), SPULateWrites, SPUStopFrom, SPUWasOff, SPUWasOffBefore, SPUOffCycle,
+                          SPULoopsWritten>
     SPULate;
 typedef Protobuf::MessageField<SPULate, TYPESTRING("late"), 62> SPULateField;
 

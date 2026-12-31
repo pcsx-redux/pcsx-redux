@@ -302,9 +302,22 @@ class impl final : public SPUInterface {
     // mute bit after the last (SCPH-1001 and 7001).
     unsigned turnsTaken(uint64_t cycle) const { return turnsTakenAt(phaseOf(cycle)); }
     static unsigned turnsTakenAt(unsigned phase) { return std::min<unsigned>((phase + 8) / 24, kAllTurns); }
+    // Within a turn these three come one after the other (SCPH-1001). The voice's bit in EON and the next voice's in
+    // PMON are taken with the rates, and so is ENVX here, whose place is only known to 8 cycles.
+    enum Taken : int { kRatesTaken = 13, kPitchTaken = 21, kVolumeTaken = 29 };
+    static unsigned turnsTakenAt(int phase, Taken what) { return turnsTakenAt(std::max(phase + 16 - what, 0)); }
+    // The cycle for something that goes by turnsTaken(), if it is about one of these.
+    static uint64_t cycleFor(uint64_t cycle, Taken what) { return cycle + 16 - std::min<uint64_t>(what, cycle + 16); }
     // A voice takes its start and repeat address shortly before its turn. For voices 0 and 1 that is at cycles 568
     // and 592 of the sample before, and a later write waits for the next sample (SCPH-1001, 5501 and 7001).
     static bool isAddressLate(uint32_t voice, unsigned phase) { return voice < 2 && phase >= 568 + voice * 24; }
+    // For the others a write before this place counts for the sample it is made in.
+    static bool isAddressEarly(uint32_t voice, unsigned phase) { return voice >= 2 && phase < voice * 24 - 27; }
+    // How many times it has taken them by a cycle.
+    uint64_t addressesTaken(uint32_t voice, uint64_t cycle) const {
+        const unsigned phase = phaseOf(cycle);
+        return cycleToSample(cycle) + (isAddressLate(voice, phase) ? 1 : 0) + (isAddressEarly(voice, phase) ? 0 : 1);
+    }
     unsigned phaseOf(uint64_t cycle) const { return cycle - sampleToCycle(cycleToSample(cycle)); }
     // The last sample of which ENVX and VOLX show the voice's step. A step of the envelope or of a sweep
     // shows from its turn on (SCPH-1001, 5501 and 7001).
@@ -464,6 +477,7 @@ class impl final : public SPUInterface {
     std::vector<ReverbUnit::Write> m_reverbDue;
     void applyLate(const LateWrite &write);
     void applyAddress(int ch, uint32_t r, uint16_t val);
+    void applyAddressBefore(int ch, uint32_t r, uint16_t val);
     void applyLateWrites();
     void flushLateWrites();
     // For a save state: what the mixer goes by until the write counts, and the writes that wait in a loaded one.
@@ -717,6 +731,7 @@ class impl final : public SPUInterface {
         uint64_t cachedSample = 0;
         int32_t cachedState = 0;
         int32_t cachedVol = 0;
+        int32_t volBefore = 0;  // a step earlier
         bool cachedOn = true;
         // The readout, walked alongside the envelope so the walk knows the sample where an end block
         // without repeat stops the voice (AdpcmDecoder). Offsets into SPU RAM.
@@ -730,6 +745,9 @@ class impl final : public SPUInterface {
         int32_t pos = 0;              // 16.16 pitch counter, same as Interpolator
         int32_t pitchStep = 0x10000;  // 16.16 pitch step
         bool endsNext = false;        // AdpcmDecoder::endsNext()
+        // Its last sample again: whether it went to the repeat address, and AdpcmDecoder::loopBeforeFetch().
+        bool jumped = false;
+        uint32_t loopBefore = 0;
         uint64_t readoutSteps = 0;    // samples walked from the envelope's first step on
         bool ended = false;           // an end block without repeat stopped the voice
         uint64_t endStep = 0;         // the first step that is 0 because of it
@@ -745,6 +763,8 @@ class impl final : public SPUInterface {
         uint32_t keyOnLoop = kNoLoop;
         // The sample of the envelope's first step.
         uint64_t firstStep() const { return serviceSample + AdpcmDecoder::kKeyOnSilentSamples; }
+        // The next one to walk.
+        uint64_t next() const { return firstStep() + readoutSteps - lead; }
     };
     EnvelopeCheckpoint m_envelopeCheckpoint[MAXCHAN];
 
@@ -777,11 +797,19 @@ class impl final : public SPUInterface {
     std::array<Started, MAXCHAN> m_started = {};
     bool keysLookedAt(uint64_t cycle) const;
     void readRepeatAddresses();
+    // The cycle after the last write to each repeat address.
+    std::array<uint64_t, MAXCHAN> m_loopWritten = {};
+    // Whether the voice has yet to come to it, and so to what it reads there.
+    bool isLoopWaiting(int ch, uint64_t cycle) const {
+        return m_loopWritten[ch] && addressesTaken(ch, m_loopWritten[ch] - 1) == addressesTaken(ch, cycle);
+    }
     // The repeat address of the voice's next sample, or kNoLoop.
     uint32_t repeatAddress(int ch) const;
     // The sample from which on a voice goes by an address written at `cycle`.
     uint64_t addressTaken(int ch, uint64_t cycle) const {
-        return sampleAfter(cycle) + (isAddressLate(ch, phaseOf(cycle)) ? 1 : 0);
+        const uint64_t after = sampleAfter(cycle);
+        if (isAddressEarly(ch, phaseOf(cycle))) return std::max<uint64_t>(after - 1, 1);
+        return after + (isAddressLate(ch, phaseOf(cycle)) ? 1 : 0);
     }
     void moveKeyOn(int ch, uint64_t cycle);
     void moveLoop(int ch, uint64_t cycle, uint32_t address);
@@ -791,6 +819,7 @@ class impl final : public SPUInterface {
     uint32_t startAddress(int ch) const { return uint32_t(regArea[(ch * 0x10 + 6) >> 1]) << 3; }
     void resetReadoutWalk(int ch);
     bool walkReadout(EnvelopeCheckpoint &cp);
+    void latchHeader(EnvelopeCheckpoint &cp);
 
     void (*cddavCallback)(uint16_t, uint16_t) = 0;
 

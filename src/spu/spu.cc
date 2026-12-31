@@ -369,12 +369,10 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int n) {
                     voice->adpcm.setCurr(voice->adpcm.start());
                     startOverlay(voice);
                 }
-                uint8_t *first = voice->adpcm.curr();
                 if (fetch < AdpcmDecoder::kKeyOnStartReads) {
-                    voice->adpcm.setBlock(first);
+                    voice->adpcm.setBlock(voice->adpcm.curr());
                 } else {
                     voice->adpcm.enterFirstBlock(spuRamBase);
-                    first = voice->adpcm.block();
                 }
                 // These reads raise the interrupt too, three samples before the envelope's first step at
                 // the earliest (SCPH-1001, 5501, 7001). From the third on it is up to readVoice().
@@ -382,9 +380,7 @@ bool PCSX::SPU::impl::synthesizeVoice(int ch, SPUCHAN *voice, int n) {
                     checkVoiceIrq(voice);
                     watchVoiceIrq(voice);
                 }
-                if ((first[1] & 4) && !voice->data.get<Chan::IgnoreLoop>().value) {
-                    voice->adpcm.setLoop(AdpcmDecoder::blockOf(first, spuRamBase));
-                }
+                voice->adpcm.latchHeader(spuRamBase, voice->data.get<Chan::IgnoreLoop>().value);
             }
             // Until the readout starts the voice is where the old note left it, but for the steps it takes.
             if (!voice->adpcm.readoutLeads()) {
