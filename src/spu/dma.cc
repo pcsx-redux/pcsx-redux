@@ -72,7 +72,10 @@ void PCSX::SPU::impl::eventDue() {
         const uint64_t none = m_mixerRunning.load() ? samplesWithoutIrq() : UINT64_MAX;
         m_irqLookCycle = none == UINT64_MAX ? 0 : sampleToCycle(m_mixPos + none);
     }
-    armEvents();
+    // No register changed, so what armEvents() found still holds. Looking for it again from here would put an
+    // address at rest off to a later sample, and with an event in every sample its IRQ9 would never come.
+    if (irqFlagStays()) m_transferIrqCycle = 0;
+    scheduleEvents();
 }
 
 void PCSX::SPU::impl::lookForIrq(uint64_t cycle) {
@@ -89,8 +92,8 @@ void PCSX::SPU::impl::findTransferIrq(uint64_t now) {
     const uint32_t left = m_transfer.left(now);
     const uint32_t from = m_transfer.kind == Transfer::Kind::None ? spuAddr : (m_transfer.end - left * 2);
     const uint32_t distance = ((static_cast<uint32_t>(spuIrq) << 3) - from) & Transfer::kAddressMask;
-    if (distance == 0) {
-        // At rest it has to be there until the sample is over.
+    if (distance == 0 && left == 0) {
+        // At rest it has to be there until the sample is over. With more to move, one voice is enough.
         m_transferIrqCycle = m_transferMatchCycle = sampleToCycle(sampleAfter(Transfer::afterSlots(now, 1)));
         return;
     }

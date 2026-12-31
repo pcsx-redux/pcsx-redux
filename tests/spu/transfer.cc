@@ -423,6 +423,78 @@ TEST_F(SPUTransfer, IRQ9FromATransferByHand) {
     }
 }
 
+// An event of the SPU can come at any time while a transfer is on its way, and a recompiler takes each one late.
+// The IRQ9 comes all the same.
+TEST_F(SPUTransfer, IRQ9FromATransferByHandWhateverTheEvents) {
+    unsigned lost = 0, tries = 0;
+    for (unsigned place = 0; place < c_sample; place += 8) {
+        for (unsigned u = 0; u <= 8; u++) {
+            for (unsigned step : {24, 100, 300, 768}) {
+                ctrl(0);
+                samples(2);
+                write(H_SPUirqAddr, (c_area >> 3) + u);
+                address(c_area + 0x1000);
+                ctrl(0x40);
+                samples(2);
+                address(c_area);
+                put(32);
+                ASSERT_EQ(stat() & 0x40, 0);
+                const uint64_t from = cycle();
+                cycle() = from + place;
+                ctrl(0x50);
+                for (unsigned at = place + step; at < 5 * c_sample; at += step) {
+                    cycle() = from + at;
+                    m_spu->eventDue();
+                }
+                cycle() = from + 5 * c_sample;
+                due();
+                tries++;
+                if (!(stat() & 0x40)) lost++;
+                cycle() = from;
+                samples(6);
+            }
+        }
+    }
+    EXPECT_EQ(lost, 0) << "of " << tries;
+}
+
+// Nor does SPUCNT stop it, written again on the way with IRQ9 still enabled.
+TEST_F(SPUTransfer, IRQ9FromATransferByHandWithSPUCNTWrittenAgain) {
+    unsigned lost = 0, tries = 0;
+    for (unsigned place = 0; place < c_sample; place += 56) {
+        for (unsigned u = 0; u <= 8; u++) {
+            for (unsigned again = 8; again < 2 * c_sample; again += 24) {
+                ctrl(0);
+                samples(2);
+                write(H_SPUirqAddr, (c_area >> 3) + u);
+                address(c_area + 0x1000);
+                ctrl(0x40);
+                samples(2);
+                address(c_area);
+                put(32);
+                ASSERT_EQ(stat() & 0x40, 0);
+                const uint64_t from = cycle();
+                cycle() = from + place;
+                ctrl(0x50);
+                for (const unsigned at : {again, again + 32}) {
+                    cycle() = from + place + at;
+                    due();
+                    ctrl(0x40);
+                }
+                for (unsigned s = 3; s < 7; s++) {
+                    cycle() = from + s * c_sample;
+                    due();
+                }
+                tries++;
+                if (!(stat() & 0x40)) lost++;
+                cycle() = from;
+                samples(8);
+            }
+        }
+    }
+    EXPECT_EQ(lost, 0) << "of " << tries;
+}
+
 // While the flag is up no other IRQ9 comes, so the CPU has nothing to wait for, whatever it writes meanwhile.
 // Only an acknowledge starts it again.
 TEST_F(SPUTransfer, NoEventsWhileTheIRQ9FlagStays) {
