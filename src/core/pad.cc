@@ -203,6 +203,8 @@ class PadsImpl : public PCSX::Pads {
         // Turns the host's pad word into the Densha de GO! controller's. stick is the gamepad's Y axis, when
         // there's a gamepad to read.
         void applyDensha(std::optional<int16_t> stick);
+        // The pad word the guest reads.
+        uint16_t guestButtons() const;
         struct GamepadState {
             bool buttons[SDL_GAMEPAD_BUTTON_COUNT];
             float axes[SDL_GAMEPAD_AXIS_COUNT];  // normalized to [-1, 1] like GLFW reported
@@ -667,6 +669,7 @@ void PadsImpl::Pad::reset() {
     m_currentByte = 0;
     m_data.buttonStatus = 0xffff;
     m_data.overrides = 0xffff;
+    m_denshaKeys = 0xffff;
     lockRumble();
     m_configCommandsUsed = false;
     m_analogButtonUsed = false;
@@ -883,7 +886,7 @@ int PCSX::Pads::denshaStep(int position, uint16_t before, uint16_t now) {
 
 void PadsImpl::Pad::applyDensha(std::optional<int16_t> stick) {
     if (m_activeType != PadType::DenshaDeGo) return;
-    const uint16_t buttons = m_data.buttonStatus;
+    const uint16_t buttons = m_data.buttonStatus & m_data.hostButtons & m_data.touchButtons;
     if (stick) {
         m_denshaPosition = denshaPositionFromAxis(*stick);
     } else {
@@ -895,6 +898,13 @@ void PadsImpl::Pad::applyDensha(std::optional<int16_t> stick) {
     m_denshaFromStick = stick.has_value();
     m_denshaKeys = buttons;
     m_data.buttonStatus = denshaHandleWord(m_denshaPosition, buttons);
+}
+
+uint16_t PadsImpl::Pad::guestButtons() const {
+    const uint16_t buttons = m_data.buttonStatus & m_data.overrides;
+    // applyDensha has already turned these into the handle and its buttons.
+    if (m_activeType == PadType::DenshaDeGo) return buttons;
+    return buttons & m_data.hostButtons & m_data.touchButtons;
 }
 
 void PadsImpl::Pad::getButtons() {
@@ -1066,8 +1076,8 @@ bool PadsImpl::startPoll(Port port, uint8_t address, uint8_t& reply) {
     tap.present = hasMultitap(port);
     if (!tap.present) {
         if (address != 1 || !connected) return false;
-        pad.getButtons();
         pad.m_data.hostButtons = shmDisplay ? shmDisplay->hostPad(index) : 0xffff;
+        pad.getButtons();
         reply = pad.startPoll();
         return true;
     }
@@ -1075,8 +1085,8 @@ bool PadsImpl::startPoll(Port port, uint8_t address, uint8_t& reply) {
     if (address < 1 || address > 4) return false;
     tap.connected[0] = connected;
     if (tap.connected[0]) {
-        pad.getButtons();
         pad.m_data.hostButtons = shmDisplay ? shmDisplay->hostPad(index) : 0xffff;
+        pad.getButtons();
     }
     for (unsigned slot = 1; slot < 4; slot++) {
         uint16_t buttons = 0xffff;
@@ -1329,7 +1339,7 @@ uint8_t PadsImpl::Pad::startPoll() {
 
 uint8_t PadsImpl::Pad::read() {
     const PadData& pad = m_data;
-    uint16_t buttonStatus = pad.buttonStatus & pad.overrides & pad.hostButtons & pad.touchButtons;
+    uint16_t buttonStatus = guestButtons();
     if (!m_settings.get<SettingConnected>() && !m_hostConnected) {
         m_bufferLen = 0;
         return 0xff;
@@ -1966,12 +1976,8 @@ void PadsImpl::setLua(PCSX::Lua L) {
                 if (!L.isnumber(1)) {
                     return L.error("Invalid argument to getButton");
                 }
-                auto buttons = m_pads[pad].m_data.buttonStatus;
-                auto overrides = m_pads[pad].m_data.overrides;
-                auto hostButtons = m_pads[pad].m_data.hostButtons;
-                auto touchButtons = m_pads[pad].m_data.touchButtons;
                 unsigned button = L.checknumber(1);
-                L.push(((overrides & buttons & hostButtons & touchButtons) & (1 << button)) == 0);
+                L.push((m_pads[pad].guestButtons() & (1 << button)) == 0);
                 return 1;
             },
             -1);
