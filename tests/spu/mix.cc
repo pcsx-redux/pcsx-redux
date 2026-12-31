@@ -1173,6 +1173,28 @@ TEST_F(SPUMix, ARateWrittenBeforeTheStepShows) {
     }
     EXPECT_GT(steps, 10);
     EXPECT_GT(ends, 0);
+    // A level below 0, which a write to ENVX can give.
+    for (const uint16_t level : {0x9000, 0xffff}) {
+        playLevel(c_voice);
+        write(base + 8, 0x7fff);
+        mix(20);
+        write(base + 12, level);
+        mix(2);
+        auto& cycle = m_emulator->m_cpu->m_regs.cycle;
+        const auto from = cycle;
+        cycle = from + 372;
+        const int before = m_spu->readRegister(base + 12);
+        EXPECT_GT(before, 0x7fff);
+        cycle = from + 373;
+        write(base + 8, 0x7fff);
+        cycle = from + 374;
+        m_spu->save(*state);
+        m_spu->load(*state);
+        cycle = from + 375;
+        EXPECT_EQ(m_spu->readRegister(base + 12), before);
+        cycle = from;
+        mix(20);
+    }
 }
 
 // A sweep that is written after VOLX has shown the step of its sample, and before the voice takes it, has that step

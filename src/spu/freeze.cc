@@ -598,7 +598,7 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
             cp.cachedState = in.get<SaveStates::ECPCachedState>().value;
             cp.cachedVol = cp.volBefore = in.get<SaveStates::ECPCachedVol>().value;
             const uint32_t volBefore = in.get<SaveStates::ECPVolBefore>().value;
-            if (volBefore) cp.volBefore = (volBefore - 1) & 0x7fff;
+            if (volBefore) cp.volBefore = static_cast<int16_t>(volBefore - 1);
             cp.cachedOn = in.get<SaveStates::ECPCachedOn>().value;
             cp.block = offset(in.get<SaveStates::ECPBlock>().value, 0);
             cp.loop = offset(in.get<SaveStates::ECPLoop>().value, 0);
@@ -677,7 +677,7 @@ void PCSX::SPU::impl::saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &c
         out.get<SaveStates::ECPCachedState>().value = cp.cachedState;
         out.get<SaveStates::ECPCachedVol>().value = cp.cachedVol;
         const bool over = cp.ended && cp.cachedSample > cp.endStep + 1;
-        out.get<SaveStates::ECPVolBefore>().value = over ? 0 : cp.volBefore + 1;
+        out.get<SaveStates::ECPVolBefore>().value = over ? 0 : uint32_t(uint16_t(cp.volBefore)) + 1;
         out.get<SaveStates::ECPCachedOn>().value = cp.cachedOn;
         out.get<SaveStates::ECPBlock>().value = cp.block;
         out.get<SaveStates::ECPLoop>().value = cp.loop;
