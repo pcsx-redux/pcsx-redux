@@ -128,6 +128,8 @@ export async function startChrome(bundle, { isolated = true, flags = [] } = {}) 
     // Called with each line the page logs, and with what went wrong if the page or the emulator died.
     onLine: () => {},
     onDeath: () => {},
+    // Called with every other DevTools event and what comes with it.
+    onEvent: () => {},
     async load(args, files, query = '', script = '') {
       next = { args, files, script };
       await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/${query}` });
@@ -161,6 +163,8 @@ export async function startChrome(bundle, { isolated = true, flags = [] } = {}) 
       const line = params.args.map((arg) => arg.value ?? arg.description ?? '').join(' ');
       self.onLine(line);
       if (/Aborted\(|RuntimeError/.test(line)) self.onDeath('The emulator aborted.');
+    } else {
+      self.onEvent(method, params);
     }
   };
   await send('Runtime.enable');

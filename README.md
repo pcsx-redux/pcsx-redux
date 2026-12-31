@@ -183,7 +183,7 @@ Playing:
 - Recompilers for x86-64, arm64 and WebAssembly, and an interpreter.
 - A software renderer, which is the default, and an OpenGL one, still marked as alpha. OpenGL adds antialiasing. Both have linear filtering, wireframe drawing, 4:3 and 16:9 output, and output shaders you can edit in the program, with crt-lottes built in.
 - Disc images: bin/cue, iso, img with ccd, mds, toc, pbp, cbin and ecm. The sbi and sub files that copy-protected games need are read too, and so are PPF patches. All of it can be in a zip archive; with several discs in it, File > Discs switches between them during the game.
-- Digital, analog and DualShock controllers with rumble, and the PlayStation Mouse, played with any gamepad SDL knows, the keyboard or a mouse.
+- Digital, analog and DualShock controllers with rumble, and the PlayStation Mouse, played with any gamepad SDL knows, the keyboard or a mouse. The one-handle Densha de GO! controller too, with a gamepad's stick or two keys for the handle.
 - Memory cards, with a manager to copy and move saves, and to import and export cards. A PocketStation can take the place of a card (experimental).
 - Save states with thumbnails, rewind (off by default), and link cable play [over the network](https://pcsx-redux.consoledev.net/sio1_networking/).
 - [OpenBIOS](https://pcsx-redux.consoledev.net/openbios/), a free BIOS, is included, so no BIOS dump is needed to start.

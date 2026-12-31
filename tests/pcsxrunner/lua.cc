@@ -273,6 +273,9 @@ TEST(LuaPadAnalogButton, Interpreter) {
     EXPECT_EQ(invoker.invoke(), 0);
 }
 TEST(LuaPCWrite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcwrite"), 0); }
+TEST(LuaCop0Breakpoints, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.cop0-breakpoints"), 0); }
+TEST(LuaCop0Breakpoints, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.cop0-breakpoints"), 0); }
+TEST(LuaGprBreakpoints, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpr-breakpoints"), 0); }
 TEST(LuaSaveStateBranchSlot, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-branchslot"), 0); }
 TEST(LuaSaveStateSIOFifo, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-sio-fifo"), 0); }
 TEST(LuaSaveStateSPUCnt, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-spucnt"), 0); }

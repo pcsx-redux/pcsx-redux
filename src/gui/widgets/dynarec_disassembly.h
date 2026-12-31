@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "core/r3000a.h"
+#include "support/settings.h"
 
 namespace PCSX {
 class GUI;
@@ -64,13 +65,17 @@ class HostCodeListing {
 
 class Disassembly {
   public:
-    Disassembly(bool& show) : m_show(show) {}
+    typedef Setting<bool, TYPESTRING("Mono"), true> Mono;
+    typedef Settings<Mono> ViewSettings;
+
+    Disassembly(bool& show, ViewSettings& view) : m_show(show), m_view(view) {}
     void draw(GUI*, const char*);
     bool& m_show;
 
   private:
     HostCodeListing m_listing;
-    bool m_mono = true;
+    ViewSettings& m_view;
+    bool& m_mono = m_view.get<Mono>().value;
     bool m_showError = false;
 
     void disassembleBuffer();

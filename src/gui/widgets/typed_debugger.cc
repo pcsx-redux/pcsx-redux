@@ -168,8 +168,9 @@ static void writeCode(const void* code, size_t size, uint32_t address) {
     PCSX::g_emulator->m_cpu->invalidateCache();
 }
 
-PCSX::Widgets::TypedDebugger::TypedDebugger(bool& show, std::vector<std::string>& favorites)
+PCSX::Widgets::TypedDebugger::TypedDebugger(bool& show, ViewSettings& view, std::vector<std::string>& favorites)
     : m_show(show),
+      m_view(view),
       m_listener(g_system->m_eventBus),
       m_importDataTypesFileDialog(l_("Import data types"), favorites),
       m_importFunctionsFileDialog(l_("Import functions"), favorites) {

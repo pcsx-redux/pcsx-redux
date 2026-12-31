@@ -64,6 +64,25 @@ TEST(MipsTest, StoreInstruction) {
     EXPECT_EQ(swInstr.imm(), 4);
 }
 
+// swl and swr of $a1 at k($a0): the word each leaves over 44332211h, as the console does.
+TEST(MipsTest, UnalignedStores) {
+    static const uint32_t expected[2][4] = {
+        {0x443322aa, 0x4433aabb, 0x44aabbcc, 0xaabbccdd},
+        {0xaabbccdd, 0xbbccdd11, 0xccdd2211, 0xdd332211},
+    };
+    Mips::GPRRegs gpr = {};
+    gpr.n.a0 = 0x80100000;
+    gpr.n.a1 = 0xaabbccdd;
+    for (unsigned right = 0; right < 2; right++) {
+        for (unsigned k = 0; k < 4; k++) {
+            Instruction instr((right ? 0xb8850000 : 0xa8850000) | k);
+            EXPECT_EQ(instr.mnemonic(), right ? Instruction::SWR : Instruction::SWL);
+            const uint32_t merged = (0x44332211 & ~instr.getStoreMask(gpr)) | instr.getValueToStore(gpr, nullptr);
+            EXPECT_EQ(merged, expected[right][k]) << (right ? "swr " : "swl ") << k;
+        }
+    }
+}
+
 TEST(MipsTest, BranchInstruction) {
     Instruction beqInstr(0x112a0003);  // beq $t1, $t2, 3
     EXPECT_EQ(beqInstr.mnemonic(), Instruction::BEQ);

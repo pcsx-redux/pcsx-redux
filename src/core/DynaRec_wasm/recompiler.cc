@@ -291,7 +291,7 @@ bool DynaRecCPU::usable() const {
 // No load, branch or GTE write left in flight, kernel mode, and memory rather than the i-cache behind
 // the loads and stores.
 bool DynaRecCPU::atPlainInstruction() const {
-    if (m_nextIsDelaySlot | m_nextIsBranchSlot | m_pendingSWInt) return false;
+    if (m_nextIsDelaySlot | m_nextIsBranchSlot | (m_afterInstruction != 0)) return false;
     if (m_gtePendingCount) return false;
     const auto& loads = m_delayedLoadInfo;
     if (loads[0].active | loads[1].active | loads[0].pcActive | loads[1].pcActive) return false;
@@ -492,6 +492,8 @@ void DynaRecCPU::execBlocks() {
             InterceptBIOS<true>(m_regs.pc);
             return;
         }
+        // A COP0 breakpoint stops in the middle of a block.
+        if (!PCSX::g_system->running()) return;
     }
     m_compiledRuns = false;
     if (!cop0Armed()) execBlock<false, false>();

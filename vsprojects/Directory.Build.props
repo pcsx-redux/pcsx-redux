@@ -1,0 +1,7 @@
+<Project>
+  <!-- The 64-bit compiler. The 32-bit one runs out of memory on sstate.cc in a debug build. This has to be known
+       before Microsoft.Cpp.props picks the tools, so it can't be in common.props. -->
+  <PropertyGroup>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+  </PropertyGroup>
+</Project>

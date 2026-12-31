@@ -119,9 +119,12 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     // How many exceptions there were since the last taken branch. A handler that raises one itself starts over
     // without reaching a branch, so the second one ends the block.
     uint32_t m_exceptionsInBlock = 0;
-    // A software interrupt raised in a branch slot is taken once the slot completes, at the next
-    // instruction in execution order, with BD clear.
-    bool m_pendingSWInt = false;
+    // What is left to do once the current instruction completes. One variable, so that the common case is one test.
+    // A software interrupt raised in a branch slot is taken once the slot completes, at the next instruction in
+    // execution order, with BD clear. A COP0 breakpoint which paused stops the block.
+    static constexpr uint8_t c_testSWInt = 1;
+    static constexpr uint8_t c_stopBlock = 2;
+    uint8_t m_afterInstruction = 0;
     bool exception(Exception e, bool bd, bool cop0 = false) {
         return exception(static_cast<std::underlying_type<Exception>::type>(e) << 2, bd, cop0);
     }
@@ -337,6 +340,7 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     /* Moves between GPR and COPx */
     void psxMFC0(uint32_t code);
     void psxMTC0(uint32_t code);
+    void checkCop0Breakpoints(uint32_t code, uint32_t value);
     void psxMFC2(uint32_t code);
     void psxCFC2(uint32_t code);
 
@@ -544,7 +548,7 @@ inline void InterpretedCPU::doBranch(uint32_t target, bool fromLink) {
 template <bool debug, bool trace, bool detached, bool bare>
 inline bool InterpretedCPU::execBlock() {
     bool blockEnded = false;
-    bool stackTripped = false;
+    bool stopBlock = false;
     if constexpr (!bare) followBusTiming();
     do {
         if (m_nextIsDelaySlot) {
@@ -598,9 +602,9 @@ inline bool InterpretedCPU::execBlock() {
                 m_stackBounds.lastSP = sp;
                 if ((sp < m_stackBounds.low) || (sp > m_stackBounds.high)) {
                     stackBoundsViolation(pc, sp);
-                    stackTripped = true;
+                    stopBlock = true;
                 } else if (PCSX::g_emulator->m_mem->m_psyqoHeapMetadata != 0) {
-                    stackTripped = checkHeapAgainstStack(pc);
+                    stopBlock = checkHeapAgainstStack(pc);
                 }
             }
         }
@@ -614,9 +618,11 @@ inline bool InterpretedCPU::execBlock() {
             delayedLoad.fromLink = false;
         }
         m_inBranchSlot = false;
-        if (m_pendingSWInt) {
-            m_pendingSWInt = false;
-            psxTestSWInts();
+        if (m_afterInstruction) [[unlikely]] {
+            const uint8_t todo = m_afterInstruction;
+            m_afterInstruction = 0;
+            if (todo & c_testSWInt) psxTestSWInts();
+            if (todo & c_stopBlock) stopBlock = true;
         }
         if (m_inDelaySlot || (m_exceptionsInBlock > 1)) {
             m_inDelaySlot = false;
@@ -649,7 +655,7 @@ inline bool InterpretedCPU::execBlock() {
         if constexpr (debug || detached) break;
         // Stop on the offending instruction, as a breakpoint would: the paused cpu then sits right
         // after it, and nothing further in the block can report again.
-        if (stackTripped) [[unlikely]]
+        if (stopBlock) [[unlikely]]
             break;
         // A load or a store can reach a script or a command that switches on what a bare block leaves out.
         if constexpr (bare) {
