@@ -108,6 +108,8 @@
         .frame:fullscreen #pad :is(.select, .menu, .start) b { font-size:calc(var(--u) * .22); }
       }
       details { margin-top:1rem; color:#8b9299; }
+      #saves li { margin:.35rem 0; }
+      #saves li button { margin-left:.6rem; }
       code { color:#b9bfc6; overflow-wrap:anywhere; }
       textarea { width:100%; box-sizing:border-box; background:#0f1113; color:#b9bfc6; border:1px solid #2c3136;
                  font:12px/1.4 ui-monospace,monospace; }
@@ -172,6 +174,14 @@
           <div class="single start"><b data-bit="3">START</b></div>
         </div>
       </div>
+
+      <details id="saves"><summary>Save states and memory cards</summary>
+        <p>This browser keeps them for this page, and loses them when its site data is cleared. Save them to files to
+          keep them, or to use them on another computer.</p>
+        <ul></ul>
+        <button type="button" id="addStates" disabled>Add save states...</button>
+        <p>A save state goes with the disc it was made on, so load that disc first. F2 loads the quick save.</p>
+      </details>
 
       <details><summary>Log</summary>
         <textarea id="output" rows="10"></textarea>
@@ -390,6 +400,7 @@
           document.addEventListener('fullscreenchange', settle);
           document.addEventListener('fullscreenerror', settle);
           touchPad();
+          listSaves();
           // Files picked or dropped while the runtime was still loading are opened now.
           window.pcsxReady = true;
           (window.pcsxPending || []).splice(0).forEach((pending) => loadFiles(...pending));
@@ -1436,6 +1447,100 @@
             Module.ccall('pcsxOpenFile', null, ['string'], [first]);
           })
           .catch((e) => loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message));
+      }
+      // The list of what the emulator keeps, with a way out of the browser and back in for each.
+      function listSaves() {
+        var box = document.getElementById('saves'), list = box.querySelector('ul'), shown;
+        var call = (name, type, ...args) => Module.ccall(name, type, args.map((a) => typeof a), args);
+        // Slots are numbered, slot 0 being the one of F1 and F2. States with a name are in a directory for each game,
+        // and their files get both names.
+        var states = () => {
+          var root = call('pcsxGetSaveStateDir', 'string'), found = [];
+          var add = (path, file, label) => found.push({ path, file, label, ...FS.stat(path) });
+          for (var name of FS.readdir(root)) {
+            var path = root + '/' + name, slot = name.match(/^(.+)\.sstate(\d+)$/);
+            if (slot) add(path, name, slot[1] + (slot[2] === '0' ? ', quick save' : ', slot ' + slot[2]));
+            else if (name.endsWith('.sstate')) add(path, name, name.slice(0, -7));
+            else if (!name.startsWith('.') && FS.isDir(FS.stat(path).mode))
+              for (var inside of FS.readdir(path).filter((f) => f.endsWith('.sstate')))
+                add(path + '/' + inside, name + ' - ' + inside, name + ', ' + inside.slice(0, -7));
+          }
+          return found.sort((a, b) => a.label.localeCompare(b.label));
+        };
+        // Where a file with one of the names above goes. Browsers number a second download of the same name.
+        var placeOf = (file) => {
+          var root = call('pcsxGetSaveStateDir', 'string') + '/';
+          var slot = file.match(/^(.+?)(?: ?\(\d+\))?(\.sstate\d+)$/), named = file.match(/^(.+?) - (.+\.sstate)$/);
+          return slot ? root + slot[1] + slot[2] : named ? root + named[1] + '/' + named[2] : root + file;
+        };
+        var button = (text, act) => {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = text;
+          b.addEventListener('click', act);
+          return b;
+        };
+        var save = (path, name) => {
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([FS.readFile(path)]));
+          a.download = name;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        };
+        var pick = (multiple, act) => {
+          var input = document.createElement('input');
+          input.type = 'file';
+          input.multiple = multiple;
+          input.addEventListener('change', async () => {
+            document.getElementById('loadError')?.remove();
+            for (var file of input.files) {
+              try {
+                await act(file.name, new Uint8Array(await file.arrayBuffer()));
+              } catch (e) {
+                loadFailed('Could not add ' + file.name + ': ' + e.message);
+              }
+            }
+            show();
+          });
+          input.click();
+        };
+        var show = () => {
+          var cards = [1, 2].map((card) => ({ card, path: call('pcsxGetMemoryCardPath', 'string', card) }));
+          var found = states(), now = JSON.stringify([cards, found.map((s) => [s.path, s.size, +s.mtime])]);
+          if (now === shown) return;
+          shown = now;
+          list.replaceChildren(...cards.map(({ card, path }) => {
+            var item = document.createElement('li');
+            item.append('Memory card ' + card, button('Save to a file', () => save(path, 'memcard' + card + '.mcd')),
+                        button('Replace...', () => pick(false, (name, data) => {
+                          if (!confirm('Replace everything on memory card ' + card + ' with ' + name + '?')) return;
+                          var copy = '/tmp/card';
+                          FS.writeFile(copy, data);
+                          var done = call('pcsxReplaceMemoryCard', 'boolean', card, copy);
+                          FS.unlink(copy);
+                          if (!done) throw new Error('it is not a memory card image');
+                        })));
+            return item;
+          }), ...found.map(({ path, file, label, size, mtime }) => {
+            var item = document.createElement('li');
+            item.append(label + ' (' + mtime.toLocaleString() + ', ' + Math.ceil(size / 1024) + ' KB)',
+                        button('Save to a file', () => save(path, file)));
+            return item;
+          }));
+        };
+        var add = document.getElementById('addStates');
+        add.disabled = false;
+        add.addEventListener('click', () => pick(true, (name, data) => {
+          if (!/\.sstate\d*$/.test(name)) throw new Error('the name of a save state ends in .sstate, or .sstate and a number');
+          var path = placeOf(name);
+          if (FS.analyzePath(path).exists && !confirm('There is a save state ' + name + ' already. Replace it?')) return;
+          FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
+          FS.writeFile(path, data);
+        }));
+        // The emulator writes them at any time.
+        setInterval(() => box.open && show(), 1000);
+        box.addEventListener('toggle', () => box.open && show());
+        if (box.open) show();
       }
       // As an installed app: links to this page and files from the system come to the window that is there.
       // Nothing takes the place of a program without asking.

@@ -134,6 +134,8 @@ export async function startChrome(bundle, { isolated = true, flags = [] } = {}) 
       next = { args, files, script };
       await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/${query}` });
     },
+    // Where the pages are.
+    origin: `http://127.0.0.1:${server.address().port}`,
     // A DevTools command, for what the methods here don't cover.
     send,
     // The value of an expression in the page.
