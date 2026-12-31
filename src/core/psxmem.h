@@ -397,6 +397,11 @@ class Memory {
     bool isolatedLoad(uint32_t address) const;
     bool isolatedStore(uint32_t address) const;
     void writeIsolated(uint32_t address, uint32_t value);
+    // The bodies of read8 to read32 and write8 to write32.
+    template <typename T>
+    T read(uint32_t address, ReadType readType);
+    template <typename T>
+    void write(uint32_t address, uint32_t value, bool guest);
     void fillScratchpad(uint32_t address);
     // With DS set and RAM clear the scratchpad's memory works as a data cache whose tag never matches
     // main RAM: every cached load from RAM misses, and fills one scratchpad word, the one picked by
