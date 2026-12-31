@@ -4,8 +4,8 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 # 
 # Translators:
-# Rix, 2026
 # Daniel Nylander <po@danielnylander.se>, 2026
+# Rix, 2026
 # 
 #, fuzzy
 msgid ""
@@ -13,7 +13,7 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "PO-Revision-Date: 2021-03-27 04:53+0000\n"
-"Last-Translator: Daniel Nylander <po@danielnylander.se>, 2026\n"
+"Last-Translator: Rix, 2026\n"
 "Language-Team: Swedish (https://app.transifex.com/grumpycoders/teams/99251/sv/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -941,7 +941,7 @@ msgstr "Okänd 8-bitarskrivning i EXP1/PIO: %8.8lx\n"
 msgid "The dynarec does not check the stack bounds the guest has set.\n"
 msgstr ""
 "Den dynamiska kompilatorn kontrollerar inte stackgränserna som gästen har "
-"angett.\\n"
+"angett.\n"
 
 #: src/core/psxemulator.cc:501 src/core/r3000a.cc:67
 #, c-format
@@ -1799,8 +1799,8 @@ msgid ""
 "DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling [Dynarec CPU]\n"
 "in Configuration->Emulation first."
 msgstr ""
-"DynaRec-disassembleraren är inte tillgänglig i tolkat CPU-läge. Aktivera "
-"[Dynarec CPU]\\ni Configuration->Emulation först."
+"DynaRec-disassembleraren är inte tillgänglig i tolkat CPU-läge. Aktivera [Dynarec CPU]\n"
+"i Configuration->Emulation först."
 
 #: src/gui/gui-menubar.cc:283
 msgid "Show CPU Trace"
@@ -3645,10 +3645,12 @@ msgid ""
 "The dynarec core isn't available for all CPUs, so\n"
 "this setting may not have any effect for you."
 msgstr ""
-"Aktiverar CPU-kärnan med dynamisk kompilering.\\nDen är betydligt snabbare "
-"än den tolkade processorn,\\nmen fungerar sämre med felsökaren.\\nÄndringen "
-"träder i kraft omedelbart.\\nKärnan för dynamisk kompilering finns inte för "
-"alla processorer, så\\ninställningen kanske inte har någon effekt för dig."
+"Aktiverar CPU-kärnan med dynamisk kompilering.\n"
+"Den är betydligt snabbare än den tolkade processorn,\n"
+"men fungerar sämre med felsökaren.\n"
+"Ändringen träder i kraft omedelbart.\n"
+"Kärnan för dynamisk kompilering finns inte för alla processorer, så\n"
+"inställningen kanske inte har någon effekt för dig."
 
 #: src/gui/widgets/emulation-config.cc:79
 msgid "8MB"
@@ -3733,9 +3735,10 @@ msgid ""
 "instruction. Interpreter only. It can change the\n"
 "timing of games."
 msgstr ""
-"Modellerar instruktionernas kostnad i maskinvaran: i-cache\\nmissar, "
-"läsningar och skrivningar i stället för en fast kostnad per\\ninstruktion. "
-"Endast tolken. Det kan ändra\\nspelens timing."
+"Modellerar instruktionernas kostnad i maskinvaran: i-cache\n"
+"missar, läsningar och skrivningar i stället för en fast kostnad per\n"
+"instruktion. Endast tolken. Det kan ändra\n"
+"spelens timing."
 
 #: src/gui/widgets/emulation-config.cc:112
 msgid "2MB VRAM"
