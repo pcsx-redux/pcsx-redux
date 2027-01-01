@@ -1634,7 +1634,7 @@ msgstr "Plats {}"
 
 #: src/gui/gui-menubar.cc:87
 msgid "Show named save states"
-msgstr "Visa namngivna sparlägen"
+msgstr "Visa namngivna sparade tillstånd"
 
 #: src/gui/gui-menubar.cc:92
 msgid "Save global state"
@@ -1642,11 +1642,11 @@ msgstr "Spara globalt tillstånd"
 
 #: src/gui/gui-menubar.cc:94
 msgid "Load state slots"
-msgstr "Läs in från tillståndsplatser"
+msgstr "Läs in sparade tillstånd"
 
 #: src/gui/gui-menubar.cc:97
 msgid "Quick-load slot"
-msgstr "Snabbinläsningsplats"
+msgstr "Plats för snabb inläsning"
 
 #: src/gui/gui-menubar.cc:128
 msgid "Load global state"
