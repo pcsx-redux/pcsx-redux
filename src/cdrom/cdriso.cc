@@ -196,7 +196,6 @@ ssize_t PCSX::CDRIso::cdread_compressed(IO<File> f, unsigned int base, void *des
     m_compr_img->current_block = block;
 
 finish:
-    if (dest != m_cdbuffer)  // copy avoid HACK
         memcpy(dest, m_compr_img->buff_raw[m_compr_img->sector_in_blk], IEC60908b::FRAMESIZE_RAW);
     return IEC60908b::FRAMESIZE_RAW;
 }
@@ -220,13 +219,7 @@ ssize_t PCSX::CDRIso::cdread_2048(IO<File> f, unsigned int base, void *dest_, in
     return ret;
 }
 
-uint8_t *PCSX::CDRIso::getBuffer() {
-    if (m_useCompressed) {
-        return m_compr_img->buff_raw[m_compr_img->sector_in_blk] + 12;
-    } else {
-        return m_cdbuffer + 12;
-    }
-}
+uint8_t* PCSX::CDRIso::getBuffer() { return m_cdbuffer + 12; }
 
 void PCSX::CDRIso::printTracks() {
     for (int i = 1; i <= m_numtracks; i++) {
@@ -260,7 +253,6 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
     m_multifile = false;
     int32_t ecmSectors = 0;
 
-    m_useCompressed = false;
     m_cdimg_read_func = &CDRIso::cdread_normal;
 
     for (auto &i : m_ti) {
@@ -279,11 +271,9 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
     // TODO Is it possible that cue/ccd+ecm? otherwise use else if below to supressn extra checks
     if (handlepbp(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
         PCSX::g_system->printf("[pbp]");
-        m_useCompressed = true;
         m_cdimg_read_func = &CDRIso::cdread_compressed;
     } else if (handlecbin(reinterpret_cast<const char *>(m_isoPath.string().c_str()))) {
         PCSX::g_system->printf("[cbin]");
-        m_useCompressed = true;
         m_cdimg_read_func = &CDRIso::cdread_compressed;
     } else if ((handleecm(reinterpret_cast<const char *>(m_isoPath.string().c_str()), m_cdHandle,
                           m_numtracks == 0 ? &ecmSectors : nullptr))) {
@@ -369,7 +359,6 @@ void PCSX::CDRIso::close() {
     m_ti[1].type = TrackType::CLOSED;
 
     memset(m_cdbuffer, 0, sizeof(m_cdbuffer));
-    m_useCompressed = false;
     // ECM LUT
     free(m_ecm_savetable);
     m_ecm_savetable = nullptr;

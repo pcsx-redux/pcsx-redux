@@ -368,6 +368,26 @@ TEST_F(DiscImage, PbpReadsItsSectors) {
     }
 }
 
+// What the console gets goes through readTrack and getBuffer, in compressed images too.
+TEST_F(DiscImage, PpfOfACompressedImage) {
+    const uint32_t data = 24 + 3 * 4;
+    const uint32_t stored = 0x80000000;
+    write("disc.ppf", "PPF10" + std::string(1, '\0') + std::string(50, ' ') + le32(2352 + 100) + "\x01\xaa");
+    const auto cbin = write("disc.cbn", ciso(2 * 2352, 2352) + le32(data | stored) + le32((data + 2352) | stored) +
+                                            le32(data + 2 * 2352) + sectors(2));
+    for (const auto& image : {write("disc.bin", sectors(2)), cbin}) {
+        SCOPED_TRACE(image.string());
+        PCSX::CDRIso iso(image);
+        for (unsigned i = 0; i < 2; i++) {
+            ASSERT_TRUE(iso.readTrack(MSF(150)));
+            EXPECT_EQ(iso.getBuffer()[100 - 12], 0);
+            ASSERT_TRUE(iso.readTrack(MSF(151)));
+            EXPECT_EQ(iso.getBuffer()[99 - 12], 1);
+            EXPECT_EQ(iso.getBuffer()[100 - 12], 0xaa);
+        }
+    }
+}
+
 // A plain image has no end of file marks in its sectors, so a file of unknown size has none to find.
 TEST_F(DiscImage, FileWithoutAnEndMark) {
     auto iso = std::make_shared<PCSX::CDRIso>(write("disc.iso", std::string(32 * 2048, '\x41')));
@@ -398,7 +418,6 @@ TEST_F(DiscImage, SectorThatCanNotBeRead) {
     EXPECT_EQ(file.read(buffer, 16), -1);
 }
 
-// A volume descriptor whose root directory has the given size, and whatever is at sector 20 as its contents.
 TEST_F(DiscImage, DirectoryWithAnImpossibleSize) {
     for (uint32_t size : {0xffffffffu, 0x7fffffffu}) {
         for (char fill : {'\0', '\1'}) {
