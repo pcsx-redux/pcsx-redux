@@ -5655,7 +5655,7 @@ msgstr "Aktivera SIO1-klient"
 #. typed into the hostname field.
 #: src/gui/widgets/network.cc:205
 msgid "SIO1 Client Host"
-msgstr "SIO1-klientvärd"
+msgstr "Värd för SIO1-klient"
 
 #: src/gui/widgets/network.cc:208
 msgid "SIO1 Client Port"
@@ -5809,7 +5809,7 @@ msgstr "Färgväljare för rutnät"
 
 #: src/gui/widgets/ram-viewer.cc:579
 msgid "RAM Shader Editor"
-msgstr "RAM-skuggprogramredigerare"
+msgstr "Redigerare för RAM-skuggprogram"
 
 #: src/gui/widgets/registers.cc:55
 msgid "Outside the kernel. The Breakpoints window has more options."
@@ -5847,7 +5847,7 @@ msgstr "Pausa vid skrivning"
 #: src/gui/widgets/registers.cc:122
 #, c++-format
 msgid "load: {} <- {:08x}"
-msgstr "läs in: {} <- {:08x}"
+msgstr "läs: {} <- {:08x}"
 
 #: src/gui/widgets/registers.cc:123
 msgid "Still in flight: the next step writes it to the register."
@@ -5861,7 +5861,7 @@ msgstr "gren: -> {:08x}"
 
 #: src/gui/widgets/registers.cc:127
 msgid "Taken after the next step, which is its delay slot."
-msgstr "Utförs efter nästa steg, som är dess fördröjningsplats."
+msgstr "Grenen tas efter nästa steg, som är dess fördröjningsinstruktion."
 
 #: src/gui/widgets/registers.cc:236 src/gui/widgets/registers.cc:332
 msgid "Show fixed point"
@@ -5891,8 +5891,8 @@ msgstr "Tillbaka"
 #, c-format
 msgid "%zu scopes held, %llu lost to buffer overruns, %u cycles per 16 lines"
 msgstr ""
-"%zu mätningar sparade, %llu förlorades vid buffertöverspill, %u cykler per "
-"16 rader"
+"%zu mätningar sparade, %llu förlorades när bufferten blev full, %u cykler "
+"per 16 rader"
 
 #: src/gui/widgets/scope_profiler.cc:195
 msgid "Waiting for vsyncs..."
