@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <memory>
 #include <optional>
 
 #include "core/alloc-tracker.h"
@@ -618,6 +619,16 @@ std::string PCSX::SaveStates::save() {
     state.serialize(&slice);
     return slice.finalize();
 }
+
+struct PCSX::SaveStates::Snapshot::Contents {
+    SaveState state = constructSaveState();
+};
+
+PCSX::SaveStates::Snapshot::Snapshot() : m_contents(std::make_unique<Contents>()) {}
+PCSX::SaveStates::Snapshot::~Snapshot() = default;
+
+void PCSX::SaveStates::Snapshot::capture() { SaveStates::capture(m_contents->state); }
+void PCSX::SaveStates::Snapshot::restore() { SaveStates::restore(m_contents->state); }
 
 void PCSX::SaveStates::capture(SaveState& state) {
     LoadInFlightExport loadInFlight;

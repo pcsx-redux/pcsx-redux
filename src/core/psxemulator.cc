@@ -47,7 +47,7 @@
 #include "core/sio1-server.h"
 #include "core/sio1.h"
 #include "core/spulogger.h"
-#include "core/sstate.h"
+#include "core/sstate-api.h"
 #include "core/web-server.h"
 #include "gpu/soft/interface.h"
 #include "lua/compressionffi.h"
@@ -70,19 +70,19 @@ struct PCSX::Emulator::RewindRing {
     // front() is the oldest snapshot, back() the most recent. Entries popped off the ring are
     // parked in m_spare and reused, so steady-state capture does not reallocate the messages.
     struct Entry {
-        std::unique_ptr<SaveStates::SaveState> state;
+        std::unique_ptr<SaveStates::Snapshot> state;
         uint64_t cycle;
     };
     std::deque<Entry> m_states;
-    std::vector<std::unique_ptr<SaveStates::SaveState>> m_spare;
+    std::vector<std::unique_ptr<SaveStates::Snapshot>> m_spare;
 
-    std::unique_ptr<SaveStates::SaveState> acquire() {
+    std::unique_ptr<SaveStates::Snapshot> acquire() {
         if (!m_spare.empty()) {
             auto state = std::move(m_spare.back());
             m_spare.pop_back();
             return state;
         }
-        return std::unique_ptr<SaveStates::SaveState>(new SaveStates::SaveState(SaveStates::constructSaveState()));
+        return std::make_unique<SaveStates::Snapshot>();
     }
     void clear() {
         while (!m_states.empty()) {
@@ -358,7 +358,7 @@ void PCSX::Emulator::captureRewindState(bool restarting) {
     if (m_rewindCaptureSuppressed) return;
     auto& ring = *m_rewindRing;
     auto state = ring.acquire();
-    SaveStates::capture(*state);
+    state->capture();
     m_cpu->dropTimingState();
     ring.m_states.push_back({std::move(state), m_cpu->m_regs.cycle});
     // Bound the ring. RewindCount == 0 means unbounded (use with care).
@@ -399,7 +399,7 @@ bool PCSX::Emulator::rewindStateNow(unsigned steps) {
     // restore() invalidates the code cache itself, since it does not reset the cpu.
     auto state = std::move(ring.m_states.back().state);
     ring.m_states.pop_back();
-    SaveStates::restore(*state);
+    state->restore();
     ring.m_spare.push_back(std::move(state));
     return true;
 }
@@ -441,7 +441,7 @@ void PCSX::Emulator::restoreRewindSnapshot(size_t index) {
     // A capture queued before the restore asked for a state that no longer exists.
     m_rewindCapturePending = false;
     m_rewindRestartPending = false;
-    SaveStates::restore(*m_rewindRing->m_states[index].state);
+    m_rewindRing->m_states[index].state->restore();
 }
 
 void PCSX::Emulator::dropRewindSnapshotsAfter(uint64_t cycle) {

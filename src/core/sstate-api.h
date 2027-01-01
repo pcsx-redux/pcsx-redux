@@ -20,6 +20,7 @@
 #pragma once
 
 #include <iosfwd>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -59,6 +60,24 @@ struct Picture {
 // Only reads the start of the file, compressed or not. Empty for anything which isn't a
 // save state, and for the ones from before the thumbnail was filled in.
 std::optional<Picture> readThumbnail(IO<File> file);
+
+/* The emulator's state in memory. capture() and restore() are save() and load() without the
+   protobuf encoding: the message owns a copy of every field, pulled from the live state by the
+   one and pushed back by the other. restore() doesn't reset the cpu the way load() does, so the
+   icache and a delayed load come back as they were; it invalidates the code cache itself. Like
+   load(), it's only safe with nothing of the emulation left on the stack. The message has
+   references to members of the emulator, so neither call is valid once that is gone. */
+class Snapshot {
+  public:
+    Snapshot();
+    ~Snapshot();
+    void capture();
+    void restore();
+
+  private:
+    struct Contents;
+    std::unique_ptr<Contents> m_contents;
+};
 
 // Writes the protobuf schema of a save state.
 void dumpSchema(std::ostream& stream);

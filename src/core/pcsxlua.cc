@@ -36,7 +36,7 @@
 #include "core/psxmem.h"
 #include "core/r3000a.h"
 #include "core/spulogger.h"
-#include "core/sstate.h"
+#include "core/sstate-api.h"
 #include "lua/luafile.h"
 #include "lua/luawrapper.h"
 #include "lua/register-symbol.h"
@@ -476,23 +476,23 @@ PCSX::LuaFFI::LuaFile* getMemoryAsFile() {
 void quit(int code) { PCSX::g_system->quit(code); }
 void exitNow(int code) { PCSX::g_system->exitNow(code); }
 
-/* Built on first use, since constructSaveState() binds references to live emulator members and
+/* Built on first use, since a snapshot binds references to live emulator members and
    there is no point holding twenty megabytes of message for a session that never snapshots.
    Those references die with the emulator, so open_pcsx() drops it for each new Lua state. */
-std::unique_ptr<PCSX::SaveStates::SaveState> s_scratchState;
+std::unique_ptr<PCSX::SaveStates::Snapshot> s_scratchState;
 // Whether captureState() has filled the slot yet: restoring the empty message would zero the machine.
 bool s_scratchStateCaptured = false;
-PCSX::SaveStates::SaveState& scratchState() {
+PCSX::SaveStates::Snapshot& scratchState() {
     if (!s_scratchState) {
-        s_scratchState.reset(new PCSX::SaveStates::SaveState(PCSX::SaveStates::constructSaveState()));
+        s_scratchState = std::make_unique<PCSX::SaveStates::Snapshot>();
     }
     return *s_scratchState;
 }
 // callGuest's full isolation has its own, so a guest call doesn't replace what captureState() took.
-std::unique_ptr<PCSX::SaveStates::SaveState> s_guestState;
-PCSX::SaveStates::SaveState& guestState() {
+std::unique_ptr<PCSX::SaveStates::Snapshot> s_guestState;
+PCSX::SaveStates::Snapshot& guestState() {
     if (!s_guestState) {
-        s_guestState.reset(new PCSX::SaveStates::SaveState(PCSX::SaveStates::constructSaveState()));
+        s_guestState = std::make_unique<PCSX::SaveStates::Snapshot>();
     }
     return *s_guestState;
 }
@@ -642,7 +642,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 Lua L(L_);
                 return L.error("captureState: a restoreState() is still waiting for the main loop");
             }
-            SaveStates::capture(scratchState());
+            scratchState().capture();
             s_scratchStateCaptured = true;
             return 0;
         },
@@ -657,9 +657,9 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
             // Same as SaveStates::loadSafe(): from a callback on the emulation stack, restoring
             // now would swap the state under the frames that called it, so the main loop does it.
             if (g_system->inExecute()) {
-                g_system->scheduleRestore([]() { SaveStates::restore(scratchState()); });
+                g_system->scheduleRestore([]() { scratchState().restore(); });
             } else {
-                SaveStates::restore(scratchState());
+                scratchState().restore();
             }
             return 0;
         },
@@ -831,7 +831,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
 
             /* Full isolation snapshots before the inputs go in, so the restore takes them back
                out along with whatever the callee did. */
-            if (isolation == FullIsolation) SaveStates::capture(guestState());
+            if (isolation == FullIsolation) guestState().capture();
 
             std::vector<uint32_t> stackBefore;
             for (size_t i = 4; i < args.size(); i++) {
@@ -946,7 +946,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
                 memcpy(g_emulator->m_mem->m_hard, scratchSnapshot.data(), 0x400);
                 undoInputs();
             } else if (isolation == FullIsolation) {
-                SaveStates::restore(guestState());
+                guestState().restore();
             }
 
             regs.GPR = savedGPR;
