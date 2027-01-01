@@ -20,6 +20,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <string>
 
@@ -103,24 +104,23 @@ class SIO {
     void writeCtrl16(uint16_t value);
     void writeBaud16(uint16_t value);
 
-    uint8_t read8();
+    // The word at 1F801040h. A load of all of it takes four bytes out of the FIFO, and any other load takes one, also a
+    // 16-bit one or one that looks at the upper bytes.
+    uint32_t readData(bool wholeWord);
     uint16_t readStatus16();
     uint32_t readStatus32();
     uint16_t readMode16() { return m_regs.mode & 0x013f; }
     uint16_t readCtrl16() { return m_regs.control & 0x3f2f; }
     uint16_t readBaud16() { return m_regs.baud; }
 
-    // For save states: the received bytes nobody read yet, oldest first.
+    // For save states: all entries of the FIFO, and how many of them nobody read yet. Those come first.
     static constexpr size_t c_rxFifoSize = 8;
     uint8_t getRxFifo(uint8_t (&bytes)[c_rxFifoSize]) const {
-        auto fifo = m_rxFIFO;
-        uint8_t count = 0;
-        while (!fifo.isEmpty()) bytes[count++] = fifo.pull();
-        return count;
+        std::copy(m_rxFIFO.bytes().begin(), m_rxFIFO.bytes().end(), bytes);
+        return m_rxFIFO.size();
     }
     void setRxFifo(const uint8_t (&bytes)[c_rxFifoSize], size_t count) {
-        m_rxFIFO.clear();
-        for (size_t i = 0; i < std::min(count, c_rxFifoSize); i++) m_rxFIFO.push(bytes[i]);
+        m_rxFIFO.restore(std::to_array(bytes), count);
         updateFIFOStatus();
     }
     // Also for save states: the byte each card answers with next, the multitap's cards after the two ports'.
@@ -252,44 +252,33 @@ class SIO {
         };
     };
 
-    template <typename T, size_t buffer_size>
-    class FIFO {
+    // Eight entries, and a load shows the first four of them whatever it is going to take out. A byte that comes in
+    // goes to every free entry, or to the last one if there is none, and zeros follow the bytes that leave. So loads
+    // from an empty FIFO give the last byte a few times, then zeros.
+    class RxFIFO {
       public:
-        ~FIFO() { clear(); }
-
-        void clear() {
-            while (!queue_.empty()) queue_.pop();
+        size_t size() const { return m_count; }
+        // What a reset of the port does: the bytes stay, but don't count any more.
+        void clear() { m_count = 0; }
+        void push(uint8_t data) {
+            std::fill(m_bytes.begin() + std::min(m_count, c_rxFifoSize - 1), m_bytes.end(), data);
+            m_count = std::min(m_count + 1, c_rxFifoSize);
         }
-        bool isEmpty() { return queue_.empty(); }
-        T peek() {
-            T ret = T();
-            if (!queue_.empty()) {
-                ret = queue_.front();
-            }
-
-            return ret;
+        const std::array<uint8_t, c_rxFifoSize>& bytes() const { return m_bytes; }
+        void restore(const std::array<uint8_t, c_rxFifoSize>& bytes, size_t count) {
+            m_bytes = bytes;
+            m_count = std::min(count, c_rxFifoSize);
         }
-        T pull() {
-            T ret = T();
-            if (!queue_.empty()) {
-                ret = queue_.front();
-                queue_.pop();
-            }
-
-            return ret;
+        uint32_t peek() const { return m_bytes[0] | m_bytes[1] << 8 | m_bytes[2] << 16 | uint32_t(m_bytes[3]) << 24; }
+        void remove(size_t count) {
+            std::shift_left(m_bytes.begin(), m_bytes.end(), count);
+            std::fill(m_bytes.end() - count, m_bytes.end(), 0);
+            m_count -= std::min(m_count, count);
         }
-        void push(T data) {
-            if (queue_.size() >= buffer_size) {
-                queue_.back() = data;
-            } else {
-                queue_.push(data);
-            }
-        }
-
-        size_t size() { return queue_.size(); }
 
       private:
-        std::queue<T> queue_;
+        std::array<uint8_t, c_rxFifoSize> m_bytes = {};
+        size_t m_count = 0;
     };
 
     friend MemoryCard;
@@ -356,7 +345,7 @@ class SIO {
     // Read attempted and failed: as with cards 1 and 2, the slot behaves as if empty.
     bool m_tapMemoryCardFailed[c_tapCardCount] = {};
 
-    FIFO<uint8_t, c_rxFifoSize> m_rxFIFO;
+    RxFIFO m_rxFIFO;
 
     // ---- PocketStation cycle-delta catch-up -------------------------------------------------
     // A docked PocketStation runs its ARM7 off the shared R3000A cycle counter. The catch-up is

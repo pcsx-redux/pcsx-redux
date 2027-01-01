@@ -144,9 +144,9 @@ class SIO1 {
 
     uint16_t readCtrl16() { return m_regs.control & 0x1f2f; }
 
-    uint8_t readData8();
-    uint16_t readData16();
-    uint32_t readData32();
+    // The word at 1F801050h. Loads take bytes out as from SIO0's (see SIO::readData), but one from an empty FIFO
+    // just gives the last word again.
+    uint32_t readData(bool wholeWord);
 
     uint16_t readMode16() { return m_regs.mode & 0x00ff; }
 

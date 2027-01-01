@@ -283,7 +283,7 @@ bool DynaRecCPU::usable() const {
     if (!PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDynarec>()) return false;
     const auto& mem = *PCSX::g_emulator->m_mem;
     const uint32_t romWindow = mem.readHardwareRegister<0x1010>();
-    const bool wholeRom = romWindow == 0 || ((romWindow >> 16) & 0x1f) >= 19;
+    const bool wholeRom = romWindow == 0 || (((romWindow >> 16) & 0x1f) >= 19 && !mem.romBusChanged());
     return !PCSX::g_emulator->m_profiler->m_running && !m_stackBounds.active && (s_pPsxBSC == s_psxBSC) &&
            !mem.msanInitialized() && wholeRom && !PCSX::Memory::biuDataCacheFills(mem.getBIU()) && !cop0Armed();
 }

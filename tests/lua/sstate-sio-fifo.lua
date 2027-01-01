@@ -104,9 +104,15 @@ local function exchange(value)
     return receive()
 end
 
+-- Bytes of 8 bits: a reset leaves them at 5.
+local function reset()
+    control(RESET)
+    run('sh $a1, 0($a0)', MODE, 0x000d)
+end
+
 -- A digital pad with nothing pressed answers 41h 5Ah FFh FFh. Stops with 41h received and not read.
 local function startPoll()
-    control(RESET)
+    reset()
     control(SELECT + TX_ENABLE)
     exchange(0x01)
     send(0x42)
@@ -165,6 +171,18 @@ function TestSStateSIOFifo:test_save_state()
     assertRestOfPoll()
 end
 
+-- A load from an empty FIFO shows the last byte again, and after seven more zeros.
+function TestSStateSIOFifo:test_bytes_already_read()
+    startPoll()
+    lu.assertEquals(receive(), 0x41)
+    local state = PCSX.createSaveState()
+    lu.assertEquals(exchange(0), 0x5a)
+    lu.assertTrue(PCSX.loadSaveState(state))
+    lu.assertFalse(ready())
+    for i = 1, 7 do lu.assertEquals(receive(), 0x41) end
+    lu.assertEquals(receive(), 0)
+end
+
 -- What is in the FIFO when the snapshot comes back has to go.
 function TestSStateSIOFifo:test_rewind()
     while PCSX.getRewindStateCount() > 0 do PCSX.rewindState() end
@@ -178,7 +196,7 @@ function TestSStateSIOFifo:test_rewind()
 end
 
 function TestSStateSIOFifo:test_order()
-    control(RESET)
+    reset()
     control(SELECT + TX_ENABLE)
     exchange(0x01)
     send(0x42)
@@ -200,7 +218,7 @@ function TestSStateSIOFifo:test_state_without_the_fields()
     lu.assertTrue(ready())
     load(state)
     lu.assertFalse(ready())
-    lu.assertEquals(receive(), 0xff)
+    lu.assertEquals(receive(), 0)
     lu.assertEquals(exchange(0), 0x5a)
 end
 
@@ -211,11 +229,11 @@ function TestSStateSIOFifo:test_count_out_of_range()
     state.sio.rx_fifo_count = 200
     load(state)
     for i = 1, 8 do lu.assertEquals(receive(), i) end
-    lu.assertEquals(receive(), 0xff)
+    lu.assertEquals(receive(), 0)
 end
 
 function TestSStateSIOFifo:test_byte_waiting_to_be_sent()
-    control(RESET)
+    reset()
     control(SELECT + TX_ENABLE)
     exchange(0x01)
     control(SELECT)
@@ -230,8 +248,7 @@ end
 
 -- A byte which goes out without /SEL is nobody's address byte.
 function TestSStateSIOFifo:test_deselect_before_the_byte()
-    control(RESET)
-    run('sh $a1, 0($a0)', MODE, 0x000d)
+    reset()
     run('sh $a1, 0($a0)', BAUD, 0xffff)
     control(SELECT + TX_ENABLE)
     write(0x01)
@@ -247,8 +264,7 @@ end
 
 -- The byte on the line goes on after a load, and so does the one that waits behind it.
 function TestSStateSIOFifo:test_byte_on_the_line()
-    control(RESET)
-    run('sh $a1, 0($a0)', MODE, 0x000d)
+    reset()
     run('sh $a1, 0($a0)', BAUD, 0x0088)
     control(SELECT + TX_ENABLE)
     exchange(0x01)
@@ -270,7 +286,7 @@ local PORT2 = 0x2000
 
 -- Stops a read of sector 0 after its command byte. The card answers the next exchange with 5Ah.
 local function startCardRead(port)
-    control(RESET)
+    reset()
     control(SELECT + TX_ENABLE + port)
     exchange(0x81)
     exchange(0x52)
@@ -294,7 +310,7 @@ end
 
 -- A card nobody has selected yet answers FFh, and an older state doesn't say so.
 function TestSStateSIOFifo:test_memory_card_without_the_field()
-    control(RESET)
+    reset()
     local state = decode(PCSX.createSaveState())
     lu.assertEquals(#state.sio.mcd_replies, 8)
     state.sio.mcd_replies = nil

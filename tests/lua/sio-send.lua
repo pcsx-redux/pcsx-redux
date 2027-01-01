@@ -28,6 +28,8 @@ local function guestCode(send, base, reset)
     if reset then
         asm('ori $t1, $zero, 0x40')
         asm('sh $t1, 0x104a($t0)')
+        asm('ori $t1, $zero, 0x0d')
+        asm('sh $t1, 0x1048($t0)')
     end
     local n = 0
     for _, b in ipairs(send) do

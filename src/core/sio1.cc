@@ -299,37 +299,25 @@ void PCSX::SIO1::poll() {
     if (receiveInterruptPending() || dsrInterruptPending()) raiseInterrupt();
 }
 
-uint8_t PCSX::SIO1::readData8() {
+uint32_t PCSX::SIO1::readData(bool wholeWord) {
     updateStat();
-    if (m_sio1fifo && !m_sio1fifo->eof()) {
-        if (m_regs.status & SR_RXRDY) {
-            m_regs.data = m_sio1fifo->byte();
-            g_emulator->m_mem->writeHardwareRegister<0x1050, uint8_t>(m_regs.data);
+    if (m_sio1fifo && !m_sio1fifo->eof() && (m_regs.status & SR_RXRDY)) {
+        const size_t count = wholeWord ? 4 : 1;
+        uint8_t bytes[4] = {};
+        size_t known = 0;
+        if (auto fifo = m_sio1fifo.asA<Fifo>()) {
+            const std::string waiting = fifo->contents();
+            known = std::min<size_t>(waiting.size(), 4);
+            memcpy(bytes, waiting.data(), known);
+            fifo->read(bytes, std::min(count, known));
+        } else {
+            // Nobody can look ahead in a raw connection.
+            known = std::max<ssize_t>(m_sio1fifo->read(bytes, count), 0);
         }
-    }
-    updateStat();
-    return m_regs.data;
-}
-
-uint16_t PCSX::SIO1::readData16() {
-    updateStat();
-    if (m_sio1fifo && !m_sio1fifo->eof()) {
-        if (m_regs.status & SR_RXRDY) {
-            m_sio1fifo->read(&m_regs.data, 2);
-            g_emulator->m_mem->writeHardwareRegister<0x1050, uint16_t>(m_regs.data);
-        }
-    }
-    updateStat();
-    return m_regs.data;
-}
-
-uint32_t PCSX::SIO1::readData32() {
-    updateStat();
-    if (m_sio1fifo && !m_sio1fifo->eof()) {
-        if (m_regs.status & SR_RXRDY) {
-            m_sio1fifo->read(&m_regs.data, 4);
-            g_emulator->m_mem->writeHardwareRegister<0x1050, uint32_t>(m_regs.data);
-        }
+        // The free entries all hold the last byte.
+        for (size_t i = std::max<size_t>(known, 1); i < 4; i++) bytes[i] = bytes[i - 1];
+        m_regs.data = bytes[0] | bytes[1] << 8 | bytes[2] << 16 | uint32_t(bytes[3]) << 24;
+        g_emulator->m_mem->writeHardwareRegister<0x1050>(m_regs.data);
     }
     updateStat();
     return m_regs.data;

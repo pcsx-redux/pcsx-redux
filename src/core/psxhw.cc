@@ -22,6 +22,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <bit>
+
 #include "core/alloc-tracker.h"
 #include "core/cdrom.h"
 #include "core/debug.h"
@@ -47,6 +49,7 @@ static constexpr bool readsAllOnes(uint32_t hwadd) {
 
 static constexpr bool isGPUPort(uint32_t hwadd) { return (hwadd & ~7) == 0x1f801810; }
 static constexpr bool isCDRomPort(uint32_t hwadd) { return (hwadd & ~3) == 0x1f801800; }
+static constexpr bool isWritableSPURegister(uint32_t hwadd) { return (hwadd >= 0x1f801c00) && (hwadd < 0x1f801e00); }
 // The SPU's registers, and the current volumes of its voices from 1F801E00h.
 static constexpr bool isSPURegister(uint32_t hwadd) { return (hwadd >= 0x1f801c00) && (hwadd < 0x1f801e60); }
 
@@ -69,7 +72,23 @@ uint32_t PCSX::HW::readGPUPort(uint32_t hwadd) { return read32(hwadd & ~3) >> ((
 
 // The mode, control and baud rate registers of the two serial ports.
 static constexpr bool isSerialRegister(uint32_t hwadd) { return (hwadd & ~0x17) == 0x1f801048; }
+static constexpr bool isSerialData(uint32_t hwadd) { return (hwadd & ~0x13) == 0x1f801040; }
 static constexpr bool isSerialStatus(uint32_t hwadd) { return (hwadd & ~0x13) == 0x1f801044; }
+
+static uint32_t readSerialData(uint32_t hwadd, bool wholeWord) {
+    using namespace PCSX;
+    return (hwadd & 0x10) ? g_emulator->m_sio1->readData(wholeWord) : g_emulator->m_sio->readData(wholeWord);
+}
+
+// The fourth word of each timer has nothing in it.
+static constexpr bool isTimer(uint32_t hwadd) {
+    return (hwadd >= 0x1f801100) && (hwadd < 0x1f801130) && ((hwadd & 0xc) != 0xc);
+}
+// The timers, the status of the MDEC and 1F8010F8h are worked out at each load, and any load of a timer's mode clears
+// its flags, whatever part of the word it takes.
+static constexpr bool readsAsWord(uint32_t hwadd) {
+    return isTimer(hwadd) || ((hwadd & ~3) == 0x1f801824) || ((hwadd & ~3) == 0x1f8010f8);
+}
 
 static constexpr bool isDMAChannel(uint32_t hwadd) { return (hwadd >= 0x1f801080) && (hwadd < 0x1f8010f0); }
 // Each DMA channel has its CHCR a second time after it.
@@ -79,17 +98,19 @@ static constexpr uint32_t unmirrorCHCR(uint32_t hwadd) {
 
 // A store puts the whole CPU register on the bus, shifted up to its address, whatever its width. The registers inside
 // the CPU and the GPU ports take all 32 bits of that. The BCR of the DMA channels are the exception. Measured on
-// SCPH-1000, 5501, 7001 and 9002 (nugget tests/bus/partial-writes and tests/bus/ondie-write-width).
+// SCPH-1000, 5501, 7001 and 9002 (nugget tests/bus/partial-writes and tests/bus/ondie-write-width). SIO0 sends the
+// lowest byte of it at every store, which is 0 at an odd address (tests/sio/sio0-data).
 static constexpr bool takesWholeWord(uint32_t hwadd) {
     const uint32_t word = hwadd & ~3;
     if (isDMAChannel(word)) return (word & 0xc) != 4;
-    return ((word >= 0x1f801000) && (word < 0x1f801024)) || (word == 0x1f801060) || ((word & ~4) == 0x1f801070) ||
-           ((word >= 0x1f8010f0) && (word < 0x1f801130)) || isGPUPort(word) || ((word & ~4) == 0x1f801820);
+    return ((word >= 0x1f801000) && (word < 0x1f801024)) || (word == 0x1f801040) || (word == 0x1f801060) ||
+           ((word & ~4) == 0x1f801070) || ((word >= 0x1f8010f0) && (word < 0x1f801130)) || isGPUPort(word) ||
+           ((word & ~4) == 0x1f801820);
 }
 
 // The serial ports and the SPU take the halfword at the address.
 static constexpr bool takesHalfword(uint32_t hwadd) {
-    return isSerialRegister(hwadd) || isSerialStatus(hwadd) || ((hwadd >= 0x1f801c00) && (hwadd < 0x1f801e00));
+    return isSerialRegister(hwadd) || isSerialStatus(hwadd) || isWritableSPURegister(hwadd);
 }
 
 PCSX::HW::StoreWidth PCSX::HW::storeWidth(uint32_t address) {
@@ -184,20 +205,166 @@ uint32_t PCSX::HW::readDMAArbitration() {
     return value;
 }
 
-// The CD-ROM controller is on an 8-bit bus, so a wider access is one access per byte, low byte first. Bit 13 of
-// the DEV5 delay/size register makes the address go up with each of them; without it, all go to the same port.
-bool PCSX::HW::cdromAutoIncrement() { return g_emulator->m_mem->readHardwareRegister<0x1018>() & 0x2000; }
+namespace {
 
-uint32_t PCSX::HW::readWideCDRom(uint32_t add, unsigned size) {
-    const unsigned step = cdromAutoIncrement() ? 1 : 0;
+void recordSPUWrite(uint32_t hwadd, uint16_t value, uint32_t width) {
+    auto& events = *PCSX::g_emulator->m_hwEvents;
+    if (!events.armed(PCSX::HWEvents::Source::SPU)) [[likely]]
+        return;
+    events.record(PCSX::HWEvents::SPURegWrite, hwadd, value, width);
+    // The SPU decodes KON and KOFF on even addresses only, so a byte write to an
+    // odd one keys nothing.
+    if (hwadd & 1) return;
+    // The upper halves of KON and KOFF hold voices 16 to 23 in their low byte.
+    const uint32_t voices = (uint32_t(value) << ((hwadd & 2) ? 16 : 0)) & 0xffffff;
+    switch (hwadd & ~3u) {
+        case 0x1f801d88:
+            events.record(PCSX::HWEvents::SPUKeyOn, voices);
+            break;
+        case 0x1f801d8c:
+            events.record(PCSX::HWEvents::SPUKeyOff, voices);
+            break;
+    }
+}
+
+}  // namespace
+
+// A device on the external bus gets a load or a store in pieces. Bit 12 of its delay/size register tells how wide it
+// is: clear, one piece for each byte; set, one for each halfword, and only one for the three bytes of an LWL, LWR, SWL
+// or SWR. Bit 13 makes the address go up from piece to piece. Without it they all go to the first address. Measured on
+// SCPH-1000, 1001, 5501, 7001, 7501 and 9002 (nugget tests/bus/bus-width).
+// Here `add` is the first byte of the access, and that byte is the lowest one of the value.
+
+static constexpr unsigned pieces(unsigned size) { return size == 4 ? 2 : 1; }
+
+// The CD-ROM controller has 8 data lines, and the upper half of a 16-bit bus reads as ones.
+uint32_t PCSX::HW::readCDRom(uint32_t add, unsigned size) {
+    const uint32_t setup = g_emulator->m_mem->readHardwareRegister<0x1018>();
+    const unsigned step = (setup & c_busAutoIncrement) ? 1 : 0;
+    const auto port = [](uint32_t address) -> uint32_t {
+        switch (address & 3) {
+            case 0:
+                return g_emulator->m_cdrom->read0();
+            case 1:
+                return g_emulator->m_cdrom->read1();
+            case 2:
+                return g_emulator->m_cdrom->read2();
+            default:
+                return g_emulator->m_cdrom->read3();
+        }
+    };
     uint32_t value = 0;
-    for (unsigned i = 0; i < size; i++) value |= uint32_t(read8(add + i * step)) << (i * 8);
+    if (setup & c_busIs16Bits) {
+        for (unsigned i = 0; i < pieces(size); i++) value |= (port(add + i * 2 * step) | 0xff00) << (i * 16);
+        return value >> ((add & 1) * 8);
+    }
+    for (unsigned i = 0; i < size; i++) value |= port(add + i * step) << (i * 8);
     return value;
 }
 
-void PCSX::HW::writeWideCDRom(uint32_t add, uint32_t value, unsigned size) {
-    const unsigned step = cdromAutoIncrement() ? 1 : 0;
-    for (unsigned i = 0; i < size; i++) write8(add + i * step, (value >> (i * 8)) & 0xff);
+void PCSX::HW::writeCDRom(uint32_t add, uint32_t value, unsigned size) {
+    const uint32_t setup = g_emulator->m_mem->readHardwareRegister<0x1018>();
+    const unsigned step = (setup & c_busAutoIncrement) ? 1 : 0;
+    const auto port = [](uint32_t address, uint8_t data) {
+        g_emulator->m_mem->m_hard[address & 0xffff] = data;
+        switch (address & 3) {
+            case 0:
+                g_emulator->m_cdrom->write0(data);
+                break;
+            case 1:
+                g_emulator->m_cdrom->write1(data);
+                break;
+            case 2:
+                g_emulator->m_cdrom->write2(data);
+                break;
+            default:
+                g_emulator->m_cdrom->write3(data);
+                break;
+        }
+    };
+    if (setup & c_busIs16Bits) {
+        // Only the upper half has the byte, and nobody listens there.
+        if ((size == 1) && (add & 1)) return;
+        value <<= (add & 1) * 8;
+        for (unsigned i = 0; i < pieces(size); i++) port(add + i * 2 * step, value >> (i * 16));
+        return;
+    }
+    for (unsigned i = 0; i < size; i++) port(add + i * step, value >> (i * 8));
+}
+
+// The BIOS sets this up before anything else. Without one it still is 0.
+uint32_t PCSX::HW::spuBus() {
+    const uint32_t setup = g_emulator->m_mem->readHardwareRegister<0x1014>();
+    return setup == 0 ? c_busIs16Bits | c_busAutoIncrement : setup;
+}
+
+// The SPU always moves a halfword and has no address bit 0. On an 8-bit bus the lower half of it is what counts, and
+// the upper half reads as ones to the SPU.
+uint32_t PCSX::HW::readSPU(uint32_t add, unsigned size) {
+    const uint32_t setup = spuBus();
+    const unsigned step = (setup & c_busAutoIncrement) ? 1 : 0;
+    const auto halfword = [](uint32_t address) -> uint32_t { return g_emulator->m_spu->readRegister(address & ~1); };
+    uint32_t value = 0;
+    if (setup & c_busIs16Bits) {
+        // With three bytes, a console gives what was on the upper half of the bus last for those of the second
+        // halfword. They are loaded here.
+        const unsigned shift = (add & 1) * 8;
+        value = halfword(add) >> shift;
+        if (shift + size * 8 > 16) value |= halfword(add + 2 * step) << (16 - shift);
+        return value;
+    }
+    for (unsigned i = 0; i < size; i++) value |= (halfword(add + i * step) & 0xff) << (i * 8);
+    return value;
+}
+
+void PCSX::HW::writeSPU(uint32_t add, uint32_t value, unsigned size) {
+    const uint32_t setup = spuBus();
+    const unsigned step = (setup & c_busAutoIncrement) ? 1 : 0;
+    const auto halfword = [size](uint32_t address, uint16_t data) {
+        address &= ~1;
+        recordSPUWrite(address & 0x1fffffff, data, size == 1 ? 8 : 16);
+        uint16_t* ptr = (uint16_t*)&g_emulator->m_mem->m_hard[address & 0xffff];
+        *ptr = SWAP_LEu16(data);
+        g_emulator->m_spu->writeRegister(address, data);
+    };
+    if (setup & c_busIs16Bits) {
+        // At an even address, both bytes of the CPU register arrive. Nothing does at an odd one.
+        if ((size == 1) && (add & 1)) {
+            recordSPUWrite(add & 0x1fffffff, value, 8);
+            return;
+        }
+        value <<= (add & 1) * 8;
+        for (unsigned i = 0; i < pieces(size); i++) halfword(add + i * 2 * step, value >> (i * 16));
+        return;
+    }
+    for (unsigned i = 0; i < size; i++) halfword(add + i * step, 0xff00 | ((value >> (i * 8)) & 0xff));
+}
+
+bool PCSX::HW::seesByteCount(uint32_t address) {
+    const uint32_t segment = address >> 29;
+    if ((segment != 0) && (segment != 4) && (segment != 5)) return false;
+    const uint32_t hwadd = address & 0x1fffffff;
+    return isCDRomPort(hwadd) || isSPURegister(hwadd) || isSerialData(hwadd);
+}
+
+uint32_t PCSX::HW::readBytes(uint32_t address, uint32_t byteMask) {
+    const unsigned first = std::countr_zero(byteMask), size = std::popcount(byteMask);
+    const uint32_t hwadd = address & 0x1fffffff;
+    if (isCDRomPort(hwadd)) return readCDRom(address + first, size) << (first * 8);
+    if (isSPURegister(hwadd)) return readSPU(address + first, size) << (first * 8);
+    return readSerialData(hwadd, size == 4);
+}
+
+void PCSX::HW::writeBytes(uint32_t address, uint32_t value, uint32_t byteMask) {
+    const unsigned first = std::countr_zero(byteMask), size = std::popcount(byteMask);
+    const uint32_t hwadd = address & 0x1fffffff;
+    if (isCDRomPort(hwadd)) {
+        writeCDRom(address + first, value >> (first * 8), size);
+    } else if (isWritableSPURegister(hwadd)) {
+        writeSPU(address + first, value >> (first * 8), size);
+    } else {
+        write32(address, value);
+    }
 }
 
 uint8_t PCSX::HW::read8(uint32_t add) {
@@ -205,17 +372,13 @@ uint8_t PCSX::HW::read8(uint32_t add) {
     uint32_t hwadd = add & 0x1fffffff;
 
     if (isGPUPort(hwadd)) return readGPUPort(hwadd);
+    if (isCDRomPort(hwadd)) return readCDRom(hwadd, 1);
     if (isSerialRegister(hwadd)) return read16(hwadd & ~1) >> ((hwadd & 1) * 8);
-    if ((hwadd & ~3) == 0x1f8010f8) return read32(hwadd & ~3) >> ((hwadd & 3) * 8);
+    if (readsAsWord(hwadd)) return read32(hwadd & ~3) >> ((hwadd & 3) * 8);
+    if (isSerialData(hwadd)) return readSerialData(hwadd, false) >> ((hwadd & 3) * 8);
     hwadd = unmirrorCHCR(hwadd);
 
     switch (hwadd) {
-        case 0x1f801040:
-            hard = g_emulator->m_sio->read8();
-            break;
-        case 0x1f801050:  // rx/tx data register
-            hard = g_emulator->m_sio1->readData8();
-            break;
         case 0x1f801054:  // stat register
             hard = g_emulator->m_sio1->readStat8();
             // Log command below is overly spammy
@@ -229,18 +392,6 @@ uint8_t PCSX::HW::read8(uint32_t add) {
         case 0x1f801056:
         case 0x1f801057:
             hard = g_emulator->m_sio1->readStat32() >> ((hwadd & 3) * 8);
-            break;
-        case 0x1f801800:
-            hard = g_emulator->m_cdrom->read0();
-            break;
-        case 0x1f801801:
-            hard = g_emulator->m_cdrom->read1();
-            break;
-        case 0x1f801802:
-            hard = g_emulator->m_cdrom->read2();
-            break;
-        case 0x1f801803:
-            hard = g_emulator->m_cdrom->read3();
             break;
         case 0x1f802040:
             hard = 2;
@@ -262,8 +413,7 @@ uint8_t PCSX::HW::read8(uint32_t add) {
             break;
         default:
             if (readsAllOnes(hwadd)) return 0xff;
-            // The SPU answers in halfwords.
-            if (isSPURegister(hwadd)) return read16(hwadd & ~1) >> ((hwadd & 1) * 8);
+            if (isSPURegister(hwadd)) return readSPU(add, 1);
             hard = g_emulator->m_mem->m_hard[hwadd & 0xffff];
             return hard;
     }
@@ -276,8 +426,9 @@ uint16_t PCSX::HW::read16(uint32_t add) {
     uint32_t hwadd = add & 0x1fffffff;
 
     if (isGPUPort(hwadd)) return readGPUPort(hwadd);
-    if (isCDRomPort(hwadd)) return readWideCDRom(add, 2);
-    if ((hwadd & ~3) == 0x1f8010f8) return read32(hwadd & ~3) >> ((hwadd & 2) * 8);
+    if (isCDRomPort(hwadd)) return readCDRom(hwadd, 2);
+    if (readsAsWord(hwadd)) return read32(hwadd & ~3) >> ((hwadd & 2) * 8);
+    if (isSerialData(hwadd)) return readSerialData(hwadd, false) >> ((hwadd & 2) * 8);
     hwadd = unmirrorCHCR(hwadd);
 
     switch (hwadd) {
@@ -289,10 +440,6 @@ uint16_t PCSX::HW::read16(uint32_t add) {
             uint32_t hard = g_emulator->m_mem->readHardwareRegister<Memory::IMASK>();
             return hard;
         }
-        case 0x1f801040:
-            hard = g_emulator->m_sio->read8();
-            hard |= g_emulator->m_sio->read8() << 8;
-            break;
         case 0x1f801044:
             hard = g_emulator->m_sio->readStatus16();
             break;
@@ -307,9 +454,6 @@ uint16_t PCSX::HW::read16(uint32_t add) {
             break;
         case 0x1f80104e:
             hard = g_emulator->m_sio->readBaud16();
-            break;
-        case 0x1f801050:  // rx/tx data register
-            hard = g_emulator->m_sio1->readData16();
             break;
         case 0x1f801054:  // stat register
             hard = g_emulator->m_sio1->readStat16();
@@ -339,34 +483,6 @@ uint16_t PCSX::HW::read16(uint32_t add) {
                 return 0x80;
             */
 
-        case 0x1f801100:
-            hard = g_emulator->m_counters->readCounter(0);
-            break;
-        case 0x1f801104:
-            hard = g_emulator->m_counters->readMode(0);
-            break;
-        case 0x1f801108:
-            hard = g_emulator->m_counters->readTarget(0);
-            break;
-        case 0x1f801110:
-            hard = g_emulator->m_counters->readCounter(1);
-            break;
-        case 0x1f801114:
-            hard = g_emulator->m_counters->readMode(1);
-            break;
-        case 0x1f801118:
-            hard = g_emulator->m_counters->readTarget(1);
-            break;
-        case 0x1f801120:
-            hard = g_emulator->m_counters->readCounter(2);
-            break;
-        case 0x1f801124:
-            hard = g_emulator->m_counters->readMode(2);
-            break;
-        case 0x1f801128:
-            hard = g_emulator->m_counters->readTarget(2);
-            break;
-
             // case 0x1f802030: hard =   //int_2000????
             // case 0x1f802040: hard =//dip switches...??
 
@@ -379,7 +495,7 @@ uint16_t PCSX::HW::read16(uint32_t add) {
 
         default:
             if (isSPURegister(hwadd)) {
-                hard = g_emulator->m_spu->readRegister(add);
+                hard = readSPU(add, 2);
             } else if (readsAllOnes(hwadd)) {
                 hard = 0xffff;
             } else {
@@ -397,7 +513,7 @@ uint32_t PCSX::HW::read32(uint32_t add) {
     uint32_t hard;
     uint32_t hwadd = add & 0x1fffffff;
 
-    if (isCDRomPort(hwadd)) return readWideCDRom(add, 4);
+    if (isCDRomPort(hwadd)) return readCDRom(hwadd, 4);
     if (isSerialRegister(hwadd)) return read16(hwadd) | uint32_t(read16(hwadd + 2)) << 16;
     hwadd = unmirrorCHCR(hwadd);
 
@@ -407,16 +523,13 @@ uint32_t PCSX::HW::read32(uint32_t add) {
             return hard;
         }
         case 0x1f801040:
-            hard = g_emulator->m_sio->read8();
-            hard |= g_emulator->m_sio->read8() << 8;
-            hard |= g_emulator->m_sio->read8() << 16;
-            hard |= g_emulator->m_sio->read8() << 24;
+            hard = g_emulator->m_sio->readData(true);
             break;
         case 0x1f801044:
             hard = g_emulator->m_sio->readStatus32();
             break;
         case 0x1f801050:  // rx/tx data register
-            hard = g_emulator->m_sio1->readData32();
+            hard = g_emulator->m_sio1->readData(true);
             break;
         case 0x1f801054:  // stat register
             hard = g_emulator->m_sio1->readStat32();
@@ -518,10 +631,7 @@ uint32_t PCSX::HW::read32(uint32_t add) {
         }
         default: {
             if (readsAllOnes(hwadd)) return 0xffffffff;
-            if (isSPURegister(hwadd)) {
-                const uint32_t low = read16(hwadd);
-                return low | uint32_t(read16(hwadd + 2)) << 16;
-            }
+            if (isSPURegister(hwadd)) return readSPU(add, 4);
             uint32_t* ptr = (uint32_t*)&g_emulator->m_mem->m_hard[hwadd & 0xffff];
             hard = SWAP_LEu32(*ptr);
             return hard;
@@ -531,30 +641,6 @@ uint32_t PCSX::HW::read32(uint32_t add) {
     *ptr = hard;
     return hard;
 }
-
-namespace {
-
-void recordSPUWrite(uint32_t hwadd, uint16_t value, uint32_t width) {
-    auto& events = *PCSX::g_emulator->m_hwEvents;
-    if (!events.armed(PCSX::HWEvents::Source::SPU)) [[likely]]
-        return;
-    events.record(PCSX::HWEvents::SPURegWrite, hwadd, value, width);
-    // The SPU decodes KON and KOFF on even addresses only, so a byte write to an
-    // odd one keys nothing.
-    if (hwadd & 1) return;
-    // The upper halves of KON and KOFF hold voices 16 to 23 in their low byte.
-    const uint32_t voices = (uint32_t(value) << ((hwadd & 2) ? 16 : 0)) & 0xffffff;
-    switch (hwadd & ~3u) {
-        case 0x1f801d88:
-            events.record(PCSX::HWEvents::SPUKeyOn, voices);
-            break;
-        case 0x1f801d8c:
-            events.record(PCSX::HWEvents::SPUKeyOff, voices);
-            break;
-    }
-}
-
-}  // namespace
 
 void PCSX::HW::writeDPCR(uint32_t value) {
     auto& mem = g_emulator->m_mem;
@@ -587,25 +673,14 @@ void PCSX::HW::write8(uint32_t add, uint32_t rawvalue) {
         return;
     }
     if (isSerialStatus(hwadd)) return;
+    if (isCDRomPort(hwadd)) {
+        writeCDRom(hwadd, value, 1);
+        return;
+    }
 
     switch (hwadd) {
-        case 0x1f801040:
-            g_emulator->m_sio->write8(value);
-            break;
         case 0x1f801050:  // rx/tx data register
             g_emulator->m_sio1->writeData8(value);
-            break;
-        case 0x1f801800:
-            g_emulator->m_cdrom->write0(value);
-            break;
-        case 0x1f801801:
-            g_emulator->m_cdrom->write1(value);
-            break;
-        case 0x1f801802:
-            g_emulator->m_cdrom->write2(value);
-            break;
-        case 0x1f801803:
-            g_emulator->m_cdrom->write3(value);
             break;
         case 0x1f802041:
             g_system->log(LogClass::HARDWARE, "BIOS Trace1: 0x%02x\n", value);
@@ -642,12 +717,9 @@ void PCSX::HW::write8(uint32_t add, uint32_t rawvalue) {
             g_emulator->m_mem->initMsan(value);
             break;
         default:
-            if ((hwadd >= 0x1f801c00) && (hwadd < 0x1f801e00)) {
-                recordSPUWrite(hwadd, (uint16_t)rawvalue, 8);
-                // At an even address, both bytes arrive. Nothing does at an odd one.
-                if (hwadd & 1) return;
-                g_emulator->m_spu->writeRegister(add, (uint16_t)rawvalue);
-                break;
+            if (isWritableSPURegister(hwadd)) {
+                writeSPU(add, rawvalue, 1);
+                return;
             }
 
             g_emulator->m_mem->m_hard[hwadd & 0xffff] = value;
@@ -671,14 +743,11 @@ void PCSX::HW::write16(uint32_t add, uint32_t rawvalue) {
     }
     if (isSerialStatus(hwadd)) return;
     if (isCDRomPort(hwadd)) {
-        writeWideCDRom(add, rawvalue, 2);
+        writeCDRom(hwadd, rawvalue, 2);
         return;
     }
 
     switch (hwadd) {
-        case 0x1f801040:
-            g_emulator->m_sio->write8((uint8_t)value);  // 8-bit reg, ignore upper 8 bits
-            break;
         case 0x1f801050:                                     // rx/tx data register
             g_emulator->m_sio1->writeData8((uint8_t)value);  // 8-bit reg, ignore upper 8 bits
             break;
@@ -686,9 +755,9 @@ void PCSX::HW::write16(uint32_t add, uint32_t rawvalue) {
             g_system->testQuit((int16_t)value);
             break;
         default:
-            if ((hwadd >= 0x1f801c00) && (hwadd < 0x1f801e00)) {
-                recordSPUWrite(hwadd, value, 16);
-                g_emulator->m_spu->writeRegister(add, value);
+            if (isWritableSPURegister(hwadd)) {
+                writeSPU(add, value, 2);
+                return;
             }
             break;
     }
@@ -716,7 +785,7 @@ void PCSX::HW::write32(uint32_t add, uint32_t value) {
     if ((hwadd >= 0x1f801000) && (hwadd <= 0x1f801020)) value = memctrlBits(hwadd, value);
 
     if (isCDRomPort(hwadd)) {
-        writeWideCDRom(add, value, 4);
+        writeCDRom(hwadd, value, 4);
         return;
     }
     if (isSerialRegister(hwadd)) {
@@ -736,9 +805,10 @@ void PCSX::HW::write32(uint32_t add, uint32_t value) {
             g_emulator->m_sio1->writeData8((uint8_t)value);  // 8-bit reg, ignore upper 24 bits
             break;
         case 0x1f801010: {
-            // Compiled code reads the ROM directly where it was in the window, which this can end.
-            // 0, the reset value, sets none.
-            const auto window = [](uint32_t delaySize) { return delaySize ? delaySize & 0x1f0000 : ~0u; };
+            // Compiled code reads the ROM directly where it was in the window and one byte after the other, which this
+            // can end. 0, the reset value, sets no window.
+            constexpr uint32_t c_seen = 0x1f0000 | c_busIs16Bits | c_busAutoIncrement;
+            const auto window = [](uint32_t delaySize) { return delaySize ? delaySize & c_seen : ~0u; };
             const uint32_t before = window(g_emulator->m_mem->readHardwareRegister<0x1010>());
             g_emulator->m_mem->writeHardwareRegister<0x1010>(value);
             if (window(value) != before) g_emulator->m_cpu->biuCacheFlush();
@@ -905,10 +975,9 @@ void PCSX::HW::write32(uint32_t add, uint32_t value) {
             }
         }
         default: {
-            if ((hwadd >= 0x1f801c00) && (hwadd < 0x1f801e00)) {
-                write16(add, value & 0xffff);
-                write16(add + 2, value >> 16);
-                break;
+            if (isWritableSPURegister(hwadd)) {
+                writeSPU(add, value, 4);
+                return;
             }
 
             uint32_t* ptr = (uint32_t*)&g_emulator->m_mem->m_hard[hwadd & 0xffff];

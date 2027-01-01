@@ -449,6 +449,9 @@ template <typename T>
         [[likely]];
         const uint32_t offset = address & 0xffff;
         const bool isLoad = guest || (readType == ReadType::Data);
+        if (isLoad && ((page & 0x1fc0) == 0x1fc0) && romBusChanged()) [[unlikely]] {
+            return readROMInPieces(address, sizeof(T));
+        }
         if (isLoad && loadFillsScratchpad(address)) [[unlikely]]
             fillScratchpad(address);
         return loadLE<T>(pointer + offset);
@@ -485,6 +488,26 @@ template <typename T>
         }
     }
     return T(0xffffffff);
+}
+
+// The BIOS has this set up for a ROM of 8 bits, one byte after the other. 0 is from before that.
+bool PCSX::Memory::romBusChanged() const {
+    const uint32_t setup = readHardwareRegister<0x1010>();
+    return (setup != 0) && ((setup & (HW::c_busIs16Bits | HW::c_busAutoIncrement)) != HW::c_busAutoIncrement);
+}
+
+// A load of `size` bytes from `address`, with the first one lowest: see HW::readCDRom, and nugget tests/bus/bus-width.
+uint32_t PCSX::Memory::readROMInPieces(uint32_t address, unsigned size) const {
+    const uint32_t setup = readHardwareRegister<0x1010>();
+    const unsigned step = (setup & HW::c_busAutoIncrement) ? 1 : 0;
+    const auto rom = [this](uint32_t address) -> uint32_t { return m_bios[address & 0x7ffff]; };
+    uint32_t value = 0;
+    if (setup & HW::c_busIs16Bits) {
+        for (unsigned i = 0; i < (size == 4 ? 2 : 1); i++) value |= (rom(address + i * 2 * step) | 0xff00) << (i * 16);
+        return value >> ((address & 1) * 8);
+    }
+    for (unsigned i = 0; i < size; i++) value |= rom(address + i * step) << (i * 8);
+    return value;
 }
 
 uint8_t PCSX::Memory::read8(uint32_t address, bool guest) {
@@ -687,6 +710,9 @@ static constexpr bool isFIFOPort(uint32_t address) {
            (port == 0x1f801820);
 }
 
+// Keeps the unaligned accesses to the RAM away from the questions about registers.
+static bool isHardwarePage(uint32_t address) { return ((address >> 16) & 0x1fff) == 0x1f80; }
+
 uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
         g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
@@ -712,6 +738,20 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
         !isolatedLoad(address)) [[unlikely]] {
         g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         return 0;
+    }
+    if ((byteMask != 0) && (byteMask != 0xf) && isHardwarePage(address) && HW::seesByteCount(address) &&
+        !isolatedLoad(address)) [[unlikely]] {
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
+        if (m_sandbox && sandboxBlocks(address)) return 0;
+        countNonRamAccess(address, address >> 16);
+        return g_emulator->m_hw->readBytes(address, byteMask);
+    }
+    if ((byteMask != 0) && (byteMask != 0xf) && (((address >> 16) & 0x1fc0) == 0x1fc0) &&
+        (m_readLUT[address >> 16] != nullptr) && romBusChanged() && !isolatedLoad(address)) [[unlikely]] {
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
+        if (m_sandbox && sandboxBlocks(address)) return 0;
+        const unsigned first = std::countr_zero(byteMask);
+        return readROMInPieces(address + first, std::popcount(byteMask)) << (first * 8);
     }
     return read32(address, byteMask == 0 ? ReadType::Preserved : ReadType::Guest);
 }
@@ -754,6 +794,14 @@ void PCSX::Memory::write32Masked(uint32_t address, uint32_t value, uint32_t byte
         }
         *(uint32_t *)&m_msanRAM[address - c_msanStart] = SWAP_LEu32(value);
         g_emulator->m_cpu->ClearStore(address);
+        return;
+    }
+    if ((byteMask != 0xf) && isHardwarePage(address) && HW::seesByteCount(address) && !isolatedStore(address))
+        [[unlikely]] {
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
+        if (m_sandbox && sandboxBlocks(address)) return;
+        countNonRamAccess(address, address >> 16);
+        g_emulator->m_hw->writeBytes(address, value, byteMask);
         return;
     }
     if ((byteMask != 0xf) && (HW::storeWidth(address) == HW::StoreWidth::Halfword) && !isolatedStore(address))
