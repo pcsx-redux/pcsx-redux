@@ -4,8 +4,8 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 # 
 # Translators:
-# Rix, 2026
 # Daniel Nylander <po@danielnylander.se>, 2027
+# Rix, 2027
 # 
 #, fuzzy
 msgid ""
@@ -13,7 +13,7 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
 "PO-Revision-Date: 2021-03-27 04:53+0000\n"
-"Last-Translator: Daniel Nylander <po@danielnylander.se>, 2027\n"
+"Last-Translator: Rix, 2027\n"
 "Language-Team: Swedish (https://app.transifex.com/grumpycoders/teams/99251/sv/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -79,7 +79,7 @@ msgstr "Endast hörnpunkter"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:674
 msgid "Polygon rendering mode"
-msgstr "Renderingsläge för polygoner"
+msgstr "Ritläge för polygoner"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:685 src/core/OpenGL_GPU/gpu_opengl.cc:690
 msgid "No MSAA"
@@ -129,7 +129,7 @@ msgstr "Vertikalt visningsintervall: %d-%d"
 #: src/core/OpenGL_GPU/gpu_opengl.cc:733
 #, c-format
 msgid "Drawing area offset: (%d, %d)"
-msgstr "Ritytans förskjutning: (%d, %d)"
+msgstr "Ritområdets förskjutning: (%d, %d)"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:734
 #, c-format
@@ -189,27 +189,27 @@ msgstr "Kärnkontroll: hopp från 0x%08x till 0x%08x\n"
 
 #: src/core/debug.cc:201
 msgid "Read 8 map"
-msgstr "Byteläsning utanför kartan"
+msgstr "8-bitarsläsningskarta"
 
 #: src/core/debug.cc:208
 msgid "Read 16 map"
-msgstr "16-bitarsläsning utanför kartan"
+msgstr "16-bitarsläsningskarta"
 
 #: src/core/debug.cc:215
 msgid "Read 32 map"
-msgstr "Ordläsning utanför kartan"
+msgstr "32-bitarsläsningskarta"
 
 #: src/core/debug.cc:222
 msgid "Write 8 map"
-msgstr "Byteskrivning utanför kartan"
+msgstr "8-bitars skrivkarta"
 
 #: src/core/debug.cc:229
 msgid "Write 16 map"
-msgstr "16-bitarskrivning utanför kartan"
+msgstr "16-bitars skrivkarta"
 
 #: src/core/debug.cc:236
 msgid "Write 32 map"
-msgstr "Ordskrivning utanför kartan"
+msgstr "32-bitars skrivkarta"
 
 #: src/core/debug.cc:258
 #, c-format
@@ -444,7 +444,7 @@ msgstr "Gå till primitiven##{}"
 #: src/core/gpu.cc:2193 src/core/gpu.cc:2333
 #, c++-format
 msgid "Go to texture##{}"
-msgstr "Gå till textur##{}"
+msgstr "Gå till texturen##{}"
 
 #: src/core/gpu.cc:2204 src/core/gpu.cc:2344
 #, c++-format
@@ -588,7 +588,7 @@ msgstr "Färgdjup: %s"
 #: src/core/gpulogger.cc:855
 #, c-format
 msgid "Interlaced: %s"
-msgstr "Sammanflätad: %s"
+msgstr "Sammanflätning: %s"
 
 #: src/core/gpulogger.cc:861
 msgid "Texture Window"
@@ -596,15 +596,15 @@ msgstr "Texturfönster"
 
 #: src/core/gpulogger.cc:864
 msgid "Draw Area Start"
-msgstr "Ritytans start"
+msgstr "Ritområdets början"
 
 #: src/core/gpulogger.cc:867
 msgid "Draw Area End"
-msgstr "Ritytans slut"
+msgstr "Ritområdets slut"
 
 #: src/core/gpulogger.cc:870
 msgid "Draw Offset"
-msgstr "Ritförskjutning"
+msgstr "Ritområdets förskjutning"
 
 #: src/core/gpulogger.cc:873
 msgid "GPU Type"
@@ -627,7 +627,7 @@ msgstr "Ojusterad adress 0x%08x i SWC2 från 0x%08x\n"
 #: src/core/guest-command.cc:118
 #, c-format
 msgid "Rejected allocator descriptor at %8.8lx: %s\n"
-msgstr "Allokeringsbeskrivning vid %8.8lx avvisades: %s\n"
+msgstr "Allokeringsdeskriptor vid %8.8lx avvisades: %s\n"
 
 #: src/core/guest-command.cc:195
 #, c-format
@@ -713,7 +713,7 @@ msgstr "Sparar minneskortet %s\n"
 #: src/core/pad.cc:1203 src/core/pad.cc:1327
 #, c-format
 msgid "Unknown command for pad: %02X\n"
-msgstr "Okänt handkontrollkommando: %02X\n"
+msgstr "Okänt kommando för handkontroll: %02X\n"
 
 #: src/core/pad.cc:1453
 msgid "Save bindings"
@@ -871,7 +871,7 @@ msgstr "Mus"
 
 #: src/core/pad.cc:1645
 msgid "Negcon (Unimplemented)"
-msgstr "neGcon (inte implementerad)"
+msgstr "NeGcon (inte implementerad)"
 
 #: src/core/pad.cc:1646
 msgid "Gun (Unimplemented)"
@@ -879,7 +879,7 @@ msgstr "Ljuspistol (inte implementerad)"
 
 #: src/core/pad.cc:1647
 msgid "Guncon (Unimplemented)"
-msgstr "GunCon (stöds inte)"
+msgstr "GunCon (inte implementerad)"
 
 #: src/core/pad.cc:1648
 msgid "Densha de GO!"
@@ -1069,7 +1069,7 @@ msgstr "Fel vid minnesallokering!"
 #: src/core/psxmem.cc:164
 #, c-format
 msgid "Could not open EXP1:\"%s\".\n"
-msgstr "Kunde inte öppna EXP1: ”%s”.\n"
+msgstr "Det gick inte att öppna EXP1:\"%s\".\n"
 
 #: src/core/psxmem.cc:172
 #, c-format
@@ -1091,7 +1091,7 @@ msgstr ""
 #: src/core/psxmem.cc:237
 #, c-format
 msgid "Could not open BIOS:\"%s\". Retrying with the OpenBIOS\n"
-msgstr "Kunde inte öppna BIOS: ”%s”. Försöker igen med OpenBIOS\n"
+msgstr "Det gick inte att öppna BIOS:\"%s\". Försöker igen med OpenBIOS\n"
 
 #: src/core/psxmem.cc:252
 #, c-format
@@ -1165,7 +1165,7 @@ msgstr "8-bitarsläsning från okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:481
 #, c-format
 msgid "32-bit read from unknown address: %8.8lx\n"
-msgstr "32-bitars läsning från okänd adress: %8.8lx\n"
+msgstr "32-bitarsläsning från okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:634
 #, c-format
@@ -1175,27 +1175,27 @@ msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:635
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
-msgstr "16-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
+msgstr "16-bitarskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:636 src/core/psxmem.cc:752
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
-msgstr "32-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
+msgstr "32-bitarskrivning till otillgängligt MSan-minne: %8.8lx\n"
 
 #: src/core/psxmem.cc:668
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
-msgstr "16-bitars skrivning till okänd adress: %8.8lx\n"
+msgstr "16-bitarskrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:668
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
-msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
+msgstr "8-bitarskrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:669
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
-msgstr "32-bitars skrivning till okänd adress: %8.8lx\n"
+msgstr "32-bitarskrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:953
 #, c-format
@@ -1258,7 +1258,7 @@ msgstr ""
 
 #: src/core/r3000a.cc:75
 msgid "overflow"
-msgstr "stacköverspill"
+msgstr "stacköverskridande"
 
 #: src/core/r3000a.cc:75
 msgid "underflow"
@@ -1349,7 +1349,7 @@ msgstr "Spelberoende rastrering (långsamt)"
 
 #: src/gpu/soft/gpu.cc:284
 msgid "No dithering (fastest)"
-msgstr "Inget gitter (snabbast)"
+msgstr "Ingen rastrering (snabbast)"
 
 #: src/gpu/soft/gpu.cc:285
 msgid "Always dither (slowest)"
@@ -1372,8 +1372,8 @@ msgid ""
 "Dithering tables are cached in memory for faster processing. Dithering will "
 "be done much faster, at the cost of a 512MB cache."
 msgstr ""
-"Gittertabeller lagras i minnet för snabbare bearbetning. Det går då mycket "
-"snabbare att beräkna gittret, men det kräver 512 MB cacheminne."
+"Rastreringstabeller lagras i minnet för snabbare bearbetning. Rastreringen "
+"går då mycket snabbare, men kräver 512 MB cacheminne."
 
 #: src/gpu/soft/gpu.cc:308
 msgid "Render on a separate thread"
@@ -1473,7 +1473,7 @@ msgstr "Rita i visningsområdet (E1h.10): %s"
 #: src/gpu/soft/gpu.cc:359
 #, c-format
 msgid "Dither (E1h.9): %s"
-msgstr "Gitter (E1h.9): %s"
+msgstr "Rastrering (E1h.9): %s"
 
 #: src/gpu/soft/gpu.cc:360
 #, c-format
@@ -1501,20 +1501,20 @@ msgstr "GPUSTAT.31: %u, GPUSTAT.13: %u"
 
 #: src/gpu/soft/gpu.cc:376
 msgid "Skip parity at the last draw: none, every row drawn"
-msgstr "Överhopp vid senaste ritningen: inget, alla rader ritades"
+msgstr "Överhoppade rader vid senaste ritningen: inga, alla rader ritades"
 
 #: src/gpu/soft/gpu.cc:378
 msgid ""
 "Skip parity at the last draw: no draw since the last reset or threading "
 "change"
 msgstr ""
-"Överhopp vid senaste ritningen: ingen ritning sedan senaste återställningen "
-"eller ändring av trådläget"
+"Överhoppade rader vid senaste ritningen: ingen ritning sedan senaste "
+"återställningen eller ändringen av trådläget"
 
 #: src/gpu/soft/gpu.cc:380
 #, c-format
 msgid "Skip parity at the last draw: %s rows skipped"
-msgstr "Överhopp vid senaste ritningen: %s rader hoppades över"
+msgstr "Överhoppade rader vid senaste ritningen: %s"
 
 #: src/gpu/soft/gpu.cc:380
 msgid "even"
@@ -1621,7 +1621,7 @@ msgstr "Skriv ut protoschemat för sparat tillstånd"
 
 #: src/gui/gui-menubar.cc:74
 msgid "Save state slots"
-msgstr "Sparlägen"
+msgstr "Platser för sparade tillstånd"
 
 #: src/gui/gui-menubar.cc:75
 msgid "Quick-save slot"
@@ -1634,7 +1634,7 @@ msgstr "Plats {}"
 
 #: src/gui/gui-menubar.cc:87
 msgid "Show named save states"
-msgstr "Visa namngivna sparlägen"
+msgstr "Visa namngivna sparade tillstånd"
 
 #: src/gui/gui-menubar.cc:92
 msgid "Save global state"
@@ -1642,11 +1642,11 @@ msgstr "Spara globalt tillstånd"
 
 #: src/gui/gui-menubar.cc:94
 msgid "Load state slots"
-msgstr "Läs in från tillståndsplatser"
+msgstr "Läs in sparade tillstånd"
 
 #: src/gui/gui-menubar.cc:97
 msgid "Quick-load slot"
-msgstr "Snabbinläsningsplats"
+msgstr "Plats för snabb inläsning"
 
 #: src/gui/gui-menubar.cc:128
 msgid "Load global state"
@@ -1795,7 +1795,7 @@ msgstr "Aktivera PCdrv"
 
 #: src/gui/gui-menubar.cc:261
 msgid "PCdrv base directory"
-msgstr "Baskatalog för PCdrv"
+msgstr "Basbibliotek för PCdrv"
 
 #: src/gui/gui-menubar.cc:272
 msgid "CPU"
@@ -1818,8 +1818,8 @@ msgid ""
 "DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling [Dynarec CPU]\n"
 "in Configuration->Emulation first."
 msgstr ""
-"DynaRec-disassembleraren är inte tillgänglig i tolkat CPU-läge. Aktivera [Dynarec CPU]\n"
-"i Configuration->Emulation först."
+"DynaRec-disassembleraren är inte tillgänglig i tolkat CPU-läge. Aktivera "
+"[Dynarec CPU] under Configuration->Emulation först."
 
 #: src/gui/gui-menubar.cc:283
 msgid "Show CPU Trace"
@@ -1847,7 +1847,7 @@ msgstr "Minnesredigerare"
 
 #: src/gui/gui-menubar.cc:300
 msgid "Show Memory Observer"
-msgstr "Visa minnesobservatör"
+msgstr "Visa minnesövervakaren"
 
 #: src/gui/gui-menubar.cc:301
 msgid "Show RAM viewer"
@@ -1911,7 +1911,7 @@ msgstr "Visa SPU-felsökning"
 
 #: src/gui/gui-menubar.cc:345
 msgid "Show SPU voice scopes"
-msgstr "Visa SPU-rösternas oscilloskop"
+msgstr "Visa oscilloskop för SPU-röster"
 
 #: src/gui/gui-menubar.cc:346
 msgid "Show SPU logger"
@@ -1919,7 +1919,7 @@ msgstr "Visa SPU-loggaren"
 
 #: src/gui/gui-menubar.cc:347
 msgid "Show SPU samples"
-msgstr "Visa SPU-samplingar"
+msgstr "Visa SPU-sampel"
 
 #: src/gui/gui-menubar.cc:350
 msgid "Show Network"
@@ -2048,12 +2048,12 @@ msgstr "%.2f FPS för gästsystemet"
 #: src/gui/gui-menubar.cc:409
 #, c-format
 msgid "%.2f ms audio buffer (%i frames)"
-msgstr "Ljudbuffert: %.2f ms (%i ljudramar)"
+msgstr "Ljudbuffert: %.2f ms (%i bildrutor)"
 
 #: src/gui/gui-menubar.cc:411
 msgctxt "Audio status"
 msgid "Idle"
-msgstr "Viloläge"
+msgstr "Inaktiv"
 
 #: src/gui/gui-menubar.cc:415
 msgid "Turbo"
@@ -2101,7 +2101,7 @@ msgstr "global{}"
 #: src/gui/gui-savestates.cc:154 src/gui/gui-savestates.cc:173
 #, c++-format
 msgid "Failed to save state to {}"
-msgstr "Det gick inte att spara tillstånd till {}"
+msgstr "Det gick inte att spara tillståndet i {}"
 
 #: src/gui/gui-savestates.cc:171
 #, c++-format
@@ -2111,12 +2111,12 @@ msgstr "Tillståndet sparades i {}"
 #: src/gui/gui-savestates.cc:184
 #, c++-format
 msgid "Failed to load state from {}"
-msgstr "Det gick inte att läsa in tillstånd från {}"
+msgstr "Det gick inte att läsa in tillståndet från {}"
 
 #: src/gui/gui-savestates.cc:187
 #, c++-format
 msgid "State loaded from {}"
-msgstr "Tillstånd inläst från {}"
+msgstr "Tillståndet lästes in från {}"
 
 #: src/gui/gui-savestates.cc:228
 #, c++-format
@@ -2149,8 +2149,8 @@ msgid ""
 "The argument to the setText* functions need to be convertible to a string, "
 "or be a File object"
 msgstr ""
-"Argumentet till setText*-funktionerna måste kunna konverteras till en sträng"
-" eller vara ett File-objekt"
+"Argumentet till setText*-funktionerna måste kunna omvandlas till en sträng "
+"eller vara ett File-objekt"
 
 #: src/gui/gui.cc:420
 #, c++-format
@@ -2246,16 +2246,16 @@ msgstr "Brytpunkter"
 
 #: src/gui/gui.cc:1447
 msgid "Patches"
-msgstr "Ändringar"
+msgstr "Korrigeringar"
 
 #: src/gui/gui.cc:1451
 msgid "Named Save States"
-msgstr "Namngivna sparlägen"
+msgstr "Namngivna sparade tillstånd"
 
 #: src/gui/gui.cc:1455 src/gui/widgets/memory_observer.cc:481
 #: src/gui/widgets/memory_observer.cc:487
 msgid "Memory Observer"
-msgstr "Minnesobservatör"
+msgstr "Minnesövervakare"
 
 #: src/gui/gui.cc:1459
 msgid "MSAN Viewer"
@@ -2398,7 +2398,7 @@ msgstr "Byggversion: %i"
 
 #: src/gui/widgets/about.cc:74
 msgid "Changeset:"
-msgstr "Ändringsuppsättning:"
+msgstr "Ändringsrevision:"
 
 #: src/gui/widgets/about.cc:80 src/gui/widgets/console.cc:41
 #: src/gui/widgets/dynarec_disassembly.cc:166 src/gui/widgets/log.cc:130
@@ -2488,7 +2488,7 @@ msgstr "Renderare"
 
 #: src/gui/widgets/about.cc:141
 msgid "Shading language version"
-msgstr "Version av skuggningsspråket"
+msgstr "Skuggningsspråkets version"
 
 #: src/gui/widgets/about.cc:144
 #, c-format
@@ -2521,11 +2521,11 @@ msgstr "Gå till minnesredigeraren nr 1 (vanligt klick)"
 
 #: src/gui/widgets/assembly.cc:368
 msgid "Go to in Memory Editor #2 (Shift+Click)"
-msgstr "Gå till minnesredigeraren nr 2 (Skift+klicka)"
+msgstr "Gå till minnesredigeraren nr 2 (Skift+klick)"
 
 #: src/gui/widgets/assembly.cc:369
 msgid "Go to in Memory Editor #3 (Ctrl+Click)"
-msgstr "Gå till minnesredigeraren nr 3 (Ctrl+klicka)"
+msgstr "Gå till minnesredigeraren nr 3 (Ctrl+klick)"
 
 #: src/gui/widgets/assembly.cc:372
 #, c++-format
@@ -2604,7 +2604,7 @@ msgstr ""
 
 #: src/gui/widgets/assembly.cc:558
 msgid "Pseudo-instructions filling"
-msgstr "Utfyllnad av pseudoinstruktioner"
+msgstr "Utfyllnad för pseudoinstruktioner"
 
 #: src/gui/widgets/assembly.cc:563
 msgid ""
@@ -2719,7 +2719,7 @@ msgstr ""
 
 #: src/gui/widgets/assembly.cc:870
 msgid "Toggle Breakpoint"
-msgstr "Växla brytpunkt"
+msgstr "Aktivera eller inaktivera brytpunkten"
 
 #: src/gui/widgets/assembly.cc:874 src/gui/widgets/assembly.cc:879
 msgid "Remove Breakpoint"
@@ -2930,7 +2930,7 @@ msgstr "Alltid"
 
 #: src/gui/widgets/breakpoints.cc:304
 msgid "Break Condition"
-msgstr "Brytvillkor"
+msgstr "Brytpunktsvillkor"
 
 #. 1
 #: src/gui/widgets/breakpoints.cc:316 src/gui/widgets/memory_observer.cc:332
@@ -2950,7 +2950,7 @@ msgstr "Etikett"
 #: src/gui/widgets/breakpoints.cc:371
 #, c-format
 msgid "Breakpoint condition met! Type:%s writing:%d condVal:%d\n"
-msgstr "Brytpunktsvillkor uppfyllt! Typ:%s, skrivning:%d, villkorsvärde:%d\n"
+msgstr "Brytpunktsvillkor uppfyllt! Typ: %s, skrivning: %d, villkorsvärde: %d\n"
 
 #: src/gui/widgets/breakpoints.cc:374
 #, c-format
@@ -2979,7 +2979,7 @@ msgstr "Exekveringskarta"
 
 #: src/gui/widgets/breakpoints.cc:442
 msgid "Clear maps"
-msgstr "Töm kartor"
+msgstr "Töm mappningar"
 
 #: src/gui/widgets/breakpoints.cc:446
 msgid ""
@@ -2996,27 +2996,27 @@ msgstr "Mappa exekvering"
 
 #: src/gui/widgets/breakpoints.cc:451
 msgid "Map byte reads"
-msgstr "Kartlägg byteläsningar"
+msgstr "Mappa byteläsningar"
 
 #: src/gui/widgets/breakpoints.cc:453
 msgid "Map half reads"
-msgstr "Kartlägg 16-bitarsläsningar"
+msgstr "Mappa 16-bitarsläsningar"
 
 #: src/gui/widgets/breakpoints.cc:455
 msgid "Map word reads"
-msgstr "Kartlägg ordläsningar"
+msgstr "Mappa ordläsningar"
 
 #: src/gui/widgets/breakpoints.cc:457
 msgid "Map byte writes"
-msgstr "Kartlägg byteskrivningar"
+msgstr "Mappa byteskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:459
 msgid "Map half writes"
-msgstr "Kartlägg 16-bitarskrivningar"
+msgstr "Mappa 16-bitarskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:461
 msgid "Map word writes"
-msgstr "Kartlägg ordskrivningar"
+msgstr "Mappa ordskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:465
 msgid "Break on execution map"
@@ -3103,15 +3103,15 @@ msgstr "Funktion"
 
 #: src/gui/widgets/call_profiler.cc:116
 msgid "Self"
-msgstr "Egen"
+msgstr "Egen tid"
 
 #: src/gui/widgets/call_profiler.cc:118
 msgid "Self %"
-msgstr "Egen %"
+msgstr "Egen tid %"
 
 #: src/gui/widgets/call_profiler.cc:119
 msgid "Inclusive"
-msgstr "Inkluderande"
+msgstr "Inklusive underanrop"
 
 #: src/gui/widgets/call_profiler.cc:120 src/gui/widgets/scope_profiler.cc:287
 msgid "Calls"
@@ -3192,7 +3192,7 @@ msgstr "Söker"
 
 #: src/gui/widgets/cdrom-viewer.cc:408
 msgid "Stuck on an unreadable sector"
-msgstr "Fastnat på en oläsbar sektor"
+msgstr "Fast på en oläsbar sektor"
 
 #: src/gui/widgets/cdrom-viewer.cc:411
 msgid "Playing audio"
@@ -3253,7 +3253,7 @@ msgstr "Mål för sökning"
 
 #: src/gui/widgets/cdrom-viewer.cc:452
 msgid " (set, not sought yet)"
-msgstr " (angivet, sökning ej påbörjad)"
+msgstr " (angivet, sökning har inte påbörjats)"
 
 #: src/gui/widgets/cdrom-viewer.cc:456 src/gui/widgets/events.cc:41
 #: src/gui/widgets/sio1.cc:231
@@ -3447,7 +3447,7 @@ msgstr "Exportera text…"
 
 #: src/gui/widgets/cputrace.cc:63 src/gui/widgets/hwevents.cc:56
 msgid "Save..."
-msgstr "Spara..."
+msgstr "Spara …"
 
 #: src/gui/widgets/cputrace.cc:65 src/gui/widgets/hwevents.cc:58
 msgid "Load..."
@@ -3473,7 +3473,7 @@ msgstr "Det gick inte att skriva filen."
 
 #: src/gui/widgets/cputrace.cc:121
 msgid "Not a CPU trace file."
-msgstr "Filen är inte en CPU-spårningsfil."
+msgstr "Filen är inte en fil med CPU-spårning."
 
 #: src/gui/widgets/cputrace.cc:153
 #, c++-format
@@ -3824,11 +3824,13 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:122
 msgid "Rewind capture interval (frames; 0 = disabled)"
-msgstr "Intervall mellan återspolningsögonblicksbilder (bildrutor; 0 = av)"
+msgstr ""
+"Intervall mellan tillståndsögonblicksbilder för återspolning (bildrutor, 0 ="
+" av)"
 
 #: src/gui/widgets/emulation-config.cc:127
 msgid "Rewind history depth (snapshots)"
-msgstr "Återspolningshistorikens djup (ögonblicksbilder)"
+msgstr "Antal ögonblicksbilder i återspolningshistoriken"
 
 #: src/gui/widgets/emulation-config.cc:131
 msgid ""
@@ -3860,7 +3862,7 @@ msgstr "Systemtyp"
 
 #: src/gui/widgets/emulation-config.cc:167
 msgid "Fast boot"
-msgstr "Snabb uppstart"
+msgstr "Snabbstart"
 
 #: src/gui/widgets/emulation-config.cc:168
 msgid ""
@@ -4100,7 +4102,7 @@ msgstr "Z-förskjutning"
 
 #: src/gui/widgets/free-camera.cc:51
 msgid "Orbit depth"
-msgstr "Omloppsavstånd"
+msgstr "Banans djup"
 
 #: src/gui/widgets/free-camera.cc:52
 msgid "Clear the frame before drawing"
@@ -4120,7 +4122,7 @@ msgstr "Öppna GPU-dump"
 
 #: src/gui/widgets/gpudump.cc:59
 msgid "GPU Dump Logger"
-msgstr "GPU-dumplogg"
+msgstr "GPU-dumploggare"
 
 #: src/gui/widgets/gpudump.cc:68
 msgid "Unable to create the dump file."
@@ -4132,7 +4134,7 @@ msgstr "Filen är inte en GPU-dumpfil."
 
 #: src/gui/widgets/gpudump.cc:94
 msgid "Recorder"
-msgstr "Inspelare"
+msgstr "Inspelningsverktyg"
 
 #: src/gui/widgets/gpudump.cc:96
 #, c-format
@@ -4160,7 +4162,7 @@ msgstr ""
 
 #: src/gui/widgets/gpudump.cc:113
 msgid "Player"
-msgstr "Spelare"
+msgstr "Uppspelning"
 
 #: src/gui/widgets/gpudump.cc:114
 msgid "Open dump..."
@@ -4189,7 +4191,7 @@ msgstr "Pausa"
 #: src/gui/widgets/gpudump.cc:133
 msgctxt "Playback"
 msgid "Play"
-msgstr "Spela"
+msgstr "Spela upp"
 
 #: src/gui/widgets/gpudump.cc:136
 msgctxt "Playback"
@@ -4203,7 +4205,7 @@ msgstr "Upprepa"
 
 #: src/gui/widgets/gpudump.cc:143
 msgid "Logger"
-msgstr "Logg"
+msgstr "Loggare"
 
 #: src/gui/widgets/gpudump.cc:145
 msgid "Display area only"
@@ -4240,8 +4242,7 @@ msgid ""
 "worth of commands. The feature can be pretty demanding in CPU and memory."
 msgstr ""
 "Loggar ritkommandona för varje bildruta. När funktionen är aktiverad loggas "
-"alla kommandon som skickas till GPU:n och visas här. Endast en bildrutas "
-"kommandon visas åt gången. Funktionen kan belasta CPU:n och minnet."
+"alla kommandon som skickas till GPU:n och visas här."
 
 #: src/gui/widgets/gpulogger.cc:199
 msgid "Breakpoint on vsync"
@@ -4261,11 +4262,7 @@ msgid ""
 "will select all commands for replay from the top and until this command."
 msgstr ""
 "När det här är aktiverat ritas bildbufferten om kontinuerligt med de valda "
-"kommandona, så att resultatet visas direkt. Det är ingen mening med att "
-"aktivera detta när följande gäller: (1) processorn körs och (2) GPU-loggning"
-" är avstängd. Välj vilka kommandon som ska spelas upp med den första "
-"kryssrutan i loggvisningen nedan. Knappen [T] väljer alla kommandon från "
-"början fram till det här kommandot."
+"kommandona, så att resultatet visas direkt."
 
 #: src/gui/widgets/gpulogger.cc:212
 msgid "Show origins"
@@ -4278,8 +4275,7 @@ msgid ""
 "clutter the logger view."
 msgstr ""
 "När funktionen är aktiverad visar loggen även var kommandot kom ifrån. Det "
-"kan vara användbart vid felsökning eller bakåtkompilering, men gör också "
-"loggvyn rörigare."
+"kan vara användbart vid felsökning eller omvänd konstruktion."
 
 #: src/gui/widgets/gpulogger.cc:220
 msgid "Save frame..."
@@ -4509,12 +4505,12 @@ msgstr "%i skrivningar till bildpunkter"
 #: src/gui/widgets/gpulogger.cc:471
 #, c-format
 msgid "%i pixel reads"
-msgstr "%i pixelläsningar"
+msgstr "%i läsningar av bildpunkter"
 
 #: src/gui/widgets/gpulogger.cc:472
 #, c-format
 msgid "%i texel reads"
-msgstr "%i texelavläsningar"
+msgstr "%i läsningar av textelpunkter"
 
 #: src/gui/widgets/gpulogger.cc:473
 msgid "Overdraw statistics"
@@ -4526,9 +4522,8 @@ msgid ""
 " from the same buffers as the overdraw heatmap. Reading them back costs a "
 "GPU stall per frame."
 msgstr ""
-"Räknar hur många gånger varje VRAM-pixel skrevs till under föregående "
-"bildruta, med samma buffertar som värmekartan för överritning. Att läsa "
-"tillbaka värdena får GPU:n att stanna en gång per bildruta."
+"Räknar hur många gånger varje VRAM-bildpunkt skrevs till under föregående "
+"bildruta, med samma buffertar som värmekartan för överritning."
 
 #: src/gui/widgets/gpulogger.cc:481
 #, c-format
@@ -4576,7 +4571,7 @@ msgstr "Pixlar"
 #: src/gui/widgets/gpulogger.cc:517 src/gui/widgets/gpulogger.cc:569
 #: src/gui/widgets/gpulogger.cc:648
 msgid "Touches"
-msgstr "Beröringar"
+msgstr "Antal skrivningar"
 
 #: src/gui/widgets/gpulogger.cc:518
 msgid "Share"
@@ -4614,7 +4609,7 @@ msgstr "Bildruta"
 
 #: src/gui/widgets/gpulogger.cc:572
 msgid "Read touches"
-msgstr "Lästa beröringar"
+msgstr "Antal läsningar"
 
 #: src/gui/widgets/gpulogger.cc:604
 msgid "Pick two frames to compare them."
@@ -4738,7 +4733,7 @@ msgstr "Visa:"
 
 #: src/gui/widgets/hwevents.cc:149
 msgid "Empty store."
-msgstr "Tom lagring."
+msgstr "Tom lagring"
 
 #: src/gui/widgets/hwevents.cc:149
 msgid "No events recorded. Tick a source and run."
@@ -4770,7 +4765,7 @@ msgstr "Utlöst###dicr_trig"
 
 #: src/gui/widgets/interrupts-scaler.cc:36
 msgid "Scheduler Scaler"
-msgstr "Schemaläggarens skalning"
+msgstr "Schemaläggarens skalfaktor"
 
 #: src/gui/widgets/interrupts-scaler.cc:37
 msgid "Reset all"
@@ -4946,8 +4941,7 @@ msgid ""
 "recomputed."
 msgstr ""
 "Skriver dataspåret (spår 1) till en ny fil,\n"
-"med synkroniseringsfältet, MSF, EDC och ECC för varje skadad sektor\n"
-"omräknade."
+"med synkroniseringsfältet, MSF, EDC och ECC omräknade för varje skadad sektor."
 
 #: src/gui/widgets/isobrowser.cc:740
 msgid "Repair sectors"
@@ -4976,8 +4970,7 @@ msgid ""
 "recomputed."
 msgstr ""
 "Skriver dataspåret (spår 1) till en ny fil,\n"
-"med synkroniseringsfältet och MSF-värdena för varje skadad sektor\n"
-"omräknade."
+"med synkroniseringsfältet och MSF omräknade för varje skadad sektor."
 
 #: src/gui/widgets/isobrowser.cc:756
 #, c-format
@@ -5200,8 +5193,10 @@ msgid ""
 "link; without one, it falls back to canned command responses. Set the BIOS "
 "before enabling. Experimental."
 msgstr ""
-"Aktiverar PocketStation-emulering för det här minneskortet. Om en BIOS-"
-"avbildning anges nedan startar emulatorn en PocketStation-instans."
+"Aktiverar PocketStation-emulering för det här kortet. Om en BIOS-avbildning "
+"anges nedan startar emulatorn en riktig PocketStation-kärna och kör den via "
+"kortanslutningen. Annars används fördefinierade kommandosvar. Ange BIOS "
+"innan du aktiverar funktionen. Experimentellt."
 
 #: src/gui/widgets/memcard_manager.cc:186
 msgid "Port 1 tap slot B inserted"
@@ -5661,7 +5656,7 @@ msgstr "Aktivera SIO1-klient"
 #. typed into the hostname field.
 #: src/gui/widgets/network.cc:205
 msgid "SIO1 Client Host"
-msgstr "SIO1-klientvärd"
+msgstr "Värd för SIO1-klient"
 
 #: src/gui/widgets/network.cc:208
 msgid "SIO1 Client Port"
@@ -5815,7 +5810,7 @@ msgstr "Färgväljare för rutnät"
 
 #: src/gui/widgets/ram-viewer.cc:579
 msgid "RAM Shader Editor"
-msgstr "RAM-skuggprogramredigerare"
+msgstr "Redigerare för RAM-skuggprogram"
 
 #: src/gui/widgets/registers.cc:55
 msgid "Outside the kernel. The Breakpoints window has more options."
@@ -5853,7 +5848,7 @@ msgstr "Pausa vid skrivning"
 #: src/gui/widgets/registers.cc:122
 #, c++-format
 msgid "load: {} <- {:08x}"
-msgstr "läs in: {} <- {:08x}"
+msgstr "läs: {} <- {:08x}"
 
 #: src/gui/widgets/registers.cc:123
 msgid "Still in flight: the next step writes it to the register."
@@ -5867,7 +5862,7 @@ msgstr "gren: -> {:08x}"
 
 #: src/gui/widgets/registers.cc:127
 msgid "Taken after the next step, which is its delay slot."
-msgstr "Utförs efter nästa steg, som är dess fördröjningsplats."
+msgstr "Grenen tas efter nästa steg, som är dess fördröjningsinstruktion."
 
 #: src/gui/widgets/registers.cc:236 src/gui/widgets/registers.cc:332
 msgid "Show fixed point"
@@ -5897,8 +5892,8 @@ msgstr "Tillbaka"
 #, c-format
 msgid "%zu scopes held, %llu lost to buffer overruns, %u cycles per 16 lines"
 msgstr ""
-"%zu mätningar sparade, %llu förlorades vid buffertöverspill, %u cykler per "
-"16 rader"
+"%zu mätningar sparade, %llu förlorades när bufferten blev full, %u cykler "
+"per 16 rader"
 
 #: src/gui/widgets/scope_profiler.cc:195
 msgid "Waiting for vsyncs..."
@@ -6073,9 +6068,9 @@ msgid ""
 "The samples at {:05x} ({}) and {:05x} ({}) have the same signature, {:016x},"
 " but different loops; a SoundFont can only replace both with one."
 msgstr ""
-"Samplingarna vid {:05x} ({}) och {:05x} ({}) har samma signatur, {:016x}, "
-"men olika loopar. En SoundFont kan bara ersätta dem båda med en och samma "
-"sampling."
+"Samplen vid {:05x} ({}) och {:05x} ({}) har samma signatur, {:016x}, men "
+"olika loopar. En SoundFont kan bara ersätta dem båda med ett och samma "
+"sampel."
 
 #: src/gui/widgets/spusamples.cc:213
 #, c++-format
@@ -6083,8 +6078,8 @@ msgid ""
 "The {} samples need more spu-sample lines than a SoundFont comment holds. "
 "Clear the SPU logger and capture a shorter span."
 msgstr ""
-"De {} samplingarna kräver fler SPU-samplingsrader än vad en SoundFont-"
-"kommentar rymmer. Rensa SPU-loggaren och spela in ett kortare intervall."
+"De {} samplen kräver fler SPU-sampelrader än vad en SoundFont-kommentar "
+"rymmer. Rensa SPU-loggaren och spela in ett kortare intervall."
 
 #: src/gui/widgets/spusamples.cc:313
 msgid "The SPU is not initialized."
@@ -6104,7 +6099,7 @@ msgstr ""
 #: src/gui/widgets/spusamples.cc:328
 #, c++-format
 msgid "{} samples"
-msgstr "{} samplingar"
+msgstr "{} sampel"
 
 #: src/gui/widgets/spusamples.cc:330
 msgid "Export SoundFont..."
@@ -6151,7 +6146,7 @@ msgstr "Slut"
 
 #: src/gui/widgets/spusamples.cc:365
 msgid "Samples"
-msgstr "Samplingar"
+msgstr "Sampel"
 
 #: src/gui/widgets/spusamples.cc:367
 msgid "Key ons"
@@ -6199,7 +6194,7 @@ msgstr "utan tonhöjd"
 
 #: src/gui/widgets/spusamples.cc:425
 msgid "key-ons dropped, content changed"
-msgstr "key-on-händelser tappades, innehållet ändrades"
+msgstr "tonanslag tappades, innehållet ändrades"
 
 #: src/gui/widgets/spusamples.cc:426
 msgid "no pitch logged"
@@ -6217,7 +6212,7 @@ msgstr "stämmer inte ({:+.0f} cent)"
 
 #: src/gui/widgets/spusamples.cc:446
 msgid "Sample"
-msgstr "Sampling"
+msgstr "Sampel"
 
 #: src/gui/widgets/spusamples.cc:471
 msgid "Not a SoundFont file."
@@ -6242,7 +6237,7 @@ msgstr "Importera datatyper"
 
 #: src/gui/widgets/typed_debugger.cc:176 src/gui/widgets/typed_debugger.cc:697
 msgid "Import functions"
-msgstr "Importfunktioner"
+msgstr "Importera funktioner"
 
 #: src/gui/widgets/typed_debugger.cc:294
 #, c++-format
@@ -6686,7 +6681,7 @@ msgstr "Aktivera gråskala"
 
 #: src/gui/widgets/vram-viewer.cc:670
 msgid "Overdraw heatmap"
-msgstr "Värmekarta över överritning"
+msgstr "Värmekarta över omritning"
 
 #: src/gui/widgets/vram-viewer.cc:671
 msgid "Requires the GPU logger to be enabled"
@@ -6706,7 +6701,7 @@ msgstr "Välj markeringsfärg för läsning"
 
 #: src/gui/widgets/vram-viewer.cc:691
 msgid "Select written highlight color"
-msgstr "Välj färg för skrivmarkering"
+msgstr "Välj markeringsfärg för skrivning"
 
 #: src/gui/widgets/vram-viewer.cc:709 src/gui/widgets/vram-viewer.cc:711
 msgid "Read Highlight Color Picker"
