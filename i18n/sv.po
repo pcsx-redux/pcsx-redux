@@ -4241,8 +4241,7 @@ msgid ""
 "worth of commands. The feature can be pretty demanding in CPU and memory."
 msgstr ""
 "Loggar ritkommandona för varje bildruta. När funktionen är aktiverad loggas "
-"alla kommandon som skickas till GPU:n och visas här. Endast en bildrutas "
-"kommandon visas åt gången. Funktionen kan belasta CPU:n och minnet."
+"alla kommandon som skickas till GPU:n och visas här."
 
 #: src/gui/widgets/gpulogger.cc:199
 msgid "Breakpoint on vsync"
@@ -4262,11 +4261,7 @@ msgid ""
 "will select all commands for replay from the top and until this command."
 msgstr ""
 "När det här är aktiverat ritas bildbufferten om kontinuerligt med de valda "
-"kommandona, så att resultatet visas direkt. Det är ingen mening med att "
-"aktivera detta när följande gäller: (1) processorn körs och (2) GPU-loggning"
-" är avstängd. Välj vilka kommandon som ska spelas upp med den första "
-"kryssrutan i loggvisningen nedan. Knappen [T] väljer alla kommandon från "
-"början fram till det här kommandot."
+"kommandona, så att resultatet visas direkt."
 
 #: src/gui/widgets/gpulogger.cc:212
 msgid "Show origins"
@@ -4279,8 +4274,7 @@ msgid ""
 "clutter the logger view."
 msgstr ""
 "När funktionen är aktiverad visar loggen även var kommandot kom ifrån. Det "
-"kan vara användbart vid felsökning eller bakåtkompilering, men gör också "
-"loggvyn rörigare."
+"kan vara användbart vid felsökning eller omvänd konstruktion."
 
 #: src/gui/widgets/gpulogger.cc:220
 msgid "Save frame..."
