@@ -23,6 +23,7 @@
 #if defined(DYNAREC_X86_64)
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cassert>
 #include <fstream>
 #include <memory>
@@ -545,7 +546,23 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         return isCartridge(addr) ? nullptr : directAccess(addr, PCSX::g_emulator->m_mem->pointerRead(addr));
     }
     const void* directWrite(uint32_t addr, int size) {
-        return directAccess(addr, PCSX::g_emulator->m_mem->pointerWrite(addr, size));
+        const void* const pointer = directAccess(addr, PCSX::g_emulator->m_mem->pointerWrite(addr, size));
+        if (!pointer || ((addr & 0x1fffffff) >= 0x800000)) return pointer;
+        const uint32_t word = (addr & 0x1fffff) / 4;
+        if (m_codeStarts->test(word)) return nullptr;
+        m_directStores->set(word);
+        return pointer;
+    }
+    /* A direct store doesn't invalidate the block that starts there, as Memory does. So there is none to an address
+       where code has started before, and when code starts at the target of one, the blocks compiled so far go. Both are
+       by the word in the first 2MB, all mirrors count as one. */
+    std::unique_ptr<std::bitset<0x80000>> m_codeStarts = std::make_unique<std::bitset<0x80000>>();
+    std::unique_ptr<std::bitset<0x80000>> m_directStores = std::make_unique<std::bitset<0x80000>>();
+    void noteCodeStart(uint32_t pc) {
+        if ((pc & 0x1fffffff) >= 0x800000) return;
+        const uint32_t word = (pc & 0x1fffff) / 4;
+        m_codeStarts->set(word);
+        if (m_directStores->test(word)) dropBlocks();
     }
     static void dropDirectAccessWrapper(DynaRecCPU* that) {
         if (that->m_directAccessCompiled) that->dropBlocks();

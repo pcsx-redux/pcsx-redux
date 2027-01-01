@@ -161,6 +161,7 @@ bool DynaRecCPU::invalidBlock() {
 
 void DynaRecCPU::uncompileAll() {
     m_directAccessCompiled = false;
+    m_directStores->reset();
     constexpr int biosSize = 0x80000;
     for (auto i = 0; i < m_ramSize / 4; i++) {  // Mark all RAM blocks as uncompiled
         m_ramBlocks[i] = m_uncompiledBlock;
@@ -232,6 +233,7 @@ void DynaRecCPU::dropBlocks() {
     std::fill_n(m_biosBlocks, 0x80000 / 4, m_uncompiledBlock);
     m_uncachedBlocks.clear();
     m_directAccessCompiled = false;
+    m_directStores->reset();
     forgetLines();
 }
 
@@ -472,6 +474,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         }
     }
 
+    if (!isUncached(m_pc)) noteCodeStart(m_pc);  // May drop all blocks, so before this one is in the table
     m_uncachedBlock = isUncached(m_pc) ? &m_uncachedBlocks[m_pc] : nullptr;
     if (m_uncachedBlock) m_uncachedBlock->words.clear();
     // Pointer to where we'll store the addr of the emitted code
