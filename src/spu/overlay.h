@@ -50,6 +50,8 @@ class Overlay {
         double originalNote = 60.0;
         // Bytes of sound RAM the original's signature covers, from its record.
         uint32_t bytes = 0;
+        // The rate, in Hz, that plays pcm at the original's note at pitch 1000h.
+        double previewRate() const { return 44100.0 * ratio * std::exp2((originalNote - 60.0) / 12.0); }
     };
 
     // Samples whose name is not exactly 16 hex digits, or with no record in the bank's comment,
