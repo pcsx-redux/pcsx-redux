@@ -27,6 +27,7 @@ SOFTWARE.
 #if !defined(_WIN32) && !defined(_WIN64)
 
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -49,13 +50,23 @@ bool PCSX::SharedMem::init(const char* id, size_t size, bool initToZero) {
         m_fd = shm_open(m_sharedName.c_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR);
         if (m_fd >= 0) {
             // fd is ready, reserve the memory we need
-            int result = ftruncate(m_fd, static_cast<off_t>(size));
-            if (result < 0) {
+            bool reserved = ftruncate(m_fd, static_cast<off_t>(size)) == 0;
+#ifdef __linux__
+            // ftruncate succeeds on a full /dev/shm too, and the first write to the mapping is then a SIGBUS
+            if (reserved) {
+                int error;
+                do {
+                    error = posix_fallocate(m_fd, 0, static_cast<off_t>(size));
+                } while (error == EINTR);
+                reserved = error == 0;
+            }
+#endif
+            if (!reserved) {
                 shm_unlink(m_sharedName.c_str());
                 close(m_fd);
                 m_fd = -1;
             } else {
-                // ftruncate completed, now map the memory at 0 offset
+                // The memory is ours, now map the memory at 0 offset
                 void* basePointer = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, m_fd, 0);
                 // Validate success and assign the view to m_mem
                 if (basePointer != MAP_FAILED) {
