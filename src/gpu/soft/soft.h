@@ -55,24 +55,25 @@ struct SoftRenderer {
     }
 
     // The GPU keeps the palette of the last 4bpp / 8bpp textured primitive in a CLUT cache and samples texels
-    // through it, not through VRAM. A primitive reloads it when its CLUT field differs from the cached one, so a
-    // palette overwritten in VRAM keeps drawing with the old colours until the CLUT field changes or GP0(01h),
-    // GP1(01h) or GP1(00h) invalidates the cache. Direct 15-bit primitives leave the cache alone, and the load is
-    // part of the primitive's setup, so it happens even when the primitive is then culled for its size: the PDX
-    // "Pooh's Party" intro on a SCPH-5501 draws its cubes through a palette whose VRAM copy is cleared every frame
-    // and was only intact while size-culled quads used it. A 4bpp load is assumed to fill only the first 16
-    // entries, so an 8bpp primitive reloads the same CLUT in full; that part is not measured.
+    // through it, not through VRAM, so a palette overwritten in VRAM keeps drawing with the old colours. The cache
+    // has 256 entries and two tags: one for entries 0 to 15, one for the rest. A 4bpp primitive loads 0 to 15 if
+    // their tag isn't its CLUT. An 8bpp one loads all 256 if the tag of the rest isn't, and only 0 to 15 if just
+    // theirs isn't. GP0(01h) and GP1(00h) empty the cache, GP1(01h) doesn't. Direct 15-bit primitives leave it
+    // alone. The load is part of the primitive's setup, so it happens even when the primitive is then culled for
+    // its size: the PDX "Pooh's Party" intro draws its cubes through a palette whose VRAM copy is cleared every
+    // frame and was only intact while size-culled quads used it.
     void loadClutCache(int clX, int clY, GPU::TexDepth depth) {
         if (depth == GPU::TexDepth::Tex16Bits) return;
-        const bool is8bit = depth == GPU::TexDepth::Tex8Bits;
         const int32_t clutAddr = ((clY & m_vramYMask) << 10) + clX;
-        if ((clutAddr == m_clutCacheAddr) && (!is8bit || m_clutCache8bit)) return;
-        const int count = is8bit ? 256 : 16;
+        int count = m_clutCacheAddrLow == clutAddr ? 0 : 16;
+        if ((depth == GPU::TexDepth::Tex8Bits) && (m_clutCacheAddrHigh != clutAddr)) {
+            count = 256;
+            m_clutCacheAddrHigh = clutAddr;
+        }
         for (int i = 0; i < count; i++) m_clutCache[i] = m_vram16[clutAddr + i];
-        m_clutCacheAddr = clutAddr;
-        m_clutCache8bit = is8bit;
+        m_clutCacheAddrLow = clutAddr;
     }
-    void invalidateClutCache() { m_clutCacheAddr = -1; }
+    void invalidateClutCache() { m_clutCacheAddrLow = m_clutCacheAddrHigh = -1; }
 
     void texturePage(GPU::TPage *prim);
     void twindow(GPU::TWindow *prim);
@@ -231,10 +232,10 @@ struct SoftRenderer {
     uint16_t m_setMask16 = 0;
     uint32_t m_setMask32 = 0;
 
-    // See loadClutCache(). m_clutCacheAddr is the VRAM halfword index the cache was loaded from, or -1.
+    // See loadClutCache(). The tags are the VRAM halfword index entries 0 to 15 and the rest were loaded from, or -1.
     uint16_t m_clutCache[256] = {};
-    int32_t m_clutCacheAddr = -1;
-    bool m_clutCache8bit = false;
+    int32_t m_clutCacheAddrLow = -1;
+    int32_t m_clutCacheAddrHigh = -1;
 
     int16_t m_yMin;
     int16_t m_yMax;
