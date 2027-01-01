@@ -2053,7 +2053,7 @@ msgstr "Ljudbuffert: %.2f ms (%i bildrutor)"
 #: src/gui/gui-menubar.cc:411
 msgctxt "Audio status"
 msgid "Idle"
-msgstr "Viloläge"
+msgstr "Inaktiv"
 
 #: src/gui/gui-menubar.cc:415
 msgid "Turbo"
@@ -2101,7 +2101,7 @@ msgstr "global{}"
 #: src/gui/gui-savestates.cc:154 src/gui/gui-savestates.cc:173
 #, c++-format
 msgid "Failed to save state to {}"
-msgstr "Det gick inte att spara tillstånd till {}"
+msgstr "Det gick inte att spara tillståndet i {}"
 
 #: src/gui/gui-savestates.cc:171
 #, c++-format
@@ -2111,12 +2111,12 @@ msgstr "Tillståndet sparades i {}"
 #: src/gui/gui-savestates.cc:184
 #, c++-format
 msgid "Failed to load state from {}"
-msgstr "Det gick inte att läsa in tillstånd från {}"
+msgstr "Det gick inte att läsa in tillståndet från {}"
 
 #: src/gui/gui-savestates.cc:187
 #, c++-format
 msgid "State loaded from {}"
-msgstr "Tillstånd inläst från {}"
+msgstr "Tillståndet lästes in från {}"
 
 #: src/gui/gui-savestates.cc:228
 #, c++-format
@@ -2149,8 +2149,8 @@ msgid ""
 "The argument to the setText* functions need to be convertible to a string, "
 "or be a File object"
 msgstr ""
-"Argumentet till setText*-funktionerna måste kunna konverteras till en sträng"
-" eller vara ett File-objekt"
+"Argumentet till setText*-funktionerna måste kunna omvandlas till en sträng "
+"eller vara ett File-objekt"
 
 #: src/gui/gui.cc:420
 #, c++-format
@@ -2246,7 +2246,7 @@ msgstr "Brytpunkter"
 
 #: src/gui/gui.cc:1447
 msgid "Patches"
-msgstr "Ändringar"
+msgstr "Korrigeringar"
 
 #: src/gui/gui.cc:1451
 msgid "Named Save States"
