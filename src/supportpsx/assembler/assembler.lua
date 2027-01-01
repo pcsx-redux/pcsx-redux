@@ -29,8 +29,7 @@ PCSX.Assembler.Internals.checks = {}
 PCSX.Assembler.Internals.checks.imm26 = function(imm, place)
     if type(imm) == 'number' then
         if (imm % 4) ~= 0 then error('Immediate must be a multiple of 4: ' .. imm) end
-        imm = imm / 4
-        if imm < 0 or imm > 0x3ffffff then error('Immediate out of range: ' .. imm) end
+        if imm < 0 or imm > 0xffffffff then error('Immediate out of range: ' .. imm) end
         return imm
     end
     if type(imm) == 'string' then return imm end
@@ -90,22 +89,24 @@ PCSX.Assembler.New = function()
                 if not symbol then error('Unknown symbol: ' .. lo16) end
                 lo16 = symbol.address
             end
-            ret = bit.bor(ret, bit.band(lo16, 0xffff))
+            ret = bit.bor(ret, bit.band(lo16 + (code.addend or 0), 0xffff))
         end
         local imm26 = code.imm26
         if imm26 then
+            local address = imm26
             if type(imm26) == 'string' then
                 local symbol = PCSX.Assembler.Internals.resolveSymbol(imm26)
                 if not symbol then error('Unknown symbol: ' .. imm26) end
-                if (symbol.address % 4) ~= 0 then
-                    error('Jump address must be a multiple of 4: ' .. imm26)
-                end
-                if (bit.band(0xfc000000, bit.bxor(symbol.address, baseAddress)) ~= 0) then
+                address = symbol.address
+                if (address % 4) ~= 0 then error('Jump address must be a multiple of 4: ' .. imm26) end
+            end
+            -- A jump stays in the 256MB its delay slot is in. A number without the top bits is taken to be in there.
+            if type(imm26) == 'string' or address > 0xfffffff then
+                if (bit.band(0xf0000000, bit.bxor(address, baseAddress + 4)) ~= 0) then
                     error('Jump address out of range: ' .. imm26)
                 end
-                imm26 = bit.band(symbol.address / 4, 0x3ffffff)
             end
-            ret = bit.bor(ret, imm26)
+            ret = bit.bor(ret, bit.band(address / 4, 0x3ffffff))
         end
         if code.imm16 then ret = bit.bor(ret, bit.band(code.imm16, 0xffff)) end
         local bimm16 = code.bimm16
@@ -131,7 +132,8 @@ PCSX.Assembler.New = function()
         if code.rs then ret = bit.bor(ret, bit.lshift(code.rs, 21)) end
         if code.rt then ret = bit.bor(ret, bit.lshift(code.rt, 16)) end
         if code.rd then ret = bit.bor(ret, bit.lshift(code.rd, 11)) end
-        return ret
+        -- The bit operations give signed numbers.
+        return ret % 0x100000000
     end
     local function split(str, sep)
         local ret = {}
@@ -140,7 +142,7 @@ PCSX.Assembler.New = function()
     end
     local function trim(str) return string.gsub(string.gsub(str, '^(.-)#.*$', '%1'), '^%s*(.-)%s*$', '%1') end
     local function parseOneString(self, line)
-        local parts = split(line, ' \\(\\),')
+        local parts = split(line, '%s(),')
         local args = {}
         for _, v in ipairs(parts) do
             v = trim(v)
