@@ -141,7 +141,7 @@ def check_changes(base, year):
         if found is None or found == year:
             continue
         # A branch can be older than the year: what its commits wrote last year keeps last year.
-        written = git("log", "--format=%ad", "--date=format:%Y", f"{base}..HEAD", "--", path).split()
+        written = git("--literal-pathspecs", "log", "--format=%ad", "--date=format:%Y", f"{base}..HEAD", "--", path).split()
         if str(found) not in written:
             report("error", path, None, f"a new file's header carries the year it was written, {year}, not {found}")
 
