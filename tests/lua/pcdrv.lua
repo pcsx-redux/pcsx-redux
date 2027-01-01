@@ -158,6 +158,95 @@ function TestPCdrvSaveState:test_load_keeps_the_read_position_of_a_read_only_fil
     lu.assertEquals(hostFile(), '0123456789')
 end
 
+-- What the archive has is written by the C++ side of this test.
+TestPCdrvArchive = {}
+
+local savedBase
+
+function TestPCdrvArchive:setUp()
+    TestPCdrvSaveState.setUp(self)
+    savedBase = PCSX.settings.emulator.Debug.PCdrvBase
+    PCSX.settings.emulator.Debug.PCdrvBase = 'pcdrv-archive.zip'
+end
+
+function TestPCdrvArchive:tearDown()
+    if savedBase then PCSX.settings.emulator.Debug.PCdrvBase = savedBase end
+    savedBase = nil
+    TestPCdrvSaveState.tearDown(self)
+end
+
+local function openNamed(name, mode)
+    return pcdrv('open', { NAME, 0, mode or 0 }, { { addr = NAME, data = name .. '\0' } }).v1
+end
+local function lseek(fd, offset, wheel) return pcdrv('lseek', { fd, 0, offset, wheel }).v1 end
+
+-- 26 lines of 4000 letters each.
+local function line(n) return string.char(65 + n):rep(3999) .. '\n' end
+
+function TestPCdrvArchive:test_reads_and_seeks()
+    for _, name in ipairs({ 'stored.txt', 'dir/deflated.txt' }) do
+        local fd = openNamed(name)
+        lu.assertNotEquals(fd, 0xffffffff, name)
+        lu.assertEquals(read(fd, 4000), line(0))
+        lu.assertEquals(read(fd, 4000), line(1))
+        lu.assertEquals(lseek(fd, 0, 2), 26 * 4000)
+        lu.assertEquals(read(fd, 10), '')
+        lu.assertEquals(lseek(fd, -4000, 2), 25 * 4000)
+        -- Cut at the end of the file.
+        lu.assertEquals(read(fd, 8000), line(25))
+        lu.assertEquals(lseek(fd, 2 * 4000, 0), 2 * 4000)
+        lu.assertEquals(read(fd, 4000), line(2))
+        lu.assertEquals(lseek(fd, 13 * 4000, 1), 16 * 4000)
+        lu.assertEquals(read(fd, 4000), line(16))
+        lu.assertEquals(close(fd), 0)
+    end
+end
+
+function TestPCdrvArchive:test_names()
+    local two = { openNamed('stored.txt'), openNamed('dir/../dir/deflated.txt') }
+    lu.assertEquals(two, { 0, 1 })
+    lu.assertEquals(read(two[1], 1), 'A')
+    lu.assertEquals(read(two[2], 1), 'A')
+    lu.assertEquals(read(openNamed('dotted.txt'), 6), 'dotted')
+    lu.assertEquals(read(openNamed('/dotted.txt'), 6), 'dotted')
+    for _, name in ipairs({ 'missing.txt', 'dir', '', '.', '..', '../pcdrv-archive.zip', 'stored.txt/x' }) do
+        lu.assertEquals(openNamed(name), 0xffffffff, name)
+    end
+    PCSX.settings.emulator.Debug.PCdrvBase = 'pcdrv-archive.zip/dir'
+    lu.assertEquals(read(openNamed('deflated.txt'), 1), 'A')
+end
+
+local function archiveBytes()
+    local f = assert(io.open('pcdrv-archive.zip', 'rb'))
+    local data = f:read('*a')
+    f:close()
+    return data
+end
+
+function TestPCdrvArchive:test_is_read_only()
+    local before = archiveBytes()
+    for _, name in ipairs({ 'new.txt', 'stored.txt', 'dir/new.txt', '', '.' }) do
+        local r = pcdrv('creat', { NAME, 0 }, { { addr = NAME, data = name .. '\0' } })
+        lu.assertEquals({ r.v0, r.v1 }, { 0xffffffff, 0xffffffff }, name)
+        lu.assertEquals(openNamed(name, 1), 0xffffffff, name)
+    end
+    local fd = openNamed('stored.txt')
+    lu.assertEquals(write(fd, 'X'), 0xffffffff)
+    lu.assertEquals(read(fd, 1), 'A')
+    lu.assertEquals(archiveBytes(), before)
+end
+
+function TestPCdrvArchive:test_load_keeps_the_read_position()
+    local fd = openNamed('dir/deflated.txt')
+    lu.assertEquals(lseek(fd, 20 * 4000, 0), 20 * 4000)
+    local state = PCSX.createSaveState()
+    lu.assertEquals(read(fd, 4000), line(20))
+    lu.assertEquals(close(fd), 0)
+    PCSX.loadSaveState(state)
+    plantStubs()
+    lu.assertEquals(read(fd, 4000), line(20))
+end
+
 -- A file deleted since the save comes back, with the guest still writing where it was.
 function TestPCdrvSaveState:test_load_recreates_a_deleted_file()
     local fd = prepare()

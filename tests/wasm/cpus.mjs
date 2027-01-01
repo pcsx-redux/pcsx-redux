@@ -60,12 +60,15 @@ async function compare(name, interpreted, compiled) {
   return same;
 }
 
-for (let seed = first; seed <= last; seed++) {
-  const exe = randomProgram(seed);
+// The last seed once more, with jumps to misaligned addresses.
+const runs = [];
+for (let seed = first; seed <= last; seed++) runs.push([`Seed ${seed}`, randomProgram(seed)]);
+runs.push([`Seed ${last}, misaligned jumps`, randomProgram(last, 60, true)]);
+for (const [program, exe] of runs) {
   const interpreted = await run('-interpreter', exe);
-  if (interpreted.blocks) await quit(1, `Seed ${seed}: the interpreter ran compiled code.`);
+  if (interpreted.blocks) await quit(1, `${program}: the interpreter ran compiled code.`);
   for (const atOnce of [false, true]) {
-    const name = `Seed ${seed}${atOnce ? ', compiled at once' : ''}`;
+    const name = `${program}${atOnce ? ', compiled at once' : ''}`;
     const compiled = await run('-dynarec', exe, atOnce);
     const same = await compare(name, interpreted, compiled);
     if (!compiled.blocks) await quit(1, `${name}: no compiled code ran.`);

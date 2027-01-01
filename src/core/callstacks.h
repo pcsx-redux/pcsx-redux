@@ -133,7 +133,7 @@ class CallStacks {
     CallStacks() : m_listener(g_system->m_eventBus) {
         m_pathNodes.push_back({0, 0});
         m_listener.listen<Events::ExecutionFlow::Reset>([this](const auto& event) {
-            m_callstacks.clear();
+            m_callstacks.destroyAll();
             m_current = nullptr;
             m_currentSP = 0;
             m_currentPath = 0;

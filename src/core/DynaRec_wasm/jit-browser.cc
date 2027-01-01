@@ -17,20 +17,18 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#include "core/wasm-jit.h"
+#include "core/r3000a.h"
 
-#ifdef __EMSCRIPTEN__
+#ifdef DYNAREC_WASM
 
 #include <emscripten/emscripten.h>
 
 #include <string>
 
+#include "core/DynaRec_wasm/jit.h"
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
-#include "core/r3000a.h"
 #include "fmt/format.h"
-
-bool PCSX::WasmJit::available() { return true; }
 
 // Fragments share this module's memory, and call its functions through its table.
 // clang-format off
@@ -114,4 +112,4 @@ void PCSX::WasmJit::recordState(const psxRegisters& regs) {
                             digest(&regs.CP2D, sizeof(regs.CP2D)) ^ (digest(&regs.CP2C, sizeof(regs.CP2C)) << 1));
 }
 
-#endif  // __EMSCRIPTEN__
+#endif  // DYNAREC_WASM

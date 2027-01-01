@@ -20,6 +20,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- Relative, so it resolves next to the page: CI stages resources/pcsx-redux.ico there as favicon.ico. -->
     <link rel="icon" href="favicon.ico">
+    <!-- What lets the page be installed as an app. CI stages all of resources/webapp next to the page. -->
+    <link rel="manifest" href="app.webmanifest">
+    <link rel="apple-touch-icon" href="icon-maskable.png">
+    <meta name="theme-color" content="#15171a">
     <title>PCSX-Redux in the browser - PlayStation (PS1) emulator and debugger</title>
     <meta name="description" content="Run PS1 homebrew in your browser with PCSX-Redux, the PlayStation emulator and debugger. Load a PS-EXE or a disc image and press Start; a free BIOS is built in.">
     <link rel="canonical" href="https://tools.psx.dev/redux/">
@@ -93,12 +97,27 @@
       #pad .select, #pad .start, #pad .menu { bottom:calc(var(--u) * .1); height:calc(var(--u) * .5); width:calc(var(--u) * .9); }
       #pad .select b, #pad .start b, #pad .menu b { font-size:calc(var(--u) * .19); }
       #pad .select { right:calc(50% + var(--u) * .5); } #pad .menu { left:calc(50% - var(--u) * .45); } #pad .start { left:calc(50% + var(--u) * .5); }
+      /* A screen much wider than the picture leaves bars beside it, which have room for all the buttons. MENU is on
+         the right, as the emulator's menus open on the left. */
+      @media (min-aspect-ratio:21/10) {
+        .frame:fullscreen #pad { --u:min(4.4rem, 15vh, calc((100vw - 134vh) / 6.8)); }
+        .frame:fullscreen #pad :is(.select, .menu, .start) { bottom:calc(var(--u) * (4.7 + var(--low))); height:calc(var(--u) * .62); width:calc(var(--u) * 1.15); }
+        .frame:fullscreen #pad .menu { right:calc(var(--u) * .3); left:auto; }
+        .frame:fullscreen #pad .select { left:calc(var(--u) * 1.65); right:auto; }
+        .frame:fullscreen #pad .start { right:calc(var(--u) * 1.65); left:auto; }
+        .frame:fullscreen #pad :is(.select, .menu, .start) b { font-size:calc(var(--u) * .22); }
+      }
       details { margin-top:1rem; color:#8b9299; }
+      #saves li { margin:.35rem 0; }
+      #saves li button { margin-left:.6rem; }
       code { color:#b9bfc6; overflow-wrap:anywhere; }
       textarea { width:100%; box-sizing:border-box; background:#0f1113; color:#b9bfc6; border:1px solid #2c3136;
                  font:12px/1.4 ui-monospace,monospace; }
       footer { margin-top:2rem; color:#6b7279; font-size:.9rem; }
       .spinner { display:none; }
+      dialog { max-width:min(40rem, 90vw); box-sizing:border-box; background:#1b1e22; color:#b9bfc6; border:1px solid #3a4047; }
+      dialog p { margin:0 0 1rem; overflow-wrap:anywhere; }
+      dialog a { margin-right:1.4rem; }
     </style>
   </head>
   <body>
@@ -122,6 +141,8 @@
         <label>Audio latency <input type="number" id="latency" min="0" max="100" step="5" disabled> ms</label>
         <span class="hint">Then Emulation &rarr; Start. Esc shows or hides the menu while it runs.</span>
       </div>
+
+      <p class="note" id="downloads" hidden>Saved, or click to save again:</p>
 
       <div class="spinner" id='spinner'></div>
       <div id="status">Downloading...</div>
@@ -153,6 +174,14 @@
           <div class="single start"><b data-bit="3">START</b></div>
         </div>
       </div>
+
+      <details id="saves"><summary>Save states and memory cards</summary>
+        <p>This browser keeps them for this page, and loses them when its site data is cleared. Save them to files to
+          keep them, or to use them on another computer.</p>
+        <ul></ul>
+        <button type="button" id="addStates" disabled>Add save states...</button>
+        <p>A save state goes with the disc it was made on, so load that disc first. F2 loads the quick save.</p>
+      </details>
 
       <details><summary>Log</summary>
         <textarea id="output" rows="10"></textarea>
@@ -275,7 +304,7 @@
           progressElement.hidden = true;
           if (!text) spinnerElement.style.display = 'none';
         }
-        statusElement.innerHTML = text;
+        statusElement.textContent = text;
       };
 
 #if MODULARIZE && !EXPORT_ES6
@@ -371,9 +400,10 @@
           document.addEventListener('fullscreenchange', settle);
           document.addEventListener('fullscreenerror', settle);
           touchPad();
+          listSaves();
           // Files picked or dropped while the runtime was still loading are opened now.
           window.pcsxReady = true;
-          (window.pcsxPending || []).splice(0).forEach((list) => loadFiles(list));
+          (window.pcsxPending || []).splice(0).forEach((pending) => loadFiles(...pending));
           // The window layout is only written out every few seconds, so a page about to go away
           // writes the settings once more, which persists them.
           var saveSettings = () => Module.ccall('pcsxSaveSettings', null, [], []);
@@ -414,8 +444,13 @@
       // canvas's, so that is what the property says. The attribute stays empty.
       var frame = document.querySelector('.frame');
       if (frame.requestFullscreen) {
+        // SDL waits for the change it asked for, and asks for nothing more until there was one.
+        var refused = (why) => {
+          console.log('Full screen was refused: ' + why);
+          document.dispatchEvent(new Event('fullscreenchange'));
+        };
         Object.defineProperty(frame, 'id', { value: 'canvas' });
-        document.getElementById('canvas').requestFullscreen = () => frame.requestFullscreen();
+        document.getElementById('canvas').requestFullscreen = () => frame.requestFullscreen().catch(refused);
       }
 
       // The buttons for a touch screen. They are there while a program runs and no gamepad is connected, so
@@ -446,7 +481,9 @@
             !Array.from(navigator.getGamepads ? navigator.getGamepads() : []).some((g) => g && g.connected);
           // Over the picture they would be over the emulator's menu too, so then only the way out of it stays.
           var under = !document.fullscreenElement && matchMedia('(orientation: portrait)').matches;
-          pad.classList.toggle('shut', !under && !!Module.ccall('pcsxIsMenuShown', 'number', [], []));
+          var shut = !under && !!Module.ccall('pcsxIsMenuShown', 'number', [], []);
+          if (shut && !pad.classList.contains('shut')) press(0);
+          pad.classList.toggle('shut', shut);
           if (shown === !pad.hidden) return;
           pad.hidden = !shown;
           if (shown) look();
@@ -487,11 +524,7 @@
         pad.addEventListener('contextmenu', (e) => e.preventDefault());
         window.addEventListener('blur', () => press(0));
         // What Esc does on a keyboard.
-        pad.querySelector('.menu').addEventListener('touchstart', () => {
-          var key = (type) => window.dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
-          key('keydown');
-          setTimeout(() => key('keyup'), 100);
-        });
+        pad.querySelector('.menu').addEventListener('touchstart', () => Module.ccall('pcsxToggleMenu', null, [], []));
       }
 
       // Android gives the buttons of a headset, and the "play" many speakers send when they connect, to
@@ -652,7 +685,349 @@
         };
       };
 
-      // Booting from the address: ?exe=, ?iso= or ?cue= name what to boot, ?pcdrv= a zip unpacked as
+      var isSafari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
+
+      // Puts a file the browser holds, a File or another Blob, into the emulator's file system. A large one isn't
+      // copied into this page's memory, where a disc takes 700 MB: a worker reads parts of it into shared memory
+      // when they are asked for, and the emulator, which runs in this thread, waits for them. Safari's workers
+      // can't read a file while this thread waits, so there it goes into memory as a whole.
+      var addFile = (() => {
+        var partSize = 1 << 18, partCount = 8, headerSize = 8 * partCount;
+        // For each part: whether it is there (0 not yet, 1 yes, 2 it can't be read), and how many bytes it has.
+        var shared = null, states = null, parts = [], worker = null, nextId = 0, clock = 0;
+        // By file, what to call when the worker has it, and when the worker ends before that.
+        var waiting = new Map();
+        // The browser keeps the data of a downloaded file as long as the worker has it. A file that was unlinked
+        // can still be read by whoever has it open, so the worker lets go of it when its node is gone too.
+        var unused = new FinalizationRegistry((id) => worker?.postMessage({ unused: id }));
+        var work = () => {
+          var blobs = new Map();
+          onmessage = ({ data }) => {
+            if ('unused' in data) return blobs.delete(data.unused);
+            if (data.blob) {
+              blobs.set(data.id, data.blob);
+              return postMessage(data.id);
+            }
+            var states = new Int32Array(data.shared, 0, 2 * data.partCount), state = 2;
+            try {
+              var bytes = new FileReaderSync().readAsArrayBuffer(blobs.get(data.id).slice(data.from, data.from + data.partSize));
+              new Uint8Array(data.shared, data.at, bytes.byteLength).set(new Uint8Array(bytes));
+              states[2 * data.slot + 1] = bytes.byteLength;
+              state = 1;
+            } catch (e) {
+              console.error('A part of a file could not be read: ' + e);
+            }
+            Atomics.store(states, 2 * data.slot, state);
+          };
+        };
+        var start = () => {
+          shared = new SharedArrayBuffer(headerSize + partCount * partSize);
+          states = new Int32Array(shared, 0, 2 * partCount);
+          parts = Array.from({ length: partCount }, () => ({ id: -1, index: -1, used: 0 }));
+          var mine = worker = new Worker(URL.createObjectURL(new Blob(['(' + work + ')()'], { type: 'text/javascript' })));
+          mine.onmessage = ({ data }) => {
+            waiting.get(data)?.resolve();
+            waiting.delete(data);
+          };
+          mine.onerror = () => mine === worker && stop();
+        };
+        var stop = () => {
+          worker?.terminate();
+          worker = null;
+          waiting.forEach(({ reject }) => reject(new Error('the browser does not read it')));
+          waiting.clear();
+        };
+        // The slot this part is in, or will be. -1 when each is still being read into.
+        var request = (id, index) => {
+          var slot = parts.findIndex((p) => p.id === id && p.index === index);
+          if (slot < 0) {
+            parts.forEach((p, i) => {
+              if (p.id >= 0 && !Atomics.load(states, 2 * i)) return;
+              if (slot < 0 || p.used < parts[slot].used) slot = i;
+            });
+            if (slot < 0) return slot;
+            Object.assign(parts[slot], { id, index });
+            Atomics.store(states, 2 * slot, 0);
+            worker.postMessage({ id, from: index * partSize, partSize, partCount, slot, shared, at: headerSize + slot * partSize });
+          }
+          parts[slot].used = ++clock;
+          return slot;
+        };
+        // Copies from one part, then has the one after it read ahead.
+        var read = (id, name, size, target, position) => {
+          var index = Math.floor(position / partSize), offset = position - index * partSize, slot, state = 0;
+          for (var since = performance.now(); worker && !state;) {
+            slot = request(id, index);
+            if (slot >= 0) state = Atomics.load(states, 2 * slot);
+            // Then it won't answer any more, and nothing waits for it again.
+            if (!state && performance.now() - since > 20000) stop();
+          }
+          if (state !== 1 || states[2 * slot + 1] <= offset) {
+            // Asked for again next time.
+            if (worker) parts[slot].id = -1;
+            loadFailed('A part of ' + name + ' could not be read.' + (worker ? '' : ' Reload this page to use it again.'));
+            throw new FS.ErrnoError(29);
+          }
+          var count = Math.min(target.length, states[2 * slot + 1] - offset);
+          target.set(new Uint8Array(shared, headerSize + slot * partSize + offset, count));
+          if ((index + 1) * partSize < size) request(id, index + 1);
+          return count;
+        };
+        return async (path, blob) => {
+          var slash = path.lastIndexOf('/'), name = path.slice(slash + 1);
+          FS.mkdirTree(path.slice(0, slash));
+          // A cue sheet can name a file twice.
+          var remove = () => FS.analyzePath(path).exists && FS.unlink(path);
+          // The emulator counts positions in 32 bits here, one of them for the sign.
+          if (blob.size >= 2 ** 31) throw new Error(name + ' is larger than 2 GB');
+          if (blob.size < 8 * partSize || isSafari) {
+            var data = new Uint8Array(await blob.arrayBuffer());
+            remove();
+            return FS.writeFile(path, data, { canOwn: true });
+          }
+          if (!worker) start();
+          var id = nextId++, size = blob.size;
+          // A worker needs this thread to start, so nothing may wait for it before it has answered.
+          await new Promise((resolve, reject) => {
+            waiting.set(id, { resolve, reject });
+            worker.postMessage({ id, blob });
+          });
+          // The functions below stay with the file and would keep this.
+          blob = null;
+          remove();
+          var node = FS.createFile(path.slice(0, slash), name, {}, true, false);
+          unused.register(node, id);
+          // What the rest of the file system takes for the size.
+          Object.defineProperty(node, 'usedBytes', { get: () => size });
+          node.stream_ops = {
+            llseek: node.stream_ops.llseek,
+            read: (stream, buffer, offset, length, position) => {
+              var done = 0;
+              length = Math.min(length, size - position);
+              while (done < length) done += read(id, name, size, buffer.subarray(offset + done, offset + length), position + done);
+              return done;
+            },
+          };
+        };
+      })();
+
+      // Makes a file for the emulator to write that the browser then downloads, each time the emulator closes it. What
+      // is written goes to a worker, which has it on the disk in the part the browser keeps for this page, as a disc
+      // image takes 700 MB. The emulator, which runs in this thread, only waits for it to have room again, or to read
+      // something back. Where the browser doesn't have that, the file is in memory until it is closed.
+      var createDownload = (() => {
+        var partSize = 1 << 20, partCount = 8, headerSize = 8 * partCount;
+        // For each part: whether the worker is at it (0 no, 1 yes, 2 it failed), and how many bytes it has read.
+        var shared = null, states = null, bytes = null, worker = null, nextId = 0;
+        // What is being put together to be written: a part, the file it is for, and the place in it.
+        var slot = -1, owner = null, start = 0, filled = 0;
+        var waiting = new Map();
+        var work = () => {
+          var handles = new Map(), directory, states, bytes;
+          var acts = {
+            async start(data) {
+              states = new Int32Array(data.shared, 0, 2 * data.partCount);
+              bytes = new Uint8Array(data.shared, data.headerSize);
+              // Held for as long as this page is there. Files of a page that is gone can go.
+              await new Promise((resolve) => navigator.locks.request(data.name, () => (resolve(), new Promise(() => {}))));
+              var root = await navigator.storage.getDirectory();
+              directory = await root.getDirectoryHandle(data.name, { create: true });
+              for await (var name of root.keys()) {
+                if (!name.startsWith('pcsx-redux-') || name === data.name) continue;
+                await navigator.locks.request(name, { ifAvailable: true },
+                                              (lock) => lock && root.removeEntry(name, { recursive: true }));
+              }
+            },
+            async create({ id }) {
+              var file = await directory.getFileHandle(String(id), { create: true });
+              handles.set(id, { file, access: await file.createSyncAccessHandle() });
+            },
+            async file({ id }) {
+              var { file, access, broken } = handles.get(id);
+              if (broken) throw broken;
+              access.flush();
+              return file.getFile();
+            },
+          };
+          var parts = {
+            write: ({ access }, part, at) => {
+              if (access.write(part, { at }) !== part.length) throw new Error('there is no room for it');
+              return 0;
+            },
+            read: ({ access }, part, at) => access.read(part, { at }),
+            truncate: ({ access }, part, at) => (access.truncate(at), 0),
+          };
+          onmessage = async ({ data }) => {
+            var { act, id, slot } = data;
+            if (parts[act]) {
+              var state = 0;
+              try {
+                states[2 * slot + 1] = parts[act](handles.get(id), bytes.subarray(data.from, data.from + data.length), data.at);
+              } catch (e) {
+                console.error('A file for a download could not be written: ' + e);
+                // It is asked for once more when it is closed, and then it has to fail as well.
+                handles.get(id).broken = e;
+                state = 2;
+              }
+              return Atomics.store(states, 2 * slot, state);
+            }
+            try {
+              postMessage({ answer: data.request, value: await acts[act](data) });
+            } catch (e) {
+              postMessage({ answer: data.request, error: String(e) });
+            }
+          };
+        };
+        var ask = (act, data) => new Promise((resolve, reject) => {
+          var request = nextId++;
+          waiting.set(request, { resolve, reject });
+          worker.postMessage({ act, request, ...data });
+        });
+        var stop = (why) => {
+          worker?.terminate();
+          worker = null;
+          waiting.forEach(({ reject }) => reject(new Error(why)));
+          waiting.clear();
+        };
+        // The worker, once it has answered: it needs this thread to start, so nothing may wait for it before.
+        var started = null;
+        var getWorker = () => started ??= (async () => {
+          shared = new SharedArrayBuffer(headerSize + partCount * partSize);
+          states = new Int32Array(shared, 0, 2 * partCount);
+          bytes = new Uint8Array(shared, headerSize);
+          worker = new Worker(URL.createObjectURL(new Blob(['(' + work + ')()'], { type: 'text/javascript' })));
+          worker.onmessage = ({ data }) => {
+            var { resolve, reject } = waiting.get(data.answer);
+            waiting.delete(data.answer);
+            if (data.error) reject(new Error(data.error));
+            else resolve(data.value);
+          };
+          worker.onerror = (e) => stop(e.message);
+          await ask('start', { shared, partCount, headerSize, name: 'pcsx-redux-' + crypto.randomUUID() });
+        })();
+        var failed = () => {
+          stop('it could not be written');
+          loadFailed('A file for a download could not be written. The browser may be out of space for this page.');
+          throw new FS.ErrnoError(29);
+        };
+        // Waits until the worker is done with a part, which is any of them without one given.
+        var waitFor = (wanted) => {
+          for (var since = performance.now(); worker;) {
+            for (var i = 0; i < partCount; i++) {
+              var state = Atomics.load(states, 2 * i);
+              if (state === 2) failed();
+              if (!state && (wanted === undefined || wanted === i)) return i;
+            }
+            if (performance.now() - since > 60000) break;
+          }
+          failed();
+        };
+        var send = (act, id, part, at, length) => {
+          Atomics.store(states, 2 * part, 1);
+          worker.postMessage({ act, id, slot: part, from: part * partSize, length, at });
+        };
+        var flush = () => {
+          if (slot >= 0) send('write', owner, slot, start, filled);
+          slot = -1;
+        };
+        // Has the worker do something with a file and waits for it. It takes things in the order they are asked for.
+        var run = (act, id, at, length) => {
+          flush();
+          var part = waitFor();
+          send(act, id, part, at, length);
+          waitFor(part);
+          return part;
+        };
+        var onDisk = async (node) => {
+          await getWorker();
+          if (!worker) throw new Error('The worker is gone');
+          var id = nextId++, size = 0;
+          await ask('create', { id });
+          var { llseek } = node.stream_ops, { setattr } = node.node_ops;
+          Object.defineProperty(node, 'usedBytes', { get: () => size, set: () => {} });
+          node.node_ops = {
+            ...node.node_ops,
+            setattr: (node, attributes) => {
+              var { size: wanted, ...others } = attributes;
+              if (wanted !== undefined && wanted !== size) {
+                run('truncate', id, wanted, 0);
+                size = wanted;
+              }
+              setattr(node, others);
+            },
+          };
+          node.stream_ops = {
+            llseek,
+            read: (stream, buffer, offset, length, position) => {
+              var done = 0;
+              length = Math.max(0, Math.min(length, size - position));
+              while (done < length) {
+                var part = run('read', id, position + done, Math.min(length - done, partSize)), count = states[2 * part + 1];
+                if (!count) failed();
+                buffer.set(bytes.subarray(part * partSize, part * partSize + count), offset + done);
+                done += count;
+              }
+              return done;
+            },
+            write: (stream, buffer, offset, length, position) => {
+              for (var done = 0; done < length;) {
+                if (slot >= 0 && (owner !== id || start + filled !== position + done || filled === partSize)) flush();
+                if (slot < 0) {
+                  slot = waitFor();
+                  owner = id;
+                  start = position + done;
+                  filled = 0;
+                }
+                var count = Math.min(length - done, partSize - filled);
+                bytes.set(buffer.subarray(offset + done, offset + done + count), slot * partSize + filled);
+                filled += count;
+                done += count;
+              }
+              size = Math.max(size, position + length);
+              return length;
+            },
+          };
+          return async () => {
+            if (!worker) throw new Error('it could not be written');
+            flush();
+            return ask('file', { id });
+          };
+        };
+        // The download, and a link for it that stays: the browser can refuse the first without telling.
+        var offer = (name, link, file) => {
+          URL.revokeObjectURL(link.href);
+          link.href = URL.createObjectURL(file);
+          link.download = link.textContent = name;
+          var list = document.getElementById('downloads');
+          list.hidden = false;
+          list.append(' ', link);
+          link.click();
+        };
+        return async (path) => {
+          var slash = path.lastIndexOf('/'), name = path.slice(slash + 1);
+          FS.mkdirTree(path.slice(0, slash));
+          var node = FS.createFile(path.slice(0, slash), name, {}, true, true);
+          var inMemory = async () => new Blob([node.contents.subarray(0, node.usedBytes)]);
+          var getFile = isSafari ? inMemory : await onDisk(node).catch((e) => (console.log('Downloads are put together in memory: ' + e), inMemory));
+          var link = document.createElement('a'), last = 0;
+          node.stream_ops = {
+            ...node.stream_ops,
+            close: (stream) => {
+              // Not for one that only read it, or gave up before there was anything in it.
+              if (!(stream.flags & 3) || !node.usedBytes) return;
+              var mine = ++last;
+              getFile().then((file) => mine === last && offer(name, link, file))
+                .catch((e) => loadFailed('Could not save ' + name + ': ' + e.message));
+            },
+          };
+        };
+      })();
+
+      // The files a cue sheet names.
+      var cueTracks = (sheet) => Array.from(
+        new TextDecoder().decode(sheet).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim), (m) => m[1]);
+
+      // Booting from the address: ?exe=, ?iso= or ?cue= name what to boot, ?pcdrv= a zip to use as
       // the PCdrv directory, and ?bundle= a single zip holding both, booting ?boot= inside it, or
       // else the one .ps-exe, .exe or .cue at its root. URLs are relative to this page, and another
       // origin has to send Access-Control-Allow-Origin. Everything is fetched into /web before main()
@@ -753,7 +1128,7 @@
         // The flags are in it from the start, so they apply even if the program cannot be fetched.
         var argv = Module.arguments = applied;
 
-        var fetchBytes = (url) => {
+        var fetchBlob = (url) => {
           var where;
           try {
             where = new URL(url, location.href).href;
@@ -762,61 +1137,36 @@
           }
           var fail = (why) => { throw new Error('Could not load ' + where + ': ' + why); };
           return fetch(where).then(
-            (r) => r.ok ? r.arrayBuffer().then((b) => new Uint8Array(b)) : fail('HTTP ' + r.status + ' ' + r.statusText),
+            (r) => r.ok ? r.blob() : fail('HTTP ' + r.status + ' ' + r.statusText),
             () => fail('network error, or the server does not allow cross-origin requests'));
         };
-        var write = (path, data) => {
-          FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
-          FS.writeFile(path, data);
-        };
 
-        // Reads a zip's central directory and inflates its entries: stored and deflate only,
-        // no zip64, which covers anything a ps1dev project ships.
-        var unzip = (zip) => {
-          var view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
-          var end = zip.length - 22;
-          while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
-          if (end < 0) return Promise.reject(new Error('not a zip file'));
-          var count = view.getUint16(end + 10, true), at = view.getUint32(end + 16, true);
-          var entries = [];
-          for (var i = 0; i < count; i++) {
-            if (view.getUint32(at, true) !== 0x02014b50) return Promise.reject(new Error('damaged zip directory'));
-            var method = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true);
-            var nameLength = view.getUint16(at + 28, true), local = view.getUint32(at + 42, true);
-            var name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength)).replace(/\\/g, '/');
-            at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-            if (name.endsWith('/')) continue;
-            if (name.split('/').some((part) => part === '..' || part === '') || method & ~8)
-              return Promise.reject(new Error('unsupported zip entry ' + name));
-            var start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
-            var data = zip.subarray(start, start + size);
-            entries.push(Promise.resolve(method ? new Response(new Blob([data]).stream()
-              .pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer().then((b) => new Uint8Array(b)) : data)
-              .then(((name) => (data) => ({ name, data }))(name)));
-          }
-          return Promise.all(entries);
-        };
-        var unpack = (url, dir) => fetchBytes(url).then(unzip).then((files) => {
-          files.forEach((f) => write(dir + '/' + f.name, f.data));
-          return files.map((f) => f.name);
-        });
         // A .cue brings the track files it names, fetched from next to it.
-        var fetchDisc = (url) => fetchBytes(url).then((data) => {
+        var fetchDisc = (url) => fetchBlob(url).then((data) => {
           var base = new URL(url, location.href);
           var name = base.pathname.split('/').pop() || 'disc.iso';
-          write('/web/disc/' + name, data);
-          if (!/\.cue$/i.test(name)) return '/web/disc/' + name;
-          var tracks = Array.from(new TextDecoder().decode(data).matchAll(/^\s*FILE\s+"?([^"\r\n]+?)"?\s+\S+\s*$/gim),
-                                  (m) => m[1]);
+          var path = '/web/disc/' + name;
+          return addFile(path, data).then(() => /\.cue$/i.test(name) ? fetchTracks(path, base) : path);
+        });
+        var fetchTracks = (path, base) => {
+          var tracks = cueTracks(FS.readFile(path));
           var outside = tracks.find((t) => t.split(/[\\/]/).some((part) => part === '..' || part === ''));
           if (outside) throw new Error('The cue sheet names a file outside its own directory: ' + outside);
           // Track names are file names: a '#', a '%' or an 'https:' in one means nothing special.
           var trackURL = (t) => new URL(t.split(/[\\/]/).map(encodeURIComponent).join('/'), base).href;
-          return Promise.all(tracks.map((t) => fetchBytes(trackURL(t)).then((b) => write('/web/disc/' + t, b))))
-            .then(() => '/web/disc/' + name);
-        });
+          return Promise.all(tracks.map((t) => fetchBlob(trackURL(t)).then((b) => addFile('/web/disc/' + t, b))))
+            .then(() => path);
+        };
+        // The names of the files in a zip, without a "./" or "/" in front, as the emulator takes them. One that
+        // isn't UTF-8 has U+FFFD in it here, and couldn't be named to the emulator.
+        var listZip = (path) => {
+          var names = Module.ccall('pcsxListArchive', 'string', ['string'], [path]);
+          if (!names) throw new Error('not a zip file');
+          return names.split('\n').slice(0, -1).map((n) => n.replace(/^(\.?\/)+/, '')).filter((n) => !n.includes('\ufffd'));
+        };
         var isExe = (path) => /\.(ps-?exe|exe|elf|psx|cpe)$/i.test(path);
 
+        // Fetches everything. What it returns gives the arguments, once the emulator can be asked what is in a zip.
         var boot = () => {
           // An exe can boot with a disc in the drive, but a bundle brings its own boot file and
           // PCdrv directory, and there is one drive.
@@ -825,7 +1175,8 @@
                                             '. A bundle= goes alone, and a page takes one iso= or cue=.'));
           var pcdrvBase = null, tasks = [];
           if (params.get('bundle')) {
-            tasks.push(unpack(params.get('bundle'), '/web/bundle').then((names) => {
+            tasks.push(fetchBlob(params.get('bundle')).then((data) => addFile('/web/bundle.zip', data)).then(() => () => {
+              var names = listZip('/web/bundle.zip');
               var pick = params.get('boot');
               if (!pick) {
                 var roots = names.filter((n) => !n.includes('/') && /\.(ps-?exe|exe|cue)$/i.test(n));
@@ -836,45 +1187,171 @@
               } else if (!names.includes(pick)) {
                 throw new Error('The bundle ' + params.get('bundle') + ' has no ' + pick + '.');
               }
-              pcdrvBase = '/web/bundle';
-              return [isExe(pick) ? '-loadexe' : '-iso', '/web/bundle/' + pick];
+              pcdrvBase = '/web/bundle.zip';
+              return [isExe(pick) ? '-loadexe' : '-iso', '/web/bundle.zip/' + pick];
             }));
           }
           if (params.get('exe')) {
-            tasks.push(fetchBytes(params.get('exe')).then((data) => {
-              write('/web/boot.ps-exe', data);
-              return ['-loadexe', '/web/boot.ps-exe'];
-            }));
+            tasks.push(fetchBlob(params.get('exe')).then((data) => addFile('/web/boot.ps-exe', data))
+              .then(() => () => ['-loadexe', '/web/boot.ps-exe']));
           }
           if (params.get('iso') || params.get('cue')) {
-            tasks.push(fetchDisc(params.get('cue') || params.get('iso')).then((path) => ['-iso', path]));
+            tasks.push(fetchDisc(params.get('cue') || params.get('iso')).then((path) => () => ['-iso', path]));
           }
           if (params.get('pcdrv')) {
-            tasks.push(unpack(params.get('pcdrv'), '/web/pcdrv').then(() => { pcdrvBase = '/web/pcdrv'; return []; }));
+            tasks.push(fetchBlob(params.get('pcdrv')).then((data) => addFile('/web/pcdrv.zip', data)).then(() => () => {
+              listZip('/web/pcdrv.zip');
+              pcdrvBase = '/web/pcdrv.zip';
+              return [];
+            }));
           }
-          return Promise.all(tasks).then((lists) => {
-            var args = (waitForTap ? [] : ['-run']).concat(...lists);
+          return Promise.all(tasks).then((lists) => () => {
+            var args = (waitForTap ? [] : ['-run']).concat(...lists.map((list) => list()));
             if (pcdrvBase) args.push('-pcdrv', '-pcdrvbase', pcdrvBase);
             return args;
           });
         };
 
+        // The emulator still starts, with nothing loaded, so the file picker keeps working.
+        var failed = (e) => {
+          console.error(e);
+          addNote('bootError', e.message, true);
+          showPlay(false);
+          if (flagsLine) addNote('bootFrom', flagsLine);
+        };
         Module.preRun.push(() => {
           addRunDependency('web-boot');
-          Promise.resolve().then(boot).then((args) => {
-            argv.push(...args);
-            console.log('Booting with ' + argv.join(' '));
-            if (measure) measure();
-            var from = given.map((k) => new URL(params.get(k), location.href).href).join(' and ');
-            addNote('bootFrom', 'Loaded from ' + from + '.' + (flagsLine && ' ' + flagsLine));
-          }).catch((e) => {
-            // The emulator still starts, with nothing loaded, so the file picker keeps working.
-            console.error(e);
-            addNote('bootError', e.message, true);
-            showPlay(false);
-            if (flagsLine) addNote('bootFrom', flagsLine);
-          }).finally(() => removeRunDependency('web-boot'));
+          Promise.resolve().then(boot).then((getArguments) => {
+            // Between the emulator's code being ready and its main().
+            Module.onRuntimeInitialized = () => {
+              try {
+                argv.push(...getArguments());
+              } catch (e) {
+                return failed(e);
+              }
+              console.log('Booting with ' + argv.join(' '));
+              if (measure) measure();
+              var from = given.map((k) => new URL(params.get(k), location.href).href).join(' and ');
+              addNote('bootFrom', 'Loaded from ' + from + '.' + (flagsLine && ' ' + flagsLine));
+            };
+          }).catch(failed).finally(() => removeRunDependency('web-boot'));
         });
+      })();
+    </script>
+    <script type='text/javascript'>
+      // What the emulator needs from the browser for its links and its clipboard. A browser wants a click for
+      // both, and the emulator acts on one in a later frame. Most still take that for the same click. Where one
+      // doesn't, the page asks for another, on something of its own. A modal dialog, since only that is seen
+      // over a full-screen canvas.
+      (() => {
+        var ask = (text, act) => {
+          document.getElementById('ask')?.remove();
+          var dialog = document.createElement('dialog'), p = document.createElement('p'), close = document.createElement('button');
+          dialog.id = 'ask';
+          p.textContent = text;
+          close.type = 'button';
+          close.textContent = 'Close';
+          close.addEventListener('click', () => dialog.close());
+          dialog.append(p, act, ' ', close);
+          act.addEventListener('click', () => dialog.close());
+          dialog.addEventListener('close', () => dialog.remove());
+          // SDL takes the keys of the whole window. It gets to know which are let go, since that can be the ones
+          // that asked for this.
+          for (var type of ['keydown', 'keypress']) dialog.addEventListener(type, (e) => e.stopPropagation());
+          // The pointer of a program that has it for itself can't click here.
+          document.exitPointerLock?.();
+          document.body.append(dialog);
+          dialog.showModal();
+          act.focus();
+        };
+
+        Module.pcsxOpenUrl = (url) => {
+          if (!/^https?:\/\//i.test(url)) return;
+          // With noopener there would be no telling whether it worked.
+          var opened = window.open(url, '_blank');
+          if (opened) {
+            opened.opener = null;
+            return;
+          }
+          var link = document.createElement('a');
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = 'Open it';
+          ask('The browser did not let the emulator open ' + url, link);
+        };
+
+        // Set while the system's clipboard misses the last thing copied in the emulator.
+        var missing = false;
+        var write = async (type, data) => {
+          if (type === 'text/plain') await navigator.clipboard.writeText(data);
+          else await navigator.clipboard.write([new ClipboardItem({ [type]: new Blob([data], { type }) })]);
+          missing = false;
+        };
+        // The old way, which also works where a frame wasn't given the clipboard, but only within a click.
+        var writeInClick = (text) => {
+          var area = document.createElement('textarea');
+          area.value = text;
+          document.getElementById('ask').append(area);
+          area.select();
+          var worked = document.execCommand('copy');
+          area.remove();
+          missing = !worked;
+          return worked;
+        };
+        Module.pcsxCopy = (type, data) => {
+          missing = true;
+          var askFirst = (why, e) => {
+            console.log(why, e.message);
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Copy';
+            ask(why, button);
+            // Ahead of the listener that closes the dialog.
+            button.addEventListener('click', () => {
+              if (type === 'text/plain' && writeInClick(data)) return;
+              write(type, data).catch((e) => askFirst('That did not work either. The browser refuses to copy this.', e));
+            }, true);
+          };
+          write(type, data).catch((e) => askFirst('The browser did not let the emulator copy to the clipboard.', e));
+        };
+
+        // The text of a paste only comes with the browser's paste event, which follows the key, on a Mac after
+        // some time. So SDL gets the key once the text is there, or shortly after if there is none.
+        var held = null, timer;
+        var release = () => {
+          clearTimeout(timer);
+          var { target, event } = held ?? {};
+          held = null;
+          target?.dispatchEvent(event);
+        };
+        var letGo = (e) => e.target.dispatchEvent(new KeyboardEvent('keyup', e));
+        var elsewhere = (e) => e.target !== document.getElementById('canvas') && e.target.closest?.('input, textarea, dialog');
+        window.addEventListener('keydown', (e) => {
+          if (!e.isTrusted || elsewhere(e)) return;
+          release();
+          // A Mac doesn't tell when a key is let go while Command is down.
+          if (e.metaKey && e.key !== 'Meta' && !e.repeat) setTimeout(() => letGo(e), 150);
+          var paste = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v' || e.shiftKey && e.key === 'Insert';
+          if (!paste) return;
+          held = { target: e.target, event: new KeyboardEvent('keydown', e) };
+          e.stopImmediatePropagation();
+          timer = setTimeout(release, 100);
+        }, true);
+        window.addEventListener('keyup', (e) => { if (e.isTrusted) release(); }, true);
+        window.addEventListener('blur', () => {
+          clearTimeout(timer);
+          held = null;
+          missing = false;
+        });
+        for (var type of ['copy', 'cut']) document.addEventListener(type, () => { missing = false; });
+        window.addEventListener('paste', (e) => {
+          if (elsewhere(e)) return;
+          var text = e.clipboardData.getData('text/plain');
+          // Nothing to paste is what pastes then, not something older.
+          if (!missing && globalThis.pcsxReady) Module.ccall('pcsxPaste', null, ['string'], [text]);
+          release();
+        }, true);
       })();
     </script>
     {{{ SCRIPT }}}
@@ -888,24 +1365,217 @@
       // .cue finds the .bin files it names, then the cue (or the only file) is opened the way a
       // desktop drop is. This replaces SDL's own drop handling, which puts every dropped file in
       // a directory of its own.
-      var loadCount = 0;
-      function loadFiles(files) {
+      var loadCount = 0, opened = 0, addressReplaced = false;
+      // Names of files are only ever shown through textContent.
+      function loadFailed(why) {
+        var note = document.getElementById('loadError') || document.createElement('p');
+        note.id = 'loadError';
+        note.className = 'note bad';
+        note.textContent = why;
+        document.getElementById('controls').before(note);
+      }
+      // Where they are then, the one to open first, and what is missing for that.
+      async function addFiles(list) {
+        var dir = '/tmp/load/' + (loadCount++);
+        FS.mkdirTree(dir);
+        // The emulator gets several paths as lines.
+        var pathOf = (f) => dir + '/' + f.name.replace(/\n/g, '_');
+        await Promise.all(list.map((f) => addFile(pathOf(f), f)));
+        var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
+        // A page can't reach the files next to the one it was given.
+        var missing = !/\.cue$/i.test(pick.name) ? [] :
+          cueTracks(FS.readFile(pathOf(pick))).map((t) => t.split(/[\\/]/).pop())
+            .filter((t) => !list.some((f) => f.name.toLowerCase() === t.toLowerCase()));
+        return {
+          paths: list.map(pathOf),
+          first: pathOf(pick),
+          missing: missing.length && pick.name + ' also needs ' + missing.join(', ') + '. Pick or drop them together.',
+        };
+      }
+      // The emulator's file dialogs, see Widgets::FileDialog. The answer to each is a line for every path, and nothing
+      // when there is none. The browser lets a page ask for files shortly after a click or a key.
+      var answerDialog = (id, paths) => Module.ccall('pcsxAnswerFileDialog', null, ['number', 'string'], [id, paths.join('\n')]);
+      Module.pcsxPickFiles = (id, many) => {
+        var input = document.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.addEventListener('cancel', () => answerDialog(id, []));
+        input.addEventListener('change', async () => {
+          var list = Array.from(input.files);
+          try {
+            document.getElementById('loadError')?.remove();
+            var { paths, first, missing } = await addFiles(list);
+            if (missing && !many) throw new Error(missing);
+            answerDialog(id, many ? paths : [first]);
+          } catch (e) {
+            loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message);
+            answerDialog(id, []);
+          }
+        });
+        input.click();
+      };
+      Module.pcsxSaveFile = async (id, title, name) => {
+        name = (name || prompt(title + '\nFile name:') || '').replace(/[\\/\n]/g, '_');
+        if (!name) return answerDialog(id, []);
+        var path = '/tmp/save/' + (loadCount++) + '/' + name;
+        try {
+          await createDownload(path);
+          answerDialog(id, [path]);
+        } catch (e) {
+          loadFailed('Could not save ' + name + ': ' + e.message);
+          answerDialog(id, []);
+        }
+      };
+      // mayOpen is asked once more when the files are read, which can take a while.
+      function loadFiles(files, mayOpen = () => true) {
         var list = Array.from(files || []);
         if (!list.length) return;
+        document.getElementById('loadError')?.remove();
         if (!window.pcsxReady) {
-          (window.pcsxPending = window.pcsxPending || []).push(list);
+          (window.pcsxPending = window.pcsxPending || []).push([list, mayOpen]);
           return;
         }
-        var dir = '/tmp/load/' + (loadCount++);
-        try { FS.mkdir('/tmp/load'); } catch (e) {}
-        FS.mkdir(dir);
-        Promise.all(list.map((f) => f.arrayBuffer().then((b) => FS.writeFile(dir + '/' + f.name, new Uint8Array(b)))))
-          .then(() => {
-            var pick = list.find((f) => f.name.toLowerCase().endsWith('.cue')) || list[0];
-            Module.ccall('pcsxOpenFile', null, ['string'], [dir + '/' + pick.name]);
+        addFiles(list)
+          .then(({ paths, first, missing }) => {
+            var name = first.split('/').pop();
+            if (missing) return loadFailed(missing);
+            if (!mayOpen(name)) return paths.forEach((path) => FS.unlink(path));
+            addressReplaced = true;
+            opened++;
+            // What the disc before this one still had to say.
+            document.getElementById('loadError')?.remove();
+            Module.ccall('pcsxOpenFile', null, ['string'], [first]);
           })
-          .catch((e) => console.error('Loading ' + list.map((f) => f.name).join(', ') + ' failed:', e));
+          .catch((e) => loadFailed('Could not load ' + list.map((f) => f.name).join(', ') + ': ' + e.message));
       }
+      // The list of what the emulator keeps, with a way out of the browser and back in for each.
+      function listSaves() {
+        var box = document.getElementById('saves'), list = box.querySelector('ul'), shown;
+        var call = (name, type, ...args) => Module.ccall(name, type, args.map((a) => typeof a), args);
+        // A state with a name is in a directory for its game, or for none. Its file is called after both, with " - "
+        // in between, and browsers add " (1)" to a name they have already. What looks like one of these in the names
+        // themselves is written in another way, so that the file finds its place again.
+        var quote = (name) => name.replace(/=/g, '=3D').replace(/\((?=\d+\)$)/, '=28');
+        var quoteDash = (name) => quote(name).replace(/-(?= |$)/g, '=2D');
+        var unquote = (name) => name.replace(/=(3D|28|2D)/g, (all, code) => String.fromCharCode(parseInt(code, 16)));
+        // Slots are numbered, slot 0 being the one of F1 and F2.
+        var states = () => {
+          var root = call('pcsxGetSaveStateDir', 'string'), found = [];
+          var add = (path, file, label) => found.push({ path, file, label, ...FS.stat(path) });
+          for (var name of FS.readdir(root)) {
+            var path = root + '/' + name, slot = name.match(/^(.+)\.sstate(\d+)$/);
+            if (slot) add(path, quote(slot[1]) + '.sstate' + slot[2], slot[1] + (slot[2] === '0' ? ', quick save' : ', slot ' + slot[2]));
+            else if (name.endsWith('.sstate')) add(path, quoteDash(name.slice(0, -7)) + '.sstate', name.slice(0, -7));
+            else if (!name.startsWith('.') && FS.isDir(FS.stat(path).mode))
+              for (var inside of FS.readdir(path).filter((f) => f.endsWith('.sstate')))
+                add(path + '/' + inside, quoteDash(name) + ' - ' + quote(inside.slice(0, -7)) + '.sstate', name + ', ' + inside.slice(0, -7));
+          }
+          return found.sort((a, b) => a.label.localeCompare(b.label));
+        };
+        // Where a file with one of these names goes.
+        var placeOf = (file) => {
+          var [, name, end] = file.match(/^(.+?)(?: ?\(\d+\))?(\.sstate\d*)$/);
+          var dash = end === '.sstate' ? name.indexOf(' - ') : -1;
+          var parts = dash > 0 ? [name.slice(0, dash), name.slice(dash + 3)] : [name];
+          return call('pcsxGetSaveStateDir', 'string') + '/' + parts.map(unquote).join('/') + end;
+        };
+        var button = (text, act) => {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = text;
+          b.addEventListener('click', act);
+          return b;
+        };
+        var save = (path, name) => {
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([FS.readFile(path)]));
+          a.download = name;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        };
+        var pick = (multiple, act) => {
+          var input = document.createElement('input');
+          input.type = 'file';
+          input.multiple = multiple;
+          input.addEventListener('change', async () => {
+            document.getElementById('loadError')?.remove();
+            for (var file of input.files) {
+              try {
+                await act(file.name, new Uint8Array(await file.arrayBuffer()));
+              } catch (e) {
+                loadFailed('Could not add ' + file.name + ': ' + e.message);
+              }
+            }
+            show();
+          });
+          input.click();
+        };
+        var show = () => {
+          var cards = [1, 2].map((card) => ({ card, path: call('pcsxGetMemoryCardPath', 'string', card) }));
+          var found = states(), now = JSON.stringify([cards, found.map((s) => [s.path, s.size, +s.mtime])]);
+          if (now === shown) return;
+          shown = now;
+          list.replaceChildren(...cards.map(({ card, path }) => {
+            var item = document.createElement('li');
+            item.append('Memory card ' + card, button('Save to a file', () => save(path, 'memcard' + card + '.mcd')),
+                        button('Replace...', () => pick(false, (name, data) => {
+                          // As it is, or with the header of a VGS or a DexDrive card.
+                          if (![0, 64, 3904].includes(data.length - 131072)) throw new Error('it is not a memory card image');
+                          if (!confirm('Replace everything on memory card ' + card + ' with ' + name + '?')) return;
+                          var copy = '/tmp/card';
+                          FS.writeFile(copy, data);
+                          var done = call('pcsxReplaceMemoryCard', 'boolean', card, copy);
+                          FS.unlink(copy);
+                          if (!done) throw new Error('the emulator could not read it');
+                        })));
+            return item;
+          }), ...found.map(({ path, file, label, size, mtime }) => {
+            var item = document.createElement('li');
+            item.append(label + ' (' + mtime.toLocaleString() + ', ' + Math.ceil(size / 1024) + ' KB)',
+                        button('Save to a file', () => save(path, file)));
+            return item;
+          }));
+        };
+        var add = document.getElementById('addStates');
+        add.disabled = false;
+        add.addEventListener('click', () => pick(true, (name, data) => {
+          if (!/.\.sstate\d*$/.test(name)) throw new Error('the name of a save state ends in .sstate, or .sstate and a number');
+          var path = placeOf(name);
+          if (FS.analyzePath(path).exists && !confirm('There is a save state ' + name + ' already. Replace it?')) return;
+          FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
+          FS.writeFile(path, data);
+        }));
+        // The emulator writes them at any time.
+        setInterval(() => box.open && show(), 1000);
+        box.addEventListener('toggle', () => box.open && show());
+        if (box.open) show();
+      }
+      // As an installed app: links to this page and files from the system come to the window that is there.
+      // Nothing takes the place of a program without asking.
+      if (window.launchQueue) launchQueue.setConsumer((launch) => {
+        var started = () => window.pcsxReady && Module.ccall('pcsxGetCycles', 'number', [], []) > 0;
+        // One answer is for what ran then.
+        var answer, answeredFor;
+        var mayOpen = (what) => {
+          if (!started() || (answer && answeredFor === opened)) return true;
+          answeredFor = opened;
+          return answer = confirm('Stop what is running here and open ' + what + '?');
+        };
+        if (launch.files && launch.files.length) {
+          Promise.all(launch.files.map((handle) => handle.getFile())).then((files) => {
+            if (mayOpen(files.map((f) => f.name).join(', '))) loadFiles(files, mayOpen);
+          }).catch((e) => loadFailed('Could not open the file: ' + e.message));
+          return;
+        }
+        // Its icon only brings the app to the front, and so does the link this window came from.
+        var target = launch.targetURL && new URL(launch.targetURL);
+        if (!target || target.origin !== location.origin || !target.search) return;
+        if (target.href === location.href && !addressReplaced) return;
+        // Where it all comes from, as anybody can make a link.
+        var from = ['bundle', 'exe', 'iso', 'cue', 'pcdrv'].flatMap((k) => target.searchParams.getAll(k)).filter((v) => v)
+          .map((v) => URL.canParse(v, target) ? new URL(v, target).href : v);
+        if (mayOpen(from.join(' and ') || target.href)) location.assign(target);
+      });
       document.getElementById('loadFiles').addEventListener('change', (e) => {
         loadFiles(e.target.files);
         e.target.value = '';

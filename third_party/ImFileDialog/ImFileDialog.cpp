@@ -292,7 +292,8 @@ namespace ifd {
 			}
 			if (ImGui::InputTextEx("##pathbox_input", "", pathBuffer, 1024, size_arg, ImGuiInputTextFlags_EnterReturnsTrue)) {
 				std::string tempStr(pathBuffer);
-				if (std::filesystem::exists(tempStr))
+				std::error_code ec;
+				if (std::filesystem::exists(stringToU8Path(tempStr), ec))
 					path = stringToU8Path(tempStr);
 				ret = true;
 			}
@@ -449,7 +450,8 @@ namespace ifd {
 		m_previewLoader = nullptr;
 		m_previewLoaderRunning = false;
 
-		m_setDirectory(std::filesystem::current_path(), false);
+		std::error_code currentPathError;
+		m_setDirectory(std::filesystem::current_path(currentPathError), false);
 
 		// favorites are available on every OS
 		FileTreeNode* quickAccess = new FileTreeNode("Quick Access");
@@ -476,7 +478,8 @@ namespace ifd {
 		// This PC
 		FileTreeNode* thisPC = new FileTreeNode("This PC");
 		thisPC->Read = true;
-		if (std::filesystem::exists(userPath + L"3D Objects"))
+		std::error_code ec;
+		if (std::filesystem::exists(userPath + L"3D Objects", ec))
 			thisPC->Children.push_back(new FileTreeNode(userPath + L"3D Objects"));
 		thisPC->Children.push_back(new FileTreeNode(userPath + L"Desktop"));
 		thisPC->Children.push_back(new FileTreeNode(userPath + L"Documents"));
@@ -642,7 +645,8 @@ namespace ifd {
 		if (std::count(m_favorites.begin(), m_favorites.end(), path) > 0)
 			return;
 
-		if (!std::filesystem::exists(stringToU8Path(path)))
+		std::error_code ec;
+		if (!std::filesystem::exists(stringToU8Path(path), ec))
 			return;
 
 		m_favorites.push_back(path);
@@ -696,12 +700,13 @@ namespace ifd {
 		bool hasResult = (!filename.empty() && m_type != IFD_DIALOG_DIRECTORY) || m_type == IFD_DIALOG_DIRECTORY;
 
 		if (hasResult) {
+			std::error_code ec;
 			if (!m_isMultiselect || m_selections.size() <= 1) {
 				std::filesystem::path path = stringToU8Path(filename);
 				if (path.is_absolute()) m_result.push_back(path);
 				else m_result.push_back(m_currentDirectory / path);
 				if (m_type == IFD_DIALOG_DIRECTORY || m_type == IFD_DIALOG_FILE) {
-					if (!std::filesystem::exists(m_result.back())) {
+					if (!std::filesystem::exists(m_result.back(), ec)) {
 						m_result.clear();
 						return false;
 					}
@@ -712,7 +717,7 @@ namespace ifd {
 					if (sel.is_absolute()) m_result.push_back(sel);
 					else m_result.push_back(m_currentDirectory / sel);
 					if (m_type == IFD_DIALOG_DIRECTORY || m_type == IFD_DIALOG_FILE) {
-						if (!std::filesystem::exists(m_result.back())) {
+						if (!std::filesystem::exists(m_result.back(), ec)) {
 							m_result.clear();
 							return false;
 						}
@@ -1028,7 +1033,9 @@ namespace ifd {
 		else {
 			std::error_code ec;
 			if (std::filesystem::exists(m_currentDirectory, ec))
-				for (const auto& entry : std::filesystem::directory_iterator(m_currentDirectory, ec)) {
+				// A range for throws when the drive goes away half way through.
+				for (std::filesystem::directory_iterator it(m_currentDirectory, ec), end; !ec && it != end; it.increment(ec)) {
+					const auto& entry = *it;
 					FileData info(entry.path());
 
 					// skip files when IFD_DIALOG_DIRECTORY
@@ -1142,8 +1149,10 @@ namespace ifd {
 			if (!node->Read) {
 				// cache children if it's not already cached
 				if (std::filesystem::exists(node->Path, ec))
-					for (const auto& entry : std::filesystem::directory_iterator(node->Path, ec)) {
-						if (std::filesystem::is_directory(entry, ec))
+					for (std::filesystem::directory_iterator it(node->Path, ec), end; !ec && it != end; it.increment(ec)) {
+						const auto& entry = *it;
+						std::error_code entryError;
+						if (std::filesystem::is_directory(entry, entryError))
 							node->Children.push_back(new FileTreeNode(u8StringToString(entry.path().u8string())));
 					}
 				node->Read = true;

@@ -3,22 +3,10 @@
 //   node tests/wasm/size.mjs <bundle directory> [seconds]
 // Exits with 0 if they do.
 import { readFile } from 'node:fs/promises';
-import { startChrome } from './page.mjs';
+import { sleep, startTest } from './page.mjs';
 
-const seconds = Number(process.argv[3] ?? 300);
-const page = await startChrome(process.argv[2]);
+const { page, quit } = await startTest();
 
-let timer;
-const quit = async (code, message) => {
-  clearTimeout(timer);
-  console.log(message);
-  await page.close();
-  process.exit(code);
-};
-timer = setTimeout(() => quit(1, `Not done after ${seconds} seconds.`), seconds * 1000);
-page.onDeath = (why) => quit(1, why);
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const screen = (width, height, deviceScaleFactor, mobile) =>
   page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile });
 

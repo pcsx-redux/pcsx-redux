@@ -5,7 +5,8 @@ const base = 0x80010000;
 const [at, k0, k1, gp, sp, s8, ra] = [1, 26, 27, 28, 29, 30, 31];
 const free = Array.from({ length: 24 }, (_, i) => i + 2);
 
-export function randomProgram(seed, blocks = 60) {
+// With misaligned, many jumps go to addresses that are no instruction's, some with the interrupt due.
+export function randomProgram(seed, blocks = 60, misaligned = false) {
   // Mulberry32.
   const bits = () => {
     seed = (seed + 0x6d2b79f5) | 0;
@@ -31,7 +32,7 @@ export function randomProgram(seed, blocks = 60) {
     0x401b6800, 0x401a7000,                                                    // mfc0 k1, cause; mfc0 k0, epc
     0x337b007c, I(5, k1, 0, 5), 0,                                             // not an interrupt: skip five
     I(15, 0, k1, 0x1f80), I(43, k1, 0, 0x1070), S(8, k0), 0x42000010, 0,       // ISTAT = 0; jr k0; rfe
-    I(9, k0, k0, 4), S(8, k0), 0x42000010,
+    I(9, k0, k0, 4), ...(misaligned ? [S(2, 0, k0, k0, 2), S(0, 0, k0, k0, 2)] : []), S(8, k0), 0x42000010,
   ];
   emit(mtc0(0, 12));
   li(k1, 0xa0000080); li(k0, jump(2, 0x500)); emit(I(43, k1, k0, 0)); emit(I(43, k1, 0, 4));
@@ -77,7 +78,7 @@ export function randomProgram(seed, blocks = 60) {
   const branchOver = () => {
     const skip = 1 + below(5);
     const op = pick([1, 1, 4, 5, 6, 7]);
-    emit(I(op, reg(), op === 1 ? below(2) : op > 5 ? 0 : reg(), skip + 1));
+    emit(I(op, reg(), op === 1 ? below(2) : op > 5 && chance(0.7) ? 0 : reg(), skip + 1));
     for (let i = 0; i <= skip; i++) emit(simple());
   };
   const loop = () => {
@@ -101,12 +102,14 @@ export function randomProgram(seed, blocks = 60) {
     loop();
     li(k1, 0xfffe0130); li(at, 0x1e988); emit(I(43, k1, at, 0));
   };
+  const jumpBetween = () => { li(at, here() + 16 + 1 + below(3)); emit(S(8, at)); emit(simple()); };
   const cop0 = () => emit(0x40000000 | (reg() << 16) | (pick([12, 13, 14, 15]) << 11));
   const body = (count) => {
     for (let i = 0; i < count; i++) {
       for (let k = below(8); k >= 0; k--) emit(simple());
       if (chance(0.3)) { targets.push(here()); emit(simple()); }
-      pick([branchOver, branchOver, branchOver, branchOver, loop, device, rewrite, call, call, cop0, dataCache])();
+      pick([branchOver, branchOver, branchOver, branchOver, loop, device, rewrite, call, call, cop0, dataCache,
+            ...(misaligned ? Array(6).fill(jumpBetween) : [])])();
     }
   };
 

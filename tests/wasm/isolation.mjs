@@ -1,22 +1,23 @@
 // The page has to get SharedArrayBuffer from its service worker alone where the server doesn't send the
-// headers for it, as GitHub Pages doesn't. Apple's browsers only know one of the two ways to ask for that,
-// and may refuse memory that can grow to 4 GB.
+// headers for it, as GitHub Pages doesn't. Apple's browsers and Firefox on Android only know one of the two ways to
+// ask for that, and Apple's may refuse memory that can grow to 4 GB.
 //   node tests/wasm/isolation.mjs <bundle directory>
 // Exits with 0 if the emulator starts for each browser.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { startChrome } from './page.mjs';
+import { sleep, startChrome } from './page.mjs';
 
 const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+const firefox = 'Mozilla/5.0 (Android 15; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0';
 const visits = {
   Chrome: {},
-  'an iPhone': { agent: iPhone },
-  'an iPhone that was here before': { agent: iPhone, returning: true },
+  'an iPhone': { agent: iPhone, lessMemory: true },
+  'an iPhone that was here before': { agent: iPhone, lessMemory: true, returning: true },
+  'Firefox on Android': { agent: firefox },
 };
 const seconds = 120;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-for (const [name, { agent, returning }] of Object.entries(visits)) {
+for (const [name, { agent, lessMemory, returning }] of Object.entries(visits)) {
   const page = await startChrome(process.argv[2], { isolated: false, flags: agent ? [`--user-agent=${agent}`] : [] });
   let doing = 'loading the page';
   const quit = async (message) => {
@@ -38,7 +39,7 @@ for (const [name, { agent, returning }] of Object.entries(visits)) {
       await sleep(500);
     }
   };
-  if (agent) {
+  if (lessMemory) {
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const Memory = WebAssembly.Memory;
       WebAssembly.Memory = function(descriptor) {

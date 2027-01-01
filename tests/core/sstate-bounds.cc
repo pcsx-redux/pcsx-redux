@@ -25,6 +25,7 @@
 #include <memory>
 #include <string>
 
+#include "core/callstacks.h"
 #include "core/cdrom.h"
 #include "core/gpu.h"
 #include "core/pad.h"
@@ -114,6 +115,11 @@ class SaveStateBounds : public ::testing::Test {
         ret.deserialize(&slice, 0);
         return ret;
     }
+    void send(uint8_t value) {
+        m_emulator->m_sio->write8(value);
+        m_emulator->m_sio->transmitterCallback();  // starts the byte
+        m_emulator->m_sio->transmitterCallback();  // and ends it
+    }
     void cardAt(uint8_t command, uint16_t ticks, uint16_t sector, uint32_t offset) {
         Partial damage;
         auto& sio = damage.get<SerialField>();
@@ -188,25 +194,25 @@ TEST_F(SaveStateBounds, PadBuffer) {
     sio.get<BufferMaxIndex>().value = c_far - 1;
     loadDamaged(damage);
     EXPECT_LT(current().get<SerialField>().get<BufferIndex>().value, 0x1010u);
-    m_emulator->m_sio->write8(0);
+    send(0);
     EXPECT_LT(current().get<SerialField>().get<BufferIndex>().value, 0x1010u);
 }
 
 TEST_F(SaveStateBounds, CardWrite) {
     cardAt(0x57, 5, 0, c_far);
-    m_emulator->m_sio->write8(0xaa);
+    send(0xaa);
     EXPECT_EQ(current().get<SerialField>().get<CommandTicks>().value, 6u);
 }
 
 TEST_F(SaveStateBounds, CardWriteCommit) {
     cardAt(0x57, 135, 0xffff, 0);
-    m_emulator->m_sio->write8(0);
+    send(0);
     EXPECT_EQ(current().get<SerialField>().get<CommandTicks>().value, 136u);
 }
 
 TEST_F(SaveStateBounds, CardRead) {
     cardAt(0x52, 8, 0, c_far);
-    m_emulator->m_sio->write8(0);
+    send(0);
     EXPECT_EQ(current().get<SerialField>().get<CommandTicks>().value, 9u);
 }
 
@@ -279,4 +285,31 @@ TEST_F(SaveStateBounds, StateWithoutRamIsRefused) {
     EXPECT_FALSE(SaveStates::load(cut));
     EXPECT_EQ(regs.GPR.n.s0, 0x12345678u);
     EXPECT_TRUE(SaveStates::load(state));
+}
+
+// Call stacks say whether calls are missing from them, and a state brings that along with them.
+TEST_F(SaveStateBounds, CallStacksStayAsCompleteAsTheyWere) {
+    auto& callStacks = *g_emulator->m_callStacks;
+    const std::string fresh = SaveStates::save();
+    callStacks.offsetSP(0x801ffff0, -32);
+    const std::string complete = SaveStates::save();
+    callStacks.setTracking(false);
+    callStacks.setTracking(true);
+    ASSERT_FALSE(callStacks.complete());
+    const std::string incompleteAndEmpty = SaveStates::save();
+    callStacks.offsetSP(0x801ffff0, -32);
+    const std::string incomplete = SaveStates::save();
+
+    for (const auto* state : {&fresh, &incomplete, &complete, &incompleteAndEmpty}) {
+        ASSERT_TRUE(SaveStates::load(*state));
+        EXPECT_EQ(callStacks.complete(), state == &fresh || state == &complete);
+        EXPECT_EQ(callStacks.getCallstacks().empty(), state == &fresh || state == &incompleteAndEmpty);
+    }
+
+    // From before they said so, having any is what counts. This is has_complete = false, in the field callstacks.
+    const std::string end("\x72\x02\x20\x00", 4);
+    ASSERT_TRUE(SaveStates::load(fresh + end));
+    EXPECT_FALSE(callStacks.complete());
+    ASSERT_TRUE(SaveStates::load(incomplete + end));
+    EXPECT_TRUE(callStacks.complete());
 }

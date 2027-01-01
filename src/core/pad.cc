@@ -44,7 +44,7 @@
 class PadsImpl : public PCSX::Pads {
   public:
     enum class InputType { Auto, Controller, Keyboard };
-    enum class PadType { Digital = 0, Analog, Mouse, Negcon, Gun, Guncon };
+    enum class PadType { Digital = 0, Analog, Mouse, Negcon, Gun, Guncon, DenshaDeGo };
 
     // Triggers are reported as axes by SDL but pad bindings treat them as
     // virtual buttons. INVALID is encoded as SDL_GAMEPAD_BUTTON_INVALID (-1) so
@@ -202,6 +202,11 @@ class PadsImpl : public PCSX::Pads {
         uint8_t poll(uint8_t value, uint32_t& padState);
         uint8_t doDualshockCommand(uint32_t& padState);
         void getButtons();
+        // Turns the host's pad word into the Densha de GO! controller's. stick is the gamepad's Y axis, when
+        // there's a gamepad to read.
+        void applyDensha(std::optional<int16_t> stick);
+        // The pad word the guest reads.
+        uint16_t guestButtons() const;
         struct GamepadState {
             bool buttons[SDL_GAMEPAD_BUTTON_COUNT];
             float axes[SDL_GAMEPAD_AXIS_COUNT];  // normalized to [-1, 1] like GLFW reported
@@ -228,6 +233,10 @@ class PadsImpl : public PCSX::Pads {
         // whatever the Connected setting says.
         bool m_hostConnected = false;
         PadData m_data;
+        // The Densha de GO! handle, the host's pad word at the previous poll, and whether a stick set the handle.
+        int m_denshaPosition = c_denshaNeutral;
+        uint16_t m_denshaKeys = 0xffff;
+        bool m_denshaFromStick = false;
         // The port the pad is plugged into, and whose host mouse fields feed it, or -1 for multitap slots B to D.
         int m_port = -1;
 
@@ -246,6 +255,13 @@ class PadsImpl : public PCSX::Pads {
         // all -- after that the old method is gone for good.
         uint8_t m_motorMapping[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
         bool m_configCommandsUsed = false;
+        // The Analog button was pushed after config commands: the second ID byte is then 00h and not 5Ah.
+        bool m_analogButtonUsed = false;
+        void setAnalogFromButton(bool analog) {
+            if (analog == m_analogMode) return;
+            m_analogMode = analog;
+            if (m_configCommandsUsed) m_analogButtonUsed = true;
+        }
         uint8_t m_motorSmall = 0, m_motorLarge = 0;
         uint8_t m_oldMethodLatch = 0;
         uint16_t m_rumbleAppliedSmall = 0, m_rumbleAppliedLarge = 0;
@@ -630,8 +646,11 @@ void PadsImpl::getTransferState(Port port, unsigned slot, TransferState& state) 
     std::memcpy(state.motorMapping, pad.m_motorMapping, sizeof(state.motorMapping));
     state.configCommandsUsed = pad.m_configCommandsUsed;
     state.oldMethodLatch = pad.m_oldMethodLatch;
+    state.analogButtonUsed = pad.m_analogButtonUsed;
     const PadData& data = pad.m_data;
-    const uint16_t buttons = data.buttonStatus & data.hostButtons;
+    // The word of a Densha de GO! controller has the host application's buttons in it already.
+    const uint16_t host = pad.m_activeType == PadType::DenshaDeGo ? 0xffff : data.hostButtons;
+    const uint16_t buttons = data.buttonStatus & host;
     state.hasSample = true;
     state.sample[0] = buttons & 0xff;
     state.sample[1] = buttons >> 8;
@@ -664,6 +683,7 @@ void PadsImpl::setTransferState(Port port, unsigned slot, const TransferState& s
     std::memcpy(pad.m_motorMapping, state.motorMapping, sizeof(pad.m_motorMapping));
     pad.m_configCommandsUsed = state.configCommandsUsed;
     pad.m_oldMethodLatch = state.oldMethodLatch;
+    pad.m_analogButtonUsed = state.analogButtonUsed;
     if (!state.hasSample) return;
     PadData& data = pad.m_data;
     data.buttonStatus = state.sample[0] | (state.sample[1] << 8);
@@ -684,8 +704,10 @@ void PadsImpl::Pad::reset() {
     m_currentByte = 0;
     m_data.buttonStatus = 0xffff;
     m_data.overrides = 0xffff;
+    m_denshaKeys = 0xffff;
     lockRumble();
     m_configCommandsUsed = false;
+    m_analogButtonUsed = false;
 }
 
 // The controller watchdog resets the pad, and hence stops and locks the motors,
@@ -837,6 +859,93 @@ bool PadsImpl::Pad::isControllerButtonPressed(int button, const GamepadState& st
 
 static constexpr float π(float fraction = 1.0f) { return fraction * M_PI; }
 
+// Bits of the pad word.
+static constexpr uint16_t c_padSelect = 1 << 0;
+static constexpr uint16_t c_padStart = 1 << 3;
+static constexpr uint16_t c_padUp = 1 << 4;
+static constexpr uint16_t c_padRight = 1 << 5;
+static constexpr uint16_t c_padDown = 1 << 6;
+static constexpr uint16_t c_padLeft = 1 << 7;
+static constexpr uint16_t c_padL2 = 1 << 8;
+static constexpr uint16_t c_padR2 = 1 << 9;
+static constexpr uint16_t c_padL1 = 1 << 10;
+static constexpr uint16_t c_padR1 = 1 << 11;
+static constexpr uint16_t c_padTriangle = 1 << 12;
+static constexpr uint16_t c_padCircle = 1 << 13;
+static constexpr uint16_t c_padCross = 1 << 14;
+static constexpr uint16_t c_padSquare = 1 << 15;
+
+// See https://traincontrollerdb.marcriera.cat/hardware/tech/console_controllers/ for the handle's encoding,
+// and https://traincontrollerdb.marcriera.cat/hardware/tcpp20001/ for UP and DOWN.
+uint16_t PCSX::Pads::denshaHandleWord(int position, uint16_t buttons) {
+    // Power is on TRIANGLE, LEFT and RIGHT.
+    static constexpr uint16_t c_powerN = c_padLeft | c_padRight;
+    // Brake is on L1, L2, R1 and R2.
+    static constexpr uint16_t c_released = c_padL2 | c_padR1 | c_padR2;
+    static constexpr std::array<uint16_t, c_denshaLast + 1> c_handle = {
+        c_powerN,                                 // EMERGENCY
+        c_powerN | c_padL2 | c_padR1,             // B8
+        c_powerN | c_padL1 | c_padL2 | c_padR1,   // B7
+        c_powerN | c_padR2,                       // B6
+        c_powerN | c_padL1 | c_padR2,             // B5
+        c_powerN | c_padL2 | c_padR2,             // B4
+        c_powerN | c_padL1 | c_padL2 | c_padR2,   // B3
+        c_powerN | c_padR1 | c_padR2,             // B2
+        c_powerN | c_padL1 | c_padR1 | c_padR2,   // B1
+        c_powerN | c_released,                    // N
+        c_padTriangle | c_padRight | c_released,  // P1
+        c_padRight | c_released,                  // P2
+        c_padTriangle | c_padLeft | c_released,   // P3
+        c_padLeft | c_released,                   // P4
+        c_padTriangle | c_released,               // P5
+    };
+    static constexpr uint16_t c_fromHost = c_padSelect | c_padStart | c_padSquare | c_padCross | c_padCircle;
+    // UP and DOWN are always held, which is how games recognize the controller. A pressed button is 0.
+    const uint16_t held = c_handle[position] | c_padUp | c_padDown;
+    return (buttons | static_cast<uint16_t>(~c_fromHost)) & static_cast<uint16_t>(~held);
+}
+
+int PCSX::Pads::denshaPositionFromAxis(int16_t axis) {
+    // The axis byte of each notch on the ZUIKI Mascon, https://traincontrollerdb.marcriera.cat/hardware/zkns001/
+    static constexpr std::array<uint8_t, c_denshaLast + 1> c_notches = {
+        0x00, 0x05, 0x13, 0x20, 0x2e, 0x3c, 0x49, 0x57, 0x65, 0x80, 0x9f, 0xb7, 0xce, 0xe6, 0xff,
+    };
+    const auto distance = [axis](uint8_t notch) { return std::abs(axis - (notch * 257 - 32768)); };
+    const auto nearest = std::min_element(c_notches.begin(), c_notches.end(),
+                                          [&](uint8_t a, uint8_t b) { return distance(a) < distance(b); });
+    return static_cast<int>(nearest - c_notches.begin());
+}
+
+int PCSX::Pads::denshaStep(int position, uint16_t before, uint16_t now) {
+    const uint16_t pressed = before & ~now;
+    if (pressed & c_padUp) position--;
+    if (pressed & c_padDown) position++;
+    return std::clamp(position, c_denshaEmergency, c_denshaLast);
+}
+
+void PadsImpl::Pad::applyDensha(std::optional<int16_t> stick) {
+    if (m_activeType != PadType::DenshaDeGo) return;
+    const uint16_t buttons = m_data.buttonStatus & m_data.hostButtons & m_data.touchButtons;
+    if (stick) {
+        m_denshaPosition = denshaPositionFromAxis(*stick);
+    } else {
+        if (m_denshaFromStick || m_settings.get<SettingInputType>() == InputType::Controller) {
+            m_denshaPosition = c_denshaNeutral;
+        }
+        m_denshaPosition = denshaStep(m_denshaPosition, m_denshaKeys, buttons);
+    }
+    m_denshaFromStick = stick.has_value();
+    m_denshaKeys = buttons;
+    m_data.buttonStatus = denshaHandleWord(m_denshaPosition, buttons);
+}
+
+uint16_t PadsImpl::Pad::guestButtons() const {
+    const uint16_t buttons = m_data.buttonStatus & m_data.overrides;
+    // applyDensha has already turned these into the handle and its buttons.
+    if (m_activeType == PadType::DenshaDeGo) return buttons;
+    return buttons & m_data.hostButtons & m_data.touchButtons;
+}
+
 void PadsImpl::Pad::getButtons() {
     PadData& pad = m_data;
     if (!m_settings.get<SettingConnected>() && !m_hostConnected) {
@@ -863,6 +972,7 @@ void PadsImpl::Pad::getButtons() {
     if (inputType == InputType::Keyboard) {
         pad.buttonStatus = getKeyboardButtons();
         pad.leftJoyX = pad.rightJoyX = pad.leftJoyY = pad.rightJoyY = 0x80;
+        applyDensha(std::nullopt);
         return;
     }
 
@@ -914,6 +1024,7 @@ void PadsImpl::Pad::getButtons() {
         }
 
         pad.leftJoyX = pad.rightJoyX = pad.leftJoyY = pad.rightJoyY = 0x80;
+        applyDensha(std::nullopt);
         return;
     }
 
@@ -979,6 +1090,7 @@ void PadsImpl::Pad::getButtons() {
     for (unsigned i = 0; i < 16; i++) result |= buttons[i] << i;
 
     pad.buttonStatus = result ^ 0xffff;  // Controls are inverted, so 0 = pressed
+    applyDensha(SDL_GetGamepadAxis(m_gamepad, SDL_GAMEPAD_AXIS_LEFTY));
 }
 
 bool PadsImpl::hasMultitap(Port port) {
@@ -1005,8 +1117,8 @@ bool PadsImpl::startPoll(Port port, uint8_t address, uint8_t& reply) {
     tap.present = hasMultitap(port);
     if (!tap.present) {
         if (address != 1 || !connected) return false;
-        pad.getButtons();
         pad.m_data.hostButtons = shmDisplay ? shmDisplay->hostPad(index) : 0xffff;
+        pad.getButtons();
         reply = pad.startPoll();
         return true;
     }
@@ -1014,8 +1126,8 @@ bool PadsImpl::startPoll(Port port, uint8_t address, uint8_t& reply) {
     if (address < 1 || address > 4) return false;
     tap.connected[0] = connected;
     if (tap.connected[0]) {
-        pad.getButtons();
         pad.m_data.hostButtons = shmDisplay ? shmDisplay->hostPad(index) : 0xffff;
+        pad.getButtons();
     }
     for (unsigned slot = 1; slot < 4; slot++) {
         uint16_t buttons = 0xffff;
@@ -1277,7 +1389,7 @@ uint8_t PadsImpl::Pad::startPoll() {
 
 uint8_t PadsImpl::Pad::read() {
     const PadData& pad = m_data;
-    uint16_t buttonStatus = pad.buttonStatus & pad.overrides & pad.hostButtons & pad.touchButtons;
+    uint16_t buttonStatus = guestButtons();
     if (!m_settings.get<SettingConnected>() && !m_hostConnected) {
         m_bufferLen = 0;
         return 0xff;
@@ -1348,6 +1460,7 @@ uint8_t PadsImpl::Pad::read() {
                 m_analogpar[7] = pad.leftJoyY;
 
                 memcpy(m_buf, m_analogpar, 8);
+                if (m_analogButtonUsed && !m_configMode) m_buf[1] = 0x00;
                 m_bufferLen = 8;
                 return m_configMode ? 0xf3 : 0x73;
             }
@@ -1358,6 +1471,7 @@ uint8_t PadsImpl::Pad::read() {
             m_stdpar[3] = buttonStatus >> 8;
 
             memcpy(m_buf, m_stdpar, 4);
+            if (m_analogButtonUsed && m_activeType == PadType::Analog) m_buf[1] = 0x00;
             m_bufferLen = 4;
             return 0x41;
             break;
@@ -1378,7 +1492,7 @@ void PadsImpl::analogKeyReleased(int scancode) {
     for (unsigned i = 0; i < c_allPads; i++) {
         auto& pad = padAt(i);
         if (pad.m_type == PadType::Analog && pad.m_settings.get<Keyboard_AnalogMode>() == scancode) {
-            pad.m_analogMode = !pad.m_analogMode;
+            pad.setAnalogFromButton(!pad.m_analogMode);
         }
     }
 }
@@ -1596,6 +1710,7 @@ bool PadsImpl::Pad::configure() {
         l_("Negcon (Unimplemented)"),
         l_("Gun (Unimplemented)"),
         l_("Guncon (Unimplemented)"),
+        l_("Densha de GO!"),
     };
 
     bool changed = false;
@@ -1608,7 +1723,8 @@ bool PadsImpl::Pad::configure() {
         ImGui::BeginDisabled();
     }
 
-    ImGui::Checkbox(_("Analog mode"), &m_analogMode);
+    bool analogMode = m_analogMode;
+    if (ImGui::Checkbox(_("Analog mode"), &analogMode)) setAnalogFromButton(analogMode);
 
     if (m_type != PadType::Analog) {
         ImGui::EndDisabled();
@@ -1628,10 +1744,10 @@ bool PadsImpl::Pad::configure() {
     {
         const char* currentType = c_controllerTypes[static_cast<int>(m_type)]();
         if (ImGui::BeginCombo(_("Controller Type"), currentType)) {
-            for (int i = 0; i < 3; i++) {
-                if (ImGui::Selectable(c_controllerTypes[i]())) {
+            for (auto type : {PadType::Digital, PadType::Analog, PadType::Mouse, PadType::DenshaDeGo}) {
+                if (ImGui::Selectable(c_controllerTypes[static_cast<int>(type)]())) {
                     changed = true;
-                    m_type = static_cast<PadType>(i);
+                    m_type = type;
                     m_settings.get<SettingDeviceType>().value = m_type;
                     reset();  // Reset pad state when changing pad type
                     map();
@@ -1921,12 +2037,8 @@ void PadsImpl::setLua(PCSX::Lua L) {
                 if (!L.isnumber(1)) {
                     return L.error("Invalid argument to getButton");
                 }
-                auto buttons = padAt(pad).m_data.buttonStatus;
-                auto overrides = padAt(pad).m_data.overrides;
-                auto hostButtons = padAt(pad).m_data.hostButtons;
-                auto touchButtons = padAt(pad).m_data.touchButtons;
                 unsigned button = L.checknumber(1);
-                L.push(((overrides & buttons & hostButtons & touchButtons) & (1 << button)) == 0);
+                L.push((padAt(pad).guestButtons() & (1 << button)) == 0);
                 return 1;
             },
             -1);
@@ -1969,9 +2081,9 @@ void PadsImpl::setLua(PCSX::Lua L) {
             [this, pad](PCSX::Lua L) -> int {
                 int n = L.gettop();
                 if (n == 0) {
-                    padAt(pad).m_analogMode = false;
+                    padAt(pad).setAnalogFromButton(false);
                 } else {
-                    padAt(pad).m_analogMode = L.toboolean();
+                    padAt(pad).setAnalogFromButton(L.toboolean());
                 }
                 return 0;
             },

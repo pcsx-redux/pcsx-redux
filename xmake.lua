@@ -445,8 +445,8 @@ target("pcsx-redux", function()
         add_frameworks("GLUT", "OpenGL", "CoreFoundation", "Cocoa")
     elseif is_plat("wasm") then
         -- A browser has no X11 and no synchronous host clipboard, so clip_wasm
-        -- is a process-local board: copy and paste work inside the app, nothing
-        -- crosses to the host. GL comes from emscripten's WebGL2 shim at link.
+        -- keeps its own and the page (shell-wasm.html) carries text and images
+        -- across. GL comes from emscripten's WebGL2 shim at link.
         add_files("third_party/clip/clip_wasm.cpp")
     else
         add_files("third_party/clip/clip_x11.cpp")
@@ -458,6 +458,7 @@ target("pcsx-redux", function()
     -- or served cross-origin. So the deployable set is five files - .html,
     -- .js, .wasm, .data and this one - and this is the one that decides
     -- whether any of the others run at all.
+    -- resources/webapp goes next to them too: it only makes the page installable.
     if is_plat("wasm") then
         -- OpenBIOS is a freestanding MIPS binary with its own toolchain and
         -- its own make chain, and it is not getting an xmake target. Build it
@@ -484,6 +485,7 @@ target("pcsx-redux", function()
         after_build(function(target)
             os.cp("third_party/coi-serviceworker/enable-threads.js",
                   path.directory(target:targetfile()))
+            os.cp("resources/webapp/*", path.directory(target:targetfile()))
         end)
     end
 

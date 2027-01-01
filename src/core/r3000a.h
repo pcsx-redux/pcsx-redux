@@ -28,8 +28,12 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <new>
+#include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "core/kernel.h"
 #include "core/psxcounters.h"
@@ -38,6 +42,7 @@
 #include "mips-common/util/mips.hh"
 #include "support/file.h"
 #include "support/hashtable.h"
+#include "support/zip.h"
 
 #if defined(__i386__) || defined(_M_IX86)
 #define DYNAREC_NONE  // Hahano
@@ -49,6 +54,8 @@
 #define DYNAREC_NONE  // Placeholder for AA32
 #elif defined(__powerpc__) || defined(_M_PPC)
 #define DYNAREC_NONE  // Placeholder for PPC
+#elif defined(__wasm32__)
+#define DYNAREC_WASM
 #else
 #define DYNAREC_NONE
 #endif
@@ -183,6 +190,7 @@ enum class Schedule : unsigned {
     CDRDMA,
     LUA,
     SPUIRQ,
+    SIOTX,
 };
 
 // The program counter. Reads convert to uint32_t. Outside the cpu core, writes go through
@@ -346,12 +354,16 @@ class R3000Acpu {
     virtual void Shutdown() = 0;
     virtual void SetPGXPMode(uint32_t pgxpMode) = 0;
     virtual bool Implemented() = 0;
-    // For the GUI dynarec disassembly widget
-    virtual const uint8_t *getBufferPtr() = 0;
-    virtual const size_t getBufferSize() = 0;
+    // The host code a recompiler made, for the GUI dynarec disassembly widget: its parts, and how far each is from the
+    // start of the buffer, since jumps go from one to another.
+    struct HostCode {
+        std::span<const uint8_t> code;
+        uint64_t offset;
+    };
+    virtual std::vector<HostCode> getHostCode() { return {}; }
 
     // What runs the guest's code right now.
-    virtual const std::string& getName() { return m_name; }
+    virtual const std::string &getName() { return m_name; }
 
     std::map<uint32_t, std::string> m_symbols;
 
@@ -362,6 +374,8 @@ class R3000Acpu {
 
     static int psxInit();
     virtual bool isDynarec() = 0;
+    // Whether this is the cpu to run with SettingDynarec set to that.
+    virtual bool fitsSetting(bool dynarec) { return isDynarec() == dynarec; }
     void psxReset();
     void psxShutdown();
 
@@ -387,6 +401,19 @@ class R3000Acpu {
     uint32_t exceptionCE(Exception e) const;
     bool targetsNextInstruction(uint32_t branch) const;
     void branchTest();
+    // True while compiled code is in the middle of a block. It would write its registers and its next PC over those of
+    // a reset, and go on in what the reset freed, so the reset has to wait until Execute() has returned.
+    virtual bool insideCompiledBlock() const { return false; }
+
+  protected:
+    // Held by what the recompilers call between two blocks and which can run a listener.
+    struct BetweenBlocks {
+        explicit BetweenBlocks(R3000Acpu &cpu) : flag(cpu.m_betweenBlocks), previous(flag) { flag = true; }
+        ~BetweenBlocks() { flag = previous; }
+        bool &flag;
+        const bool previous;
+    };
+    bool m_betweenBlocks = false;
 
   private:
     void branchTestEvents();
@@ -415,6 +442,37 @@ class R3000Acpu {
         return (m_regs.scheduleMask & (1 << s)) != 0;
     }
 
+    // How a COP0 opcode decodes. With bit 25 set only bits 0-4 count, and otherwise only the rs field. The commands
+    // of the TLB, which the PS1 doesn't have, are reserved, and so are CFC0 and CTC0, and MFC0 and MTC0 for the TLB's
+    // registers. What is left does nothing, and needs no SR.CU0 for it: moves with registers 16 to 31 too.
+    enum class COP0Op { MFC0, MTC0, RFE, BCz, Reserved, Nothing };
+    static constexpr COP0Op decodeCOP0(uint32_t code) {
+        if (code & 0x02000000) {
+            switch (code & 0x1f) {
+                case 0x01:
+                case 0x02:
+                case 0x06:
+                case 0x08:
+                    return COP0Op::Reserved;
+                case 0x10:
+                    return COP0Op::RFE;
+            }
+            return COP0Op::Nothing;
+        }
+        if (isBCz(code)) return COP0Op::BCz;
+        const unsigned op = (code >> 21) & 0x1f;
+        if ((op == 2) || (op == 6)) return COP0Op::Reserved;
+        if ((op != 0) && (op != 4)) return COP0Op::Nothing;
+        const unsigned reg = (code >> 11) & 0x1f;
+        if (reg >= 16) return COP0Op::Nothing;
+        if ((reg <= 2) || (reg == 4) || (reg == 10)) return COP0Op::Reserved;
+        return op == 0 ? COP0Op::MFC0 : COP0Op::MTC0;
+    }
+    // Whether a coprocessor opcode is a branch: 8 or 0Ch in the rs field.
+    static constexpr bool isBCz(uint32_t code) { return ((code >> 21) & 0x1b) == 8; }
+    // Whether a COP2 opcode is MFC2, CFC2, MTC2 or CTC2. Bits 0-10 are ignored, and the odd rs values do nothing.
+    static constexpr bool isGTEMove(uint32_t code) { return ((code >> 21) & 0x19) == 0; }
+
     // GTE command execution time, indexed by the command's function field.
     // Zero for the function codes that aren't documented commands.
     static uint32_t gteLatency(uint32_t funct) {
@@ -430,7 +488,7 @@ class R3000Acpu {
     // for it. A new command waits for the previous one to finish.
     void gteStart(uint32_t latency) {
         gteStall();
-        m_regs.gteReady = m_regs.cycle + latency + PCSX::Emulator::BIAS;
+        m_regs.gteReady = m_regs.cycle + latency + m_issueCycles;
     }
     // Called by mfc2, cfc2 and swc2, which wait for a running command to
     // finish whichever register they access. mtc2, ctc2 and lwc2 don't wait.
@@ -451,7 +509,7 @@ class R3000Acpu {
     // The result can be read by an instruction issuing latency cycles later.
     // A mul/div issued while the unit is busy does not wait: it replaces the
     // running operation.
-    void muldivStart(uint32_t latency) { m_regs.muldivReady = m_regs.cycle + latency + PCSX::Emulator::BIAS; }
+    void muldivStart(uint32_t latency) { m_regs.muldivReady = m_regs.cycle + latency + m_issueCycles; }
     // Called when hi/lo is read: waits for the running operation to complete.
     void muldivStall() {
         if (m_regs.cycle < m_regs.muldivReady) m_regs.cycle = m_regs.muldivReady;
@@ -461,9 +519,17 @@ class R3000Acpu {
     // running divide is cancelled the same way, which hasn't been measured.
     void muldivCancel() { m_regs.muldivReady = 0; }
 
+    // Set by a guest load or store which takes a data bus error: see Memory::takeBusError
+    bool m_busErrorTaken = false;
     psxRegisters m_regs;
-    float m_scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-                                                                           1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    // Cycles charged for an instruction, and on top of it for a memory access from Memory.
+    uint32_t m_issueCycles = PCSX::Emulator::BIAS;
+    uint32_t m_accessCycles = 1;
+    // Words the last i-cache miss fetched, and the address it missed on.
+    uint32_t m_fillWords = 0;
+    uint32_t m_fillPC = 0;
+    float m_scheduleScales[static_cast<unsigned>(Schedule::SIOTX) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+                                                                          1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     bool m_shellStarted = false;
     // Set by Emulator::vsync(), consumed by hasToRun(). It makes Execute()
     // RETURN once per emulated frame rather than only when the emulator is
@@ -478,6 +544,10 @@ class R3000Acpu {
         m_regs.scheduleMask = 0;
         m_gtePendingCount = 0;
     }
+    static constexpr uint32_t c_noFetch = 1;
+    uint32_t m_faultedFetch = c_noFetch;  // address of the last fetch that raised a bus error, see fetchFaulted
+    uint32_t m_codeBeforeFault = 0;       // the opcode that ran before it, whose bits 26-27 are in Cause.CE
+
     bool m_inISR = false;
     bool m_inRunUntil = false;
     bool m_inRunSlice = false;
@@ -538,6 +608,21 @@ class R3000Acpu {
     uint32_t m_gtePendingCount = 0;
     // Lands a write through GTE::MTC2 / GTE::CTC2.
     void gteCommit(const GTEPendingWrite &w);
+    void gteCommitOldest() {
+        gteCommit(m_gtePending[0]);
+        for (unsigned i = 1; i < m_gtePendingCount; i++) m_gtePending[i - 1] = m_gtePending[i];
+        m_gtePendingCount--;
+    }
+    // Runs after each instruction.
+    void gteTickWrites() {
+        for (unsigned i = 0; i < m_gtePendingCount; i++) m_gtePending[i].countdown--;
+        while (m_gtePendingCount && m_gtePending[0].countdown == 0) gteCommitOldest();
+    }
+    // Adds a write after the ones in flight.
+    void gteQueueWrite(const GTEPendingWrite &w) {
+        if (m_gtePendingCount == 3) gteCommitOldest();
+        m_gtePending[m_gtePendingCount++] = w;
+    }
     // Runs a GTE command with the writes in m_gtePending, which it empties. execute runs the
     // command itself on the registers as the command reads them.
     void gteRunCommand(uint32_t code, void (*execute)(R3000Acpu *cpu, uint32_t code));
@@ -601,7 +686,8 @@ class R3000Acpu {
     }
     // A save state holds the load in flight the way the interpreter keeps it, in m_delayedLoadInfo. Compiled code uses
     // those fields for its own values, so a recompiler moves the load there only while a state is taken, and back out
-    // after one was put into it. A state the recompilers saved before they did this has leftovers there: not meaningful.
+    // after one was put into it. A state the recompilers saved before they did this has leftovers there: not
+    // meaningful.
     virtual void exportDelayedLoad() {}
     virtual void importDelayedLoad(bool meaningful) {}
 
@@ -699,6 +785,10 @@ Formula One 2001
         memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
     }
 
+    // Forgets the accesses the bus timing model has under way. A snapshot doesn't hold them, so taking a
+    // rewind checkpoint does this too: the run that goes on then takes the same cycles as a replay from it.
+    virtual void dropTimingState() {}
+
     /* The i-cache is 256 lines of four words. Each line has one tag holding the physical page
        (bits 31-12) of the code it caches and a valid bit per word (bits 3-0); the tag sits in the
        first word of the line's slot in iCacheAddr, the other three are unused. A fetch hits when
@@ -712,9 +802,9 @@ Formula One 2001
        (rom_is_cached in the same suite, SCPH-1000, 5501 and 7001). */
     static constexpr uint32_t c_iCachePageMask = 0x1ffff000;
     uint32_t *iCacheTag(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheAddr) + (addr & 0xff0) / 4; }
-    // Which code each line holds, as numbered by whoever compiles code that has to know, or 0. Everything
-    // that changes a line while the guest runs sets it to 0.
-    uint32_t& iCacheKnown(uint32_t addr) { return m_iCacheKnown[(addr >> 4) & 0xff]; }
+    // Which code each line holds, for whoever compiles code that has to know, see WasmJit::known(), or 0.
+    // Everything that changes a line while the guest runs sets it to 0.
+    uint32_t &iCacheKnown(uint32_t addr) { return m_iCacheKnown[(addr >> 4) & 0xff]; }
     uint32_t *iCacheLine(uint32_t addr) { return reinterpret_cast<uint32_t *>(m_regs.iCacheCode) + (addr & 0xff0) / 4; }
 
     // The BIOS ROM through KUSEG or KSEG0. KSEG1 is not cached.
@@ -737,8 +827,13 @@ Formula One 2001
             }
             const uint32_t last = rom ? word : (g_emulator->m_mem->getBIU() & 0x100) ? 3 : (word | 1);
             const uint32_t base = pc & ~0xf;
+            m_fillWords = last - word + 1;
+            m_fillPC = pc;
             for (uint32_t w = word; w <= last; w++) {
-                line[w] = SWAP_LE32(g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr));
+                const uint32_t opcode = g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr);
+                if (m_faultedFetch == pc) [[unlikely]]
+                    return opcode;  // the line keeps what it has
+                line[w] = SWAP_LE32(opcode);
                 tag |= 1 << w;
             }
             *tagPtr = SWAP_LE32(tag);
@@ -749,6 +844,24 @@ Formula One 2001
         // default
         return g_emulator->m_mem->read32(pc, Memory::ReadType::Instr);
     }
+    // The memory map calls this for a fetch that raises a bus error, which then reads a reserved opcode. That way the
+    // interpreter only has to ask when it runs one.
+    void fetchFaulted(uint32_t address) {
+        m_faultedFetch = address;
+        m_codeBeforeFault = m_regs.code;
+    }
+
+    // The PC is not word aligned: raises the address error of its fetch.
+    void misalignedFetch(bool bd) {
+        const uint32_t pc = m_regs.pc;
+        landDelayedLoads();
+        g_system->log(LogClass::CPU, _("Jump to unaligned address 0x%08x\n"), pc);
+        m_regs.CP0.n.BadVAddr = pc;
+        exception(Exception::LoadAddressError, bd);
+    }
+    // For the recompilers, when there is nothing to compile at the PC. Raises the exception of running it, or returns
+    // false if it is code after all.
+    bool failedFetch();
 
     /* A load or store isolated by COP0 SR.IsC with BIU_CONFIG.IS1 set reaches the i-cache instead
        of memory. With BIU_CONFIG.TAG (bit 2) set it reaches the line's tag: a store of any width sets
@@ -809,11 +922,13 @@ Formula One 2001
         // A TCP stream (tcp://host:port), the networking probe (probe:net), or a read-only
         // buffer the host fills (args://, about://). None is a real file: they are not saved
         // in save states. lseek fails on the first two; a buffer reads to 0 at its end.
-        enum class Kind { File, Socket, Probe, Buffer };
+        // A member of the archive PCdrv is in reads as a buffer does, and is saved as a file is.
+        enum class Kind { File, Socket, Probe, Buffer, Member };
         PCdrvFile(IO<File> file, Kind kind) : IO<File>(std::move(file)), m_kind(kind) {}
         virtual ~PCdrvFile();
+        bool isBuffer() const { return (m_kind == Kind::Buffer) || (m_kind == Kind::Member); }
         bool refusesWrite() {
-            if ((m_kind == Kind::Probe) || (m_kind == Kind::Buffer)) return true;
+            if ((m_kind == Kind::Probe) || isBuffer()) return true;
             return (m_kind == Kind::Socket) && (*this)->failed();
         }
         std::string m_relativeFilename;
@@ -821,13 +936,60 @@ Formula One 2001
     };
     PCdrvFiles m_pcdrvFiles;
     std::list<uint16_t> m_availableFDs;
+    // What the PCdrv directory is, looked at once until everything gets closed: listing an archive for each file
+    // opened takes long, and every file in it is read through the same one here.
+    struct PCdrvArchive {
+        std::filesystem::path base;
+        std::optional<ArchiveDirectory> directory;  // nothing when it isn't in an archive
+    };
+    std::optional<PCdrvArchive> m_pcdrvArchive;
+    // nullptr when the PCdrv directory isn't in an archive.
+    PCdrvFile *openPCdrvMember(const std::string &filename, bool writable);
     // PCopen and PCread on network names. Both set v0 and v1.
     void pcdrvOpenNet(const std::string &filename);
     void pcdrvReadNet(PCdrvFile &file, IO<File> &memFile);
 
   public:
+    // Replacing the running cpu, see Emulator::applyPendingBackendSwap(). release() takes everything
+    // the machine or the user put in this cpu, and adopt() hands it to a new one, after its Init().
+    // A new member that has to outlive the cpu goes in here.
+    struct Handoff {
+        ~Handoff() { pcdrvFiles.destroyAll(); }
+        psxRegisters regs = {};
+        std::map<uint32_t, std::string> symbols;
+        float scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {};
+        bool shellStarted = false;
+        bool frameDone = false;
+        bool inISR = false;
+        StackBounds stackBounds;
+        std::array<DelayedLoadInfo, 2> delayedLoadInfo;
+        unsigned currentDelayedLoad = 0;
+        std::array<GTEPendingWrite, 3> gtePending;
+        uint32_t gtePendingCount = 0;
+        PCdrvFiles pcdrvFiles;
+        std::list<uint16_t> availableFDs;
+        std::optional<PCdrvArchive> pcdrvArchive;
+    };
+    std::unique_ptr<Handoff> release();
+    void adopt(std::unique_ptr<Handoff> &&handoff);
+    // Whether another cpu can take over at this point. Not while RunUntil() or RunSlice() is on the
+    // stack. Not while the branch before the next instruction has yet to jump: the recompilers run a
+    // branch and its delay slot as one.
+    bool canRelease() const {
+        return !m_inRunUntil && !m_nextIsDelaySlot && !m_nextIsBranchSlot && !m_delayedLoadInfo[0].pcActive &&
+               !m_delayedLoadInfo[1].pcActive;
+    }
+
+    // A cpu is built in the storage of the last one deleted, so that m_regs keeps its address when
+    // one replaces another: Lua scripts hold on to PCSX.getRegisters().
+    static constexpr size_t c_storageSize = 64 * 1024;
+    static constexpr std::align_val_t c_storageAlignment{64};
+    static void *operator new(size_t size);
+    static void operator delete(void *ptr);
+
     void closeAllPCdrvFiles() {
         m_pcdrvFiles.destroyAll();
+        m_pcdrvArchive.reset();
         m_availableFDs.clear();
         for (unsigned i = 0; i < 65536; i++) {
             m_availableFDs.push_back(i);
@@ -835,8 +997,10 @@ Formula One 2001
     }
     void listAllPCdrvFiles(std::function<void(uint16_t, std::filesystem::path, bool, size_t, size_t)> walker) {
         for (auto iter = m_pcdrvFiles.begin(); iter != m_pcdrvFiles.end(); iter++) {
-            if (iter->m_kind != PCdrvFile::Kind::File) continue;
-            walker(iter->getKey(), iter->m_relativeFilename, (*iter)->writable(), (*iter)->rTell(), (*iter)->wTell());
+            const bool member = iter->m_kind == PCdrvFile::Kind::Member;
+            if (!member && (iter->m_kind != PCdrvFile::Kind::File)) continue;
+            walker(iter->getKey(), iter->m_relativeFilename, (*iter)->writable(), (*iter)->rTell(),
+                   member ? 0 : (*iter)->wTell());
         }
     }
     // A negative position means the end of the file.

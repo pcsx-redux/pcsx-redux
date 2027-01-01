@@ -17,11 +17,11 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#include "cdrom/cdriso.h"
-#include "core/cdrom.h"
-
 #include <algorithm>
 #include <vector>
+
+#include "cdrom/cdriso.h"
+#include "core/cdrom.h"
 
 static constexpr unsigned ECM_HEADER_SIZE = 4;
 

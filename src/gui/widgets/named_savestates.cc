@@ -94,7 +94,7 @@ void PCSX::Widgets::NamedSaveStates::draw(GUI* gui, const char* title) {
     // Ensure that we don't add invalid characters to the filename
     // This also filters on pasted text
     ImGui::InputTextWithHint("##SaveNameInput", _("Enter the name of your save state here"), m_namedSaveNameString,
-                             NAMED_SAVE_STATE_LENGTH_MAX, ImGuiInputTextFlags_CallbackCharFilter,
+                             sizeof(m_namedSaveNameString), ImGuiInputTextFlags_CallbackCharFilter,
                              TextFilters::filterNonPathCharacters);
     ImGui::SameLine(0.0f, 0.0f);
 
@@ -170,7 +170,7 @@ std::vector<std::pair<std::filesystem::path, std::string>> PCSX::Widgets::NamedS
                 if ((filename.length() > postfix.length()) && StringsHelpers::endsWith(filename, postfix)) {
                     std::string niceName = filename.substr(0, filename.length() - (postfix.length()));
                     // Only support names that fit within the character limit
-                    if (niceName.length() < NAMED_SAVE_STATE_LENGTH_MAX) {
+                    if (niceName.length() <= NAMED_SAVE_STATE_LENGTH_MAX) {
                         names.emplace_back(entry.path(), niceName);
                     }
                 }

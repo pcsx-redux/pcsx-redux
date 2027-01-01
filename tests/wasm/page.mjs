@@ -1,12 +1,45 @@
 // Serves a staged browser build and opens it in headless Chrome, for the tests next to this file.
 // Needs Node 22 and Chrome, from $CHROME or as google-chrome.
 import { spawn } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png' };
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A PS-X EXE of these instructions, at 80010000h.
+export function program(code) {
+  const exe = new DataView(new ArrayBuffer(4096));
+  [...'PS-X EXE'].forEach((c, i) => exe.setUint8(i, c.charCodeAt(0)));
+  exe.setUint32(0x10, 0x80010000, true);
+  exe.setUint32(0x18, 0x80010000, true);
+  exe.setUint32(0x1c, 2048, true);
+  exe.setUint32(0x30, 0x801ff000, true);
+  code.forEach((word, i) => exe.setUint32(2048 + 4 * i, word, true));
+  return new Uint8Array(exe.buffer);
+}
+
+// Starts Chrome for a test called with a bundle directory and how many seconds it may take. quit() ends the
+// test, which also happens when the time is up or the page dies.
+export async function startTest() {
+  const seconds = Number(process.argv[3] ?? 300);
+  const page = await startChrome(process.argv[2]);
+  let timer;
+  const quit = async (code, message) => {
+    clearTimeout(timer);
+    console.log(message);
+    await page.close();
+    process.exit(code);
+  };
+  timer = setTimeout(() => quit(1, `Not done after ${seconds} seconds.`), seconds * 1000);
+  page.onDeath = (why) => quit(1, why);
+  return { page, quit };
+}
 
 // isolated is false for a server that doesn't isolate the page, like GitHub Pages, and flags are more for
 // Chrome's command line.
@@ -50,6 +83,16 @@ export async function startChrome(bundle, { isolated = true, flags = [] } = {}) 
     // ImGui asserts on a window larger than the screen, which is 800x600 by default.
     '--screen-info={1600x1200}', '--window-size=1280,1024', '--remote-debugging-port=0', `--user-data-dir=${profile}`, ...flags, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // However this process ends, Chrome ends with it.
+  process.once('exit', () => {
+    if (!existsSync(profile)) return;
+    chrome.kill('SIGKILL');
+    // Its other processes write there until they notice.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  });
+  // A signal can come twice: timeout sends one to the process and one to its group.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
   const removeProfile = () => rm(profile, { recursive: true, force: true, maxRetries: 5 });
   const fail = async (why) => {
     lost = () => {};
@@ -96,10 +139,14 @@ export async function startChrome(bundle, { isolated = true, flags = [] } = {}) 
     // Called with each line the page logs, and with what went wrong if the page or the emulator died.
     onLine: () => {},
     onDeath: () => {},
+    // Called with every other DevTools event and what comes with it.
+    onEvent: () => {},
     async load(args, files, query = '', script = '') {
       next = { args, files, script };
       await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/${query}` });
     },
+    // Where the pages are.
+    origin: `http://127.0.0.1:${server.address().port}`,
     // A DevTools command, for what the methods here don't cover.
     send,
     // The value of an expression in the page.
@@ -129,6 +176,8 @@ export async function startChrome(bundle, { isolated = true, flags = [] } = {}) 
       const line = params.args.map((arg) => arg.value ?? arg.description ?? '').join(' ');
       self.onLine(line);
       if (/Aborted\(|RuntimeError/.test(line)) self.onDeath('The emulator aborted.');
+    } else {
+      self.onEvent(method, params);
     }
   };
   await send('Runtime.enable');

@@ -32,16 +32,27 @@ class ZoomableImage {
     virtual ~ZoomableImage() = default;
 
     void zoom(float factor, ImVec2 centerUV);
-    void resetView();
+    virtual void resetView();
     void moveTo(ImVec2 pos);
 
     // Subclasses override to provide their natural dimensions
     virtual ImVec2 defaultViewSize() const = 0;
 
   protected:
+    // Draws the image over m_resolution, and moves the view while the left button drags it.
+    // Sets m_hovered. Returns true when the left button was released where it was pressed.
+    bool drawImage(const char *id, ImTextureID texture, ImVec2 texTL, ImVec2 texBR);
+
     // Call from the draw method after setting up the image. Handles scroll zoom and drag pan.
     // dimensions: current m_cornerBR - m_cornerTL
     void handlePanZoom(const ImGuiIO &io, ImVec2 dimensions);
+
+    // Size left for the image item: the available content region minus the
+    // scrollbars and zoom bar that drawViewControls places around it.
+    ImVec2 imageAreaSize() const;
+    // Call right after the image item: draws scrollbars along its right and bottom
+    // edges, which reflect and drive m_cornerTL / m_cornerBR, and a zoom bar below.
+    void drawViewControls();
 
     float m_DPI = 1.0f;
 
@@ -52,6 +63,7 @@ class ZoomableImage {
     ImVec2 m_mousePos;
     ImVec2 m_mouseUV;
     bool m_hovered = false;
+    bool m_dragging = false;
 
     bool m_firstShown = false;
 

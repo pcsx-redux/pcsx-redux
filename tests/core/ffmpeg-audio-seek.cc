@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -97,6 +98,19 @@ TEST(FFmpegAudioFile, BackwardSeek) {
     expectAt(f, pcm, 400, 4096);
     expectAt(f, pcm, 4496, 1000);
     expectAt(f, pcm, 8, 16);
+}
+
+// Big endian output has the bytes of each sample reversed, and the channels in the same order.
+TEST(FFmpegAudioFile, BigEndian) {
+    auto pcm = makePCM();
+    PCSX::IO<PCSX::File> f(new FFmpegAudioFile(makeWav(pcm), FFmpegAudioFile::Channels::Stereo,
+                                               FFmpegAudioFile::Endianness::Big, FFmpegAudioFile::SampleFormat::S16,
+                                               44100));
+    ASSERT_FALSE(f->failed());
+    for (size_t i = 0; i < pcm.size(); i += 2) std::swap(pcm[i], pcm[i + 1]);
+    expectAt(f, pcm, 0, 1024);
+    expectAt(f, pcm, 1024, 3);
+    expectAt(f, pcm, 1027, 4096);
 }
 
 // A file that did not open reads as an error, not as a decoder crash.

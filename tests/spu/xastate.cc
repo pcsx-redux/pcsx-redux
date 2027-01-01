@@ -109,19 +109,24 @@ class SPUXAState : public ::testing::Test {
 
     // The state as a build from before the XA resampler and the CD feed cycle were saved wrote it.
     static void dropXA(PCSX::SaveStates::SPU& state) {
-        auto& ringL = state.get<PCSX::SaveStates::SPUXARingL>();
-        auto& ringR = state.get<PCSX::SaveStates::SPUXARingR>();
-        for (unsigned i = 0; i < 32; i++) ringL.value[i].value = ringR.value[i].value = 0;
-        ringL.count = ringR.count = 0;
+        const auto clear = [](auto& field) {
+            for (auto& v : field.value) v.value = 0;
+            field.count = 0;
+        };
+        clear(state.get<PCSX::SaveStates::SPUXARingL>());
+        clear(state.get<PCSX::SaveStates::SPUXARingR>());
+        clear(state.get<PCSX::SaveStates::SPUXAStepsL>());
+        clear(state.get<PCSX::SaveStates::SPUXAStepsR>());
+        clear(state.get<PCSX::SaveStates::SPUXAEmphasis>());
         state.get<PCSX::SaveStates::SPUXARingPos>().value = 0;
-        state.get<PCSX::SaveStates::SPUXAInputsTaken>().value = 0;
-        state.get<PCSX::SaveStates::SPUXALastL>().value = 0;
-        state.get<PCSX::SaveStates::SPUXALastR>().value = 0;
+        state.get<PCSX::SaveStates::SPUXAStepPos>().value = 0;
+        state.get<PCSX::SaveStates::SPUXAPhase>().value = 0;
+        state.get<PCSX::SaveStates::SPUXAStepsTaken>().value = 0;
         state.get<PCSX::SaveStates::SPUCDFeedCycle>().value = 0;
     }
 
-    // Output frames one sector gives: 7 for every 6 inputs, and an 18.9 kHz stream takes each of
-    // its samples twice.
+    // Output frames one sector gives: 7 for every 6 inputs, and an 18.9 kHz stream gives twice
+    // that.
     static size_t sectorOutput(int freq) { return size_t(c_sectorFrames) * (freq == 18900 ? 2 : 1) * 7 / 6; }
 
     // Sector `index` of a stereo stream: a sawtooth on the left, a slower one the other way on the
@@ -226,7 +231,7 @@ class SPUXAState : public ::testing::Test {
 
 }  // namespace
 
-// A 37.8 kHz stream and an 18.9 kHz one, which averages each sample with the one before, each
+// A 37.8 kHz stream and an 18.9 kHz one, each
 // loaded mid-stream. The SPU that saved the state and a fresh one both capture what the stream
 // does with no save and load at all, and the fresh one plays what the one that saved it plays.
 TEST_F(SPUXAState, AFreshSPULoadsAStreamAsTheOneThatSavedIt) {
@@ -256,17 +261,20 @@ TEST_F(SPUXAState, AnOlderStateLoadsTheResamplerAsJustOpened) {
     }
 }
 
-// The phase is saved as the inputs taken since the last burst of outputs, 0 to 5. A larger value,
-// which no build writes, loads as 5.
-TEST_F(SPUXAState, AnInputsTakenPastFiveLoadsAsFive) {
+// The interpolator has 7 phases and an output takes 3 steps. Larger values, which no build writes,
+// load as the last of each.
+TEST_F(SPUXAState, APositionPastItsRangeLoadsAsTheLast) {
     auto spu = open();
     ASSERT_NE(spu, nullptr);
-    for (uint32_t taken : {5u, 6u, 0x80000000u, 0xffffffffu}) {
-        SCOPED_TRACE(taken);
+    for (uint32_t value : {7u, 0x80000000u, 0xffffffffu}) {
+        SCOPED_TRACE(value);
         auto state = parse(serialise(*spu));
-        state->get<PCSX::SaveStates::SPUXAInputsTaken>().value = taken;
+        state->get<PCSX::SaveStates::SPUXAPhase>().value = value;
+        state->get<PCSX::SaveStates::SPUXAStepsTaken>().value = value;
         spu->load(*state);
-        EXPECT_EQ(parse(serialise(*spu))->get<PCSX::SaveStates::SPUXAInputsTaken>().value, 5u);
+        auto loaded = parse(serialise(*spu));
+        EXPECT_EQ(loaded->get<PCSX::SaveStates::SPUXAPhase>().value, 6u);
+        EXPECT_EQ(loaded->get<PCSX::SaveStates::SPUXAStepsTaken>().value, 2u);
     }
     spu->close();
 }
@@ -302,19 +310,59 @@ TEST_F(SPUXAState, AHardResetClearsTheResampler) {
         m_emulator->m_cpu->m_regs.cycle = 0;
         spu->reset();
         auto after = parse(serialise(*spu));
-        for (unsigned i = 0; i < 32; i++) {
-            EXPECT_EQ(after->get<PCSX::SaveStates::SPUXARingL>().value[i].value,
-                      opened->get<PCSX::SaveStates::SPUXARingL>().value[i].value);
-            EXPECT_EQ(after->get<PCSX::SaveStates::SPUXARingR>().value[i].value,
-                      opened->get<PCSX::SaveStates::SPUXARingR>().value[i].value);
-        }
-        EXPECT_EQ(after->get<PCSX::SaveStates::SPUXARingPos>().value,
-                  opened->get<PCSX::SaveStates::SPUXARingPos>().value);
-        EXPECT_EQ(after->get<PCSX::SaveStates::SPUXAInputsTaken>().value,
-                  opened->get<PCSX::SaveStates::SPUXAInputsTaken>().value);
-        EXPECT_EQ(after->get<PCSX::SaveStates::SPUXALastL>().value, opened->get<PCSX::SaveStates::SPUXALastL>().value);
-        EXPECT_EQ(after->get<PCSX::SaveStates::SPUXALastR>().value, opened->get<PCSX::SaveStates::SPUXALastR>().value);
+        const auto same = [&]<typename Field>(const Field& field) {
+            const auto& other = opened->get<Field>();
+            ASSERT_EQ(field.value.size(), other.value.size());
+            for (size_t i = 0; i < field.value.size(); i++) EXPECT_EQ(field.value[i].value, other.value[i].value);
+        };
+        same(after->get<PCSX::SaveStates::SPUXARingL>());
+        same(after->get<PCSX::SaveStates::SPUXARingR>());
+        same(after->get<PCSX::SaveStates::SPUXAStepsL>());
+        same(after->get<PCSX::SaveStates::SPUXAStepsR>());
+        same(after->get<PCSX::SaveStates::SPUXAEmphasis>());
+        EXPECT_EQ(after->get<PCSX::SaveStates::SPUXARingPos>().value, 0u);
+        EXPECT_EQ(after->get<PCSX::SaveStates::SPUXAStepPos>().value, 0u);
+        EXPECT_EQ(after->get<PCSX::SaveStates::SPUXAPhase>().value, 0u);
+        EXPECT_EQ(after->get<PCSX::SaveStates::SPUXAStepsTaken>().value, 0u);
         EXPECT_EQ(after->get<PCSX::SaveStates::SPUCDFeedCycle>().value, 0u);
+        spu->close();
+    }
+}
+
+// A loud stream cut short leaves nothing for one that starts after a gap, or after CD-DA. Two sectors
+// of one stream do run into each other.
+TEST_F(SPUXAState, OnlyAnotherStreamStartsFromSilence) {
+    enum class Between { Nothing, Gap, CDDA };
+    for (const auto between : {Between::Nothing, Between::Gap, Between::CDDA}) {
+        SCOPED_TRACE(static_cast<int>(between));
+        m_emulator->m_cpu->m_regs.cycle = 0;
+        auto spu = open();
+        ASSERT_NE(spu, nullptr);
+        auto xa = std::make_unique<xa_decode_t>();
+        spu->writeRegister(H_SPUctrl, 0xc001);
+        uint64_t frame = 0;
+        mix(*spu, 64, frame, nullptr);
+        feed(*spu, *xa, 37800, 0, frame);
+        mix(*spu, sectorOutput(37800) + (between == Between::Gap ? 3 * c_tailFrames : 0), frame, nullptr);
+        if (between == Between::CDDA) {
+            feed(*spu, *xa, 44100, 0, frame);
+            mix(*spu, c_sectorFrames, frame, nullptr);
+        }
+        m_emulator->m_cpu->m_regs.cycle = frame * c_cyclesPerSample;
+        std::fill(std::begin(xa->pcm), std::end(xa->pcm), int16_t(0));
+        xa->freq = 37800;
+        // Too short to push the loud samples out of the filters by itself.
+        xa->nsamples = 4;
+        spu->playADPCMchannel(xa.get());
+        auto state = parse(serialise(*spu));
+        const auto silent = [](const auto& field) {
+            return std::all_of(field.value.begin(), field.value.end(), [](const auto& v) { return v.value == 0; });
+        };
+        const bool expected = between != Between::Nothing;
+        EXPECT_EQ(silent(state->get<PCSX::SaveStates::SPUXARingL>()), expected);
+        EXPECT_EQ(silent(state->get<PCSX::SaveStates::SPUXARingR>()), expected);
+        EXPECT_EQ(silent(state->get<PCSX::SaveStates::SPUXAStepsL>()), expected);
+        EXPECT_EQ(silent(state->get<PCSX::SaveStates::SPUXAStepsR>()), expected);
         spu->close();
     }
 }

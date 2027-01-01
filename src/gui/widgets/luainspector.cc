@@ -90,12 +90,13 @@ void PCSX::Widgets::LuaInspector::draw(const char* title, Lua L, PCSX::GUI* gui)
         return;
     }
 
+    m_display = std::clamp(m_display, Display::GLOBALS, Display::REGISTRY);
     static const char* displays[] = {"Globals", "Stack", "Registry"};
 
     if (ImGui::BeginCombo(_("Display"), displays[int(m_display)])) {
         for (int i = 0; i < (sizeof(displays) / sizeof(displays[0])); i++) {
             if (ImGui::Selectable(displays[i], int(m_display) == i)) {
-                m_display = decltype(m_display)(i);
+                m_display = Display(i);
             }
         }
         ImGui::EndCombo();

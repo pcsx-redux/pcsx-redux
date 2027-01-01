@@ -22,6 +22,16 @@
 
 #include "gpu/soft/soft.h"
 
+// Every line is dithered when GP0(E1h) bit 9 asks for it, flat ones too (nugget tests/gpu/raster/dither-classes).
+template <typename Walker>
+void PCSX::SoftGPU::SoftRenderer::plotLinePixel(const RasterState &rs, int x, int y, const Walker &walker) {
+    if (!m_ditherMode) {
+        PixelWriter<false, GPU::Shading::Flat, WriteMode::Default>::scalar(rs, x, y, walker.current555());
+    } else if (!rs.rowSkipped(y)) {
+        plotDithered(rs.pixel16(x, y), walker.current888());
+    }
+}
+
 template <PCSX::SoftGPU::Line::Axis MajorAxis, PCSX::SoftGPU::Line::MajorSign MaSign,
           PCSX::SoftGPU::Line::MinorSign MiSign, PCSX::SoftGPU::Line::Bias B, PCSX::GPU::Shading Shading>
 void PCSX::SoftGPU::SoftRenderer::drawLineOctant(int x0, int y0, int x1, int y1, uint32_t rgb0, uint32_t rgb1) {
@@ -46,7 +56,7 @@ void PCSX::SoftGPU::SoftRenderer::drawLineOctant(int x0, int y0, int x1, int y1,
     // The drawing area end (GP0(E4h)) is inclusive.
     auto plot = [&](int x, int y) {
         if ((x >= drawX) && (x <= drawW) && (y >= drawY) && (y <= drawH)) {
-            PixelWriter<false, GPU::Shading::Flat, WriteMode::Default>::scalar(rs, x, y, walker.current555());
+            plotLinePixel(rs, x, y, walker);
         }
     };
 
@@ -84,9 +94,9 @@ void PCSX::SoftGPU::SoftRenderer::drawAxisLine(int constCoord, int varStart, int
     for (int v = varStart; v <= varEnd; ++v) {
         walker.advanceTo(v - varStartOrig);
         if constexpr (Iter == Line::Axis::X) {
-            PixelWriter<false, GPU::Shading::Flat, WriteMode::Default>::scalar(rs, v, constCoord, walker.current555());
+            plotLinePixel(rs, v, constCoord, walker);
         } else {
-            PixelWriter<false, GPU::Shading::Flat, WriteMode::Default>::scalar(rs, constCoord, v, walker.current555());
+            plotLinePixel(rs, constCoord, v, walker);
         }
     }
 }
@@ -101,8 +111,8 @@ void PCSX::SoftGPU::SoftRenderer::drawLine(int16_t x0, int16_t y0, int16_t x1, i
     if (y0 > m_drawH && y1 > m_drawH) return;
     if (x0 < m_drawX && x1 < m_drawX) return;
     if (y0 < m_drawY && y1 < m_drawY) return;
-    if (m_drawY >= m_drawH) return;
-    if (m_drawX >= m_drawW) return;
+    if (m_drawY > m_drawH) return;
+    if (m_drawX > m_drawW) return;
 
     dx = x1 - x0;
     dy = y1 - y0;
@@ -115,8 +125,7 @@ void PCSX::SoftGPU::SoftRenderer::drawLine(int16_t x0, int16_t y0, int16_t x1, i
             if ((x0 >= m_drawX) && (x0 <= std::min(m_drawW, VRAM_WIDTH - 1)) && (y0 >= m_drawY) &&
                 (y0 <= std::min(m_drawH, m_vramHeight - 1))) {
                 RasterState rs = makeBaseRasterState();
-                PixelWriter<false, GPU::Shading::Flat, WriteMode::Default>::scalar(rs, x0, y0,
-                                                                                   Channel555::fromCommandColor(rgb0));
+                plotLinePixel(rs, x0, y0, FlatColor(rgb0, rgb0, 0));
             }
             return;
         } else if (dy > 0) {

@@ -28,8 +28,8 @@ TEST(IsCConst, Interpreter) {
 }
 
 TEST(IsCConst, Dynarec) {
-    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec",
-                        "-luacov", "-loadexe", "src/mips/tests/cpu/isc-const/isc-const.ps-exe");
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-luacov",
+                        "-loadexe", "src/mips/tests/cpu/isc-const/isc-const.ps-exe");
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }

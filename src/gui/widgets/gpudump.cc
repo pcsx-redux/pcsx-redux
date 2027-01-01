@@ -30,7 +30,8 @@
 PCSX::Widgets::GPUDump::GPUDump(bool& show, std::vector<std::string>& favorites)
     : m_show(show),
       m_saveDialog([]() { return _("Save GPU dump"); }, favorites),
-      m_openDialog([]() { return _("Open GPU dump"); }, favorites) {}
+      m_openDialog([]() { return _("Open GPU dump"); }, favorites),
+      m_logger(m_showLogger, favorites) {}
 
 PCSX::Widgets::GPUDump::~GPUDump() {
     if (m_texture) glDeleteTextures(1, &m_texture);

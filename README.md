@@ -8,7 +8,9 @@
 |Linux x64 build|[![Linux x64 CI](https://github.com/pcsx-redux/pcsx-redux/workflows/Linux%20CI/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions?query=workflow%3A%22Linux+CI%22+branch%3Amain)|[Linux Intel 64-bits (AppImage)](https://distrib.app/pub/org/pcsx-redux/project/dev-linux-x64)|
 |Linux arm64 build|[![Linux arm64 CI](https://github.com/pcsx-redux/pcsx-redux/workflows/Linux%20CI/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions?query=workflow%3A%22Linux+CI%22+branch%3Amain)|[Linux Arm 64-bits (AppImage)](https://distrib.app/pub/org/pcsx-redux/project/dev-linux-arm64)|
 |macOS build|[![macOS CI](https://github.com/pcsx-redux/pcsx-redux/workflows/macOS%20CI/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions?query=workflow%3A%22macOS+CI%22+branch%3Amain)|[macOS Arm](https://distrib.app/pub/org/pcsx-redux/project/dev-macos-arm)|
-|Browser build|[![xmake build](https://github.com/pcsx-redux/pcsx-redux/actions/workflows/xmake-build.yml/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions/workflows/xmake-build.yml?query=branch%3Amain)|[Run in the browser (experimental)](https://tools.psx.dev/redux/)|
+|Web browser build|[![xmake build](https://github.com/pcsx-redux/pcsx-redux/actions/workflows/xmake-build.yml/badge.svg?branch=main)](https://github.com/pcsx-redux/pcsx-redux/actions/workflows/xmake-build.yml?query=branch%3Amain)|[Web browser, on computers and phones](https://tools.psx.dev/redux/)|
+
+Nothing to install to try it: [PCSX-Redux runs in the browser](https://tools.psx.dev/redux/), and there are [games and demos](https://tools.psx.dev/showcase/) to play in it.
 
 To discuss this emulator specifically, please join our Discord server:
 
@@ -41,11 +43,13 @@ The [tools](tools) directory contains a few tools that can be used to work with 
 |[Linux Intel 64-bits (AppImage)](https://distrib.app/pub/org/pcsx-redux/project/dev-linux-x64)|
 |[Linux Arm 64-bits (AppImage)](https://distrib.app/pub/org/pcsx-redux/project/dev-linux-arm64)|
 |[MacOS Arm](https://distrib.app/pub/org/pcsx-redux/project/dev-macos-arm)|
-|[Browser (WebAssembly, experimental)](https://tools.psx.dev/redux/)|
+|[Web browser, on computers and phones](https://tools.psx.dev/redux/)|
 
 All native builds are 64-bit only, and need a GPU and driver that can create at least an OpenGL 3.0 context. The emulator asks for a 3.3 core profile first and falls back to 3.0 if that fails.
 
-The browser build is highly experimental and not really functional yet: expect missing features and breakage. It is redeployed from each push to main whose wasm build succeeds. It runs the CPU interpreter only and boots OpenBIOS, and it needs WebGL2 and SharedArrayBuffer. The first visit reloads the page once to enable SharedArrayBuffer.
+The browser build is the same emulator and debugger, compiled to WebAssembly, with a recompiler of its own for the CPU. It comes with OpenBIOS, reads discs and executables from your computer without uploading them, and keeps memory cards, save states and settings in the browser. On a touch screen it shows a controller, and the page can be installed as an app. It needs a current browser with WebGL 2 and SharedArrayBuffer; the first visit reloads the page once to enable SharedArrayBuffer. Most of the testing is in Chrome, on desktop and Android. Firefox and WebKit, the engine of Safari, run it too. It works on iOS, with picture and sound, but has had little testing there.
+
+Only the native builds have a working OpenGL renderer (the browser uses the software one), the GDB server, the web server, SIO1 and PCdrv over the network, and everything done by FFmpeg, such as playing audio files from a disc image's cue sheet. Lua scripts run in the browser too, on Lua 5.4 where the native builds have LuaJIT, and without luv. The page is rebuilt from the latest source.
 
 The Linux AppImages are built on Ubuntu 24.04 and need a distribution at least that recent. On older ones, the Windows build runs under Wine 11: replace `pcsx-redux.exe`, the launcher that checks for the Visual C++ runtime, with `pcsx-redux.main` renamed to `pcsx-redux.exe`. The Windows build is x86-64, so on an ARM64 host Wine needs an x86-64 emulation layer such as Box64 or FEX under it.
 
@@ -146,6 +150,8 @@ You can then just enter the 'pcsx-redux' directory and compile without using doc
 
 Building OpenBIOS on Linux can be done with `./dockermake.sh -C src/mips/openbios`, or with `make -C src/mips/openbios` once you have a mipsel-none-elf toolchain. If you have a different mips compiler, you'll need to override some variables, such as `PREFIX` and `FORMAT`.
 
+clangd has its flags in `compile_flags.txt` and `.clangd`. It needs the submodules, FFmpeg's development packages, and `luajit.h`, which the build generates. Without a build, `make -C third_party/luajit/src luajit.h` makes just that file.
+
 ### MacOS
 You need MacOS Catalina or later with the latest XCode to build, as well as a few [homebrew](https://brew.sh/) packages. Run the [brew installation script](https://github.com/pcsx-redux/pcsx-redux/blob/main/.github/scripts/install-brew-dependencies.sh) to get all the necessary dependencies. Simply run `make` to build.
 
@@ -165,41 +171,50 @@ Since the inception of this codebase, several people have contributed to it. Ple
 When Sony released the Playstation Classic recently, I came to realize two things: first, the state of the Playstation emulation isn't that great, and second, the only half-decent debugging tool still available for this console is that old telnet debugger I wrote eons ago, while other emulators out there for other consoles gained a lot of debugging superpowers. I think it was time for the Playstation emulation to get to better standards with regards to debuggability. I also felt I had a responsability to cleaning up some of the horrors I've introduced myself in the codebase long ago, and that made me cry a little looking at them. Hopefully, I got better at programming. Hopefully.
 
 ## Status?
-The codebase still requires a lot of cleanup, and while the product is usable in its current state and lots can be achieved with it, there is still ways to go for reaching the first stable release. If you want to help with localization, you can find the translation project [on transifex](https://explore.transifex.com/grumpycoders/pcsx-redux/).
+It is usable, for playing and above all for development. There is no stable release yet: the downloads above are built from the latest source. If you want to help with localization, you can find the translation project [on transifex](https://explore.transifex.com/grumpycoders/pcsx-redux/).
 
 ### A quick note on generative AI
 
 The current discourse around generative AI is quite frankly exhausting, and I do not wish to engage with it in any shape or form. Yes, generative AI is used extensively now. That's just how it is. However, I have seen a few calls to forking this repository to "pre-slop", so let me help people here quite directly: the earliest version of the codebase that didn't get touched by generative AI probably needs to be rolled back to when I got access to the technical preview of GitHub Copilot. According to my emails, this was on the 8th of July 2022, and I remember using it extensively from this moment forward. This means the earliest commit someone can fork the repository from that doesn't have any sort of generative AI influence is https://github.com/pcsx-redux/pcsx-redux/commit/ae52fa97695d99780c06f0a4db3541f9eda96ae1 - hope this helps.
 
 ### What works?
-- Dynamic Recompiler (x86-64, experimental arm64 support)
-- interpreted CPU
-- software GPU
-- OpenGL GPU (highly experimental, still in active development)
-- support for visual enhancements:
-  - Linear and nearest neighbour filtering (Software and OpenGL renderer)
-  - Rendering in true colour (Results in better colours, OpenGL renderer only)
-  - Antialiasing (Implemented via MSAA, OpenGL renderer only)
-  - Ability to optionally render polygons as wireframe or as vertices (Helps with debugging, OpenGL renderer only)
-  - Hopefully more to come in the feature, such as upscaling, integer scaling, PGXP, and more
-- VRAM viewer and debugger
-- fully featured MIPS debugger
-- memory cards
-- memory card manager
-- XBox controller support
-- digital and analog controller emulation, Playstation Mouse emulation
-- Lua scripting
-- SPU debugger
-- in-app shader editor and built-in crt-lottes shader
-- customizable UI
-- save states
+
+Playing:
+- Recompilers for x86-64, arm64 and WebAssembly, and an interpreter.
+- A software renderer, which is the default, and an OpenGL one, still marked as alpha. OpenGL adds antialiasing. Both have linear filtering, wireframe drawing, 4:3 and 16:9 output, and output shaders you can edit in the program, with crt-lottes built in.
+- Disc images: bin/cue, iso, img with ccd, mds, toc, pbp, cbin and ecm. The sbi and sub files that copy-protected games need are read too, and so are PPF patches. All of it can be in a zip archive; with several discs in it, File > Discs switches between them during the game.
+- Digital, analog and DualShock controllers with rumble, and the PlayStation Mouse, played with any gamepad SDL knows, the keyboard or a mouse. The one-handle Densha de GO! controller too, with a gamepad's stick or two keys for the handle.
+- Memory cards, with a manager to copy and move saves, and to import and export cards. A PocketStation can take the place of a card (experimental).
+- Save states with thumbnails, rewind (off by default), and link cable play [over the network](https://pcsx-redux.consoledev.net/sio1_networking/).
+- [OpenBIOS](https://pcsx-redux.consoledev.net/openbios/), a free BIOS, is included, so no BIOS dump is needed to start.
+
+Debugging and reverse engineering ([documentation](https://pcsx-redux.consoledev.net/Debugging/introduction/)):
+- A MIPS debugger with breakpoints on execution, reads and writes, call stacks, CPU traces, and a view of the program's structures and variables. These, the map of the RAM and the profiler need the CPU set to the interpreter, and `Enable Debugger`, both under Configuration > Emulation.
+- A [GDB server](https://pcsx-redux.consoledev.net/Debugging/gdb-server/), for IDEs and for [Ghidra](https://pcsx-redux.consoledev.net/Debugging/ghidra/). It can also run a program backwards.
+- Memory editors, a search for values that change, which can freeze them, and a map of what reads, writes and runs where in RAM.
+- [VRAM viewers](https://pcsx-redux.consoledev.net/Debugging/vram-viewer/), and a [GPU logger](https://pcsx-redux.consoledev.net/Debugging/gpu-logger/) that replays a frame command by command, and a recorder for whole sequences.
+- For sound, a debugger, scopes for the voices, a logger, and a [list of samples](https://pcsx-redux.consoledev.net/Debugging/spu-samples/) that can be exported or replaced.
+- A disc browser that extracts and replaces files, as a PPF patch, and a view of what the drive reads.
+- Hardware registers, a timeline of hardware events, and the kernel's calls, events and handlers.
+
+Making games:
+- Loads PS-EXE, ELF, CPE and PSF files directly.
+- A [builder](https://github.com/pcsx-redux/pcsx-redux/tree/main/tools/demo-archive) that packs programs and PSF tunes in one zip, with a list to play them from.
+- PCdrv, so a program can read and write files on the computer, without making a disc.
+- A profiler, an allocation tracker, and a check for the use of uninitialized memory. For programs made with [psyqo](https://github.com/pcsx-redux/nugget/tree/main/psyqo), our C++ SDK, there is a heap viewer and a second profiler too.
+- 8 MB of RAM as in development kits, and flash cartridges on the parallel port.
+- [Command line options](https://pcsx-redux.consoledev.net/cli_flags/) to run tests without a window, and a [web server](https://pcsx-redux.consoledev.net/web_server/) to control the emulator from another program.
+
+[Lua scripts](https://pcsx-redux.consoledev.net/Lua/introduction/) reach nearly all of it: memory, breakpoints, controllers, discs, sound, rendering, windows of their own, and even [cartridges](https://pcsx-redux.consoledev.net/Lua/expansion-carts/).
 
 ### What still requires some work?
-- fix remaining OpenGL renderer bugs (No mask bit emulation, missing commands, etc) and add more graphics enhancements
-- proper SPU multithreaded code
-- better customization
-- more generic dynarec
-- hook more emulator functions to Lua
-- see [TODO](TODO.md) for more
+- OpenGL renderer: fewer games have been tried with it than with the software one. It draws at the console's resolution: [upscaling and PGXP](https://github.com/pcsx-redux/pcsx-redux/issues/2807) are planned.
+- Controllers: no light guns and no NeGcon. A multitap can be plugged in, but no gamepad or key can be assigned to its three extra controllers.
+- Discs: no CHD, no conversion from one format to another, no switching between the discs of a pbp file, and no lookup of a disc on redump.org.
+- Switching between the two renderers needs a restart.
+- The browser build has [no OpenGL renderer](https://github.com/pcsx-redux/pcsx-redux/issues/2812), no GDB or web server and no link cable.
+- There is no build for [Windows on arm64](https://github.com/pcsx-redux/pcsx-redux/issues/2810) yet.
+
+The [roadmap](https://github.com/orgs/pcsx-redux/projects/1) has what is planned and what is being worked on.
 
 [![Redux definition](https://pbs.twimg.com/media/ENJhNwGWwAEbrGb?format=jpg)](https://twitter.com/MerriamWebster/status/1212357808026341376)
