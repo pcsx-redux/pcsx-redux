@@ -1185,17 +1185,17 @@ msgstr "32-bitarskrivning till otillgängligt MSan-minne: %8.8lx\n"
 #: src/core/psxmem.cc:668
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
-msgstr "16-bitarskrivning till okänd adress: %8.8lx"
+msgstr "16-bitarskrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:668
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
-msgstr "8-bitarskrivning till okänd adress: %8.8lx"
+msgstr "8-bitarskrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:669
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
-msgstr "32-bitarskrivning till okänd adress: %8.8lx"
+msgstr "32-bitarskrivning till okänd adress: %8.8lx\n"
 
 #: src/core/psxmem.cc:953
 #, c-format
@@ -2950,8 +2950,7 @@ msgstr "Etikett"
 #: src/gui/widgets/breakpoints.cc:371
 #, c-format
 msgid "Breakpoint condition met! Type:%s writing:%d condVal:%d\n"
-msgstr ""
-"Brytpunktsvillkor uppfyllt! Typ: %s, skrivning: %d, villkorsvärde: %d\\n"
+msgstr "Brytpunktsvillkor uppfyllt! Typ: %s, skrivning: %d, villkorsvärde: %d\n"
 
 #: src/gui/widgets/breakpoints.cc:374
 #, c-format
@@ -3649,7 +3648,9 @@ msgstr "Fel vid disassemblering"
 msgid ""
 "Disassembly Failed.\n"
 "Check Logs"
-msgstr "Disassembleringen misslyckades.\\nKontrollera loggarna"
+msgstr ""
+"Disassembleringen misslyckades.\n"
+"Kontrollera loggarna"
 
 #: src/gui/widgets/dynarec_disassembly.cc:154
 msgid "Close Disassembler"
