@@ -205,11 +205,11 @@ msgstr "Kartlägg 8-bitarsskrivningar"
 
 #: src/core/debug.cc:229
 msgid "Write 16 map"
-msgstr "16-bitars skrivkarta"
+msgstr "Kartlägg 16-bitarsskrivningar"
 
 #: src/core/debug.cc:236
 msgid "Write 32 map"
-msgstr "32-bitars skrivkarta"
+msgstr "Kartlägg 32-bitarsskrivningar"
 
 #: src/core/debug.cc:258
 #, c-format
@@ -6689,7 +6689,7 @@ msgstr "Aktivera gråskala"
 
 #: src/gui/widgets/vram-viewer.cc:670
 msgid "Overdraw heatmap"
-msgstr "Värmekarta över omritning"
+msgstr "Värmekarta över överritning"
 
 #: src/gui/widgets/vram-viewer.cc:671
 msgid "Requires the GPU logger to be enabled"
