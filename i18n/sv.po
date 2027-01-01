@@ -3104,15 +3104,15 @@ msgstr "Funktion"
 
 #: src/gui/widgets/call_profiler.cc:116
 msgid "Self"
-msgstr "Egen"
+msgstr "Egen tid"
 
 #: src/gui/widgets/call_profiler.cc:118
 msgid "Self %"
-msgstr "Egen %"
+msgstr "Egen tid %"
 
 #: src/gui/widgets/call_profiler.cc:119
 msgid "Inclusive"
-msgstr "Inkluderande"
+msgstr "Inklusive underanrop"
 
 #: src/gui/widgets/call_profiler.cc:120 src/gui/widgets/scope_profiler.cc:287
 msgid "Calls"
