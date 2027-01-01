@@ -278,6 +278,7 @@ class CDRomImpl final : public PCSX::CDRom {
                     memcpy(m_lastLocL, buffer, sizeof(m_lastLocL));
                     uint32_t size = 0;
                     bool passToData = true;
+                    bool notSetUp = false;
                     if ((buffer[3] == 2) && (m_realtime || m_subheaderFilter)) {
                         PCSX::IEC60908b::SubHeaders subHeaders;
                         subHeaders.fromBuffer(buffer + 4);
@@ -299,8 +300,16 @@ class CDRomImpl final : public PCSX::CDRom {
                                 }
                                 break;
                             case ReadSpan::S2328:
-                                size = 2328;
-                                memcpy(m_newestSector, buffer + 12, 2328);
+                                // Only Form 2 sectors are set up for transfer with this size. For the others the
+                                // data ready comes with bit 3 of the status set, and what was there before stays
+                                // (SCPH-9002).
+                                if ((buffer[3] == 2) && (buffer[6] & 0x20)) {
+                                    size = 2328;
+                                    memcpy(m_newestSector, buffer + 12, 2328);
+                                } else {
+                                    size = m_newestSectorSize;
+                                    notSetUp = true;
+                                }
                                 break;
                             case ReadSpan::S2340:
                                 size = 2340;
@@ -330,7 +339,7 @@ class CDRomImpl final : public PCSX::CDRom {
                     }
                     if (passToData) {
                         QueueElement ready;
-                        ready.pushPayloadData(getStatus());
+                        ready.pushPayloadData(getStatus() | (notSetUp ? 0x08 : 0));
                         maybeTriggerIRQ(Cause::DataReady, ready);
                     }
                     scheduleRead(readDelay);
@@ -1911,20 +1920,11 @@ class CDRomImpl final : public PCSX::CDRom {
                 m_speedChanged = true;
             }
         }
-        switch ((mode & 0x30) >> 4) {
-            case 0:
-                m_readSpan = ReadSpan::S2048;
-                break;
-            case 1:
-                m_readSpan = ReadSpan::S2328;
-                break;
-            case 2:
-                m_readSpan = ReadSpan::S2340;
-                break;
-            case 3:
-                PCSX::g_system->log(PCSX::LogClass::CDROM, "CD-Rom: unsupported mode: %02x\n", mode);
-                PCSX::g_system->pause();
-                break;
+        // Bit 4 overrides bit 5 (SCPH-9002).
+        if (mode & 0x10) {
+            m_readSpan = ReadSpan::S2328;
+        } else {
+            m_readSpan = (mode & 0x20) ? ReadSpan::S2340 : ReadSpan::S2048;
         }
         m_subheaderFilter = (mode & 0x08) != 0;
         bool realtime = (mode & 0x40) != 0;
