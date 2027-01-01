@@ -80,6 +80,9 @@ class ShaderEditor {
     void setConfigure(bool configure = true);
     void configure(GUI*);
 
+    // Takes out of a shader's settings what belongs to this run of the emulator only.
+    static void dropState(json& settings);
+
   private:
     std::string getVertexText() { return m_vertexShaderEditor.getText(); }
     std::string getPixelText() { return m_pixelShaderEditor.getText(); }
