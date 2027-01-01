@@ -1372,8 +1372,8 @@ msgid ""
 "Dithering tables are cached in memory for faster processing. Dithering will "
 "be done much faster, at the cost of a 512MB cache."
 msgstr ""
-"Gittertabeller lagras i minnet för snabbare bearbetning. Det går då mycket "
-"snabbare att beräkna gittret, men det kräver 512 MB cacheminne."
+"Rastreringstabeller lagras i minnet för snabbare bearbetning. Rastreringen "
+"går då mycket snabbare, men kräver 512 MB cacheminne."
 
 #: src/gpu/soft/gpu.cc:308
 msgid "Render on a separate thread"
@@ -1473,7 +1473,7 @@ msgstr "Rita i visningsområdet (E1h.10): %s"
 #: src/gpu/soft/gpu.cc:359
 #, c-format
 msgid "Dither (E1h.9): %s"
-msgstr "Gitter (E1h.9): %s"
+msgstr "Rastrering (E1h.9): %s"
 
 #: src/gpu/soft/gpu.cc:360
 #, c-format
@@ -1501,20 +1501,20 @@ msgstr "GPUSTAT.31: %u, GPUSTAT.13: %u"
 
 #: src/gpu/soft/gpu.cc:376
 msgid "Skip parity at the last draw: none, every row drawn"
-msgstr "Överhopp vid senaste ritningen: inget, alla rader ritades"
+msgstr "Överhoppade rader vid senaste ritningen: inga, alla rader ritades"
 
 #: src/gpu/soft/gpu.cc:378
 msgid ""
 "Skip parity at the last draw: no draw since the last reset or threading "
 "change"
 msgstr ""
-"Överhopp vid senaste ritningen: ingen ritning sedan senaste återställningen "
-"eller ändring av trådläget"
+"Överhoppade rader vid senaste ritningen: ingen ritning sedan senaste "
+"återställningen eller ändringen av trådläget"
 
 #: src/gpu/soft/gpu.cc:380
 #, c-format
 msgid "Skip parity at the last draw: %s rows skipped"
-msgstr "Överhopp vid senaste ritningen: %s rader hoppades över"
+msgstr "Överhoppade rader vid senaste ritningen: %s"
 
 #: src/gpu/soft/gpu.cc:380
 msgid "even"
@@ -1621,7 +1621,7 @@ msgstr "Skriv ut protoschemat för sparat tillstånd"
 
 #: src/gui/gui-menubar.cc:74
 msgid "Save state slots"
-msgstr "Sparlägen"
+msgstr "Platser för sparade tillstånd"
 
 #: src/gui/gui-menubar.cc:75
 msgid "Quick-save slot"
