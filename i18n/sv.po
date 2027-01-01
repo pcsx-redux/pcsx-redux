@@ -2930,7 +2930,7 @@ msgstr "Alltid"
 
 #: src/gui/widgets/breakpoints.cc:304
 msgid "Break Condition"
-msgstr "Brytvillkor"
+msgstr "Brytpunktsvillkor"
 
 #. 1
 #: src/gui/widgets/breakpoints.cc:316 src/gui/widgets/memory_observer.cc:332
@@ -2950,7 +2950,8 @@ msgstr "Etikett"
 #: src/gui/widgets/breakpoints.cc:371
 #, c-format
 msgid "Breakpoint condition met! Type:%s writing:%d condVal:%d\n"
-msgstr "Brytpunktsvillkor uppfyllt! Typ:%s, skrivning:%d, villkorsvärde:%d\n"
+msgstr ""
+"Brytpunktsvillkor uppfyllt! Typ: %s, skrivning: %d, villkorsvärde: %d\\n"
 
 #: src/gui/widgets/breakpoints.cc:374
 #, c-format
@@ -2979,7 +2980,7 @@ msgstr "Exekveringskarta"
 
 #: src/gui/widgets/breakpoints.cc:442
 msgid "Clear maps"
-msgstr "Töm kartor"
+msgstr "Töm mappningar"
 
 #: src/gui/widgets/breakpoints.cc:446
 msgid ""
@@ -2996,27 +2997,27 @@ msgstr "Mappa exekvering"
 
 #: src/gui/widgets/breakpoints.cc:451
 msgid "Map byte reads"
-msgstr "Kartlägg byteläsningar"
+msgstr "Mappa byteläsningar"
 
 #: src/gui/widgets/breakpoints.cc:453
 msgid "Map half reads"
-msgstr "Kartlägg 16-bitarsläsningar"
+msgstr "Mappa 16-bitarsläsningar"
 
 #: src/gui/widgets/breakpoints.cc:455
 msgid "Map word reads"
-msgstr "Kartlägg ordläsningar"
+msgstr "Mappa ordläsningar"
 
 #: src/gui/widgets/breakpoints.cc:457
 msgid "Map byte writes"
-msgstr "Kartlägg byteskrivningar"
+msgstr "Mappa byteskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:459
 msgid "Map half writes"
-msgstr "Kartlägg 16-bitarskrivningar"
+msgstr "Mappa 16-bitarskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:461
 msgid "Map word writes"
-msgstr "Kartlägg ordskrivningar"
+msgstr "Mappa ordskrivningar"
 
 #: src/gui/widgets/breakpoints.cc:465
 msgid "Break on execution map"
