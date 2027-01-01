@@ -176,9 +176,6 @@
     <ProjectReference Include="..\..\gui\gui.vcxproj">
       <Project>{6ec7fdf3-1418-40bd-8584-1eea34ac3e3e}</Project>
     </ProjectReference>
-    <ProjectReference Include="..\..\http-parser\http-parser.vcxproj">
-      <Project>{2f6c532e-1d52-4e87-8b7d-979eaa214db6}</Project>
-    </ProjectReference>
     <ProjectReference Include="..\..\ImFileDialog\ImFileDialog.vcxproj">
       <Project>{2bf92257-03c6-43fe-85e8-918166a07a26}</Project>
     </ProjectReference>
