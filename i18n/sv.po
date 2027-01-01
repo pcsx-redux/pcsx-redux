@@ -79,7 +79,7 @@ msgstr "Endast hörnpunkter"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:674
 msgid "Polygon rendering mode"
-msgstr "Renderingsläge för polygoner"
+msgstr "Ritläge för polygoner"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:685 src/core/OpenGL_GPU/gpu_opengl.cc:690
 msgid "No MSAA"
@@ -129,7 +129,7 @@ msgstr "Vertikalt visningsintervall: %d-%d"
 #: src/core/OpenGL_GPU/gpu_opengl.cc:733
 #, c-format
 msgid "Drawing area offset: (%d, %d)"
-msgstr "Ritytans förskjutning: (%d, %d)"
+msgstr "Ritområdets förskjutning: (%d, %d)"
 
 #: src/core/OpenGL_GPU/gpu_opengl.cc:734
 #, c-format
@@ -189,15 +189,15 @@ msgstr "Kärnkontroll: hopp från 0x%08x till 0x%08x\n"
 
 #: src/core/debug.cc:201
 msgid "Read 8 map"
-msgstr "Byteläsning utanför kartan"
+msgstr "8-bitarsläsningskarta"
 
 #: src/core/debug.cc:208
 msgid "Read 16 map"
-msgstr "16-bitarsläsning utanför kartan"
+msgstr "16-bitarsläsningskarta"
 
 #: src/core/debug.cc:215
 msgid "Read 32 map"
-msgstr "Ordläsning utanför kartan"
+msgstr "32-bitarsläsningskarta"
 
 #: src/core/debug.cc:222
 msgid "Write 8 map"
