@@ -273,6 +273,9 @@
     <ClCompile Include="..\..\..\tests\gui\shader-editor.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\zep-lua.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

@@ -19,9 +19,14 @@
 
 #include "gui/widgets/zep-lua.h"
 
+#include <algorithm>
+#include <string>
+#include <string_view>
+#include <vector>
+
 static std::unordered_set<std::string> lua_keywords = {
-    "and",   "break", "do",  "else", "elseif", "end",    "false", "for",  "function", "if",    "in",
-    "local", "nil",   "not", "or",   "repeat", "return", "then",  "true", "until",    "while",
+    "and", "break", "do",  "else", "elseif", "end",    "false",  "for",  "function", "goto",  "if",
+    "in",  "local", "nil", "not",  "or",     "repeat", "return", "then", "true",     "until", "while",
 };
 
 static std::unordered_set<std::string> lua_identifiers = {
@@ -116,304 +121,143 @@ static std::unordered_set<std::string> lua_identifiers = {
     "debug",        "package",
 };
 
-PCSX::Widgets::ZepSyntax_Lua::ZepSyntax_Lua(Zep::ZepBuffer& buffer)
-    : ZepSyntax(buffer, lua_keywords, lua_identifiers) {}
+PCSX::Widgets::ZepSyntax_Lua::ZepSyntax_Lua(Zep::ZepBuffer& buffer) : ZepSyntax(buffer, lua_keywords, lua_identifiers) {
+    // The editor's own bracket colors also count the brackets in strings and comments.
+    m_adornments.clear();
+}
+
+namespace {
+
+bool isDigit(uint8_t c) { return (c >= '0') && (c <= '9'); }
+bool isHexDigit(uint8_t c) { return isDigit(c) || ((c >= 'a') && (c <= 'f')) || ((c >= 'A') && (c <= 'F')); }
+bool isWord(uint8_t c) {
+    return isDigit(c) || ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || (c == '_') || (c >= 0x80);
+}
+
+// What LuaJIT takes as a number, out of what its lexer reads as one.
+bool isNumber(std::string_view s) {
+    const bool hexa = (s.size() >= 2) && (s[0] == '0') && ((s[1] | 0x20) == 'x');
+    size_t i = hexa ? 2 : 0;
+    unsigned digits = 0;
+    bool gotDot = false;
+    for (; i < s.size(); i++) {
+        if (hexa ? isHexDigit(s[i]) : isDigit(s[i])) {
+            digits++;
+        } else if ((s[i] == '.') && !gotDot) {
+            gotDot = true;
+        } else {
+            break;
+        }
+    }
+    if (digits == 0) return false;
+    bool gotExponent = false;
+    if ((i < s.size()) && ((s[i] | 0x20) == (hexa ? 'p' : 'e'))) {
+        gotExponent = true;
+        i++;
+        if ((i < s.size()) && ((s[i] == '+') || (s[i] == '-'))) i++;
+        const size_t start = i;
+        while ((i < s.size()) && isDigit(s[i])) i++;
+        if (i == start) return false;
+    }
+    std::string suffix(s.substr(i));
+    for (auto& c : suffix) c |= 0x20;
+    if (suffix.empty() || (suffix == "i")) return true;
+    return !gotDot && !gotExponent && ((suffix == "ll") || (suffix == "ull"));
+}
+
+}  // namespace
 
 void PCSX::Widgets::ZepSyntax_Lua::UpdateSyntax() {
     auto& buffer = m_buffer.GetWorkingBuffer();
-    auto itrCurrent = buffer.begin();
-    auto itrEnd = buffer.begin() + m_targetChar;
+    // All of it, each time: a long comment or a bracket changes what comes after the edited line.
+    const std::string text(buffer.begin(), buffer.end());
+    const size_t size = text.size();
+    std::fill(m_syntax.begin(), m_syntax.end(), Zep::SyntaxData{});
 
-    assert(std::distance(itrCurrent, itrEnd) < int(m_syntax.size()));
-    assert(m_syntax.size() == buffer.size());
-
-    static const std::string delim(" \t+-*/&|^!=~%#$<>@,\n;(){}[]=:");
-    static const std::string lineEnd("\n");
-    static const std::string whiteSpace(" \t");
-    static const std::string delimWithDot = delim + ".";
-
-    itrEnd = buffer.find_first_of(itrEnd, buffer.end(), lineEnd.begin(), lineEnd.end());
-
-    // Mark a region of the syntax buffer with the correct marker
-    auto mark = [&](GapBuffer<uint8_t>::const_iterator itrA, GapBuffer<uint8_t>::const_iterator itrB,
-                    Zep::ThemeColor type, Zep::ThemeColor background) {
-        std::fill(m_syntax.begin() + (itrA - buffer.begin()), m_syntax.begin() + (itrB - buffer.begin()),
-                  Zep::SyntaxData{type, background});
+    auto at = [&](size_t i) -> uint8_t { return i < size ? text[i] : 0; };
+    auto mark = [&](size_t from, size_t to, Zep::ThemeColor color) {
+        std::fill(m_syntax.begin() + from, m_syntax.begin() + to, Zep::SyntaxData{color, Zep::ThemeColor::None});
+    };
+    // The end of the long string or comment whose brackets start here, or 0 when there are none.
+    auto longEnd = [&](size_t i) -> size_t {
+        if (at(i) != '[') return 0;
+        size_t level = 0;
+        while (at(i + 1 + level) == '=') level++;
+        if (at(i + 1 + level) != '[') return 0;
+        const std::string close = "]" + std::string(level, '=') + "]";
+        const size_t end = text.find(close, i + 2 + level);
+        return end == std::string::npos ? size : end + close.size();
     };
 
-    auto markSingle = [&](GapBuffer<uint8_t>::const_iterator itrA, Zep::ThemeColor type, Zep::ThemeColor background) {
-        (m_syntax.begin() + (itrA - buffer.begin()))->foreground = type;
-        (m_syntax.begin() + (itrA - buffer.begin()))->background = background;
+    std::vector<size_t> opened[3];
+    auto bracket = [&](size_t i, unsigned type, bool isOpen) {
+        auto& stack = opened[type];
+        if (!isOpen) {
+            if (stack.empty()) {
+                m_syntax[i] = Zep::SyntaxData{Zep::ThemeColor::Text, Zep::ThemeColor::Error};
+                return;
+            }
+            stack.pop_back();
+        }
+        constexpr unsigned first = unsigned(Zep::ThemeColor::UniqueColor0);
+        constexpr unsigned count = unsigned(Zep::ThemeColor::UniqueColorLast) - first;
+        mark(i, i + 1, Zep::ThemeColor(first + stack.size() % count));
+        if (isOpen) stack.push_back(i);
     };
 
-    // Update start location
-    m_processedChar = long(itrCurrent - buffer.begin());
-
-    // Walk the buffer updating information about syntax coloring
-    while (itrCurrent < itrEnd) {
-        if (m_stop == true) {
-            return;
-        }
-
-        auto ch = *itrCurrent;
-        if (lineEnd.find_first_of(ch) != std::string::npos || ch == 0) {
-            itrCurrent++;
-            continue;
-        }
-
-        if (whiteSpace.find_first_of(ch) != std::string::npos) {
-            mark(itrCurrent, itrCurrent + 1, Zep::ThemeColor::Whitespace, Zep::ThemeColor::None);
-            itrCurrent++;
-            continue;
-        }
-
-        auto itrFirst = itrCurrent;
-        auto itrLast = buffer.find_first_of(itrFirst, buffer.end(), lineEnd.begin(), lineEnd.end());
-
-        // comments & multiline strings and comments
-        auto getFurther = [&](unsigned inc) -> decltype(ch) {
-            auto itr = itrCurrent + inc;
-            return itr < buffer.end() ? *itr : '\n';
-        };
-        auto isMultilineString = [&](unsigned inc) -> int {
-            auto ch = getFurther(inc++);
-            if (ch != '[') return -1;
-            int ret = 0;
-            while (true) {
-                ch = getFurther(inc++);
-                switch (ch) {
-                    case '[':
-                        return ret;
-                        break;
-                    case '=':
-                        ret++;
-                        break;
-                    default:
-                        return -1;
-                        break;
-                }
+    for (size_t i = 0; i < size;) {
+        const uint8_t ch = at(i);
+        size_t end = i + 1;
+        if ((ch == ' ') || (ch == '\t')) {
+            mark(i, end, Zep::ThemeColor::Whitespace);
+        } else if ((ch == '-') && (at(i + 1) == '-')) {
+            end = longEnd(i + 2);
+            if (end == 0) end = std::min(text.find('\n', i), size);
+            mark(i, end, Zep::ThemeColor::Comment);
+        } else if (const size_t stringEnd = longEnd(i)) {
+            end = stringEnd;
+            mark(i, end, Zep::ThemeColor::String);
+        } else if ((ch == '"') || (ch == '\'')) {
+            while ((end < size) && (at(end) != '\n')) {
+                const uint8_t c = at(end++);
+                if (c == ch) break;
+                if ((c != '\\') || (end >= size)) continue;
+                if (at(end++) != 'z') continue;
+                while ((at(end) == ' ') || ((at(end) >= '\t') && (at(end) <= '\r'))) end++;
             }
-        };
-        std::function<int(unsigned, int, bool)> findEndMultiline = [&](unsigned inc, int level, bool isComment) -> int {
-            if (isComment) {
-                while ((inc + itrCurrent) < buffer.end()) {
-                    auto ch = getFurther(inc++);
-                    if (ch == '-' && (getFurther(inc) == '-')) {
-                        inc++;
-                        break;
-                    }
-                }
+            mark(i, end, Zep::ThemeColor::String);
+        } else if (isDigit(ch) || ((ch == '.') && isDigit(at(i + 1)))) {
+            const bool hexa = (ch == '0') && ((at(i + 1) | 0x20) == 'x');
+            while (isWord(at(end)) || (at(end) == '.') ||
+                   (((at(end) == '+') || (at(end) == '-')) && ((at(end - 1) | 0x20) == (hexa ? 'p' : 'e')))) {
+                end++;
             }
-            while ((inc + itrCurrent) < buffer.end()) {
-                auto ch = getFurther(inc++);
-                if (ch == ']') {
-                    for (unsigned c = 0; c < level; c++) {
-                        ch = getFurther(inc++);
-                        if (ch != '=') return findEndMultiline(inc, level, isComment);
-                    }
-                    ch = getFurther(inc++);
-                    if (ch != ']') return findEndMultiline(inc, level, isComment);
-                    return inc - 1;
-                }
+            if (isNumber(std::string_view(text).substr(i, end - i))) mark(i, end, Zep::ThemeColor::Number);
+        } else if (ch == '.') {
+            while (at(end) == '.') end++;
+        } else if (isWord(ch)) {
+            while (isWord(at(end))) end++;
+            const auto word = text.substr(i, end - i);
+            if (m_keywords.find(word) != m_keywords.end()) {
+                mark(i, end, Zep::ThemeColor::Keyword);
+            } else if (m_identifiers.find(word) != m_identifiers.end()) {
+                mark(i, end, Zep::ThemeColor::Identifier);
             }
-            return -1;
-        };
-        switch (ch) {
-            case '-': {
-                if (getFurther(1) == '-') {
-                    auto mlc = isMultilineString(2);
-                    if (mlc < 0) {
-                        mark(itrCurrent, itrLast, Zep::ThemeColor::Comment, Zep::ThemeColor::None);
-                        itrCurrent = itrLast + 1;
-                        continue;
-                    }
-                    auto mlcEnd = findEndMultiline(4 + mlc, mlc, true);
-                    if (mlcEnd >= 0) {
-                        mark(itrCurrent, itrCurrent + mlcEnd, Zep::ThemeColor::Comment, Zep::ThemeColor::None);
-                        itrCurrent += mlcEnd + 1;
-                        continue;
-                    }
-                }
-            } break;
-            case '[': {
-                auto mls = isMultilineString(0);
-                if (mls < 0) break;
-                auto mlsEnd = findEndMultiline(2 + mls, mls, true);
-                if (mlsEnd >= 0) {
-                    mark(itrCurrent, itrCurrent + mlsEnd, Zep::ThemeColor::String, Zep::ThemeColor::None);
-                    itrCurrent += mlsEnd + 1;
-                    continue;
-                }
-            } break;
+        } else if ((ch == '(') || (ch == ')')) {
+            bracket(i, 0, ch == '(');
+        } else if ((ch == '[') || (ch == ']')) {
+            bracket(i, 1, ch == '[');
+        } else if ((ch == '{') || (ch == '}')) {
+            bracket(i, 2, ch == '{');
         }
-
-        static const std::string parenthesis("{}[]()");
-        if (parenthesis.find_first_of(ch) != std::string::npos) {
-            mark(itrCurrent, itrCurrent + 1, Zep::ThemeColor::Parenthesis, Zep::ThemeColor::None);
-            itrCurrent++;
-            continue;
-        }
-
-        // Find String
-        auto findString = [&](uint8_t ch) -> bool {
-            auto itrString = itrFirst;
-            if (*itrString == ch) {
-                itrString++;
-
-                while (itrString < buffer.end()) {
-                    // handle end of string
-                    if (*itrString == ch) {
-                        itrString++;
-                        mark(itrFirst, itrString, Zep::ThemeColor::String, Zep::ThemeColor::None);
-                        itrLast = itrString + 1;
-                        return true;
-                        break;
-                    }
-
-                    if (itrString < (buffer.end() - 1)) {
-                        auto itrNext = itrString + 1;
-                        // Ignore quoted
-                        if (*itrString == '\\' && *itrNext == ch) {
-                            itrString++;
-                        }
-                    }
-
-                    itrString++;
-                }
-            }
-            return false;
-        };
-        if (findString('\"')) {
-            itrCurrent = itrLast + 1;
-            continue;
-        }
-        if (findString('\'')) {
-            itrCurrent = itrLast + 1;
-            continue;
-        }
-
-        // Find a token, skipping delim <itrFirst, itrLast>
-        itrFirst = buffer.find_first_not_of(itrCurrent, buffer.end(), delimWithDot.begin(), delimWithDot.end());
-        if (itrFirst == buffer.end()) break;
-
-        itrLast = buffer.find_first_of(itrFirst, buffer.end(), delimWithDot.begin(), delimWithDot.end());
-
-        // Ensure we found a token
-        assert(itrLast >= itrFirst);
-
-        // Do I need to make a string here?
-        auto token = std::string(itrFirst, itrLast);
-
-        if (m_keywords.find(token) != m_keywords.end()) {
-            mark(itrFirst, itrLast, Zep::ThemeColor::Keyword, Zep::ThemeColor::None);
-        } else if (m_identifiers.find(token) != m_identifiers.end()) {
-            mark(itrFirst, itrLast, Zep::ThemeColor::Identifier, Zep::ThemeColor::None);
-        } else {
-            mark(itrFirst, itrLast, Zep::ThemeColor::Normal, Zep::ThemeColor::None);
-        }
-
-        // Find numbers - very crude, but better than nothing
-        // won't handle exponent numbers, nor C++17's hexadecimal floating points
-        auto maybeParseHexa = [&](decltype(itrFirst) itr, decltype(itrFirst)& last) -> bool {
-            auto first = itr;
-            static const std::string hexa("0123456789abcdefABCDEF");
-            while (itr < buffer.end()) {
-                auto ch = *itr;
-                if (delim.find_first_of(ch) != std::string::npos) {
-                    break;
-                }
-                if (hexa.find_first_of(ch) == std::string::npos) {
-                    return false;
-                }
-                itr++;
-            }
-
-            last = itr;
-            return itr != first;
-        };
-        auto maybeParseOctal = [&](decltype(itrFirst) itr, decltype(itrFirst)& last) -> bool {
-            auto first = itr;
-            static const std::string octal("01234567");
-            while (itr < buffer.end()) {
-                auto ch = *itr;
-                if (delim.find_first_of(ch) != std::string::npos) {
-                    break;
-                }
-                if (octal.find_first_of(ch) == std::string::npos) {
-                    return false;
-                }
-                itr++;
-            }
-
-            last = itr;
-            return itr != first;
-        };
-        auto maybeParseFloat = [&](decltype(itrFirst) itr, decltype(itrFirst)& last) -> bool {
-            auto first = itr;
-            static const std::string numbers("0123456789");
-            bool gotDot = false;
-            bool gotF = false;
-            bool gotSomething = false;
-            while (itr < buffer.end()) {
-                auto ch = *itr;
-                if (delim.find_first_of(ch) != std::string::npos) {
-                    break;
-                } else if (gotF) {
-                    return false;
-                }
-                if (ch == '.') {
-                    if (!gotDot) {
-                        gotDot = true;
-                    } else {
-                        return false;
-                    }
-                } else if (ch == 'f' && !gotF) {
-                    gotF = true;
-                } else if (numbers.find_first_of(ch) != std::string::npos) {
-                    gotSomething = true;
-                } else {
-                    return false;
-                }
-                itr++;
-            }
-
-            last = itr;
-            return itr != first && gotSomething;
-        };
-        if (std::isdigit(*itrFirst) || *itrFirst == '.') {
-            auto itrNum = itrFirst;
-            auto last = itrFirst;
-            bool parsed = false;
-            if (*itrFirst == '0') {
-                itrNum++;
-                switch (*itrNum) {
-                    case 'x':
-                        parsed = maybeParseHexa(itrFirst + 2, last);
-                        break;
-                    case '.':
-                        parsed = maybeParseFloat(itrFirst, last);
-                        break;
-                    default:
-                        parsed = maybeParseOctal(itrFirst, last);
-                        break;
-                }
-            } else {
-                parsed = maybeParseFloat(itrFirst, last);
-            }
-
-            if (parsed) {
-                itrLast = last;
-                mark(itrFirst, itrLast, Zep::ThemeColor::Number, Zep::ThemeColor::None);
-            }
-        }
-
-        itrCurrent = itrLast;
+        i = end;
+    }
+    for (auto& stack : opened) {
+        for (auto i : stack) m_syntax[i] = Zep::SyntaxData{Zep::ThemeColor::Text, Zep::ThemeColor::Error};
     }
 
-    // If we got here, we sucessfully completed
-    // Reset the target to the beginning
     m_targetChar = long(0);
-    m_processedChar = long(buffer.size() - 1);
+    m_processedChar = long(size) - 1;
 }
 
 void PCSX::Widgets::ZepSyntax_Lua::registerSyntax(std::unique_ptr<Zep::ZepEditor>& editor) {
