@@ -505,6 +505,15 @@ TEST_F(DiscImage, DirectoryRecords) {
     EXPECT_EQ(contents("DATA/DATA"), "failed");
 }
 
+TEST_F(DiscImage, SeekingAheadOfAFile) {
+    PCSX::CDRIsoFile file(std::make_shared<PCSX::CDRIso>(write("disc.bin", sectors(10))), 1, 100,
+                          PCSX::IEC60908b::SectorMode::M2_FORM1);
+    EXPECT_EQ(file.rSeek(-5, SEEK_SET), 0);
+    EXPECT_EQ(file.rSeek(-101, SEEK_END), 0);
+    EXPECT_EQ(file.wSeek(-5, SEEK_SET), 0);
+    EXPECT_EQ(file.size(), 100u);
+}
+
 TEST_F(DiscImage, DirectoryWithAnImpossibleSize) {
     for (uint32_t size : {0xffffffffu, 0x7fffffffu}) {
         for (char fill : {'\0', '\1'}) {
