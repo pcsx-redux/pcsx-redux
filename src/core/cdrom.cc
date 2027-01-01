@@ -2009,6 +2009,8 @@ class CDRomImpl final : public PCSX::CDRom {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
+            // No more sectors from a read in progress (SCPH-7001 and SCPH-9002).
+            if (m_status == Status::ReadingData) m_status = Status::Idle;
             schedule(15ms + spinUp());
             abandonStall();
             return true;
@@ -2050,6 +2052,8 @@ class CDRomImpl final : public PCSX::CDRom {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
+            // No more sectors from a read in progress (SCPH-7001 and SCPH-9002).
+            if (m_status == Status::ReadingData) m_status = Status::Idle;
             schedule(15ms + spinUp());
             abandonStall();
             return true;
