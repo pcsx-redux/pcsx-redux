@@ -140,6 +140,7 @@ class SIO {
     void transmitterCallback();
     void reset();
 
+    bool hasMcdFile(int mcd, const McdBlock& file);
     bool copyMcdFile(McdBlock block);
     void eraseMcdFile(const McdBlock &block);
     void eraseMcdFile(int mcd, int block) {
