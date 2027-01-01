@@ -575,6 +575,8 @@ struct LoadInFlightExport {
 
 }  // namespace
 
+void PCSX::SaveStates::dumpSchema(std::ostream& stream) { ProtoFile::dumpSchema(stream); }
+
 std::string PCSX::SaveStates::save() {
     LoadInFlightExport loadInFlight;
     SaveState state = constructSaveState();

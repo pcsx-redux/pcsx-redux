@@ -19,12 +19,8 @@
 
 #pragma once
 
-#include <optional>
-#include <string>
-#include <string_view>
-
+#include "core/sstate-api.h"
 #include "spu/types.h"
-#include "support/file.h"
 #include "support/protobuf.h"
 #include "support/settings.h"
 
@@ -309,16 +305,17 @@ typedef Protobuf::Message<TYPESTRING("SPULate"), SPULateWrites, SPUStopFrom, SPU
     SPULate;
 typedef Protobuf::MessageField<SPULate, TYPESTRING("late"), 62> SPULateField;
 
-typedef Protobuf::Message<
-    TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat, CBStartIndex,
-    CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount, SPUNoiseVal, SPUEndx,
-    SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR, SPUReverbFirOutL, SPUReverbFirOutR,
-    SPUReverbCurrAddr, SPUNoisePosition, SPUXARingL, SPUXARingR, SPUXARingPos, SPUCDFeedCycle, SPUDMAWaiting,
-    SPUXAStepsL, SPUXAStepsR, SPUXAStepPos, SPUXAPhase, SPUXAStepsTaken, SPUXAEmphasis, SPUMainLevelL, SPUMainLevelR,
-    SPUKeysOn, SPUKeysOff, SPUKeysCycle, SPUTransferKind, SPUTransferStart, SPUTransferCount, SPUTransferBlock,
-    SPUTransferRefill, SPUTransferEnd, SPUFifoCount, SPUFifo, SPUCtrlBefore, SPUCtrlCycle, SPUTransferIrqCycle,
-    SPUTransferSince, SPULateField>
-    SPU;
+// Not a typedef, so that core/spu.h can declare it without this file.
+struct SPU
+    : Protobuf::Message<
+          TYPESTRING("SPU"), SPURam, SPUPorts, XAField, SPUIrq, SPUIrqPtr, Channels, SPUAddr, SPUCtrl, SPUStat,
+          CBStartIndex, CBCurrIndex, CBEndIndex, CBVoiceIndex, CBCDLeft, CBCDRight, SPUNoiseClock, SPUNoiseCount,
+          SPUNoiseVal, SPUEndx, SPUMainVolWritten, EnvelopeCheckpoints, SPUReverbFirInL, SPUReverbFirInR,
+          SPUReverbFirOutL, SPUReverbFirOutR, SPUReverbCurrAddr, SPUNoisePosition, SPUXARingL, SPUXARingR, SPUXARingPos,
+          SPUCDFeedCycle, SPUDMAWaiting, SPUXAStepsL, SPUXAStepsR, SPUXAStepPos, SPUXAPhase, SPUXAStepsTaken,
+          SPUXAEmphasis, SPUMainLevelL, SPUMainLevelR, SPUKeysOn, SPUKeysOff, SPUKeysCycle, SPUTransferKind,
+          SPUTransferStart, SPUTransferCount, SPUTransferBlock, SPUTransferRefill, SPUTransferEnd, SPUFifoCount,
+          SPUFifo, SPUCtrlBefore, SPUCtrlCycle, SPUTransferIrqCycle, SPUTransferSince, SPULateField> {};
 typedef Protobuf::MessageField<SPU, TYPESTRING("spu"), 6> SPUField;
 
 typedef Protobuf::FieldPtr<Protobuf::FixedBytes<0x1010>, TYPESTRING("buffer"), 1> SIOBuffer;
@@ -750,34 +747,6 @@ struct Access {
     static SaveState constructSaveState();
     static void boundIndices();
 };
-
-std::string save();
-// Replaces the emulator state right now. Only safe with nothing of the
-// emulation left on the stack; use loadSafe() from anywhere else.
-bool load(std::string_view data);
-// Loads if it's safe to do so, queues it for the main loop otherwise. This is
-// what every user-facing entry point wants: the Lua bindings, the GUI menu and
-// hotkey, and the web server all reach for a load from callbacks that run in
-// the middle of Counters::update() and R3000Acpu::branchTest(). Returns false
-// if the data does not parse as a save state, or if a load done right away
-// failed. A queued load that parsed fine is applied by the main loop.
-bool loadSafe(std::string&& data);
-// True when the file is a save state, compressed or not: what the GUI writes is, and what
-// PCSX.createSaveState() returns to Lua isn't.
-bool looksLikeSaveState(IO<File> file);
-// The contents of a save state file for load() or loadSafe(), decompressed if needed. Empty
-// if it can't be read. This doesn't check that it is a save state.
-std::optional<std::string> readFile(IO<File> file);
-
-// The picture of the screen a save state carries, as packed RGB bytes.
-struct Picture {
-    uint32_t width = 0;
-    uint32_t height = 0;
-    std::string rgb;
-};
-// Only reads the start of the file, compressed or not. Empty for anything which isn't a
-// save state, and for the ones from before the thumbnail was filled in.
-std::optional<Picture> readThumbnail(IO<File> file);
 
 /* The in-memory pair. capture()/restore() are save()/load() with the protobuf encode and
    decode taken out: the message already owns a copy of every field, and commit() has always

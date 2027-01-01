@@ -1118,7 +1118,7 @@ void PCSX::LuaFFI::open_pcsx(Lua L) {
         [](lua_State* L_) -> int {
             Lua L(L_);
             std::ostringstream os;
-            SaveStates::ProtoFile::dumpSchema(os);
+            SaveStates::dumpSchema(os);
             L.push(os.str());
             return 1;
         },
