@@ -2488,7 +2488,7 @@ msgstr "Renderare"
 
 #: src/gui/widgets/about.cc:141
 msgid "Shading language version"
-msgstr "Version av skuggningsspråket"
+msgstr "Skuggningsspråkets version"
 
 #: src/gui/widgets/about.cc:144
 #, c-format
@@ -2521,11 +2521,11 @@ msgstr "Gå till minnesredigeraren nr 1 (vanligt klick)"
 
 #: src/gui/widgets/assembly.cc:368
 msgid "Go to in Memory Editor #2 (Shift+Click)"
-msgstr "Gå till minnesredigeraren nr 2 (Skift+klicka)"
+msgstr "Gå till minnesredigeraren nr 2 (Skift+klick)"
 
 #: src/gui/widgets/assembly.cc:369
 msgid "Go to in Memory Editor #3 (Ctrl+Click)"
-msgstr "Gå till minnesredigeraren nr 3 (Ctrl+klicka)"
+msgstr "Gå till minnesredigeraren nr 3 (Ctrl+klick)"
 
 #: src/gui/widgets/assembly.cc:372
 #, c++-format
@@ -2604,7 +2604,7 @@ msgstr ""
 
 #: src/gui/widgets/assembly.cc:558
 msgid "Pseudo-instructions filling"
-msgstr "Utfyllnad av pseudoinstruktioner"
+msgstr "Utfyllnad för pseudoinstruktioner"
 
 #: src/gui/widgets/assembly.cc:563
 msgid ""
@@ -2719,7 +2719,7 @@ msgstr ""
 
 #: src/gui/widgets/assembly.cc:870
 msgid "Toggle Breakpoint"
-msgstr "Växla brytpunkt"
+msgstr "Aktivera eller inaktivera brytpunkten"
 
 #: src/gui/widgets/assembly.cc:874 src/gui/widgets/assembly.cc:879
 msgid "Remove Breakpoint"
