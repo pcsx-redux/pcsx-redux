@@ -87,9 +87,7 @@ function TestCop0Breakpoints:setUp()
     regs.CP0.r[7] = 0
 end
 
-function TestCop0Breakpoints:tearDown()
-    PCSX.settings.emulator.Debug.Debug = savedDebug
-end
+function TestCop0Breakpoints:tearDown() PCSX.settings.emulator.Debug.Debug = savedDebug end
 
 local function writeSnippet(addr)
     asm(addr, [[
@@ -201,8 +199,7 @@ function TestCop0Breakpoints:test_unselected_register_does_not_fire()
     local co = coroutine.running()
     local hits = {}
     local bps = {
-        recordingBreakpoint(5, 'Cop0Write', co, hits),
-        recordingBreakpoint(9, 'Cop0Write', co, hits),
+        recordingBreakpoint(5, 'Cop0Write', co, hits), recordingBreakpoint(9, 'Cop0Write', co, hits),
         recordingBreakpoint(3, 'Cop0Read', co, hits),
     }
     runUntilPaused(co)

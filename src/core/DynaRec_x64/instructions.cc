@@ -17,9 +17,8 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#include "recompiler.h"
-
 #include "core/debug.h"
+#include "recompiler.h"
 #if defined(DYNAREC_X86_64)
 #define BAILZERO(x) \
     if (!(x)) {     \
