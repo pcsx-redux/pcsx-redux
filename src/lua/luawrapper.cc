@@ -21,6 +21,9 @@
 
 #include <assert.h>
 
+#include <algorithm>
+#include <vector>
+
 #include "core/system.h"
 
 static int callwrap(lua_State* raw, lua_CFunction func) {
@@ -396,7 +399,8 @@ std::string PCSX::Lua::tostring(int i) {
         case LUA_TBOOLEAN:
             return toboolean(i) ? "true" : "false";
         case LUA_TNUMBER:
-            return std::to_string(tonumber(i));
+            // On a copy: lua_tolstring turns the value itself into a string.
+            return fmt::sprintf(LUA_NUMBER_FMT, tonumber(i));
         default: {
             size_t l;
             const char* const r = lua_tolstring(L, i, &l);
@@ -600,100 +604,116 @@ void PCSX::Lua::clearInDisplayStack() {
     setfield("IN_DISPLAY_STACK", LUA_REGISTRYINDEX);
 }
 
-json PCSX::Lua::toJson(int t) {
-    if (!istable(t)) return {};
-    if (t < 0) t = gettop() + t + 1;
-    push();
-    json ret = {};
-    while (next(t) != 0) {
-        auto keytype = type(-2);
-        auto valtype = type(-1);
-        bool keyvalid = false;
-        bool valvalid = false;
-        std::string key;
-        json val;
-        switch (keytype) {
-            case LUA_TSTRING:
-                keyvalid = true;
-                key = tostring(-2);
-                break;
+// Tables that are being written are in holders: one that comes up again inside itself is left out.
+static bool valueToJson(PCSX::Lua L, int i, std::vector<const void*>& holders, json& out) {
+    if (i < 0) i = L.gettop() + i + 1;
+    switch (L.type(i)) {
+        case LUA_TNUMBER: {
+            auto num = L.tonumber(i);
+            double fractpart, intpart;
+            fractpart = modf(num, &intpart);
+            // Integral values within int64_t range are stored as JSON integers; anything else stays a double.
+            if ((fractpart == 0.0) && (intpart >= -9223372036854775808.0) && (intpart < 9223372036854775808.0)) {
+                out = static_cast<int64_t>(intpart);
+            } else {
+                out = num;
+            }
+            return true;
         }
-        switch (valtype) {
-            case LUA_TNUMBER: {
-                valvalid = true;
-                auto num = tonumber(-1);
-                double fractpart, intpart;
-                fractpart = modf(num, &intpart);
-                // Integral values within int64_t range are stored as JSON integers; anything else stays a double.
-                if ((fractpart == 0.0) && (intpart >= -9223372036854775808.0) && (intpart < 9223372036854775808.0)) {
-                    val = static_cast<int64_t>(intpart);
-                } else {
-                    val = num;
+        case LUA_TBOOLEAN:
+            out = L.toboolean(i);
+            return true;
+        case LUA_TSTRING:
+            out = L.tostring(i);
+            return true;
+        case LUA_TTABLE: {
+            const void* const self = L.topointer<void>(i);
+            if (std::find(holders.begin(), holders.end(), self) != holders.end()) return false;
+            holders.push_back(self);
+            out = json::object();
+            L.push();
+            while (L.next(i) != 0) {
+                json val;
+                if ((L.type(-2) == LUA_TSTRING) && valueToJson(L, -1, holders, val)) {
+                    out[L.tostring(-2)] = std::move(val);
                 }
-            } break;
-            case LUA_TBOOLEAN:
-                valvalid = true;
-                val = toboolean(-1);
-                break;
-            case LUA_TSTRING:
-                valvalid = true;
-                val = tostring(-1);
-                break;
-            case LUA_TTABLE:
-                valvalid = true;
-                val = toJson(-1);
-                break;
-        }
-        pop();
-        if (keyvalid && valvalid) {
-            ret[key] = val;
+                L.pop();
+            }
+            if (const size_t length = L.length(i); out.empty() && (length != 0)) {
+                out = json::array();
+                for (size_t n = 1; n <= length; n++) {
+                    json val;
+                    L.push(lua_Number(n));
+                    L.gettable(i, true);
+                    valueToJson(L, -1, holders, val);
+                    L.pop();
+                    out.push_back(std::move(val));
+                }
+            }
+            holders.pop_back();
+            return true;
         }
     }
+    return false;
+}
 
+json PCSX::Lua::toJson(int t) {
+    json ret;
+    if (!istable(t)) return ret;
+    std::vector<const void*> holders;
+    valueToJson(*this, t, holders, ret);
     return ret;
 }
 
 void PCSX::Lua::fromJson(const json& j, int t) {
     if (!istable(t)) return;
     if (t < 0) t = gettop() + t + 1;
-    if (!j.is_object()) return;
+    if (!j.is_object() && !j.is_array()) return;
 
+    size_t index = 0;
     for (auto it = j.begin(); it != j.end(); it++) {
+        auto pushKey = [&]() {
+            if (j.is_array()) {
+                push(lua_Number(++index));
+            } else {
+                push(it.key());
+            }
+        };
         switch (it.value().type()) {
             case json::value_t::number_integer:
-                push(it.key());
+                pushKey();
                 push(lua_Number(it.value().get<int64_t>()));
                 settable(t);
                 break;
             case json::value_t::number_unsigned:
-                push(it.key());
+                pushKey();
                 push(lua_Number(it.value().get<uint64_t>()));
                 settable(t);
                 break;
             case json::value_t::number_float:
-                push(it.key());
+                pushKey();
                 push(lua_Number(it.value().get<double>()));
                 settable(t);
                 break;
             case json::value_t::boolean:
-                push(it.key());
+                pushKey();
                 push(it.value().get<bool>());
                 settable(t);
                 break;
             case json::value_t::string:
-                push(it.key());
+                pushKey();
                 push(it.value().get<std::string>());
                 settable(t);
                 break;
             case json::value_t::object:
             case json::value_t::array:
-                push(it.key());
+                pushKey();
                 newtable();
                 fromJson(it.value(), -1);
                 settable(t);
                 break;
             case json::value_t::null:
-                push(it.key());
+                pushKey();
                 push();
                 settable(t);
         }
