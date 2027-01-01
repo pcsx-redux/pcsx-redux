@@ -4101,7 +4101,7 @@ msgstr "Z-förskjutning"
 
 #: src/gui/widgets/free-camera.cc:51
 msgid "Orbit depth"
-msgstr "Omloppsavstånd"
+msgstr "Banans djup"
 
 #: src/gui/widgets/free-camera.cc:52
 msgid "Clear the frame before drawing"
@@ -4121,7 +4121,7 @@ msgstr "Öppna GPU-dump"
 
 #: src/gui/widgets/gpudump.cc:59
 msgid "GPU Dump Logger"
-msgstr "GPU-dumplogg"
+msgstr "GPU-dumploggare"
 
 #: src/gui/widgets/gpudump.cc:68
 msgid "Unable to create the dump file."
@@ -4133,7 +4133,7 @@ msgstr "Filen är inte en GPU-dumpfil."
 
 #: src/gui/widgets/gpudump.cc:94
 msgid "Recorder"
-msgstr "Inspelare"
+msgstr "Inspelningsverktyg"
 
 #: src/gui/widgets/gpudump.cc:96
 #, c-format
@@ -4161,7 +4161,7 @@ msgstr ""
 
 #: src/gui/widgets/gpudump.cc:113
 msgid "Player"
-msgstr "Spelare"
+msgstr "Uppspelning"
 
 #: src/gui/widgets/gpudump.cc:114
 msgid "Open dump..."
@@ -4190,7 +4190,7 @@ msgstr "Pausa"
 #: src/gui/widgets/gpudump.cc:133
 msgctxt "Playback"
 msgid "Play"
-msgstr "Spela"
+msgstr "Spela upp"
 
 #: src/gui/widgets/gpudump.cc:136
 msgctxt "Playback"
@@ -4204,7 +4204,7 @@ msgstr "Upprepa"
 
 #: src/gui/widgets/gpudump.cc:143
 msgid "Logger"
-msgstr "Logg"
+msgstr "Loggare"
 
 #: src/gui/widgets/gpudump.cc:145
 msgid "Display area only"
