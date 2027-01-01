@@ -891,8 +891,9 @@ void PCSX::GdbClient::processCommand() {
                 auto& tree = g_emulator->m_debug->getTree();
                 auto bp = tree.find(addr, Debug::BreakpointTreeType::INTERVAL_SEARCH);
                 while (bp != tree.end()) {
-                    // only remove what this client set, of the type it asks for
-                    if ((bp->type() != type) || !m_breakpoints.isLinked(&*bp)) {
+                    // only remove what this client set, of the type and the range it asks for
+                    if ((bp->type() != type) || (bp->address() != addr) || (bp->width() != width) ||
+                        !m_breakpoints.isLinked(&*bp)) {
                         bp++;
                     } else {
                         g_emulator->m_debug->removeBreakpoint(&*bp);
@@ -1056,7 +1057,8 @@ void PCSX::GdbClient::processMonitorCommand(const std::string& cmd) {
             return;
         }
     } else if (words[0] == "mountcd") {
-        if (words.size() != 2) {
+        // The path goes to the end of the line, and can have spaces.
+        if (words.size() < 2) {
             writeEscaped("Usage: mountcd <path>\n");
         } else {
             writeEscaped("Mounting CD image\n");
