@@ -175,7 +175,9 @@ void PCSX::Widgets::IsoBrowser::drawFilesystemTree(const ISO9660LowLevel::DirEnt
         if (filename.size() == 1 && (filename[0] == '\0' || filename[0] == '\1')) continue;
 
         bool isDir = (dirEntry.get<ISO9660LowLevel::DirEntry_Flags>().value & 2) != 0;
-        uint32_t lba = dirEntry.get<ISO9660LowLevel::DirEntry_LBA>();
+        // The extended attributes are in front of the data.
+        uint32_t lba = dirEntry.get<ISO9660LowLevel::DirEntry_LBA>().value +
+                       dirEntry.get<ISO9660LowLevel::DirEntry_ExtLength>().value;
         uint32_t size = dirEntry.get<ISO9660LowLevel::DirEntry_Size>();
         auto fullPath = path.empty() ? filename : path + "/" + filename;
 
