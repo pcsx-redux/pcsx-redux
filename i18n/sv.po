@@ -4940,8 +4940,7 @@ msgid ""
 "recomputed."
 msgstr ""
 "Skriver dataspåret (spår 1) till en ny fil,\n"
-"med synkroniseringsfältet, MSF, EDC och ECC för varje skadad sektor\n"
-"omräknade."
+"med synkroniseringsfältet, MSF, EDC och ECC omräknade för varje skadad sektor."
 
 #: src/gui/widgets/isobrowser.cc:740
 msgid "Repair sectors"
@@ -4970,8 +4969,7 @@ msgid ""
 "recomputed."
 msgstr ""
 "Skriver dataspåret (spår 1) till en ny fil,\n"
-"med synkroniseringsfältet och MSF-värdena för varje skadad sektor\n"
-"omräknade."
+"med synkroniseringsfältet och MSF omräknade för varje skadad sektor."
 
 #: src/gui/widgets/isobrowser.cc:756
 #, c-format
@@ -5194,8 +5192,10 @@ msgid ""
 "link; without one, it falls back to canned command responses. Set the BIOS "
 "before enabling. Experimental."
 msgstr ""
-"Aktiverar PocketStation-emulering för det här minneskortet. Om en BIOS-"
-"avbildning anges nedan startar emulatorn en PocketStation-instans."
+"Aktiverar PocketStation-emulering för det här kortet. Om en BIOS-avbildning "
+"anges nedan startar emulatorn en riktig PocketStation-kärna och kör den via "
+"kortanslutningen. Annars används fördefinierade kommandosvar. Ange BIOS "
+"innan du aktiverar funktionen. Experimentellt."
 
 #: src/gui/widgets/memcard_manager.cc:186
 msgid "Port 1 tap slot B inserted"
