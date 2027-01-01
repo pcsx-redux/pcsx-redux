@@ -1368,6 +1368,7 @@ class CDRomImpl final : public PCSX::CDRom {
 
     void startPlaying() {
         m_status = Status::PlayingCDDA;
+        m_invalidLocL = true;
         m_playTrack = 0;
         // A sector whose data ready never came doesn't come with a position report either.
         m_newestSectorSize = 0;
@@ -1598,6 +1599,7 @@ class CDRomImpl final : public PCSX::CDRom {
         }
         resetXA();
         abandonStall();
+        m_invalidLocL = true;
         m_strictReadStartCycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
         m_status = Status::Idle;
         m_readingType = ReadingType::Normal;
@@ -1664,7 +1666,6 @@ class CDRomImpl final : public PCSX::CDRom {
             m_status = Status::Idle;
             m_readingState = ReadingState::None;
             m_readingType = ReadingType::None;
-            m_invalidLocL = true;
             m_motorOn = false;
             return true;
         } else {
@@ -1798,7 +1799,6 @@ class CDRomImpl final : public PCSX::CDRom {
             maybeTriggerIRQ(Cause::Acknowledge, response);
             m_status = Status::Idle;
             m_readingState = ReadingState::None;
-            m_invalidLocL = true;
             return true;
         } else {
             QueueElement response;
@@ -1950,7 +1950,8 @@ class CDRomImpl final : public PCSX::CDRom {
         return false;
     }
 
-    // Command 16.
+    // Command 16. After a Pause or a Stop it still has the header of a sector near the last one (SCPH-7001 and
+    // SCPH-9002), which Star Ixiom and Ballerburg wait for.
     bool cdlGetLocL(const QueueElement &command, bool start) {
         if (m_invalidLocL) {
             maybeEnqueueError(1, 0x80);
@@ -2001,8 +2002,9 @@ class CDRomImpl final : public PCSX::CDRom {
         return false;
     }
 
-    // Command 21.
-    bool cdlSeekL(const QueueElement &command, bool start) {
+    // What SeekL and SeekP have in common: everything up to the end of the seek. Returns whether it isn't
+    // there yet.
+    bool stillSeeking(bool start, SeekType type) {
         m_readingState = ReadingState::None;
         m_setLocPending = false;
         if (start) {
@@ -2011,77 +2013,64 @@ class CDRomImpl final : public PCSX::CDRom {
             maybeTriggerIRQ(Cause::Acknowledge, response);
             // No more sectors from a read in progress (SCPH-7001 and SCPH-9002).
             if (m_status == Status::ReadingData) m_status = Status::Idle;
+            m_invalidLocL = true;
             schedule(15ms + spinUp());
             abandonStall();
             return true;
-        } else if (m_status != Status::Seeking) {
-            auto seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, SeekType::DATA);
-            if (m_speedChanged) {
-                m_speedChanged = false;
-                seekDelay += 650ms;
-            }
-            m_status = Status::Seeking;
-            schedule(seekDelay);
-            return true;
-        } else {
-            m_status = Status::Idle;
-            m_currentPosition = m_seekPosition;
-            m_sectorReadSinceSeek = false;
-            m_pastSector = false;
-            unsigned track = m_iso->getTrack(m_seekPosition);
-            if (m_iso->getTrackType(track) == PCSX::CDRIso::TrackType::CDDA) {
-                maybeEnqueueError(4, 4);
-            } else if (track == 0) {
-                maybeEnqueueError(4, 0x10);
-            } else {
-                QueueElement response;
-                response.pushPayloadData(getStatus());
-                maybeTriggerIRQ(Cause::Complete, response);
-            }
-            m_invalidLocL = true;
-            maybeScheduleNextCommand();
-            return false;
         }
+        if (m_status == Status::Seeking) return false;
+        auto seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, type);
+        if (m_speedChanged) {
+            m_speedChanged = false;
+            seekDelay += 650ms;
+        }
+        m_status = Status::Seeking;
+        schedule(seekDelay);
+        return true;
+    }
+
+    // Command 21.
+    bool cdlSeekL(const QueueElement &command, bool start) {
+        if (stillSeeking(start, SeekType::DATA)) return true;
+        m_status = Status::Idle;
+        m_currentPosition = m_seekPosition;
+        m_sectorReadSinceSeek = false;
+        m_pastSector = false;
+        unsigned track = m_iso->getTrack(m_seekPosition);
+        if (m_iso->getTrackType(track) == PCSX::CDRIso::TrackType::CDDA) {
+            maybeEnqueueError(4, 4);
+        } else if (track == 0) {
+            maybeEnqueueError(4, 0x10);
+        } else {
+            // The drive goes on decoding sectors there, so GetlocL works. It doesn't after a SeekP.
+            if (m_iso->readTrack(m_seekPosition)) {
+                memcpy(m_lastLocL, m_iso->getBuffer(), sizeof(m_lastLocL));
+                m_invalidLocL = false;
+            }
+            QueueElement response;
+            response.pushPayloadData(getStatus());
+            maybeTriggerIRQ(Cause::Complete, response);
+        }
+        maybeScheduleNextCommand();
+        return false;
     }
 
     // Command 22.
     bool cdlSeekP(const QueueElement &command, bool start) {
-        m_readingState = ReadingState::None;
-        m_setLocPending = false;
-        if (start) {
+        if (stillSeeking(start, SeekType::CDDA)) return true;
+        m_status = Status::Idle;
+        MSF fudge = m_seekPosition - MSF{m_seekPosition.toLBA() / 32768};
+        m_currentPosition = fudge;
+        m_pastSector = false;
+        if (m_iso->getTrack(m_seekPosition) == 0) {
+            maybeEnqueueError(4, 0x10);
+        } else {
             QueueElement response;
             response.pushPayloadData(getStatus());
-            maybeTriggerIRQ(Cause::Acknowledge, response);
-            // No more sectors from a read in progress (SCPH-7001 and SCPH-9002).
-            if (m_status == Status::ReadingData) m_status = Status::Idle;
-            schedule(15ms + spinUp());
-            abandonStall();
-            return true;
-        } else if (m_status != Status::Seeking) {
-            auto seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, SeekType::CDDA);
-            if (m_speedChanged) {
-                m_speedChanged = false;
-                seekDelay += 650ms;
-            }
-            m_status = Status::Seeking;
-            schedule(seekDelay);
-            return true;
-        } else {
-            m_status = Status::Idle;
-            MSF fudge = m_seekPosition - MSF{m_seekPosition.toLBA() / 32768};
-            m_currentPosition = fudge;
-            m_pastSector = false;
-            if (m_iso->getTrack(m_seekPosition) == 0) {
-                maybeEnqueueError(4, 0x10);
-            } else {
-                QueueElement response;
-                response.pushPayloadData(getStatus());
-                maybeTriggerIRQ(Cause::Complete, response);
-            }
-            m_invalidLocL = true;
-            maybeScheduleNextCommand();
-            return false;
+            maybeTriggerIRQ(Cause::Complete, response);
         }
+        maybeScheduleNextCommand();
+        return false;
     }
 
     // Command 25.
