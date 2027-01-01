@@ -456,6 +456,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\no-exit-loops.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\packed-shell.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\pad-densha.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
