@@ -1069,7 +1069,7 @@ msgstr "Fel vid minnesallokering!"
 #: src/core/psxmem.cc:164
 #, c-format
 msgid "Could not open EXP1:\"%s\".\n"
-msgstr "Kunde inte öppna EXP1: ”%s”.\n"
+msgstr "Det gick inte att öppna EXP1:\"%s\".\\n"
 
 #: src/core/psxmem.cc:172
 #, c-format
@@ -1091,7 +1091,7 @@ msgstr ""
 #: src/core/psxmem.cc:237
 #, c-format
 msgid "Could not open BIOS:\"%s\". Retrying with the OpenBIOS\n"
-msgstr "Kunde inte öppna BIOS: ”%s”. Försöker igen med OpenBIOS\n"
+msgstr "Det gick inte att öppna BIOS:\"%s\". Försöker igen med OpenBIOS\\n"
 
 #: src/core/psxmem.cc:252
 #, c-format
@@ -1165,37 +1165,37 @@ msgstr "8-bitarsläsning från okänd adress: %8.8lx\n"
 #: src/core/psxmem.cc:481
 #, c-format
 msgid "32-bit read from unknown address: %8.8lx\n"
-msgstr "32-bitars läsning från okänd adress: %8.8lx\n"
+msgstr "32-bitarsläsning från okänd adress: %8.8lx"
 
 #: src/core/psxmem.cc:634
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
-msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
+msgstr "8-bitarsskrivning till otillgängligt MSan-minne: %8.8lx"
 
 #: src/core/psxmem.cc:635
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
-msgstr "16-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
+msgstr "16-bitarskrivning till otillgängligt MSan-minne: %8.8lx"
 
 #: src/core/psxmem.cc:636 src/core/psxmem.cc:752
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
-msgstr "32-bitarsskrivning till otillgängligt MSan-minne: %8.8lx\n"
+msgstr "32-bitarskrivning till otillgängligt MSan-minne: %8.8lx"
 
 #: src/core/psxmem.cc:668
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
-msgstr "16-bitars skrivning till okänd adress: %8.8lx\n"
+msgstr "16-bitarskrivning till okänd adress: %8.8lx"
 
 #: src/core/psxmem.cc:668
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
-msgstr "8-bitars skrivning till okänd adress: %8.8lx\n"
+msgstr "8-bitarskrivning till okänd adress: %8.8lx"
 
 #: src/core/psxmem.cc:669
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
-msgstr "32-bitars skrivning till okänd adress: %8.8lx\n"
+msgstr "32-bitarskrivning till okänd adress: %8.8lx"
 
 #: src/core/psxmem.cc:953
 #, c-format
