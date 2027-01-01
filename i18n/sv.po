@@ -6680,7 +6680,7 @@ msgstr "Aktivera gråskala"
 
 #: src/gui/widgets/vram-viewer.cc:670
 msgid "Overdraw heatmap"
-msgstr "Värmekarta över överritning"
+msgstr "Värmekarta över omritning"
 
 #: src/gui/widgets/vram-viewer.cc:671
 msgid "Requires the GPU logger to be enabled"
@@ -6700,7 +6700,7 @@ msgstr "Välj markeringsfärg för läsning"
 
 #: src/gui/widgets/vram-viewer.cc:691
 msgid "Select written highlight color"
-msgstr "Välj färg för skrivmarkering"
+msgstr "Välj markeringsfärg för skrivning"
 
 #: src/gui/widgets/vram-viewer.cc:709 src/gui/widgets/vram-viewer.cc:711
 msgid "Read Highlight Color Picker"
