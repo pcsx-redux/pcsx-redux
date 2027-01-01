@@ -872,6 +872,7 @@ bool PCSX::GPU::dmaBurst(uint32_t chcr) {
         cycles = (moved + run - 1) / run * (run + 6 + (1 << ((chcr >> 20) & 7))) + 1;
     }
     scheduleGPUDMAIRQ(cycles);
+    if (!chopped) g_emulator->m_cpu->startDMA(cycles);
     return true;
 }
 
@@ -954,13 +955,16 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
         moved++;
         return true;
     };
-    auto cycles = [&]() { return toVram ? dmaUploadCycles(moved, bs) : dmaDownloadCycles(moved, bs); };
+    auto end = [&]() {
+        scheduleGPUDMAIRQ(toVram ? dmaUploadCycles(moved, bs) : dmaDownloadCycles(moved, bs));
+        g_emulator->m_cpu->startDMA(dmaBusCycles(moved, bs));
+        return true;
+    };
     auto stop = [&]() {
         mem->setMADR<2>(madr);
         mem->setBCR<2>((blocks << 16) | (bcr & 0xffff));
         mem->dmaInterruptError();
-        scheduleGPUDMAIRQ(cycles());
-        return true;
+        return end();
     };
 
     if (chcr & 0x10000000) {
@@ -990,8 +994,7 @@ bool PCSX::GPU::dmaSync1(uint32_t chcr) {
     }
     mem->setMADR<2>(madr);
     mem->setBCR<2>(bcr & 0xffff);
-    scheduleGPUDMAIRQ(cycles());
-    return true;
+    return end();
 }
 
 void PCSX::GPU::gpuInterrupt() {
