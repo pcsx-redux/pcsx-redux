@@ -288,8 +288,8 @@ bool PCSX::CDRIso::open(IO<File> isoFile) {
     }
 
     if (!m_ecm_file_detected) {
-        // guess whether it is mode1/2048
-        if (m_cdHandle->size() % 2048 == 0) {
+        // guess whether it is mode1/2048. Audio is never that, and has no sync pattern to go by.
+        if ((m_ti[1].type != TrackType::CDDA) && (m_cdHandle->size() % 2048 == 0)) {
             unsigned int modeTest = m_cdHandle->readAt<uint32_t>(0);
             if (modeTest != 0xffffff00) {
                 PCSX::g_system->printf("[2048]");

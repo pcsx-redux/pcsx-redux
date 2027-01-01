@@ -388,6 +388,19 @@ TEST_F(DiscImage, PpfOfACompressedImage) {
     }
 }
 
+// 128 raw sectors are also 147 of 2048 bytes, and audio has no sync pattern that says which it is.
+TEST_F(DiscImage, AudioOfAnySize) {
+    write("disc.cue", "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n");
+    for (unsigned count : {127u, 128u}) {
+        SCOPED_TRACE(count);
+        PCSX::CDRIso iso(write("disc.bin", std::string(count * 2352, '\x41')));
+        ASSERT_EQ(iso.getTrackType(1), TrackType::CDDA);
+        std::string got(2352, '\0');
+        EXPECT_TRUE(iso.readCDDA(MSF(150 + 20), reinterpret_cast<unsigned char*>(got.data())));
+        EXPECT_EQ(got, std::string(2352, '\x41'));
+    }
+}
+
 // A plain image has no end of file marks in its sectors, so a file of unknown size has none to find.
 TEST_F(DiscImage, FileWithoutAnEndMark) {
     auto iso = std::make_shared<PCSX::CDRIso>(write("disc.iso", std::string(32 * 2048, '\x41')));
