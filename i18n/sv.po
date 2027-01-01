@@ -588,7 +588,7 @@ msgstr "Färgdjup: %s"
 #: src/core/gpulogger.cc:855
 #, c-format
 msgid "Interlaced: %s"
-msgstr "Sammanflätad: %s"
+msgstr "Sammanflätning: %s"
 
 #: src/core/gpulogger.cc:861
 msgid "Texture Window"
@@ -596,15 +596,15 @@ msgstr "Texturfönster"
 
 #: src/core/gpulogger.cc:864
 msgid "Draw Area Start"
-msgstr "Ritytans start"
+msgstr "Ritområdets början"
 
 #: src/core/gpulogger.cc:867
 msgid "Draw Area End"
-msgstr "Ritytans slut"
+msgstr "Ritområdets slut"
 
 #: src/core/gpulogger.cc:870
 msgid "Draw Offset"
-msgstr "Ritförskjutning"
+msgstr "Ritområdets förskjutning"
 
 #: src/core/gpulogger.cc:873
 msgid "GPU Type"
@@ -627,7 +627,7 @@ msgstr "Ojusterad adress 0x%08x i SWC2 från 0x%08x\n"
 #: src/core/guest-command.cc:118
 #, c-format
 msgid "Rejected allocator descriptor at %8.8lx: %s\n"
-msgstr "Allokeringsbeskrivning vid %8.8lx avvisades: %s\n"
+msgstr "Allokeringsdeskriptor vid %8.8lx avvisades: %s"
 
 #: src/core/guest-command.cc:195
 #, c-format
@@ -713,7 +713,7 @@ msgstr "Sparar minneskortet %s\n"
 #: src/core/pad.cc:1203 src/core/pad.cc:1327
 #, c-format
 msgid "Unknown command for pad: %02X\n"
-msgstr "Okänt handkontrollkommando: %02X\n"
+msgstr "Okänt kommando för handkontroll: %02X"
 
 #: src/core/pad.cc:1453
 msgid "Save bindings"
@@ -871,7 +871,7 @@ msgstr "Mus"
 
 #: src/core/pad.cc:1645
 msgid "Negcon (Unimplemented)"
-msgstr "neGcon (inte implementerad)"
+msgstr "NeGcon (inte implementerad)"
 
 #: src/core/pad.cc:1646
 msgid "Gun (Unimplemented)"
@@ -879,7 +879,7 @@ msgstr "Ljuspistol (inte implementerad)"
 
 #: src/core/pad.cc:1647
 msgid "Guncon (Unimplemented)"
-msgstr "GunCon (stöds inte)"
+msgstr "GunCon (inte implementerad)"
 
 #: src/core/pad.cc:1648
 msgid "Densha de GO!"
