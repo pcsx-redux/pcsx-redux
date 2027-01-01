@@ -89,7 +89,10 @@ PCSX.Assembler.New = function()
                 if not symbol then error('Unknown symbol: ' .. lo16) end
                 lo16 = symbol.address
             end
-            ret = bit.bor(ret, bit.band(lo16 + (code.addend or 0), 0xffff))
+            lo16 = bit.band(lo16, 0xffff)
+            local addend = code.addend or 0
+            if lo16 < 0x8000 and lo16 + addend > 0x7fff then error('The word is across a 64KB boundary') end
+            ret = bit.bor(ret, bit.band(lo16 + addend, 0xffff))
         end
         local imm26 = code.imm26
         if imm26 then

@@ -85,6 +85,12 @@ end
 function TestAssembler:test_unaligned_words()
     lu.assertEquals(words('ulw $t0, 4($t1)'), { 0x89280007, 0x99280004 })
     lu.assertEquals(words('usw $t0, 4($t1)'), { 0xa9280007, 0xb9280004 })
+    lu.assertEquals(words('ulw $t0, -1($t1)'), { 0x89280002, 0x9928ffff })
+    lu.assertEquals(words('usw $t0, 0xffff($t1)'), { 0xa9280002, 0xb928ffff })
+    lu.assertEquals(words('usw $t0, 0x7ffc($t1)'), { 0xa9287fff, 0xb9287ffc })
+    -- Three bytes further the offset would turn negative.
+    lu.assertErrorMsgContains('out of range', words, 'ulw $t0, 0x7ffd($t1)')
+    lu.assertErrorMsgContains('out of range', words, 'usw $t0, 0x7fff($t1)')
 end
 
 -- Labels: the high half goes through $at where the register can't hold it.
@@ -100,10 +106,21 @@ function TestAssembler:test_labels()
         lu.assertEquals(words('lwr $t0, asm_test_label'), { 0x3c018002, 0x98288000 })
         lu.assertEquals(words('ulw $t0, asm_test_label($t1)'), { 0x89288003, 0x99288000 })
         lu.assertEquals(words('usw $t0, asm_test_label($t1)'), { 0xa9288003, 0xb9288000 })
+        lu.assertEquals(words('lwc2 $vxy0, asm_test_label($t1)'), { 0xc9208000 })
+        lu.assertEquals(words('swc2 $sxy2, asm_test_label($t1)'), { 0xe92e8000 })
         lu.assertEquals(words('jal asm_test_label'), { 0x0c006000 })
     end)
     PCSX.removeSymbol('asm_test_label')
     if not ok then error(err, 0) end
+end
+
+-- The high half is the same for the whole word.
+function TestAssembler:test_unaligned_word_at_a_label()
+    PCSX.insertSymbol(0x80017ffe, 'asm_test_label')
+    local ok, err = pcall(words, 'usw $t0, asm_test_label($t1)')
+    PCSX.removeSymbol('asm_test_label')
+    lu.assertFalse(ok)
+    lu.assertStrContains(tostring(err), 'boundary')
 end
 
 function TestAssembler:test_jumps()

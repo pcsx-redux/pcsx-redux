@@ -26,6 +26,14 @@ local checkGPR = PCSX.Assembler.Internals.checks.gpr
 local checkBImm16 = PCSX.Assembler.Internals.checks.bimm16
 local checkImm16 = PCSX.Assembler.Internals.checks.imm16
 
+-- The offset of an unaligned word: its last byte, 3 further, has to be in reach too.
+local function checkWordOffset(offset)
+    offset = checkImm16(offset, 2)
+    if offset > 0x7fff then offset = offset - 0x10000 end
+    if offset > 0x7ffc then error('Immediate out of range: ' .. offset) end
+    return offset
+end
+
 PCSX.Assembler.Internals.pseudoInstructions = {
     nop = function(args)
         if #args ~= 0 then error('nop takes no arguments') end
@@ -133,9 +141,10 @@ PCSX.Assembler.Internals.pseudoInstructions = {
                 { base = 0x98000000, rt = checkGPR(args[1]), lo16 = args[2], rs = checkGPR(args[3]) },
             }
         end
+        local offset = checkWordOffset(args[2])
         return {
-            { base = 0x88000000, rt = checkGPR(args[1]), imm16 = checkImm16(args[2] + 3, 2), rs = checkGPR(args[3]) },
-            { base = 0x98000000, rt = checkGPR(args[1]), imm16 = checkImm16(args[2], 2), rs = checkGPR(args[3]) },
+            { base = 0x88000000, rt = checkGPR(args[1]), imm16 = offset + 3, rs = checkGPR(args[3]) },
+            { base = 0x98000000, rt = checkGPR(args[1]), imm16 = offset, rs = checkGPR(args[3]) },
         }
     end,
 
@@ -147,9 +156,10 @@ PCSX.Assembler.Internals.pseudoInstructions = {
                 { base = 0xb8000000, rt = checkGPR(args[1]), lo16 = args[2], rs = checkGPR(args[3]) },
             }
         end
+        local offset = checkWordOffset(args[2])
         return {
-            { base = 0xa8000000, rt = checkGPR(args[1]), imm16 = checkImm16(args[2] + 3, 2), rs = checkGPR(args[3]) },
-            { base = 0xb8000000, rt = checkGPR(args[1]), imm16 = checkImm16(args[2], 2), rs = checkGPR(args[3]) },
+            { base = 0xa8000000, rt = checkGPR(args[1]), imm16 = offset + 3, rs = checkGPR(args[3]) },
+            { base = 0xb8000000, rt = checkGPR(args[1]), imm16 = offset, rs = checkGPR(args[3]) },
         }
     end,
 

@@ -48,12 +48,18 @@ PCSX.Assembler.Internals.gteInstructions = {
 
     lwc2 = function(args)
         if #args ~= 3 then error('lwc2 takes three arguments') end
-        return { base = 0xc8000000, rt = checkGTE0(args[1]), imm16 = checkImm16(args[2]), rs = checkGPR(args[3]) }
+        if type(args[2]) == 'string' then
+            return { base = 0xc8000000, rt = checkGTE0(args[1]), lo16 = args[2], rs = checkGPR(args[3]) }
+        end
+        return { base = 0xc8000000, rt = checkGTE0(args[1]), imm16 = checkImm16(args[2], 2), rs = checkGPR(args[3]) }
     end,
 
     swc2 = function(args)
         if #args ~= 3 then error('swc2 takes three arguments') end
-        return { base = 0xe8000000, rt = checkGTE0(args[1]), imm16 = checkImm16(args[2]), rs = checkGPR(args[3]) }
+        if type(args[2]) == 'string' then
+            return { base = 0xe8000000, rt = checkGTE0(args[1]), lo16 = args[2], rs = checkGPR(args[3]) }
+        end
+        return { base = 0xe8000000, rt = checkGTE0(args[1]), imm16 = checkImm16(args[2], 2), rs = checkGPR(args[3]) }
     end,
 
     rtps = function(args)
