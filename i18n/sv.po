@@ -3649,9 +3649,7 @@ msgstr "Fel vid disassemblering"
 msgid ""
 "Disassembly Failed.\n"
 "Check Logs"
-msgstr ""
-"Disassembleringen misslyckades.\n"
-"Kontrollera loggarna"
+msgstr "Disassembleringen misslyckades.\\nKontrollera loggarna"
 
 #: src/gui/widgets/dynarec_disassembly.cc:154
 msgid "Close Disassembler"
@@ -3825,11 +3823,13 @@ msgstr ""
 
 #: src/gui/widgets/emulation-config.cc:122
 msgid "Rewind capture interval (frames; 0 = disabled)"
-msgstr "Intervall mellan återspolningsögonblicksbilder (bildrutor; 0 = av)"
+msgstr ""
+"Intervall mellan tillståndsögonblicksbilder för återspolning (bildrutor, 0 ="
+" av)"
 
 #: src/gui/widgets/emulation-config.cc:127
 msgid "Rewind history depth (snapshots)"
-msgstr "Återspolningshistorikens djup (ögonblicksbilder)"
+msgstr "Antal ögonblicksbilder i återspolningshistoriken"
 
 #: src/gui/widgets/emulation-config.cc:131
 msgid ""
@@ -3861,7 +3861,7 @@ msgstr "Systemtyp"
 
 #: src/gui/widgets/emulation-config.cc:167
 msgid "Fast boot"
-msgstr "Snabb uppstart"
+msgstr "Snabbstart"
 
 #: src/gui/widgets/emulation-config.cc:168
 msgid ""
