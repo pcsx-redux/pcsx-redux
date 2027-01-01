@@ -47,7 +47,8 @@ namespace PCSX {
 //     setting, so the host can add a tap but not remove one the user configured.
 //   hostSlotPads[port][slot]: the pads in multitap slots B, C and D (slot 1, 2, 3). Bits 0-15 are the
 //     active-low button mask, and a slot only holds a pad while bits 16-31 are all 0; any of them set
-//     leaves the slot empty. Their power-on value is 0xffffffff, all slots empty. Slot A (slot 0) is the
+//     leaves it to the slot's own settings, where it is empty unless the user connected a pad there. Their
+//     power-on value is 0xffffffff. Slot A (slot 0) is the
 //     port's own pad, whose host mask stays hostPads[port] with or without a tap, so hostSlotPads[port][0]
 //     is ignored.
 //   hostDevice[port]: 0 keeps the device type from the port's settings, 1 + n makes it device type n

@@ -416,9 +416,11 @@ typedef Protobuf::Field<Protobuf::FixedBytes<6>, TYPESTRING("motor_mapping"), 8>
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("config_commands_used"), 9> PadConfigCommandsUsed;
 typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("old_method_latch"), 10> PadOldMethodLatch;
 typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("analog_button_used"), 11> PadAnalogButtonUsed;
+// What the pad sampled at the start of the access, see Pads::TransferState.
+typedef Protobuf::Field<Protobuf::FixedBytes<8>, TYPESTRING("sample"), 12> PadSample;
 typedef Protobuf::Message<TYPESTRING("PadTransfer"), PadPresent, PadCmd, PadConfigMode, PadAnalogMode, PadBufferLen,
                           PadCurrentByte, PadBuffer, PadMotorMapping, PadConfigCommandsUsed, PadOldMethodLatch,
-                          PadAnalogButtonUsed>
+                          PadAnalogButtonUsed, PadSample>
     PadTransfer;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad1"), 81> SIOPad1;
 typedef Protobuf::MessageField<PadTransfer, TYPESTRING("pad2"), 82> SIOPad2;
@@ -442,6 +444,23 @@ typedef Protobuf::Message<TYPESTRING("SIOTransmitter"), SIOTxState, SIOTxShifter
     SIOTransmitter;
 typedef Protobuf::MessageField<SIOTransmitter, TYPESTRING("transmitter"), 92> SIOTransmitterField;
 
+// A multitap's own side of a transfer, one per port, and the pads in its slots B to D: port 1's three, then port 2's.
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("request"), 1> TapRequest;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("stale"), 2> TapStale;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("present"), 3> TapPresent;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("long_read"), 4> TapLongRead;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("garbage"), 5> TapGarbage;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("slot"), 6> TapSlot;
+typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("byte"), 7> TapByte;
+typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("command"), 8> TapCommand;
+typedef Protobuf::Field<Protobuf::UInt8, TYPESTRING("connected"), 9> TapConnected;
+typedef Protobuf::Field<Protobuf::Bool, TYPESTRING("slot_answering"), 10> TapSlotAnswering;
+typedef Protobuf::Message<TYPESTRING("TapTransfer"), TapRequest, TapStale, TapPresent, TapLongRead, TapGarbage, TapSlot,
+                          TapByte, TapCommand, TapConnected, TapSlotAnswering>
+    TapTransfer;
+typedef Protobuf::RepeatedVariableField<TapTransfer, TYPESTRING("taps"), 89> SIOTaps;
+typedef Protobuf::RepeatedVariableField<PadTransfer, TYPESTRING("tap_pads"), 90> SIOTapPads;
+
 typedef Protobuf::Message<
     TYPESTRING("SIO"), SIOBuffer, SIOStatusReg, SIOModeReg, SIOCtrlReg, SIOBaudReg, SIOBufferMaxIndex, SIOBufferIndex,
     SIOPadState, SIOCurrentDevice, SIOPadAddress, SIOMCD1TempBuffer, SIOMCD1DirectoryFlag, SIOMCD1ChecksumIn,
@@ -458,7 +477,7 @@ typedef Protobuf::Message<
     SIOMCD2CSector, SIOMCD2CDataOffset, SIOMCD2DTempBuffer, SIOMCD2DDirectoryFlag, SIOMCD2DChecksumIn,
     SIOMCD2DChecksumOut, SIOMCD2DCommandTicks, SIOMCD2DCurrentCommand, SIOMCD2DSector, SIOMCD2DDataOffset, SIOPad1,
     SIOPad2, SIOBaudTimerStart, SIOBaudTimerRemaining, SIOBaudTimerFirstRunning, SIORxFifo, SIORxFifoCount, SIODataReg,
-    SIOMCDReplies, SIOTransmitterField>
+    SIOTaps, SIOTapPads, SIOMCDReplies, SIOTransmitterField>
     SIO;
 typedef Protobuf::MessageField<SIO, TYPESTRING("sio"), 7> SIOField;
 // skip id 8
@@ -717,9 +736,9 @@ typedef Protobuf::Message<TYPESTRING("SaveState"), SaveStateInfoField, Thumbnail
 
 typedef Protobuf::ProtoFile<SaveStateInfo, Thumbnail, Memory, DelaySlotInfo, GtePendingWriteInfo, Registers, GPU,
                             ADPCMDecode, XA, ::PCSX::SPU::Chan::Data, ::PCSX::SPU::ADSRInfo, ::PCSX::SPU::ADSRInfoEx,
-                            Channel, EnvelopeCheckpoint, SPULateWrite, SPULate, SPU, PadTransfer, SIOTransmitter, SIO,
-                            CDQueueElement, CDMSF, CDADPCM, CDRom, Hardware, Rcnt, Counters, MDEC, PCdrvFile, Call,
-                            CallStack, CallStacks, PocketStationSlot, SIO1State, SaveState>
+                            Channel, EnvelopeCheckpoint, SPULateWrite, SPULate, SPU, PadTransfer, TapTransfer,
+                            SIOTransmitter, SIO, CDQueueElement, CDMSF, CDADPCM, CDRom, Hardware, Rcnt, Counters, MDEC,
+                            PCdrvFile, Call, CallStack, CallStacks, PocketStationSlot, SIO1State, SaveState>
     ProtoFile;
 
 SaveState constructSaveState();
