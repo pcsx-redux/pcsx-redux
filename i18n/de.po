@@ -58,7 +58,7 @@ msgid "There is no disc in %s, or none that can be read.\n"
 msgstr ""
 
 #: src/core/DynaRec_aa64/recompiler.h:387 src/core/DynaRec_x64/recompiler.h:539
-#: src/core/psxinterpreter.h:357
+#: src/core/psxinterpreter.h:360
 #, c-format
 msgid "Data bus error from 0x%08x\n"
 msgstr ""
@@ -152,22 +152,22 @@ msgstr ""
 msgid "Allocator tracker return"
 msgstr ""
 
-#: src/core/cdrom.cc:2393
+#: src/core/cdrom.cc:2419
 #, c-format
 msgid "CD-ROM Label: %.32s\n"
 msgstr "CD-ROM-Bezeichnung: %.32s\n"
 
-#: src/core/cdrom.cc:2394
+#: src/core/cdrom.cc:2420
 #, c-format
 msgid "CD-ROM ID: %.9s\n"
 msgstr "CD-ROM-ID: %.9s\n"
 
-#: src/core/cdrom.cc:2395
+#: src/core/cdrom.cc:2421
 #, c-format
 msgid "CD-ROM EXE Name: %.255s\n"
 msgstr "CD-ROM-EXE-Name: %.255s\n"
 
-#: src/core/cdrom.cc:2398
+#: src/core/cdrom.cc:2424
 #, c-format
 msgid ""
 "%.9s is LibCrypt protected and no SBI file was loaded. Put its "
@@ -340,61 +340,61 @@ msgstr ""
 msgid "GDB client"
 msgstr "GDB-Klient"
 
-#: src/core/gpu.cc:561 src/core/gpu.cc:1308 src/core/psxhw.h:155
+#: src/core/gpu.cc:561 src/core/gpu.cc:1319 src/core/psxhw.h:155
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/gpu.cc:566 src/core/gpu.cc:1313 src/core/psxhw.h:160
+#: src/core/gpu.cc:566 src/core/gpu.cc:1324 src/core/psxhw.h:160
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr ""
 
-#: src/core/gpu.cc:2052
+#: src/core/gpu.cc:2063
 msgid "Color"
 msgstr ""
 
-#: src/core/gpu.cc:2067 src/core/gpulogger.cc:731
+#: src/core/gpu.cc:2078 src/core/gpulogger.cc:731
 msgid "100% Back + 100% Front"
 msgstr "100% Rückseite + 100% Vorderseite"
 
-#: src/core/gpu.cc:2067 src/core/gpulogger.cc:734
+#: src/core/gpu.cc:2078 src/core/gpulogger.cc:734
 msgid "100% Back - 100% Front"
 msgstr "100% Rückseite - 100% Vorderseite"
 
-#: src/core/gpu.cc:2067 src/core/gpulogger.cc:728
+#: src/core/gpu.cc:2078 src/core/gpulogger.cc:728
 msgid "50% Back + 50% Front"
 msgstr "50% Rückseite + 50% Vorderseite"
 
-#: src/core/gpu.cc:2068 src/core/gpulogger.cc:737
+#: src/core/gpu.cc:2079 src/core/gpulogger.cc:737
 msgid "100% Back + 25% Front"
 msgstr "100% Rückseite + 25% Vorderseite"
 
-#: src/core/gpu.cc:2070
+#: src/core/gpu.cc:2081
 #, fuzzy
 msgid "Blending"
 msgstr "Mischung:"
 
-#: src/core/gpu.cc:2076
+#: src/core/gpu.cc:2087
 #, fuzzy
 msgid "Semi-transparent"
 msgstr "Halb-Transparenz-Mischung"
 
-#: src/core/gpu.cc:2088
+#: src/core/gpu.cc:2099
 msgid "Gouraud shading"
 msgstr ""
 
-#: src/core/gpu.cc:2100
+#: src/core/gpu.cc:2111
 #, fuzzy
 msgid "Texture"
 msgstr "Texturiert"
 
-#: src/core/gpu.cc:2109
+#: src/core/gpu.cc:2120
 #, fuzzy
 msgid "Double the colours"
 msgstr "Schreib-Farbe wählen"
 
-#: src/core/gpu.cc:2111
+#: src/core/gpu.cc:2122
 msgid ""
 "A textured colour of 0x80 is full brightness, while an untextured colour is "
 "drawn as is. Without doubling, the colours of a node drawn without its "
@@ -402,48 +402,48 @@ msgid ""
 "blend mode from the draw mode (GP0(E1h)), not from the node."
 msgstr ""
 
-#: src/core/gpu.cc:2118
+#: src/core/gpu.cc:2129
 #, fuzzy
 msgid "Raw texture"
 msgstr "Texturiert"
 
-#: src/core/gpu.cc:2134 src/core/gpu.cc:2245
+#: src/core/gpu.cc:2145 src/core/gpu.cc:2256
 msgid "Shading: Flat"
 msgstr "Schattierung: Flach"
 
-#: src/core/gpu.cc:2137 src/core/gpu.cc:2248
+#: src/core/gpu.cc:2148 src/core/gpu.cc:2259
 msgid "Shading: Gouraud"
 msgstr "Schattierung: Gouraud"
 
-#: src/core/gpu.cc:2141
+#: src/core/gpu.cc:2152
 msgid "Textured"
 msgstr "Texturiert"
 
-#: src/core/gpu.cc:2144 src/core/gpu.cc:2251 src/core/gpu.cc:2310
+#: src/core/gpu.cc:2155 src/core/gpu.cc:2262 src/core/gpu.cc:2321
 msgid "Semi-transparency blending"
 msgstr "Halb-Transparenz-Mischung"
 
-#: src/core/gpu.cc:2161 src/core/gpu.cc:2222 src/core/gpu.cc:2289
+#: src/core/gpu.cc:2172 src/core/gpu.cc:2233 src/core/gpu.cc:2300
 #, c-format
 msgid "Vertex %i"
 msgstr "Punkt %i"
 
-#: src/core/gpu.cc:2185 src/core/gpu.cc:2276 src/core/gpu.cc:2323
+#: src/core/gpu.cc:2196 src/core/gpu.cc:2287 src/core/gpu.cc:2334
 #, c++-format
 msgid "Go to primitive##{}"
 msgstr "Gehe zu Primitiv##{}"
 
-#: src/core/gpu.cc:2193 src/core/gpu.cc:2333
+#: src/core/gpu.cc:2204 src/core/gpu.cc:2344
 #, c++-format
 msgid "Go to texture##{}"
 msgstr "Gehe zu Textur##{}"
 
-#: src/core/gpu.cc:2204 src/core/gpu.cc:2344
+#: src/core/gpu.cc:2215 src/core/gpu.cc:2355
 #, c++-format
 msgid "Go to CLUT##{}"
 msgstr "Gehe zu CLUT##{}"
 
-#: src/core/gpu.cc:2257
+#: src/core/gpu.cc:2268
 #, c-format
 msgid "Line %i"
 msgstr "Zeile %i"
@@ -616,34 +616,19 @@ msgstr ""
 msgid "Unaligned address 0x%08x in SWC2 from 0x%08x\n"
 msgstr ""
 
-#: src/core/guest-command.cc:118
+#: src/core/guest-command.cc:116
 #, c-format
 msgid "Rejected allocator descriptor at %8.8lx: %s\n"
 msgstr ""
 
-#: src/core/guest-command.cc:195
+#: src/core/guest-command.cc:193
 #, c-format
 msgid "No host entropy for a guest random request: %s\n"
 msgstr ""
 
-#: src/core/guest-command.cc:365
-#, fuzzy, c-format
-msgid "Could not create the report file %s\n"
-msgstr "Unfähig die Dump-Datei zu erstellen."
-
-#: src/core/guest-command.cc:369
-#, c-format
-msgid "Could not write the report file %s\n"
-msgstr ""
-
-#: src/core/guest-command.cc:389
-#, c-format
-msgid "Could not close the report file %s\n"
-msgstr ""
-
 #. Not mapped: there is nowhere to write a status, so the guest will see
 #. its own poison survive, which is the correct thing for it to see.
-#: src/core/guest-command.cc:400
+#: src/core/guest-command.cc:328
 #, c-format
 msgid "Guest command struct at %8.8lx is not in mapped memory\n"
 msgstr ""
@@ -693,41 +678,65 @@ msgstr "Laden von Speicherkarte %s fehlgeschlagen!\n"
 msgid "Saving memory card %s\n"
 msgstr "Speichere Speicherkarte %s\n"
 
-#: src/core/pad.cc:1203 src/core/pad.cc:1327
+#: src/core/pad.cc:1253 src/core/pad.cc:1377
 #, c-format
 msgid "Unknown command for pad: %02X\n"
 msgstr "Unbekannter Befehl für Pad: %02X\n"
 
-#: src/core/pad.cc:1453
+#: src/core/pad.cc:1507
 msgid "Save bindings"
 msgstr ""
 
-#: src/core/pad.cc:1454
+#: src/core/pad.cc:1508
 #, fuzzy
 msgid "Load bindings"
 msgstr "Binärdatei laden"
 
-#: src/core/pad.cc:1459
+#: src/core/pad.cc:1513
 msgid "Pad configuration"
 msgstr "Pad-Konfiguration"
 
-#: src/core/pad.cc:1465
+#: src/core/pad.cc:1519
 msgid "Pad 1"
 msgstr "Pad 1"
 
-#: src/core/pad.cc:1466
+#: src/core/pad.cc:1519
+msgid "Pad 1, slot B"
+msgstr ""
+
+#: src/core/pad.cc:1519
+msgid "Pad 1, slot C"
+msgstr ""
+
+#: src/core/pad.cc:1519
 msgid "Pad 2"
 msgstr "Pad 2"
 
-#: src/core/pad.cc:1469
+#: src/core/pad.cc:1520
+msgid "Pad 1, slot D"
+msgstr ""
+
+#: src/core/pad.cc:1520
+msgid "Pad 2, slot B"
+msgstr ""
+
+#: src/core/pad.cc:1520
+msgid "Pad 2, slot C"
+msgstr ""
+
+#: src/core/pad.cc:1520
+msgid "Pad 2, slot D"
+msgstr ""
+
+#: src/core/pad.cc:1523
 msgid "Rescan gamepads"
 msgstr ""
 
-#: src/core/pad.cc:1488
+#: src/core/pad.cc:1542
 msgid "Use raw input for mouse"
 msgstr "Rohe Eingabe für Maus verwenden"
 
-#: src/core/pad.cc:1490
+#: src/core/pad.cc:1544
 msgid ""
 "When enabled, the cursor will be hidden and captured when the emulator is "
 "running. This is useful for games that require mouse input."
@@ -736,205 +745,204 @@ msgstr ""
 "Emulator läuft.\n"
 "Dies ist nützlich für Spiele die Maus-Eingabe erfordern."
 
-#: src/core/pad.cc:1492
+#: src/core/pad.cc:1546
 msgid "Allow mouse capture toggle"
 msgstr "Erlaube Maus-Einfangen-Umschalter"
 
-#: src/core/pad.cc:1493
+#: src/core/pad.cc:1547
 #, fuzzy
 msgid "When enabled, pressing CTRL+ALT will toggle raw mouse input."
 msgstr ""
 "Wenn eingeschaltet, wird das Drücken von STRG und ALT die obige Einstellung "
 "für rohe Eingabe umschalten."
 
-#: src/core/pad.cc:1495
+#: src/core/pad.cc:1557
 msgid "Pad"
 msgstr "Pad"
 
-#: src/core/pad.cc:1504
+#: src/core/pad.cc:1567
 msgid "Set defaults"
 msgstr "Setze Voreinstellungen"
 
-#: src/core/pad.cc:1510
+#: src/core/pad.cc:1573
 #, fuzzy
 msgid "Save bindings..."
 msgstr "Speichern…"
 
-#: src/core/pad.cc:1515
+#: src/core/pad.cc:1579
 #, fuzzy
 msgid "Load bindings..."
 msgstr "Laden…"
 
-#: src/core/pad.cc:1539
+#: src/core/pad.cc:1604
 #, fuzzy
 msgid "Unable to write the bindings."
 msgstr "Unfähig die Dump-Datei zu erstellen."
 
-#: src/core/pad.cc:1559
+#: src/core/pad.cc:1624
 msgid "This isn't a pad bindings file."
 msgstr ""
 
-#: src/core/pad.cc:1569
+#: src/core/pad.cc:1634
 msgid "Keyboard Up"
 msgstr "Tastatur Hoch"
 
-#: src/core/pad.cc:1571
+#: src/core/pad.cc:1636
 msgid "Keyboard Right"
 msgstr "Tastatur Rechts"
 
-#: src/core/pad.cc:1573
+#: src/core/pad.cc:1638
 msgid "Keyboard Down"
 msgstr "Tastatur Runter"
 
-#: src/core/pad.cc:1575
+#: src/core/pad.cc:1640
 msgid "Keyboard Left"
 msgstr "Tastatur Links"
 
-#: src/core/pad.cc:1577
+#: src/core/pad.cc:1642
 msgid "Keyboard Backspace"
 msgstr "Tastatur Backspace-Taste"
 
-#: src/core/pad.cc:1579
+#: src/core/pad.cc:1644
 msgid "Keyboard Enter"
 msgstr "Tastatur Eingabetaste"
 
-#: src/core/pad.cc:1581
+#: src/core/pad.cc:1646
 msgid "Keyboard Space"
 msgstr "Tastatur Leertaste"
 
-#: src/core/pad.cc:1583
+#: src/core/pad.cc:1648
 msgid "Keyboard Escape"
 msgstr "Tastatur Escape"
 
-#: src/core/pad.cc:1585
+#: src/core/pad.cc:1650
 msgid "Unbound"
 msgstr "Ungebunden"
 
-#: src/core/pad.cc:1593
+#: src/core/pad.cc:1658
 #, c++-format
 msgid "Unknown keyboard key {}"
 msgstr "Unbekannte Tastaturtaste {}"
 
-#: src/core/pad.cc:1598
+#: src/core/pad.cc:1663
 #, c++-format
 msgid "Keyboard {}"
 msgstr "Tastatur {}"
 
-#: src/core/pad.cc:1616 src/gui/widgets/emulation-config.cc:145
+#: src/core/pad.cc:1681 src/gui/widgets/emulation-config.cc:145
 #: src/gui/widgets/gpulogger.cc:304
 msgid "Auto"
 msgstr "Automatisch"
 
-#: src/core/pad.cc:1617
+#: src/core/pad.cc:1682
 msgid "Controller"
 msgstr "Controller"
 
-#: src/core/pad.cc:1618
+#: src/core/pad.cc:1683
 msgid "Keyboard"
 msgstr "Tastatur"
 
-#: src/core/pad.cc:1625
+#: src/core/pad.cc:1690
 msgctxt "Controller button"
 msgid "Select"
 msgstr "Select"
 
-#: src/core/pad.cc:1626
+#: src/core/pad.cc:1691
 msgctxt "Controller button"
 msgid "Start"
 msgstr "Start"
 
-#: src/core/pad.cc:1633
+#: src/core/pad.cc:1698
 msgid "Analog Mode"
 msgstr "Analog-Modus"
 
-#: src/core/pad.cc:1642
+#: src/core/pad.cc:1707
 msgid "Digital"
 msgstr "Digital"
 
-#: src/core/pad.cc:1643
+#: src/core/pad.cc:1708
 msgid "Analog"
 msgstr "Analog"
 
-#: src/core/pad.cc:1644
+#: src/core/pad.cc:1709
 msgid "Mouse"
 msgstr "Maus"
 
-#: src/core/pad.cc:1645
+#: src/core/pad.cc:1710
 msgid "Negcon (Unimplemented)"
 msgstr "Negcon (Unimplementiert)"
 
-#: src/core/pad.cc:1646
+#: src/core/pad.cc:1711
 msgid "Gun (Unimplemented)"
 msgstr "Gun (Unimplementiert)"
 
-#: src/core/pad.cc:1647
+#: src/core/pad.cc:1712
 msgid "Guncon (Unimplemented)"
 msgstr "Guncon (Unimplementiert)"
 
-#: src/core/pad.cc:1648
+#: src/core/pad.cc:1713
 msgid "Densha de GO!"
 msgstr ""
 
-#: src/core/pad.cc:1652 src/gui/widgets/pio-cart.cc:55
+#: src/core/pad.cc:1717 src/gui/widgets/pio-cart.cc:55
 msgid "Connected"
 msgstr "Verbunden"
 
-#: src/core/pad.cc:1662
+#: src/core/pad.cc:1727
 msgid "Analog mode"
 msgstr "Analog-Modus"
 
-#: src/core/pad.cc:1671
+#: src/core/pad.cc:1736
 msgid "Rumble"
 msgstr "Vibration"
 
-#: src/core/pad.cc:1675
+#: src/core/pad.cc:1740
 msgid "(no motors on this gamepad)"
 msgstr "(Keine Motoren in diesem Gamepad)"
 
-#: src/core/pad.cc:1681
+#: src/core/pad.cc:1746
 msgid "Controller Type"
 msgstr "Controller-Typ"
 
-#: src/core/pad.cc:1693
+#: src/core/pad.cc:1759
 msgid "Multitap"
 msgstr ""
 
-#: src/core/pad.cc:1695
+#: src/core/pad.cc:1761
 msgid ""
-"Plugs a multitap into this port, with this pad in its slot A. The other "
-"three slots only take input from a host application, through the shared "
-"display memory."
+"Plugs a multitap into this port, with this pad in its slot A. The pads in "
+"the other three slots are then in the list above, not connected at first."
 msgstr ""
 
-#: src/core/pad.cc:1701
+#: src/core/pad.cc:1768
 msgid "Device type"
 msgstr "Gerätetyp"
 
-#: src/core/pad.cc:1712
+#: src/core/pad.cc:1779
 msgid "Mouse sensitivity X"
 msgstr "Maus-Empfindlichkeit X"
 
-#: src/core/pad.cc:1714
+#: src/core/pad.cc:1781
 msgid "Mouse sensitivity Y"
 msgstr "Maus-Empfindlichkeit Y"
 
-#: src/core/pad.cc:1716
+#: src/core/pad.cc:1783
 msgid "Keyboard mapping"
 msgstr "Tastaturbelegung"
 
-#: src/core/pad.cc:1718
+#: src/core/pad.cc:1785
 msgid "Computer button mapping"
 msgstr "Computer-Tastenzuordnung"
 
-#: src/core/pad.cc:1719
+#: src/core/pad.cc:1786
 msgid "Gamepad button"
 msgstr "Gamepad-Taste"
 
-#: src/core/pad.cc:1769
+#: src/core/pad.cc:1836
 msgid "No gamepad selected or connected"
 msgstr "Kein Gamepad ausgewählt oder verbunden"
 
-#: src/core/pad.cc:1793
+#: src/core/pad.cc:1860
 msgid "Gamepad"
 msgstr "Gamepad"
 
@@ -1031,7 +1039,7 @@ msgstr ""
 msgid "Attempted to access COP3 from 0x%08x. Ignored\n"
 msgstr "Versuchter Zugriff auf COP3 von %08x. Ignoriert\n"
 
-#: src/core/psxinterpreter.h:445
+#: src/core/psxinterpreter.h:448
 #, c-format
 msgid ""
 "%s at 0x%08x reads GTE %s register %u as 0x%08x, before a write making it "
@@ -1293,19 +1301,19 @@ msgid ""
 "Restart SIO1 server/client and try again."
 msgstr ""
 
-#: src/core/sstate.cc:128
+#: src/core/sstate.cc:189
 #, c-format
 msgid "The save state carries a different BIOS: %s replaces %s.\n"
 msgstr ""
 
-#: src/core/sstate.cc:823
+#: src/core/sstate.cc:886
 #, c-format
 msgid ""
 "PocketStation: the savestate has a device in slot %i, but that slot has "
 "none.\n"
 msgstr ""
 
-#: src/core/sstate.cc:829
+#: src/core/sstate.cc:892
 #, c-format
 msgid ""
 "PocketStation: the device state in this savestate is not one this build "
@@ -6577,11 +6585,11 @@ msgstr ""
 msgid "Zoom in"
 msgstr ""
 
-#: src/main/main.cc:760
+#: src/main/main.cc:743
 msgid "Failed to load save state\n"
 msgstr "Laden von Speicherstand fehlgeschlagen\n"
 
-#: src/main/main.cc:767
+#: src/main/main.cc:750
 msgid "The dynarec couldn't start, staying on the interpreter.\n"
 msgstr ""
 
@@ -6760,6 +6768,10 @@ msgstr ""
 #: src/spu/debug.cc:770
 msgid "Gain"
 msgstr ""
+
+#, fuzzy, c-format
+#~ msgid "Could not create the report file %s\n"
+#~ msgstr "Unfähig die Dump-Datei zu erstellen."
 
 #~ msgid "Rescan gamepads and re-read game controllers database"
 #~ msgstr ""
