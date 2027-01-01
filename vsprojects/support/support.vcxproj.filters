@@ -87,6 +87,9 @@
     <ClInclude Include="..\..\src\support\strings-helpers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\support\json-text.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\support\tool-args.h">
       <Filter>Header Files</Filter>
     </ClInclude>

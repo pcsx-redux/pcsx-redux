@@ -52,6 +52,7 @@
 #include "lua/luawrapper.h"
 #include "support/file.h"
 #include "support/hashtable.h"
+#include "support/json-text.h"
 #include "support/strings-helpers.h"
 #include "supportpsx/iso9660-builder.h"
 #include "uriparser/Uri.h"
@@ -822,7 +823,7 @@ std::multimap<std::string, std::optional<std::string>> PCSX::WebExecutor::parseQ
 }
 
 void PCSX::WebExecutor::write200(PCSX::WebClient* client, const nlohmann::json& j) {
-    std::string json = j.dump();
+    std::string json = jsonText(j);
     std::string message = std::string(
                               "HTTP/1.1 200 OK\r\n"
                               "Content-Type: application/json\r\n"
