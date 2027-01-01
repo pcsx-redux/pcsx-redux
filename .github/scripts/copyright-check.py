@@ -10,9 +10,10 @@
 #   copyright-check.py bump [--date YYYY-MM-DD]
 #
 # check fails on a span in a file header, on a project span that does not end
-# at the current year, on a file added since REF whose header is not the
-# current year, and on a translation whose format specifiers do not match its
-# msgid (msgfmt --check-format). With --base it also prints a notice, never a
+# at the current year, on a file added since REF whose header is neither the
+# current year nor that of a commit since REF that wrote it, and on a
+# translation whose format specifiers do not match its msgid (msgfmt
+# --check-format). With --base it also prints a notice, never a
 # failure, for a changed file that differs from its state at the start of the
 # year by more than 70% of its lines, suggesting the header moves to the
 # current year. During January a project span one year behind is a warning, so
@@ -50,11 +51,12 @@ def report(kind, path, line, message):
     if kind == "error":
         failures += 1
     path = path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+    where = f"{path}:{line}" if line else path
     if ANNOTATE:
         location = f"file={path},line={line}" if line else f"file={path}"
-        print(f"::{kind} {location}::{message}")
+        # The log shows the message only, so it names the file as well.
+        print(f"::{kind} {location}::{where}: {message}")
     else:
-        where = f"{path}:{line}" if line else path
         print(f"{kind}: {where}: {message}")
 
 
@@ -136,8 +138,12 @@ def check_changes(base, year):
         if text is None:
             continue
         found = header_year(text.splitlines())
-        if found is not None and found != year:
-            report("error", path, None, f"a new file's header carries the current year, {year}, not {found}")
+        if found is None or found == year:
+            continue
+        # A branch can be older than the year: what its commits wrote last year keeps last year.
+        written = git("log", "--format=%ad", "--date=format:%Y", f"{base}..HEAD", "--", path).split()
+        if str(found) not in written:
+            report("error", path, None, f"a new file's header carries the year it was written, {year}, not {found}")
 
     start = git("rev-list", "-1", f"--before={year}-01-01T00:00:00Z", base).strip()
     if not start:
