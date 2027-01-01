@@ -267,6 +267,12 @@
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\assembly-symbols.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\shader-editor.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

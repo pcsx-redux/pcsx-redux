@@ -347,6 +347,8 @@
     <ClCompile Include="..\..\..\tests\gui\gpulogger-filter.cc" />
     <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />
+    <ClCompile Include="..\..\..\tests\gui\assembly-symbols.cc" />
+    <ClCompile Include="..\..\..\tests\gui\shader-editor.cc" />
     <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc" />
     <ClCompile Include="..\..\..\tests\spu\mix.cc" />
     <ClCompile Include="..\..\..\tests\spu\overlay.cc" />

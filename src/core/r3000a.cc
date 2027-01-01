@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <charconv>
 #include <chrono>
 #include <cstring>
 #include <iterator>
@@ -47,6 +48,7 @@
 #include "core/sio1.h"
 #include "core/spu.h"
 #include "fmt/format.h"
+#include "support/strings-helpers.h"
 #include "support/uvfile.h"
 #include "support/zfile.h"
 #include "support/zip.h"
@@ -942,4 +944,22 @@ std::string* PCSX::R3000Acpu::getSymbolAt(uint32_t addr) {
         return &symBefore->second;
     }
     return nullptr;
+}
+
+void PCSX::R3000Acpu::loadSymbols(IO<File> file, std::map<uint32_t, std::string>& symbols) {
+    while (!file->failed() && !file->eof()) {
+        const std::string line = file->gets();
+        auto tokens = StringsHelpers::split(std::string_view(line), " \t");
+        // nm has the type of the symbol in between, as a letter.
+        if ((tokens.size() == 3) && (tokens[1].size() == 1)) tokens.erase(tokens.begin() + 1);
+        if (tokens.size() != 2) continue;
+        auto number = tokens[0];
+        if (StringsHelpers::startsWith(number, "0x") || StringsHelpers::startsWith(number, "0X")) {
+            number.remove_prefix(2);
+        }
+        uint32_t address = 0;
+        const auto result = std::from_chars(number.data(), number.data() + number.size(), address, 16);
+        if ((result.ec != std::errc()) || (result.ptr != number.data() + number.size())) continue;
+        symbols[address] = tokens[1];
+    }
 }
