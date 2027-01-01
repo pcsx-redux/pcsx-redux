@@ -287,3 +287,17 @@ function TestGdbServer:test_qxfer_offset_past_end()
     lu.assertEquals(request('qXfer:threads:read::' .. string.format('%x', #doc - 1) .. ',1000'), 'l')
     lu.assertEquals(request('qXfer:threads:read::1000,100'), 'l')
 end
+
+-- This one runs with a log file, which gets the same lines.
+function TestGdbServer:test_log_lines_reach_the_client()
+    local debug = PCSX.settings.emulator.Debug
+    local saved = debug.GdbLog
+    debug.GdbLog = 'All'
+    -- They start with the first continue.
+    rawExchange('$c#63', '%+')
+    PCSX.log('a line for gdb')
+    local hex = ('LUA>a line for gdb'):gsub('.', function(c) return string.format('%02X', c:byte()) end)
+    rawExchange('+', hex)
+    PCSX.pauseEmulator()
+    debug.GdbLog = saved
+end

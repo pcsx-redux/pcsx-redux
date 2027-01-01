@@ -293,9 +293,12 @@ TEST(LuaWebServer, Interpreter) {
 TEST(LuaGdbServer, Interpreter) {
     auto port = freePort(3464);
     auto global = testPortGlobal(port);
-    EXPECT_EQ(runLuaInt("-debugger", "-gdb", "-gdb-port", port.c_str(), "-exec", global.c_str(), "-exec",
-                        "require 'tests.lua.gdbserver'"),
+    const auto log = (std::filesystem::temp_directory_path() / ("pcsx-gdbserver-" + port + ".log")).string();
+    EXPECT_EQ(runLuaInt("-debugger", "-gdb", "-gdb-port", port.c_str(), "-logfile", log.c_str(), "-exec",
+                        global.c_str(), "-exec", "require 'tests.lua.gdbserver'"),
               0);
+    std::error_code ec;
+    std::filesystem::remove(log, ec);
 }
 TEST(LuaIsoBuilder, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.isobuilder"), 0); }
 TEST(LuaIsoBuilder, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.isobuilder"), 0); }
