@@ -4,3 +4,5 @@ reviews:
   auto_review:
     ignore_title_keywords:
       - "[Chores]"
+    ignore_usernames:
+      - "nicolasnoble"
