@@ -3193,7 +3193,7 @@ msgstr "Söker"
 
 #: src/gui/widgets/cdrom-viewer.cc:408
 msgid "Stuck on an unreadable sector"
-msgstr "Fastnat på en oläsbar sektor"
+msgstr "Fast på en oläsbar sektor"
 
 #: src/gui/widgets/cdrom-viewer.cc:411
 msgid "Playing audio"
@@ -3254,7 +3254,7 @@ msgstr "Mål för sökning"
 
 #: src/gui/widgets/cdrom-viewer.cc:452
 msgid " (set, not sought yet)"
-msgstr " (angivet, sökning ej påbörjad)"
+msgstr " (angivet, sökning har inte påbörjats)"
 
 #: src/gui/widgets/cdrom-viewer.cc:456 src/gui/widgets/events.cc:41
 #: src/gui/widgets/sio1.cc:231
