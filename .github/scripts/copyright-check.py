@@ -132,7 +132,8 @@ def check_translations():
 
 
 def check_changes(base, year):
-    added = paths("diff", "-z", "--no-renames", "--name-only", "--diff-filter=A", f"{base}...HEAD")
+    # A renamed file isn't a new one and keeps its year.
+    added = paths("diff", "-z", "--find-renames", "--name-only", "--diff-filter=A", f"{base}...HEAD")
     for path in added:
         text = read_text(path)
         if text is None:
@@ -141,7 +142,8 @@ def check_changes(base, year):
         if found is None or found == year:
             continue
         # A branch can be older than the year: what its commits wrote last year keeps last year.
-        written = git("--literal-pathspecs", "log", "--format=%ad", "--date=format:%Y", f"{base}..HEAD", "--", path).split()
+        log = ("log", "--follow", "--format=%ad", "--date=format:%Y", f"{base}..HEAD")
+        written = git("--literal-pathspecs", *log, "--", path).split()
         if str(found) not in written:
             report("error", path, None, f"a new file's header carries the year it was written, {year}, not {found}")
 
