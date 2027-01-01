@@ -1309,6 +1309,14 @@ class CDRomImpl final : public PCSX::CDRom {
                 m_setLocPending = true;
             }
         }
+        // A Play sent again on the way to the same place leaves the seek in flight: SCPH-9002, Setmode, Setloc, Play
+        // and two Nops over and over, as K-1 Grand Prix (Europe) sends them, play after 65 ms.
+        if (m_setLocPending && (m_readingType == ReadingType::Play) &&
+            ((m_readingState == ReadingState::Seeking) ||
+             ((m_readingState == ReadingState::Reading) && (m_seekPosition.toLBA() == m_currentPosition.toLBA())))) {
+            m_setLocPending = false;
+            return false;
+        }
         abandonStall();
         m_readingType = ReadingType::Play;
         if (!m_setLocPending && !isSpinning()) {
