@@ -201,15 +201,15 @@ msgstr "32-bitarsläsningskarta"
 
 #: src/core/debug.cc:222
 msgid "Write 8 map"
-msgstr "Byteskrivning utanför kartan"
+msgstr "8-bitars skrivkarta"
 
 #: src/core/debug.cc:229
 msgid "Write 16 map"
-msgstr "16-bitarskrivning utanför kartan"
+msgstr "16-bitars skrivkarta"
 
 #: src/core/debug.cc:236
 msgid "Write 32 map"
-msgstr "Ordskrivning utanför kartan"
+msgstr "32-bitars skrivkarta"
 
 #: src/core/debug.cc:258
 #, c-format
@@ -444,7 +444,7 @@ msgstr "Gå till primitiven##{}"
 #: src/core/gpu.cc:2193 src/core/gpu.cc:2333
 #, c++-format
 msgid "Go to texture##{}"
-msgstr "Gå till textur##{}"
+msgstr "Gå till texturen##{}"
 
 #: src/core/gpu.cc:2204 src/core/gpu.cc:2344
 #, c++-format
