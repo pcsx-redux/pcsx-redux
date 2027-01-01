@@ -2250,12 +2250,12 @@ msgstr "Korrigeringar"
 
 #: src/gui/gui.cc:1451
 msgid "Named Save States"
-msgstr "Namngivna sparlägen"
+msgstr "Namngivna sparade tillstånd"
 
 #: src/gui/gui.cc:1455 src/gui/widgets/memory_observer.cc:481
 #: src/gui/widgets/memory_observer.cc:487
 msgid "Memory Observer"
-msgstr "Minnesobservatör"
+msgstr "Minnesövervakare"
 
 #: src/gui/gui.cc:1459
 msgid "MSAN Viewer"
@@ -2398,7 +2398,7 @@ msgstr "Byggversion: %i"
 
 #: src/gui/widgets/about.cc:74
 msgid "Changeset:"
-msgstr "Ändringsuppsättning:"
+msgstr "Ändringsrevision:"
 
 #: src/gui/widgets/about.cc:80 src/gui/widgets/console.cc:41
 #: src/gui/widgets/dynarec_disassembly.cc:166 src/gui/widgets/log.cc:130
