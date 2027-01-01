@@ -66,6 +66,8 @@ The table `PCSX.CONSTS` contains numerical constants used throughout the rest of
 ## Pads
 You can access the pads API through `PCSX.SIO0.slots[s].pads[p]` where `s` is the slot number and `p` is the pad number, both indexed from 1, Lua-style. So `PCSX.SIO0.slots[1].pads[1]` accesses the first pad, and `PCSX.SIO0.slots[2].pads[1]` accesses the second pad.
 
+`pads[2]` to `pads[4]` are the pads in slots B to D of a multitap on that port. `pads[1]` is then the pad in slot A. The game sees the other three once the port has a multitap, which is the Multitap setting of the port's own pad, and once each of them is connected in the Pad configuration window.
+
 Each Pad table has the following functions:
 
 ```lua
