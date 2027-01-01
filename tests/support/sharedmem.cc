@@ -30,8 +30,12 @@
 #include <unistd.h>
 
 TEST(SharedMem, SharesTheMemoryUnderItsName) {
+    struct statvfs fs;
+    if (access("/dev/shm", W_OK) != 0 || statvfs("/dev/shm", &fs) != 0 || fs.f_bavail * fs.f_frsize < 8192) {
+        GTEST_SKIP() << "no room in /dev/shm";
+    }
     PCSX::SharedMem mem;
-    if (!mem.init("sharedmem-test", 8192, true)) GTEST_SKIP() << "no room in /dev/shm";
+    ASSERT_TRUE(mem.init("sharedmem-test", 8192, true));
     int fd = shm_open(mem.getSharedName().c_str(), O_RDWR, 0);
     ASSERT_GE(fd, 0);
     auto view = static_cast<uint8_t*>(mmap(nullptr, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
