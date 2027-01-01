@@ -401,6 +401,38 @@ TEST_F(DiscImage, AudioOfAnySize) {
     }
 }
 
+// The same disc, once with each sheet.
+TEST_F(DiscImage, PregapsInACcd) {
+    write("a.cue",
+          "FILE \"a.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"
+          "  TRACK 02 AUDIO\n    INDEX 00 00:00:20\n    INDEX 01 00:00:30\n"
+          "  TRACK 03 AUDIO\n    INDEX 00 00:00:50\n    INDEX 01 00:00:55\n");
+    write("b.ccd",
+          "[TRACK 1]\nMODE=2\nINDEX 1=0\n[TRACK 2]\nMODE=0\nINDEX 0=20\nINDEX 1=30\n"
+          "[TRACK 3]\nMODE=0\nINDEX 0=50\nINDEX 1=55\n");
+    PCSX::CDRIso cue(write("a.bin", sectors(70))), ccd(write("b.img", sectors(70)));
+    ASSERT_EQ(cue.getTN(), 3u);
+    ASSERT_EQ(ccd.getTN(), 3u);
+    for (unsigned track = 0; track <= 3; track++) {
+        SCOPED_TRACE(track);
+        EXPECT_EQ(cue.getTD(track).toLBA(), ccd.getTD(track).toLBA());
+        EXPECT_EQ(cue.getLength(track).toLBA(), ccd.getLength(track).toLBA());
+        EXPECT_EQ(cue.getPregap(track).toLBA(), ccd.getPregap(track).toLBA());
+    }
+    for (unsigned lba = 150; lba < 150 + 72; lba++) {
+        SCOPED_TRACE(lba);
+        uint8_t a[8] = {}, b[8] = {};
+        EXPECT_EQ(cue.getTrack(MSF(lba)), ccd.getTrack(MSF(lba)));
+        cue.getLocP(MSF(lba), a);
+        ccd.getLocP(MSF(lba), b);
+        EXPECT_EQ(memcmp(a, b, 8), 0);
+        std::string x(2352, '\0'), y(2352, '\0');
+        EXPECT_EQ(cue.readCDDA(MSF(lba), reinterpret_cast<unsigned char*>(x.data())),
+                  ccd.readCDDA(MSF(lba), reinterpret_cast<unsigned char*>(y.data())));
+        EXPECT_EQ(x, y);
+    }
+}
+
 // A plain image has no end of file marks in its sectors, so a file of unknown size has none to find.
 TEST_F(DiscImage, FileWithoutAnEndMark) {
     auto iso = std::make_shared<PCSX::CDRIso>(write("disc.iso", std::string(32 * 2048, '\x41')));
