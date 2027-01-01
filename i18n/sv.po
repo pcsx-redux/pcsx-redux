@@ -4504,12 +4504,12 @@ msgstr "%i skrivningar till bildpunkter"
 #: src/gui/widgets/gpulogger.cc:471
 #, c-format
 msgid "%i pixel reads"
-msgstr "%i pixelläsningar"
+msgstr "%i läsningar av bildpunkter"
 
 #: src/gui/widgets/gpulogger.cc:472
 #, c-format
 msgid "%i texel reads"
-msgstr "%i texelavläsningar"
+msgstr "%i läsningar av textelpunkter"
 
 #: src/gui/widgets/gpulogger.cc:473
 msgid "Overdraw statistics"
@@ -4521,9 +4521,8 @@ msgid ""
 " from the same buffers as the overdraw heatmap. Reading them back costs a "
 "GPU stall per frame."
 msgstr ""
-"Räknar hur många gånger varje VRAM-pixel skrevs till under föregående "
-"bildruta, med samma buffertar som värmekartan för överritning. Att läsa "
-"tillbaka värdena får GPU:n att stanna en gång per bildruta."
+"Räknar hur många gånger varje VRAM-bildpunkt skrevs till under föregående "
+"bildruta, med samma buffertar som värmekartan för överritning."
 
 #: src/gui/widgets/gpulogger.cc:481
 #, c-format
@@ -4571,7 +4570,7 @@ msgstr "Pixlar"
 #: src/gui/widgets/gpulogger.cc:517 src/gui/widgets/gpulogger.cc:569
 #: src/gui/widgets/gpulogger.cc:648
 msgid "Touches"
-msgstr "Beröringar"
+msgstr "Antal skrivningar"
 
 #: src/gui/widgets/gpulogger.cc:518
 msgid "Share"
@@ -4609,7 +4608,7 @@ msgstr "Bildruta"
 
 #: src/gui/widgets/gpulogger.cc:572
 msgid "Read touches"
-msgstr "Lästa beröringar"
+msgstr "Antal läsningar"
 
 #: src/gui/widgets/gpulogger.cc:604
 msgid "Pick two frames to compare them."
@@ -4733,7 +4732,7 @@ msgstr "Visa:"
 
 #: src/gui/widgets/hwevents.cc:149
 msgid "Empty store."
-msgstr "Tom lagring."
+msgstr "Tom lagring"
 
 #: src/gui/widgets/hwevents.cc:149
 msgid "No events recorded. Tick a source and run."
@@ -4765,7 +4764,7 @@ msgstr "Utlöst###dicr_trig"
 
 #: src/gui/widgets/interrupts-scaler.cc:36
 msgid "Scheduler Scaler"
-msgstr "Schemaläggarens skalning"
+msgstr "Schemaläggarens skalfaktor"
 
 #: src/gui/widgets/interrupts-scaler.cc:37
 msgid "Reset all"
