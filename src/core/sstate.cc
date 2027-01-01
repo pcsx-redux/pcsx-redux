@@ -505,6 +505,8 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDNewestSector{cd->m_newestSector},
             CDNewestSectorSize{cd->m_newestSectorSize},
             CDHasPendingSector{},
+            CDHeadPosition{cd->m_headPosition},
+            CDHeadCycle{cd->m_headCycle},
         },
         PocketStationSlot{},
         PocketStationSlot{},
