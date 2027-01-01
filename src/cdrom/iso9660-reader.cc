@@ -76,7 +76,9 @@ PCSX::File *PCSX::ISO9660Reader::open(const std::string_view &filename) {
 
     if (entry.value().first.get<ISO9660LowLevel::DirEntry_Size>() > c_maxFileSize) return new FailedFile();
 
-    return new CDRIsoFile(m_iso, entry.value().first.get<ISO9660LowLevel::DirEntry_LBA>(),
+    // The extended attributes are in front of the data.
+    const uint32_t lba = entry.value().first.get<ISO9660LowLevel::DirEntry_LBA>();
+    return new CDRIsoFile(m_iso, lba + entry.value().first.get<ISO9660LowLevel::DirEntry_ExtLength>().value,
                           entry.value().first.get<ISO9660LowLevel::DirEntry_Size>());
 }
 
@@ -88,16 +90,18 @@ std::optional<PCSX::ISO9660Reader::FullDirEntry> PCSX::ISO9660Reader::findEntry(
     current.first = m_pvd.get<ISO9660LowLevel::PVD_RootDir>();
 
     for (auto &part : parts) {
+        bool found = false;
         auto entries = listAllEntriesFrom(current.first);
         for (auto &entry : entries) {
             const auto &entryFilename = entry.first.get<ISO9660LowLevel::DirEntry_Filename>().value;
             if (entryFilename == part) {
                 current = entry;
+                found = true;
                 break;
             }
         }
 
-        if (current.first.get<ISO9660LowLevel::DirEntry_Filename>() != part) return {};
+        if (!found) return {};
     }
 
     return current;
@@ -109,7 +113,8 @@ std::vector<PCSX::ISO9660Reader::FullDirEntry> PCSX::ISO9660Reader::listAllEntri
     if ((dirEntry.get<ISO9660LowLevel::DirEntry_Flags>().value & 2) == 0) return {};
 
     // A corrupt size would have this parse gigabytes of nothing: a directory ends with the disc.
-    const uint64_t lba = dirEntry.get<ISO9660LowLevel::DirEntry_LBA>();
+    const uint64_t lba = uint64_t(dirEntry.get<ISO9660LowLevel::DirEntry_LBA>().value) +
+                         dirEntry.get<ISO9660LowLevel::DirEntry_ExtLength>().value;
     uint64_t size = std::min<uint32_t>(dirEntry.get<ISO9660LowLevel::DirEntry_Size>(), c_maxDirectorySize);
     // 0 until the tracks are known.
     if (const uint64_t discEnd = m_iso->getTD(0).toLBA(); discEnd != 0) {
@@ -131,16 +136,15 @@ std::vector<PCSX::ISO9660Reader::FullDirEntry> PCSX::ISO9660Reader::listAllEntri
         auto ptr = dir->rTell();
         entry.deserialize(dir);
         auto len = entry.get<ISO9660LowLevel::DirEntry_Length>().value;
-        auto extLen = entry.get<ISO9660LowLevel::DirEntry_ExtLength>().value;
         auto N = entry.get<ISO9660LowLevel::DirEntry_Filename>().value.size();
-        ssize_t maybeXA = len + extLen - 33 - N;
+        ssize_t maybeXA = len - 33 - N;
         if ((N & 1) == 0) {
             dir->byte();
             maybeXA--;
         }
         ISO9660LowLevel::DirEntry_XA entryXA;
         if (maybeXA == 14) entryXA.deserialize(dir);
-        dir->rSeek(ptr + len + extLen, SEEK_SET);
+        dir->rSeek(ptr + len, SEEK_SET);
 
         ret.push_back({entry, entryXA});
     }

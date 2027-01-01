@@ -463,6 +463,48 @@ TEST_F(DiscImage, SectorThatCanNotBeRead) {
     EXPECT_EQ(file.read(buffer, 16), -1);
 }
 
+// A volume descriptor whose root directory has the given size, and whatever is at sector 20 as its contents.
+// A length for extended attributes says what comes ahead of the file's data, not how long its record is.
+TEST_F(DiscImage, DirectoryRecords) {
+    std::string iso(40 * 2048, '\0');
+    auto record = [&iso](size_t at, uint32_t lba, uint32_t size, char flags, std::string_view name, char extended) {
+        const size_t length = 33 + name.size() + (name.size() + 1) % 2;
+        iso[at] = char(length);
+        iso[at + 1] = extended;
+        iso.replace(at + 2, 4, le32(lba));
+        iso.replace(at + 10, 4, le32(size));
+        iso[at + 25] = flags;
+        iso[at + 32] = char(name.size());
+        iso.replace(at + 33, name.size(), name);
+        return at + length;
+    };
+    iso.replace(16 * 2048, 7, "\1CD001\1", 7);
+    record(16 * 2048 + 156, 20, 2048, 2, std::string_view("\0", 1), 0);
+    iso.replace(17 * 2048, 7,
+                "\xff"
+                "CD001\1",
+                7);
+    size_t at = record(20 * 2048, 20, 2048, 2, std::string_view("\0", 1), 0);
+    at = record(at, 20, 2048, 2, "\1", 0);
+    at = record(at, 21, 2048, 2, "DATA", 0);
+    at = record(at, 30, 4, 0, "FIRST.TXT;1", 1);
+    record(at, 32, 4, 0, "SECOND.TXT;1", 0);
+    record(21 * 2048, 33, 4, 0, "THIRD.TXT;1", 0);
+    iso.replace(31 * 2048, 4, "ONE.");
+    iso.replace(32 * 2048, 4, "TWO.");
+    iso.replace(33 * 2048, 4, "3...");
+    PCSX::ISO9660Reader reader(std::make_shared<PCSX::CDRIso>(write("disc.iso", iso)));
+    ASSERT_FALSE(reader.failed());
+    auto contents = [&reader](std::string_view name) -> std::string {
+        PCSX::IO<PCSX::File> file(reader.open(name));
+        return file->failed() ? "failed" : file->readString(4);
+    };
+    EXPECT_EQ(contents("FIRST.TXT;1"), "ONE.");
+    EXPECT_EQ(contents("SECOND.TXT;1"), "TWO.");
+    EXPECT_EQ(contents("DATA/THIRD.TXT;1"), "3...");
+    EXPECT_EQ(contents("DATA/DATA"), "failed");
+}
+
 TEST_F(DiscImage, DirectoryWithAnImpossibleSize) {
     for (uint32_t size : {0xffffffffu, 0x7fffffffu}) {
         for (char fill : {'\0', '\1'}) {
