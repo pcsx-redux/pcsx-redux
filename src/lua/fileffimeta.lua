@@ -17,6 +17,30 @@
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 local C = ffi.load 'SUPPORT_FILE'
 
+-- A pb.Slice only points into the memory of its source, which has to live as long as it does.
+local pbSliceSources = setmetatable({}, { __mode = 'k' })
+local emptied = setmetatable({}, { __mode = 'k' })
+local function anchorPBSlice(pbSlice, source)
+    pbSliceSources[pbSlice] = source
+    return pbSlice
+end
+
+-- The memory of a slice moves when it is resized or handed to a file. The pb.Slices on it are empty from then on.
+local function emptyPBSlices(slice)
+    for pbSlice, source in pairs(pbSliceSources) do
+        if rawequal(source, slice) and not emptied[pbSlice] then
+            -- It keeps its source, as a pb.Slice made from it may still point there.
+            pbSlice:reset('')
+            emptied[pbSlice] = true
+        end
+    end
+end
+
+local function resizeSlice(slice, size)
+    emptyPBSlices(slice)
+    C.resizeSlice(slice._wrapper, size)
+end
+
 local sliceMeta = {
     __tostring = function(slice) return ffi.string(C.getSliceData(slice._wrapper), C.getSliceSize(slice._wrapper)) end,
     __len = function(slice) return tonumber(C.getSliceSize(slice._wrapper)) end,
@@ -32,7 +56,7 @@ local sliceMeta = {
         elseif index == 'size' then
             return tonumber(C.getSliceSize(slice._wrapper))
         elseif index == 'resize' then
-            return function(slice, size) C.resizeSlice(slice._wrapper, size) end
+            return resizeSlice
         end
         error('Unknown index `' .. index .. '` for LuaSlice')
     end,
@@ -42,7 +66,7 @@ local sliceMeta = {
             local buffer = ffi.cast('uint8_t*', data)
             buffer[index] = value
         elseif index == 'size' then
-            C.resizeSlice(slice._wrapper, value)
+            resizeSlice(slice, value)
         else
             error('Unknown or immutable index `' .. index .. '` for LuaSlice')
         end
@@ -52,13 +76,6 @@ local sliceMeta = {
 local function createSliceWrapper(wrapper)
     local slice = { _wrapper = ffi.gc(wrapper, C.destroySlice), _type = 'Slice' }
     return setmetatable(slice, sliceMeta)
-end
-
--- A pb.Slice only points into the memory of its source, which has to live as long as it does.
-local pbSliceSources = setmetatable({}, { __mode = 'k' })
-local function anchorPBSlice(pbSlice, source)
-    pbSliceSources[pbSlice] = source
-    return pbSlice
 end
 
 local sliceToPBSlice = Support.sliceToPBSlice
@@ -97,6 +114,7 @@ local LuaBuffer = ffi.metatype('LuaBuffer', bufferMeta)
 
 Support.File._LuaBuffer = LuaBuffer
 Support.File._createSliceWrapper = createSliceWrapper
+Support.File._emptyPBSlices = emptyPBSlices
 Support.File.createEmptySlice = function() return createSliceWrapper(C.createEmptySlice()) end
 
 -- )EOF"

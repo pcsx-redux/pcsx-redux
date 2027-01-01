@@ -26,8 +26,10 @@ SOFTWARE.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cassert>
+#include <charconv>
 #include <codecvt>
 #include <cstddef>
 #include <cstdint>
@@ -304,6 +306,82 @@ struct SettingFloat<irqus::typestring<C...>, defaultValue, divisor> {
     void deserialize(const json &j) { value = j.template get<float>(); }
     void reset() { value = (float)defaultValue / (float)divisor; }
     float value = (float)defaultValue / (float)divisor;
+};
+
+// An RGBA color, as four floats from 0 to 1, which is what ImGui and glUniform4fv take. It's saved,
+// and exposed to Lua, as a "#rrggbbaa" string. The default is spelled 0xrrggbbaa.
+template <typename name, uint32_t defaultValue>
+struct SettingColor;
+template <char... C, uint32_t defaultValue>
+struct SettingColor<irqus::typestring<C...>, defaultValue> {
+    using json = nlohmann::json;
+    typedef irqus::typestring<C...> name;
+    typedef std::array<float, 4> type;
+
+    void pushLuaClosures(Lua L) {
+        L.push(name::data());
+        L.newtable();
+        L.declareFunc(
+            "index",
+            [this](Lua L) -> int {
+                L.push(toString());
+                return 1;
+            },
+            -1);
+        L.declareFunc(
+            "newindex",
+            [this](Lua L) -> int {
+                if (!fromString(L.tostring())) return L.error("Colors are written as #rrggbbaa");
+                return 0;
+            },
+            -1);
+        L.declareFunc(
+            "reset",
+            [this](Lua L) -> int {
+                reset();
+                return 0;
+            },
+            -1);
+        L.settable();
+    }
+
+  private:
+    using myself = SettingColor<name, defaultValue>;
+    static constexpr type fromRGBA(uint32_t rgba) {
+        return {((rgba >> 24) & 0xff) / 255.0f, ((rgba >> 16) & 0xff) / 255.0f, ((rgba >> 8) & 0xff) / 255.0f,
+                (rgba & 0xff) / 255.0f};
+    }
+    std::string toString() const {
+        static constexpr char digits[] = "0123456789abcdef";
+        std::string ret = "#";
+        for (float component : value) {
+            const unsigned v = unsigned(std::clamp(component, 0.0f, 1.0f) * 255.0f + 0.5f);
+            ret += digits[v >> 4];
+            ret += digits[v & 15];
+        }
+        return ret;
+    }
+    bool fromString(std::string_view str) {
+        if ((str.size() != 9) || (str[0] != '#')) return false;
+        uint32_t rgba = 0;
+        auto result = std::from_chars(str.data() + 1, str.data() + str.size(), rgba, 16);
+        if ((result.ec != std::errc()) || (result.ptr != str.data() + str.size())) return false;
+        value = fromRGBA(rgba);
+        return true;
+    }
+
+  public:
+    operator type() const { return value; }
+    myself &operator=(const type &v) {
+        value = v;
+        return *this;
+    }
+    json serialize() const { return toString(); }
+    void deserialize(const json &j) {
+        if (!fromString(j.template get<std::string>())) reset();
+    }
+    void reset() { value = fromRGBA(defaultValue); }
+    type value = fromRGBA(defaultValue);
 };
 
 template <typename name, concepts::Settings nestedSettings>

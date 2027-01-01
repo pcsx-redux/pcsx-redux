@@ -188,7 +188,7 @@ void main() {
 }
 )";
 
-PCSX::Widgets::CDRomViewer::CDRomViewer(bool &show) : ZoomableImage(show) {
+PCSX::Widgets::CDRomViewer::CDRomViewer(bool &show, ViewSettings &view) : ZoomableImage(show), m_view(view) {
     m_editor.setText(s_defaultVertexShader, s_defaultPixelShader, "");
     m_cornerBR = {640.0f, 640.0f};
 }
@@ -269,9 +269,9 @@ void PCSX::Widgets::CDRomViewer::imguiCB(const ImDrawList *parentList, const ImD
     glUniform1i(m_locShowData, m_showData);
     glUniform1i(m_locShowAudio, m_showAudio);
     glUniform1i(m_locShowSeek, m_showSeek);
-    glUniform4f(m_locDataColor, m_dataColor.x, m_dataColor.y, m_dataColor.z, m_dataColor.w);
-    glUniform4f(m_locAudioColor, m_audioColor.x, m_audioColor.y, m_audioColor.z, m_audioColor.w);
-    glUniform4f(m_locSeekColor, m_seekColor.x, m_seekColor.y, m_seekColor.z, m_seekColor.w);
+    glUniform4fv(m_locDataColor, 1, m_dataColor.data());
+    glUniform4fv(m_locAudioColor, 1, m_audioColor.data());
+    glUniform4fv(m_locSeekColor, 1, m_seekColor.data());
     glUniform1i(m_locPolarMode, m_polarMode);
     glUniform1f(m_locInnerHole, innerHole);
     glUniform1ui(m_locDiscSectors, discSectors);
@@ -309,7 +309,7 @@ void PCSX::Widgets::CDRomViewer::drawDisc(GUI *gui) {
         compileShader(gui);
     }
 
-    m_resolution = ImGui::GetContentRegionAvail();
+    m_resolution = imageAreaSize();
     m_origin = ImGui::GetCursorScreenPos();
     m_mousePos = ImGui::GetIO().MousePos;
 
@@ -329,15 +329,13 @@ void PCSX::Widgets::CDRomViewer::drawDisc(GUI *gui) {
 
     auto *logger = g_emulator->m_cdromLogger.get();
     GLuint texID = logger->getDataHeatmapID();
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::ImageButton("cdrom", (ImTextureID)(intptr_t)texID, m_resolution, texTL, texBR);
-    ImGui::PopStyleVar();
-
-    bool hovered = m_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_None);
+    drawImage("cdrom", (ImTextureID)(intptr_t)texID, texTL, texBR);
+    const bool hovered = m_hovered;
 
     drawList->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
     // Without sampler objects, the backend's filter mode survives the reset.
     drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_SetSamplerLinear, nullptr);
+    drawViewControls();
 
     const auto &io = ImGui::GetIO();
     ImVec2 texSpan = texBR - texTL;
@@ -488,6 +486,7 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
     bool openSeekColorPicker = false;
 
     auto flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_MenuBar;
+    ImGui::SetNextWindowSize(ImVec2(1024, 512), ImGuiCond_FirstUseEver);
     if (ImGui::Begin(_("CD-ROM Viewer"), &m_show, flags)) {
         m_DPI = ImGui::GetWindowDpiScale();
         if (!m_firstShown) {
@@ -514,12 +513,8 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
                 ImGui::MenuItem(_("Select audio color"), nullptr, &openAudioColorPicker);
                 ImGui::MenuItem(_("Select seek color"), nullptr, &openSeekColorPicker);
                 ImGui::Separator();
-                auto *logger = g_emulator->m_cdromLogger.get();
-                float halfLifeMs = logger->m_decayHalfLife / 33868.8f;
-                if (ImGui::SliderFloat(_("Decay half-life (ms)"), &halfLifeMs, 100.0f, 30000.0f, "%.0f",
-                                       ImGuiSliderFlags_Logarithmic)) {
-                    logger->m_decayHalfLife = halfLifeMs * 33868.8f;
-                }
+                ImGui::SliderFloat(_("Decay half-life (ms)"), &m_decayHalfLife, 100.0f, 30000.0f, "%.0f",
+                                   ImGuiSliderFlags_Logarithmic);
                 ImGui::EndMenu();
             }
             ImGui::Separator();
@@ -535,6 +530,8 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
             }
             ImGui::EndMenuBar();
         }
+        m_decayHalfLife = std::clamp(m_decayHalfLife, 100.0f, 30000.0f);
+        g_emulator->m_cdromLogger->m_decayHalfLife = m_decayHalfLife * 33868.8f;
         if (m_showDriveStatus) {
             if (ImGui::BeginChild("DriveStatus", ImVec2(ImGui::GetFontSize() * 26.0f, 0.0f),
                                   ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX)) {
@@ -549,7 +546,7 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
     if (openDataColorPicker) ImGui::OpenPopup(_("Data Color Picker"));
     if (ImGui::BeginPopupModal(_("Data Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##DataColorPicker", (float *)&m_dataColor,
+            "##DataColorPicker", m_dataColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
@@ -557,7 +554,7 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
     if (openAudioColorPicker) ImGui::OpenPopup(_("Audio Color Picker"));
     if (ImGui::BeginPopupModal(_("Audio Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##AudioColorPicker", (float *)&m_audioColor,
+            "##AudioColorPicker", m_audioColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
@@ -565,7 +562,7 @@ void PCSX::Widgets::CDRomViewer::draw(GUI *gui) {
     if (openSeekColorPicker) ImGui::OpenPopup(_("Seek Color Picker"));
     if (ImGui::BeginPopupModal(_("Seek Color Picker"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::ColorPicker4(
-            "##SeekColorPicker", (float *)&m_seekColor,
+            "##SeekColorPicker", m_seekColor.data(),
             ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreview);
         if (ImGui::Button(_("OK"))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();

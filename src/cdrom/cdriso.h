@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <string_view>
 
+#include "cdrom/image-files.h"
 #include "cdrom/ppf.h"
 #include "core/psxemulator.h"
 #include "supportpsx/iec-60908b.h"
@@ -39,6 +40,7 @@ class CDRIso {
     CDRIso(const std::filesystem::path& path);
     CDRIso(IO<File> isoFile) : CDRIso() {
         m_isoPath = isoFile->filename();
+        m_files = ImageFiles(m_isoPath);
         open(isoFile);
     }
     ~CDRIso() {
@@ -48,6 +50,7 @@ class CDRIso {
     enum class TrackType { CLOSED = 0, DATA = 1, CDDA = 2 };
     TrackType getTrackType(unsigned track) { return m_ti[track].type; }
     const std::filesystem::path& getIsoPath() { return m_isoPath; }
+    const ImageFiles& getFiles() { return m_files; }
     uint8_t getTN() { return std::max(m_numtracks, 1U); }
     IEC60908b::MSF getTD(uint8_t track);
     IEC60908b::MSF getLength(uint8_t track);
@@ -64,6 +67,7 @@ class CDRIso {
     const IEC60908b::Sub* getBufferSub();
     bool readCDDA(const IEC60908b::MSF msf, unsigned char* buffer);
     PPF* getPPF() { return &m_ppf; }
+    void savePPF() { m_ppf.save(m_files.sidecarPath(m_isoPath)); }
 
     unsigned m_cdrIsoMultidiskCount = 1;
     unsigned m_cdrIsoMultidiskSelect = 0;
@@ -108,6 +112,7 @@ class CDRIso {
     void close();
 
     std::filesystem::path m_isoPath;
+    ImageFiles m_files;
     typedef ssize_t (CDRIso::*read_func_t)(IO<File> f, unsigned int base, void* dest, int sector);
 
     bool m_useCompressed = false;

@@ -21,6 +21,12 @@
 
 #include "GL/gl3w.h"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+
+#include <map>
+#endif
+
 void* PCSX::Widgets::FileDialogBase::CreateTexture(uint8_t* data, int w, int h, char fmt) {
     GLuint tex;
 
@@ -56,3 +62,42 @@ void PCSX::Widgets::FileDialogBase::saveFavorites() {
         m_favorites.push_back(fav);
     }
 }
+
+#ifdef __EMSCRIPTEN__
+namespace {
+int s_nextRequest = 0;
+std::map<int, std::vector<std::filesystem::path>> s_answers;
+}  // namespace
+
+// Called by the page, with a line for each path.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxAnswerFileDialog(int request, const char* paths) {
+    auto& answer = s_answers[request];
+    std::string_view rest = paths;
+    while (!rest.empty()) {
+        auto end = rest.find('\n');
+        answer.emplace_back(rest.substr(0, end));
+        rest = end == rest.npos ? "" : rest.substr(end + 1);
+    }
+}
+
+void PCSX::Widgets::FileDialogBase::askPage(const char* title, bool save, bool many, const std::string& name) {
+    if (m_request >= 0) s_answers.erase(m_request);
+    m_request = s_nextRequest++;
+    // clang-format off
+    if (save) {
+        EM_ASM({ Module["pcsxSaveFile"]($0, UTF8ToString($1), UTF8ToString($2)); }, m_request, title, name.c_str());
+    } else {
+        EM_ASM({ Module["pcsxPickFiles"]($0, $1); }, m_request, many);
+    }
+    // clang-format on
+}
+
+std::optional<std::vector<std::filesystem::path>> PCSX::Widgets::FileDialogBase::pageAnswer() {
+    auto answer = s_answers.find(m_request);
+    if (answer == s_answers.end()) return std::nullopt;
+    auto paths = std::move(answer->second);
+    s_answers.erase(answer);
+    m_request = -1;
+    return paths;
+}
+#endif

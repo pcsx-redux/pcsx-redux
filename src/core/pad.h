@@ -59,10 +59,28 @@ class Pads {
     // Copies the bindings of a file into a pad's config, and keeps the config's own where the file has none.
     // Returns false, with the config untouched, if the file holds no bindings or one that isn't a number.
     static bool applyBindings(json& pad, const json& bindings);
+    // The one-handle Densha de GO! controller (TCPP-20001). Its handle has 15 positions, numbered here from
+    // EMERGENCY at 0, through B8 to B1 and N, to P5 at 14.
+    static constexpr int c_denshaEmergency = 0;
+    static constexpr int c_denshaNeutral = 9;
+    static constexpr int c_denshaLast = 14;
+    // The pad word the controller sends with the handle at position. buttons is the pad word of the host's own
+    // keys or gamepad buttons. In both, bit 0 is SELECT, bit 15 is SQUARE, and a pressed button is 0.
+    static uint16_t denshaHandleWord(int position, uint16_t buttons);
+    // The handle position for a gamepad's Y axis, in SDL's range: -32768 is up, 32767 is down.
+    static int denshaPositionFromAxis(int16_t axis);
+    // Where the UP and DOWN bindings move the handle from position. before and now are the host's pad words
+    // at the previous poll and at this one.
+    static int denshaStep(int position, uint16_t before, uint16_t now);
     virtual void setDefaults() = 0;
     virtual bool configure(PCSX::GUI* gui) = 0;
 
     virtual void reset() = 0;
+
+    // The buttons held on the first port's pad by a touch screen, on top of those of its own input. A set
+    // bit is a pressed button, in the order of the pad's own reply: select, L3, R3, start, up, right, down,
+    // left, L2, R2, L1, R1, triangle, circle, cross, square.
+    virtual void setTouchButtons(uint16_t pressed) = 0;
 
     // The part of a pad's protocol state that has to follow a save state: where it is in
     // the current transfer, the reply it is clocking out, and the config/analog modes.
@@ -76,6 +94,7 @@ class Pads {
         uint8_t motorMapping[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
         bool configCommandsUsed = false;
         uint8_t oldMethodLatch = 0;
+        bool analogButtonUsed = false;
     };
     virtual void getTransferState(Port port, TransferState& state) = 0;
     virtual void setTransferState(Port port, const TransferState& state) = 0;

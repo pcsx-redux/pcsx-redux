@@ -63,8 +63,9 @@ RamRemapVsync = PCSX.Events.createEventListener('GPU::Vsync', function()
     frames = frames + 1
     if frames == 120 then
         emit(LOAD, string.format('lui $t2, 0x%x\nlw $v0, 0($t2)\nnop\njr $ra\nnop\n', bit.rshift(DATA + MIRROR, 16)))
-        emit(SWITCH, string.format('lui $t0, 0xbf80\nli $t1, %d\nsw $t1, 0x1060($t0)\nlui $t2, 0x%x\nlw $v0, 0($t2)\nnop\n' ..
-                                       'jr $ra\nnop\n', SEPARATE, bit.rshift(DATA + MIRROR, 16)))
+        emit(SWITCH,
+             string.format('lui $t0, 0xbf80\nli $t1, %d\nsw $t1, 0x1060($t0)\nlui $t2, 0x%x\nlw $v0, 0($t2)\nnop\n' ..
+                               'jr $ra\nnop\n', SEPARATE, bit.rshift(DATA + MIRROR, 16)))
         emit(ACROSS, 'li $v0, 1\nnop\n')
         emit(BASE, 'addiu $v0, $v0, 0x10\njr $ra\nnop\n')
         emit(BASE + MIRROR, 'addiu $v0, $v0, 0x20\njr $ra\nnop\n')

@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <chrono>
 
+#include "core/callstacks.h"
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/system.h"
@@ -43,6 +44,9 @@ void PCSX::Widgets::CallProfiler::draw(const char* title, PCSX::GUI* gui) {
     if (g_emulator->m_cpu->isDynarec()) {
         ImGui::TextWrapped("%s", _("The profiler needs the interpreter. Disable the dynarec in "
                                    "Configuration->Emulation and restart."));
+    } else if (profiler.running() && !g_emulator->m_callStacks->complete()) {
+        ImGui::TextWrapped("%s",
+                           _("Functions called before the interpreter took over may show without their callers."));
     }
     if (profiler.running()) {
         if (ImGui::Button(_("Stop"))) profiler.stop();

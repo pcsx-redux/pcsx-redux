@@ -246,6 +246,15 @@ inline bool MidiFile::parse(PCSX::IO<PCSX::File> file) {
     format = mthd.get<MThdFormat>().value;
     trackCount = mthd.get<MThdTracks>().value;
     tpqn = mthd.get<MThdDivision>().value;
+    // Bit 15 set means SMPTE time: frames per second and ticks per frame, which no tempo event changes.
+    if (tpqn & 0x8000) {
+        fmt::print(stderr, "Error: MIDI files with an SMPTE time division are not supported\n");
+        return false;
+    }
+    if (tpqn == 0) {
+        fmt::print(stderr, "Error: the MIDI file has a time division of 0\n");
+        return false;
+    }
     // The MThd body is at least the 6 bytes already consumed, and any extra must fit in the stream;
     // otherwise the skip would seek backwards or past EOF (the latter underflows the track-loop gap).
     if (headerLen < 6) return false;
@@ -310,7 +319,8 @@ inline void MidiFile::parseTrack(PCSX::IO<PCSX::File> track) {
                 uint8_t b1 = track->byte();
                 uint8_t b2 = track->byte();
                 ev.tempo = (b0 << 16) | (b1 << 8) | b2;
-                events.push_back(ev);
+                // A quarter note of 0 microseconds has no tick rate.
+                if (ev.tempo != 0) events.push_back(ev);
             } else if (metaType == MIDI_META_MARKER || metaType == MIDI_META_CUE_POINT || metaType == MIDI_META_TEXT ||
                        metaType == MIDI_META_TRACK_NAME || metaType == MIDI_META_COPYRIGHT) {
                 // Text-based meta events

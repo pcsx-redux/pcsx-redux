@@ -94,7 +94,7 @@ class AdsrEnvelope {
     // Key-on: reset the live envelope to the start of the Attack phase.
     void keyOn();
 
-    // Advance the envelope by one sample and return the full 15-bit (0..0x7fff)
+    // Advance the envelope by one sample and return the full 16-bit (up to 0x7fff)
     // envelope volume, which the mixer applies as `sample * envelope >> 15`
     // (hardware-accurate). stopRequested mirrors the voice's key-off/Stop flag and
     // forces the Release phase; channelOn is cleared once Release runs the envelope
@@ -116,7 +116,15 @@ class AdsrEnvelope {
     // release has reached 0 is still in it. A killed one stays at 0.
     void setLevel(int16_t level);
 
-    // Current 0..0x400 volume factor (envelope_vol >> 5) mirror, as last produced
+    // Goes back to a state and level it had, to take a step again.
+    int32_t state() const { return m_adsrx.get<exState>().value; }
+    int32_t level() const { return m_adsrx.get<exEnvelopeVol>().value; }
+    void restore(int32_t state, int32_t level) {
+        m_adsrx.get<exState>().value = state;
+        commit(level);
+    }
+
+    // Current volume factor (envelope_vol >> 5) mirror, -0x400 to 0x3ff, as last produced
     // by step(). Reported by the voice register / debugger, not used by the mixer.
     int currentLevel() const { return m_adsrx.get<exVolume>().value; }
 
@@ -150,7 +158,7 @@ class AdsrEnvelope {
     int Sustain(uint64_t sample);
     int Release(bool &channelOn, uint64_t sample);
 
-    // Store the freshly computed envelope state and return the 0..0x400 factor.
+    // Store the freshly computed envelope state and return the factor currentLevel() gives.
     int commit(int32_t envelopeVol);
 
     ADSRInfo m_adsr;     // active ADSR settings (legacy/debug; still serialized)

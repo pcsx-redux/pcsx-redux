@@ -37,7 +37,8 @@ local function branch(address, target) return string.format('b %d\nnop\n', (targ
 
 local cases = {}
 local function addCase(op, a, b, aKnown, bKnown, rd, same, around)
-    cases[#cases + 1] = { op = op, a = a, b = b, aKnown = aKnown, bKnown = bKnown, rd = rd, same = same, around = around }
+    cases[#cases + 1] = { op = op, a = a, b = b, aKnown = aKnown, bKnown = bKnown, rd = rd, same = same,
+                          around = around }
 end
 
 local pairs32 = {
@@ -57,7 +58,9 @@ for _, around in ipairs { 'plain', 'load', 'blockload', 'slot', 'condslot' } do
         for _, bKnown in ipairs { true, false } do
             for _, op in ipairs { 'add', 'sub' } do
                 for _, rd in ipairs { '$v0', '$t0', '$t1', '$v1', '$zero' } do
-                    for _, v in ipairs(pairs32) do addCase(op, v[1], v[2], aKnown, bKnown, rd, false, around) end
+                    for _, v in ipairs(pairs32) do
+                        addCase(op, v[1], v[2], aKnown, bKnown, rd, false, around)
+                    end
                 end
             end
         end

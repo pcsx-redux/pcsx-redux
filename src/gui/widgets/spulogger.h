@@ -26,6 +26,7 @@
 
 #include "core/spulogger.h"
 #include "gui/widgets/filedialog.h"
+#include "support/settings.h"
 
 namespace PCSX {
 
@@ -33,8 +34,17 @@ namespace Widgets {
 
 class SPULogger {
   public:
-    SPULogger(bool &show, bool &enabled, std::vector<std::string> &favorites)
-        : m_show(show), m_enabled(enabled), m_exportDialog([]() { return _("Export SPU dump"); }, favorites) {}
+    typedef Setting<bool, TYPESTRING("Filter"), false> Filter;
+    // One bit per PCSX::SPULogger::Kind, all set: no filtering until asked.
+    typedef Setting<uint32_t, TYPESTRING("Kinds"), 0xffffffff> Kinds;
+    typedef Setting<bool, TYPESTRING("Follow"), true> Follow;
+    typedef Settings<Filter, Kinds, Follow> ViewSettings;
+
+    SPULogger(bool &show, ViewSettings &view, bool &enabled, std::vector<std::string> &favorites)
+        : m_show(show),
+          m_enabled(enabled),
+          m_view(view),
+          m_exportDialog([]() { return _("Export SPU dump"); }, favorites) {}
     void draw(PCSX::SPULogger *logger, const char *title);
     // Pushes a checkbox change to the logger, and otherwise follows the logger, so a script
     // turning it on or off is reflected here rather than overridden on the next frame.
@@ -47,10 +57,10 @@ class SPULogger {
 
   private:
     void drawExportDialog(PCSX::SPULogger *logger);
-    bool m_filterEnabled = false;
-    // One bit per PCSX::SPULogger::Kind, all set: no filtering until asked.
-    uint32_t m_kindMask = 0xffffffff;
-    bool m_followTail = true;
+    ViewSettings &m_view;
+    bool &m_filterEnabled = m_view.get<Filter>().value;
+    uint32_t &m_kindMask = m_view.get<Kinds>().value;
+    bool &m_followTail = m_view.get<Follow>().value;
     // Indices into the ring that survived the filter, rebuilt each frame and fed to the clipper.
     std::vector<uint32_t> m_visible;
     bool m_pushedEnabled = false;

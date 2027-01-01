@@ -7,10 +7,11 @@ if(typeof window === 'undefined') {
   self.addEventListener("install", () => self.skipWaiting());
   self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
-  // Chrome and Firefox isolate a page either way, and "credentialless" lets it load what other sites don't
-  // mark for sharing. Safari, and with it every browser on an iPhone or iPad, only knows "require-corp",
-  // and without isolation there is no SharedArrayBuffer.
-  const embedderPolicy = /Chrome|Firefox/.test(navigator.userAgent) ? "credentialless" : "require-corp";
+  // "credentialless" lets the page load what other sites don't mark for sharing, but only Chrome has it everywhere.
+  // Safari doesn't know it, nor does any browser on an iPhone or iPad, and Firefox only knows it on desktops, whose
+  // user agent it takes on Android too when asked for the desktop site. All of them know "require-corp".
+  // Without isolation there is no SharedArrayBuffer.
+  const embedderPolicy = /Chrome/.test(navigator.userAgent) ? "credentialless" : "require-corp";
 
   async function handleFetch(request) {
     if(request.cache === "only-if-cached" && request.mode !== "same-origin") {

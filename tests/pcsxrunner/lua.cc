@@ -34,7 +34,8 @@
 #include "gtest/gtest.h"
 #include "main/main.h"
 #include "test-report.h"
-#include "uv.h"
+#include "tests/core/make-zip.h"
+#include "tests/pcsxrunner/free-port.h"
 
 static const char prefix[] = R"(
 package.path = package.path
@@ -77,33 +78,6 @@ int runLuaDyn(Args... args) {
     return invoker.invoke();
 }
 
-// A port nothing on the host is bound to right now, the way the servers bind it (0.0.0.0), so
-// concurrent test processes and services on the host don't collide on a fixed one. Falls back to
-// the given port if the probe fails.
-static std::string freePort(int fallback) {
-    int port = fallback;
-    uv_loop_t loop;
-    if (uv_loop_init(&loop) != 0) return std::to_string(port);
-    uv_tcp_t tcp;
-    uv_tcp_init(&loop, &tcp);
-    sockaddr_in addr;
-    uv_ip4_addr("0.0.0.0", 0, &addr);
-    if (uv_tcp_bind(&tcp, reinterpret_cast<const sockaddr*>(&addr), 0) == 0) {
-        sockaddr_storage name;
-        int len = sizeof(name);
-        if (uv_tcp_getsockname(&tcp, reinterpret_cast<sockaddr*>(&name), &len) == 0 && name.ss_family == AF_INET) {
-            port = ntohs(reinterpret_cast<sockaddr_in*>(&name)->sin_port);
-        }
-    }
-    uv_close(reinterpret_cast<uv_handle_t*>(&tcp), nullptr);
-    uv_run(&loop, UV_RUN_DEFAULT);
-    uv_loop_close(&loop);
-    return std::to_string(port);
-}
-
-// The Lua side reads the port back from FREE_PORT.
-static std::string testPortGlobal(const std::string& port) { return "FREE_PORT = " + port; }
-
 static int runLuaIntTest(const char* name) {
     std::string req = "require '";
     req += name;
@@ -122,6 +96,34 @@ TEST(LuaBasic, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.basic"), 0); }
 TEST(LuaBasic, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.basic"), 0); }
 TEST(LuaFile, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.file"), 0); }
 TEST(LuaFile, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.file"), 0); }
+TEST(LuaNilArguments, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.nil-arguments"), 0); }
+
+// os.exit ends the process, so these run in one of their own.
+static int runAndExit(const char* script) {
+    MainInvoker invoker("-no-ui", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-exec", script);
+    return invoker.invoke();
+}
+
+TEST(LuaOsExit, ReturnsTheCode) {
+    testing::FLAGS_gtest_death_test_style = "threadsafe";
+    // The pcall and the PCSX.quit make sure that nothing after it runs.
+    EXPECT_EXIT(std::exit(runAndExit("pcall(os.exit, 3) PCSX.quit(4)")), testing::ExitedWithCode(3), "");
+    EXPECT_EXIT(std::exit(runAndExit("os.exit() PCSX.quit(4)")), testing::ExitedWithCode(0), "");
+    EXPECT_EXIT(std::exit(runAndExit("os.exit(false) PCSX.quit(4)")), testing::ExitedWithCode(1), "");
+}
+
+TEST(LuaOsExit, FilesAreComplete) {
+    testing::FLAGS_gtest_death_test_style = "threadsafe";
+    // The child process runs the whole test again, so both need to come up with the same name.
+    const std::filesystem::path path = "lua-os-exit-test.bin";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    const std::string script = "local f = Support.File.open([==[" + path.generic_string() +
+                               "]==], 'TRUNCATE') for i = 1, 200 do f:write(string.rep('x', 65536)) end os.exit(3)";
+    EXPECT_EXIT(std::exit(runAndExit(script.c_str())), testing::ExitedWithCode(3), "");
+    EXPECT_EQ(std::filesystem::file_size(path, ec), 200 * 65536);
+    std::filesystem::remove(path, ec);
+}
 TEST(LuaAdpcm, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.adpcm"), 0); }
 TEST(LuaAdpcm, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.adpcm"), 0); }
 TEST(LuaVag, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.vag"), 0); }
@@ -130,6 +132,7 @@ TEST(LuaMdec, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.mdec"), 0); }
 TEST(LuaAudioPlayback, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.audioplayback"), 0); }
 TEST(LuaBIUCache, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.biucache"), 0); }
 TEST(LuaBIUCache, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.biucache"), 0); }
+TEST(LuaGPUChainProtect, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpu-chain-protect"), 0); }
 TEST(LuaCallGuest, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.callguest"), 0); }
 TEST(LuaCallGuest, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.callguest"), 0); }
 TEST(LuaRunSlice, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.runslice"), 0); }
@@ -253,8 +256,26 @@ TEST(LuaGdbReverseShell, LoadExe) { EXPECT_EQ(runGdbReverseShellExe(false), 0); 
 TEST(LuaGdbReverseShell, LoadExeDynarec) { EXPECT_EQ(runGdbReverseShellExe(true), 0); }
 TEST(LuaGdbReverseShell, ShellHalt) { EXPECT_EQ(runGdbReverseShell(false, "shellhalt"), 0); }
 TEST(LuaGdbReverseShell, ShellHaltLeave) { EXPECT_EQ(runGdbReverseShell(false, "shellhalt-leave"), 0); }
-TEST(LuaPCdrv, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcdrv"), 0); }
+TEST(LuaPCdrv, Interpreter) {
+    std::string lines;
+    for (char letter = 'A'; letter <= 'Z'; letter++) lines += std::string(3999, letter) + '\n';
+    auto zip = PCSX::Tests::makeZip(
+        {{"stored.txt", lines}, {"dir/", ""}, {"dir/deflated.txt", lines, true}, {"./dotted.txt", "dotted"}});
+    const std::string bytes = zip->readStringAt(zip->size(), 0);
+    std::ofstream("pcdrv-archive.zip", std::ios::binary) << bytes;
+    EXPECT_EQ(runLuaIntTest("tests.lua.pcdrv"), 0);
+    std::filesystem::remove("pcdrv-archive.zip");
+}
+// Waits for Vsyncs, so the emulator has to run: no luaunit here.
+TEST(LuaPadAnalogButton, Interpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-softgpu", "-dofile", "tests/lua/pad-analog-button.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
 TEST(LuaPCWrite, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.pcwrite"), 0); }
+TEST(LuaCop0Breakpoints, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.cop0-breakpoints"), 0); }
+TEST(LuaCop0Breakpoints, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.cop0-breakpoints"), 0); }
+TEST(LuaGprBreakpoints, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.gpr-breakpoints"), 0); }
 TEST(LuaSaveStateBranchSlot, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-branchslot"), 0); }
 TEST(LuaSaveStateSIOFifo, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-sio-fifo"), 0); }
 TEST(LuaSaveStateSPUCnt, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.sstate-spucnt"), 0); }
@@ -282,6 +303,8 @@ TEST(LuaMds, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.mds"), 0); }
 TEST(LuaCuePregap, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.cuepregap"), 0); }
 TEST(LuaAssembler, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.assembler"), 0); }
 TEST(LuaBinary, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.binary"), 0); }
+TEST(LuaDemoArchive, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.demo-archive"), 0); }
+TEST(LuaDemoArchive, Dynarec) { EXPECT_EQ(runLuaDynTest("tests.lua.demo-archive"), 0); }
 TEST(LuaCDRomApi, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.cdromapi"), 0); }
 TEST(LuaScheduleInterrupt, Interpreter) { EXPECT_EQ(runLuaIntTest("tests.lua.scheduleinterrupt"), 0); }
 
@@ -300,6 +323,17 @@ TEST(LuaStartup, DofileError) {
 TEST(LuaEvents, ReentryFromCompiledFFI) {
     MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
                         "-dofile", "tests/lua/ffi-event-reentry.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
+
+TEST(LuaEvents, ResetFromVsyncInterpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/reset-in-vsync.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
+TEST(LuaEvents, ResetFromVsyncDynarec) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-dofile",
+                        "tests/lua/reset-in-vsync.lua");
     EXPECT_EQ(invoker.invoke(), 0);
 }
 

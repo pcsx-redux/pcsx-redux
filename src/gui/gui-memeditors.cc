@@ -149,6 +149,6 @@ void PCSX::GUI::drawMemoryEditors() {
         m_vramEditor.editor.Cache.BulkReadFn = [vramData](void* dest, size_t off, size_t len) {
             memcpy(dest, vramData + off, len);
         };
-        m_vramEditor.editor.DrawWindow(m_vramEditor.title(), vramSize);
+        m_vramEditor.drawWindow(vramSize);
     }
 }

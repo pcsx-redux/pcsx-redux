@@ -2,21 +2,9 @@
 // that the buttons of a headset or a speaker work it, and that it stops when another app plays.
 //   node tests/wasm/player.mjs <bundle directory> [seconds]
 // Exits with 0 if it does.
-import { startChrome } from './page.mjs';
+import { sleep, startTest } from './page.mjs';
 
-const seconds = Number(process.argv[3] ?? 300);
-const page = await startChrome(process.argv[2]);
-
-let timer;
-const quit = async (code, message) => {
-  clearTimeout(timer);
-  console.log(message);
-  await page.close();
-  process.exit(code);
-};
-timer = setTimeout(() => quit(1, `Not done after ${seconds} seconds.`), seconds * 1000);
-page.onDeath = (why) => quit(1, why);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { page, quit } = await startTest();
 
 const { userAgent } = await page.send('Browser.getVersion');
 await page.send('Emulation.setUserAgentOverride', { userAgent: userAgent.replace(/\([^)]*\)/, '(Linux; Android 10; K)') });

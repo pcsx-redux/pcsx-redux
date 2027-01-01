@@ -49,6 +49,7 @@ class TerminalUI : public UI {
     void init(std::function<void()> applyArguments) override;
     void setLua(Lua L) override;
     void close() override;
+    void runLast(std::function<void()> last) override;
     void update(bool vsync = false) override;
     void addNotification(const std::string& notification) override;
 

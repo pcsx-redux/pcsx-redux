@@ -8,7 +8,9 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # On main, let a running build finish: it takes about 5 hours, and only a finished one publishes the dev build.
+  # A newer commit still replaces a run that is only pending.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build-openbios:
@@ -53,7 +55,8 @@ jobs:
           **/*.ps-exe
           src/mips/tests/tooling/profiler/profiler.elf
 
-  macos-arm-build-and-test:
+  # Build and tests are two jobs: together they run into the 6-hour limit of a job.
+  macos-arm-build:
     runs-on: macos-15
     needs: build-openbios
     steps:
@@ -65,24 +68,23 @@ jobs:
     - name: Build PCSX-Redux
       # The runner has 7 GB of memory: with a job per core the build runs into the 6-hour limit.
       run: make -j 2 all pcsx-redux-tests tools
+    - name: Pack the test binaries
+      # An artifact doesn't keep the executable bit, a tar file does.
+      run: tar -czf test-binaries.tar.gz pcsx-redux pcsx-redux-tests
+    - name: Upload the test binaries
+      uses: actions/upload-artifact@v7
+      with:
+        name: macos-test-binaries
+        path: test-binaries.tar.gz
+        retention-days: 7
     - name: Download OpenBIOS build
       uses: actions/download-artifact@v8
       with:
         name: OpenBIOS
-    - name: Download mips tests
-      uses: actions/download-artifact@v8
-      with:
-        name: tests
     - name: Download OpenPSK build
       uses: actions/download-artifact@v8
       with:
         name: OpenPSK
-    - name: Test
-      run: |
-        cp openbios.bin openbios.elf src/mips/openbios/
-        cp openpsk.bin src/pocketstation/openpsk/
-        ./pcsx-redux -stdout -lua_stdout -testmode -no-gui-log -exec "dofile 'src/mips/tests/cdrom/common/create-test-iso.lua'"
-        ./pcsx-redux-tests
     - name: Bundle
       run: ./.github/scripts/create-app.sh
     - name: Create BUILD environment
@@ -163,9 +165,42 @@ jobs:
         name: Version-arm
         path: version.json
 
+  macos-arm-test:
+    runs-on: macos-15
+    needs: macos-arm-build
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install dependencies
+      run: ./.github/scripts/install-brew-dependencies.sh
+    - name: Fetch submodules
+      run: ./.github/scripts/update-submodules.sh
+    - name: Download the test binaries
+      uses: actions/download-artifact@v8
+      with:
+        name: macos-test-binaries
+    - name: Download OpenBIOS build
+      uses: actions/download-artifact@v8
+      with:
+        name: OpenBIOS
+    - name: Download mips tests
+      uses: actions/download-artifact@v8
+      with:
+        name: tests
+    - name: Download OpenPSK build
+      uses: actions/download-artifact@v8
+      with:
+        name: OpenPSK
+    - name: Test
+      run: |
+        tar -xzf test-binaries.tar.gz
+        cp openbios.bin openbios.elf src/mips/openbios/
+        cp openpsk.bin src/pocketstation/openpsk/
+        ./pcsx-redux -stdout -lua_stdout -testmode -no-gui-log -exec "dofile 'src/mips/tests/cdrom/common/create-test-iso.lua'"
+        ./pcsx-redux-tests
+
   publish-arm-app:
     runs-on: ubuntu-latest
-    needs: macos-arm-build-and-test
+    needs: [macos-arm-build, macos-arm-test]
     if: github.event_name == 'push'
     steps:
     - uses: actions/checkout@v7

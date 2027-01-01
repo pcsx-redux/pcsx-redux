@@ -25,6 +25,14 @@ local function validateBuffer(buffer)
     return buffer
 end
 
+-- Runs a read into a slice. One that makes it larger gives it new memory.
+local function readIntoSlice(slice, read, ...)
+    local had = slice.size
+    local ret = read(...)
+    if slice.size > had then Support.File._emptyPBSlices(slice) end
+    return ret
+end
+
 local function read(self, ptr, size)
     if type(ptr) == 'number' and size == nil then
         size = ptr
@@ -38,9 +46,10 @@ local function read(self, ptr, size)
     elseif type(ptr) == 'userdata' then
         return Support._internal.readFileUserData(self._wrapper, ptr, size)
     elseif type(ptr) == 'table' and ptr._type == 'Slice' then
-        return Support.extra.safeFFI('File::read(C.readFileToExistingSlice)', C.readFileToExistingSlice, self._wrapper,
-                                     ptr._wrapper, size or ptr.size)
+        return readIntoSlice(ptr, Support.extra.safeFFI, 'File::read(C.readFileToExistingSlice)',
+                             C.readFileToExistingSlice, self._wrapper, ptr._wrapper, size or ptr.size)
     end
+    if size ~= 0 then Support._internal.notNil(ptr, 'read: the pointer') end
     return Support.extra.safeFFI('File::read(C.readFileRawPtr)', C.readFileRawPtr, self._wrapper, ptr, size)
 end
 
@@ -63,9 +72,10 @@ local function readAt(self, ptr, size, pos)
     elseif type(ptr) == 'userdata' then
         return Support._internal.readFileUserDataAt(self._wrapper, ptr, size, pos)
     elseif type(ptr) == 'table' and ptr._type == 'Slice' then
-        return Support.extra.safeFFI('File::readAt(C.readFileAtToExistingSlice)', C.readFileAtToExistingSlice,
-                                     self._wrapper, ptr._wrapper, size or ptr.size, pos)
+        return readIntoSlice(ptr, Support.extra.safeFFI, 'File::readAt(C.readFileAtToExistingSlice)',
+                             C.readFileAtToExistingSlice, self._wrapper, ptr._wrapper, size or ptr.size, pos)
     end
+    if size ~= 0 then Support._internal.notNil(ptr, 'readAt: the pointer') end
     return Support.extra.safeFFI('File::readAt(C.readFileAtRawPtr)', C.readFileAtRawPtr, self._wrapper, ptr, size, pos)
 end
 
@@ -110,6 +120,7 @@ local function write(self, data, size)
     elseif type(data) == 'userdata' and size == nil then
         return Support._internal.writeFileUserData(self._wrapper, data)
     elseif type(size) == 'number' then
+        if size ~= 0 then Support._internal.notNil(data, 'write: the pointer') end
         return Support.extra.safeFFI('File::write(C.writeFileRawPtr)', C.writeFileRawPtr, self._wrapper, data, size)
     end
     if type(data) ~= 'string' then data = tostring(data) end
@@ -124,6 +135,7 @@ local function writeAt(self, data, size, pos)
     elseif type(data) == 'userdata' and type(size) == 'number' and pos == nil then
         return Support._internal.writeFileUserDataAt(self._wrapper, data, size)
     elseif type(size) == 'number' and type(pos) == 'number' then
+        if size ~= 0 then Support._internal.notNil(data, 'writeAt: the pointer') end
         return Support.extra.safeFFI('File::writeAt(C.writeFileAtRawPtr)', C.writeFileAtRawPtr, self._wrapper, data,
                                      size, pos)
     end
@@ -132,9 +144,15 @@ local function writeAt(self, data, size, pos)
                                  string.len(data), size)
 end
 
-local function writeMoveSlice(self, slice) C.writeFileMoveSlice(self._wrapper, slice._wrapper) end
+local function writeMoveSlice(self, slice)
+    Support.File._emptyPBSlices(slice)
+    C.writeFileMoveSlice(self._wrapper, slice._wrapper)
+end
 
-local function writeAtMoveSlice(self, slice, pos) C.writeFileAtMoveSlice(self._wrapper, slice._wrapper, pos) end
+local function writeAtMoveSlice(self, slice, pos)
+    Support.File._emptyPBSlices(slice)
+    C.writeFileAtMoveSlice(self._wrapper, slice._wrapper, pos)
+end
 
 local function rSeek(self, pos, wheel)
     if wheel == nil then wheel = 'SEEK_SET' end
@@ -281,6 +299,7 @@ local function createFileWrapper(wrapper)
 end
 
 local function open(filename, t)
+    Support._internal.notNil(filename, 'Support.File.open: the filename')
     if (t == nil) then t = 'READ' end
     if (t == 'DOWNLOAD_URL_AND_WAIT') then
         local captures = {}
@@ -353,6 +372,7 @@ local function httpRequest(opts, callback)
 end
 
 local function buffer(ptr, size, type)
+    if size ~= nil and size ~= 0 then Support._internal.notNil(ptr, 'Support.File.buffer: the pointer') end
     local f
     if ptr == nil and size == nil and type == nil then
         f = C.bufferFileEmpty()

@@ -535,7 +535,13 @@ class SubFile : public File {
     virtual ssize_t write(const void* src, size_t size) final override;
     virtual ssize_t writeAt(const void* src, size_t size, size_t ptr) final override;
     virtual bool eof() final override { return m_ptrR == m_size; }
-    virtual File* dup() final override { return new SubFile(m_file, m_start, m_size); }
+    virtual File* dup() final override {
+        auto ret = new SubFile(m_file, m_start, m_size);
+        ret->m_filename = m_filename;
+        return ret;
+    }
+    virtual std::filesystem::path filename() final override { return m_filename; }
+    void setFilename(const std::filesystem::path& filename) { m_filename = filename; }
     virtual bool failed() final override { return m_file->failed(); }
     virtual std::optional<bool> isEquivalent(IO<File> other) final override {
         if (other.holds(this)) return true;
@@ -548,6 +554,7 @@ class SubFile : public File {
 
   private:
     IO<File> m_file;
+    std::filesystem::path m_filename;
     size_t m_ptrR = 0;
     size_t m_ptrW = 0;
     const size_t m_start = 0;

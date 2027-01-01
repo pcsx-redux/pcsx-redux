@@ -30,7 +30,7 @@ namespace PCSX {
 struct SaveStateWrapper;
 
 class MDEC {
-   public:
+  public:
     void init();
     void write0(uint32_t data);
     void write1(uint32_t data);
@@ -56,7 +56,7 @@ class MDEC {
     static void iqtab_init(int *iqtab, const unsigned char *qt);
     static void qtab_fromIqtab(unsigned char *qt, const int *iqtab);
 
-   private:
+  private:
     /* memory speed is 1 byte per MDEC_BIAS psx clock
      * That mean (PCSX::g_emulator->m_psxClockSpeed / MDEC_BIAS) B/s
      * MDEC_BIAS = 2.0 => ~16MB/s

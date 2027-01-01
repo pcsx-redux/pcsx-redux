@@ -25,11 +25,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <chrono>
+#include <cstring>
+#include <iterator>
 #include <magic_enum/magic_enum_all.hpp>
 #include <memory>
+#include <new>
 #include <optional>
 #include <thread>
+#include <utility>
 
 #include "core/cdrom.h"
 #include "core/debug.h"
@@ -43,6 +48,8 @@
 #include "core/spu.h"
 #include "fmt/format.h"
 #include "support/uvfile.h"
+#include "support/zfile.h"
+#include "support/zip.h"
 #include "supportpsx/memory.h"
 
 int PCSX::R3000Acpu::psxInit() {
@@ -211,15 +218,29 @@ std::optional<std::string> pcdrvBufferContents(std::string_view name) {
 
 }  // namespace
 
+PCSX::R3000Acpu::PCdrvFile* PCSX::R3000Acpu::openPCdrvMember(const std::string& filename, bool writable) {
+    auto& debugSettings = g_emulator->settings.get<Emulator::SettingDebugSettings>();
+    std::filesystem::path base = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
+    if (!m_pcdrvArchive || (m_pcdrvArchive->base != base)) m_pcdrvArchive.emplace(base, ArchiveDirectory::open(base));
+    auto& archive = m_pcdrvArchive->directory;
+    if (!archive) return nullptr;
+    IO<File> file(writable ? new FailedFile() : archive->openFile(filename));
+    if (file.isA<ZReader>()) file = IO<File>(new ZCache(file.asA<ZReader>()));
+    return new PCdrvFile(std::move(file), PCdrvFile::Kind::Member);
+}
+
 void PCSX::R3000Acpu::psxShutdown() { Shutdown(); }
 
 // CE holds bits 27-26 of the opcode that raised the exception, or that an interrupt was taken on. A data bus
-// error leaves those of the next opcode. When the fetch itself faults there is none, and CE keeps its value.
+// error leaves those of the next opcode. When the fetch itself faults there is none, and they are from the last one
+// that ran.
 uint32_t PCSX::R3000Acpu::exceptionCE(Exception e) const {
     const uint32_t old = m_regs.CP0.n.Cause & 0x30000000;
     const uint32_t pc = m_regs.pc;
-    if (e == Exception::InstructionBusError) return old;
-    if ((e == Exception::LoadAddressError) && (m_regs.CP0.n.BadVAddr == pc)) return old;
+    if ((e == Exception::InstructionBusError) ||
+        ((e == Exception::LoadAddressError) && (m_regs.CP0.n.BadVAddr == pc))) {
+        return (m_regs.code << 2) & 0x30000000;
+    }
     const auto* opcode =
         g_emulator->m_mem->getPointer<uint32_t>((e == Exception::DataBusError ? pc + 4 : pc) & 0xfffffffc);
     return opcode ? (*opcode << 2) & 0x30000000 : old;
@@ -227,7 +248,9 @@ uint32_t PCSX::R3000Acpu::exceptionCE(Exception e) const {
 
 // An exception in recompiled code, on the instruction at PC, in the slot of a branch that goes on at next.
 void PCSX::R3000Acpu::slotException(uint32_t code, uint32_t branch, uint32_t next) {
-    const bool taken = (next != m_regs.pc + 4) || targetsNextInstruction(branch);
+    // PC is the instruction after the slot for a data bus error
+    const bool dbe = code == (static_cast<uint32_t>(Exception::DataBusError) << 2);
+    const bool taken = (next != m_regs.pc + (dbe ? 0 : 4)) || targetsNextInstruction(branch);
     if (!exception(code, true)) {
         m_regs.pc.raw() = next;  // PCdrv handled a BREAK
         return;
@@ -255,9 +278,9 @@ bool PCSX::R3000Acpu::targetsNextInstruction(uint32_t branch) const {
         case 0x05:
             return rs != rt;
         case 0x06:
-            return rs <= 0;
+            return rs < 0 || rs == rt;
         case 0x07:
-            return rs > 0;
+            return rs >= 0 && rs != rt;
         default:  // BCzF always branches, BCzT never
             return ((code >> 16) & 1) == 0;
     }
@@ -302,8 +325,9 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     }
                     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
                     fd = m_availableFDs.front();
-                    auto file =
-                        m_pcdrvFiles.insert(fd, new PCdrvFile(basepath / pathFromBytes(filename), FileOps::TRUNCATE));
+                    auto member = openPCdrvMember(filename, true);
+                    auto file = m_pcdrvFiles.insert(
+                        fd, member ? member : new PCdrvFile(basepath / pathFromBytes(filename), FileOps::TRUNCATE));
                     file->m_relativeFilename = filename;
                     if ((*file)->failed()) {
                         regs.v0 = -1;
@@ -349,7 +373,9 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                     PCdrvFiles::iterator file;
                     auto path = basepath / pathFromBytes(filename);
                     fd = m_availableFDs.front();
-                    if (regs.a2 == 0) {
+                    if (auto member = openPCdrvMember(filename, regs.a2 != 0)) {
+                        file = m_pcdrvFiles.insert(fd, member);
+                    } else if (regs.a2 == 0) {
                         file = m_pcdrvFiles.insert(fd, new PCdrvFile(path));
                     } else {
                         file = m_pcdrvFiles.insert(fd, new PCdrvFile(path, FileOps::READWRITE));
@@ -391,7 +417,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                         m_regs.pc.increment();
                         return false;
                     }
-                    if (filei->m_kind == PCdrvFile::Kind::Buffer) {
+                    if (filei->isBuffer()) {
                         // Unlike a file, the end of the buffer reads as 0 bytes, not as an error.
                         IO<File> file = *filei;
                         // Clamped first: read() allocates the size it is given.
@@ -462,7 +488,7 @@ bool PCSX::R3000Acpu::exception(uint32_t code, bool bd, bool cop0) {
                         m_regs.pc.increment();
                         return false;
                     }
-                    if ((filei->m_kind != PCdrvFile::Kind::File) && (filei->m_kind != PCdrvFile::Kind::Buffer)) {
+                    if ((filei->m_kind != PCdrvFile::Kind::File) && !filei->isBuffer()) {
                         regs.v0 = -1;
                         regs.v1 = -1;
                         m_regs.pc.increment();
@@ -561,7 +587,9 @@ void PCSX::R3000Acpu::restorePCdrvFile(const std::string& filename, uint16_t fd,
     std::filesystem::path basepath = debugSettings.get<Emulator::DebugSettings::PCdrvBase>();
     auto path = basepath / pathFromBytes(filename);
     PCdrvFile* file;
-    if (writable) {
+    if (auto member = openPCdrvMember(filename, writable)) {
+        file = member;
+    } else if (writable) {
         // Neither truncate nor append: the guest's writes go where its write position says.
         file = new PCdrvFile(path, FileOps::READWRITE);
         if ((*file)->failed()) {
@@ -601,11 +629,38 @@ void PCSX::R3000Acpu::restorePCdrvFile(const std::string& filename, uint16_t fd,
 }
 
 void PCSX::R3000Acpu::branchTest() {
+    BetweenBlocks betweenBlocks(*this);
     branchTestEvents();
     // Last, so that a snapshot taken at a vsync doesn't leave the scheduled callbacks and the
     // interrupt check of this branchTest() for whoever restores it: Execute() starts by
     // running an instruction, and they'd wait until the next branch.
     g_emulator->flushRewindCapture();
+}
+
+bool PCSX::R3000Acpu::failedFetch() {
+    const uint32_t pc = m_regs.pc;
+    if (pc & 3) {
+        m_regs.code = 0;  // as below
+        misalignedFetch(false);
+        return true;
+    }
+    const uint32_t opcode = g_emulator->m_mem->read32(pc, Memory::ReadType::Instr);
+    const bool faulted = m_faultedFetch == pc;
+    m_faultedFetch = c_noFetch;
+    // An open bus reads as a reserved opcode
+    if (!faulted && (opcode != 0xffffffff)) return false;
+    m_regs.code = 0;  // for Cause.CE: what ran last isn't known here, take a nop
+    landDelayedLoads();
+    if (faulted) {
+        g_system->log(LogClass::CPU, _("Instruction bus error from 0x%08x\n"), pc);
+        exception(Exception::InstructionBusError, false);
+    } else {
+        g_system->log(LogClass::CPU, _("Encountered reserved opcode from 0x%08x, firing an exception\n"), pc);
+        exception(Exception::ReservedInstruction, false);
+    }
+    // It took an instruction's time, as in the interpreter: an MTC2 in the delay slot before it is that much closer.
+    if (m_gtePendingCount) gteTickWrites();
+    return true;
 }
 
 void PCSX::R3000Acpu::branchTestEvents() {
@@ -660,8 +715,13 @@ void PCSX::R3000Acpu::branchTestEvents() {
         checkAndUpdate(Schedule::MDECINDMA, g_emulator->m_mdec->scheduledCallback0);
         checkAndUpdate(Schedule::GPUOTCDMA, gpuotcInterrupt);
         checkAndUpdate(Schedule::CDRDMA, g_emulator->m_cdrom->scheduledDmaCallback);
-        checkAndUpdate(Schedule::LUA, g_emulator->m_lua->interrupt);
-        checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->captureIrqDue(); });
+        checkAndUpdate(Schedule::LUA, [this] {
+            g_emulator->m_lua->interrupt();
+            // Scripts can write to the i-cache.
+            memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
+        });
+        checkAndUpdate(Schedule::SPUIRQ, [] { g_emulator->m_spu->eventDue(); });
+        checkAndUpdate(Schedule::SIOTX, g_emulator->m_sio->transmitterCallback);
     }
     auto& mem = g_emulator->m_mem;
     auto istat = mem->readHardwareRegister<Memory::ISTAT>();
@@ -673,6 +733,7 @@ void PCSX::R3000Acpu::branchTestEvents() {
         // the GTE instruction. To deal with this, we do not fire IRQs if the next instruction is a GTE instruction
         // https://psx-spx.consoledev.net/cpuspecifications/#interrupts-vs-gte-commands
         uint32_t next = mem->read32(m_regs.pc, Memory::ReadType::Instr);
+        m_faultedFetch = c_noFetch;           // that was no fetch
         if (((next >> 24) & 0xfe) == 0x4a) {  // Return if it's a GTE instruction
             return;
         }
@@ -705,6 +766,68 @@ void PCSX::R3000Acpu::branchTestEvents() {
 void PCSX::R3000Acpu::psxSetPGXPMode(uint32_t pgxpMode) {
     SetPGXPMode(pgxpMode);
     // g_emulator->m_cpu->Reset();
+}
+
+std::unique_ptr<PCSX::R3000Acpu::Handoff> PCSX::R3000Acpu::release() {
+    auto handoff = std::make_unique<Handoff>();
+    memcpy(reinterpret_cast<void*>(&handoff->regs), &m_regs, sizeof(m_regs));
+    handoff->symbols = std::move(m_symbols);
+    std::copy(std::begin(m_scheduleScales), std::end(m_scheduleScales), std::begin(handoff->scheduleScales));
+    handoff->shellStarted = m_shellStarted;
+    handoff->frameDone = m_frameDone;
+    handoff->inISR = m_inISR;
+    handoff->stackBounds = m_stackBounds;
+    exportDelayedLoad();
+    handoff->delayedLoadInfo = m_delayedLoadInfo;
+    handoff->currentDelayedLoad = m_currentDelayedLoad;
+    std::copy(std::begin(m_gtePending), std::end(m_gtePending), handoff->gtePending.begin());
+    handoff->gtePendingCount = m_gtePendingCount;
+    while (!m_pcdrvFiles.empty()) {
+        auto file = m_pcdrvFiles.begin();
+        handoff->pcdrvFiles.insert(file->getKey(), &*file);
+    }
+    handoff->availableFDs = std::move(m_availableFDs);
+    handoff->pcdrvArchive = std::move(m_pcdrvArchive);
+    return handoff;
+}
+
+void PCSX::R3000Acpu::adopt(std::unique_ptr<Handoff>&& handoff) {
+    memcpy(reinterpret_cast<void*>(&m_regs), &handoff->regs, sizeof(m_regs));
+    m_symbols = std::move(handoff->symbols);
+    std::copy(std::begin(handoff->scheduleScales), std::end(handoff->scheduleScales), std::begin(m_scheduleScales));
+    m_shellStarted = handoff->shellStarted;
+    m_frameDone = handoff->frameDone;
+    m_inISR = handoff->inISR;
+    m_stackBounds = handoff->stackBounds;
+    m_delayedLoadInfo = handoff->delayedLoadInfo;
+    m_currentDelayedLoad = handoff->currentDelayedLoad;
+    importDelayedLoad(true);
+    std::copy(handoff->gtePending.begin(), handoff->gtePending.end(), std::begin(m_gtePending));
+    m_gtePendingCount = handoff->gtePendingCount;
+    while (!handoff->pcdrvFiles.empty()) {
+        auto file = handoff->pcdrvFiles.begin();
+        m_pcdrvFiles.insert(file->getKey(), &*file);
+    }
+    m_availableFDs = std::move(handoff->availableFDs);
+    m_pcdrvArchive = std::move(handoff->pcdrvArchive);
+    // The recompilers do not keep the i-cache up to date.
+    invalidateCache();
+}
+
+// What the last cpu deleted was built in, which the next one gets.
+static void* s_freeStorage = nullptr;
+
+void* PCSX::R3000Acpu::operator new(size_t size) {
+    assert(size <= c_storageSize);
+    if (s_freeStorage) return std::exchange(s_freeStorage, nullptr);
+    return ::operator new(c_storageSize, c_storageAlignment);
+}
+
+void PCSX::R3000Acpu::operator delete(void* ptr) {
+    if (!ptr) return;
+    // With several emulators alive, as in the tests, there can be one already.
+    void* const old = std::exchange(s_freeStorage, ptr);
+    if (old) ::operator delete(old, c_storageAlignment);
 }
 
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::Interpreted() {

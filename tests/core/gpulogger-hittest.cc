@@ -27,6 +27,7 @@
 #include <initializer_list>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/gpu.h"
@@ -137,6 +138,73 @@ class GPULoggerHitTest : public ::testing::Test {
     static void expectExact(const Coverage& c) {
         expectCovers(c);
         EXPECT_EQ(c.extras, 0u) << "first undrawn pixel the filter lists: " << c.firstExtra;
+    }
+
+    // The triangles of the last primitive's footprint, and its statistics.
+    struct Footprint {
+        unsigned triangles = 0;
+        int minX = 4096, minY = 4096, maxX = -4096, maxY = -4096;
+        PCSX::GPU::GPUStats stats;
+    };
+    Footprint footprint(PCSX::GPU::Logged::PixelOp op = PCSX::GPU::Logged::PixelOp::WRITE) {
+        Footprint f;
+        for (auto& node : logger()->frameLog()) {
+            node.cumulateStats(&f.stats);
+            node.getVertices(
+                [&f](auto a, auto b, auto c) {
+                    f.triangles++;
+                    for (auto p : {a, b, c}) {
+                        f.minX = std::min(f.minX, int(p.x()));
+                        f.maxX = std::max(f.maxX, int(p.x()));
+                        f.minY = std::min(f.minY, int(p.y()));
+                        f.maxY = std::max(f.maxY, int(p.y()));
+                    }
+                },
+                op);
+        }
+        return f;
+    }
+    // The spans of rows the last primitive's footprint covers, first row included and last excluded,
+    // in order and joined where they touch.
+    using Rows = std::vector<std::pair<int, int>>;
+    Rows footprintRows(PCSX::GPU::Logged::PixelOp op) {
+        Rows spans, joined;
+        for (auto& node : logger()->frameLog()) {
+            node.getVertices(
+                [&spans](auto a, auto b, auto c) {
+                    spans.emplace_back(std::min({int(a.y()), int(b.y()), int(c.y())}),
+                                       std::max({int(a.y()), int(b.y()), int(c.y())}));
+                },
+                op);
+        }
+        std::sort(spans.begin(), spans.end());
+        for (auto span : spans) {
+            if (!joined.empty() && (span.first <= joined.back().second)) {
+                joined.back().second = std::max(joined.back().second, span.second);
+            } else {
+                joined.push_back(span);
+            }
+        }
+        return joined;
+    }
+    // GP0(A0h) words sending w x h white pixels. w is even.
+    static std::vector<uint32_t> upload(unsigned x, unsigned y, unsigned w, unsigned h) {
+        std::vector<uint32_t> words = {0xa0000000, xy(x, y), xy(w, h)};
+        words.resize(3 + w * h / 2, 0x7fff7fff);
+        return words;
+    }
+    // A primitive the GPU drops changes nothing, and the logger says so everywhere.
+    void expectDropped(const std::vector<uint32_t>& words) {
+        const auto c = measure(words);
+        EXPECT_EQ(c.drawnCount, 0u);
+        EXPECT_EQ(c.extras, 0u) << "first pixel the filter lists: " << c.firstExtra;
+        const auto f = footprint();
+        EXPECT_EQ(f.triangles, 0u);
+        EXPECT_EQ(footprint(PCSX::GPU::Logged::PixelOp::READ).triangles, 0u);
+        EXPECT_EQ(f.stats.triangles + f.stats.texturedTriangles + f.stats.rectangles + f.stats.sprites, 0u);
+        EXPECT_EQ(f.stats.pixelWrites, 0u);
+        EXPECT_EQ(f.stats.pixelReads, 0u);
+        EXPECT_EQ(f.stats.texelReads, 0u);
     }
 
     TestSystem m_system;
@@ -368,6 +436,79 @@ TEST_F(GPULoggerHitTest, FastFillWrapsAtRow512) {
     }
 }
 
+// The rows of the transfers wrap at row 512 with the bank gate closed, as on every retail console.
+// The filter, the footprint and the statistics all follow the wrap, for reads and for writes.
+TEST_F(GPULoggerHitTest, TransfersWrapAtRow512) {
+    using PixelOp = PCSX::GPU::Logged::PixelOp;
+    struct Arm {
+        unsigned y, h;
+        Rows rows;
+    };
+    for (auto arm : {Arm{100, 20, {{100, 120}}}, Arm{500, 20, {{0, 8}, {500, 512}}}, Arm{800, 16, {{288, 304}}},
+                     Arm{1020, 10, {{0, 6}, {508, 512}}}, Arm{300, 512, {{0, 512}}}}) {
+        SCOPED_TRACE("y=" + std::to_string(arm.y) + " h=" + std::to_string(arm.h));
+        clearVram();
+        expectExact(measure(upload(40, arm.y, 16, arm.h)));
+        EXPECT_EQ(footprintRows(PixelOp::WRITE), arm.rows);
+        EXPECT_EQ(footprintRows(PixelOp::READ), Rows{});
+        EXPECT_EQ(footprint().stats.pixelWrites, 16u * arm.h);
+
+        clearVram();
+        gp0({0x02000000 | c_white, xy(0, 200), xy(16, 511), 0x02000000 | c_white, xy(0, 199), xy(16, 1)});
+        expectExact(measure({0x80000000, xy(0, 200), xy(400, arm.y), xy(16, arm.h)}));
+        EXPECT_EQ(footprintRows(PixelOp::WRITE), arm.rows);
+        measure({0x80000000, xy(0, arm.y), xy(400, 0), xy(16, arm.h)});
+        EXPECT_EQ(footprintRows(PixelOp::READ), arm.rows);
+        EXPECT_EQ(footprint().stats.pixelReads, 16u * arm.h);
+
+        measure({0xc0000000, xy(40, arm.y), xy(16, arm.h)});
+        EXPECT_EQ(footprintRows(PixelOp::READ), arm.rows);
+        EXPECT_EQ(footprintRows(PixelOp::WRITE), Rows{});
+        EXPECT_EQ(footprint().stats.pixelReads, 16u * arm.h);
+    }
+}
+
+// With the bank gate open the rows wrap at 1024. Rows 512 and up are the second bank: a 1MB board
+// has nothing there, so they are neither written nor read.
+TEST_F(GPULoggerHitTest, TransfersInTheSecondBank) {
+    using PixelOp = PCSX::GPU::Logged::PixelOp;
+    struct Arm {
+        unsigned y, h;
+        Rows with1MB, with2MB;
+    };
+    for (bool fitted : {false, true}) {
+        m_emulator->settings.get<PCSX::Emulator::Setting2MBVRAM>() = fitted;
+        gpu()->writeStatus(0x09000001);
+        gpu()->vramConfigChanged();
+        for (auto arm : {Arm{500, 20, {{500, 512}}, {{500, 520}}}, Arm{800, 16, {}, {{800, 816}}},
+                         Arm{1020, 10, {{0, 6}}, {{0, 6}, {1020, 1024}}}}) {
+            SCOPED_TRACE((fitted ? "2MB, y=" : "1MB, y=") + std::to_string(arm.y));
+            const auto& rows = fitted ? arm.with2MB : arm.with1MB;
+            unsigned count = 0;
+            for (auto [from, to] : rows) count += to - from;
+            clearVram();
+            const auto c = measure(upload(40, arm.y, 16, arm.h));
+            EXPECT_EQ(c.misses, 0u) << "first drawn pixel the filter misses: " << c.firstMiss;
+            EXPECT_EQ(c.extras, 0u) << "first undrawn pixel the filter lists: " << c.firstExtra;
+            EXPECT_EQ(footprintRows(PixelOp::WRITE), rows);
+            EXPECT_EQ(footprint().stats.pixelWrites, 16u * count);
+            auto& node = *logger()->frameLog().begin();
+            for (unsigned y = 0; y < 1024; y++) {
+                const bool in = std::any_of(rows.begin(), rows.end(),
+                                            [y](auto r) { return int(y) >= r.first && int(y) < r.second; });
+                EXPECT_EQ(node.isInside(40, y), in) << "row " << y;
+            }
+
+            measure({0x80000000, xy(0, 100), xy(400, arm.y), xy(16, arm.h)});
+            EXPECT_EQ(footprintRows(PixelOp::WRITE), rows);
+            measure({0x80000000, xy(0, arm.y), xy(400, 100), xy(16, arm.h)});
+            EXPECT_EQ(footprintRows(PixelOp::READ), rows);
+            measure({0xc0000000, xy(40, arm.y), xy(16, arm.h)});
+            EXPECT_EQ(footprintRows(PixelOp::READ), rows);
+        }
+    }
+}
+
 // GP0(02h) decodes its size as Xsiz=((w AND 3FFh)+0Fh) AND NOT 0Fh and Ysiz=h AND 1FFh, and a
 // zero Xsiz or Ysiz fills nothing. So a 1024x512 "clear everything" fill leaves VRAM untouched.
 // The height arm matches a System 573 reading (h=512 filled no row); the width arm is psx-spx.
@@ -541,6 +682,176 @@ TEST_F(GPULoggerHitTest, ReplayRestoresAllRows) {
     EXPECT_EQ(pixel(10, 1023), 0x3456);
 }
 
+// An upload is logged when its last word arrives, but its rows reach VRAM as they complete. The frame it is
+// logged in starts from the VRAM before its first row, so without the upload none of its rows are left.
+TEST_F(GPULoggerHitTest, SplitUploadIsNotInTheStartingVram) {
+    for (bool acrossFrames : {false, true}) {
+        SCOPED_TRACE(acrossFrames ? "frame change during the upload" : "one frame");
+        logger()->clearFrameLog();
+        clearVram();
+        logger()->setFrame(1);
+        logger()->clearFrameLog();
+        const auto words = upload(40, 100, 16, 8);
+        for (unsigned i = 0; i < 40; i++) gpu()->writeData(words[i]);
+        ASSERT_NE(vram()[100 * 1024 + 40], 0);
+        if (acrossFrames) logger()->setFrame(2);
+        for (unsigned i = 40; i < words.size(); i++) gpu()->writeData(words[i]);
+        ASSERT_EQ(logger()->loggedCount(), 1u);
+        auto& node = *logger()->frameLog().begin();
+        node.enabled = false;
+        logger()->replay(gpu());
+        auto v = vram();
+        for (unsigned y = 100; y < 108; y++) EXPECT_EQ(v[y * 1024 + 40], 0) << "row " << y;
+        node.enabled = true;
+        logger()->replay(gpu());
+        v = vram();
+        for (unsigned y = 100; y < 108; y++) EXPECT_NE(v[y * 1024 + 40], 0) << "row " << y;
+    }
+}
+
+// GP1(01h) ends an upload, and what it wrote is logged: the finished rows, then the partial one.
+TEST_F(GPULoggerHitTest, CutUploadIsLogged) {
+    uint64_t frame = 0;
+    // The words sent: no finished row, 4 rows and 10 pixels, and 4 rows exactly. A row is 8 words.
+    for (unsigned pixelWords : {3u, 37u, 32u}) {
+        for (bool startsInUpload : {false, true}) {
+            SCOPED_TRACE(std::to_string(pixelWords) + (startsInUpload ? ", frame starts in the upload" : ""));
+            const unsigned rows = pixelWords / 8, held = (pixelWords % 8) * 2;
+            clearVram();
+            logger()->setFrame(++frame);
+            logger()->clearFrameLog();
+            if (!startsInUpload) gp0({0x60000000 | 0xff, xy(30, 100), xy(40, 8)});
+            const auto start = vram();
+            const auto words = upload(1020, 100, 16, 8);
+            for (unsigned i = 0; i < 3 + pixelWords; i++) gpu()->writeData(words[i]);
+            if (startsInUpload) gpu()->writeStatus(0x05000000);
+            gpu()->writeStatus(0x01000000);
+            gp0({0x60000000 | c_white, xy(200, 200), xy(4, 4)});
+            const auto drawn = vram();
+            unsigned changed = 0;
+            for (size_t i = 0; i < drawn.size(); i++) changed += drawn[i] != start[i];
+            EXPECT_EQ(changed, pixelWords * 2 + 16);
+            std::vector<std::pair<unsigned, unsigned>> parts;
+            for (auto& node : logger()->frameLog()) {
+                if (auto blit = dynamic_cast<PCSX::GPU::BlitRamVram*>(&node)) parts.emplace_back(blit->w, blit->h);
+            }
+            decltype(parts) expected;
+            if (rows) expected.emplace_back(16, rows);
+            if (held) expected.emplace_back(held, 1);
+            EXPECT_EQ(parts, expected);
+            logger()->replay(gpu());
+            EXPECT_EQ(vram(), drawn);
+            // Without them none of the upload is left.
+            for (auto& node : logger()->frameLog()) {
+                if (dynamic_cast<PCSX::GPU::BlitRamVram*>(&node)) node.enabled = false;
+            }
+            logger()->replay(gpu());
+            const auto without = vram();
+            for (unsigned y = 100; y < 108; y++) EXPECT_EQ(without[y * 1024 + 1020], 0) << "row " << y;
+        }
+    }
+}
+
+// An upload replays into the bank it was written to, whether the gate is closed later or it is ended early.
+TEST_F(GPULoggerHitTest, UploadReplayKeepsItsBank) {
+    m_emulator->settings.get<PCSX::Emulator::Setting2MBVRAM>() = true;
+    auto pixel = [this](int x, int y) {
+        gpu()->drainRenderer();
+        auto slice = gpu()->getVRAM(PCSX::GPU::Ownership::ACQUIRE);
+        return slice.data<uint16_t>()[y * 1024 + x];
+    };
+    const uint16_t black = 0;
+    for (bool cut : {false, true}) {
+        SCOPED_TRACE(cut ? "cut" : "complete");
+        gpu()->writeStatus(0x09000001);
+        gpu()->vramConfigChanged();
+        clearVram();
+        gpu()->partialUpdateVRAM(40, 520, 1, 1, &black);
+        logger()->clearFrameLog();
+        const auto words = upload(40, 520, 16, 8);
+        for (unsigned i = 0; i < (cut ? 20 : words.size()); i++) gpu()->writeData(words[i]);
+        gpu()->writeStatus(0x09000000);
+        // Closing the gate doesn't make the rows of an unfinished upload fit in a dump.
+        EXPECT_FALSE(logger()->canSaveFrame());
+        if (cut) gpu()->writeStatus(0x01000000);
+        ASSERT_EQ(pixel(40, 520), 0x7fff);
+        logger()->replay(gpu());
+        EXPECT_EQ(pixel(40, 520), 0x7fff);
+        EXPECT_EQ(pixel(40, 8), 0);
+    }
+}
+
+// Nothing logged before a reset can be replayed: the reset clears VRAM, and isn't in the log.
+TEST_F(GPULoggerHitTest, ResetClearsTheLog) {
+    const auto words = upload(40, 100, 16, 8);
+    for (unsigned i = 0; i < 20; i++) gpu()->writeData(words[i]);
+    gpu()->writeStatus(0x05000000);
+    ASSERT_NE(logger()->loggedCount(), 0u);
+    gpu()->reset();
+    EXPECT_EQ(logger()->loggedCount(), 0u);
+    EXPECT_FALSE(logger()->canSaveFrame());
+    gp0({0xe3000000, 0xe4000000 | (511 << 10) | 1023, 0xe5000000, 0x60000000 | c_white, xy(200, 200), xy(4, 4)});
+    const auto drawn = vram();
+    EXPECT_EQ(drawn[100 * 1024 + 40], 0);
+    EXPECT_NE(drawn[200 * 1024 + 200], 0);
+    logger()->replay(gpu());
+    EXPECT_EQ(vram(), drawn);
+}
+
+// A replay with a disabled node leaves the GPU drawing as the emulated machine set it up.
+TEST_F(GPULoggerHitTest, ReplayKeepsTheDrawingEnvironment) {
+    clearVram();
+    logger()->clearFrameLog();
+    logger()->setFrame(1);
+    setOffset(100, 0);
+    logger()->frameLog().begin()->enabled = false;
+    logger()->replay(gpu());
+    gp0({0x60000000 | c_white, xy(0, 50), xy(4, 4)});
+    const auto v = vram();
+    EXPECT_NE(v[50 * 1024 + 100], 0);
+    EXPECT_EQ(v[50 * 1024], 0);
+}
+
+// GP0 draws skip the rows of one field in 480i only, and a frame can change the display mode between two
+// commands. Replay draws each one in the mode it was sent in.
+TEST_F(GPULoggerHitTest, ReplayFollowsTheDisplayMode) {
+    gp0({0xe1000000});
+    // There is no beam here to take the field from.
+    gpu()->m_fieldOverride = 1;
+    for (bool interlacedFirst : {true, false}) {
+        SCOPED_TRACE(interlacedFirst ? "480i first" : "240p first");
+        clearVram();
+        gpu()->writeStatus(interlacedFirst ? 0x08000024 : 0x08000000);
+        logger()->setFrame(1);
+        logger()->clearFrameLog();
+        gp0({0x60000000 | c_white, xy(10, 10), xy(8, 8)});
+        gpu()->writeStatus(interlacedFirst ? 0x08000000 : 0x08000024);
+        gp0({0x60000000 | c_white, xy(40, 10), xy(8, 8)});
+        const auto drawn = vram();
+        const bool first = (drawn[10 * 1024 + 10] != 0) != (drawn[11 * 1024 + 10] != 0);
+        const bool second = (drawn[10 * 1024 + 40] != 0) != (drawn[11 * 1024 + 40] != 0);
+        ASSERT_EQ(first, interlacedFirst);
+        ASSERT_EQ(second, !interlacedFirst);
+        const uint32_t mode = gpu()->getStatusControl(8);
+        logger()->replay(gpu());
+        EXPECT_EQ(vram(), drawn);
+        EXPECT_EQ(gpu()->getStatusControl(8), mode);
+    }
+}
+
+// The overdraw history starts over when the frames go backwards, with the statistics on or off, so it never
+// holds the same frame number twice.
+TEST_F(GPULoggerHitTest, OverdrawHistoryRestartsWhenFramesGoBack) {
+    ASSERT_FALSE(logger()->m_overdrawStats);
+    logger()->setFrame(1);
+    logger()->setFrame(2);
+    const auto generation = logger()->getOverdrawGeneration();
+    logger()->setFrame(3);
+    EXPECT_EQ(logger()->getOverdrawGeneration(), generation);
+    logger()->setFrame(0);
+    EXPECT_NE(logger()->getOverdrawGeneration(), generation);
+}
+
 // Every GP0 and GP1 word is logged, including the ones the GPU does nothing with.
 TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
     logger()->clearFrameLog();
@@ -555,6 +866,71 @@ TEST_F(GPULoggerHitTest, NonCommandsAreLogged) {
     auto nop = dynamic_cast<PCSX::GPU::Nop*>(&*it);
     ASSERT_NE(nop, nullptr);
     EXPECT_EQ(nop->raw, 0x03123456u);
+}
+
+// The GPU drops a triangle or a line spanning 1024 columns or 512 rows, and a rectangle whose masked size is
+// zero, even when part of it is on screen.
+TEST_F(GPULoggerHitTest, OversizedTriangleIsDropped) {
+    expectDropped({0x20000000 | c_white, xy(-100, 10), xy(924, 10), xy(0, 100)});
+    expectDropped({0x22000000 | c_white, xy(10, -100), xy(100, 412), xy(10, 200)});
+    expectDropped({0x26808080, xy(-100, 10), 0, xy(924, 10), 0x0100000f, xy(0, 100), 0x00000f00});
+    // Controls, one column and one row under the limit.
+    expectCovers(measure({0x20000000 | c_white, xy(-100, 10), xy(923, 10), xy(0, 100)}));
+    EXPECT_EQ(footprint().stats.triangles, 1u);
+    expectCovers(measure({0x20000000 | c_white, xy(10, -100), xy(100, 411), xy(10, 200)}));
+}
+
+TEST_F(GPULoggerHitTest, OversizedQuadIsDropped) {
+    // v1-v2 belongs to both triangles.
+    expectDropped({0x2a000000 | c_white, xy(0, 0), xy(924, 0), xy(-100, 100), xy(900, 100)});
+}
+
+TEST_F(GPULoggerHitTest, QuadWithOneOversizedTriangle) {
+    // Only v0-v1 is over the limit, then only v1-v3.
+    clearVram();
+    expectExact(measure({0x28000000 | c_white, xy(-600, 10), xy(500, 10), xy(400, 60), xy(500, 60)}));
+    auto f = footprint();
+    EXPECT_EQ(f.triangles, 1u);
+    EXPECT_EQ(f.minX, 400);
+    EXPECT_EQ(f.maxX, 500);
+    EXPECT_EQ(f.stats.triangles, 1u);
+    EXPECT_NEAR(f.stats.pixelWrites, 100 * 50 / 2, 2);
+
+    clearVram();
+    expectExact(measure({0x28000000 | c_white, xy(400, 10), xy(500, 10), xy(400, 60), xy(-600, 60)}));
+    f = footprint();
+    EXPECT_EQ(f.triangles, 1u);
+    EXPECT_EQ(f.minX, 400);
+    EXPECT_EQ(f.maxX, 500);
+    EXPECT_NEAR(f.stats.pixelWrites, 100 * 50 / 2, 2);
+}
+
+TEST_F(GPULoggerHitTest, OversizedLineIsDropped) {
+    expectDropped({0x42000000 | c_white, xy(-100, 10), xy(924, 20)});
+    expectDropped({0x42000000 | c_white, xy(10, -100), xy(20, 412)});
+    expectExact(measure({0x40000000 | c_white, xy(-100, 10), xy(923, 10)}));
+}
+
+// Each segment of a poly-line is tested on its own.
+TEST_F(GPULoggerHitTest, PolyLineWithOneOversizedSegment) {
+    clearVram();
+    expectExact(measure({0x48000000 | c_white, xy(-500, 10), xy(600, 10), xy(700, 10), 0x55555555}));
+    const auto f = footprint();
+    EXPECT_EQ(f.triangles, 2u);
+    EXPECT_EQ(f.minX, 600);
+    EXPECT_EQ(f.stats.pixelWrites, 100u);
+}
+
+TEST_F(GPULoggerHitTest, RectSizeIsMasked) {
+    expectDropped({0x62000000 | c_white, xy(10, 10), xy(1024, 20)});
+    expectDropped({0x62000000 | c_white, xy(10, 10), xy(20, 512)});
+    expectDropped({0x66808080, xy(10, 10), 0, xy(1024, 20)});
+    clearVram();
+    expectExact(measure({0x60000000 | c_white, xy(10, 10), xy(1025, 513)}));
+    const auto f = footprint();
+    EXPECT_EQ(f.maxX - f.minX, 1);
+    EXPECT_EQ(f.maxY - f.minY, 1);
+    EXPECT_EQ(f.stats.pixelWrites, 1u);
 }
 
 // U and V are 8 bits: a flipped rectangle counts down through 0, and reads from both ends of its page.
@@ -614,7 +990,7 @@ TEST_F(GPULoggerHitTest, FlippedRectangleReadsPartOfAWord) {
 TEST_F(GPULoggerHitTest, RectangleWithoutWidthReadsNothing) {
     clearVram();
     logger()->clearFrameLog();
-    gp0({0xe1001000});                                       // X flip, 4-bit texels, page at 0, 0
+    gp0({0xe1001000});                                      // X flip, 4-bit texels, page at 0, 0
     gp0({0x65808080, xy(100, 100), 0x00000001, 8u << 16});  // 0x8 from U = 1
     PCSX::GPU::Logged* rect = nullptr;
     for (auto& n : logger()->frameLog()) rect = &n;
@@ -622,4 +998,71 @@ TEST_F(GPULoggerHitTest, RectangleWithoutWidthReadsNothing) {
     int triangles = 0;
     rect->getVertices([&](auto, auto, auto) { triangles++; }, PCSX::GPU::Logged::PixelOp::READ);
     EXPECT_EQ(triangles, 0);
+}
+
+// Measured with nugget's tests/gpu/cache-flush for the rectangle.
+TEST_F(GPULoggerHitTest, FifoResetDropsACutCommand) {
+    const std::vector<std::vector<uint32_t>> commands = {
+        {0x600000ff, xy(40, 40), xy(16, 16)},
+        {0x200000ff, xy(40, 40), xy(56, 40), xy(40, 56)},
+        {0x400000ff, xy(40, 40), xy(56, 56)},
+        {0x020000ff, xy(32, 40), xy(16, 16)},
+    };
+    for (const auto& command : commands) {
+        clearVram();
+        for (size_t i = 0; i + 1 < command.size(); i++) gpu()->writeData(command[i]);
+        gpu()->writeStatus(0x01000000);
+        EXPECT_TRUE(gpu()->isIdle());
+        const auto cut = vram();
+        for (auto w : command) gpu()->writeData(w);
+        const auto whole = vram();
+        EXPECT_EQ(std::count(cut.begin(), cut.end(), 0), std::ptrdiff_t(cut.size())) << std::hex << command[0];
+        EXPECT_NE(whole[41 * 1024 + 41], 0) << std::hex << command[0];
+    }
+    // A GP0(C0h) cut before its size doesn't lend its position to the next one.
+    clearVram();
+    gp0({0x02123456, xy(64, 8), xy(16, 1)});
+    gp0({0xc0000000, xy(0, 0)});
+    gpu()->writeStatus(0x01000000);
+    gp0({0xc0000000, xy(64, 8), xy(2, 1)});
+    EXPECT_TRUE(gpu()->isIdle());
+    const auto pixels = vram();
+    EXPECT_EQ(gpu()->readData(), pixels[8 * 1024 + 64] * 0x10001u);
+    EXPECT_NE(pixels[8 * 1024 + 64], 0);
+}
+
+// The GPU goes on after a replay as if there had been none.
+TEST_F(GPULoggerHitTest, ReplayKeepsIrqFlagAndDisplay) {
+    // GP0(1Fh) raises an interrupt.
+    ASSERT_NE(m_emulator->m_mem->init(), -1);
+    gpu()->writeStatus(0x08000008);  // PAL
+    gpu()->writeStatus(0x05000000 | (16 << 10) | 64);
+    gp0({0x1f000000});
+    logger()->clearFrameLog();
+    // Logged only: sending GP1(00h) moves the counters to vblank, which takes a whole machine.
+    logger()->addNode(PCSX::GPU::CtrlReset(), PCSX::GPU::Logged::Origin::CTRLWRITE, 0, 1);
+    ASSERT_EQ(logger()->frameLog().size(), 1u);
+    logger()->replay(gpu());
+    EXPECT_NE(gpu()->readStatus() & 0x01000000, 0u);
+    EXPECT_EQ(gpu()->m_display.info.mode, PCSX::GPU::CtrlDisplayMode::VM_PAL);
+    EXPECT_EQ(gpu()->m_display.start.x(), 64);
+    EXPECT_EQ(gpu()->m_display.start.y(), 16);
+    m_emulator->m_mem->shutdown();
+}
+
+TEST_F(GPULoggerHitTest, ReplayKeepsTheRowsOfAnUnfinishedUpload) {
+    clearVram();
+    logger()->clearFrameLog();
+    gp0({0x02123456, xy(64, 8), xy(16, 1)});
+    gp0({0xa0000000, xy(200, 20), xy(2, 3), 0x11111111, 0x22222222});
+    const auto before = vram();
+    ASSERT_EQ(before[20 * 1024 + 200], 0x1111);
+    ASSERT_EQ(before[21 * 1024 + 201], 0x2222);
+    logger()->replay(gpu());
+    EXPECT_EQ(vram(), before);
+    gp0({0x33333333});
+    EXPECT_TRUE(gpu()->isIdle());
+    const auto after = vram();
+    EXPECT_EQ(after[20 * 1024 + 200], 0x1111);
+    EXPECT_EQ(after[22 * 1024 + 201], 0x3333);
 }

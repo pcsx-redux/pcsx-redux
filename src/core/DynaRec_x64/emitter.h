@@ -265,8 +265,10 @@ struct Emitter final : public CodeGenerator {
 #endif
     }
 
-  private:
     static constexpr size_t coldStart = codeCacheSize + blockMargin;
+    size_t getColdSize() const { return m_coldSize - coldStart; }
+
+  private:
     size_t m_hotSize = 0;
     size_t m_coldSize = coldStart;
 };

@@ -32,13 +32,18 @@ SOFTWARE.
 #include <emscripten/html5_webgl.h>
 
 #include <deque>
+#include <filesystem>
 #include <string>
 
+#include "core/pad.h"
 #include "core/psxemulator.h"
+#include "core/r3000a.h"
+#include "core/sio.h"
 #include "core/spu.h"
 #include "core/system.h"
 #include "gui/gui-platform.h"
 #include "gui/gui.h"
+#include "support/zip.h"
 
 namespace PCSX {
 namespace GUIPlatform {
@@ -88,6 +93,20 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxOpenFile(const char* path) {
     SDL_PushEvent(&event);
 }
 
+// The files in a zip archive that can be read, a line for each, and nothing at all when it isn't one. For the page to
+// say what to boot in it, so this gets called before main().
+extern "C" EMSCRIPTEN_KEEPALIVE const char* pcsxListArchive(const char* path) {
+    static std::string s_names;
+    PCSX::ZipArchive archive(PCSX::IO<PCSX::File>(new PCSX::PosixFile(path)));
+    s_names.clear();
+    if (archive.failed()) return "";
+    archive.listAllFiles([&archive](std::string_view name) {
+        if ((name.find('\n') == name.npos) && archive.locate(std::string(name))) s_names += std::string(name) + '\n';
+    });
+    if (s_names.empty()) s_names = "\n";
+    return s_names.c_str();
+}
+
 // The page's audio latency control: the SPU's LatencyMargin setting, in milliseconds, the same
 // value as the slider in the SPU configuration window.
 extern "C" EMSCRIPTEN_KEEPALIVE int pcsxGetLatencyMargin() { return PCSX::g_emulator->m_spu->getLatencyMargin(); }
@@ -119,6 +138,50 @@ extern "C" EMSCRIPTEN_KEEPALIVE void pcsxRestoreWindow() {
 // Whether a program runs, which is not yet so while the BIOS only does to load one that will wait.
 extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsRunning() {
     return PCSX::g_system->running() && !(PCSX::g_gui && PCSX::g_gui->m_exeToLoad.loadingToPause());
+}
+
+// The emulated CPU's clock, for the page to tell how fast the emulation goes. A number in JavaScript holds it
+// exactly for eight years of play.
+extern "C" EMSCRIPTEN_KEEPALIVE double pcsxGetCycles() {
+    return double(uint64_t(PCSX::g_emulator->m_cpu->m_regs.cycle));
+}
+
+// Whether the menu bar is there, which Esc and the touch pad's MENU switch.
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxIsMenuShown() { return PCSX::g_gui && PCSX::g_gui->isMenuShown(); }
+
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxToggleMenu() {
+    if (PCSX::g_gui) PCSX::g_gui->toggleMenu();
+}
+
+// The buttons held on the page's touch pad, see Pads::setTouchButtons.
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxSetTouchButtons(int pressed) {
+    PCSX::g_emulator->m_pads->setTouchButtons(pressed);
+}
+
+// Where the page finds the save states and the file of memory card 1 or 2, to save them somewhere else.
+extern "C" EMSCRIPTEN_KEEPALIVE const char* pcsxGetSaveStateDir() {
+    static std::string s_path;
+    s_path = PCSX::g_gui->getSaveStateDir().string();
+    return s_path.c_str();
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE const char* pcsxGetMemoryCardPath(int card) {
+    static std::string s_path;
+    auto& settings = PCSX::g_emulator->settings;
+    std::filesystem::path path = card == 1 ? settings.get<PCSX::Emulator::SettingMcd1>().value
+                                           : settings.get<PCSX::Emulator::SettingMcd2>().value;
+    if (path.is_relative()) path = PCSX::g_system->getPersistentDir() / path;
+    s_path = path.string();
+    return s_path.c_str();
+}
+
+// Puts what is in a file on memory card 1 or 2, which is written out from then on. The emulator holds the cards in
+// memory, so writing to the card's own file would not do it. The card stays as it is if the file isn't one.
+extern "C" EMSCRIPTEN_KEEPALIVE bool pcsxReplaceMemoryCard(int card, const char* path) {
+    auto& sio = *PCSX::g_emulator->m_sio;
+    if (!sio.loadMcd(PCSX::u8string(reinterpret_cast<const char8_t*>(path)), card)) return false;
+    sio.saveMcd(card);
+    return true;
 }
 
 // Called by the page when it is hidden or about to go away. The settings file lives in the

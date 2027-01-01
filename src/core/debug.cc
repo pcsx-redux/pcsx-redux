@@ -19,6 +19,7 @@
 
 #include "core/debug.h"
 
+#include <bit>
 #include <iomanip>
 #include <sstream>
 
@@ -46,7 +47,9 @@ PCSX::Debug::Debug() : m_listener(g_system->m_eventBus) {
     m_listener.listen<PCSX::Events::ExecutionFlow::Reset>([this](auto&) {
         m_checkKernel = false;
         clearMaps();
+        releaseGPUChains();
     });
+    m_listener.listen<PCSX::Events::ExecutionFlow::SaveStateLoaded>([this](auto&) { releaseGPUChains(); });
 }
 
 uint32_t PCSX::Debug::normalizeAddress(uint32_t address) {
@@ -115,7 +118,7 @@ bool PCSX::Debug::isMapMarked(uint32_t address, int mask) {
 
 void PCSX::Debug::process(uint32_t oldPC, uint32_t newPC, uint32_t oldCode, uint32_t newCode, bool linked) {
     if (m_replay) [[unlikely]] {
-        replayBoundary(newPC, newCode);
+        replayBoundary(oldPC, newPC, oldCode, newCode);
         return;
     }
     const auto& regs = g_emulator->m_cpu->m_regs;
@@ -152,7 +155,12 @@ void PCSX::Debug::process(uint32_t oldPC, uint32_t newPC, uint32_t oldCode, uint
     const uint32_t newPCBase = normalizeAddress(newPC) & ~0xe0000000;
     const uint32_t targetBase = normalizeAddress(target) & ~0xe0000000;
 
+    if (s_gprBreakpoints) [[unlikely]]
+        checkGprWrites(oldPC, newPC, oldCode);
     checkBP(newPC, BreakpointType::Exec, 4);
+    // A COP0 breakpoint may have just moved the pc to its vector.
+    if (s_gprBreakpoints && (regs.pc == newPC)) [[unlikely]]
+        checkGprMask(gprsReadBy(newCode), BreakpointType::GprRead, newPC);
     if (m_breakmp_e && !isMapMarked(newPC, MAP_EXEC)) {
         triggerBP(nullptr, newPC, 4, _("Execution map"));
     }
@@ -304,7 +312,9 @@ bool PCSX::Debug::startReplay(uint64_t stopAt) {
     m_scheduledCop0.reset();
     auto& cpu = g_emulator->m_cpu;
     const uint32_t pc = cpu->m_regs.pc;
-    replayBoundary(pc, cpu->readICache(pc));
+    // The snapshot is taken after a delay slot, before process() sees it, so the last instruction is
+    // still to be looked at. Its address isn't saved: the kernel filter goes by the pc it led to.
+    replayBoundary(pc, pc, cpu->m_regs.code, cpu->readICache(pc));
     return !m_replay->reached.has_value();
 }
 
@@ -351,11 +361,13 @@ void PCSX::Debug::replayCheckAccess(uint32_t code) {
     }
 }
 
-void PCSX::Debug::replayBoundary(uint32_t pc, uint32_t code) {
+void PCSX::Debug::replayBoundary(uint32_t oldPC, uint32_t pc, uint32_t oldCode, uint32_t code) {
     const auto& regs = g_emulator->m_cpu->m_regs;
     // Same breakpoint checks as process(), minus the maps, the loggers, the kernel checker
     // and the stepping, none of which the guest can see.
+    if (s_gprBreakpoints) checkGprWrites(oldPC, pc, oldCode);
     checkBP(pc, BreakpointType::Exec, 4);
+    if (s_gprBreakpoints && (regs.pc == pc)) checkGprMask(gprsReadBy(code), BreakpointType::GprRead, pc);
     replayCheckAccess(code);
 
     // A breakpoint on the boundary the replay stops at is not a hit before it. startReplay()
@@ -475,8 +487,14 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
     auto end = m_breakpoints.end();
     uint32_t normalizedAddress = normalizeAddress(address & ~0xe0000000);
 
+    // An isolated store goes to the i-cache and leaves the list in RAM alone. A DMA, which has a cause, doesn't.
+    const bool hitsChain = (type == BreakpointType::Write) && !m_chainNodes.empty() &&
+                           (*cause || !g_emulator->m_mem->isolatedStore(address));
+
     if (m_replay) {
         noteReplayHit(normalizedAddress, type, width);
+        // A store that runs again takes its node out again, without a second report.
+        if (hitsChain) removeChainNodes(address, width);
         return;
     }
 
@@ -487,6 +505,12 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
         torun.push_back(bp);
     }
 
+    triggerBPs(torun, address, width, cause);
+
+    if (hitsChain) checkChainNodes(address, width, cause);
+}
+
+void PCSX::Debug::triggerBPs(BreakpointTemporaryListType& torun, uint32_t address, unsigned width, const char* cause) {
     while (!torun.empty()) {
         auto it = torun.begin();
         auto bp = &*it;
@@ -496,6 +520,82 @@ void PCSX::Debug::checkBP(uint32_t address, BreakpointType type, uint32_t width,
         bp->m_running--;
         if (!keepBP || bp->m_dead) removeBreakpoint(bp);
     }
+}
+
+bool PCSX::Debug::protectsGPUChains() const {
+    const auto& settings = g_emulator->settings.get<Emulator::SettingDebugSettings>();
+    return settings.get<Emulator::DebugSettings::Debug>() && settings.get<Emulator::DebugSettings::ProtectGPUChains>();
+}
+
+std::optional<uint32_t> PCSX::Debug::chainKey(uint32_t address) {
+    if (g_emulator->m_mem->msanInitialized() && Memory::inMsanRange(address)) return address;
+    const uint32_t physical = address & 0x1fffffff;
+    if (physical >= Memory::c_dmaWindow) return std::nullopt;
+    return physical & (g_emulator->m_mem->ramSize() - 1);
+}
+
+void PCSX::Debug::protectChainNode(uint32_t address, uint32_t words) {
+    const auto low = chainKey(address);
+    if (!low) return;
+    const uint32_t high = *low + words * 4 + 3;
+    // The store that started the DMA. The program counter is already on the next instruction.
+    const uint32_t sender = g_emulator->m_cpu->m_regs.pc - 4;
+    auto insert = [&](uint32_t low, uint32_t high) {
+        // A list sent again before the flip.
+        for (auto it = m_chainNodes.find(low, low); it != m_chainNodes.end(); it++) {
+            if ((it->getLow() != low) || (it->getHigh() != high)) continue;
+            it->header = address;
+            it->sender = sender;
+            return;
+        }
+        auto* node = new ChainNode();
+        node->header = address;
+        node->sender = sender;
+        m_chainNodes.insert(low, high, node);
+    };
+    const uint32_t ramSize = g_emulator->m_mem->ramSize();
+    // A node across the end of RAM goes on at its start.
+    if ((*low < ramSize) && (high >= ramSize)) {
+        insert(*low, ramSize - 1);
+        insert(0, high - ramSize);
+    } else {
+        insert(*low, high);
+    }
+}
+
+std::optional<PCSX::Debug::ChainNodeInfo> PCSX::Debug::removeChainNodes(uint32_t address, uint32_t width) {
+    const auto low = chainKey(address);
+    if (!low || (width == 0)) return std::nullopt;
+    const uint32_t high = *low + width - 1;
+    std::optional<ChainNodeInfo> first;
+    for (auto it = m_chainNodes.find(*low, high); it != m_chainNodes.end(); it = m_chainNodes.find(*low, high)) {
+        const ChainNodeInfo node = *it;
+        if (!first) first = node;
+        delete &*it;
+        // The other part of a node across the end of RAM.
+        for (const uint32_t end : {0u, g_emulator->m_mem->ramSize() - 1}) {
+            for (auto part = m_chainNodes.find(end, end); part != m_chainNodes.end(); part++) {
+                if (part->header != node.header) continue;
+                delete &*part;
+                break;
+            }
+        }
+    }
+    return first;
+}
+
+void PCSX::Debug::checkChainNodes(uint32_t address, uint32_t width, const char* cause) {
+    if (!protectsGPUChains()) {
+        releaseGPUChains();
+        return;
+    }
+    // Each node reports once: what overwrites one goes on with its next words.
+    const auto node = removeChainNodes(address, width);
+    if (!node) return;
+    const auto message = fmt::format(f_("Write to a GPU linked list before the flip: {:08x}, in the node at {:08x}, "
+                                        "sent from {:08x}{}{}"),
+                                     address, node->header, node->sender, *cause ? ", " : "", cause);
+    triggerBP(nullptr, address, width, message.c_str());
 }
 
 void PCSX::Debug::removeBreakpoint(const Breakpoint* bp_) {
@@ -510,6 +610,278 @@ void PCSX::Debug::removeBreakpoint(const Breakpoint* bp_) {
     bp->BreakpointTreeType::Node::unlink();
     bp->BreakpointUserListType::Node::unlink();
     bp->BreakpointTemporaryListType::Node::unlink();
+}
+
+const char* PCSX::Debug::cop0RegisterName(unsigned reg) {
+    static const char* const names[32] = {
+        "r0",   "r1",  "r2",    "BPC", "r4",   "BDA", "JUMPDEST", "DCIC", "BADVADDR", "BDAM", "r10",
+        "BPCM", "SR",  "CAUSE", "EPC", "PRID", "r16", "r17",      "r18",  "r19",      "r20",  "r21",
+        "r22",  "r23", "r24",   "r25", "r26",  "r27", "r28",      "r29",  "r30",      "r31",
+    };
+    return names[reg & 31];
+}
+
+void PCSX::Debug::cop0BreakpointAdded() {
+    // Blocks compiled before this breakpoint have no check on their COP0 moves.
+    auto& cpu = g_emulator->m_cpu;
+    if (cpu && cpu->isDynarec()) cpu->biuCacheFlush();
+}
+
+bool PCSX::Debug::hasCop0Breakpoint(unsigned reg, bool write) {
+    if (!s_cop0Breakpoints) return false;
+    const auto type = write ? BreakpointType::Cop0Write : BreakpointType::Cop0Read;
+    auto end = m_breakpoints.end();
+    for (auto it = m_breakpoints.find(reg, reg); it != end; it++) {
+        if (it->type() == type) return true;
+    }
+    return false;
+}
+
+void PCSX::Debug::checkCop0(uint32_t code, uint32_t pc, uint32_t value) {
+    const bool write = ((code >> 21) & 0x1f) == 4;
+    const unsigned reg = (code >> 11) & 0x1f;
+    const auto type = write ? BreakpointType::Cop0Write : BreakpointType::Cop0Read;
+    runRegisterBPs(reg, type, pc, [&]() {
+        return write ? fmt::format("mtc0 {} (r{}) = {:08x} at {:08x}", cop0RegisterName(reg), reg, value, pc)
+                     : fmt::format("mfc0 {} (r{}) at {:08x}", cop0RegisterName(reg), reg, pc);
+    });
+}
+
+void PCSX::Debug::runRegisterBPs(unsigned reg, BreakpointType type, uint32_t pc,
+                                 const std::function<std::string()>& cause) {
+    const bool inKernel = isInKernel(pc);
+
+    BreakpointTemporaryListType torun;
+    auto end = m_breakpoints.end();
+    for (auto it = m_breakpoints.find(reg, reg); it != end; it++) {
+        if (it->type() != type) continue;
+        if (it->m_skipKernel && inKernel) continue;
+        if (m_replay) {
+            if (it->m_enabled) m_replay->hitPending = true;
+            continue;
+        }
+        torun.push_back(&*it);
+    }
+    if (torun.empty()) return;
+
+    triggerBPs(torun, reg, 1, cause().c_str());
+}
+
+const char* PCSX::Debug::gprName(unsigned reg) {
+    if (reg == 32) return "lo";
+    if (reg == 33) return "hi";
+    return Disasm::s_disRNameGPR[reg & 31];
+}
+
+static constexpr uint64_t c_lo = uint64_t(1) << 32;
+static constexpr uint64_t c_hi = uint64_t(1) << 33;
+static constexpr uint64_t c_allButZero = ~uint64_t(1);
+
+uint64_t PCSX::Debug::gprsReadBy(uint32_t code) {
+    const uint64_t rs = uint64_t(1) << ((code >> 21) & 0x1f);
+    const uint64_t rt = uint64_t(1) << ((code >> 16) & 0x1f);
+    const unsigned cop = (code >> 21) & 0x1f;
+    uint64_t mask = 0;
+    switch (code >> 26) {
+        case 0x00:
+            switch (code & 0x3f) {
+                case 0x00:  // sll
+                case 0x02:  // srl
+                case 0x03:  // sra
+                    mask = rt;
+                    break;
+                case 0x08:  // jr
+                case 0x09:  // jalr
+                case 0x11:  // mthi
+                case 0x13:  // mtlo
+                    mask = rs;
+                    break;
+                case 0x10:  // mfhi
+                    mask = c_hi;
+                    break;
+                case 0x12:  // mflo
+                    mask = c_lo;
+                    break;
+                case 0x04:  // sllv
+                case 0x06:  // srlv
+                case 0x07:  // srav
+                case 0x18:  // mult
+                case 0x19:  // multu
+                case 0x1a:  // div
+                case 0x1b:  // divu
+                case 0x20:  // add
+                case 0x21:  // addu
+                case 0x22:  // sub
+                case 0x23:  // subu
+                case 0x24:  // and
+                case 0x25:  // or
+                case 0x26:  // xor
+                case 0x27:  // nor
+                case 0x2a:  // slt
+                case 0x2b:  // sltu
+                    mask = rs | rt;
+                    break;
+            }
+            break;
+        case 0x01:  // bltz, bgez, bltzal, bgezal
+        case 0x08:  // addi
+        case 0x09:  // addiu
+        case 0x0a:  // slti
+        case 0x0b:  // sltiu
+        case 0x0c:  // andi
+        case 0x0d:  // ori
+        case 0x0e:  // xori
+        case 0x20:  // lb
+        case 0x21:  // lh
+        case 0x23:  // lw
+        case 0x24:  // lbu
+        case 0x25:  // lhu
+        case 0x32:  // lwc2
+        case 0x3a:  // swc2
+            mask = rs;
+            break;
+        case 0x04:  // beq
+        case 0x05:  // bne
+        case 0x06:  // blez, which compares with rt too
+        case 0x07:  // bgtz, likewise
+        case 0x22:  // lwl, which keeps a part of rt
+        case 0x26:  // lwr, likewise
+        case 0x28:  // sb
+        case 0x29:  // sh
+        case 0x2a:  // swl
+        case 0x2b:  // sw
+        case 0x2e:  // swr
+            mask = rs | rt;
+            break;
+        case 0x10:  // mtc0
+            if (R3000Acpu::decodeCOP0(code) == R3000Acpu::COP0Op::MTC0) mask = rt;
+            break;
+        case 0x12:  // mtc2, ctc2
+            if ((cop == 4) || (cop == 6)) mask = rt;
+            break;
+    }
+    return mask & c_allButZero;
+}
+
+uint64_t PCSX::Debug::gprsWrittenBy(uint32_t code) {
+    const uint64_t rt = uint64_t(1) << ((code >> 16) & 0x1f);
+    const uint64_t rd = uint64_t(1) << ((code >> 11) & 0x1f);
+    const uint64_t ra = uint64_t(1) << 31;
+    const unsigned cop = (code >> 21) & 0x1f;
+    uint64_t mask = 0;
+    switch (code >> 26) {
+        case 0x00:
+            switch (code & 0x3f) {
+                case 0x11:  // mthi
+                    mask = c_hi;
+                    break;
+                case 0x13:  // mtlo
+                    mask = c_lo;
+                    break;
+                case 0x18:  // mult
+                case 0x19:  // multu
+                case 0x1a:  // div
+                case 0x1b:  // divu
+                    mask = c_lo | c_hi;
+                    break;
+                case 0x00:  // sll
+                case 0x02:  // srl
+                case 0x03:  // sra
+                case 0x04:  // sllv
+                case 0x06:  // srlv
+                case 0x07:  // srav
+                case 0x09:  // jalr
+                case 0x10:  // mfhi
+                case 0x12:  // mflo
+                case 0x20:  // add
+                case 0x21:  // addu
+                case 0x22:  // sub
+                case 0x23:  // subu
+                case 0x24:  // and
+                case 0x25:  // or
+                case 0x26:  // xor
+                case 0x27:  // nor
+                case 0x2a:  // slt
+                case 0x2b:  // sltu
+                    mask = rd;
+                    break;
+            }
+            break;
+        case 0x01:  // bltzal and bgezal link even when they don't branch
+            if (((code >> 17) & 0x0f) == 8) mask = ra;
+            break;
+        case 0x03:  // jal
+            mask = ra;
+            break;
+        case 0x08:  // addi
+        case 0x09:  // addiu
+        case 0x0a:  // slti
+        case 0x0b:  // sltiu
+        case 0x0c:  // andi
+        case 0x0d:  // ori
+        case 0x0e:  // xori
+        case 0x0f:  // lui
+        case 0x20:  // lb
+        case 0x21:  // lh
+        case 0x22:  // lwl
+        case 0x23:  // lw
+        case 0x24:  // lbu
+        case 0x25:  // lhu
+        case 0x26:  // lwr
+            mask = rt;
+            break;
+        case 0x10:  // mfc0
+            if (R3000Acpu::decodeCOP0(code) == R3000Acpu::COP0Op::MFC0) mask = rt;
+            break;
+        case 0x12:  // mfc2, cfc2
+            if ((cop == 0) || (cop == 2)) mask = rt;
+            break;
+    }
+    return mask & c_allButZero;
+}
+
+uint32_t PCSX::Debug::gprWritten(unsigned reg) {
+    const auto& cpu = g_emulator->m_cpu;
+    uint32_t value = cpu->m_regs.GPR.r[reg];
+    for (const auto& pending : cpu->m_delayedLoadInfo) {
+        if (pending.active && (pending.index == reg)) value = (value & pending.mask) | pending.value;
+    }
+    return value;
+}
+
+uint32_t PCSX::Debug::gprAboutToBeRead(unsigned reg) {
+    const auto& cpu = g_emulator->m_cpu;
+    // Every instruction reads the register as it was before a load still in flight, except lwl and lwr,
+    // which merge into what that load brings in.
+    const uint32_t code = cpu->readICache(cpu->m_regs.pc);
+    const uint32_t basic = code >> 26;
+    const bool merges = ((basic == 0x22) || (basic == 0x26)) && (((code >> 16) & 0x1f) == reg);
+    return merges ? gprWritten(reg) : cpu->m_regs.GPR.r[reg];
+}
+
+void PCSX::Debug::checkGprMask(uint64_t mask, BreakpointType type, uint32_t pc) {
+    const bool write = type == BreakpointType::GprWrite;
+    for (; mask; mask &= mask - 1) {
+        const unsigned reg = std::countr_zero(mask);
+        runRegisterBPs(reg, type, pc, [&]() {
+            return fmt::format("{} {} = {:08x} at {:08x}", write ? "write" : "read", gprName(reg),
+                               write ? gprWritten(reg) : gprAboutToBeRead(reg), pc);
+        });
+    }
+}
+
+void PCSX::Debug::checkGprWrites(uint32_t oldPC, uint32_t newPC, uint32_t oldCode) {
+    const auto& cp0 = g_emulator->m_cpu->m_regs.CP0.n;
+    // An instruction that raised an exception wrote nothing. With an exception code of 0, the exception
+    // is an interrupt, taken once the instruction had completed. jalr sets its link register before
+    // its target faults. The EPC of a data bus error is the instruction after the access.
+    const uint32_t vector = newPC & 0x1fffffff;
+    const bool isJALR = ((oldCode >> 26) == 0) && ((oldCode & 0x3f) == 0x09);
+    const unsigned exception = (cp0.Cause >> 2) & 0x1f;
+    const bool busError = (exception == 7) && (cp0.EPC == oldPC + 4);
+    const bool faulted = ((vector == 0x80) || (vector == 0x1fc00180)) && (exception != 0) &&
+                         ((cp0.EPC == oldPC) || (cp0.EPC == oldPC - 4) || busError) && !isJALR;
+    if (!faulted) checkGprMask(gprsWrittenBy(oldCode), BreakpointType::GprWrite, oldPC);
 }
 
 std::string PCSX::Debug::generateFlowIDC() {
@@ -539,6 +911,11 @@ std::string PCSX::Debug::generateMarkIDC() {
 }
 
 std::string PCSX::Debug::Breakpoint::name() const {
+    if (isRegister(m_type)) {
+        return fmt::format("{}{}::{}::{} ({})", isCop0(m_type) ? "cop0 " : "",
+                           isCop0(m_type) ? cop0RegisterName(address()) : gprName(address()),
+                           s_breakpoint_type_names[unsigned(m_type)](), width(), m_source);
+    }
     return fmt::format("{:08x}::{}::{} ({})", address() | base(), s_breakpoint_type_names[unsigned(m_type)](), width(),
                        m_source);
 }
@@ -579,5 +956,6 @@ void PCSX::Debug::stepOut() {
 void PCSX::Debug::updatedPC(uint32_t pc) {
     IO<File> memFile = g_emulator->m_mem->getMemoryAsFile();
     uint32_t code = memFile->readAt<uint32_t>(pc);
-    process(pc, pc, code, code, false);
+    // Nothing ran at the old pc: 0 is a nop.
+    process(pc, pc, 0, code, false);
 }

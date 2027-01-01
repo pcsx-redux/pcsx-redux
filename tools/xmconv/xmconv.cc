@@ -32,6 +32,7 @@ int main(int argc, char** argv) {
     args::ValueFlag<std::string> samplesFlag(parser, "samples", "", {"s"});
     args::ValueFlag<unsigned> amplificationFlag(parser, "amplification", "", {"a"});
     args::Flag fitFlag(parser, "fit", "", {"f"});
+    args::ValueFlag<unsigned> memoryFlag(parser, "memory", "", {"m"});
     args::Flag helpFlag(parser, "help", "", {"h"});
     args::PositionalList<std::string> inputsList(parser, "inputs", "");
     PCSX::ToolArgs::parse(parser, argc, argv);
@@ -47,10 +48,12 @@ https://github.com/grumpycoders/pcsx-redux/tree/main/tools/xmconv/
     const auto inputs = args::get(inputsList);
     const bool asksForHelp = args::get(helpFlag);
     const bool fit = args::get(fitFlag);
+    const PCSX::XMConvert::Options defaults;
+    const auto memory = PCSX::ToolArgs::get(memoryFlag).value_or(defaults.spuMemory);
     const auto amplification = PCSX::ToolArgs::get(amplificationFlag).value_or(224);
     if (asksForHelp || inputs.size() != 1 || !output.has_value() || !samplesFile.has_value()) {
         fmt::print(R"(
-Usage: {} input.xm|input.mod [-h] [-a amp] [-f] -o output.xmp -s output.smp
+Usage: {} input.xm|input.mod [-h] [-a amp] [-f] [-m bytes] -o output.xmp -s output.smp
   input.xm          mandatory: the input FastTracker 2 module, or a ProTracker-family .mod,
                     which plays with FastTracker 2 effect semantics
   -o output.xmp     mandatory: the song file (patterns, instruments, sample headers)
@@ -59,6 +62,8 @@ Usage: {} input.xm|input.mod [-h] [-a amp] [-f] -o output.xmp -s output.smp
                     leaves headroom for ADPCM overshoot on full-scale samples.
   -f                optional: if the samples don't fit in SPU memory, halve the
                     sample rate of the largest samples until they do.
+  -m bytes          optional: how much SPU memory the samples may take. Defaults to
+                    520176, all of it above the SPU's own buffers.
   -h                displays this help information and exit.
 )",
                    argv[0]);
@@ -73,7 +78,7 @@ Usage: {} input.xm|input.mod [-h] [-a amp] [-f] -o output.xmp -s output.smp
     PCSX::IO<PCSX::File> samples(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     PCSX::IO<PCSX::File> song(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
     const auto print = [](std::string_view text) { fmt::print("{}", text); };
-    if (!PCSX::XMConvert::convert(file, inputs[0], song, samples, {amplification, fit, print})) return -1;
+    if (!PCSX::XMConvert::convert(file, inputs[0], song, samples, {amplification, fit, print, memory})) return -1;
     if (!PCSX::ToolOutput::write(samplesFile.value(), samples.asA<PCSX::BufferFile>())) return -1;
     if (!PCSX::ToolOutput::write(output.value(), song.asA<PCSX::BufferFile>())) return -1;
     fmt::print("All done, files {} and {} written out.\n", output.value(), samplesFile.value());

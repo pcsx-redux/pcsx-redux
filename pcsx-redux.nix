@@ -106,8 +106,8 @@ let
     ({
       owner = "rixnobis";
       repo = "cueparser";
-      rev = "9eacf51e56ff98dc5c9f53fbe55869abbddf156c";
-      hash = "sha256-Ek4gXKwuMFfDt5prrDLYD0pHMaiRMYyiyXurg2H0g6c=";
+      rev = "a377857da2b324be6c95e1b62d1d79f6a136406f";
+      hash = "sha256-x11Xiz/AbX5gi/zZhABbk73rY+6a5j5TVY59vam/ptQ=";
     })
     ({
       owner = "ArthurSonzogni";
@@ -121,8 +121,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "nugget";
-      rev = "40b0364f402631f7810dd6f39d5617c32cb8220a";
-      hash = "sha256-cCzbNqEjXJQ/YgMa5s56KxNK9OL3vejcYS3UTSeX200=";
+      rev = "3e537c1d05520049582cd2b07c628f5c7d96d2d0";
+      hash = "sha256-cRPK2Ji0C9pL/93fp5tXU8tkZwEgWPs7nKzL1O4foQE=";
       dest = "src/mips";
     })
     ({
@@ -134,8 +134,8 @@ let
     ({
       owner = "pcsx-redux";
       repo = "pocketstation";
-      rev = "a521a555a11b1122dbbf543b9e21e3dce2e122e2";
-      hash = "sha256-CCOIf+nrS0CYEYvvE5sqgLpMJjJMZHUTDvrIGxo91OU=";
+      rev = "2d0fd6d2110ed543e1a60202d143e0405b3b5a75";
+      hash = "sha256-jma+fXR3a1V1D7kNBTEEMrLgrnCvh/M90IzeLZCpKgY=";
       dest = "src/pocketstation";
     })
   ] ++ lib.optional stdenv.hostPlatform.isAarch {

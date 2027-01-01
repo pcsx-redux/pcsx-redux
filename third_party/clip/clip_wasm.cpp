@@ -4,19 +4,17 @@
 // This source file is distributed under MIT license,
 // please read LICENSE.txt for more information.
 
-// A browser has no synchronous clipboard: the Async Clipboard API cannot be
-// read from inside a blocking call, and clip's interface is synchronous
-// throughout. So this backend is a process-local clipboard - copy and paste
-// work within the application, and nothing crosses to the host.
-//
-// That is deliberately NOT a silent no-op. It does exactly what it claims for
-// every operation the app performs on itself; what is missing is host
-// integration, which needs an async path clip does not have. Extending this
-// file with an emscripten_run_script bridge for set_data is the obvious next
-// step if one-way copy-to-host is wanted.
+// A browser has no synchronous clipboard, and clip's interface is synchronous
+// throughout. So this backend keeps a clipboard of its own, and the page
+// carries text and images across: Module.pcsxCopy() gets what is copied here,
+// and the page calls pcsxPaste() with the text of a paste, which it only sees
+// when the user pastes.
 
 #ifdef __EMSCRIPTEN__
 
+#include <emscripten/emscripten.h>
+
+#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
@@ -64,6 +62,12 @@ bool lock::impl::is_convertible(format f) const {
 
 bool lock::impl::set_data(format f, const char* buf, size_t len) {
   board().data[f].assign(buf, buf + len);
+  if (f == text_format()) {
+    // The readers want the terminator, which the length of a text doesn't count.
+    const std::string text(buf, strnlen(buf, len));
+    board().data[f].assign(text.c_str(), text.c_str() + text.size() + 1);
+    EM_ASM({ Module["pcsxCopy"]?.("text/plain", UTF8ToString($0)); }, text.c_str());
+  }
   return true;
 }
 
@@ -88,6 +92,10 @@ bool lock::impl::set_image(const image& image) {
   board().img = image;
   board().spec = image.spec();
   board().has_image = true;
+  std::vector<uint8_t> png;
+  if (image.export_to_png(png)) {
+    EM_ASM({ Module["pcsxCopy"]?.("image/png", HEAPU8.slice($0, $0 + $1)); }, png.data(), png.size());
+  }
   return true;
 }
 
@@ -111,5 +119,12 @@ format register_format(const std::string& name) {
 }
 
 }  // namespace clip
+
+extern "C" EMSCRIPTEN_KEEPALIVE void pcsxPaste(const char* text) {
+  auto& data = clip::board().data;
+  data.clear();
+  data[clip::text_format()].assign(text, text + strlen(text) + 1);
+  clip::board().has_image = false;
+}
 
 #endif
