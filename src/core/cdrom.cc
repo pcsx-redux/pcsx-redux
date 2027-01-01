@@ -230,6 +230,10 @@ class CDRomImpl final : public PCSX::CDRom {
         if (m_readingState == ReadingState::Seeking) {
             auto seekType = m_readingType == ReadingType::Play ? SeekType::CDDA : SeekType::DATA;
             auto seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, seekType, true);
+            // The seek of a read that interrupts another one shows up sooner, but the sector doesn't come sooner.
+            if ((m_readingType != ReadingType::Play) && (m_status == Status::ReadingData)) {
+                seekDelay += c_seekStart - c_seekStartReading;
+            }
             m_status = Status::Seeking;
             if (m_speedChanged) {
                 m_speedChanged = false;
@@ -1226,6 +1230,10 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     enum class SeekType { DATA, CDDA };
+    // From a command to its seek bit, with the drive at rest and in the middle of a read (1 to 9 ms). SCPH-7001 and
+    // SCPH-9002.
+    static constexpr std::chrono::nanoseconds c_seekStart = 20ms;
+    static constexpr std::chrono::nanoseconds c_seekStartReading = 5ms;
 
     // The off-disc and data-into-audio cases are error timeouts and stay fixed; only a seek that
     // reaches its target gets jitter.
@@ -1609,12 +1617,15 @@ class CDRomImpl final : public PCSX::CDRom {
         abandonStall();
         m_invalidLocL = true;
         m_strictReadStartCycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
-        m_status = Status::Idle;
+        // In the middle of a read, the acknowledge still has the read bit, and so does GetStat until the seek begins
+        // starts, with no more sectors. Otherwise both are 02 until then.
+        const bool wasReading = (m_status == Status::ReadingData) && (m_readingState == ReadingState::None);
+        if (!wasReading) m_status = Status::Idle;
         m_readingType = ReadingType::Normal;
         QueueElement response;
         response.pushPayloadData(getStatus());
         maybeTriggerIRQ(Cause::Acknowledge, response);
-        scheduleRead(20ms + spinUp());
+        scheduleRead((wasReading ? c_seekStartReading : c_seekStart) + spinUp());
         maybeScheduleNextCommand();
         m_readingState = ReadingState::Seeking;
         return false;
@@ -1789,7 +1800,8 @@ class CDRomImpl final : public PCSX::CDRom {
                 std::chrono::nanoseconds sinceLast = 0ns;
                 const auto &regs = PCSX::g_emulator->m_cpu->m_regs;
                 const unsigned read = static_cast<unsigned>(PCSX::Schedule::CDREAD);
-                if ((m_status == Status::ReadingData) && (regs.scheduleMask & (1 << read))) {
+                if ((m_status == Status::ReadingData) && (m_readingState == ReadingState::None) &&
+                    (regs.scheduleMask & (1 << read))) {
                     const uint64_t next = regs.scheduleTargets[read];
                     const std::chrono::nanoseconds left =
                         next > regs.cycle ? regs.getFutureTime(uint32_t(next)) : std::chrono::nanoseconds(0ns);
