@@ -1579,12 +1579,13 @@ class CDRomImpl final : public PCSX::CDRom {
             maybeScheduleNextCommand();
             return false;
         }
-        // With no new Setloc, a read after Pause resumes one sector before the last one delivered,
-        // not at the old Setloc target. SCPH-9002: 00:02:20 after 00:02:21, four runs out of four.
+        // With no new Setloc, a read after Pause resumes one sector before the last one the head went over (see
+        // cdlPause), but never before the sector the previous read started from (SCPH-7001 and SCPH-9002).
         if (!setLocPending && m_sectorReadSinceSeek) {
-            m_seekPosition = m_currentPosition;
-            --m_seekPosition;
-            --m_seekPosition;
+            auto resume = m_currentPosition;
+            --resume;
+            --resume;
+            if (resume >= m_seekPosition) m_seekPosition = resume;
         }
         resetXA();
         abandonStall();
@@ -1762,14 +1763,26 @@ class CDRomImpl final : public PCSX::CDRom {
             if (m_status == Status::Idle) {
                 schedule(200us);
             } else {
-                // Pause completes 8 sector periods after its INT3, or 5 when only one sector
-                // has been delivered since the read began. SCPH-7001 / SCPH-9002: 104-109 ms
-                // at 1x and 52-55 ms at 2x after two or more sectors, 64-69 ms and 32-35 ms
-                // after one (a CD-R at 1x sometimes takes a period or two more).
+                // Pause completes 8 sector periods after the last sector, or 5 1/2 when it was the only one
+                // since the read began. From about 2/5 of a period after a sector, the next one counts as the
+                // last: Pause takes that much longer, and a read with no new Setloc resumes one sector later.
+                // SCPH-7001 and SCPH-9002, at both speeds.
+                const std::chrono::nanoseconds period = m_speed == Speed::Simple ? 13333us : 6666us;
+                std::chrono::nanoseconds sinceLast = 0ns;
+                const auto &regs = PCSX::g_emulator->m_cpu->m_regs;
+                const unsigned read = static_cast<unsigned>(PCSX::Schedule::CDREAD);
+                if ((m_status == Status::ReadingData) && (regs.scheduleMask & (1 << read))) {
+                    const uint64_t next = regs.scheduleTargets[read];
+                    const std::chrono::nanoseconds left =
+                        next > regs.cycle ? regs.getFutureTime(uint32_t(next)) : std::chrono::nanoseconds(0ns);
+                    sinceLast = period - left;
+                    if (sinceLast > period * 5 / 12) {
+                        sinceLast = -left;
+                        m_currentPosition++;
+                    }
+                }
                 int32_t delivered = int32_t(m_currentPosition.toLBA()) - int32_t(m_seekPosition.toLBA());
-                auto periods = delivered == 1 ? 5 : 8;
-                auto period = m_speed == Speed::Simple ? 13333us : 6666us;
-                schedule(jitter(period * periods, 3));
+                schedule(jitter(delivered == 1 ? period * 11 / 2 : period * 8, 3) - sinceLast);
             }
             QueueElement response;
             response.pushPayloadData(getStatus());
