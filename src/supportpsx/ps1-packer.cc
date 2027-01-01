@@ -279,10 +279,17 @@ void PCSX::PS1Packer::pack(IO<File> src, IO<File> dest, uint32_t addr, uint32_t 
 
         // This goes to 0x40. This is our break handler,
         // which will prevent the shell from being memcpy()ed
-        // to 0x80030000, and run our code instead.
+        // to 0x80030000, and run our code instead. The break comes
+        // after the first write of the copy, which has damaged the
+        // first instruction there. That one is a nop, and we put it
+        // back. The kernel's variables start at 0x60.
         pushBytes(breakHandler, mtc0(Reg::R0, 7));
+        pushBytes(breakHandler, lui(Reg::K0, 0x8003));
+        pushBytes(breakHandler, nop());
+        pushBytes(breakHandler, sw(Reg::R0, 0, Reg::K0));
         pushBytes(breakHandler, jr(Reg::RA));
         pushBytes(breakHandler, rfe());
+        assert(breakHandler.size() <= 0x20);
 
         // This goes to 0x80030000. We just bootstrap our decompressed
         // binary in memory.
@@ -323,12 +330,27 @@ void PCSX::PS1Packer::pack(IO<File> src, IO<File> dest, uint32_t addr, uint32_t 
 
         // And reboot, leaving cop0's registers set to break
         // on writes to 0x80030000.
-        constexpr uint32_t partialReboot = 0xbfc00390;
+        // The reset code clears these registers one by one, and ends with
+        // Status and Cause:
+        //     mtc0  $0, $12
+        //     nop
+        //     mtc0  $0, $13
+        // That's at 0xbfc00388 in the retail kernels before 2.1, at
+        // 0xbfc00398 in the later ones, and it moves between builds of
+        // OpenBIOS. The write to Cause is the first one in all of these
+        // roms, so look for it, and go back two instructions.
+        constexpr uint32_t clearCause = mtc0(Reg::R0, 13);
+        pushBytes(dataOut, lui(Reg::T2, 0xbfc0));
+        pushBytes(dataOut, lui(Reg::T1, clearCause >> 16));
+        pushBytes(dataOut, ori(Reg::T1, clearCause & 0xffff));
+        pushBytes(dataOut, lw(Reg::T0, 0, Reg::T2));
+        pushBytes(dataOut, addiu(Reg::T2, 4));
+        pushBytes(dataOut, bne(Reg::T0, Reg::T1, -12));
+        pushBytes(dataOut, addiu(Reg::RA, Reg::T2, -12));
 
-        pushBytes(dataOut, lui(Reg::RA, getHI(partialReboot)));
-        pushBytes(dataOut, addiu(Reg::RA, getLO(partialReboot)));
-
-        pushBytes(dataOut, lui(Reg::T0, 0b1100101010000000));
+        // The shell is copied through kseg0, and a break on that half of
+        // the address space needs its own bit.
+        pushBytes(dataOut, lui(Reg::T0, 0b1110101010000000));
         pushBytes(dataOut, lui(Reg::T1, 0x8003));
         pushBytes(dataOut, li(Reg::T2, -1));
         pushBytes(dataOut, mtc0(Reg::R0, 7));
@@ -337,9 +359,9 @@ void PCSX::PS1Packer::pack(IO<File> src, IO<File> dest, uint32_t addr, uint32_t 
         pushBytes(dataOut, mtc0(Reg::T0, 7));
 
         // Call A0:44 - FlushCache, after mangling $ra to
-        // almost be the address of the start of the bios,
-        // skipping over SBUS settings, and the resetting
-        // of all the cop0 registers.
+        // be in the reset code of the bios, skipping over
+        // the SBUS settings, and the resetting of cop0's
+        // debug registers.
         pushBytes(dataOut, jr(Reg::S0));
         pushBytes(dataOut, li(Reg::T1, 0x44));
     } else if (options.nokernel) {
