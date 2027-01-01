@@ -321,22 +321,21 @@ auto PCSX::Widgets::GPULogger::getOutputMapping(PCSX::GPULogger* logger) -> Outp
     const bool depth24 = display.info.depth == GPU::CtrlDisplayMode::CD_24BITS;
     OutputMapping map{float(display.start.x()), float(display.start.y()), display.size.x() * (depth24 ? 1.5f : 1.0f),
                       float(display.size.y())};
+    const auto area = logger->gpu()->drawingArea();
     bool useDrawing = m_outputMap == OutputMap::Drawing;
     if (m_outputMap == OutputMap::Auto) {
         // The drawing area end is inclusive.
-        const float x0 = logger->m_drawingAreaX0, y0 = logger->m_drawingAreaY0;
-        const float x1 = logger->m_drawingAreaX1 + 1.0f, y1 = logger->m_drawingAreaY1 + 1.0f;
-        const bool valid = (x1 > x0) && (y1 > y0);
+        const float x0 = area.x0, y0 = area.y0, x1 = area.x1 + 1.0f, y1 = area.y1 + 1.0f;
         // A display running past the right edge of VRAM wraps around to x = 0.
         auto overlapsAt = [&](float mx) {
             return (x0 < mx + map.w) && (mx < x1) && (y0 < map.y + map.h) && (map.y < y1);
         };
         const bool overlaps = overlapsAt(map.x) || overlapsAt(map.x - 1024.0f);
-        useDrawing = valid && !overlaps;
+        useDrawing = !area.empty() && !overlaps;
     }
     if (useDrawing) {
-        map.x = logger->m_drawingAreaX0;
-        map.y = logger->m_drawingAreaY0;
+        map.x = area.x0;
+        map.y = area.y0;
     }
     return map;
 }

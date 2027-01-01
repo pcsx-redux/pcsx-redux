@@ -205,6 +205,19 @@ class GPU {
     uint32_t getDrawingEndRaw() const { return m_drawingEndRaw; }
     uint32_t getDrawingOffsetRaw() const { return m_drawingOffsetRaw; }
 
+    // Polygons, lines and rectangles are clipped to this area, set with GP0(E3h) and GP0(E4h). Both corners are
+    // inside it, and it's empty if it ends before it starts.
+    struct DrawingArea {
+        uint16_t x0 = 0, y0 = 0, x1 = 1023, y1 = 1023;
+        bool empty() const { return (x1 < x0) || (y1 < y0); }
+        bool contains(unsigned x, unsigned y) const { return (x >= x0) && (x <= x1) && (y >= y0) && (y <= y1); }
+    };
+    DrawingArea drawingArea() const {
+        const auto x = [](uint32_t raw) { return uint16_t(raw & c_Coord10Mask); };
+        const auto y = [](uint32_t raw) { return uint16_t((raw >> c_DrawingAreaYShift) & c_Coord10Mask); };
+        return {x(m_envRaw[3]), y(m_envRaw[3]), x(m_envRaw[4]), y(m_envRaw[4])};
+    }
+
     bool m_showCfg = false;
     bool m_showDebug = false;
     virtual bool configure() = 0;
@@ -422,6 +435,7 @@ class GPU {
               pc(other.pc),
               origin(other.origin),
               field(other.field),
+              area(other.area),
               enabled(other.enabled),
               highlight(other.highlight) {}
         Logged &operator=(const Logged &other) {
@@ -432,6 +446,7 @@ class GPU {
             pc = other.pc;
             origin = other.origin;
             field = other.field;
+            area = other.area;
             enabled = other.enabled;
             highlight = other.highlight;
             overlay.reset();
@@ -496,6 +511,9 @@ class GPU {
         // GPUSTAT.31 when the command was logged in NTSC 480i, where the renderers skip the rows of that field.
         // -1 in the other modes.
         int8_t field = -1;
+        // The drawing area a polygon, line or rectangle was sent with. The other commands ignore it, and keep all of
+        // VRAM here.
+        DrawingArea area;
 
         bool enabled = true;
         bool highlight = false;
@@ -517,9 +535,11 @@ class GPU {
             return (std::abs(x2 - x1) >= 1024) || (std::abs(y2 - y1) >= 512);
         }
         // The pixel address wraps modulo 2048 on both axes, and vertex plus offset sums range over
-        // -2048..2046, so VRAM pixel x, y is also reached by a primitive covering x - 2048 or y - 2048.
+        // -2048..2046, so VRAM pixel x, y is also reached by a primitive covering x - 2048 or y - 2048. The clip to
+        // the drawing area comes after the wrap.
         template <typename Test>
-        static bool isInsideWrapped(unsigned x, unsigned y, Test &&test) {
+        bool isInsideWrapped(unsigned x, unsigned y, Test &&test) const {
+            if (!area.contains(x, y)) return false;
             const int ix = int(x), iy = int(y);
             return test(ix, iy) || test(ix - 2048, iy) || test(ix, iy - 2048) || test(ix - 2048, iy - 2048);
         }
