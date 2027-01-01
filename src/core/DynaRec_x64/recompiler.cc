@@ -38,6 +38,7 @@ bool DynaRecCPU::Init() {
     // in a region of memory is REGION_SIZE / 4
     m_ramBlocks = new DynarecCallback[m_ramSize / 4];
     m_biosBlocks = new DynarecCallback[biosSize / 4];
+    m_blockWords = std::make_unique<uint8_t[]>(m_ramSize / 4);
     m_dummyBlocks = new DynarecCallback[0x10000 / 4];  // Allocate one page worth of dummy blocks
     m_uncachedEntries = new DynarecCallback[0x10000 / 4];
 
@@ -169,6 +170,7 @@ void DynaRecCPU::uncompileAll() {
     }
     m_uncachedBlocks.clear();
     m_links.clear();
+    forgetLines();
 }
 
 DynarecCallback DynaRecCPU::enterUncachedBlock() {
@@ -186,11 +188,51 @@ DynarecCallback DynaRecCPU::enterUncachedBlock() {
     return recompile(pc, false);
 }
 
+void DynaRecCPU::forgetLines() {
+    m_staleBlocks.clear();
+    std::ranges::fill(m_lineOwners, 0xffffffff);
+}
+
+bool DynaRecCPU::ownsItsLines(uint32_t index, bool overwritten) {
+    if (!m_blockWords[index] || !PCSX::g_emulator->m_mem->isiCacheEnabled()) return false;
+    const uint32_t start = index * 4;
+    for (uint32_t line = start & ~15; line < start + m_blockWords[index] * 4; line += 16) {
+        const uint32_t owner = m_lineOwners[(line >> 4) & 0xff];
+        if ((owner >= 0x800000) || (overwritten && !(owner & OVERWRITTEN))) return false;
+        // The blocks are the same for all mirrors of the RAM. A miss in the middle of a line leaves the words before it
+        // out, so the first word of the block has to be at or after the one that was missed.
+        if ((((owner & ~3) - line) & (m_ramSize - 1)) > (line < start ? start - line : 0)) return false;
+    }
+    return true;
+}
+
+// Something wrote to the start of this block.
+void DynaRecCPU::invalidateBlock(uint32_t index) {
+    DynarecCallback& block = m_ramBlocks[index];
+    if ((block == m_uncompiledBlock) || (block == m_enterStaleBlock)) return;
+    if (ownsItsLines(index, false)) {
+        const uint32_t end = (index + m_blockWords[index]) * 4;
+        for (uint32_t line = index * 4 & ~15; line < end; line += 16) m_lineOwners[(line >> 4) & 0xff] |= OVERWRITTEN;
+        m_staleBlocks[index] = block;
+        block = m_enterStaleBlock;
+    } else {
+        block = m_uncompiledBlock;
+    }
+}
+
+DynarecCallback DynaRecCPU::enterStaleBlock() {
+    const uint32_t pc = m_regs.pc & ~3;
+    const uint32_t index = getBlockPointer(pc) - m_ramBlocks;
+    if (ownsItsLines(index, true)) return m_staleBlocks.at(index);
+    return recompile(pc, false);
+}
+
 void DynaRecCPU::dropBlocks() {
     m_invalidateBlocks();
     std::fill_n(m_biosBlocks, 0x80000 / 4, m_uncompiledBlock);
     m_uncachedBlocks.clear();
     m_directAccessCompiled = false;
+    forgetLines();
 }
 
 void DynaRecCPU::flushCache() {
@@ -293,6 +335,14 @@ void DynaRecCPU::emitDispatcher() {
 
     loadThisPointer(arg1.cvt64());
     gen.callFunc(enterUncachedBlockWrapper);  // Returns pointer to the block's code
+    gen.jmp(rax);
+
+    // Code for entering a block whose code in RAM has changed since
+    gen.align(16);
+    m_enterStaleBlock = gen.getCurr<DynarecCallback>();
+
+    loadThisPointer(arg1.cvt64());
+    gen.callFunc(enterStaleBlockWrapper);  // Returns pointer to the block's code
     gen.jmp(rax);
 
     // Code for when the block we've jumped to is invalid. Goes on in the exception handler, or throws an error and
@@ -483,10 +533,33 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         }
     };
 
+    // Has the emitted code take the line of the i-cache this instruction is in.
+    uint32_t markedLine = 1;
+    bool jumpsInside = false;  // The block has the target of a branch in it
+    const auto markLine = [this, &markedLine](uint32_t pc) {
+        // KSEG1 doesn't go through the i-cache. The blocks of the BIOS are the same for all segments, and count.
+        if (m_uncachedBlock && ((pc >> 29) == 5)) return;
+        const uint32_t line = pc & 0x1ffffff0;
+        if (line == markedLine) return;
+        markedLine = line;
+        const auto offset = (uintptr_t)&m_lineOwners[(line >> 4) & 0xff] - (uintptr_t)this;
+        const uint32_t word = pc & 12;
+        Label cached;
+        gen.cmp(dword[contextPointer + offset], line);
+        gen.je(cached);
+        // Or the line is there from this word on at least, overwritten in RAM or not
+        gen.mov(eax, dword[contextPointer + offset]);
+        gen.sub(eax, line);
+        gen.cmp(eax, word | 3);
+        gen.jbe(cached);
+        gen.mov(dword[contextPointer + offset], line | word);
+        gen.L(cached);
+    };
+
     // Target of the branch whose delay slot is compiled next, when it is known at compile time.
     std::optional<uint32_t> slotBranchTarget;
 
-    const auto compileInstruction = [this, &count, &memory, &extra, &slotBranchTarget]() {
+    const auto compileInstruction = [this, &count, &memory, &extra, &slotBranchTarget, &markLine]() {
         m_inDelaySlot = m_nextIsDelaySlot;
         m_nextIsDelaySlot = false;
         m_slotBranchPC = m_nestedSlotBranchPC.value_or(m_pc - 4);
@@ -514,6 +587,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             return;
         }
         uint32_t code = m_regs.code = *ptr;
+        markLine(m_pc);
         if (m_uncachedBlock) m_uncachedBlock->words.emplace_back(m_pc, code);
         m_pc += 4;  // Increment recompiler PC
         count++;    // Increment instruction count
@@ -579,6 +653,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             const uint32_t firstTarget = *slotBranchTarget;
             const bool alwaysTaken = m_linkedPC.has_value();
             const uint32_t slotPC = m_pc;
+            jumpsInside = true;
             const auto savedLoads0 = m_delayedLoadInfo[0];
             const auto savedLoads1 = m_delayedLoadInfo[1];
             const auto savedCurrentLoad = m_currentDelayedLoad;
@@ -603,6 +678,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
             const uint32_t code = m_regs.code = *slotPtr;
             m_pc = firstTarget;
             count++;
+            markLine(slotPC);
             if (m_uncachedBlock) m_uncachedBlock->words.emplace_back(slotPC, code);
             if (((slotPC + 4) & 0xffc00000) == 0xbfc00000) extra++;
             m_instructionCount = count;
@@ -625,6 +701,7 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
 
             // Not taken: back to the state before the taken path and compile it the ordinary way.
             gen.L(notTaken);
+            markedLine = 1;
             m_delayedLoadInfo[0] = savedLoads0;
             m_delayedLoadInfo[1] = savedLoads1;
             m_currentDelayedLoad = savedCurrentLoad;
@@ -645,6 +722,11 @@ DynarecCallback DynaRecCPU::recompile(uint32_t pc, bool fullLoadDelayEmulation, 
         compileInstruction();
         processDelayedLoad();
         tickGTEWrites();
+    }
+
+    if (!m_uncachedBlock && (callback >= m_ramBlocks) && (callback < m_ramBlocks + m_ramSize / 4)) {
+        const uint32_t words = (m_pc - startingPC) / 4;
+        m_blockWords[callback - m_ramBlocks] = jumpsInside || (words > 255) ? 0 : words;
     }
 
     // A load in the last instruction before the end of a region has no next one to wait for.

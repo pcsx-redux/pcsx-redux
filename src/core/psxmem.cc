@@ -606,9 +606,13 @@ void PCSX::Memory::writeBIU(uint32_t value) {
     // The recompilers load constant RAM addresses straight from host memory, so the blocks compiled
     // before the data cache starts filling the scratchpad have to go.
     const bool startsFilling = biuDataCacheFills(value) && !biuDataCacheFills(m_BIU);
+    // And what they know of the i-cache's contents, when that goes on or off.
+    const bool iCacheSwitched = biuRunning(value) != biuRunning(m_BIU);
     m_BIU = value;
     m_biuWritten = true;
-    if (setLuts() || biuCacheMaintenance(value) || startsFilling) g_emulator->m_cpu->biuCacheFlush();
+    if (setLuts() || biuCacheMaintenance(value) || startsFilling || iCacheSwitched) {
+        g_emulator->m_cpu->biuCacheFlush();
+    }
 }
 
 template <typename T>

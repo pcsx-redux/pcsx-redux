@@ -118,6 +118,10 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
 
   private:
     uint64_t m_hostRegisterCache[16];  // An array to backup non-volatile regs temporarily
+    // The address of the word each line of the i-cache was last filled from, plus OVERWRITTEN once the RAM holds
+    // something else there. The blocks write it, so it has to be near.
+    static constexpr uint32_t OVERWRITTEN = 1;
+    uint32_t m_lineOwners[256];
 
     // The dispatcher has the address of this table in its code. A reset from a listener writes the dispatcher again
     // while it runs, and comes back to it, so the table stays where it is and the code stays the same.
@@ -138,6 +142,19 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     UncachedBlock* m_uncachedBlock = nullptr;  // The one being compiled, if any
     DynarecCallback* m_uncachedEntries;        // The LUT page of KSEG1 RAM and cartridges, full of m_enterUncachedBlock
     DynarecCallback m_enterUncachedBlock;
+
+    // The i-cache ignores stores and DMAs, so code that has run is still there after something overwrites it, until
+    // other code takes its lines. Formula One 2000 runs a stub once, unpacks a program over it, and jumps to the stub.
+    // So a store to the start of a block that owns all its lines sets the block aside here, by the index in
+    // m_ramBlocks, which then has m_enterStaleBlock.
+    std::unordered_map<uint32_t, DynarecCallback> m_staleBlocks;
+    // The size of each block in m_ramBlocks, 0 for one that is never set aside.
+    std::unique_ptr<uint8_t[]> m_blockWords;
+    DynarecCallback m_enterStaleBlock;
+    bool ownsItsLines(uint32_t index, bool overwritten);
+    void invalidateBlock(uint32_t index);
+    DynarecCallback enterStaleBlock();
+    void forgetLines();
 
     // Functions written in raw assembly
     DynarecCallback m_dispatcher;       // Pointer to our assembly dispatcher
@@ -341,7 +358,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
         uint32_t index = ((addr & 0x7fffff) >> 2) & mask;
         if (size > mapped) size = mapped;
         for (uint32_t i = 0; i < size; i++) {
-            for (uint32_t copy = index; copy < blockCount; copy += mapped) m_ramBlocks[copy] = m_uncompiledBlock;
+            for (uint32_t copy = index; copy < blockCount; copy += mapped) invalidateBlock(copy);
             index = (index + 1) & mask;
         }
     }
@@ -571,6 +588,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
 
     static void signalShellReached(DynaRecCPU* that);
     static DynarecCallback enterUncachedBlockWrapper(DynaRecCPU* that) { return that->enterUncachedBlock(); }
+    static DynarecCallback enterStaleBlockWrapper(DynaRecCPU* that) { return that->enterStaleBlock(); }
     static DynarecCallback recRecompileWrapper(DynaRecCPU* that, bool fullLoadDelayEmulation) {
         return that->recompile(that->m_regs.pc, fullLoadDelayEmulation);
     }
