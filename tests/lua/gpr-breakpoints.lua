@@ -25,8 +25,40 @@ local DATA = 0x80110000
 local VECTOR = 0x80000080
 
 local NAMES = {
-    [0] = 'r0', 'at', 'v0', 'v1', 'a0', 'a1', 'a2', 'a3', 't0', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 's0', 's1',
-    's2', 's3', 's4', 's5', 's6', 's7', 't8', 't9', 'k0', 'k1', 'gp', 'sp', 'fp', 'ra', 'lo', 'hi',
+    [0] = 'r0',
+    'at',
+    'v0',
+    'v1',
+    'a0',
+    'a1',
+    'a2',
+    'a3',
+    't0',
+    't1',
+    't2',
+    't3',
+    't4',
+    't5',
+    't6',
+    't7',
+    's0',
+    's1',
+    's2',
+    's3',
+    's4',
+    's5',
+    's6',
+    's7',
+    't8',
+    't9',
+    'k0',
+    'k1',
+    'gp',
+    'sp',
+    'fp',
+    'ra',
+    'lo',
+    'hi',
 }
 local T0, T1, RA = 8, 9, 31
 
@@ -90,49 +122,22 @@ end
 -- Every instruction, with the registers it reads and the ones it writes.
 local function instructions()
     local list = {
-        { 'sll $t0, $t1, 3', 't1', 't0' },
-        { 'srl $t0, $t1, 3', 't1', 't0' },
-        { 'sra $t0, $t1, 3', 't1', 't0' },
-        { 'sllv $t0, $t1, $t2', 't1 t2', 't0' },
-        { 'srlv $t0, $t1, $t2', 't1 t2', 't0' },
-        { 'srav $t0, $t1, $t2', 't1 t2', 't0' },
-        { 'mfhi $t0', 'hi', 't0' },
-        { 'mthi $t0', 't0', 'hi' },
-        { 'mflo $t0', 'lo', 't0' },
-        { 'mtlo $t0', 't0', 'lo' },
-        { 'mult $t0, $t1', 't0 t1', 'lo hi' },
-        { 'multu $t0, $t1', 't0 t1', 'lo hi' },
-        { 'div $t0, $t1', 't0 t1', 'lo hi' },
-        { 'divu $t0, $t1', 't0 t1', 'lo hi' },
-        { 'lui $t0, 0x1234', '', 't0' },
-        { 'beq $t0, $t1, 4', 't0 t1', '' },
-        { 'bne $t0, $t1, 4', 't0 t1', '' },
-        { 'blez $t0, 4', 't0', '' },
-        { 'bgtz $t0, 4', 't0', '' },
-        { 'bltz $t0, 4', 't0', '' },
-        { 'bgez $t0, 4', 't0', '' },
-        -- bltzal is not taken, and still links.
-        { 'bltzal $t0, 4', 't0', 'ra' },
-        { 'bgezal $t0, 4', 't0', 'ra' },
-        { string.format('jal 0x%x', seg(CODE + 12)), '', 'ra' },
-        { 'jr $s0', 's0', '' },
-        { 'jalr $s0', 's0', 'ra' },
-        { 'mfc0 $t0, $sr', '', 't0' },
-        { 'mtc0 $t0, $bpc', 't0', '' },
+        { 'sll $t0, $t1, 3', 't1', 't0' }, { 'srl $t0, $t1, 3', 't1', 't0' }, { 'sra $t0, $t1, 3', 't1', 't0' },
+        { 'sllv $t0, $t1, $t2', 't1 t2', 't0' }, { 'srlv $t0, $t1, $t2', 't1 t2', 't0' },
+        { 'srav $t0, $t1, $t2', 't1 t2', 't0' }, { 'mfhi $t0', 'hi', 't0' }, { 'mthi $t0', 't0', 'hi' },
+        { 'mflo $t0', 'lo', 't0' }, { 'mtlo $t0', 't0', 'lo' }, { 'mult $t0, $t1', 't0 t1', 'lo hi' },
+        { 'multu $t0, $t1', 't0 t1', 'lo hi' }, { 'div $t0, $t1', 't0 t1', 'lo hi' },
+        { 'divu $t0, $t1', 't0 t1', 'lo hi' }, { 'lui $t0, 0x1234', '', 't0' }, { 'beq $t0, $t1, 4', 't0 t1', '' },
+        { 'bne $t0, $t1, 4', 't0 t1', '' }, { 'blez $t0, 4', 't0', '' }, { 'bgtz $t0, 4', 't0', '' },
+        { 'bltz $t0, 4', 't0', '' }, { 'bgez $t0, 4', 't0', '' }, -- bltzal is not taken, and still links.
+        { 'bltzal $t0, 4', 't0', 'ra' }, { 'bgezal $t0, 4', 't0', 'ra' },
+        { string.format('jal 0x%x', seg(CODE + 12)), '', 'ra' }, { 'jr $s0', 's0', '' }, { 'jalr $s0', 's0', 'ra' },
+        { 'mfc0 $t0, $sr', '', 't0' }, { 'mtc0 $t0, $bpc', 't0', '' },
         -- As words: blez and bgtz with an rt, then mfc0 and mtc0 of register 16, which do nothing.
-        { 0x19090004, 't0 t1', '' },
-        { 0x1d090004, 't0 t1', '' },
-        { 0x40088000, '', '' },
-        { 0x40888000, '', '' },
-        { 'mfc2 $t0, 1', '', 't0' },
-        { 'cfc2 $t0, 1', '', 't0' },
-        { 'mtc2 $t0, 1', 't0', '' },
-        { 'ctc2 $t0, 1', 't0', '' },
-        { 'lwc2 1, 0($s1)', 's1', '' },
-        { 'swc2 1, 0($s1)', 's1', '' },
-        { 'nop', '', '' },
-        { 'addiu $zero, $t0, 1', 't0', '' },
-        { 'addu $t0, $zero, $zero', '', 't0' },
+        { 0x19090004, 't0 t1', '' }, { 0x1d090004, 't0 t1', '' }, { 0x40088000, '', '' }, { 0x40888000, '', '' },
+        { 'mfc2 $t0, 1', '', 't0' }, { 'cfc2 $t0, 1', '', 't0' }, { 'mtc2 $t0, 1', 't0', '' },
+        { 'ctc2 $t0, 1', 't0', '' }, { 'lwc2 1, 0($s1)', 's1', '' }, { 'swc2 1, 0($s1)', 's1', '' }, { 'nop', '', '' },
+        { 'addiu $zero, $t0, 1', 't0', '' }, { 'addu $t0, $zero, $zero', '', 't0' },
         { 'addu $t0, $t0, $t0', 't0', 't0' },
     }
     for _, op in ipairs({ 'add', 'addu', 'sub', 'subu', 'and', 'or', 'xor', 'nor', 'slt', 'sltu' }) do
@@ -141,9 +146,7 @@ local function instructions()
     for _, op in ipairs({ 'addi', 'addiu', 'slti', 'sltiu', 'andi', 'ori', 'xori' }) do
         list[#list + 1] = { op .. ' $t0, $t1, 5', 't1', 't0' }
     end
-    for _, op in ipairs({ 'lb', 'lh', 'lw', 'lbu', 'lhu' }) do
-        list[#list + 1] = { op .. ' $t0, 0($s1)', 's1', 't0' }
-    end
+    for _, op in ipairs({ 'lb', 'lh', 'lw', 'lbu', 'lhu' }) do list[#list + 1] = { op .. ' $t0, 0($s1)', 's1', 't0' } end
     -- These two merge into the register.
     list[#list + 1] = { 'lwl $t0, 1($s1)', 's1 t0', 't0' }
     list[#list + 1] = { 'lwr $t0, 1($s1)', 's1 t0', 't0' }
@@ -178,9 +181,7 @@ function TestGprBreakpoints:test_every_instruction()
         -- among the nops.
         asm(CODE - 4, 'nop\n%s\nnop\nnop\nnop\nnop\nnop\nnop\nnop\nj 0x%x\nnop',
             type(code) == 'string' and code or 'nop', seg(CODE + 32))
-        if type(code) == 'number' then
-            ffi.cast('uint32_t*', PCSX.getMemPtr() + (CODE - 0x80000000))[0] = code
-        end
+        if type(code) == 'number' then ffi.cast('uint32_t*', PCSX.getMemPtr() + (CODE - 0x80000000))[0] = code end
         PCSX.invalidateCache()
         for i = 1, 31 do regs.GPR.r[i] = i end
         regs.GPR.n.s0 = CODE + 12
@@ -246,8 +247,7 @@ function TestGprBreakpoints:test_load_and_its_delay_slot()
     reads:remove()
     writes:remove()
     lu.assertEquals(causes, {
-        string.format('write t0 = 11111111 at %08x', CODE + 4),
-        string.format('read t0 = 00000055 at %08x', CODE + 8),
+        string.format('write t0 = 11111111 at %08x', CODE + 4), string.format('read t0 = 00000055 at %08x', CODE + 8),
         string.format('read t0 = 11111111 at %08x', CODE + 12),
     })
 end
@@ -277,10 +277,8 @@ function TestGprBreakpoints:test_unaligned_load()
     reads:remove()
     writes:remove()
     lu.assertEquals(causes, {
-        string.format('read t0 = 55667788 at %08x', CODE + 4),
-        string.format('write t0 = 14667788 at %08x', CODE + 4),
-        string.format('read t0 = 14667788 at %08x', CODE + 8),
-        string.format('write t0 = 14131211 at %08x', CODE + 8),
+        string.format('read t0 = 55667788 at %08x', CODE + 4), string.format('write t0 = 14667788 at %08x', CODE + 4),
+        string.format('read t0 = 14667788 at %08x', CODE + 8), string.format('write t0 = 14131211 at %08x', CODE + 8),
     })
     lu.assertEquals(regs.GPR.n.t0, 0x14131211)
 end
@@ -324,11 +322,8 @@ function TestGprBreakpoints:test_faulting_instructions_write_nothing()
     local regs = PCSX.getRegisters()
     -- The same two without the fault do write. A jalr links, then faults on its target.
     for _, entry in ipairs({
-        { 'lw $t0, 1($s1)', T0, true },
-        { 'lw $t0, 4($s1)', T0, false },
-        { 'add $t0, $t1, $t1', T0, true },
-        { 'addu $t0, $t1, $t1', T0, false },
-        { 'jalr $t3', RA, false },
+        { 'lw $t0, 1($s1)', T0, true }, { 'lw $t0, 4($s1)', T0, false }, { 'add $t0, $t1, $t1', T0, true },
+        { 'addu $t0, $t1, $t1', T0, false }, { 'jalr $t3', RA, false },
         -- A data bus error. The handler goes on one instruction later.
         { 'lw $t0, 0($s2)\nnop', T0, true },
     }) do

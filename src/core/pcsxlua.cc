@@ -63,7 +63,7 @@ LuaBreakpoint* addBreakpoint(uint32_t address, PCSX::Debug::BreakpointType type,
                              bool (*invoker)(uint32_t address, unsigned width, const char* cause), const char* label) {
     // COP0 breakpoints are checked by the cpu cores directly, debugger or not.
     if (!PCSX::Debug::isCop0(type) && !PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDebugSettings>()
-                                            .get<PCSX::Emulator::DebugSettings::Debug>()) {
+                                           .get<PCSX::Emulator::DebugSettings::Debug>()) {
         PCSX::g_system->luaMessage(
             "Warning: the debugger is disabled, this breakpoint will not trigger until it is enabled (use -debugger)",
             false);

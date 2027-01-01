@@ -258,7 +258,13 @@ local defaultInvoker = noJit(function(address, width, cause)
 end)
 
 local validBpTypes = {
-    Exec = true, Read = true, Write = true, Cop0Read = true, Cop0Write = true, GprRead = true, GprWrite = true,
+    Exec = true,
+    Read = true,
+    Write = true,
+    Cop0Read = true,
+    Cop0Write = true,
+    GprRead = true,
+    GprWrite = true,
 }
 -- These watch registers, one by default.
 local registerBpTypes = { Cop0Read = true, Cop0Write = true, GprRead = true, GprWrite = true }

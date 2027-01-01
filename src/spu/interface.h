@@ -748,10 +748,10 @@ class impl final : public SPUInterface {
         // Its last sample again: whether it went to the repeat address, and AdpcmDecoder::loopBeforeFetch().
         bool jumped = false;
         uint32_t loopBefore = 0;
-        uint64_t readoutSteps = 0;    // samples walked from the envelope's first step on
-        bool ended = false;           // an end block without repeat stopped the voice
-        uint64_t endStep = 0;         // the first step that is 0 because of it
-        bool untracked = false;       // pitch-modulated since key-on, so the cursor is unknown
+        uint64_t readoutSteps = 0;  // samples walked from the envelope's first step on
+        bool ended = false;         // an end block without repeat stopped the voice
+        uint64_t endStep = 0;       // the first step that is 0 because of it
+        bool untracked = false;     // pitch-modulated since key-on, so the cursor is unknown
         // An address the voice does not take before this sample (isAddressLate).
         struct Late {
             uint64_t sample = UINT64_MAX;

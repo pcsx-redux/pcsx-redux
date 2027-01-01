@@ -90,7 +90,7 @@ PCSX.GUI.fileDialogsDownload = C.guiFileDialogsDownload()
 PCSX.GUI.createFileDialog = function(title, mode)
     if type(title) ~= 'string' then error 'PCSX.GUI.createFileDialog requires a title' end
     local dialog = C.guiCreateFileDialog(title, mode or 'open')
-    if dialog == nil then error("PCSX.GUI.createFileDialog: the mode is 'open', 'many' or 'save'") end
+    if dialog == nil then error('PCSX.GUI.createFileDialog: the mode is \'open\', \'many\' or \'save\'') end
     return {
         _wrapper = ffi.gc(dialog, C.guiDeleteFileDialog),
         open = function(self, name) C.guiOpenFileDialog(self._wrapper, name or '') end,

@@ -13,7 +13,6 @@
 --   You should have received a copy of the GNU General Public License
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
-
 local bytes = ffi.cast('uint8_t*', PCSX.getMemPtr())
 
 -- Selects port 1, sends a read command, and stores the five replies at 0x80110000.
