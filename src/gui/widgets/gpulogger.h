@@ -69,13 +69,26 @@ class GPULogger {
     void drawOverdrawHistory(PCSX::GPULogger* logger);
     void drawOverdrawCompare(const PCSX::GPULogger::OverdrawFrame& a, const PCSX::GPULogger::OverdrawFrame& b);
     void drawOrigin(GPU::Logged& logged);
-    void drawNode(PCSX::GPULogger* logger, GPU::Logged& logged, int n, NodeFlags& flags);
+    // A command of an earlier frame can't be replayed or edited.
+    void drawNode(PCSX::GPULogger* logger, GPU::Logged& logged, int n, NodeFlags& flags, bool earlier = false);
+    void drawEarlierNodes(PCSX::GPULogger* logger, NodeFlags& flags);
     void drawOutputOptions();
     // The VRAM rectangle the Output window image stands for, in 16 bits pixels.
     struct OutputMapping {
         float x, y, w, h;
+        bool contains(float px, float py) const {
+            // A display running past the right edge of VRAM wraps around to x = 0.
+            if (px < x) px += 1024.0f;
+            return (px >= x) && (px < x + w) && (py >= y) && (py < y + h);
+        }
     };
-    OutputMapping getOutputMapping(PCSX::GPULogger* logger);
+    struct OutputMappings {
+        // What the image shows, which the probe uses, and where the frame being drawn goes.
+        OutputMapping shown, drawn;
+        // Whether to outline the commands that drew the picture on screen, and not the frame being drawn.
+        bool pictureOnScreen;
+    };
+    OutputMappings getOutputMappings(PCSX::GPULogger* logger);
 
     bool m_replay = false;
     bool m_showOrigins = false;
@@ -105,7 +118,8 @@ class GPULogger {
     OutputOutlines m_outputOutlines = OutputOutlines::Off;
     // Display area: the image shows the VRAM area being displayed. Drawing area: the same spot of the buffer the
     // logged frame drew into, for double buffered games that display one buffer while drawing the other. Auto picks
-    // the drawing area when it does not overlap the displayed area.
+    // the drawing area when it does not overlap the displayed area and the log no longer has the commands that drew
+    // the picture on screen.
     enum class OutputMap { Auto, Display, Drawing };
     OutputMap m_outputMap = OutputMap::Auto;
     // Only compared against live nodes, never dereferenced: the list can change between two GUI frames.

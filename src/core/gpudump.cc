@@ -353,9 +353,10 @@ bool PCSX::GPUDumpPlayer::seek(uint64_t frame) {
         rewind();
         return true;
     }
-    // The logger keeps the commands of the last frame played, so the restart point is at most the
-    // frame before the target, and the target frame itself is always played.
-    auto it = m_snapshots.upper_bound(frame - 1);
+    // The logger keeps the commands of the last frame played, and those that drew the picture on screen, which
+    // can be several frames old. So the last frames up to the target are always played.
+    constexpr uint64_t c_playedFrames = 8;
+    auto it = m_snapshots.upper_bound(frame - std::min(frame, c_playedFrames));
     uint64_t from = 0;
     if (it != m_snapshots.begin()) from = std::prev(it)->first;
     if (m_frame >= frame || m_frame < from) {

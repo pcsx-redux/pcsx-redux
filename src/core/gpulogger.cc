@@ -314,7 +314,7 @@ void PCSX::GPULogger::setFrame(uint64_t frame) {
 void PCSX::GPULogger::dropFramesBefore(uint64_t frame) {
     bool dropped = false;
     for (auto i = m_list.begin(); (i != m_list.end()) && (i->frame < frame); i = m_list.begin()) {
-        delete &*i;
+        retire(&*i);
         dropped = true;
     }
     if (!dropped) return;
@@ -324,14 +324,65 @@ void PCSX::GPULogger::dropFramesBefore(uint64_t frame) {
     if (m_list.empty()) startNewFrame();
 }
 
+void PCSX::GPULogger::startNewPicture() {
+    // A move with nothing drawn since the last one, such as a shaking screen, still shows the same picture.
+    if (m_keepEarlier && (m_pictureFrames == 0)) return;
+    m_picture++;
+    m_pictureFrames = 0;
+    m_shownComplete = m_keepEarlier;
+    m_keepEarlier = true;
+    // The picture that was on screen is gone.
+    for (auto i = m_earlier.begin(); (i != m_earlier.end()) && (i->picture + 1 != m_picture); i = m_earlier.begin()) {
+        delete &*i;
+    }
+}
+
+void PCSX::GPULogger::retire(GPU::Logged* node) {
+    if (m_keepEarlier && node->draws && (node->picture + 1 >= m_picture)) {
+        // A highlight lasts for the logged frame.
+        node->highlight = false;
+        m_earlier.push_back(node);
+    } else {
+        delete node;
+    }
+}
+
+bool PCSX::GPULogger::hasPictureOnScreen() const {
+    if (!m_shownComplete) return false;
+    auto& display = gpu()->m_display;
+    const bool depth24 = display.info.depth == GPU::CtrlDisplayMode::CD_24BITS;
+    const int x = display.start.x(), y = display.start.y();
+    const int right = x + (depth24 ? display.size.x() * 3 / 2 : display.size.x()), bottom = y + display.size.y();
+    bool found = false;
+    for (auto list : {&m_earlier, &m_list}) {
+        for (const auto& node : *list) {
+            if (isOnScreen(node)) found = true;
+            // Fills and transfers keep all of VRAM as their area, and don't tell where the game draws.
+            if (!node.draws || (node.picture != m_picture) || node.area.unclipped()) continue;
+            // The display wraps around the right edge of VRAM.
+            const auto overlaps = [&](int dx) { return (node.area.x0 < right + dx) && (x + dx <= node.area.x1); };
+            if ((overlaps(0) || overlaps(-1024)) && (node.area.y0 < bottom) && (y <= node.area.y1)) return false;
+        }
+    }
+    return found;
+}
+
 void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin origin, uint32_t value, uint32_t length,
                                       OverdrawKind kind) {
     auto frame = m_frameCounter;
 
     bool gotNewFrame = std::exchange(m_pendingNewFrame, false);
     for (auto i = m_list.begin(); (i != m_list.end()) && (i->frame != frame); i = m_list.begin()) {
-        delete &*i;
+        retire(&*i);
         gotNewFrame = true;
+    }
+    node->picture = m_picture;
+    if (node->draws && ((m_pictureFrames == 0) || (m_lastPictureFrame != frame))) {
+        m_lastPictureFrame = frame;
+        if (++m_pictureFrames > c_maxPictureFrames) {
+            m_keepEarlier = false;
+            m_earlier.destroyAll();
+        }
     }
     // An empty list is a cleared log, which has no snapshot of its own frame yet.
     if (gotNewFrame || m_list.empty()) startNewFrame();
@@ -611,6 +662,15 @@ bool PCSX::GPULogger::saveFrame(const std::filesystem::path& path) {
     return (posix->closeChecked() == 0) && written;
 }
 
+void PCSX::GPULogger::addHighlighted(GPU::Logged::PixelOp op) {
+    for (auto list : {&m_earlier, &m_list}) {
+        for (auto& node : *list) {
+            if (!node.highlight) continue;
+            node.getVertices([this](auto v1, auto v2, auto v3) { addTri(v1, v2, v3); }, op);
+        }
+    }
+}
+
 void PCSX::GPULogger::highlight(GPU::Logged* node, bool only) {
     if (!m_hasFramebuffers) return;
 
@@ -628,14 +688,7 @@ void PCSX::GPULogger::highlight(GPU::Logged* node, bool only) {
     if (node) {
         node->getVertices([this](auto v1, auto v2, auto v3) { addTri(v1, v2, v3); }, GPU::Logged::PixelOp::WRITE);
     }
-    if (!only) {
-        for (auto& node : m_list) {
-            if (node.highlight) {
-                node.getVertices([this](auto v1, auto v2, auto v3) { addTri(v1, v2, v3); },
-                                 GPU::Logged::PixelOp::WRITE);
-            }
-        }
-    }
+    if (!only) addHighlighted(GPU::Logged::PixelOp::WRITE);
     flush();
 
     OpenGL::setViewport(m_readHighlightTex.width(), m_readHighlightTex.height());
@@ -645,13 +698,7 @@ void PCSX::GPULogger::highlight(GPU::Logged* node, bool only) {
     if (node) {
         node->getVertices([this](auto v1, auto v2, auto v3) { addTri(v1, v2, v3); }, GPU::Logged::PixelOp::READ);
     }
-    if (!only) {
-        for (auto& node : m_list) {
-            if (node.highlight) {
-                node.getVertices([this](auto v1, auto v2, auto v3) { addTri(v1, v2, v3); }, GPU::Logged::PixelOp::READ);
-            }
-        }
-    }
+    if (!only) addHighlighted(GPU::Logged::PixelOp::READ);
     flush();
 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldFBO);
