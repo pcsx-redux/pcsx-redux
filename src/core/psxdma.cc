@@ -347,6 +347,7 @@ void dma6(uint32_t madr, uint32_t bcr, uint32_t chcr) {
 
 #if 1
         scheduleGPUOTCDMAIRQ(size);
+        PCSX::g_emulator->m_cpu->startDMA(size + size / 16);  // all of it
 #else
         // Experimental burst dma transfer (0.333x max)
         scheduleGPUOTCDMAIRQ(size / 3);

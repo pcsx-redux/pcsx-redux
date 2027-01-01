@@ -309,6 +309,9 @@
     <ClCompile Include="..\..\..\tests\core\dma-ram-end.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\bus-timing-dma.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\gpu-dma-rates.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
