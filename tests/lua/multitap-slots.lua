@@ -14,7 +14,6 @@
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
-local bit = require 'bit'
 local ffi = require 'ffi'
 local pb = require 'pb'
 local protoc = require 'protoc'
@@ -22,68 +21,23 @@ local protoc = require 'protoc'
 assert(protoc.new():load(PCSX.getSaveStateProtoSchema(), 'savestate.proto'))
 pb.option('int64_as_string')
 
-local bytes = PCSX.getMemPtr()
+local sio = dofile('tests/lua/sio-send.lua')
 
 -- The pads in a multitap's slots B to D, with settings of their own and no host application: slot A a digital pad,
 -- B a digital one with cross pressed, C empty, D an analog one with start pressed.
 
 local BASE = 0x80110000
 
--- Sends the given bytes to port 1 through SIO0 and stores the replies at BASE. A -1 in the list drops and raises
--- the select line, which starts a new transfer. With goOn, they belong to the transfer that is under way.
-local function guestCode(send, goOn)
-    local lines = {}
-    local function asm(fmt, ...) lines[#lines + 1] = string.format(fmt, ...) end
-    asm('lui $t0, 0x1f80')
-    asm('lui $t3, 0x%x', bit.rshift(BASE, 16))
-    if not goOn then
-        asm('ori $t1, $zero, 0x40')
-        asm('sh $t1, 0x104a($t0)')
-    end
-    local n = 0
-    for _, b in ipairs(send) do
-        if b < 0 then
-            asm('sh $zero, 0x104a($t0)')
-            asm('ori $t1, $zero, 0x1003')
-            asm('sh $t1, 0x104a($t0)')
-        else
-            asm('ori $t1, $zero, 0x%x', b)
-            asm('sb $t1, 0x1040($t0)')
-            asm('lhu $t2, 0x1044($t0)')
-            asm('nop # load delay')
-            asm('andi $t2, $t2, 2')
-            asm('beq $t2, $zero, -4 # until the reply is in')
-            asm('nop')
-            asm('lbu $t2, 0x1040($t0)')
-            asm('nop')
-            asm('sb $t2, %d($t3)', n)
-            n = n + 1
-        end
-    end
-    asm('b -1')
-    asm('nop')
-    return table.concat(lines, '\n'), n
-end
-
+-- Sends the given bytes to port 1. With goOn, they belong to the transfer that is under way.
 local count
 local function plant(send, goOn)
-    local code
-    code, count = guestCode(send, goOn)
-    PCSX.Assembler.New():parse(code):compileToMemory(PCSX.getMemPtr(), 0x80100000, 0x80000000)
-    PCSX.invalidateCache()
-    PCSX.pauseEmulator()
-    local timer = luv.new_timer()
-    timer:start(1, 0, function()
-        timer:close()
-        PCSX.getRegisters().pc = 0x80100000
-        PCSX.resumeEmulator()
-    end)
+    count = 0
+    for _, b in ipairs(send) do if b >= 0 then count = count + 1 end end
+    sio.plant(send, BASE, not goOn)
 end
 
 local function check(what, expected)
-    local out = {}
-    for i = 1, count do out[i] = string.format('%02x', bytes[BASE - 0x80000000 + i - 1]) end
-    local got = table.concat(out, ' ')
+    local got = sio.replies(BASE, count)
     if got ~= expected then
         print(string.format('%s: [%s] expected [%s]', what, got, expected))
         PCSX.quit(1)
@@ -162,9 +116,7 @@ local steps = {
     function() plant(rest, true) end,
     function()
         -- What was cut short is gone, so the check after the load says something.
-        local out = {}
-        for i = 1, count do out[i] = string.format('%02x', bytes[BASE - 0x80000000 + i - 1]) end
-        if table.concat(out, ' ') == 'ff 80 80 80 80' then PCSX.quit(3) end
+        if sio.replies(BASE, count) == 'ff 80 80 80 80' then PCSX.quit(3) end
         PCSX.loadSaveState(state)
     end,
     function() plant(rest, true) end,
