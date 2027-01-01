@@ -230,6 +230,10 @@ class CDRomImpl final : public PCSX::CDRom {
         if (m_readingState == ReadingState::Seeking) {
             auto seekType = m_readingType == ReadingType::Play ? SeekType::CDDA : SeekType::DATA;
             auto seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, seekType, true);
+            // The seek of a read that interrupts another one shows up sooner, but the sector doesn't come sooner.
+            if ((m_readingType != ReadingType::Play) && (m_status == Status::ReadingData)) {
+                seekDelay += c_seekStart - c_seekStartReading;
+            }
             m_status = Status::Seeking;
             if (m_speedChanged) {
                 m_speedChanged = false;
@@ -278,6 +282,7 @@ class CDRomImpl final : public PCSX::CDRom {
                     memcpy(m_lastLocL, buffer, sizeof(m_lastLocL));
                     uint32_t size = 0;
                     bool passToData = true;
+                    bool notSetUp = false;
                     if ((buffer[3] == 2) && (m_realtime || m_subheaderFilter)) {
                         PCSX::IEC60908b::SubHeaders subHeaders;
                         subHeaders.fromBuffer(buffer + 4);
@@ -299,8 +304,16 @@ class CDRomImpl final : public PCSX::CDRom {
                                 }
                                 break;
                             case ReadSpan::S2328:
-                                size = 2328;
-                                memcpy(m_newestSector, buffer + 12, 2328);
+                                // Only Form 2 sectors are set up for transfer with this size. For the others the
+                                // data ready comes with bit 3 of the status set, and what was there before stays
+                                // (SCPH-9002).
+                                if ((buffer[3] == 2) && (buffer[6] & 0x20)) {
+                                    size = 2328;
+                                    memcpy(m_newestSector, buffer + 12, 2328);
+                                } else {
+                                    size = m_newestSectorSize;
+                                    notSetUp = true;
+                                }
                                 break;
                             case ReadSpan::S2340:
                                 size = 2340;
@@ -330,7 +343,7 @@ class CDRomImpl final : public PCSX::CDRom {
                     }
                     if (passToData) {
                         QueueElement ready;
-                        ready.pushPayloadData(getStatus());
+                        ready.pushPayloadData(getStatus() | (notSetUp ? 0x08 : 0));
                         maybeTriggerIRQ(Cause::DataReady, ready);
                     }
                     scheduleRead(readDelay);
@@ -1217,6 +1230,10 @@ class CDRomImpl final : public PCSX::CDRom {
     }
 
     enum class SeekType { DATA, CDDA };
+    // From a command to its seek bit, with the drive at rest and in the middle of a read (1 to 9 ms). SCPH-7001 and
+    // SCPH-9002.
+    static constexpr std::chrono::nanoseconds c_seekStart = 20ms;
+    static constexpr std::chrono::nanoseconds c_seekStartReading = 5ms;
 
     // The off-disc and data-into-audio cases are error timeouts and stay fixed; only a seek that
     // reaches its target gets jitter.
@@ -1300,6 +1317,14 @@ class CDRomImpl final : public PCSX::CDRom {
                 m_setLocPending = true;
             }
         }
+        // A Play sent again on the way to the same place leaves the seek in flight: SCPH-9002, Setmode, Setloc, Play
+        // and two Nops over and over, as K-1 Grand Prix (Europe) sends them, play after 65 ms.
+        if (m_setLocPending && (m_readingType == ReadingType::Play) &&
+            ((m_readingState == ReadingState::Seeking) ||
+             ((m_readingState == ReadingState::Reading) && (m_seekPosition.toLBA() == m_currentPosition.toLBA())))) {
+            m_setLocPending = false;
+            return false;
+        }
         abandonStall();
         m_readingType = ReadingType::Play;
         if (!m_setLocPending && !isSpinning()) {
@@ -1359,6 +1384,7 @@ class CDRomImpl final : public PCSX::CDRom {
 
     void startPlaying() {
         m_status = Status::PlayingCDDA;
+        m_invalidLocL = true;
         m_playTrack = 0;
         // A sector whose data ready never came doesn't come with a position report either.
         m_newestSectorSize = 0;
@@ -1579,22 +1605,27 @@ class CDRomImpl final : public PCSX::CDRom {
             maybeScheduleNextCommand();
             return false;
         }
-        // With no new Setloc, a read after Pause resumes one sector before the last one delivered,
-        // not at the old Setloc target. SCPH-9002: 00:02:20 after 00:02:21, four runs out of four.
+        // With no new Setloc, a read after Pause resumes one sector before the last one the head went over (see
+        // cdlPause), but never before the sector the previous read started from (SCPH-7001 and SCPH-9002).
         if (!setLocPending && m_sectorReadSinceSeek) {
-            m_seekPosition = m_currentPosition;
-            --m_seekPosition;
-            --m_seekPosition;
+            auto resume = m_currentPosition;
+            --resume;
+            --resume;
+            if (resume >= m_seekPosition) m_seekPosition = resume;
         }
         resetXA();
         abandonStall();
+        m_invalidLocL = true;
         m_strictReadStartCycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
-        m_status = Status::Idle;
+        // In the middle of a read, the acknowledge still has the read bit, and so does GetStat until the seek begins
+        // starts, with no more sectors. Otherwise both are 02 until then.
+        const bool wasReading = (m_status == Status::ReadingData) && (m_readingState == ReadingState::None);
+        if (!wasReading) m_status = Status::Idle;
         m_readingType = ReadingType::Normal;
         QueueElement response;
         response.pushPayloadData(getStatus());
         maybeTriggerIRQ(Cause::Acknowledge, response);
-        scheduleRead(20ms + spinUp());
+        scheduleRead((wasReading ? c_seekStartReading : c_seekStart) + spinUp());
         maybeScheduleNextCommand();
         m_readingState = ReadingState::Seeking;
         return false;
@@ -1654,7 +1685,6 @@ class CDRomImpl final : public PCSX::CDRom {
             m_status = Status::Idle;
             m_readingState = ReadingState::None;
             m_readingType = ReadingType::None;
-            m_invalidLocL = true;
             m_motorOn = false;
             return true;
         } else {
@@ -1762,21 +1792,33 @@ class CDRomImpl final : public PCSX::CDRom {
             if (m_status == Status::Idle) {
                 schedule(200us);
             } else {
-                // Pause completes 8 sector periods after its INT3, or 5 when only one sector
-                // has been delivered since the read began. SCPH-7001 / SCPH-9002: 104-109 ms
-                // at 1x and 52-55 ms at 2x after two or more sectors, 64-69 ms and 32-35 ms
-                // after one (a CD-R at 1x sometimes takes a period or two more).
+                // Pause completes 8 sector periods after the last sector, or 5 1/2 when it was the only one
+                // since the read began. From about 2/5 of a period after a sector, the next one counts as the
+                // last: Pause takes that much longer, and a read with no new Setloc resumes one sector later.
+                // SCPH-7001 and SCPH-9002, at both speeds.
+                const std::chrono::nanoseconds period = m_speed == Speed::Simple ? 13333us : 6666us;
+                std::chrono::nanoseconds sinceLast = 0ns;
+                const auto &regs = PCSX::g_emulator->m_cpu->m_regs;
+                const unsigned read = static_cast<unsigned>(PCSX::Schedule::CDREAD);
+                if ((m_status == Status::ReadingData) && (m_readingState == ReadingState::None) &&
+                    (regs.scheduleMask & (1 << read))) {
+                    const uint64_t next = regs.scheduleTargets[read];
+                    const std::chrono::nanoseconds left =
+                        next > regs.cycle ? regs.getFutureTime(uint32_t(next)) : std::chrono::nanoseconds(0ns);
+                    sinceLast = period - left;
+                    if (sinceLast > period * 5 / 12) {
+                        sinceLast = -left;
+                        m_currentPosition++;
+                    }
+                }
                 int32_t delivered = int32_t(m_currentPosition.toLBA()) - int32_t(m_seekPosition.toLBA());
-                auto periods = delivered == 1 ? 5 : 8;
-                auto period = m_speed == Speed::Simple ? 13333us : 6666us;
-                schedule(jitter(period * periods, 3));
+                schedule(jitter(delivered == 1 ? period * 11 / 2 : period * 8, 3) - sinceLast);
             }
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
             m_status = Status::Idle;
             m_readingState = ReadingState::None;
-            m_invalidLocL = true;
             return true;
         } else {
             QueueElement response;
@@ -1898,20 +1940,11 @@ class CDRomImpl final : public PCSX::CDRom {
                 m_speedChanged = true;
             }
         }
-        switch ((mode & 0x30) >> 4) {
-            case 0:
-                m_readSpan = ReadSpan::S2048;
-                break;
-            case 1:
-                m_readSpan = ReadSpan::S2328;
-                break;
-            case 2:
-                m_readSpan = ReadSpan::S2340;
-                break;
-            case 3:
-                PCSX::g_system->log(PCSX::LogClass::CDROM, "CD-Rom: unsupported mode: %02x\n", mode);
-                PCSX::g_system->pause();
-                break;
+        // Bit 4 overrides bit 5 (SCPH-9002).
+        if (mode & 0x10) {
+            m_readSpan = ReadSpan::S2328;
+        } else {
+            m_readSpan = (mode & 0x20) ? ReadSpan::S2340 : ReadSpan::S2048;
         }
         m_subheaderFilter = (mode & 0x08) != 0;
         bool realtime = (mode & 0x40) != 0;
@@ -1937,7 +1970,8 @@ class CDRomImpl final : public PCSX::CDRom {
         return false;
     }
 
-    // Command 16.
+    // Command 16. After a Pause or a Stop it still has the header of a sector near the last one (SCPH-7001 and
+    // SCPH-9002), which Star Ixiom and Ballerburg wait for.
     bool cdlGetLocL(const QueueElement &command, bool start) {
         if (m_invalidLocL) {
             maybeEnqueueError(1, 0x80);
@@ -1988,83 +2022,75 @@ class CDRomImpl final : public PCSX::CDRom {
         return false;
     }
 
-    // Command 21.
-    bool cdlSeekL(const QueueElement &command, bool start) {
+    // What SeekL and SeekP have in common: everything up to the end of the seek. Returns whether it isn't
+    // there yet.
+    bool stillSeeking(bool start, SeekType type) {
         m_readingState = ReadingState::None;
         m_setLocPending = false;
         if (start) {
             QueueElement response;
             response.pushPayloadData(getStatus());
             maybeTriggerIRQ(Cause::Acknowledge, response);
+            // No more sectors from a read in progress (SCPH-7001 and SCPH-9002).
+            if (m_status == Status::ReadingData) m_status = Status::Idle;
+            m_invalidLocL = true;
             schedule(15ms + spinUp());
             abandonStall();
             return true;
-        } else if (m_status != Status::Seeking) {
-            auto seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, SeekType::DATA);
-            if (m_speedChanged) {
-                m_speedChanged = false;
-                seekDelay += 650ms;
-            }
-            m_status = Status::Seeking;
-            schedule(seekDelay);
-            return true;
-        } else {
-            m_status = Status::Idle;
-            m_currentPosition = m_seekPosition;
-            m_sectorReadSinceSeek = false;
-            m_pastSector = false;
-            unsigned track = m_iso->getTrack(m_seekPosition);
-            if (m_iso->getTrackType(track) == PCSX::CDRIso::TrackType::CDDA) {
-                maybeEnqueueError(4, 4);
-            } else if (track == 0) {
-                maybeEnqueueError(4, 0x10);
-            } else {
-                QueueElement response;
-                response.pushPayloadData(getStatus());
-                maybeTriggerIRQ(Cause::Complete, response);
-            }
-            m_invalidLocL = true;
-            maybeScheduleNextCommand();
-            return false;
         }
+        if (m_status == Status::Seeking) return false;
+        auto seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, type);
+        if (m_speedChanged) {
+            m_speedChanged = false;
+            seekDelay += 650ms;
+        }
+        m_status = Status::Seeking;
+        schedule(seekDelay);
+        return true;
+    }
+
+    // Command 21.
+    bool cdlSeekL(const QueueElement &command, bool start) {
+        if (stillSeeking(start, SeekType::DATA)) return true;
+        m_status = Status::Idle;
+        m_currentPosition = m_seekPosition;
+        m_sectorReadSinceSeek = false;
+        m_pastSector = false;
+        unsigned track = m_iso->getTrack(m_seekPosition);
+        if (m_iso->getTrackType(track) == PCSX::CDRIso::TrackType::CDDA) {
+            maybeEnqueueError(4, 4);
+        } else if (track == 0) {
+            maybeEnqueueError(4, 0x10);
+        } else {
+            // The drive goes on decoding sectors there, so GetlocL works. It doesn't after a SeekP.
+            if (m_iso->readTrack(m_seekPosition)) {
+                memcpy(m_lastLocL, m_iso->getBuffer(), sizeof(m_lastLocL));
+                m_invalidLocL = false;
+            }
+            QueueElement response;
+            response.pushPayloadData(getStatus());
+            maybeTriggerIRQ(Cause::Complete, response);
+        }
+        maybeScheduleNextCommand();
+        return false;
     }
 
     // Command 22.
     bool cdlSeekP(const QueueElement &command, bool start) {
-        m_readingState = ReadingState::None;
-        m_setLocPending = false;
-        if (start) {
+        if (stillSeeking(start, SeekType::CDDA)) return true;
+        m_status = Status::Idle;
+        MSF fudge = m_seekPosition - MSF{m_seekPosition.toLBA() / 32768};
+        m_currentPosition = fudge;
+        m_pastSector = false;
+        if (m_iso->getTrack(m_seekPosition) == 0) {
+            maybeEnqueueError(4, 0x10);
+        } else {
             QueueElement response;
             response.pushPayloadData(getStatus());
-            maybeTriggerIRQ(Cause::Acknowledge, response);
-            schedule(15ms + spinUp());
-            abandonStall();
-            return true;
-        } else if (m_status != Status::Seeking) {
-            auto seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, SeekType::CDDA);
-            if (m_speedChanged) {
-                m_speedChanged = false;
-                seekDelay += 650ms;
-            }
-            m_status = Status::Seeking;
-            schedule(seekDelay);
-            return true;
-        } else {
-            m_status = Status::Idle;
-            MSF fudge = m_seekPosition - MSF{m_seekPosition.toLBA() / 32768};
-            m_currentPosition = fudge;
-            m_pastSector = false;
-            if (m_iso->getTrack(m_seekPosition) == 0) {
-                maybeEnqueueError(4, 0x10);
-            } else {
-                QueueElement response;
-                response.pushPayloadData(getStatus());
-                maybeTriggerIRQ(Cause::Complete, response);
-            }
-            m_invalidLocL = true;
-            maybeScheduleNextCommand();
-            return false;
+            maybeTriggerIRQ(Cause::Complete, response);
         }
+        maybeScheduleNextCommand();
+        return false;
     }
 
     // Command 25.
