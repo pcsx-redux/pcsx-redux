@@ -3448,7 +3448,7 @@ msgstr "Exportera text…"
 
 #: src/gui/widgets/cputrace.cc:63 src/gui/widgets/hwevents.cc:56
 msgid "Save..."
-msgstr "Spara..."
+msgstr "Spara …"
 
 #: src/gui/widgets/cputrace.cc:65 src/gui/widgets/hwevents.cc:58
 msgid "Load..."
@@ -3474,7 +3474,7 @@ msgstr "Det gick inte att skriva filen."
 
 #: src/gui/widgets/cputrace.cc:121
 msgid "Not a CPU trace file."
-msgstr "Filen är inte en CPU-spårningsfil."
+msgstr "Filen är inte en fil med CPU-spårning."
 
 #: src/gui/widgets/cputrace.cc:153
 #, c++-format
