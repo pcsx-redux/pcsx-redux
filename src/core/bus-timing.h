@@ -75,6 +75,13 @@ class BusTiming {
         return m_now;
     }
 
+    /* A DMA that the last store started has the bus for so many cycles. Code in the i-cache runs on until it needs the
+       bus: for a fetch, the value of a load, or a store that doesn't fit the queue. */
+    void startDMA(uint32_t cycles) {
+        m_dmaLast = std::max(m_now, m_queue[newest()].done) + cycles;
+        m_ramFree = std::max(m_ramFree, m_dmaLast);
+    }
+
   private:
     enum class Region { Scratchpad, RAM, ROM, IO, CDROM, SPU };
     static constexpr uint8_t c_widths[8] = {1, 2, 4, 4, 1, 2, 4, 4};
@@ -224,9 +231,11 @@ class BusTiming {
         const unsigned passed = queueLoad(address, where);
         waitUntil(m_loadStart);
         uint64_t start = m_now;
+        const bool behindDMA = m_now < m_dmaLast;
+        if (behindDMA) start = m_dmaLast;
         if (usesRAM) start = where == Region::RAM ? ramReady(start) : std::max(start, m_ramFree);
-        // Behind stores the load holds the CPU until it starts. Behind a line fill it doesn't.
-        if (!usesRAM || (m_now > m_fillLast)) m_now = start;
+        // Behind stores the load holds the CPU until it starts. Behind a line fill or a DMA it doesn't.
+        if (!behindDMA && (!usesRAM || (m_now > m_fillLast))) m_now = start;
         m_load = {start, m_count, loadLatency(where, width), reg, usesRAM, true};
         if (usesRAM) {
             m_ramFree = start + m_load.latency - 4;
@@ -287,10 +296,12 @@ class BusTiming {
         if (where == Region::Scratchpad) return;
         // The oldest store makes room.
         waitUntil(m_queue[m_next].done);
+        // There is no store on the bus during a DMA, so only the four entries of the queue are left.
+        if (m_now < m_dmaLast) waitUntil(m_queue[(m_next + 1) % c_queueDepth].done);
         const uint32_t row = (address & 0x1fffffff) >> 10;
         const uint64_t previous = m_queue[newest()].done;
         const bool external = isExternal(where);
-        uint64_t start = std::max(m_now, previous);
+        uint64_t start = std::max({m_now, previous, m_dmaLast});
         if (where == Region::RAM) start = ramReady(start);
         const bool behind = (previous > m_now) && ((where != Region::RAM) || (m_queue[newest()].ram && (row == m_row)));
         const uint64_t done = start + storeTime(where, width, behind);
@@ -355,6 +366,7 @@ class BusTiming {
     uint64_t m_storesDone = 0;
     unsigned m_next = 0;
     uint64_t m_ramFree = 0;
+    uint64_t m_dmaLast = 0;  // a DMA has the bus until then
     uint64_t m_lastRefresh = 0;
     uint32_t m_row = c_noRow;  // the RAM row of the last store, while nothing else used RAM
     uint32_t m_fillWord = 1;   // the first word of the last line fill, and when it and the last one came in

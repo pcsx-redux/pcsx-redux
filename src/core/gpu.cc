@@ -704,6 +704,12 @@ uint32_t PCSX::GPU::dmaDownloadCycles(uint64_t blocks, uint32_t blockSize) {
     return std::clamp<int64_t>(cycles, 1, INT32_MAX);
 }
 
+// How many of these cycles the CPU can't get at the bus. The rest of the time the DMA waits for the GPU, and the CPU
+// gets in between (SCPH-1000 and 5501, blocks of 1 to 16 words).
+static uint32_t dmaBusCycles(uint64_t blocks, uint32_t blockSize) {
+    return std::min<uint64_t>((blocks * 150 + blocks * blockSize * 106) / 100, INT32_MAX);
+}
+
 bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
     uint32_t *ptr;
     uint32_t bs;
@@ -755,6 +761,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
                 g_emulator->m_debug->checkDMA(2, madr, size * 4, true);
             }
             scheduleGPUDMAIRQ(dmaDownloadCycles(busyBlocks(size, bs), bs));
+            g_emulator->m_cpu->startDMA(dmaBusCycles(busyBlocks(size, bs), bs));
             return false;
 
         case 0x01000201:  // mem2vram
@@ -787,6 +794,7 @@ bool PCSX::GPU::dma(uint32_t madr, uint32_t bcr, uint32_t chcr) {  // GPU
             }
 
             scheduleGPUDMAIRQ(dmaUploadCycles(busyBlocks(size, bs), bs));
+            g_emulator->m_cpu->startDMA(dmaBusCycles(busyBlocks(size, bs), bs));
             return false;
 
         case 0x00000401:  // Vampire Hunter D: title screen linked list update (see psxhw.c)

@@ -155,6 +155,9 @@ class InterpretedCPU : public PCSX::R3000Acpu {
         m_issueCycles = on ? 1 : PCSX::Emulator::BIAS;
         m_accessCycles = on ? 0 : 1;
     }
+    void startDMA(uint32_t cycles) final {
+        if (m_busTimingOn) m_busTiming.startDMA(cycles);
+    }
     // Whether the setting is for this CPU. It isn't for a recompiler that interprets some of the code.
     virtual bool takesBusTiming() { return true; }
     void followBusTiming() {
