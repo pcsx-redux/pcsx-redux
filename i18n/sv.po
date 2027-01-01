@@ -189,19 +189,19 @@ msgstr "Kärnkontroll: hopp från 0x%08x till 0x%08x\n"
 
 #: src/core/debug.cc:201
 msgid "Read 8 map"
-msgstr "8-bitarsläsningskarta"
+msgstr "Kartlägg 8-bitarsläsningar"
 
 #: src/core/debug.cc:208
 msgid "Read 16 map"
-msgstr "16-bitarsläsningskarta"
+msgstr "Kartlägg 16-bitarsläsningar"
 
 #: src/core/debug.cc:215
 msgid "Read 32 map"
-msgstr "32-bitarsläsningskarta"
+msgstr "Kartlägg 32-bitarsläsningar"
 
 #: src/core/debug.cc:222
 msgid "Write 8 map"
-msgstr "8-bitars skrivkarta"
+msgstr "Kartlägg 8-bitarsskrivningar"
 
 #: src/core/debug.cc:229
 msgid "Write 16 map"
