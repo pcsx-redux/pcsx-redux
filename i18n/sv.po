@@ -6067,9 +6067,9 @@ msgid ""
 "The samples at {:05x} ({}) and {:05x} ({}) have the same signature, {:016x},"
 " but different loops; a SoundFont can only replace both with one."
 msgstr ""
-"Samplingarna vid {:05x} ({}) och {:05x} ({}) har samma signatur, {:016x}, "
-"men olika loopar. En SoundFont kan bara ersätta dem båda med en och samma "
-"sampling."
+"Samplen vid {:05x} ({}) och {:05x} ({}) har samma signatur, {:016x}, men "
+"olika loopar. En SoundFont kan bara ersätta dem båda med ett och samma "
+"sampel."
 
 #: src/gui/widgets/spusamples.cc:213
 #, c++-format
@@ -6077,8 +6077,8 @@ msgid ""
 "The {} samples need more spu-sample lines than a SoundFont comment holds. "
 "Clear the SPU logger and capture a shorter span."
 msgstr ""
-"De {} samplingarna kräver fler SPU-samplingsrader än vad en SoundFont-"
-"kommentar rymmer. Rensa SPU-loggaren och spela in ett kortare intervall."
+"De {} samplen kräver fler SPU-sampelrader än vad en SoundFont-kommentar "
+"rymmer. Rensa SPU-loggaren och spela in ett kortare intervall."
 
 #: src/gui/widgets/spusamples.cc:313
 msgid "The SPU is not initialized."
@@ -6098,7 +6098,7 @@ msgstr ""
 #: src/gui/widgets/spusamples.cc:328
 #, c++-format
 msgid "{} samples"
-msgstr "{} samplingar"
+msgstr "{} sampel"
 
 #: src/gui/widgets/spusamples.cc:330
 msgid "Export SoundFont..."
@@ -6145,7 +6145,7 @@ msgstr "Slut"
 
 #: src/gui/widgets/spusamples.cc:365
 msgid "Samples"
-msgstr "Samplingar"
+msgstr "Sampel"
 
 #: src/gui/widgets/spusamples.cc:367
 msgid "Key ons"
@@ -6193,7 +6193,7 @@ msgstr "utan tonhöjd"
 
 #: src/gui/widgets/spusamples.cc:425
 msgid "key-ons dropped, content changed"
-msgstr "key-on-händelser tappades, innehållet ändrades"
+msgstr "tonanslag tappades, innehållet ändrades"
 
 #: src/gui/widgets/spusamples.cc:426
 msgid "no pitch logged"
@@ -6211,7 +6211,7 @@ msgstr "stämmer inte ({:+.0f} cent)"
 
 #: src/gui/widgets/spusamples.cc:446
 msgid "Sample"
-msgstr "Sampling"
+msgstr "Sampel"
 
 #: src/gui/widgets/spusamples.cc:471
 msgid "Not a SoundFont file."
@@ -6236,7 +6236,7 @@ msgstr "Importera datatyper"
 
 #: src/gui/widgets/typed_debugger.cc:176 src/gui/widgets/typed_debugger.cc:697
 msgid "Import functions"
-msgstr "Importfunktioner"
+msgstr "Importera funktioner"
 
 #: src/gui/widgets/typed_debugger.cc:294
 #, c++-format
