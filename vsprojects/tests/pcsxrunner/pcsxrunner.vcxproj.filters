@@ -159,6 +159,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-raster.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\gpulogger-overdraw.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-command.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -258,6 +261,9 @@
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\gpulogger-filter.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -331,6 +337,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\core\lua-completion.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\support\settings.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\core\luawrapper-index.cc">
@@ -447,6 +456,12 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\sstate-pad.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\no-exit-loops.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\pad-densha.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\stack-bounds.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -466,6 +481,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-threaded.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\live-swap.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\sio1-misc.cc">

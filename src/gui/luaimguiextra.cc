@@ -21,7 +21,9 @@
 
 #include <string_view>
 
+#include "core/psxemulator.h"
 #include "gui/gui.h"
+#include "gui/widgets/filedialog.h"
 #include "imgui/imgui.h"
 #include "imgui_stdlib.h"
 #include "lua/luawrapper.h"
@@ -64,6 +66,48 @@ void imguiLogText(const char* text) { ImGui::LogText("%s", text); }
 void guiUseMainFont() { s_gui->useMainFont(); }
 void guiUseMonoFont() { s_gui->useMonoFont(); }
 
+// A file dialog of a script's own.
+struct LuaFileDialog {
+    virtual ~LuaFileDialog() = default;
+    virtual void open(const char* name) = 0;
+    virtual bool draw() = 0;
+    virtual const std::vector<PCSX::u8string>& selected() = 0;
+};
+template <PCSX::Widgets::FileDialogMode mode>
+struct LuaFileDialogOf final : public LuaFileDialog {
+    LuaFileDialogOf(const char* title)
+        : m_title(title),
+          m_dialog([this]() { return m_title.c_str(); },
+                   PCSX::g_emulator->settings.get<PCSX::Emulator::SettingOpenDialogFavorites>().value) {}
+    void open(const char* name) override { m_dialog.openDialog(name); }
+    bool draw() override { return m_dialog.draw(); }
+    const std::vector<PCSX::u8string>& selected() override { return m_dialog.selected(); }
+    const std::string m_title;
+    PCSX::Widgets::FileDialog<mode> m_dialog;
+};
+LuaFileDialog* guiCreateFileDialog(const char* title, const char* mode) {
+    using PCSX::Widgets::FileDialogMode;
+    std::string_view wanted = mode;
+    if (wanted == "open") return new LuaFileDialogOf<FileDialogMode::Open>(title);
+    if (wanted == "many") return new LuaFileDialogOf<FileDialogMode::MultiSelect>(title);
+    if (wanted == "save") return new LuaFileDialogOf<FileDialogMode::Save>(title);
+    return nullptr;
+}
+void guiDeleteFileDialog(LuaFileDialog* dialog) { delete dialog; }
+bool guiFileDialogsDownload() {
+#ifdef __EMSCRIPTEN__
+    return true;
+#else
+    return false;
+#endif
+}
+void guiOpenFileDialog(LuaFileDialog* dialog, const char* name) { dialog->open(name); }
+bool guiDrawFileDialog(LuaFileDialog* dialog) { return dialog->draw(); }
+uint32_t guiFileDialogCount(LuaFileDialog* dialog) { return dialog->selected().size(); }
+const char* guiFileDialogPath(LuaFileDialog* dialog, uint32_t index) {
+    return reinterpret_cast<const char*>(dialog->selected()[index].c_str());
+}
+
 void registerAllSymbols(PCSX::Lua L) {
     L.getfieldtable("_CLIBS", LUA_REGISTRYINDEX);
     L.push("IMGUIEXTRA");
@@ -80,6 +124,13 @@ void registerAllSymbols(PCSX::Lua L) {
     REGISTER(L, imguiLogText);
     REGISTER(L, guiUseMainFont);
     REGISTER(L, guiUseMonoFont);
+    REGISTER(L, guiCreateFileDialog);
+    REGISTER(L, guiDeleteFileDialog);
+    REGISTER(L, guiFileDialogsDownload);
+    REGISTER(L, guiOpenFileDialog);
+    REGISTER(L, guiDrawFileDialog);
+    REGISTER(L, guiFileDialogCount);
+    REGISTER(L, guiFileDialogPath);
 
     L.settable();
     L.pop();

@@ -43,6 +43,8 @@ class UI {
     virtual void init(std::function<void()> applyArguments) = 0;
     virtual void setLua(Lua L) = 0;
     virtual void close() = 0;
+    // For a function which ends the process: gives back what outlives it, such as the state of the terminal.
+    virtual void runLast(std::function<void()> last) { last(); }
     virtual void update(bool vsync = false) = 0;
 
     // Puts a disc image in the drive, which can be an archive with one or several in it.

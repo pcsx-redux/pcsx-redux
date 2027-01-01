@@ -22,6 +22,7 @@
 // The interpreter's class, for psxinterpreter.cc and for the CPU of the browser build, which is one that runs
 // compiled code wherever it can: see DynaRec_wasm. The macros are for these two only.
 
+#include "core/bus-timing.h"
 #include "core/callprofiler.h"
 #include "core/callstacks.h"
 #include "core/cputrace.h"
@@ -98,6 +99,7 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     bool exception(uint32_t code, bool bd, bool cop0 = false) override {
         bd = bd || m_inBranchSlot;
         bool taken = R3000Acpu::exception(code, bd, cop0);
+        if (taken) m_exceptionsInBlock++;
         if (taken && bd) {
             auto& branch = m_delayedLoadInfo[m_currentDelayedLoad ^ 1];
             m_regs.CP0.n.Cause = (m_regs.CP0.n.Cause & ~c_causeBT) | (branch.pcActive ? c_causeBT : 0);
@@ -114,9 +116,15 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     }
     bool m_inBranchSlot = false;
     uint32_t m_slotBranchPC = 0;
-    // A software interrupt raised in a branch slot is taken once the slot completes, at the next
-    // instruction in execution order, with BD clear.
-    bool m_pendingSWInt = false;
+    // How many exceptions there were since the last taken branch. A handler that raises one itself starts over
+    // without reaching a branch, so the second one ends the block.
+    uint32_t m_exceptionsInBlock = 0;
+    // What is left to do once the current instruction completes. One variable, so that the common case is one test.
+    // A software interrupt raised in a branch slot is taken once the slot completes, at the next instruction in
+    // execution order, with BD clear. A COP0 breakpoint which paused stops the block.
+    static constexpr uint8_t c_testSWInt = 1;
+    static constexpr uint8_t c_stopBlock = 2;
+    uint8_t m_afterInstruction = 0;
     bool exception(Exception e, bool bd, bool cop0 = false) {
         return exception(static_cast<std::underlying_type<Exception>::type>(e) << 2, bd, cop0);
     }
@@ -138,6 +146,22 @@ class InterpretedCPU : public PCSX::R3000Acpu {
        guest run started from there would execute instructions in the middle of this one, so
        RunUntil and RunSlice refuse it. Cleared on the way out even when a handler throws. */
     bool m_inInstruction = false;
+    // Follows SettingBusTiming, block by block.
+    bool m_busTimingOn = false;
+    PCSX::BusTiming m_busTiming;
+    void setBusTiming(bool on) {
+        m_busTimingOn = on;
+        dropTimingState();
+        m_issueCycles = on ? 1 : PCSX::Emulator::BIAS;
+        m_accessCycles = on ? 0 : 1;
+    }
+    // Whether the setting is for this CPU. It isn't for a recompiler that interprets some of the code.
+    virtual bool takesBusTiming() { return true; }
+    void followBusTiming() {
+        const bool on = PCSX::g_emulator->settings.get<PCSX::Emulator::SettingBusTiming>().value && takesBusTiming();
+        if (on != m_busTimingOn) [[unlikely]]
+            setBusTiming(on);
+    }
     struct InstructionScope {
         bool& flag;
         explicit InstructionScope(bool& f) : flag(f) { flag = true; }
@@ -156,6 +180,15 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     // and a flush routine's own isolated tag stores invalidate the lines.
     virtual void ClearStore(uint32_t addr) override {}
     virtual void biuCacheFlush() override {}
+    // A reset or a loaded save state: nothing the timing model remembers is still under way.
+    virtual void invalidateCache() override {
+        R3000Acpu::invalidateCache();
+        dropTimingState();
+    }
+    virtual void dropTimingState() override {
+        m_busTiming.reset();
+        m_fillWords = 0;
+    }
     virtual void Shutdown() override;
     virtual void SetPGXPMode(uint32_t pgxpMode) override;
     virtual bool isDynarec() override { return false; }
@@ -204,8 +237,9 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     cIntFunc_t* s_pPsxCP2 = NULL;
     cIntFunc_t* s_pPsxCP2BSC = NULL;
 
-    // Returns whether it stopped after the delay slot of a taken branch, which is where a block ends. A bare one
-    // has neither the profiler nor stack bounds nor PGXP, and stops when one of the first two is switched on.
+    // Returns whether it stopped where a block ends: after the delay slot of a taken branch, or at the second
+    // exception without one in between. A bare one has neither the profiler nor stack bounds nor PGXP, and stops when
+    // one of the first two is switched on.
     template <bool debug, bool trace, bool detached = false, bool bare = false>
     bool execBlock();
     // Runs one block, or one instruction with the debugger on, with everything that is switched on.
@@ -306,6 +340,7 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     /* Moves between GPR and COPx */
     void psxMFC0(uint32_t code);
     void psxMTC0(uint32_t code);
+    void checkCop0Breakpoints(uint32_t code, uint32_t value);
     void psxMFC2(uint32_t code);
     void psxCFC2(uint32_t code);
 
@@ -512,8 +547,9 @@ inline void InterpretedCPU::doBranch(uint32_t target, bool fromLink) {
 // interpreter execution
 template <bool debug, bool trace, bool detached, bool bare>
 inline bool InterpretedCPU::execBlock() {
-    bool ranDelaySlot = false;
-    bool stackTripped = false;
+    bool blockEnded = false;
+    bool stopBlock = false;
+    if constexpr (!bare) followBusTiming();
     do {
         if (m_nextIsDelaySlot) {
             m_inDelaySlot = true;
@@ -538,8 +574,15 @@ inline bool InterpretedCPU::execBlock() {
         }
 
         m_regs.pc.increment();
-        m_regs.cycle += PCSX::Emulator::BIAS;
-        if ((m_regs.pc & 0xffc00000) == 0xbfc00000) m_regs.cycle += PCSX::Emulator::BIAS * 10;
+        if (!bare && m_busTimingOn) [[unlikely]] {
+            m_regs.cycle = m_busTiming.step(m_regs.cycle, pc, code, m_regs.GPR.r, m_fillPC == pc ? m_fillWords : 0,
+                                            m_regs.gteReady,
+                                            (m_regs.CP0.n.Status & 0x10000) ? PCSX::g_emulator->m_mem.get() : nullptr);
+            m_fillWords = 0;
+        } else {
+            m_regs.cycle += PCSX::Emulator::BIAS;
+            if ((m_regs.pc & 0xffc00000) == 0xbfc00000) m_regs.cycle += PCSX::Emulator::BIAS * 10;
+        }
 
         cIntFunc_t func =
             userFetchError ? &InterpretedCPU::psxUserFetchError : (bare ? s_psxBSC : s_pPsxBSC)[code >> 26];
@@ -559,9 +602,9 @@ inline bool InterpretedCPU::execBlock() {
                 m_stackBounds.lastSP = sp;
                 if ((sp < m_stackBounds.low) || (sp > m_stackBounds.high)) {
                     stackBoundsViolation(pc, sp);
-                    stackTripped = true;
+                    stopBlock = true;
                 } else if (PCSX::g_emulator->m_mem->m_psyqoHeapMetadata != 0) {
-                    stackTripped = checkHeapAgainstStack(pc);
+                    stopBlock = checkHeapAgainstStack(pc);
                 }
             }
         }
@@ -575,13 +618,16 @@ inline bool InterpretedCPU::execBlock() {
             delayedLoad.fromLink = false;
         }
         m_inBranchSlot = false;
-        if (m_pendingSWInt) {
-            m_pendingSWInt = false;
-            psxTestSWInts();
+        if (m_afterInstruction) [[unlikely]] {
+            const uint8_t todo = m_afterInstruction;
+            m_afterInstruction = 0;
+            if (todo & c_testSWInt) psxTestSWInts();
+            if (todo & c_stopBlock) stopBlock = true;
         }
-        if (m_inDelaySlot) {
+        if (m_inDelaySlot || (m_exceptionsInBlock > 1)) {
             m_inDelaySlot = false;
-            ranDelaySlot = true;
+            m_exceptionsInBlock = 0;
+            blockEnded = true;
             /* A detached block runs the cpu with nothing else attached to it: no counters,
                no scheduled interrupts, and in particular no Counters::update() -> SPU
                waitForGoal(), which is a real-time sleep. RunUntil() wants the cpu alone. */
@@ -609,12 +655,12 @@ inline bool InterpretedCPU::execBlock() {
         if constexpr (debug || detached) break;
         // Stop on the offending instruction, as a breakpoint would: the paused cpu then sits right
         // after it, and nothing further in the block can report again.
-        if (stackTripped) [[unlikely]]
+        if (stopBlock) [[unlikely]]
             break;
         // A load or a store can reach a script or a command that switches on what a bare block leaves out.
         if constexpr (bare) {
             if ((code >> 30) == 2 && (m_stackBounds.active || PCSX::g_emulator->m_profiler->m_running)) break;
         }
-    } while (!ranDelaySlot && !cop0Armed());
-    return ranDelaySlot;
+    } while (!blockEnded && !cop0Armed());
+    return blockEnded;
 }

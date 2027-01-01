@@ -64,7 +64,7 @@ bool PCSX::Widgets::EmulationConfig::draw(GUI* gui) {
         changed |= ImGui::Checkbox(_("Decode MDEC videos in B&W"), &settings.get<Emulator::SettingBnWMdec>().value);
         if (ImGui::Checkbox(_("Dynarec CPU"), &settings.get<Emulator::SettingDynarec>().value)) {
             changed = true;
-            showDynarecWarning = true;
+            if (!g_emulator->applyBackendSettings()) showDynarecWarning = true;
             if (debugSettings.get<PCSX::Emulator::DebugSettings::Debug>() && settings.get<Emulator::SettingDynarec>()) {
                 showDynarecDebugWarning = true;
             }
@@ -73,7 +73,7 @@ bool PCSX::Widgets::EmulationConfig::draw(GUI* gui) {
         ImGuiHelpers::ShowHelpMarker(_(R"(Activates the dynamic recompiler CPU core.
 It is significantly faster than the interpreted CPU,
 however it doesn't play nicely with the debugger.
-Changing this setting requires a reboot to take effect.
+Changing this setting takes effect right away.
 The dynarec core isn't available for all CPUs, so
 this setting may not have any effect for you.)"));
         bool memChanged = ImGui::Checkbox(_("8MB"), &settings.get<Emulator::Setting8MB>().value);
@@ -104,6 +104,11 @@ for each primitive's measured drawing time, instead
 of the GPU finishing every draw at once. Some games
 need it, such as Hot Wheels Turbo Racing. It can
 change the timing of other games.)"));
+        changed |= ImGui::Checkbox(_("CPU bus timing"), &settings.get<Emulator::SettingBusTiming>().value);
+        ImGuiHelpers::ShowHelpMarker(_(R"(Models what instructions cost on hardware: i-cache
+misses, loads and stores, instead of a flat cost per
+instruction. Interpreter only. It can change the
+timing of games.)"));
         changed |= ImGui::Checkbox(_("2MB VRAM"), &settings.get<Emulator::Setting2MBVRAM>().value);
         ImGuiHelpers::ShowHelpMarker(_(R"(Emulates a console fitted with 2MB of VRAM
 instead of the stock 1MB, exposing the upper bank through
@@ -298,19 +303,13 @@ does. Requires the debugger and the interpreter.)"));
                     settings.get<Emulator::SettingScreenshotDir>().value);
     directoryDialog(m_selectSaveStateDirDialog, selectSaveStateDirDialog,
                     settings.get<Emulator::SettingSaveStateDir>().value);
-    if (showDynarecDebugWarning && showDynarecWarning) {
-        gui->addNotification(R"(Debugger and dynarec enabled at the same time.
-Consider turning either one off, otherwise
-debugging features may not work. Additionally,
-changing the dynarec option requires a restart
-of the emulator to take effect.)");
+    if (showDynarecWarning) {
+        gui->addNotification(R"(The dynarec couldn't start,
+staying on the interpreter.)");
     } else if (showDynarecDebugWarning) {
         gui->addNotification(R"(Debugger and dynarec enabled at the same time.
 Consider turning either one off, otherwise
 debugging features may not work.)");
-    } else if (showDynarecWarning) {
-        gui->addNotification(R"(Toggling the Dynarec option requires a restart
-of the emulator to take effect.)");
     }
     return changed;
 }

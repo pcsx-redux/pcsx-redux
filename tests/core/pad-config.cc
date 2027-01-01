@@ -260,3 +260,105 @@ TEST(PadConfig, OtherFilesAreRefused) {
     EXPECT_FALSE(PCSX::Pads::applyBindings(pad, {{"Keyboard_PadUp", "W"}, {"Keyboard_PadDown", 22}}));
     EXPECT_EQ(pad, before);
 }
+
+namespace {
+
+// The buttons of the pad word, in its bit order.
+enum : uint16_t {
+    SELECT = 1 << 0,
+    START = 1 << 3,
+    UP = 1 << 4,
+    RIGHT = 1 << 5,
+    DOWN = 1 << 6,
+    LEFT = 1 << 7,
+    L2 = 1 << 8,
+    R2 = 1 << 9,
+    L1 = 1 << 10,
+    R1 = 1 << 11,
+    TRIANGLE = 1 << 12,
+    CIRCLE = 1 << 13,
+    CROSS = 1 << 14,
+    SQUARE = 1 << 15,
+};
+
+// What the one-handle Densha de GO! controller holds down at each position of its handle, from
+// https://traincontrollerdb.marcriera.cat/hardware/tech/console_controllers/ and
+// https://traincontrollerdb.marcriera.cat/hardware/tcpp20001/, and the axis value of the same notch on the
+// ZUIKI Mascon, from https://traincontrollerdb.marcriera.cat/hardware/zkns001/.
+struct DenshaPosition {
+    const char* name;
+    uint16_t pressed;
+    uint8_t mascon;
+};
+const DenshaPosition c_denshaPositions[] = {
+    {"EMERGENCY", UP | DOWN | LEFT | RIGHT, 0x00},
+    {"B8", UP | DOWN | LEFT | RIGHT | L2 | R1, 0x05},
+    {"B7", UP | DOWN | LEFT | RIGHT | L1 | L2 | R1, 0x13},
+    {"B6", UP | DOWN | LEFT | RIGHT | R2, 0x20},
+    {"B5", UP | DOWN | LEFT | RIGHT | L1 | R2, 0x2e},
+    {"B4", UP | DOWN | LEFT | RIGHT | L2 | R2, 0x3c},
+    {"B3", UP | DOWN | LEFT | RIGHT | L1 | L2 | R2, 0x49},
+    {"B2", UP | DOWN | LEFT | RIGHT | R1 | R2, 0x57},
+    {"B1", UP | DOWN | LEFT | RIGHT | L1 | R1 | R2, 0x65},
+    {"N", UP | DOWN | LEFT | RIGHT | L2 | R1 | R2, 0x80},
+    {"P1", UP | DOWN | RIGHT | TRIANGLE | L2 | R1 | R2, 0x9f},
+    {"P2", UP | DOWN | RIGHT | L2 | R1 | R2, 0xb7},
+    {"P3", UP | DOWN | LEFT | TRIANGLE | L2 | R1 | R2, 0xce},
+    {"P4", UP | DOWN | LEFT | L2 | R1 | R2, 0xe6},
+    {"P5", UP | DOWN | TRIANGLE | L2 | R1 | R2, 0xff},
+};
+static_assert(std::size(c_denshaPositions) == PCSX::Pads::c_denshaLast + 1);
+
+// The pad word with these buttons down.
+constexpr uint16_t word(unsigned pressed) { return static_cast<uint16_t>(~pressed); }
+
+}  // namespace
+
+TEST(PadDensha, EveryPositionHoldsItsButtons) {
+    for (int i = 0; i <= PCSX::Pads::c_denshaLast; i++) {
+        EXPECT_EQ(PCSX::Pads::denshaHandleWord(i, word(0)), word(c_denshaPositions[i].pressed))
+            << c_denshaPositions[i].name;
+    }
+}
+
+TEST(PadDensha, HandleButtonsHaveNoEffect) {
+    for (int i = 0; i <= PCSX::Pads::c_denshaLast; i++) {
+        const auto& position = c_denshaPositions[i];
+        for (const uint16_t button : {UP, DOWN, LEFT, RIGHT, TRIANGLE, L1, L2, R1, R2}) {
+            EXPECT_EQ(PCSX::Pads::denshaHandleWord(i, word(button)), word(position.pressed))
+                << position.name << ", button " << button;
+        }
+        for (const uint16_t button : {SELECT, START, SQUARE, CROSS, CIRCLE}) {
+            EXPECT_EQ(PCSX::Pads::denshaHandleWord(i, word(button)), word(position.pressed | button))
+                << position.name << ", button " << button;
+        }
+    }
+}
+
+TEST(PadDensha, AxisGivesTheNearestPosition) {
+    for (int i = 0; i <= PCSX::Pads::c_denshaLast; i++) {
+        for (const int offset : {-1, 0, 1}) {
+            const int value = c_denshaPositions[i].mascon + offset;
+            if (value < 0x00 || value > 0xff) continue;
+            // SDL spreads the byte over its own range.
+            const int16_t axis = value * 257 - 32768;
+            EXPECT_EQ(PCSX::Pads::denshaPositionFromAxis(axis), i) << c_denshaPositions[i].name << ", axis " << axis;
+        }
+    }
+    EXPECT_EQ(PCSX::Pads::denshaPositionFromAxis(0), PCSX::Pads::c_denshaNeutral);
+}
+
+TEST(PadDensha, KeysMoveOneNotchPerPress) {
+    constexpr int N = PCSX::Pads::c_denshaNeutral;
+    EXPECT_EQ(PCSX::Pads::denshaStep(N, word(0), word(UP)), N - 1);
+    EXPECT_EQ(PCSX::Pads::denshaStep(N, word(0), word(DOWN)), N + 1);
+    // Held, with and without another button, and released.
+    for (const uint16_t key : {UP, DOWN}) {
+        EXPECT_EQ(PCSX::Pads::denshaStep(N, word(key), word(key)), N);
+        EXPECT_EQ(PCSX::Pads::denshaStep(N, word(key), word(key | CROSS)), N);
+        EXPECT_EQ(PCSX::Pads::denshaStep(N, word(key), word(0)), N);
+    }
+    // Both ends of the handle.
+    EXPECT_EQ(PCSX::Pads::denshaStep(PCSX::Pads::c_denshaEmergency, word(0), word(UP)), PCSX::Pads::c_denshaEmergency);
+    EXPECT_EQ(PCSX::Pads::denshaStep(PCSX::Pads::c_denshaLast, word(0), word(DOWN)), PCSX::Pads::c_denshaLast);
+}

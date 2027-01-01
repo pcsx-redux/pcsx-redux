@@ -35,6 +35,7 @@
 #include "core/r3000a.h"
 #include "core/sio.h"
 #include "core/sio1.h"
+#include "pocketstation/pocketstation.h"
 #include "spu/interface.h"
 #include "support/zfile.h"
 
@@ -134,13 +135,19 @@ void announceBiosMismatch(const std::optional<PCSX::Events::ExecutionFlow::SaveS
 // A damaged state must not push these out of the buffers they index.
 void PCSX::SaveStates::Access::boundIndices() {
     auto& cdrom = *g_emulator->m_cdrom;
-    cdrom.m_dataFIFOPending = std::min<uint32_t>(cdrom.m_dataFIFOPending, sizeof(cdrom.m_dataFIFO));
+    cdrom.m_dataFIFOPending = std::min<uint32_t>(cdrom.m_dataFIFOPending, sizeof(cdrom.m_pendingSector));
+    cdrom.m_newestSectorSize = std::min<uint32_t>(cdrom.m_newestSectorSize, sizeof(cdrom.m_newestSector));
     cdrom.m_dataFIFOSize = std::min<uint32_t>(cdrom.m_dataFIFOSize, sizeof(cdrom.m_dataFIFO));
     cdrom.m_dataFIFOIndex = std::min(cdrom.m_dataFIFOIndex, cdrom.m_dataFIFOSize);
+    // The request drops with the last byte. Older save states can still have it set there, and would never get
+    // another sector.
+    if ((cdrom.m_dataFIFOSize != 0) && (cdrom.m_dataFIFOIndex == cdrom.m_dataFIFOSize)) cdrom.m_dataRequested = false;
     auto& sio = *g_emulator->m_sio;
     sio.m_maxBufferIndex = std::min<uint32_t>(sio.m_maxBufferIndex, sizeof(sio.m_buffer) - 1);
     sio.m_bufferIndex = std::min(sio.m_bufferIndex, sio.m_maxBufferIndex);
     auto& cpu = *g_emulator->m_cpu;
+    // Nothing else would let it go on.
+    if (!cpu.isScheduled(Schedule::SIOTX)) sio.m_txState = 0;
     cpu.m_currentDelayedLoad &= 1;
     for (auto& delayedLoad : cpu.m_delayedLoadInfo) {
         if (delayedLoad.index < 32) continue;
@@ -313,6 +320,12 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             SIORxFifoCount{},
             SIODataReg{g_emulator->m_sio->m_regs.data},
             SIOMCDReplies{},
+            SIOTransmitterField{
+                SIOTxState{g_emulator->m_sio->m_txState},
+                SIOTxShifter{g_emulator->m_sio->m_txShifter},
+                SIOTxEnabledAtWrite{g_emulator->m_sio->m_txEnabledAtWrite},
+                SIOTxDeselected{g_emulator->m_sio->m_txDeselected},
+            },
         },
         Hardware{},
         Counters{},
@@ -424,6 +437,10 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDSpinUpUntil{cd->m_spinUpUntil},
             CDRaisedAt{cd->m_raisedAt},
             CDNextResponseAt{cd->m_nextResponseAt},
+            CDPendingSector{cd->m_pendingSector},
+            CDNewestSector{cd->m_newestSector},
+            CDNewestSectorSize{cd->m_newestSectorSize},
+            CDHasPendingSector{},
         },
         PocketStationSlot{},
         PocketStationSlot{},
@@ -511,6 +528,7 @@ std::string PCSX::SaveStates::save() {
     state.get<RegistersField>().get<HasLoadInFlight>().value = true;
     state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value = true;
     state.get<CDRomField>().get<CDHasSkipCommands>().value = true;
+    state.get<CDRomField>().get<CDHasPendingSector>().value = true;
     fillThumbnail(state.get<ThumbnailField>());
     g_emulator->m_gpu->serialize(&wrapper);
     g_emulator->m_spu->save(state.get<SPUField>());
@@ -527,8 +545,8 @@ std::string PCSX::SaveStates::save() {
     g_emulator->m_callStacks->serialize(&wrapper);
     serializePads(state);
 
-    g_emulator->m_sio->getMemoryCard(0)->savePocketstationState(state.get<PocketStation1Field>());
-    g_emulator->m_sio->getMemoryCard(1)->savePocketstationState(state.get<PocketStation2Field>());
+    g_emulator->m_sio->getMemoryCard(0)->savePocketstationState(&wrapper);
+    g_emulator->m_sio->getMemoryCard(1)->savePocketstationState(&wrapper);
     g_emulator->m_sio1->serialize(&wrapper);
 
     Protobuf::OutSlice slice;
@@ -571,8 +589,8 @@ void PCSX::SaveStates::capture(SaveState& state) {
     /* The snapshot is reused, so a slot whose device went away must not keep the old blob. */
     state.get<PocketStation1Field>().get<PocketStationDevice>().value.clear();
     state.get<PocketStation2Field>().get<PocketStationDevice>().value.clear();
-    g_emulator->m_sio->getMemoryCard(0)->savePocketstationState(state.get<PocketStation1Field>());
-    g_emulator->m_sio->getMemoryCard(1)->savePocketstationState(state.get<PocketStation2Field>());
+    g_emulator->m_sio->getMemoryCard(0)->savePocketstationState(&wrapper);
+    g_emulator->m_sio->getMemoryCard(1)->savePocketstationState(&wrapper);
     g_emulator->m_sio1->serialize(&wrapper);
 
     /* And this is the half that never existed: the flat live -> copy for the ref/ptr fields. */
@@ -600,8 +618,8 @@ static void restoreDevices(PCSX::SaveStates::SaveState& state, PCSX::SaveStateWr
     g_emulator->m_mdec->deserialize(&wrapper);
     g_emulator->m_cdrom->headRestored();
     deserializePads(state);
-    g_emulator->m_sio->getMemoryCard(0)->loadPocketstationState(state.get<PocketStation1Field>());
-    g_emulator->m_sio->getMemoryCard(1)->loadPocketstationState(state.get<PocketStation2Field>());
+    g_emulator->m_sio->getMemoryCard(0)->loadPocketstationState(&wrapper);
+    g_emulator->m_sio->getMemoryCard(1)->loadPocketstationState(&wrapper);
 
     auto& xa = state.get<SPUField>().get<SaveStates::XAField>();
 
@@ -776,6 +794,53 @@ void PCSX::Counters::serialize(SaveStateWrapper* w) {
     counters.get<LineRemainder>().value = m_lineRemainder;
 }
 
+static PCSX::SaveStates::PocketStationSlot& pocketstationSlot(PCSX::SaveStates::SaveState& state, size_t index) {
+    using namespace PCSX::SaveStates;
+    if (index == 0) return state.get<PocketStation1Field>();
+    return state.get<PocketStation2Field>();
+}
+
+void PCSX::MemoryCard::savePocketstationState(SaveStateWrapper* w) {
+    using namespace SaveStates;
+    if (!m_pocketstation) return;
+    auto& slot = pocketstationSlot(w->state, this - m_sio->m_memoryCard);
+    const auto blob = m_pocketstation->saveState();
+    slot.get<PocketStationDevice>().value.assign(reinterpret_cast<const char*>(blob.data()), blob.size());
+    slot.get<PocketStationDocked>().value = m_pocketstationDocked;
+    slot.get<PocketStationManualDock>().value = m_pocketstationManualDock;
+    slot.get<PocketStationSelected>().value = m_pocketstationSelected;
+    slot.get<PocketStationLeadPending>().value = m_pocketstationLeadPending;
+    slot.get<PocketStationPrepaid>().value = m_pocketstationPrepaid;
+    slot.get<PocketStationArmAccum>().value = m_sio->m_psxArmAccum[this - m_sio->m_memoryCard];
+}
+
+void PCSX::MemoryCard::loadPocketstationState(const SaveStateWrapper* w) {
+    using namespace SaveStates;
+    auto& slot = pocketstationSlot(w->state, this - m_sio->m_memoryCard);
+    const auto& blob = slot.get<PocketStationDevice>().value;
+    if (blob.empty()) return;  // the state has no device for this slot; leave ours running as it is.
+    if (!m_pocketstation) {
+        PCSX::g_system->printf(_("PocketStation: the savestate has a device in slot %i, but that slot has none.\n"),
+                               int(this - m_sio->m_memoryCard) + 1);
+        return;
+    }
+    syncPocketstationFlash();
+    if (!m_pocketstation->loadState(reinterpret_cast<const uint8_t*>(blob.data()), blob.size())) {
+        PCSX::g_system->printf(_("PocketStation: the device state in this savestate is not one this build reads.\n"));
+        return;
+    }
+    // A savestate does not roll back the card file, as with an ordinary card: the next sync pushes
+    // m_mcdData over the flash the state carried.
+    m_pocketstationFlashShadow.assign(m_pocketstation->flashData(),
+                                      m_pocketstation->flashData() + m_pocketstation->flashSize());
+    m_pocketstationDocked = slot.get<PocketStationDocked>().value;
+    m_pocketstationManualDock = slot.get<PocketStationManualDock>().value;
+    m_pocketstationSelected = slot.get<PocketStationSelected>().value;
+    m_pocketstationLeadPending = slot.get<PocketStationLeadPending>().value;
+    m_pocketstationPrepaid = slot.get<PocketStationPrepaid>().value;
+    m_sio->m_psxArmAccum[this - m_sio->m_memoryCard] = slot.get<PocketStationArmAccum>().value;
+}
+
 void PCSX::SIO1::serialize(SaveStateWrapper* w) {
     using namespace SaveStates;
     auto& sio1 = w->state.get<SIO1StateField>();
@@ -854,6 +919,7 @@ bool PCSX::SaveStates::load(std::string_view data) {
     g_emulator->m_cdrom->defaultSeedIfMissing();
     if (!state.get<CDRomField>().get<CDHasFirstSectorPlayed>().value) g_emulator->m_cdrom->defaultFirstSectorPlayed();
     if (!state.get<CDRomField>().get<CDHasSkipCommands>().value) g_emulator->m_cdrom->defaultSkipCommands();
+    if (!state.get<CDRomField>().get<CDHasPendingSector>().value) g_emulator->m_cdrom->defaultPendingSector();
     g_emulator->m_cpu->m_regs.lowestTarget = g_emulator->m_cpu->m_regs.cycle;
     g_emulator->m_cpu->m_regs.previousCycles = g_emulator->m_cpu->m_regs.cycle;
     // x86-64 recompiler might make save states with an unaligned PC, since it ignores the bottom 2 bits

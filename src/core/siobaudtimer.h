@@ -48,6 +48,13 @@ class SIOBaudTimer {
     // bits, and SIO0 stays at 0.
     uint32_t value(uint64_t cycle, uint32_t sum, bool emptyWraps) const { return at(cycle, sum, emptyWraps).value; }
 
+    // How many cycles are left until the second of the two loads runs out, for SIO0.
+    uint32_t untilBothEnd(uint64_t cycle, uint32_t sum) const {
+        if (sum == 0) return 1;
+        const Count count = at(cycle, sum, false);
+        return count.value + (count.first ? sum / 2 : 0);
+    }
+
     uint64_t m_start = 0;
     // What the count carried on had left at m_start, and whether it was the first of its two loads.
     uint32_t m_remaining = 0;

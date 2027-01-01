@@ -13,7 +13,6 @@
 --   You should have received a copy of the GNU General Public License
 --   along with this program; if not, write to the
 --   Free Software Foundation, Inc.,
-
 -- Sends bytes to port 1 from a small guest program: local sio = dofile('tests/lua/sio-send.lua')
 local bytes = ffi.cast('uint8_t*', PCSX.getMemPtr())
 
@@ -39,6 +38,11 @@ local function guestCode(send, base, reset)
         else
             asm('ori $t1, $zero, 0x%x', b)
             asm('sb $t1, 0x1040($t0)')
+            asm('lhu $t2, 0x1044($t0)')
+            asm('nop # load delay')
+            asm('andi $t2, $t2, 2')
+            asm('beq $t2, $zero, -4 # until the reply is in')
+            asm('nop')
             asm('lbu $t2, 0x1040($t0)')
             asm('nop # load delay')
             asm('sb $t2, %d($t3)', n)

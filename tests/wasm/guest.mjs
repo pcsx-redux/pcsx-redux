@@ -54,8 +54,10 @@ async function run(name, atOnce) {
   if (!blocks) await failed('no compiled code ran.');
   // Loads and what belongs to the GTE have to be there, or this compared less than it says.
   // cop-branch is about branches on the GTE, which stay with the interpreter.
+  // OpenBIOS looks for a cartridge's two boot hooks with one lbu each, and what is outside of RAM and the hardware
+  // registers is always the interpreter's.
   const missed = atOnce && [0x12, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x32, 0x3a]
-    .filter((op) => interpreted[op] && !(op === 0x12 && name === 'cop-branch'));
+    .filter((op) => interpreted[op] > (op === 0x24 ? 2 : 0) && !(op === 0x12 && name === 'cop-branch'));
   if (missed && missed.length) await failed(`the interpreter ran some of it: ${describe(interpreted)}`);
   console.log(`${what}: ${passing} of ${tests} tests pass, ${blocks} blocks ran compiled.${atOnce ? ` Interpreted: ${describe(interpreted)}` : ''}`);
 }

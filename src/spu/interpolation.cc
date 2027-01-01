@@ -171,6 +171,12 @@ void PCSX::SPU::Interpolator::loadedAdvanced(int count, int interpolationType) {
     }
 }
 
+void PCSX::SPU::Interpolator::storeAgain(int back, int fa) {
+    fa = std::clamp(fa, -32768, 32767);
+    m_history[(m_historyAt + ~back) % kHistory] = fa;
+    gaussWindow(m_state[0] + ~back) = fa;
+}
+
 int PCSX::SPU::Interpolator::valueBefore(int count, int interpolationType) {
     // The ramp of the simple one has no way back.
     if (interpolationType == 1) return m_state[1];

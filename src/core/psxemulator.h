@@ -204,6 +204,9 @@ class Emulator {
     // GPUSTAT bit 26 stays clear for each primitive's measured drawing time instead of the GPU
     // drawing in zero time. Off by default.
     typedef Setting<bool, TYPESTRING("GpuDrawTiming"), false> SettingGpuDrawTiming;
+    // Interpreter only: instructions cost what they cost on hardware, i-cache misses, loads and the
+    // store queue included, instead of a flat BIAS. See bus-timing.h.
+    typedef Setting<bool, TYPESTRING("BusTiming"), false> SettingBusTiming;
     // Strict hardware: opt-in behaviours that make the emulator fail where a real console
     // fails, instead of always succeeding. Off by default.
     typedef Setting<bool, TYPESTRING("StrictHardware"), false> SettingStrictHardware;
@@ -276,7 +279,7 @@ class Emulator {
              SettingMcd1D, SettingMcd2B, SettingMcd2C, SettingMcd2D, SettingMcd1BInserted, SettingMcd1CInserted,
              SettingMcd1DInserted, SettingMcd2BInserted, SettingMcd2CInserted, SettingMcd2DInserted,
              SettingScreenshotDir, SettingSaveStateDir, SettingStrictHardware, SettingStrictCDReadErrorRate,
-             SettingStrictCDReadErrorSeed, SettingGpuDrawTiming>
+             SettingStrictCDReadErrorSeed, SettingGpuDrawTiming, SettingBusTiming>
         settings;
     class PcsxConfig {
       public:
@@ -351,6 +354,15 @@ class Emulator {
     // Presents the last one of them, if the emulation stopped before one that is.
     void presentHiddenFrame();
     void setPGXPMode(uint32_t pgxpMode);
+
+    // Brings the CPU core in line with SettingDynarec without a restart. From inside Execute(), or
+    // with the CPU at a point R3000Acpu::canRelease() rules out, the switch is only marked, and the
+    // main loop does it with applyPendingBackendSwap() once backendSwapReady(); the return value
+    // then only says it was queued. Otherwise it returns false if the core could not be replaced,
+    // and the machine keeps running on the one it had.
+    bool applyBackendSettings();
+    bool backendSwapReady() const;
+    bool applyPendingBackendSwap();
 
     // Rewind: ring of in-memory snapshots taken every RewindInterval frames, bounded to
     // RewindCount entries. Entries are SaveStates::capture()d messages, restored with
@@ -433,6 +445,7 @@ class Emulator {
 
   private:
     PcsxConfig m_config;
+    bool m_backendSwapPending = false;
     std::atomic<int> m_turboFactor{1};
     bool m_frameStepPending = false;
     // Bumped by each frameStep(), never 0 for a requested step.

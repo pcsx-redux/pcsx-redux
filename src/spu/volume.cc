@@ -91,12 +91,18 @@ void PCSX::SPU::VoiceVolume::stepTrack(Track &track, uint16_t raw) {
 void PCSX::SPU::VoiceVolume::advanceReader(Side &side, uint64_t nowSample) {
     // A reset, a load or a jump back in time restarts the reader's clock where
     // it stands; its level is already that of the last write.
+    // A write counts until a little after a read shows the step it changes.
+    if (side.readerValid && nowSample + 1 == side.readerSample) side.reader.level = side.readerBefore;
     if (!side.readerValid || nowSample < side.readerSample) {
         side.readerSample = nowSample;
+        side.readerBefore = side.reader.level;
         side.readerValid = true;
         return;
     }
-    advanceTrack(side.reader, side.raw, side.readerSample, nowSample);
+    if (nowSample == side.readerSample) return;
+    advanceTrack(side.reader, side.raw, side.readerSample, nowSample - 1);
+    side.readerBefore = side.reader.level;
+    advanceTrack(side.reader, side.raw, nowSample - 1, nowSample);
     side.readerSample = nowSample;
 }
 

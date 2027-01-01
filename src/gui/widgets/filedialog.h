@@ -21,6 +21,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,15 @@ class FileDialogBase : protected ifd::FileDialog {
     void restoreFavorites();
     void saveFavorites();
 
+#ifdef __EMSCRIPTEN__
+    // The browser's own dialogs, as the files a page can see aren't the user's: what gets picked there is put in the
+    // emulator's file system, and what is written to a file from a save dialog gets downloaded when it is closed.
+    void askPage(const char* title, bool save, bool many, const std::string& name);
+    // Empty until there is an answer.
+    std::optional<std::vector<std::filesystem::path>> pageAnswer();
+    int m_request = -1;
+#endif
+
   private:
     std::vector<std::string>& m_favorites;
 };
@@ -55,10 +65,20 @@ class FileDialog : public FileDialogBase {
         setDeleteTexture();
     }
     virtual ~FileDialog() = default;
-    void setToCurrentPath() { m_currentPath = std::filesystem::current_path(); }
-    void openDialog() {
+    void setToCurrentPath() {
+        std::error_code ec;
+        m_currentPath = std::filesystem::current_path(ec);
+    }
+    // The name is what to save as in a browser, which asks for one if there is none here.
+    void openDialog(const std::string& name = "") {
+#ifdef __EMSCRIPTEN__
+        if constexpr (mode != FileDialogMode::SelectDirectory) {
+            askPage(m_title(), mode == FileDialogMode::Save, mode == FileDialogMode::MultiSelect, name);
+            return;
+        }
+#endif
         restoreFavorites();
-        if constexpr (mode == FileDialogMode::Open) {
+        if constexpr (mode == FileDialogMode::Open || mode == FileDialogMode::MultiSelect) {
             Open(m_title(), m_title(), "*.*", mode == FileDialogMode::MultiSelect,
                  reinterpret_cast<const char*>(m_currentPath.u8string().c_str()));
         } else if constexpr (mode == FileDialogMode::Save) {
@@ -70,6 +90,15 @@ class FileDialog : public FileDialogBase {
     }
     const std::vector<PCSX::u8string>& selected() const { return m_results; }
     bool draw() {
+#ifdef __EMSCRIPTEN__
+        if constexpr (mode != FileDialogMode::SelectDirectory) {
+            auto answer = pageAnswer();
+            if (!answer) return false;
+            m_results.clear();
+            for (auto& path : *answer) m_results.push_back(path.u8string());
+            return true;
+        }
+#endif
         bool done = IsDone(m_title());
         m_currentPath = CurrentDirectory();
         if (done) {

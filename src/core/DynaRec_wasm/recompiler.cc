@@ -49,6 +49,10 @@ class DynaRecCPU final : public InterpretedCPU {
   private:
     // isDynarec() stays false. It is asked by the debugger, the profiler and others that need an interpreter, and
     // there is one here.
+    // It follows the setting by itself, see usable(). And it has to stay: the browser may be compiling for it.
+    bool fitsSetting(bool dynarec) override { return true; }
+    // Fragments charge the flat costs, so what is interpreted between them does too.
+    bool takesBusTiming() override { return !PCSX::g_emulator->settings.get<PCSX::Emulator::SettingDynarec>().value; }
     void Execute() override;
 
     std::unique_ptr<WasmJit> m_jit;
@@ -287,7 +291,7 @@ bool DynaRecCPU::usable() const {
 // No load, branch or GTE write left in flight, kernel mode, and memory rather than the i-cache behind
 // the loads and stores.
 bool DynaRecCPU::atPlainInstruction() const {
-    if (m_nextIsDelaySlot | m_nextIsBranchSlot | m_pendingSWInt) return false;
+    if (m_nextIsDelaySlot | m_nextIsBranchSlot | (m_afterInstruction != 0)) return false;
     if (m_gtePendingCount) return false;
     const auto& loads = m_delayedLoadInfo;
     if (loads[0].active | loads[1].active | loads[0].pcActive | loads[1].pcActive) return false;
@@ -395,6 +399,7 @@ uint32_t DynaRecCPU::checkLine(uint32_t exit) {
 // long as nothing is due in between.
 void DynaRecCPU::execBlocks() {
     using Jit = WasmJit;
+    followBusTiming();
     m_clean = false;
     // An instruction can turn on what fragments leave out.
     while (m_clean || usable()) {
@@ -438,6 +443,7 @@ void DynaRecCPU::execBlocks() {
                         Jit::s_blocksRun++;
                         [[fallthrough]];
                     case Jit::Result::BlockEnd:
+                        m_exceptionsInBlock = 0;
                         if (!Jit::plainTarget(m_regs.pc)) m_clean = false;
                         if (onlyClockCounts() || nothingDue()) {
                             if (!Jit::plainTarget(m_regs.pc)) InterceptBIOS<true>(m_regs.pc);
@@ -454,6 +460,12 @@ void DynaRecCPU::execBlocks() {
                             m_jit->changed(*entry);
                         } else {
                             entry->misses = 0;
+                        }
+                        // A store in an exception handler that raises one itself: it would run again for ever.
+                        if (m_exceptionsInBlock > 1) {
+                            m_exceptionsInBlock = 0;
+                            branchTest();
+                            return;
                         }
                         continue;
                     case Jit::Result::NotRun:
@@ -480,6 +492,8 @@ void DynaRecCPU::execBlocks() {
             InterceptBIOS<true>(m_regs.pc);
             return;
         }
+        // A COP0 breakpoint stops in the middle of a block.
+        if (!PCSX::g_system->running()) return;
     }
     m_compiledRuns = false;
     if (!cop0Armed()) execBlock<false, false>();
@@ -487,6 +501,7 @@ void DynaRecCPU::execBlocks() {
 
 }  // namespace
 
+static_assert(sizeof(DynaRecCPU) <= PCSX::R3000Acpu::c_storageSize);
 std::unique_ptr<PCSX::R3000Acpu> PCSX::Cpus::getDynaRec() { return std::unique_ptr<PCSX::R3000Acpu>(new DynaRecCPU()); }
 
 #endif  // DYNAREC_WASM

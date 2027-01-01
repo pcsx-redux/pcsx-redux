@@ -123,7 +123,14 @@ void PCSX::MemoryCard::deselect() {
     m_spdr = Responses::IdleHighZ;
     // /SEL inactive ends any in-progress COM command so the next byte re-arms FIQ-6. The device
     // stays docked (deselect is the chip-select line, not undocking).
-    if (m_pocketstation && m_pocketstationSelected) m_pocketstation->comSetSelected(false);
+    if (m_pocketstation && m_pocketstationSelected) {
+        m_pocketstation->comSetSelected(false);
+        // The kernel waits for the release to end the command. The device may have run ahead by a good part of
+        // the transfer, and paying that back first could take it past the next select, so that it never sees the
+        // release.
+        m_pocketstation->runCycles(c_pocketstationReleaseTail);
+        m_pocketstationPrepaid += c_pocketstationReleaseTail;
+    }
     m_pocketstationSelected = false;
     m_pocketstationLeadPending = false;
 }
@@ -201,43 +208,6 @@ void PCSX::MemoryCard::createPocketstation() {
                                       reinterpret_cast<const uint8_t *>(m_mcdData) + c_cardSize);
     dev->reset();
     m_pocketstation = std::move(dev);
-}
-
-void PCSX::MemoryCard::savePocketstationState(SaveStates::PocketStationSlot &slot) {
-    if (!m_pocketstation) return;
-    const auto blob = m_pocketstation->saveState();
-    slot.get<SaveStates::PocketStationDevice>().value.assign(reinterpret_cast<const char *>(blob.data()), blob.size());
-    slot.get<SaveStates::PocketStationDocked>().value = m_pocketstationDocked;
-    slot.get<SaveStates::PocketStationManualDock>().value = m_pocketstationManualDock;
-    slot.get<SaveStates::PocketStationSelected>().value = m_pocketstationSelected;
-    slot.get<SaveStates::PocketStationLeadPending>().value = m_pocketstationLeadPending;
-    slot.get<SaveStates::PocketStationPrepaid>().value = m_pocketstationPrepaid;
-    slot.get<SaveStates::PocketStationArmAccum>().value = m_sio->m_psxArmAccum[this - m_sio->m_memoryCard];
-}
-
-void PCSX::MemoryCard::loadPocketstationState(SaveStates::PocketStationSlot &slot) {
-    const auto &blob = slot.get<SaveStates::PocketStationDevice>().value;
-    if (blob.empty()) return;  // the state has no device for this slot; leave ours running as it is.
-    if (!m_pocketstation) {
-        PCSX::g_system->printf(_("PocketStation: the savestate has a device in slot %i, but that slot has none.\n"),
-                               int(this - m_sio->m_memoryCard) + 1);
-        return;
-    }
-    syncPocketstationFlash();
-    if (!m_pocketstation->loadState(reinterpret_cast<const uint8_t *>(blob.data()), blob.size())) {
-        PCSX::g_system->printf(_("PocketStation: the device state in this savestate is not one this build reads.\n"));
-        return;
-    }
-    // A savestate does not roll back the card file, as with an ordinary card: the next sync pushes
-    // m_mcdData over the flash the state carried.
-    m_pocketstationFlashShadow.assign(m_pocketstation->flashData(),
-                                      m_pocketstation->flashData() + m_pocketstation->flashSize());
-    m_pocketstationDocked = slot.get<SaveStates::PocketStationDocked>().value;
-    m_pocketstationManualDock = slot.get<SaveStates::PocketStationManualDock>().value;
-    m_pocketstationSelected = slot.get<SaveStates::PocketStationSelected>().value;
-    m_pocketstationLeadPending = slot.get<SaveStates::PocketStationLeadPending>().value;
-    m_pocketstationPrepaid = slot.get<SaveStates::PocketStationPrepaid>().value;
-    m_sio->m_psxArmAccum[this - m_sio->m_memoryCard] = slot.get<SaveStates::PocketStationArmAccum>().value;
 }
 
 void PCSX::MemoryCard::acknowledge() { m_sio->acknowledge(); }

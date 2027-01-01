@@ -75,11 +75,12 @@ local function connect()
     lu.assertNil(coroutine.yield())
 end
 
-local savedDebug
+local savedDebug, savedTiming
 
 function TestGdbReverse:setUp()
     if PCSX.settings.emulator.Dynarec then lu.skip('reverse execution needs the interpreter') end
     savedDebug = PCSX.settings.emulator.Debug.Debug
+    savedTiming = PCSX.settings.emulator.BusTiming
     PCSX.settings.emulator.Debug.Debug = true
     while PCSX.getRewindStateCount() > 0 do PCSX.rewindState() end
     -- A loop with no branch out of it, so every step stays on known code.
@@ -102,7 +103,10 @@ function TestGdbReverse:tearDown()
         client:close()
         client = nil
     end
-    if savedDebug ~= nil then PCSX.settings.emulator.Debug.Debug = savedDebug end
+    if savedDebug ~= nil then
+        PCSX.settings.emulator.Debug.Debug = savedDebug
+        PCSX.settings.emulator.BusTiming = savedTiming
+    end
     savedDebug = nil
 end
 
@@ -126,6 +130,33 @@ function TestGdbReverse:test_reverse_step()
     lu.assertEquals(command('g'), regs[1])
 end
 
+-- A snapshot taken with a load on its way. With bus timing on, the replay has to wait for it as the first run did.
+function TestGdbReverse:test_reverse_step_past_a_load()
+    PCSX.settings.emulator.BusTiming = true
+    PCSX.Assembler.New():parse([[
+        lui   $t3, 0x8011
+        lw    $t2, 0($t3)
+        nop
+        addiu $t1, $t2, 3
+        sw    $t1, 4($t3)
+        lw    $t2, 0($t3)
+        nop
+        addiu $t1, $t2, 3
+        b     -9
+        nop
+    ]]):compileToMemory(PCSX.getMemPtr(), CODE, 0x80000000)
+    PCSX.invalidateCache()
+    for snapshotAt = 2, 9 do
+        for _ = 1, snapshotAt do lu.assertEquals(command('s'), 'T05') end
+        PCSX.createRewindState()
+        for _ = 1, 6 do lu.assertEquals(command('s'), 'T05') end
+        local regs = command('g')
+        lu.assertEquals(command('s'), 'T05')
+        lu.assertEquals(command('bs'), 'T05', 'snapshot after ' .. snapshotAt)
+        lu.assertEquals(command('g'), regs)
+    end
+end
+
 function TestGdbReverse:test_reverse_continue()
     local N = 4
     lu.assertEquals(command('Z0,' .. string.format('%08x', CODE + 4) .. ',4'), 'OK')
@@ -141,6 +172,44 @@ function TestGdbReverse:test_reverse_continue()
     -- No hit between the snapshot and the first one: stops at the snapshot.
     lu.assertEquals(command('bc'), 'T05replaylog:begin;')
     lu.assertEquals(command('z0,' .. string.format('%08x', CODE + 4) .. ',4'), 'OK')
+end
+
+-- A breakpoint on a register stops replays where it stopped the forward run: after the instruction.
+function TestGdbReverse:test_reverse_continue_register_write()
+    local N = 4
+    local bp = PCSX.addBreakpoint(9, 'GprWrite', 1, 'test')
+    local hits = {}
+    for i = 1, N do
+        lu.assertEquals(command('c'), 'T05')
+        lu.assertEquals(PCSX.getRegisters().pc, CODE + 8)
+        hits[i] = command('g')
+    end
+    for i = N - 1, 1, -1 do
+        lu.assertEquals(command('bc'), 'T05')
+        lu.assertEquals(command('g'), hits[i], 'reverse continue back to hit ' .. i)
+    end
+    bp:remove()
+end
+
+-- A snapshot is taken right after a delay slot, whose write only the replay from it can see.
+function TestGdbReverse:test_reverse_continue_register_write_at_snapshot()
+    PCSX.Assembler.New():parse([[
+        nop
+        nop
+        b     -3
+        addiu $t1, $t1, 3
+    ]]):compileToMemory(PCSX.getMemPtr(), CODE, 0x80000000)
+    PCSX.invalidateCache()
+    local bp = PCSX.addBreakpoint(9, 'GprWrite', 1, 'test')
+    lu.assertEquals(command('c'), 'T05')
+    lu.assertEquals(PCSX.getRegisters().pc, CODE)
+    local hit = command('g')
+    PCSX.createRewindState()
+    lu.assertEquals(command('s'), 'T05')
+    lu.assertEquals(command('s'), 'T05')
+    lu.assertEquals(command('bc'), 'T05')
+    lu.assertEquals(command('g'), hit)
+    bp:remove()
 end
 
 function TestGdbReverse:test_reverse_continue_drops_cop0_break()

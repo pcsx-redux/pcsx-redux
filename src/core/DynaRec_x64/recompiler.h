@@ -281,6 +281,14 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     }
     void syncArgumentRegisters() { syncRegisters(4, 5); }
     void syncRegisters(int first, int last);
+    // A byte written there calls the Lua function in PCSX.execSlots (see psxhw.cc), which gets to read the
+    // guest registers. What it writes to them can be lost.
+    static constexpr uint32_t c_execSlotPort = 0x1f802081;
+    static bool isExecSlotPort(uint32_t addr) {
+        return (addr == c_execSlotPort) || (addr == (c_execSlotPort | 0x80000000)) ||
+               (addr == (c_execSlotPort | 0xa0000000));
+    }
+    void syncForExecSlot();
     void handleKernelCall();
     void emitDispatcher();
     void uncompileAll();
@@ -294,6 +302,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     virtual void Reset() final;
     virtual void Shutdown() final;
     virtual bool isDynarec() final { return true; }
+    virtual bool insideCompiledBlock() const final { return PCSX::g_system->inExecute() && !m_betweenBlocks; }
     virtual void Execute() final {
         ZoneScoped;         // Tell the Tracy profiler to do its thing
         (*m_dispatcher)();  // Jump to assembly dispatcher
@@ -631,7 +640,12 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     DynarecCallback recompile(uint32_t pc, bool fullLoadDelayEmulation, bool align = true);
     bool invalidBlock();
     void flushCache();
-    void handleLinking();
+    void handleLinking(DynarecCallback* block);
+    // Which block each block jumps to without the dispatcher. An entry goes when its block is compiled anew. The
+    // compiled blocks never form a loop here.
+    std::unordered_map<DynarecCallback*, DynarecCallback*> m_links;
+    static constexpr unsigned MAX_LINKS = 100;
+    unsigned m_linkDepth = 0;
     void handleShellReached();
     void emitBlockLookup(Xbyak::Label& misaligned);
 
@@ -735,6 +749,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void recLWL(uint32_t code);
     void recLWR(uint32_t code);
     void recMFC0(uint32_t code);
+    void emitCop0BreakpointCheck(uint32_t code);
+    static void cop0BreakpointWrapper(uint32_t code, uint32_t pc, uint32_t value);
     void recMFC2(uint32_t code);
     void recMFHI(uint32_t code);
     void recMFLO(uint32_t code);

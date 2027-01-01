@@ -351,10 +351,10 @@ std::filesystem::path PCSX::System::getPersistentDir() const {
     }
     std::filesystem::path persistentDir = std::filesystem::path(homeDir) / ".config" / "pcsx-redux";
 #endif
-    if (!std::filesystem::exists(persistentDir)) {
-        if (!std::filesystem::create_directories(persistentDir)) {
-            return "";
-        }
-    }
+    // The folder can be off limits, for a sandboxed process for example.
+    std::error_code ec;
+    if (std::filesystem::is_directory(persistentDir, ec)) return persistentDir;
+    std::filesystem::create_directories(persistentDir, ec);
+    if (!std::filesystem::is_directory(persistentDir, ec)) return "";
     return persistentDir;
 }

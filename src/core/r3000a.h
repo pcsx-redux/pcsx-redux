@@ -28,6 +28,8 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <new>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -188,6 +190,7 @@ enum class Schedule : unsigned {
     CDRDMA,
     LUA,
     SPUIRQ,
+    SIOTX,
 };
 
 // The program counter. Reads convert to uint32_t. Outside the cpu core, writes go through
@@ -371,6 +374,8 @@ class R3000Acpu {
 
     static int psxInit();
     virtual bool isDynarec() = 0;
+    // Whether this is the cpu to run with SettingDynarec set to that.
+    virtual bool fitsSetting(bool dynarec) { return isDynarec() == dynarec; }
     void psxReset();
     void psxShutdown();
 
@@ -396,6 +401,19 @@ class R3000Acpu {
     uint32_t exceptionCE(Exception e) const;
     bool targetsNextInstruction(uint32_t branch) const;
     void branchTest();
+    // True while compiled code is in the middle of a block. It would write its registers and its next PC over those of
+    // a reset, and go on in what the reset freed, so the reset has to wait until Execute() has returned.
+    virtual bool insideCompiledBlock() const { return false; }
+
+  protected:
+    // Held by what the recompilers call between two blocks and which can run a listener.
+    struct BetweenBlocks {
+        explicit BetweenBlocks(R3000Acpu &cpu) : flag(cpu.m_betweenBlocks), previous(flag) { flag = true; }
+        ~BetweenBlocks() { flag = previous; }
+        bool &flag;
+        const bool previous;
+    };
+    bool m_betweenBlocks = false;
 
   private:
     void branchTestEvents();
@@ -470,7 +488,7 @@ class R3000Acpu {
     // for it. A new command waits for the previous one to finish.
     void gteStart(uint32_t latency) {
         gteStall();
-        m_regs.gteReady = m_regs.cycle + latency + PCSX::Emulator::BIAS;
+        m_regs.gteReady = m_regs.cycle + latency + m_issueCycles;
     }
     // Called by mfc2, cfc2 and swc2, which wait for a running command to
     // finish whichever register they access. mtc2, ctc2 and lwc2 don't wait.
@@ -491,7 +509,7 @@ class R3000Acpu {
     // The result can be read by an instruction issuing latency cycles later.
     // A mul/div issued while the unit is busy does not wait: it replaces the
     // running operation.
-    void muldivStart(uint32_t latency) { m_regs.muldivReady = m_regs.cycle + latency + PCSX::Emulator::BIAS; }
+    void muldivStart(uint32_t latency) { m_regs.muldivReady = m_regs.cycle + latency + m_issueCycles; }
     // Called when hi/lo is read: waits for the running operation to complete.
     void muldivStall() {
         if (m_regs.cycle < m_regs.muldivReady) m_regs.cycle = m_regs.muldivReady;
@@ -504,8 +522,14 @@ class R3000Acpu {
     // Set by a guest load or store which takes a data bus error: see Memory::takeBusError
     bool m_busErrorTaken = false;
     psxRegisters m_regs;
-    float m_scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-                                                                           1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    // Cycles charged for an instruction, and on top of it for a memory access from Memory.
+    uint32_t m_issueCycles = PCSX::Emulator::BIAS;
+    uint32_t m_accessCycles = 1;
+    // Words the last i-cache miss fetched, and the address it missed on.
+    uint32_t m_fillWords = 0;
+    uint32_t m_fillPC = 0;
+    float m_scheduleScales[static_cast<unsigned>(Schedule::SIOTX) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+                                                                          1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     bool m_shellStarted = false;
     // Set by Emulator::vsync(), consumed by hasToRun(). It makes Execute()
     // RETURN once per emulated frame rather than only when the emulator is
@@ -761,6 +785,10 @@ Formula One 2001
         memset(m_iCacheKnown, 0, sizeof(m_iCacheKnown));
     }
 
+    // Forgets the accesses the bus timing model has under way. A snapshot doesn't hold them, so taking a
+    // rewind checkpoint does this too: the run that goes on then takes the same cycles as a replay from it.
+    virtual void dropTimingState() {}
+
     /* The i-cache is 256 lines of four words. Each line has one tag holding the physical page
        (bits 31-12) of the code it caches and a valid bit per word (bits 3-0); the tag sits in the
        first word of the line's slot in iCacheAddr, the other three are unused. A fetch hits when
@@ -799,6 +827,8 @@ Formula One 2001
             }
             const uint32_t last = rom ? word : (g_emulator->m_mem->getBIU() & 0x100) ? 3 : (word | 1);
             const uint32_t base = pc & ~0xf;
+            m_fillWords = last - word + 1;
+            m_fillPC = pc;
             for (uint32_t w = word; w <= last; w++) {
                 const uint32_t opcode = g_emulator->m_mem->read32(base + w * 4, Memory::ReadType::Instr);
                 if (m_faultedFetch == pc) [[unlikely]]
@@ -920,6 +950,43 @@ Formula One 2001
     void pcdrvReadNet(PCdrvFile &file, IO<File> &memFile);
 
   public:
+    // Replacing the running cpu, see Emulator::applyPendingBackendSwap(). release() takes everything
+    // the machine or the user put in this cpu, and adopt() hands it to a new one, after its Init().
+    // A new member that has to outlive the cpu goes in here.
+    struct Handoff {
+        ~Handoff() { pcdrvFiles.destroyAll(); }
+        psxRegisters regs = {};
+        std::map<uint32_t, std::string> symbols;
+        float scheduleScales[static_cast<unsigned>(Schedule::SPUIRQ) + 1] = {};
+        bool shellStarted = false;
+        bool frameDone = false;
+        bool inISR = false;
+        StackBounds stackBounds;
+        std::array<DelayedLoadInfo, 2> delayedLoadInfo;
+        unsigned currentDelayedLoad = 0;
+        std::array<GTEPendingWrite, 3> gtePending;
+        uint32_t gtePendingCount = 0;
+        PCdrvFiles pcdrvFiles;
+        std::list<uint16_t> availableFDs;
+        std::optional<PCdrvArchive> pcdrvArchive;
+    };
+    std::unique_ptr<Handoff> release();
+    void adopt(std::unique_ptr<Handoff> &&handoff);
+    // Whether another cpu can take over at this point. Not while RunUntil() or RunSlice() is on the
+    // stack. Not while the branch before the next instruction has yet to jump: the recompilers run a
+    // branch and its delay slot as one.
+    bool canRelease() const {
+        return !m_inRunUntil && !m_nextIsDelaySlot && !m_nextIsBranchSlot && !m_delayedLoadInfo[0].pcActive &&
+               !m_delayedLoadInfo[1].pcActive;
+    }
+
+    // A cpu is built in the storage of the last one deleted, so that m_regs keeps its address when
+    // one replaces another: Lua scripts hold on to PCSX.getRegisters().
+    static constexpr size_t c_storageSize = 64 * 1024;
+    static constexpr std::align_val_t c_storageAlignment{64};
+    static void *operator new(size_t size);
+    static void operator delete(void *ptr);
+
     void closeAllPCdrvFiles() {
         m_pcdrvFiles.destroyAll();
         m_pcdrvArchive.reset();

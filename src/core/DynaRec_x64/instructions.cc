@@ -18,6 +18,8 @@
  ***************************************************************************/
 
 #include "recompiler.h"
+
+#include "core/debug.h"
 #if defined(DYNAREC_X86_64)
 #define BAILZERO(x) \
     if (!(x)) {     \
@@ -962,6 +964,22 @@ void DynaRecCPU::recompileUnalignedLoad(uint32_t code) {
 void DynaRecCPU::recLWL(uint32_t code) { recompileUnalignedLoad<true>(code); }
 void DynaRecCPU::recLWR(uint32_t code) { recompileUnalignedLoad<false>(code); }
 
+// For a byte store to an address only known at runtime, once the address is in arg2: if it can be the port of the
+// exec slots, the Lua function behind it gets to read the guest registers. Comparing the low byte is enough, since it
+// does no harm to write them for another address.
+void DynaRecCPU::syncForExecSlot() {
+    Label sync, done;
+    gen.cmp(arg2.cvt8(), c_execSlotPort & 0xff);
+    gen.je(sync, Xbyak::CodeGenerator::T_NEAR);
+    gen.L(done);
+
+    gen.beginCold();
+    gen.L(sync);
+    syncRegisters(1, 31);
+    gen.jmp(done, Xbyak::CodeGenerator::T_NEAR);
+    gen.endCold();
+}
+
 void DynaRecCPU::recSB(uint32_t code) {
     if (m_gprs[_Rs_].isConst()) {
         const uint32_t addr = m_gprs[_Rs_].val + _Imm_;
@@ -986,6 +1004,7 @@ void DynaRecCPU::recSB(uint32_t code) {
         }
 
         gen.mov(arg2, addr);  // Address to write to in arg2 TODO: Optimize
+        if (isExecSlotPort(addr)) syncRegisters(1, 31);
         callWrite(&PCSX::Memory::write8);
     }
 
@@ -999,6 +1018,7 @@ void DynaRecCPU::recSB(uint32_t code) {
 
         allocateReg(_Rs_);
         gen.moveAndAdd(arg2, m_gprs[_Rs_].allocatedReg, _Imm_);  // Address to write to in arg2   TODO: Optimize
+        syncForExecSlot();
         callWrite(&PCSX::Memory::write8);
     }
 }
@@ -1502,7 +1522,31 @@ void DynaRecCPU::recBCz(uint32_t code) {
     m_linkedPC = target;
 }
 
+void DynaRecCPU::cop0BreakpointWrapper(uint32_t code, uint32_t pc, uint32_t value) {
+    PCSX::g_emulator->m_debug->checkCop0(code, pc, value);
+}
+
+// When a COP0 breakpoint covers this move, run the breakpoints before it, with the guest registers and
+// the PC written back for the invoker to see, and end the block after the move, so that a pause stops
+// right there. Adding a COP0 breakpoint invalidates the compiled blocks, so the moves get recompiled.
+void DynaRecCPU::emitCop0BreakpointCheck(uint32_t code) {
+    if (!PCSX::g_emulator->m_debug->hasCop0Breakpoint(_Rd_, _Rs_ == 4)) return;
+    flushRegs();
+    if (!m_pcWrittenBack) {
+        gen.mov(dword[contextPointer + PC_OFFSET], m_pc);
+        m_pcWrittenBack = true;
+    }
+    m_stopCompiling = true;
+    m_linkedPC = std::nullopt;  // Return to the dispatcher, which checks for a pause
+
+    gen.mov(arg3, dword[contextPointer + GPR_OFFSET(_Rt_)]);
+    gen.mov(arg1, code);
+    gen.mov(arg2, m_pc - 4);
+    call(cop0BreakpointWrapper);
+}
+
 void DynaRecCPU::recMFC0(uint32_t code) {
+    emitCop0BreakpointCheck(code);
     BAILZERO(_Rt_);
 
     maybeCancelDelayedLoad(_Rt_);
@@ -1533,6 +1577,7 @@ void DynaRecCPU::recMFC0(uint32_t code) {
 
 // TODO: Handle all COP0 register writes properly. Don't treat read-only field as writeable!
 void DynaRecCPU::recMTC0(uint32_t code) {
+    emitCop0BreakpointCheck(code);
     if (m_gprs[_Rt_].isConst()) {
         if (_Rd_ == 13) {
             gen.and_(dword[contextPointer + COP0_OFFSET(_Rd_)], ~0x300);  // Only the software interrupt bits

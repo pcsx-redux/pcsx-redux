@@ -128,7 +128,29 @@ void PCSX::SPU::ReverbUnit::reset() {
     resetFilterState();
 }
 
+namespace {
+// 1F801DC0h and up.
+constexpr int PCSX::SPU::REVERBInfo::*c_registers[] = {
+    &PCSX::SPU::REVERBInfo::FB_SRC_A,    &PCSX::SPU::REVERBInfo::FB_SRC_B,    &PCSX::SPU::REVERBInfo::IIR_ALPHA,
+    &PCSX::SPU::REVERBInfo::ACC_COEF_A,  &PCSX::SPU::REVERBInfo::ACC_COEF_B,  &PCSX::SPU::REVERBInfo::ACC_COEF_C,
+    &PCSX::SPU::REVERBInfo::ACC_COEF_D,  &PCSX::SPU::REVERBInfo::IIR_COEF,    &PCSX::SPU::REVERBInfo::FB_ALPHA,
+    &PCSX::SPU::REVERBInfo::FB_X,        &PCSX::SPU::REVERBInfo::IIR_DEST_A0, &PCSX::SPU::REVERBInfo::IIR_DEST_A1,
+    &PCSX::SPU::REVERBInfo::ACC_SRC_A0,  &PCSX::SPU::REVERBInfo::ACC_SRC_A1,  &PCSX::SPU::REVERBInfo::ACC_SRC_B0,
+    &PCSX::SPU::REVERBInfo::ACC_SRC_B1,  &PCSX::SPU::REVERBInfo::IIR_SRC_A0,  &PCSX::SPU::REVERBInfo::IIR_SRC_A1,
+    &PCSX::SPU::REVERBInfo::IIR_DEST_B0, &PCSX::SPU::REVERBInfo::IIR_DEST_B1, &PCSX::SPU::REVERBInfo::ACC_SRC_C0,
+    &PCSX::SPU::REVERBInfo::ACC_SRC_C1,  &PCSX::SPU::REVERBInfo::ACC_SRC_D0,  &PCSX::SPU::REVERBInfo::ACC_SRC_D1,
+    &PCSX::SPU::REVERBInfo::IIR_SRC_B1,  &PCSX::SPU::REVERBInfo::IIR_SRC_B0,  &PCSX::SPU::REVERBInfo::MIX_DEST_A0,
+    &PCSX::SPU::REVERBInfo::MIX_DEST_A1, &PCSX::SPU::REVERBInfo::MIX_DEST_B0, &PCSX::SPU::REVERBInfo::MIX_DEST_B1,
+    &PCSX::SPU::REVERBInfo::IN_COEF_L,   &PCSX::SPU::REVERBInfo::IN_COEF_R,
+};
+static_assert(std::size(c_registers) == 32);
+}  // namespace
+
 void PCSX::SPU::ReverbUnit::write(uint32_t r, uint16_t val) {
+    if (r >= H_Reverb && r < H_Reverb + 64) {
+        rvb.*c_registers[(r - H_Reverb) >> 1] = static_cast<int16_t>(val);
+        return;
+    }
     switch (r) {
         case H_SPUctrl:
             // Reverb master enable.
@@ -147,104 +169,6 @@ void PCSX::SPU::ReverbUnit::write(uint32_t r, uint16_t val) {
 
         case H_SPUrvolR:
             rvb.VolRight = val;
-            break;
-
-        case H_Reverb + 0:
-            rvb.FB_SRC_A = (int16_t)val;
-            break;
-
-        case H_Reverb + 2:
-            rvb.FB_SRC_B = (int16_t)val;
-            break;
-        case H_Reverb + 4:
-            rvb.IIR_ALPHA = (int16_t)val;
-            break;
-        case H_Reverb + 6:
-            rvb.ACC_COEF_A = (int16_t)val;
-            break;
-        case H_Reverb + 8:
-            rvb.ACC_COEF_B = (int16_t)val;
-            break;
-        case H_Reverb + 10:
-            rvb.ACC_COEF_C = (int16_t)val;
-            break;
-        case H_Reverb + 12:
-            rvb.ACC_COEF_D = (int16_t)val;
-            break;
-        case H_Reverb + 14:
-            rvb.IIR_COEF = (int16_t)val;
-            break;
-        case H_Reverb + 16:
-            rvb.FB_ALPHA = (int16_t)val;
-            break;
-        case H_Reverb + 18:
-            rvb.FB_X = (int16_t)val;
-            break;
-        case H_Reverb + 20:
-            rvb.IIR_DEST_A0 = (int16_t)val;
-            break;
-        case H_Reverb + 22:
-            rvb.IIR_DEST_A1 = (int16_t)val;
-            break;
-        case H_Reverb + 24:
-            rvb.ACC_SRC_A0 = (int16_t)val;
-            break;
-        case H_Reverb + 26:
-            rvb.ACC_SRC_A1 = (int16_t)val;
-            break;
-        case H_Reverb + 28:
-            rvb.ACC_SRC_B0 = (int16_t)val;
-            break;
-        case H_Reverb + 30:
-            rvb.ACC_SRC_B1 = (int16_t)val;
-            break;
-        case H_Reverb + 32:
-            rvb.IIR_SRC_A0 = (int16_t)val;
-            break;
-        case H_Reverb + 34:
-            rvb.IIR_SRC_A1 = (int16_t)val;
-            break;
-        case H_Reverb + 36:
-            rvb.IIR_DEST_B0 = (int16_t)val;
-            break;
-        case H_Reverb + 38:
-            rvb.IIR_DEST_B1 = (int16_t)val;
-            break;
-        case H_Reverb + 40:
-            rvb.ACC_SRC_C0 = (int16_t)val;
-            break;
-        case H_Reverb + 42:
-            rvb.ACC_SRC_C1 = (int16_t)val;
-            break;
-        case H_Reverb + 44:
-            rvb.ACC_SRC_D0 = (int16_t)val;
-            break;
-        case H_Reverb + 46:
-            rvb.ACC_SRC_D1 = (int16_t)val;
-            break;
-        case H_Reverb + 48:
-            rvb.IIR_SRC_B1 = (int16_t)val;
-            break;
-        case H_Reverb + 50:
-            rvb.IIR_SRC_B0 = (int16_t)val;
-            break;
-        case H_Reverb + 52:
-            rvb.MIX_DEST_A0 = (int16_t)val;
-            break;
-        case H_Reverb + 54:
-            rvb.MIX_DEST_A1 = (int16_t)val;
-            break;
-        case H_Reverb + 56:
-            rvb.MIX_DEST_B0 = (int16_t)val;
-            break;
-        case H_Reverb + 58:
-            rvb.MIX_DEST_B1 = (int16_t)val;
-            break;
-        case H_Reverb + 60:
-            rvb.IN_COEF_L = (int16_t)val;
-            break;
-        case H_Reverb + 62:
-            rvb.IN_COEF_R = (int16_t)val;
             break;
     }
 }
@@ -403,6 +327,20 @@ uint64_t PCSX::SPU::ReverbUnit::samplesUntil(int index, uint64_t position) const
     // Two samples make a step, and the first of this one may be gone.
     const uint64_t gone = position & 1;
     return least ? least * 2 - gone : 0;
+}
+
+uint16_t PCSX::SPU::ReverbUnit::value(uint32_t r) const {
+    switch (r) {
+        case H_SPUctrl:
+            return m_writes ? 0x80 : 0;
+        case H_SPUReverbAddr:
+            return rvb.StartAddr >> 2;
+        case H_SPUrvolL:
+            return rvb.VolLeft;
+        case H_SPUrvolR:
+            return rvb.VolRight;
+    }
+    return r >= H_Reverb && r < H_Reverb + 64 ? rvb.*c_registers[(r - H_Reverb) >> 1] : 0;
 }
 
 bool PCSX::SPU::ReverbUnit::writesInArea() const {

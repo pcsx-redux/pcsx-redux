@@ -26,6 +26,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -60,6 +61,14 @@
 static PCSX::UI *s_ui;
 
 class SystemImpl final : public PCSX::System {
+    [[noreturn]] static void finishAndExit(int code) {
+        if (!PCSX::UvThreadOp::waitForWrites(std::chrono::seconds(10))) {
+            fputs("Exiting before every file write was done.\n", stderr);
+        }
+        fflush(nullptr);
+        std::_Exit(code);
+    }
+
     virtual void biosPutc(int c) final override {
         if (c == '\r') return;
         m_putcharBuffer += std::string(1, c);
@@ -124,6 +133,15 @@ class SystemImpl final : public PCSX::System {
 
     virtual void softReset() final override {
         // debugger or UI is requesting a reset
+        if (hasPendingHardReset()) {
+            // The hard one also does what this one would.
+            hardReset();
+            return;
+        }
+        if (PCSX::g_emulator->m_cpu->insideCompiledBlock()) {
+            scheduleRestore([this]() { softReset(); });
+            return;
+        }
         cancelPendingSaveStateLoad();
         PCSX::g_emulator->m_cpu->psxReset();
         m_eventBus->signal(PCSX::Events::ExecutionFlow::Reset{});
@@ -131,6 +149,10 @@ class SystemImpl final : public PCSX::System {
 
     virtual void hardReset() final override {
         // debugger or UI is requesting a reset
+        if (PCSX::g_emulator->m_cpu->insideCompiledBlock()) {
+            scheduleRestore([this]() { hardReset(); }, true);
+            return;
+        }
         cancelPendingSaveStateLoad();
         PCSX::g_emulator->reset();
         m_eventBus->signal(PCSX::Events::ExecutionFlow::Reset{true});
@@ -156,6 +178,15 @@ class SystemImpl final : public PCSX::System {
     const PCSX::Arguments m_args;
 
   public:
+    // The main loop, the threads and the window are all alive here. exit() would run the destructors of the
+    // globals under them, so this only sees to it that what was written gets to its file.
+    [[noreturn]] virtual void exitNow(int code) final override {
+        if (s_ui) {
+            s_ui->runLast([code]() { finishAndExit(code); });
+        }
+        finishAndExit(code);
+    }
+
     virtual void purgeAllEvents() final override { uv_run(getLoop(), UV_RUN_DEFAULT); }
 
     void setBinDir(std::filesystem::path path) {
@@ -496,6 +527,13 @@ int pcsxMain(int argc, char **argv) {
             emuSettings.get<PCSX::Emulator::SettingGpuDrawTiming>() = false;
         }
 
+        if (args.has("bustiming")) {
+            emuSettings.get<PCSX::Emulator::SettingBusTiming>() = true;
+        }
+        if (args.has("no-bustiming")) {
+            emuSettings.get<PCSX::Emulator::SettingBusTiming>() = false;
+        }
+
         if (args.has("openglgpu")) {
             emuSettings.get<PCSX::Emulator::SettingHardwareRenderer>() = true;
         }
@@ -580,6 +618,13 @@ runner.init({
     emulator->m_gpu->setCachedDithering(emuSettings.get<PCSX::Emulator::SettingCachedDithering>());
     emulator->m_gpu->setLinearFiltering();
     emulator->reset();
+
+    if (!PCSX::g_system->getArgs().isPortable() && PCSX::g_system->getPersistentDir().empty()) {
+        PCSX::g_system->log(
+            PCSX::LogClass::SYSTEM,
+            "The settings folder can't be created. Settings and memory cards go to the current folder instead; "
+            "-portable <folder> chooses another one.\n");
+    }
 
     // Left set only when the capture started, so the exit export goes by these rather
     // than by whether the profiler is still running, as Lua may have stopped it.
@@ -713,6 +758,13 @@ runner.init({
                         emulator->rewindStateNow(rewinds);
                     } else if (!PCSX::SaveStates::load(system->takePendingSaveStateLoad())) {
                         PCSX::g_system->message(_("Failed to load save state\n"));
+                    }
+                } else if (emulator->backendSwapReady()) {
+                    // The CPU core was asked to change from inside Execute(), see
+                    // Emulator::applyBackendSettings(). Execute() unwinds at every vsync, so this
+                    // is at most a frame late.
+                    if (!emulator->applyPendingBackendSwap()) {
+                        PCSX::g_system->message("%s", _("The dynarec couldn't start, staying on the interpreter.\n"));
                     }
                 } else if (system->running()) {
                     // Runs until the emulated hardware vsyncs, or until paused.

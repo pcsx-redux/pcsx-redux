@@ -28,7 +28,6 @@
 #include "core/psxmem.h"
 #include "core/r3000a.h"
 #include "core/siobaudtimer.h"
-#include "core/sstate.h"
 #include "support/eventbus.h"
 
 namespace PCSX {
@@ -138,6 +137,7 @@ class SIO {
     void acknowledge();
     void init();
     void scheduledCallback();
+    void transmitterCallback();
     void reset();
 
     bool copyMcdFile(McdBlock block);
@@ -307,7 +307,14 @@ class SIO {
         m_statusReg &= ~TX_DATACLEAR;
 #endif
     }
-    void transmitData();
+    // From the end of a byte to the device's /ACK. Pads and cards take about 200 to 1000 cycles, by device and by byte.
+    static constexpr uint32_t c_ackDelay = 450;
+    uint32_t characterCycles() const;
+    void raiseInterrupt();
+    void startTransmitter();
+    void baudTimerChanged();
+    void exchangeByte();
+    void receiveByte(uint8_t value);
     void updateFIFOStatus();
     void writePad(uint8_t value);
     void deselectCards();
@@ -316,6 +323,16 @@ class SIO {
         .status = StatusFlags::TX_DATACLEAR | StatusFlags::TX_FINISHED,  // Transfer Ready and the Buffer is Empty
     };
     SIOBaudTimer m_baudTimer;
+    // A write to DR leaves the byte in m_regs.data, with TX_DATACLEAR off, until the transmitter takes it into its
+    // shifter. The byte goes out if TXEN is on, or was at the write.
+    struct TransmitterState {
+        enum : uint8_t { Idle, Starting, Shifting };
+    };
+    uint8_t m_txState = TransmitterState::Idle;
+    uint8_t m_txShifter = 0;
+    bool m_txEnabledAtWrite = false;
+    // The byte in the shifter began without /SEL, or lost it since.
+    bool m_txDeselected = false;
     uint32_t baudTimerSum(uint16_t mode) const;
 
     uint8_t m_currentDevice = DeviceType::None;

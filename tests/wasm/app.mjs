@@ -98,7 +98,7 @@ await page.evaluate(`launch({ targetURL: location.origin + '/', files: [{ getFil
 await until('reporting a file that is gone', () => page.evaluate(`/it is gone/.test(document.getElementById('loadError')?.textContent)`));
 await page.evaluate('window.sameWindow = true');
 await open('/?exe=spin.ps-exe');
-await until('going back to the program in the address', async () => await started() && !await page.evaluate('!!window.sameWindow') && await running());
+await until('going back to the program in the address', async () => !await page.evaluate('!!window.sameWindow') && await started() && await running());
 await page.evaluate('window.answer = true');
 await open('/?exe=other.ps-exe');
 await until('opening another link', async () => await where() === '?exe=other.ps-exe' && await started() && await running());

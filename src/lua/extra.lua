@@ -279,4 +279,10 @@ Support.extra = {
 
     djbHash = function(str) return C.djbHash(str, #str) end,
 }
+
+-- nil reaches C as a null pointer, which most functions there don't expect.
+Support._internal.notNil = function(value, what)
+    if value == nil then error(what .. ' cannot be nil', 3) end
+    return value
+end
 -- )EOF"

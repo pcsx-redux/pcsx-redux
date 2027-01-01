@@ -305,134 +305,59 @@ void PCSX::Memory::shutdown() {
     m_msanAllocs.clear();
 }
 
-uint8_t PCSX::Memory::read8(uint32_t address, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
-    if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
-        return 0;
-    if (isolatedLoad(address)) [[unlikely]] {
-        return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag) >> ((address & 3) * 8);
-    }
-    const uint32_t page = address >> 16;
-    const auto pointer = (uint8_t *)m_readLUT[page];
-    countNonRamAccess(address, page);
-    const bool pioConnected = g_emulator->settings.get<Emulator::SettingPIOConnected>().value;
+namespace {
 
-    if (pointer != nullptr) {
-        // The BIOS ROM pages are mapped whole; past the window its delay/size register sets, a
-        // guest load is a gap like the unmapped ones.
-        if (((page & 0x1fc0) == 0x1fc0) && takeBusError(address, false, guest)) [[unlikely]] {
-            return busErrorRead(address, 1);
-        }
-        if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
-            switch (msanGetStatus<1>(address)) {
-                case MsanStatus::UNINITIALIZED:
-                    g_system->log(LogClass::CPU, _("8-bit read from usable but uninitialized msan memory: %8.8lx\n"),
-                                  address);
-                    break;
-                case MsanStatus::UNUSABLE:
-                    g_system->log(LogClass::CPU, _("8-bit read from unusable msan memory: %8.8lx\n"), address);
-                    break;
-                case MsanStatus::OK:
-                    return m_msanRAM[address - c_msanStart];
-            }
-            g_system->testQuit(c_msanExitCode);
-            return 0;
-        }
-        [[likely]];
-        const uint32_t offset = address & 0xffff;
-        if (loadFillsScratchpad(address)) [[unlikely]]
-            fillScratchpad(address);
-        return *(pointer + offset);
-    } else if (takeBusError(address, false, guest)) [[unlikely]] {
-        return busErrorRead(address, 1);
-    } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
-        if ((address & 0xffff) < 0x400) {
-            return m_hard[address & 0x3ff];
-        } else {
-            return g_emulator->m_hw->read8(address);
-        }
-    } else if ((page & 0x1fff) >= 0x1f00 && (page & 0x1fff) < 0x1f80 && pioConnected) {
-        return g_emulator->m_pioCart->read8(address);
-    } else if (sendReadToLua(address, 1)) {
-        auto L = *g_emulator->m_lua;
-        const uint8_t ret = L.tonumber();
-        L.pop();
-        return ret;
-    } else if (inEmptyExpansion(address)) {
-        emptyExpansionAccess(address, false);
-    } else if (isiCacheEnabled()) {
-        g_system->log(LogClass::CPU, _("8-bit read from unknown address: %8.8lx\n"), address);
-        if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-            g_system->pause();
-        }
+template <typename T>
+constexpr T swapLE(T value) {
+    if constexpr (sizeof(T) == 1) {
+        return value;
+    } else if constexpr (sizeof(T) == 2) {
+        return SWAP_LEu16(value);
+    } else {
+        return SWAP_LEu32(value);
     }
-    return 0xff;
 }
 
-uint16_t PCSX::Memory::read16(uint32_t address, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
-    if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
-        return 0;
-    if (isolatedLoad(address)) [[unlikely]] {
-        return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag) >> ((address & 2) * 8);
-    }
-    const uint32_t page = address >> 16;
-    const auto pointer = (uint8_t *)m_readLUT[page];
-    countNonRamAccess(address, page);
-    const bool pioConnected = g_emulator->settings.get<Emulator::SettingPIOConnected>().value;
-
-    if (pointer != nullptr) {
-        // The BIOS ROM pages are mapped whole; past the window its delay/size register sets, a
-        // guest load is a gap like the unmapped ones.
-        if (((page & 0x1fc0) == 0x1fc0) && takeBusError(address, false, guest)) [[unlikely]] {
-            return busErrorRead(address, 2);
-        }
-        if (msanInitialized() && inMsanRange(address)) {
-            switch (msanGetStatus<2>(address)) {
-                case MsanStatus::UNINITIALIZED:
-                    g_system->log(LogClass::CPU, _("16-bit read from usable but uninitialized msan memory: %8.8lx\n"),
-                                  address);
-                    break;
-                case MsanStatus::UNUSABLE:
-                    g_system->log(LogClass::CPU, _("16-bit read from unusable msan memory: %8.8lx\n"), address);
-                    break;
-                case MsanStatus::OK:
-                    return SWAP_LEu16(*(uint16_t *)&m_msanRAM[address - c_msanStart]);
-            }
-            g_system->testQuit(c_msanExitCode);
-            return 0;
-        }
-        [[likely]];
-        const uint32_t offset = address & 0xffff;
-        if (loadFillsScratchpad(address)) [[unlikely]]
-            fillScratchpad(address);
-        return SWAP_LEu16(*(uint16_t *)(pointer + offset));
-    } else if (takeBusError(address, false, guest)) [[unlikely]] {
-        return busErrorRead(address, 2);
-    } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
-        if ((address & 0xffff) < 0x400) {
-            uint16_t *ptr = (uint16_t *)&m_hard[address & 0x3ff];
-            return SWAP_LEu16(*ptr);
-        } else {
-            return g_emulator->m_hw->read16(address);
-        }
-    } else if ((page & 0x1fff) >= 0x1f00 && (page & 0x1fff) < 0x1f80 && pioConnected) {
-        return g_emulator->m_pioCart->read16(address);
-    } else if (sendReadToLua(address, 2)) {
-        auto L = *g_emulator->m_lua;
-        const uint16_t ret = L.tonumber();
-        L.pop();
-        return ret;
-    } else if (inEmptyExpansion(address)) {
-        emptyExpansionAccess(address, false);
-    } else if (isiCacheEnabled()) {
-        g_system->log(LogClass::CPU, _("16-bit read from unknown address: %8.8lx\n"), address);
-        if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-            g_system->pause();
-        }
-    }
-    return 0xffff;
+template <typename T>
+T loadLE(const uint8_t *pointer) {
+    return swapLE<T>(*(const T *)pointer);
 }
+
+template <typename T>
+void storeLE(uint8_t *pointer, uint32_t value) {
+    *(T *)pointer = swapLE<T>(static_cast<T>(value));
+}
+
+// The access of width T to the hardware registers or the PIO cartridge.
+template <typename T, typename Device>
+T readDevice(Device &device, uint32_t address) {
+    if constexpr (sizeof(T) == 1) {
+        return device.read8(address);
+    } else if constexpr (sizeof(T) == 2) {
+        return device.read16(address);
+    } else {
+        return device.read32(address);
+    }
+}
+
+template <typename T, typename Device>
+void writeDevice(Device &device, uint32_t address, uint32_t value) {
+    if constexpr (sizeof(T) == 1) {
+        device.write8(address, value);
+    } else if constexpr (sizeof(T) == 2) {
+        device.write16(address, value);
+    } else {
+        device.write32(address, value);
+    }
+}
+
+// The translated messages are one string per width.
+template <typename T>
+constexpr const char *byWidth(const char *for8, const char *for16, const char *for32) {
+    return sizeof(T) == 1 ? for8 : sizeof(T) == 2 ? for16 : for32;
+}
+
+}  // namespace
 
 /* Outside the running BIU configuration the RAM write LUT is empty, and SR.IsC decides whether a
    store reaches RAM: with IsC clear it does, with IsC set it doesn't (isolatedStore takes the
@@ -477,14 +402,16 @@ void PCSX::Memory::fillScratchpad(uint32_t address) {
     memcpy(&m_hard[address & 0x3fc], m_readLUT[address >> 16] + (address & 0xfffc), 4);
 }
 
-uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
+// Inlined: as calls, the two bodies made most RAM accesses 5 to 13% slower.
+template <typename T>
+[[gnu::always_inline]] inline T PCSX::Memory::read(uint32_t address, ReadType readType) {
     const bool isData = readType != ReadType::Instr;
     const bool guest = readType == ReadType::Guest;
-    if (isData) g_emulator->m_cpu->m_regs.cycle += 1;
+    if (isData) g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
     if (m_sandbox && isData && sandboxBlocks(address)) [[unlikely]]
         return 0;
     if (isData && isolatedLoad(address)) [[unlikely]] {
-        return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag);
+        return g_emulator->m_cpu->readICacheIsolated(address, m_BIU & c_biuTag) >> ((address & (4 - sizeof(T))) * 8);
     }
     const uint32_t page = address >> 16;
     const auto pointer = (uint8_t *)m_readLUT[page];
@@ -495,19 +422,26 @@ uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
         // The BIOS ROM pages are mapped whole; past the window its delay/size register sets, a
         // guest load is a gap like the unmapped ones.
         if (((page & 0x1fc0) == 0x1fc0) && takeBusError(address, false, guest)) [[unlikely]] {
-            return busErrorRead(address, 4);
+            return busErrorRead(address, sizeof(T));
         }
         if (msanInitialized() && inMsanRange(address)) {
-            switch (msanGetStatus<4>(address)) {
+            switch (msanGetStatus<sizeof(T)>(address)) {
                 case MsanStatus::UNINITIALIZED:
-                    g_system->log(LogClass::CPU, _("32-bit read from usable but uninitialized msan memory: %8.8lx\n"),
+                    g_system->log(LogClass::CPU,
+                                  byWidth<T>(_("8-bit read from usable but uninitialized msan memory: %8.8lx\n"),
+                                             _("16-bit read from usable but uninitialized msan memory: %8.8lx\n"),
+                                             _("32-bit read from usable but uninitialized msan memory: %8.8lx\n")),
                                   address);
                     break;
                 case MsanStatus::UNUSABLE:
-                    g_system->log(LogClass::CPU, _("32-bit read from unusable msan memory: %8.8lx\n"), address);
+                    g_system->log(LogClass::CPU,
+                                  byWidth<T>(_("8-bit read from unusable msan memory: %8.8lx\n"),
+                                             _("16-bit read from unusable msan memory: %8.8lx\n"),
+                                             _("32-bit read from unusable msan memory: %8.8lx\n")),
+                                  address);
                     break;
                 case MsanStatus::OK:
-                    return SWAP_LEu32(*(uint32_t *)&m_msanRAM[address - c_msanStart]);
+                    return loadLE<T>(&m_msanRAM[address - c_msanStart]);
             }
             g_system->testQuit(c_msanExitCode);
             return 0;
@@ -517,38 +451,51 @@ uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) {
         const bool isLoad = guest || (readType == ReadType::Data);
         if (isLoad && loadFillsScratchpad(address)) [[unlikely]]
             fillScratchpad(address);
-        return SWAP_LEu32(*(uint32_t *)(pointer + offset));
+        return loadLE<T>(pointer + offset);
     } else if ((readType == ReadType::Instr) && fetchFaults(address)) {
         g_emulator->m_cpu->fetchFaulted(address);
-        return 0xffffffff;
+        return T(0xffffffff);
     } else if (takeBusError(address, false, guest)) [[unlikely]] {
-        return busErrorRead(address, 4);
+        return busErrorRead(address, sizeof(T));
     } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
         if ((address & 0xffff) < 0x400) {
-            uint32_t *ptr = (uint32_t *)&m_hard[address & 0x3ff];
-            return SWAP_LEu32(*ptr);
+            return loadLE<T>(&m_hard[address & 0x3ff]);
         } else {
-            return g_emulator->m_hw->read32(address);
+            return readDevice<T>(*g_emulator->m_hw, address);
         }
     } else if ((page & 0x1fff) >= 0x1f00 && (page & 0x1fff) < 0x1f80 && pioConnected) {
-        return g_emulator->m_pioCart->read32(address);
-    } else if (address == 0xfffe0130) {
+        return readDevice<T>(*g_emulator->m_pioCart, address);
+    } else if ((sizeof(T) == 4) && (address == 0xfffe0130)) {
         return m_BIU;
-    } else if (sendReadToLua(address, 4)) {
+    } else if (sendReadToLua(address, sizeof(T))) {
         auto L = *g_emulator->m_lua;
-        const uint32_t ret = L.tonumber();
+        const T ret = L.tonumber();
         L.pop();
         return ret;
     } else if (isData && inEmptyExpansion(address)) {
         emptyExpansionAccess(address, false);
     } else if (isiCacheEnabled()) {
-        g_system->log(LogClass::CPU, _("32-bit read from unknown address: %8.8lx\n"), address);
+        g_system->log(
+            LogClass::CPU,
+            byWidth<T>(_("8-bit read from unknown address: %8.8lx\n"), _("16-bit read from unknown address: %8.8lx\n"),
+                       _("32-bit read from unknown address: %8.8lx\n")),
+            address);
         if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
             g_system->pause();
         }
     }
-    return 0xffffffff;
+    return T(0xffffffff);
 }
+
+uint8_t PCSX::Memory::read8(uint32_t address, bool guest) {
+    return read<uint8_t>(address, guest ? ReadType::Guest : ReadType::Data);
+}
+
+uint16_t PCSX::Memory::read16(uint32_t address, bool guest) {
+    return read<uint16_t>(address, guest ? ReadType::Guest : ReadType::Data);
+}
+
+uint32_t PCSX::Memory::read32(uint32_t address, ReadType readType) { return read<uint32_t>(address, readType); }
 
 int PCSX::Memory::sendReadToLua(const uint32_t address, const size_t size) {
     // Grab a local pointer for our Lua VM interpreter
@@ -652,115 +599,6 @@ bool PCSX::Memory::sendWriteToLua(const uint32_t address, const size_t size, uin
     return write_handled;
 }
 
-void PCSX::Memory::write8(uint32_t address, uint32_t value, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
-    if (m_sandbox && sandboxBlocksByteStore(address, value)) [[unlikely]]
-        return;
-    if (isolatedStore(address)) [[unlikely]] {
-        writeIsolated(address, value);
-        return;
-    }
-    const uint32_t page = address >> 16;
-    const auto pointer = (uint8_t *)m_writeLUT[page];
-    countNonRamAccess(address, page);
-    const bool pioConnected = g_emulator->settings.get<Emulator::SettingPIOConnected>().value;
-
-    if (pointer != nullptr) {
-        if (msanInitialized() && inMsanRange(address)) {
-            if (msanValidateWrite<1>(address)) {
-                m_msanRAM[address - c_msanStart] = value;
-            } else {
-                g_system->log(LogClass::CPU, _("8-bit write to unusable msan memory: %8.8lx\n"), address);
-                g_system->testQuit(c_msanExitCode);
-            }
-        }
-        [[likely]];
-        const uint32_t offset = address & 0xffff;
-        *(pointer + offset) = static_cast<uint8_t>(value);
-        g_emulator->m_cpu->ClearStore(address & (~3));
-    } else if (const auto ram = unisolatedRamStore(page)) {
-        *(ram + (address & 0xffff)) = static_cast<uint8_t>(value);
-        g_emulator->m_cpu->ClearStore(address & (~3));
-    } else if (takeBusError(address, true, guest)) [[unlikely]] {
-        busErrorWrite(address, 1, value);
-    } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
-        if ((address & 0xffff) < 0x400) {
-            m_hard[address & 0x3ff] = value;
-        } else {
-            g_emulator->m_hw->write8(address, value);
-        }
-    } else if ((page & 0x1fff) >= 0x1f00 && (page & 0x1fff) < 0x1f80 && pioConnected) {
-        g_emulator->m_pioCart->write8(address, value);
-    } else if ((address & ~3) == 0xfffe0130) {
-        // The whole CPU register, but only from its own address.
-        if (address == 0xfffe0130) writeBIU(value);
-    } else if (sendWriteToLua(address, 1, value)) {
-    } else if (inEmptyExpansion(address)) {
-        emptyExpansionAccess(address, true);
-    } else if (isiCacheEnabled()) {
-        g_emulator->m_cpu->ClearStore(address);
-        g_system->log(LogClass::CPU, _("8-bit write to unknown address: %8.8lx\n"), address);
-        if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-            g_system->pause();
-        }
-    }
-}
-
-void PCSX::Memory::write16(uint32_t address, uint32_t value, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
-    if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
-        return;
-    if (isolatedStore(address)) [[unlikely]] {
-        writeIsolated(address, value);
-        return;
-    }
-    const uint32_t page = address >> 16;
-    const auto pointer = (uint8_t *)m_writeLUT[page];
-    countNonRamAccess(address, page);
-    const bool pioConnected = g_emulator->settings.get<Emulator::SettingPIOConnected>().value;
-
-    if (pointer != nullptr) {
-        if (msanInitialized() && inMsanRange(address)) {
-            if (msanValidateWrite<2>(address)) {
-                *(uint16_t *)&m_msanRAM[address - c_msanStart] = SWAP_LEu16(value);
-            } else {
-                g_system->log(LogClass::CPU, _("16-bit write to unusable msan memory: %8.8lx\n"), address);
-                g_system->testQuit(c_msanExitCode);
-            }
-        }
-        [[likely]];
-        const uint32_t offset = address & 0xffff;
-        *(uint16_t *)(pointer + offset) = SWAP_LEu16(static_cast<uint16_t>(value));
-        g_emulator->m_cpu->ClearStore(address & (~3));
-    } else if (const auto ram = unisolatedRamStore(page)) {
-        *(uint16_t *)(ram + (address & 0xffff)) = SWAP_LEu16(static_cast<uint16_t>(value));
-        g_emulator->m_cpu->ClearStore(address & (~3));
-    } else if (takeBusError(address, true, guest)) [[unlikely]] {
-        busErrorWrite(address, 2, value);
-    } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
-        if ((address & 0xffff) < 0x400) {
-            uint16_t *ptr = (uint16_t *)&m_hard[address & 0x3ff];
-            *ptr = SWAP_LEu16(value);
-        } else {
-            g_emulator->m_hw->write16(address, value);
-        }
-    } else if ((page & 0x1fff) >= 0x1f00 && (page & 0x1fff) < 0x1f80 && pioConnected) {
-        g_emulator->m_pioCart->write16(address, value);
-    } else if ((address & ~3) == 0xfffe0130) {
-        // The whole CPU register, but only from its own address.
-        if (address == 0xfffe0130) writeBIU(value);
-    } else if (sendWriteToLua(address, 2, value)) {
-    } else if (inEmptyExpansion(address)) {
-        emptyExpansionAccess(address, true);
-    } else if (isiCacheEnabled()) {
-        g_emulator->m_cpu->ClearStore(address);
-        g_system->log(LogClass::CPU, _("16-bit write to unknown address: %8.8lx\n"), address);
-        if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
-            g_system->pause();
-        }
-    }
-}
-
 void PCSX::Memory::writeBIU(uint32_t value) {
     // Decoded by its bits: 800h, 804h and 1E90Ch (OpenBIOS, and TOCA World Touring Cars, SLES-02572,
     // whose FlushCache runs from 0xa002f79c),
@@ -773,9 +611,10 @@ void PCSX::Memory::writeBIU(uint32_t value) {
     if (setLuts() || biuCacheMaintenance(value) || startsFilling) g_emulator->m_cpu->biuCacheFlush();
 }
 
-void PCSX::Memory::write32(uint32_t address, uint32_t value, bool guest) {
-    g_emulator->m_cpu->m_regs.cycle += 1;
-    if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
+template <typename T>
+[[gnu::always_inline]] inline void PCSX::Memory::write(uint32_t address, uint32_t value, bool guest) {
+    g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
+    if (m_sandbox && (sizeof(T) == 1 ? sandboxBlocksByteStore(address, value) : sandboxBlocks(address))) [[unlikely]]
         return;
     if (isolatedStore(address)) [[unlikely]] {
         writeIsolated(address, value);
@@ -788,44 +627,58 @@ void PCSX::Memory::write32(uint32_t address, uint32_t value, bool guest) {
 
     if (pointer != nullptr) {
         if (msanInitialized() && inMsanRange(address)) {
-            if (msanValidateWrite<4>(address)) {
-                *(uint32_t *)&m_msanRAM[address - c_msanStart] = SWAP_LEu32(value);
+            if (msanValidateWrite<sizeof(T)>(address)) {
+                storeLE<T>(&m_msanRAM[address - c_msanStart], value);
             } else {
-                g_system->log(LogClass::CPU, _("32-bit write to unusable msan memory: %8.8lx\n"), address);
+                g_system->log(LogClass::CPU,
+                              byWidth<T>(_("8-bit write to unusable msan memory: %8.8lx\n"),
+                                         _("16-bit write to unusable msan memory: %8.8lx\n"),
+                                         _("32-bit write to unusable msan memory: %8.8lx\n")),
+                              address);
                 g_system->testQuit(c_msanExitCode);
             }
         }
         [[likely]];
         const uint32_t offset = address & 0xffff;
-        *(uint32_t *)(pointer + offset) = SWAP_LEu32(value);
+        storeLE<T>(pointer + offset, value);
         g_emulator->m_cpu->ClearStore(address & (~3));
     } else if (const auto ram = unisolatedRamStore(page)) {
-        *(uint32_t *)(ram + (address & 0xffff)) = SWAP_LEu32(value);
+        storeLE<T>(ram + (address & 0xffff), value);
         g_emulator->m_cpu->ClearStore(address & (~3));
     } else if (takeBusError(address, true, guest)) [[unlikely]] {
-        busErrorWrite(address, 4, value);
+        busErrorWrite(address, sizeof(T), value);
     } else if (page == 0x1f80 || page == 0x9f80 || page == 0xbf80) {
         if ((address & 0xffff) < 0x400) {
-            uint32_t *ptr = (uint32_t *)&m_hard[address & 0x3ff];
-            *ptr = SWAP_LEu32(value);
+            storeLE<T>(&m_hard[address & 0x3ff], value);
         } else {
-            g_emulator->m_hw->write32(address, value);
+            writeDevice<T>(*g_emulator->m_hw, address, value);
         }
     } else if ((page & 0x1fff) >= 0x1f00 && (page & 0x1fff) < 0x1f80 && pioConnected) {
-        g_emulator->m_pioCart->write32(address, value);
-    } else if (address == 0xfffe0130) {
-        writeBIU(value);
-    } else if (sendWriteToLua(address, 4, value)) {
+        writeDevice<T>(*g_emulator->m_pioCart, address, value);
+    } else if ((address & ~(sizeof(T) == 4 ? 0u : 3u)) == 0xfffe0130) {
+        // The whole CPU register, but only from its own address.
+        if (address == 0xfffe0130) writeBIU(value);
+    } else if (sendWriteToLua(address, sizeof(T), value)) {
     } else if (inEmptyExpansion(address)) {
         emptyExpansionAccess(address, true);
     } else if (isiCacheEnabled()) {
         g_emulator->m_cpu->ClearStore(address);
-        g_system->log(LogClass::CPU, _("32-bit write to unknown address: %8.8lx\n"), address);
+        g_system->log(
+            LogClass::CPU,
+            byWidth<T>(_("8-bit write to unknown address: %8.8lx\n"), _("16-bit write to unknown address: %8.8lx\n"),
+                       _("32-bit write to unknown address: %8.8lx\n")),
+            address);
         if (g_emulator->settings.get<Emulator::SettingDebugSettings>().get<Emulator::DebugSettings::Debug>()) {
             g_system->pause();
         }
     }
 }
+
+void PCSX::Memory::write8(uint32_t address, uint32_t value, bool guest) { write<uint8_t>(address, value, guest); }
+
+void PCSX::Memory::write16(uint32_t address, uint32_t value, bool guest) { write<uint16_t>(address, value, guest); }
+
+void PCSX::Memory::write32(uint32_t address, uint32_t value, bool guest) { write<uint32_t>(address, value, guest); }
 
 // The ports where a read takes something out of a FIFO: CD-ROM, SIO0 and SIO1 data, GPUREAD, MDEC data.
 static constexpr bool isFIFOPort(uint32_t address) {
@@ -836,7 +689,7 @@ static constexpr bool isFIFOPort(uint32_t address) {
 
 uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
             return 0;
         switch (msanGetStatus(address, byteMask)) {
@@ -857,7 +710,7 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
     // A register that takes more than the bytes stored gets what is on the bus, and that is 0 there.
     if ((byteMask == 0) && (isFIFOPort(address) || (HW::storeWidth(address) != HW::StoreWidth::Bytes)) &&
         !isolatedLoad(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         return 0;
     }
     return read32(address, byteMask == 0 ? ReadType::Preserved : ReadType::Guest);
@@ -868,7 +721,7 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
    counts nothing, and the store that follows counts the one forbidden access. */
 uint32_t PCSX::Memory::read32Preserved(uint32_t address) {
     if (m_sandbox && !sandboxAllowsData(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         return 0;
     }
     return read32Masked(address, 0);
@@ -883,7 +736,7 @@ uint32_t PCSX::Memory::read32ForMerge(uint32_t address) {
         if (!luaHandlesUnknown(false)) return 0;
         // A gap read goes to the Lua handler alone, never to the scratchpad or I/O behind it.
         if (!m_sandbox || sandboxAllowsData(address)) {
-            g_emulator->m_cpu->m_regs.cycle += 1;
+            g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
             return busErrorRead(address, 4);
         }
     }
@@ -892,7 +745,7 @@ uint32_t PCSX::Memory::read32ForMerge(uint32_t address) {
 
 void PCSX::Memory::write32Masked(uint32_t address, uint32_t value, uint32_t byteMask) {
     if (msanInitialized() && inMsanRange(address)) [[unlikely]] {
-        g_emulator->m_cpu->m_regs.cycle += 1;
+        g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         if (m_sandbox && sandboxBlocks(address)) [[unlikely]]
             return;
         if (!msanValidateWrite(address, byteMask)) {
