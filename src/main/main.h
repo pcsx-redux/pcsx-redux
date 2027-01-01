@@ -19,62 +19,56 @@
 
 #pragma once
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <filesystem>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
 
 int pcsxMain(int argc, char** argv);
 
 class MainInvoker {
   public:
     template <typename... Args>
-    MainInvoker(Args... args) {
-        m_count = sizeof...(Args) + 1;
-        m_args = new char*[m_count + 1];
-        m_args[0] = strdup("pcsx-redux");
-        argGenerateOne(m_args, 1, args...);
-    }
-    ~MainInvoker() {
-        for (char** ptr = m_args; *ptr; ptr++) {
-            free(*ptr);
-        }
-        delete[] m_args;
-    }
+    MainInvoker(Args... args) : m_args{"pcsx-redux", findPath(args)...} {}
+
+    // Called by every invoke() with the arguments about to be used, which it can change.
+    static void setArgsHook(std::function<void(std::vector<std::string>&)> hook) { s_argsHook = std::move(hook); }
+
     int invoke() {
+        auto args = m_args;
+        if (s_argsHook) s_argsHook(args);
         fprintf(stderr, "Starting PCSX-Redux test with arguments:\n");
-        for (int i = 0; i < m_count; i++) {
-            fprintf(stderr, "  %s\n", m_args[i]);
+        std::vector<char*> argv;
+        for (auto& arg : args) {
+            fprintf(stderr, "  %s\n", arg.c_str());
+            argv.push_back(arg.data());
         }
-        int r = pcsxMain(m_count, m_args);
+        argv.push_back(nullptr);
+        int r = pcsxMain(args.size(), argv.data());
         fprintf(stderr, "PCSX-Redux test finished with exit code %d\n", r);
         return r;
     }
 
   private:
-    int m_count;
-    char** m_args;
+    inline static std::function<void(std::vector<std::string>&)> s_argsHook;
+    std::vector<std::string> m_args;
 
-    void argGenerateOne(char** array, int index) { array[index] = nullptr; }
-
-    template <typename Head, typename... Args>
-    void argGenerateOne(char** array, int index, Head head, Args... args) {
-        std::filesystem::path cwd = std::filesystem::current_path();
+    // An argument that names a file here or in a directory above becomes its full path.
+    static std::string findPath(const std::string& arg) {
+        auto cwd = std::filesystem::current_path();
         while (true) {
-            std::filesystem::path maybe = cwd / head;
+            auto maybe = cwd / arg;
             // An argument can be a whole Lua script, too long to be a file name.
             std::error_code ec;
-            if (std::filesystem::exists(maybe, ec)) {
-                array[index] = strdup(reinterpret_cast<const char*>(maybe.u8string().c_str()));
-                argGenerateOne(array, index + 1, args...);
-                return;
-            }
-            if (!cwd.has_parent_path()) break;
-            auto newcwd = cwd.parent_path();
-            if (cwd == newcwd) break;
-            cwd = newcwd;
+            if (std::filesystem::exists(maybe, ec)) return reinterpret_cast<const char*>(maybe.u8string().c_str());
+            auto parent = cwd.parent_path();
+            if (parent.empty() || (parent == cwd)) return arg;
+            cwd = parent;
         }
-        array[index] = strdup(head);
-        argGenerateOne(array, index + 1, args...);
     }
 };

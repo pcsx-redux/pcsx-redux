@@ -17,12 +17,9 @@
  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.           *
  ***************************************************************************/
 
-#include <stdlib.h>
-
 #include <cctype>
 #include <filesystem>
 #include <fstream>
-#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -45,36 +42,12 @@ TEST(PSYQo, Dynarec) {
     EXPECT_EQ(ret, 0);
 }
 
-// The psyqo suite writes its snitch report (Catch2 XML) through REPORT_WRITE
-// when the emulator collects one. report-fixture is a small suite that fails on
-// purpose; these tests run it with PCSX_TEST_REPORT_DIR pointed at a scratch
-// directory, so its failures never reach the CI results, and check the report.
+// The psyqo suite writes its snitch report (Catch2 XML) to a PCDRV file named in
+// its arguments. report-fixture is a small suite that fails on purpose; these
+// tests have it write to a scratch directory, so its failures never reach the
+// CI results, and check the report.
 
 namespace {
-
-void setReportDir(const char* value) {
-#ifdef _WIN32
-    _putenv_s("PCSX_TEST_REPORT_DIR", value ? value : "");
-#else
-    if (value) {
-        setenv("PCSX_TEST_REPORT_DIR", value, 1);
-    } else {
-        unsetenv("PCSX_TEST_REPORT_DIR");
-    }
-#endif
-}
-
-class ReportDir {
-  public:
-    explicit ReportDir(const char* value) {
-        if (const char* old = getenv("PCSX_TEST_REPORT_DIR")) m_old = old;
-        setReportDir(value);
-    }
-    ~ReportDir() { setReportDir(m_old ? m_old->c_str() : nullptr); }
-
-  private:
-    std::optional<std::string> m_old;
-};
 
 bool isEntity(std::string_view s, size_t pos) {
     for (std::string_view e : {"&amp;", "&lt;", "&gt;", "&quot;", "&apos;"}) {
@@ -164,17 +137,15 @@ void checkReport(const char* core) {
     std::filesystem::remove_all(dir, ec);
     ASSERT_FALSE(ec) << "cannot clear " << dir.string() << ": " << ec.message();
     std::filesystem::create_directories(dir);
-    int ret;
-    {
-        ReportDir collect(dir.string().c_str());
-        MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode",
-                            (std::string("-") + core).c_str(), "-loadexe",
-                            "src/mips/tests/psyqo/report-fixture/report-fixture.ps-exe");
-        ret = invoker.invoke();
-    }
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode",
+                        (std::string("-") + core).c_str(), "-loadexe",
+                        "src/mips/tests/psyqo/report-fixture/report-fixture.ps-exe", "-pcdrv", "-pcdrvbase",
+                        dir.string().c_str(), "-guestarg=--reporter", "-guestarg=xml", "-guestarg=--out",
+                        "-guestarg=report.xml");
+    int ret = invoker.invoke();
     EXPECT_EQ(ret, 1);
 
-    auto path = dir / "guest" / (std::string("report-fixture.") + core + ".xml");
+    auto path = dir / "report.xml";
     std::string doc;
     {
         std::ifstream in(path, std::ios::binary);
@@ -212,14 +183,11 @@ void checkReport(const char* core) {
 }
 
 void checkNoReport(const char* core) {
-    int ret;
-    {
-        ReportDir none(nullptr);
-        MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode",
-                            (std::string("-") + core).c_str(), "-loadexe",
-                            "src/mips/tests/psyqo/report-fixture/report-fixture.ps-exe");
-        ret = invoker.invoke();
-    }
+    // Without a PCDRV host there are no arguments, and so no report.
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode",
+                        (std::string("-") + core).c_str(), "-no-pcdrv", "-loadexe",
+                        "src/mips/tests/psyqo/report-fixture/report-fixture.ps-exe");
+    int ret = invoker.invoke();
     EXPECT_EQ(ret, 1);
 }
 

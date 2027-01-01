@@ -21,12 +21,10 @@
 // writes have to reach the card image (and the card file), and edits of the card image on the
 // host side have to reach the device. Both directions are driven through the SIO registers, so
 // every byte goes through MemoryCard::transceive into the device's COM port, with OpenPSK as
-// the kernel. Build it with `make -C src/pocketstation/openpsk`, or point
-// PCSX_POCKETSTATION_KERNEL at another 16 KiB image; without one the tests are skipped.
+// the kernel. Build it with `make -C src/pocketstation/openpsk`; without it the tests are skipped.
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -62,7 +60,6 @@ class TestSystem final : public PCSX::Tests::TestSystem {
 };
 
 std::filesystem::path findKernel() {
-    if (const char* env = std::getenv("PCSX_POCKETSTATION_KERNEL")) return env;
     std::filesystem::path dir = std::filesystem::current_path();
     while (true) {
         auto maybe = dir / "src" / "pocketstation" / "openpsk" / "openpsk.bin";

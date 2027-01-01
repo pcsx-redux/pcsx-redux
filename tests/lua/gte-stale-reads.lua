@@ -175,7 +175,8 @@ GteStaleReadsPause = PCSX.Events.createEventListener('ExecutionFlow::Pause', fun
         -- Make the guest call with the emulator running, where a pause would be seen.
         callPending = false
         callOnRun = true
-    elseif frames >= 120 then
+    elseif frames >= 120 and PCSX.getRegisters().pc >= 0x80100000 and PCSX.getRegisters().pc < 0x80130000 then
+        -- OpenBIOS pauses the emulator too, from its own code, when nothing handles case 9.
         pauses[#pauses + 1] = PCSX.getRegisters().GPR.n.s1
     end
     PCSX.resumeEmulator()

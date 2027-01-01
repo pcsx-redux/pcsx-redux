@@ -472,6 +472,26 @@ TEST(DctContainer, bsNeverWritesADcThatReadsAsTheEndCode) {
     EXPECT_EQ(back, expect);
 }
 
+// Lanes of one Transform agree bit for bit. Where the probe picks the scalar
+// lane there is nothing to compare it to, so the test skips.
+TEST(DctLanes, scalarAgreesWithTheProbedLane) {
+    using PCSX::DCT::Transform;
+    if (std::string(PCSX::DCT::Encoder(1).lane()) == "scalar") GTEST_SKIP() << "no vectorized lane on this machine";
+    for (auto transform : {Transform::ExactMatrix, Transform::FastMatrix, Transform::FastSymmetric}) {
+        SCOPED_TRACE(static_cast<int>(transform));
+        TestFrame tf;
+        const auto count = PCSX::DCT::requiredCoefficientCount(32, 32);
+        std::vector<int16_t> probed(count), scalar(count);
+        PCSX::DCT::Encoder probedEncoder(1, transform), scalarEncoder(1, transform);
+        scalarEncoder.useScalarLane();
+        ASSERT_STRNE(probedEncoder.lane(), "scalar");
+        ASSERT_STREQ(scalarEncoder.lane(), "scalar");
+        ASSERT_FALSE(probedEncoder.submit(tf.frame, probed).get().failed);
+        ASSERT_FALSE(scalarEncoder.submit(tf.frame, scalar).get().failed);
+        EXPECT_EQ(probed, scalar);
+    }
+}
+
 // Retail STR walks 16-pixel columns top to bottom, so that is the default, and
 // stream macroblock n is column n / rows, row n % rows. On this 2x2 frame the
 // two orders agree on macroblocks 0 and 3 and swap 1 and 2, so the comparison
