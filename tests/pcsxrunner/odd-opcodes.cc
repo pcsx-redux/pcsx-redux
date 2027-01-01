@@ -52,3 +52,14 @@ TEST(OddOpcodes, Disassembler) {
     EXPECT_NE(PCSX::Disasm::asString(0x18890004, 0, 0x80010000).find("$t1"), std::string::npos);
     EXPECT_EQ(PCSX::Disasm::asString(0x18800004, 0, 0x80010000).find("$zero"), std::string::npos);
 }
+
+// A store through the register of the lui stores that address, which the short form would hide.
+TEST(OddOpcodes, StoreOfItsOwnAddressIsNotShortened) {
+    bool skipNext = false;
+    // lui $v0, 0x8001 / sb $v0, 4($v0)
+    EXPECT_NE(PCSX::Disasm::asString(0x3c028001, 0xa0420004, 0x80010000, &skipNext).find("lui"), std::string::npos);
+    EXPECT_FALSE(skipNext);
+    // lui $at, 0x8001 / sb $v0, 4($at)
+    EXPECT_NE(PCSX::Disasm::asString(0x3c018001, 0xa0220004, 0x80010000, &skipNext).find("sb"), std::string::npos);
+    EXPECT_TRUE(skipNext);
+}

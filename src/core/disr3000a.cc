@@ -689,15 +689,15 @@ declare(disLUI) {
         GPR(nextRt);
         Offset(imm, 2);
         *skipNext = true;
-    } else if (skipNext && (nextIns == 0x28) && (_Rt_ == nextRs) && ((_Rt_ == 1) || (_Rt_ == nextRt))) {
+    } else if (skipNext && (nextIns == 0x28) && (_Rt_ == nextRs) && (_Rt_ == 1)) {
+        // compiler can reuse the Rt register, so we can't make the same contraction
+        // when the Rt registers are the same
         // next = sb
         dOpCode("sb");
         GPR(nextRt);
         Offset(imm, 1);
         *skipNext = true;
     } else if (skipNext && (nextIns == 0x29) && (_Rt_ == nextRs) && (_Rt_ == 1)) {
-        // compiler can reuse the Rt register, so we can't make the same contraction
-        // when the Rt registers are the same
         // next = sh
         dOpCode("sh");
         GPR(nextRt);
