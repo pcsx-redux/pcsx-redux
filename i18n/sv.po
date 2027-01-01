@@ -1795,7 +1795,7 @@ msgstr "Aktivera PCdrv"
 
 #: src/gui/gui-menubar.cc:261
 msgid "PCdrv base directory"
-msgstr "Baskatalog för PCdrv"
+msgstr "Basbibliotek för PCdrv"
 
 #: src/gui/gui-menubar.cc:272
 msgid "CPU"
@@ -1818,8 +1818,8 @@ msgid ""
 "DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling [Dynarec CPU]\n"
 "in Configuration->Emulation first."
 msgstr ""
-"DynaRec-disassembleraren är inte tillgänglig i tolkat CPU-läge. Aktivera [Dynarec CPU]\n"
-"i Configuration->Emulation först."
+"DynaRec-disassembleraren är inte tillgänglig i tolkat CPU-läge. Aktivera "
+"[Dynarec CPU] under Configuration->Emulation först."
 
 #: src/gui/gui-menubar.cc:283
 msgid "Show CPU Trace"
@@ -1847,7 +1847,7 @@ msgstr "Minnesredigerare"
 
 #: src/gui/gui-menubar.cc:300
 msgid "Show Memory Observer"
-msgstr "Visa minnesobservatör"
+msgstr "Visa minnesövervakaren"
 
 #: src/gui/gui-menubar.cc:301
 msgid "Show RAM viewer"
@@ -1911,7 +1911,7 @@ msgstr "Visa SPU-felsökning"
 
 #: src/gui/gui-menubar.cc:345
 msgid "Show SPU voice scopes"
-msgstr "Visa SPU-rösternas oscilloskop"
+msgstr "Visa oscilloskop för SPU-röster"
 
 #: src/gui/gui-menubar.cc:346
 msgid "Show SPU logger"
@@ -1919,7 +1919,7 @@ msgstr "Visa SPU-loggaren"
 
 #: src/gui/gui-menubar.cc:347
 msgid "Show SPU samples"
-msgstr "Visa SPU-samplingar"
+msgstr "Visa SPU-sampel"
 
 #: src/gui/gui-menubar.cc:350
 msgid "Show Network"
@@ -2048,7 +2048,7 @@ msgstr "%.2f FPS för gästsystemet"
 #: src/gui/gui-menubar.cc:409
 #, c-format
 msgid "%.2f ms audio buffer (%i frames)"
-msgstr "Ljudbuffert: %.2f ms (%i ljudramar)"
+msgstr "Ljudbuffert: %.2f ms (%i bildrutor)"
 
 #: src/gui/gui-menubar.cc:411
 msgctxt "Audio status"
