@@ -449,7 +449,7 @@ declare(disSLT) {
         dOpCode("blt");
         GPR(_Rs_);
         GPR(_Rt_);
-        BranchDest(pc + 4 + nextImm * 4);
+        BranchDest(pc + 8 + nextImm * 4);
         *skipNext = true;
         if (delaySlotNext) *delaySlotNext = true;
     } else {
@@ -469,7 +469,7 @@ declare(disSLTU) {
         dOpCode("bltu");
         GPR(_Rs_);
         GPR(_Rt_);
-        BranchDest(pc + 4 + nextImm * 4);
+        BranchDest(pc + 8 + nextImm * 4);
         *skipNext = true;
         if (delaySlotNext) *delaySlotNext = true;
     } else {

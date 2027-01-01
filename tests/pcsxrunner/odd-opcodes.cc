@@ -63,3 +63,18 @@ TEST(OddOpcodes, StoreOfItsOwnAddressIsNotShortened) {
     EXPECT_NE(PCSX::Disasm::asString(0x3c018001, 0xa0220004, 0x80010000, &skipNext).find("sb"), std::string::npos);
     EXPECT_TRUE(skipNext);
 }
+
+// slt + bne are shown as one blt. The branch is the second of the two, so its destination counts from there.
+TEST(DisasmPseudo, BltGoesWhereItsBranchGoes) {
+    constexpr uint32_t bne = 0x14200002;  // bne $at, $zero, +2
+    bool skipNext = false;
+    const std::string alone = PCSX::Disasm::asString(bne, 0, 0x80010004, &skipNext);
+    EXPECT_NE(alone.find("0x80010010"), std::string::npos) << alone;
+    for (uint32_t code : {0x0128082a, 0x0128082b}) {  // slt / sltu $at, $t1, $t0
+        skipNext = false;
+        const std::string line = PCSX::Disasm::asString(code, bne, 0x80010000, &skipNext);
+        EXPECT_TRUE(skipNext);
+        EXPECT_NE(line.find("blt"), std::string::npos) << line;
+        EXPECT_NE(line.find("0x80010010"), std::string::npos) << line;
+    }
+}
