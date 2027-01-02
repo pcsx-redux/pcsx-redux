@@ -43,23 +43,23 @@ msgstr ""
 msgid "Loaded SBI file: %s.\n"
 msgstr "Завантажено SBI: %s.\n"
 
-#: src/cdrom/cdriso.cc:233
+#: src/cdrom/cdriso.cc:226
 #, c-format
 msgid "Track %.2d (%s) - Start %.2d:%.2d:%.2d, Length %.2d:%.2d:%.2d\n"
 msgstr ""
 "Трек %.2d (%s) - початок: %.2d:%.2d:%.2d, тривалість: %.2d:%.2d:%.2d.\n"
 
-#: src/cdrom/cdriso.cc:253
+#: src/cdrom/cdriso.cc:246
 #, c-format
 msgid "Loaded CD Image: %s"
 msgstr "Завантажено CD-образ: %s."
 
-#: src/cdrom/cdriso.cc:619
+#: src/cdrom/cdriso.cc:608
 #, c-format
 msgid "There is no disc in %s, or none that can be read.\n"
 msgstr ""
 
-#: src/core/DynaRec_aa64/recompiler.h:387 src/core/DynaRec_x64/recompiler.h:539
+#: src/core/DynaRec_aa64/recompiler.h:421 src/core/DynaRec_x64/recompiler.h:573
 #: src/core/psxinterpreter.h:360
 #, c-format
 msgid "Data bus error from 0x%08x\n"
@@ -346,61 +346,61 @@ msgstr ""
 msgid "GDB client"
 msgstr "GDB-клієнт"
 
-#: src/core/gpu.cc:561 src/core/gpu.cc:1319 src/core/psxhw.h:155
+#: src/core/gpu.cc:568 src/core/gpu.cc:1346 src/core/psxhw.h:155
 #, c-format
 msgid "GPU DMA went into usable but uninitialized msan memory: %8.8lx\n"
 msgstr "GPU DMA перейшов до придатної невизначеної MSAN-пам'яті: %8.8lx.\n"
 
-#: src/core/gpu.cc:566 src/core/gpu.cc:1324 src/core/psxhw.h:160
+#: src/core/gpu.cc:573 src/core/gpu.cc:1351 src/core/psxhw.h:160
 #, c-format
 msgid "GPU DMA went into unusable msan memory: %8.8lx\n"
 msgstr "GPU DMA перейшов до непридатної MSAN-пам'яті: %8.8lx.\n"
 
-#: src/core/gpu.cc:2063
+#: src/core/gpu.cc:2101
 msgid "Color"
 msgstr ""
 
-#: src/core/gpu.cc:2078 src/core/gpulogger.cc:731
+#: src/core/gpu.cc:2116 src/core/gpulogger.cc:729
 msgid "100% Back + 100% Front"
 msgstr "100 % назад + 100 % уперед"
 
-#: src/core/gpu.cc:2078 src/core/gpulogger.cc:734
+#: src/core/gpu.cc:2116 src/core/gpulogger.cc:732
 msgid "100% Back - 100% Front"
 msgstr "100 % назад - 100 % уперед"
 
-#: src/core/gpu.cc:2078 src/core/gpulogger.cc:728
+#: src/core/gpu.cc:2116 src/core/gpulogger.cc:726
 msgid "50% Back + 50% Front"
 msgstr "50 % назад + 50 % уперед"
 
-#: src/core/gpu.cc:2079 src/core/gpulogger.cc:737
+#: src/core/gpu.cc:2117 src/core/gpulogger.cc:735
 msgid "100% Back + 25% Front"
 msgstr "100 % назад + 25 % уперед"
 
-#: src/core/gpu.cc:2081
+#: src/core/gpu.cc:2119
 #, fuzzy
 msgid "Blending"
 msgstr "Накладання:"
 
-#: src/core/gpu.cc:2087
+#: src/core/gpu.cc:2125
 #, fuzzy
 msgid "Semi-transparent"
 msgstr "Напівпрозоре накладання"
 
-#: src/core/gpu.cc:2099
+#: src/core/gpu.cc:2137
 msgid "Gouraud shading"
 msgstr ""
 
-#: src/core/gpu.cc:2111
+#: src/core/gpu.cc:2149
 #, fuzzy
 msgid "Texture"
 msgstr "Текстурний"
 
-#: src/core/gpu.cc:2120
+#: src/core/gpu.cc:2158
 #, fuzzy
 msgid "Double the colours"
 msgstr "Вибрати колір запису"
 
-#: src/core/gpu.cc:2122
+#: src/core/gpu.cc:2160
 msgid ""
 "A textured colour of 0x80 is full brightness, while an untextured colour is "
 "drawn as is. Without doubling, the colours of a node drawn without its "
@@ -408,48 +408,48 @@ msgid ""
 "blend mode from the draw mode (GP0(E1h)), not from the node."
 msgstr ""
 
-#: src/core/gpu.cc:2129
+#: src/core/gpu.cc:2167
 #, fuzzy
 msgid "Raw texture"
 msgstr "Текстурний"
 
-#: src/core/gpu.cc:2145 src/core/gpu.cc:2256
+#: src/core/gpu.cc:2183 src/core/gpu.cc:2294
 msgid "Shading: Flat"
 msgstr "Затемнення: плоске"
 
-#: src/core/gpu.cc:2148 src/core/gpu.cc:2259
+#: src/core/gpu.cc:2186 src/core/gpu.cc:2297
 msgid "Shading: Gouraud"
 msgstr "Затемнення: Гуро"
 
-#: src/core/gpu.cc:2152
+#: src/core/gpu.cc:2190
 msgid "Textured"
 msgstr "Текстурний"
 
-#: src/core/gpu.cc:2155 src/core/gpu.cc:2262 src/core/gpu.cc:2321
+#: src/core/gpu.cc:2193 src/core/gpu.cc:2300 src/core/gpu.cc:2359
 msgid "Semi-transparency blending"
 msgstr "Напівпрозоре накладання"
 
-#: src/core/gpu.cc:2172 src/core/gpu.cc:2233 src/core/gpu.cc:2300
+#: src/core/gpu.cc:2210 src/core/gpu.cc:2271 src/core/gpu.cc:2338
 #, c-format
 msgid "Vertex %i"
 msgstr "Вершинний %i"
 
-#: src/core/gpu.cc:2196 src/core/gpu.cc:2287 src/core/gpu.cc:2334
+#: src/core/gpu.cc:2234 src/core/gpu.cc:2325 src/core/gpu.cc:2372
 #, c++-format
 msgid "Go to primitive##{}"
 msgstr "Перейти до первісного##{}"
 
-#: src/core/gpu.cc:2204 src/core/gpu.cc:2344
+#: src/core/gpu.cc:2242 src/core/gpu.cc:2382
 #, c++-format
 msgid "Go to texture##{}"
 msgstr "Перейти до текстури##{}"
 
-#: src/core/gpu.cc:2215 src/core/gpu.cc:2355
+#: src/core/gpu.cc:2253 src/core/gpu.cc:2393
 #, c++-format
 msgid "Go to CLUT##{}"
 msgstr "Перейти до таблиці пошуку кольорів (CLUT)##{}"
 
-#: src/core/gpu.cc:2268
+#: src/core/gpu.cc:2306
 #, c-format
 msgid "Line %i"
 msgstr "Лінія %i"
@@ -471,146 +471,146 @@ msgstr ""
 "Спрацювання точки зупинки VRAM %i: %.*s виконує %s у перетині %ix%i з %i, %i "
 "- PC = 0x%08x.\n"
 
-#: src/core/gpulogger.cc:694
+#: src/core/gpulogger.cc:692
 msgid "  Decodes to an empty fill: nothing written"
 msgstr ""
 
-#: src/core/gpulogger.cc:723
+#: src/core/gpulogger.cc:721
 #, c-format
 msgid "Texture Page X: %i, Texture Page Y: %i"
 msgstr "Сторінка текстури X: %i, Сторінка текстури Y: %i"
 
-#: src/core/gpulogger.cc:724
+#: src/core/gpulogger.cc:722
 msgid "Blending:"
 msgstr "Накладання:"
 
-#: src/core/gpulogger.cc:740
+#: src/core/gpulogger.cc:738
 msgid "Texture depth:"
 msgstr "Глибина текстури:"
 
-#: src/core/gpulogger.cc:744
+#: src/core/gpulogger.cc:742
 msgid "4 bits"
 msgstr "4 біт"
 
-#: src/core/gpulogger.cc:747
+#: src/core/gpulogger.cc:745
 msgid "8 bits"
 msgstr "8 біт"
 
-#: src/core/gpulogger.cc:750
+#: src/core/gpulogger.cc:748
 msgid "16 bits"
 msgstr "16 біт"
 
-#: src/core/gpulogger.cc:757
+#: src/core/gpulogger.cc:755
 #, c-format
 msgid "Dithering: %s"
 msgstr "Згладжування: %s."
 
-#: src/core/gpulogger.cc:757 src/core/gpulogger.cc:773
-#: src/core/gpulogger.cc:842 src/core/gpulogger.cc:855
+#: src/core/gpulogger.cc:755 src/core/gpulogger.cc:771
+#: src/core/gpulogger.cc:840 src/core/gpulogger.cc:853
 msgid "No"
 msgstr "Ні"
 
-#: src/core/gpulogger.cc:757 src/core/gpulogger.cc:773
-#: src/core/gpulogger.cc:842 src/core/gpulogger.cc:855
+#: src/core/gpulogger.cc:755 src/core/gpulogger.cc:771
+#: src/core/gpulogger.cc:840 src/core/gpulogger.cc:853
 msgid "Yes"
 msgstr "Так"
 
-#: src/core/gpulogger.cc:773
+#: src/core/gpulogger.cc:771
 #, c++-format
 msgid "Set: {}, Check: {}"
 msgstr "Встановити: {}, Перевірити: {}"
 
-#: src/core/gpulogger.cc:782
+#: src/core/gpulogger.cc:780
 #, fuzzy
 msgid "Upper bank closed"
 msgstr "Відкрити та закрити LID"
 
-#: src/core/gpulogger.cc:782
+#: src/core/gpulogger.cc:780
 msgid "Upper bank open"
 msgstr ""
 
-#: src/core/gpulogger.cc:788
+#: src/core/gpulogger.cc:786
 msgid "Display Enabled"
 msgstr "Увімкнути відображення"
 
-#: src/core/gpulogger.cc:790
+#: src/core/gpulogger.cc:788
 msgid "Display Disabled"
 msgstr "Вимкнути відображення"
 
-#: src/core/gpulogger.cc:797
+#: src/core/gpulogger.cc:795
 msgid "DMA Off"
 msgstr "Вимкнути DMA"
 
-#: src/core/gpulogger.cc:800
+#: src/core/gpulogger.cc:798
 msgid "FIFO Query"
 msgstr "FIFO-запит"
 
-#: src/core/gpulogger.cc:803
+#: src/core/gpulogger.cc:801
 msgid "DMA Read"
 msgstr "DMA-читання"
 
-#: src/core/gpulogger.cc:806
+#: src/core/gpulogger.cc:804
 msgid "DMA Write"
 msgstr "DMA-запис"
 
-#: src/core/gpulogger.cc:820
+#: src/core/gpulogger.cc:818
 msgid "Horizontal resolution:"
 msgstr "Горизонтальний розмір:"
 
-#: src/core/gpulogger.cc:842
+#: src/core/gpulogger.cc:840
 #, c-format
 msgid "Extended width mode: %s"
 msgstr "Режим розширеної ширини: %s."
 
-#: src/core/gpulogger.cc:843
+#: src/core/gpulogger.cc:841
 msgid "Vertical resolution:"
 msgstr "Вертикальний розмір:"
 
-#: src/core/gpulogger.cc:853
+#: src/core/gpulogger.cc:851
 #, c-format
 msgid "Output mode: %s"
 msgstr "Режим показу: %s."
 
-#: src/core/gpulogger.cc:854 src/gpu/soft/gpu.cc:341
+#: src/core/gpulogger.cc:852 src/gpu/soft/gpu.cc:341
 msgid "15 bits"
 msgstr "15 біт"
 
-#: src/core/gpulogger.cc:854 src/gpu/soft/gpu.cc:341
+#: src/core/gpulogger.cc:852 src/gpu/soft/gpu.cc:341
 msgid "24 bits"
 msgstr "24 біт"
 
-#: src/core/gpulogger.cc:854
+#: src/core/gpulogger.cc:852
 #, c-format
 msgid "Display depth: %s"
 msgstr "Глибина відображення: %s."
 
-#: src/core/gpulogger.cc:855
+#: src/core/gpulogger.cc:853
 #, c-format
 msgid "Interlaced: %s"
 msgstr "Черезрядково розгорнуто: %s."
 
-#: src/core/gpulogger.cc:861
+#: src/core/gpulogger.cc:859
 msgid "Texture Window"
 msgstr "Текстурне вікно"
 
-#: src/core/gpulogger.cc:864
+#: src/core/gpulogger.cc:862
 msgid "Draw Area Start"
 msgstr "Показати початок області"
 
-#: src/core/gpulogger.cc:867
+#: src/core/gpulogger.cc:865
 msgid "Draw Area End"
 msgstr "Показати кінець області"
 
-#: src/core/gpulogger.cc:870
+#: src/core/gpulogger.cc:868
 msgid "Draw Offset"
 msgstr "Показати зміщення"
 
-#: src/core/gpulogger.cc:873
+#: src/core/gpulogger.cc:871
 #, fuzzy
 msgid "GPU Type"
 msgstr "Тип"
 
-#: src/core/gpulogger.cc:876 src/gui/widgets/breakpoints.cc:104
+#: src/core/gpulogger.cc:874 src/gui/widgets/breakpoints.cc:104
 msgid "Unknown"
 msgstr "Невідомо"
 
@@ -1138,7 +1138,7 @@ msgstr "8-бітне читання з придатної невизначено
 msgid "16-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr "16-бітне читання з придатної невизначеної MSAN-пам'яті: %8.8lx.\n"
 
-#: src/core/psxmem.cc:433 src/core/psxmem.cc:697
+#: src/core/psxmem.cc:433 src/core/psxmem.cc:701
 #, c-format
 msgid "32-bit read from usable but uninitialized msan memory: %8.8lx\n"
 msgstr "32-бітне читання з придатної невизначеної MSAN-пам'яті: %8.8lx.\n"
@@ -1153,7 +1153,7 @@ msgstr "8-бітне читання з непридатної MSAN-пам'яті
 msgid "16-bit read from unusable msan memory: %8.8lx\n"
 msgstr "16-бітне читання з непридатної MSAN-пам'яті: %8.8lx.\n"
 
-#: src/core/psxmem.cc:440 src/core/psxmem.cc:701
+#: src/core/psxmem.cc:440 src/core/psxmem.cc:705
 #, c-format
 msgid "32-bit read from unusable msan memory: %8.8lx\n"
 msgstr "32-бітне читання з непридатної MSAN-пам'яті: %8.8lx.\n"
@@ -1173,72 +1173,72 @@ msgstr "8-бітне читання з невідомої адреси: %8.8lx.\
 msgid "32-bit read from unknown address: %8.8lx\n"
 msgstr "32-бітне читання з невідомої адреси: %8.8lx.\n"
 
-#: src/core/psxmem.cc:634
+#: src/core/psxmem.cc:638
 #, c-format
 msgid "8-bit write to unusable msan memory: %8.8lx\n"
 msgstr "8-бітний запис із непридатної MSAN-пам'яті: %8.8lx.\n"
 
-#: src/core/psxmem.cc:635
+#: src/core/psxmem.cc:639
 #, c-format
 msgid "16-bit write to unusable msan memory: %8.8lx\n"
 msgstr "16-бітний запис із непридатної MSAN-пам'яті: %8.8lx.\n"
 
-#: src/core/psxmem.cc:636 src/core/psxmem.cc:752
+#: src/core/psxmem.cc:640 src/core/psxmem.cc:756
 #, c-format
 msgid "32-bit write to unusable msan memory: %8.8lx\n"
 msgstr "32-бітний запис із непридатної MSAN-пам'яті: %8.8lx.\n"
 
-#: src/core/psxmem.cc:668
+#: src/core/psxmem.cc:672
 #, c-format
 msgid "16-bit write to unknown address: %8.8lx\n"
 msgstr "16-бітний запис із невідомої адреси: %8.8lx.\n"
 
-#: src/core/psxmem.cc:668
+#: src/core/psxmem.cc:672
 #, c-format
 msgid "8-bit write to unknown address: %8.8lx\n"
 msgstr "8-бітний запис із невідомої адреси: %8.8lx.\n"
 
-#: src/core/psxmem.cc:669
+#: src/core/psxmem.cc:673
 #, c-format
 msgid "32-bit write to unknown address: %8.8lx\n"
 msgstr "32-бітний запис із невідомої адреси: %8.8lx.\n"
 
-#: src/core/psxmem.cc:953
+#: src/core/psxmem.cc:957
 #, c-format
 msgid "Read from the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:953
+#: src/core/psxmem.cc:957
 #, c-format
 msgid "Write to the empty expansion port: %8.8lx\n"
 msgstr ""
 
-#: src/core/psxmem.cc:1023
+#: src/core/psxmem.cc:1027
 #, c++-format
 msgid "unknown BIOS ({:08x})"
 msgstr ""
 
-#: src/core/psxmem.cc:1139
+#: src/core/psxmem.cc:1143
 #, c-format
 msgid "MSAN system was already initialized.\n"
 msgstr "MSAN-систему визначено.\n"
 
-#: src/core/psxmem.cc:1165
+#: src/core/psxmem.cc:1169
 #, c-format
 msgid "Out of memory in MsanAlloc\n"
 msgstr "Недостатньо пам'яті в MsanAlloc.\n"
 
-#: src/core/psxmem.cc:1189 src/core/psxmem.cc:1196
+#: src/core/psxmem.cc:1193 src/core/psxmem.cc:1200
 #, c-format
 msgid "Invalid pointer passed to MsanFree: %08x\n"
 msgstr "Передано недійсний указівник до MsanFree: %08x.\n"
 
-#: src/core/psxmem.cc:1218 src/core/psxmem.cc:1225
+#: src/core/psxmem.cc:1222 src/core/psxmem.cc:1229
 #, c-format
 msgid "Invalid pointer passed to MsanRealloc: %08x\n"
 msgstr "Передано недійсний указівник до MsanRealloc: %08x.\n"
 
-#: src/core/psxmem.cc:1268
+#: src/core/psxmem.cc:1272
 #, c-format
 msgid "Unregistered msan chain header at %08x\n"
 msgstr "Незареєстрований заголовок MSAN-ланцюжка у %08x.\n"
@@ -1316,19 +1316,19 @@ msgstr ""
 "Сесію SIO1 TCP закрито через ненадійне з'єднання.\n"
 "Перезапусти SIO1-сервер / клієнт і спробуй знову."
 
-#: src/core/sstate.cc:189
+#: src/core/sstate.cc:190
 #, c-format
 msgid "The save state carries a different BIOS: %s replaces %s.\n"
 msgstr ""
 
-#: src/core/sstate.cc:886
+#: src/core/sstate.cc:899
 #, c-format
 msgid ""
 "PocketStation: the savestate has a device in slot %i, but that slot has "
 "none.\n"
 msgstr ""
 
-#: src/core/sstate.cc:892
+#: src/core/sstate.cc:905
 #, c-format
 msgid ""
 "PocketStation: the device state in this savestate is not one this build "
@@ -1593,7 +1593,7 @@ msgstr "SPU RAM"
 msgid "File"
 msgstr "Файл"
 
-#: src/gui/gui-menubar.cc:47 src/gui/gui.cc:127
+#: src/gui/gui-menubar.cc:47 src/gui/gui.cc:128
 #: src/gui/widgets/isobrowser.cc:632 src/gui/widgets/isobrowser.h:58
 msgid "Open Disk Image"
 msgstr "Відкрити образ диска"
@@ -1709,7 +1709,7 @@ msgid "Take Screenshot"
 msgstr "Зробити екранний кадр"
 
 #: src/gui/gui-menubar.cc:181 src/gui/widgets/cdrom-viewer.cc:511
-#: src/gui/widgets/ram-viewer.cc:511 src/gui/widgets/vram-viewer.cc:689
+#: src/gui/widgets/ram-viewer.cc:480 src/gui/widgets/vram-viewer.cc:689
 msgid "Configuration"
 msgstr "Конфігурація"
 
@@ -1757,7 +1757,7 @@ msgstr "SPU"
 msgid "PIO Cartridge"
 msgstr "PIO-картридж"
 
-#: src/gui/gui-menubar.cc:237 src/gui/gui.cc:1497
+#: src/gui/gui-menubar.cc:237 src/gui/gui.cc:1511
 msgid "Network"
 msgstr "Мережа"
 
@@ -1988,7 +1988,7 @@ msgstr "Події ядра"
 msgid "Kernel Handlers"
 msgstr "Опрацьовувачі ядра"
 
-#: src/gui/gui-menubar.cc:369 src/gui/gui.cc:1412
+#: src/gui/gui-menubar.cc:369 src/gui/gui.cc:1426
 msgid "Kernel Calls"
 msgstr "Виклики ядра"
 
@@ -2032,7 +2032,7 @@ msgstr "Показати негайний режим виведення"
 msgid "Show UvFile information"
 msgstr "Показати відомості Uv-File"
 
-#: src/gui/gui-menubar.cc:394 src/gui/gui.cc:1466
+#: src/gui/gui-menubar.cc:394 src/gui/gui.cc:1480
 msgid "About"
 msgstr "Про додаток"
 
@@ -2094,7 +2094,7 @@ msgstr ""
 msgid "Reset and reboot"
 msgstr "Відновити та перезавантажити"
 
-#: src/gui/gui-menubar.cc:440 src/gui/gui.cc:1829
+#: src/gui/gui-menubar.cc:440 src/gui/gui.cc:1845
 #: src/gui/widgets/assembly.cc:1134 src/gui/widgets/dalos.cc:636
 #: src/gui/widgets/gpudump.cc:102 src/gui/widgets/sio1.cc:202
 #: src/gui/widgets/updater.cc:176
@@ -2145,36 +2145,36 @@ msgstr "Екранний кадр збережено до {}.\n"
 msgid "Failed to save screenshot"
 msgstr "Не вдалося зберегти екранний кадр."
 
-#: src/gui/gui.cc:128
+#: src/gui/gui.cc:129
 msgid "Open Binary"
 msgstr "Відкриття двійкового файлу"
 
-#: src/gui/gui.cc:129
+#: src/gui/gui.cc:130
 msgid "Open Archive"
 msgstr "Відкриття архіву"
 
-#: src/gui/gui.cc:397
+#: src/gui/gui.cc:398
 msgid "One argument needed to the setText* functions"
 msgstr "Необхідно один аргумент для setText*-функцій."
 
-#: src/gui/gui.cc:415
+#: src/gui/gui.cc:416
 msgid ""
 "The argument to the setText* functions need to be convertible to a string, "
 "or be a File object"
 msgstr ""
 "Аргумент для setText*-функцій необхідно конвертувати до рядка чи бути файлом."
 
-#: src/gui/gui.cc:420
+#: src/gui/gui.cc:421
 #, c++-format
 msgid "Error compiling new shader code: {}"
 msgstr "Помилка компіляції коду нового шейдера: {}."
 
-#: src/gui/gui.cc:562
+#: src/gui/gui.cc:575
 #, c++-format
 msgid "This state uses a different BIOS: {} replaces {}"
 msgstr ""
 
-#: src/gui/gui.cc:807
+#: src/gui/gui.cc:821
 msgid ""
 "Warning: OpenGL error reporting disabled. See About dialog for more "
 "information.\n"
@@ -2182,202 +2182,202 @@ msgstr ""
 "Попередження: звітність помилок Open GL вимкнено. Докладні відомості у вікні "
 "\"Про додаток\".\n"
 
-#: src/gui/gui.cc:818
+#: src/gui/gui.cc:832
 msgid "Main VRAM Viewer"
 msgstr "Головний VRAM-переглядач"
 
-#: src/gui/gui.cc:819
+#: src/gui/gui.cc:833
 msgid "CLUT VRAM selector"
 msgstr "CLUT VRAM-селектор"
 
-#: src/gui/gui.cc:824
+#: src/gui/gui.cc:838
 msgid "Vram Viewer #"
 msgstr "VRAM-переглядач #"
 
-#: src/gui/gui.cc:1388
+#: src/gui/gui.cc:1402
 msgid "Logs"
 msgstr "Журнали"
 
-#: src/gui/gui.cc:1394
+#: src/gui/gui.cc:1408
 msgid "Lua Console"
 msgstr "Lua-консоль"
 
-#: src/gui/gui.cc:1400
+#: src/gui/gui.cc:1414
 msgid "Lua Inspector"
 msgstr "Lua-наглядач"
 
-#: src/gui/gui.cc:1403
+#: src/gui/gui.cc:1417
 msgid "Lua Editor"
 msgstr "Lua-редактор"
 
-#: src/gui/gui.cc:1406
+#: src/gui/gui.cc:1420
 msgid "Kernel events"
 msgstr "Події ядра"
 
-#: src/gui/gui.cc:1409
+#: src/gui/gui.cc:1423
 msgid "Kernel handlers"
 msgstr "Опрацьовувачі ядра"
 
-#: src/gui/gui.cc:1415
+#: src/gui/gui.cc:1429
 msgid "Callstacks"
 msgstr "Стеки викликів"
 
-#: src/gui/gui.cc:1418
+#: src/gui/gui.cc:1432
 #, fuzzy
 msgid "Profiler"
 msgstr "Відсутній файл."
 
-#: src/gui/gui.cc:1424
+#: src/gui/gui.cc:1438
 msgid "Memory Card Manager"
 msgstr "Менеджер карт пам'яті"
 
-#: src/gui/gui.cc:1428 src/gui/widgets/breakpoints.cc:245
+#: src/gui/gui.cc:1442 src/gui/widgets/breakpoints.cc:245
 #: src/gui/widgets/breakpoints.cc:260 src/gui/widgets/registers.cc:140
 msgid "Registers"
 msgstr "Регістри"
 
-#: src/gui/gui.cc:1432
+#: src/gui/gui.cc:1446
 msgid "Assembly"
 msgstr "Збір"
 
-#: src/gui/gui.cc:1436
+#: src/gui/gui.cc:1450
 msgid "DynaRec Disassembler"
 msgstr "Розбірник динамічної перекомпіляції"
 
-#: src/gui/gui.cc:1439
+#: src/gui/gui.cc:1453
 msgid "CPU Trace"
 msgstr "Відстежувати CPU"
 
-#: src/gui/gui.cc:1440
+#: src/gui/gui.cc:1454
 #, fuzzy
 msgid "Hardware Events"
 msgstr "Апаратні регістри"
 
-#: src/gui/gui.cc:1443 src/gui/widgets/typed_debugger.cc:855
+#: src/gui/gui.cc:1457 src/gui/widgets/typed_debugger.cc:855
 #: src/gui/widgets/typed_debugger.cc:898 src/gui/widgets/typed_debugger.cc:951
 msgid "Breakpoints"
 msgstr "Точки зупинки"
 
-#: src/gui/gui.cc:1447
+#: src/gui/gui.cc:1461
 msgid "Patches"
 msgstr "Виправлення"
 
-#: src/gui/gui.cc:1451
+#: src/gui/gui.cc:1465
 msgid "Named Save States"
 msgstr "Імена збережених станів"
 
-#: src/gui/gui.cc:1455 src/gui/widgets/memory_observer.cc:481
+#: src/gui/gui.cc:1469 src/gui/widgets/memory_observer.cc:481
 #: src/gui/widgets/memory_observer.cc:487
 msgid "Memory Observer"
 msgstr "Оглядач пам'яті"
 
-#: src/gui/gui.cc:1459
+#: src/gui/gui.cc:1473
 msgid "MSAN Viewer"
 msgstr "MSAN-переглядач"
 
-#: src/gui/gui.cc:1463 src/gui/widgets/typed_debugger.cc:1048
+#: src/gui/gui.cc:1477 src/gui/widgets/typed_debugger.cc:1048
 msgid "Typed Debugger"
 msgstr "Налагоджувач типів"
 
-#: src/gui/gui.cc:1470
+#: src/gui/gui.cc:1484
 msgid "Output Video"
 msgstr "Кінцеве відео"
 
-#: src/gui/gui.cc:1475
+#: src/gui/gui.cc:1489
 msgid "Offscreen Render"
 msgstr "Позакадрове опрацювання"
 
-#: src/gui/gui.cc:1481
+#: src/gui/gui.cc:1495
 msgid "PIO Cartridge Configuration"
 msgstr "Конфігурація PIO-картриджа"
 
-#: src/gui/gui.cc:1485
+#: src/gui/gui.cc:1499
 msgid "HW Registers"
 msgstr "Регістри обладнання"
 
-#: src/gui/gui.cc:1489
+#: src/gui/gui.cc:1503
 msgid "SIO1 Debug"
 msgstr "SIO1-налагодження"
 
-#: src/gui/gui.cc:1493
+#: src/gui/gui.cc:1507
 msgid "ISO Browser"
 msgstr "ISO-браузер"
 
-#: src/gui/gui.cc:1499
+#: src/gui/gui.cc:1513
 msgid "Dalos Canvas"
 msgstr "Dalos-полотно"
 
-#: src/gui/gui.cc:1510
+#: src/gui/gui.cc:1524
 msgid "GPU Logger"
 msgstr "GPU-реєстратор"
 
-#: src/gui/gui.cc:1511
+#: src/gui/gui.cc:1525
 msgid "GPU Dump"
 msgstr "GPU-дамп"
 
-#: src/gui/gui.cc:1514
+#: src/gui/gui.cc:1528
 msgid "SPU Logger"
 msgstr "SPU-реєстратор"
 
-#: src/gui/gui.cc:1516
+#: src/gui/gui.cc:1530
 msgid "SPU Samples"
 msgstr "SPU-зразки"
 
-#: src/gui/gui.cc:1518
+#: src/gui/gui.cc:1534
 msgid "PSYQo Heap Viewer"
 msgstr "Переглядач PSYQo-сховища"
 
-#: src/gui/gui.cc:1519
+#: src/gui/gui.cc:1535
 msgid "PSYQo Scope Profiler"
 msgstr ""
 
-#: src/gui/gui.cc:1520
+#: src/gui/gui.cc:1536
 msgid "Allocator Tracker"
 msgstr "Трекер розподілювача"
 
-#: src/gui/gui.cc:1529
+#: src/gui/gui.cc:1545
 #, fuzzy
 msgid "PocketStation LCD"
 msgstr "Pocketstation-карта 1"
 
-#: src/gui/gui.cc:1628
+#: src/gui/gui.cc:1644
 #, fuzzy
 msgid "Unknown controller"
 msgstr "Контролер"
 
-#: src/gui/gui.cc:1630
+#: src/gui/gui.cc:1646
 #, c++-format
 msgid "Controller connected: {} (port {})"
 msgstr ""
 
-#: src/gui/gui.cc:1631
+#: src/gui/gui.cc:1647
 #, c++-format
 msgid "Controller disconnected: {} (port {})"
 msgstr ""
 
-#: src/gui/gui.cc:1635
+#: src/gui/gui.cc:1651
 #, fuzzy, c++-format
 msgid "Controller connected: {}"
 msgstr "Тип контролера"
 
-#: src/gui/gui.cc:1635
+#: src/gui/gui.cc:1651
 #, c++-format
 msgid "Controller disconnected: {}"
 msgstr ""
 
-#: src/gui/gui.cc:1810
+#: src/gui/gui.cc:1826
 msgid "Which disc?"
 msgstr ""
 
-#: src/gui/gui.cc:1815
+#: src/gui/gui.cc:1831
 msgid "There are several discs in this archive."
 msgstr ""
 
-#: src/gui/gui.cc:1828
+#: src/gui/gui.cc:1844
 msgid "The others are in the menu File, Discs."
 msgstr ""
 
-#: src/gui/gui.cc:1848
+#: src/gui/gui.cc:1864
 msgid "Discs"
 msgstr ""
 
@@ -2489,7 +2489,6 @@ msgid "no"
 msgstr "ні"
 
 #: src/gui/widgets/about.cc:137 src/gui/widgets/assembly.cc:627
-#: src/gui/widgets/spusamples.cc:438
 msgid "yes"
 msgstr "так"
 
@@ -2651,7 +2650,7 @@ msgstr "Показувати стрілки переходів"
 msgid "Display arrows for jumps. This might crowd the display a bit too much."
 msgstr "Відображення стрілок переходів. Може перевантажити дисплей."
 
-#: src/gui/widgets/assembly.cc:585 src/spu/debug.cc:766
+#: src/gui/widgets/assembly.cc:585 src/spu/debug.cc:837
 msgid "Columns"
 msgstr "Стовпці"
 
@@ -2801,10 +2800,10 @@ msgstr "Зібрати код для адреси 0x%08x:"
 #. Clear items button
 #: src/gui/widgets/assembly.cc:1169 src/gui/widgets/call_profiler.cc:57
 #: src/gui/widgets/console.cc:39 src/gui/widgets/cputrace.cc:56
-#: src/gui/widgets/dynarec_disassembly.cc:162 src/gui/widgets/gpulogger.cc:547
+#: src/gui/widgets/dynarec_disassembly.cc:162 src/gui/widgets/gpulogger.cc:546
 #: src/gui/widgets/hwevents.cc:51 src/gui/widgets/log.cc:128
 #: src/gui/widgets/pio-cart.cc:41 src/gui/widgets/spulogger.cc:34
-#: src/gui/widgets/typed_debugger.cc:824
+#: src/gui/widgets/spusamples.cc:486 src/gui/widgets/typed_debugger.cc:824
 msgid "Clear"
 msgstr "Очистити"
 
@@ -2813,7 +2812,7 @@ msgstr "Очистити"
 msgid "Close"
 msgstr "Закрити"
 
-#: src/gui/widgets/assembly.cc:1208 src/gui/widgets/spusamples.cc:318
+#: src/gui/widgets/assembly.cc:1208 src/gui/widgets/spusamples.cc:477
 msgid "Refresh"
 msgstr "Оновити"
 
@@ -3064,11 +3063,11 @@ msgid ""
 "callers."
 msgstr ""
 
-#: src/gui/widgets/call_profiler.cc:52
+#: src/gui/widgets/call_profiler.cc:52 src/gui/widgets/spusamples.cc:81
 msgid "Stop"
 msgstr ""
 
-#: src/gui/widgets/call_profiler.cc:54 src/gui/widgets/spusamples.cc:363
+#: src/gui/widgets/call_profiler.cc:54 src/gui/widgets/spusamples.cc:546
 msgid "Start"
 msgstr "Початок"
 
@@ -3343,13 +3342,13 @@ msgid "CD-ROM Viewer"
 msgstr "CD-ROM-переглядач"
 
 #: src/gui/widgets/cdrom-viewer.cc:497 src/gui/widgets/isobrowser.cc:236
-#: src/gui/widgets/isobrowser.cc:571 src/gui/widgets/ram-viewer.cc:495
-#: src/gui/widgets/vram-viewer.cc:644 src/spu/debug.cc:754
+#: src/gui/widgets/isobrowser.cc:571 src/gui/widgets/ram-viewer.cc:464
+#: src/gui/widgets/vram-viewer.cc:644 src/spu/debug.cc:825
 msgid "View"
 msgstr "Переглянути"
 
-#: src/gui/widgets/cdrom-viewer.cc:498 src/gui/widgets/ram-viewer.cc:496
-#: src/gui/widgets/vram-viewer.cc:645 src/gui/widgets/zoomable-image.cc:137
+#: src/gui/widgets/cdrom-viewer.cc:498 src/gui/widgets/ram-viewer.cc:465
+#: src/gui/widgets/vram-viewer.cc:645 src/gui/widgets/zoomable-image.cc:154
 msgid "Reset view"
 msgstr "Відновити вигляд"
 
@@ -3374,7 +3373,7 @@ msgstr "Показати аудіо (CDDA)"
 msgid "Show seeks"
 msgstr "Показати запити пошуку"
 
-#: src/gui/widgets/cdrom-viewer.cc:507 src/gui/widgets/ram-viewer.cc:507
+#: src/gui/widgets/cdrom-viewer.cc:507 src/gui/widgets/ram-viewer.cc:476
 #: src/gui/widgets/vram-viewer.cc:683
 msgid "Show Shader Editor"
 msgstr "Показати редактор шейдерів"
@@ -3391,7 +3390,7 @@ msgstr "Вибрати колір аудіо"
 msgid "Select seek color"
 msgstr "Вибрати колір запитів пошуку"
 
-#: src/gui/widgets/cdrom-viewer.cc:516 src/gui/widgets/ram-viewer.cc:516
+#: src/gui/widgets/cdrom-viewer.cc:516 src/gui/widgets/ram-viewer.cc:485
 msgid "Decay half-life (ms)"
 msgstr "Період напіврозпаду (мсек)"
 
@@ -3400,9 +3399,9 @@ msgid "Data Color Picker"
 msgstr "Відбірник кольору даних"
 
 #: src/gui/widgets/cdrom-viewer.cc:551 src/gui/widgets/cdrom-viewer.cc:559
-#: src/gui/widgets/cdrom-viewer.cc:567 src/gui/widgets/ram-viewer.cc:549
-#: src/gui/widgets/ram-viewer.cc:557 src/gui/widgets/ram-viewer.cc:565
-#: src/gui/widgets/ram-viewer.cc:573 src/gui/widgets/sio1.cc:191
+#: src/gui/widgets/cdrom-viewer.cc:567 src/gui/widgets/ram-viewer.cc:518
+#: src/gui/widgets/ram-viewer.cc:526 src/gui/widgets/ram-viewer.cc:534
+#: src/gui/widgets/ram-viewer.cc:542 src/gui/widgets/sio1.cc:191
 #: src/gui/widgets/vram-viewer.cc:715 src/gui/widgets/vram-viewer.cc:727
 #: src/gui/widgets/vram-viewer.cc:739 src/gui/widgets/vram-viewer.cc:751
 msgid "OK"
@@ -3478,12 +3477,14 @@ msgid "Limit reached, capture stopped."
 msgstr "Обмеження досягнуто, захоплення зупинено."
 
 #: src/gui/widgets/cputrace.cc:89 src/gui/widgets/cputrace.cc:104
-#: src/gui/widgets/hwevents.cc:73 src/gui/widgets/spusamples.cc:495
+#: src/gui/widgets/hwevents.cc:73 src/gui/widgets/spusamples.cc:349
+#: src/gui/widgets/spusamples.cc:689
 msgid "Unable to open the file for writing."
 msgstr "Неможливо відкрити файл для запису."
 
 #: src/gui/widgets/cputrace.cc:94 src/gui/widgets/cputrace.cc:109
-#: src/gui/widgets/hwevents.cc:77 src/gui/widgets/spusamples.cc:497
+#: src/gui/widgets/hwevents.cc:77 src/gui/widgets/spusamples.cc:351
+#: src/gui/widgets/spusamples.cc:691
 msgid "Writing the file failed."
 msgstr "Не вдалося записати файл."
 
@@ -4186,8 +4187,8 @@ msgctxt "Playback"
 msgid "Step"
 msgstr "Зупинити"
 
-#: src/gui/widgets/gpudump.cc:141 src/gui/widgets/spusamples.cc:366
-#: src/gui/widgets/spusamples.cc:451
+#: src/gui/widgets/gpudump.cc:141 src/gui/widgets/spusamples.cc:549
+#: src/gui/widgets/spusamples.cc:639
 msgid "Loop"
 msgstr "Повторювати"
 
@@ -4404,11 +4405,11 @@ msgid ""
 msgstr ""
 
 #. Breakpoints pause the emulator, so they only make sense on the emulator's own logger.
-#: src/gui/widgets/gpulogger.cc:420
+#: src/gui/widgets/gpulogger.cc:419
 msgid "VRAM breakpoints"
 msgstr "Точки зупинки VRAM"
 
-#: src/gui/widgets/gpulogger.cc:422
+#: src/gui/widgets/gpulogger.cc:421
 msgid ""
 "Pauses emulation when a command reads from or writes to one of these VRAM "
 "rectangles. Handy to catch the texture upload that stomped an area, since "
@@ -4424,235 +4425,235 @@ msgstr ""
 "Зауваж: зображення не буде обрізано, вихід примітиву повністю за межі "
 "ділянки відображення буде вважатися записом."
 
-#: src/gui/widgets/gpulogger.cc:426 src/gui/widgets/memory_observer.cc:430
+#: src/gui/widgets/gpulogger.cc:425 src/gui/widgets/memory_observer.cc:430
 msgid "Add breakpoint"
 msgstr "Додати точку зупинки"
 
-#: src/gui/widgets/gpulogger.cc:430
+#: src/gui/widgets/gpulogger.cc:429
 msgid "Enable, then X, Y, width, height:"
 msgstr "Увімкнути, потім X, Y, ширина, висота:"
 
-#: src/gui/widgets/gpulogger.cc:441 src/gui/widgets/gpulogger.cc:667
+#: src/gui/widgets/gpulogger.cc:440 src/gui/widgets/gpulogger.cc:666
 #: src/gui/widgets/typed_debugger.cc:297
 msgid "Read"
 msgstr "Читання"
 
-#: src/gui/widgets/gpulogger.cc:443 src/gui/widgets/typed_debugger.cc:299
+#: src/gui/widgets/gpulogger.cc:442 src/gui/widgets/typed_debugger.cc:299
 msgid "Write"
 msgstr "Запис"
 
-#: src/gui/widgets/gpulogger.cc:445 src/gui/widgets/memory_observer.cc:181
+#: src/gui/widgets/gpulogger.cc:444 src/gui/widgets/memory_observer.cc:181
 #: src/gui/widgets/memory_observer.cc:431
 msgid "Remove"
 msgstr "Вилучити"
 
-#: src/gui/widgets/gpulogger.cc:456
+#: src/gui/widgets/gpulogger.cc:455
 #, c++-format
 msgid "Frame {}###FrameCounterNode"
 msgstr "Кадр {}###Вузол лічильника кадрів"
 
-#: src/gui/widgets/gpulogger.cc:458
+#: src/gui/widgets/gpulogger.cc:457
 msgid "Reset frame counter"
 msgstr "Очистити лічильник кадрів"
 
-#: src/gui/widgets/gpulogger.cc:461
+#: src/gui/widgets/gpulogger.cc:460
 #, c-format
 msgid "%i primitives"
 msgstr "%i первісних"
 
-#: src/gui/widgets/gpulogger.cc:466
+#: src/gui/widgets/gpulogger.cc:465
 #, c-format
 msgid "%i triangles"
 msgstr "%i 3-кутників"
 
-#: src/gui/widgets/gpulogger.cc:467
+#: src/gui/widgets/gpulogger.cc:466
 #, c-format
 msgid "%i textured triangles"
 msgstr "%i текстурних 3-кутників"
 
-#: src/gui/widgets/gpulogger.cc:468
+#: src/gui/widgets/gpulogger.cc:467
 #, c-format
 msgid "%i rectangles"
 msgstr "%i прямокутників"
 
-#: src/gui/widgets/gpulogger.cc:469
+#: src/gui/widgets/gpulogger.cc:468
 #, c-format
 msgid "%i sprites"
 msgstr "%i спрайтів"
 
-#: src/gui/widgets/gpulogger.cc:470
+#: src/gui/widgets/gpulogger.cc:469
 #, c-format
 msgid "%i pixel writes"
 msgstr "%i пікселів записано"
 
-#: src/gui/widgets/gpulogger.cc:471
+#: src/gui/widgets/gpulogger.cc:470
 #, c-format
 msgid "%i pixel reads"
 msgstr "%i пікселів прочитано"
 
-#: src/gui/widgets/gpulogger.cc:472
+#: src/gui/widgets/gpulogger.cc:471
 #, c-format
 msgid "%i texel reads"
 msgstr "%i текселів прочитано"
 
-#: src/gui/widgets/gpulogger.cc:473
+#: src/gui/widgets/gpulogger.cc:472
 #, fuzzy
 msgid "Overdraw statistics"
 msgstr "Теплова мапа накладання"
 
-#: src/gui/widgets/gpulogger.cc:475
+#: src/gui/widgets/gpulogger.cc:474
 msgid ""
 "Counts how many times each VRAM pixel was touched during the previous frame, "
 "from the same buffers as the overdraw heatmap. Reading them back costs a GPU "
 "stall per frame."
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:481
+#: src/gui/widgets/gpulogger.cc:480
 #, c-format
 msgid "%u pixels, %llu touches, mean %.2f, max %u"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:483
+#: src/gui/widgets/gpulogger.cc:482
 #, c-format
 msgid "1x: %u  2x: %u  3-4x: %u  5-8x: %u  9x+: %u"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:487 src/gui/widgets/vram-viewer.cc:673
+#: src/gui/widgets/gpulogger.cc:486 src/gui/widgets/vram-viewer.cc:673
 msgid "Pixels written"
 msgstr "Пікселів записано"
 
-#: src/gui/widgets/gpulogger.cc:489 src/gui/widgets/vram-viewer.cc:674
+#: src/gui/widgets/gpulogger.cc:488 src/gui/widgets/vram-viewer.cc:674
 msgid "Pixels read"
 msgstr "Пікселів прочитано"
 
-#: src/gui/widgets/gpulogger.cc:501
+#: src/gui/widgets/gpulogger.cc:500
 #, fuzzy
 msgid "Polygons"
 msgstr "Заповнені полігони"
 
-#: src/gui/widgets/gpulogger.cc:503
+#: src/gui/widgets/gpulogger.cc:502
 #, fuzzy
 msgid "Rectangles"
 msgstr "%i прямокутників"
 
-#: src/gui/widgets/gpulogger.cc:505
+#: src/gui/widgets/gpulogger.cc:504
 #, fuzzy
 msgid "Lines"
 msgstr "Лінія %i"
 
-#: src/gui/widgets/gpulogger.cc:507
+#: src/gui/widgets/gpulogger.cc:506
 msgid "Fills and transfers"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:515
+#: src/gui/widgets/gpulogger.cc:514
 msgid "Kind"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:516 src/gui/widgets/gpulogger.cc:568
-#: src/gui/widgets/gpulogger.cc:647
+#: src/gui/widgets/gpulogger.cc:515 src/gui/widgets/gpulogger.cc:567
+#: src/gui/widgets/gpulogger.cc:646
 #, fuzzy
 msgid "Pixels"
 msgstr "Пікселів прочитано"
 
-#: src/gui/widgets/gpulogger.cc:517 src/gui/widgets/gpulogger.cc:569
-#: src/gui/widgets/gpulogger.cc:648
+#: src/gui/widgets/gpulogger.cc:516 src/gui/widgets/gpulogger.cc:568
+#: src/gui/widgets/gpulogger.cc:647
 msgid "Touches"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:518
+#: src/gui/widgets/gpulogger.cc:517
 msgid "Share"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:519 src/gui/widgets/gpulogger.cc:649
+#: src/gui/widgets/gpulogger.cc:518 src/gui/widgets/gpulogger.cc:648
 #: src/gui/widgets/scope_profiler.cc:290
 msgid "Mean"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:520 src/gui/widgets/gpulogger.cc:570
-#: src/gui/widgets/gpulogger.cc:650 src/gui/widgets/scope_profiler.cc:292
+#: src/gui/widgets/gpulogger.cc:519 src/gui/widgets/gpulogger.cc:569
+#: src/gui/widgets/gpulogger.cc:649 src/gui/widgets/scope_profiler.cc:292
 msgid "Max"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:545
+#: src/gui/widgets/gpulogger.cc:544
 #, c++-format
 msgid "Overdraw per frame ({} frames)###OverdrawHistory"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:554
+#: src/gui/widgets/gpulogger.cc:553
 msgid ""
 "The overdraw statistics of the last frames, newest last. Pick a frame in the "
 "A column and another in the B column to compare them below. The list starts "
 "over when the frames go backwards, such as when a dump is rewound."
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:567
+#: src/gui/widgets/gpulogger.cc:566
 #, fuzzy
 msgid "Frame"
 msgstr "Кадр %llu"
 
-#: src/gui/widgets/gpulogger.cc:572
+#: src/gui/widgets/gpulogger.cc:571
 #, fuzzy
 msgid "Read touches"
 msgstr "Швидкість читання: %s."
 
-#: src/gui/widgets/gpulogger.cc:604
+#: src/gui/widgets/gpulogger.cc:603
 msgid "Pick two frames to compare them."
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:614
+#: src/gui/widgets/gpulogger.cc:613
 #, c++-format
 msgid "A: frame {}"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:615
+#: src/gui/widgets/gpulogger.cc:614
 #, c++-format
 msgid "B: frame {}"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:655
+#: src/gui/widgets/gpulogger.cc:654
 #, c++-format
 msgid "{} touches"
 msgstr ""
 
-#: src/gui/widgets/gpulogger.cc:657
+#: src/gui/widgets/gpulogger.cc:656
 #, fuzzy, c++-format
 msgid "{} pixels"
 msgstr "%i пікселів прочитано"
 
-#: src/gui/widgets/gpulogger.cc:663
+#: src/gui/widgets/gpulogger.cc:662
 #, fuzzy
 msgid "Written"
 msgstr "Запис"
 
-#: src/gui/widgets/gpulogger.cc:680
+#: src/gui/widgets/gpulogger.cc:679
 #, c-format
 msgid "Data port write: %08x"
 msgstr "Запис порту даних: %08x."
 
-#: src/gui/widgets/gpulogger.cc:683
+#: src/gui/widgets/gpulogger.cc:682
 #, c-format
 msgid "Control port write: %08x"
 msgstr "Запис порту керування: %08x."
 
-#: src/gui/widgets/gpulogger.cc:686
+#: src/gui/widgets/gpulogger.cc:685
 msgid "Direct DMA from"
 msgstr "Безпосередній DMA з"
 
-#: src/gui/widgets/gpulogger.cc:694
+#: src/gui/widgets/gpulogger.cc:693
 msgid "Chain DMA from"
 msgstr "Ланцюговий DMA з"
 
-#: src/gui/widgets/gpulogger.cc:703
+#: src/gui/widgets/gpulogger.cc:702
 msgid "at PC ="
 msgstr "у PC ="
 
 #. Keep the node names in one column whether the row has an Edit button or not.
-#: src/gui/widgets/gpulogger.cc:738 src/gui/widgets/gpulogger.cc:756
+#: src/gui/widgets/gpulogger.cc:737 src/gui/widgets/gpulogger.cc:755
 #: src/gui/widgets/sio1.cc:141
 msgid "Edit"
 msgstr "Редагувати"
 
-#: src/gui/widgets/gpulogger.cc:747
+#: src/gui/widgets/gpulogger.cc:746
 msgid "Revert"
 msgstr ""
 
@@ -4731,27 +4732,27 @@ msgstr "Порожнє відстеження."
 msgid "No events recorded. Tick a source and run."
 msgstr "Відстеження не захоплено. Увімкни захоплення та запусти."
 
-#: src/gui/widgets/hwregs.cc:198
+#: src/gui/widgets/hwregs.cc:185
 msgid "Bus Error###dicr_buserr"
 msgstr "Помилка шини###dicr_buserr"
 
-#: src/gui/widgets/hwregs.cc:204
+#: src/gui/widgets/hwregs.cc:191
 msgid "Master IRQ Enable###dicr_master_en"
 msgstr "Увімкнення головного IRQ###dicr_master_en"
 
-#: src/gui/widgets/hwregs.cc:210
+#: src/gui/widgets/hwregs.cc:197
 msgid "Master IRQ Flag###dicr_master_flag"
 msgstr "Позначка головного IRQ###dicr_master_flag"
 
-#: src/gui/widgets/hwregs.cc:219
+#: src/gui/widgets/hwregs.cc:206
 msgid "Completion###dicr_comp"
 msgstr "Завершення###dicr_comp"
 
-#: src/gui/widgets/hwregs.cc:225
+#: src/gui/widgets/hwregs.cc:212
 msgid "IRQ Enable###dicr_irq_en"
 msgstr "Увімкнення IRQ###dicr_irq_en"
 
-#: src/gui/widgets/hwregs.cc:231
+#: src/gui/widgets/hwregs.cc:218
 msgid "Triggered###dicr_trig"
 msgstr "Спрацювання###dicr_trig"
 
@@ -5230,86 +5231,95 @@ msgstr "Розмір піктограми"
 msgid "Draw Pocketstation icons"
 msgstr "Показувати піктограми Pocketstation"
 
-#: src/gui/widgets/memcard_manager.cc:260
+#: src/gui/widgets/memcard_manager.cc:252
+msgid "Error while copying save file"
+msgstr ""
+
+#: src/gui/widgets/memcard_manager.cc:253
+msgid ""
+"The other card already has this save. Erase it there first to replace it."
+msgstr ""
+
+#: src/gui/widgets/memcard_manager.cc:264
 msgid "Block number"
 msgstr "Номер блоку"
 
-#: src/gui/widgets/memcard_manager.cc:261
+#: src/gui/widgets/memcard_manager.cc:265
 msgid "Icon"
 msgstr "Піктограма"
 
-#: src/gui/widgets/memcard_manager.cc:262
+#: src/gui/widgets/memcard_manager.cc:266
 msgid "Title"
 msgstr "Назва"
 
-#: src/gui/widgets/memcard_manager.cc:264 src/gui/widgets/uvfiles.cc:39
+#: src/gui/widgets/memcard_manager.cc:268 src/gui/widgets/uvfiles.cc:39
 msgid "Filename"
 msgstr "Ім'я файлу"
 
-#: src/gui/widgets/memcard_manager.cc:265
+#: src/gui/widgets/memcard_manager.cc:269
 msgid "Action"
 msgstr "Дія"
 
-#: src/gui/widgets/memcard_manager.cc:283
+#: src/gui/widgets/memcard_manager.cc:287
 msgid "Chained block"
 msgstr "Ланцюговий блок"
 
-#: src/gui/widgets/memcard_manager.cc:288
+#: src/gui/widgets/memcard_manager.cc:292
 msgid "Free block"
 msgstr "Вільний блок"
 
-#: src/gui/widgets/memcard_manager.cc:301
+#: src/gui/widgets/memcard_manager.cc:305
 #, c-format
 msgid "%s (%dKB)"
 msgstr "%s (%d Кбайт)"
 
 #. We have to suffix the action button names with ##number because Imgui
 #. can't handle multiple buttons with the same name well
-#: src/gui/widgets/memcard_manager.cc:306
+#: src/gui/widgets/memcard_manager.cc:310
 #, c++-format
 msgid "Erase##{}"
 msgstr "Стерти##{}"
 
-#: src/gui/widgets/memcard_manager.cc:311
+#: src/gui/widgets/memcard_manager.cc:315
 #, c++-format
 msgid "Erased file {}({}) off card {}"
 msgstr "Стерто файл {}({}) із карти {}."
 
-#: src/gui/widgets/memcard_manager.cc:317
+#: src/gui/widgets/memcard_manager.cc:321
 #, c++-format
 msgid "Copy##{}"
 msgstr "Копіювати##{}"
 
-#: src/gui/widgets/memcard_manager.cc:327
+#: src/gui/widgets/memcard_manager.cc:331
 #, c++-format
 msgid "Copied file {}({}) from card {} to card {}"
 msgstr "Копійовано файл {}({}) із карти {} до карти {}."
 
-#: src/gui/widgets/memcard_manager.cc:339
+#: src/gui/widgets/memcard_manager.cc:343
 #, c++-format
 msgid "Move##{}"
 msgstr "Перемістити##{}"
 
-#: src/gui/widgets/memcard_manager.cc:350
+#: src/gui/widgets/memcard_manager.cc:354
 #, c++-format
 msgid "Moved file {}({}) from card {} to card {}"
 msgstr "Переміщено файл {}({}) із карти {} до карти {}."
 
-#: src/gui/widgets/memcard_manager.cc:363
+#: src/gui/widgets/memcard_manager.cc:367
 #, c++-format
 msgid "Export PNG##{}"
 msgstr "Експортувати PNG##{}"
 
-#: src/gui/widgets/memcard_manager.cc:369
+#: src/gui/widgets/memcard_manager.cc:373
 #, c++-format
 msgid "Copy icon##{}"
 msgstr "Копіювати піктограму##{}"
 
-#: src/gui/widgets/memcard_manager.cc:379
+#: src/gui/widgets/memcard_manager.cc:383
 msgid "Memory Card 1"
 msgstr "Карта пам'яті 1"
 
-#: src/gui/widgets/memcard_manager.cc:383
+#: src/gui/widgets/memcard_manager.cc:387
 msgid "Memory Card 2"
 msgstr "Карта пам'яті 2"
 
@@ -5717,68 +5727,68 @@ msgstr ""
 msgid "LCD mode: %08X (%s%s)"
 msgstr ""
 
-#: src/gui/widgets/ram-viewer.cc:488
+#: src/gui/widgets/ram-viewer.cc:457
 msgid "RAM Viewer"
 msgstr "RAM-переглядач"
 
-#: src/gui/widgets/ram-viewer.cc:498
+#: src/gui/widgets/ram-viewer.cc:467
 msgid "Show reads"
 msgstr "Показати читання"
 
-#: src/gui/widgets/ram-viewer.cc:499
+#: src/gui/widgets/ram-viewer.cc:468
 msgid "Show writes"
 msgstr "Показати запис"
 
-#: src/gui/widgets/ram-viewer.cc:500
+#: src/gui/widgets/ram-viewer.cc:469
 msgid "Show execution"
 msgstr "Показати виконання"
 
-#: src/gui/widgets/ram-viewer.cc:501
+#: src/gui/widgets/ram-viewer.cc:470
 msgid "Show greyscale"
 msgstr "Показати відтінки сірого"
 
-#: src/gui/widgets/ram-viewer.cc:503 src/gui/widgets/vram-viewer.cc:678
+#: src/gui/widgets/ram-viewer.cc:472 src/gui/widgets/vram-viewer.cc:678
 msgid "Show grid"
 msgstr "Показати сітку"
 
-#: src/gui/widgets/ram-viewer.cc:504
+#: src/gui/widgets/ram-viewer.cc:473
 msgid "Show hex values"
 msgstr "Показати hex-значення"
 
-#: src/gui/widgets/ram-viewer.cc:505
+#: src/gui/widgets/ram-viewer.cc:474
 msgid "Select grid color"
 msgstr "Вибрати колір сітки"
 
-#: src/gui/widgets/ram-viewer.cc:512
+#: src/gui/widgets/ram-viewer.cc:481
 msgid "Select read color"
 msgstr "Вибрати колір читання"
 
-#: src/gui/widgets/ram-viewer.cc:513
+#: src/gui/widgets/ram-viewer.cc:482
 msgid "Select write color"
 msgstr "Вибрати колір запису"
 
-#: src/gui/widgets/ram-viewer.cc:514
+#: src/gui/widgets/ram-viewer.cc:483
 msgid "Select exec color"
 msgstr "Вибрати колір виконання"
 
 #. Color pickers
-#: src/gui/widgets/ram-viewer.cc:544 src/gui/widgets/ram-viewer.cc:545
+#: src/gui/widgets/ram-viewer.cc:513 src/gui/widgets/ram-viewer.cc:514
 msgid "Read Color Picker"
 msgstr "Відбірник кольору читання"
 
-#: src/gui/widgets/ram-viewer.cc:552 src/gui/widgets/ram-viewer.cc:553
+#: src/gui/widgets/ram-viewer.cc:521 src/gui/widgets/ram-viewer.cc:522
 msgid "Write Color Picker"
 msgstr "Відбірник кольору запису"
 
-#: src/gui/widgets/ram-viewer.cc:560 src/gui/widgets/ram-viewer.cc:561
+#: src/gui/widgets/ram-viewer.cc:529 src/gui/widgets/ram-viewer.cc:530
 msgid "Exec Color Picker"
 msgstr "Відбірник кольору виконання"
 
-#: src/gui/widgets/ram-viewer.cc:568 src/gui/widgets/ram-viewer.cc:569
+#: src/gui/widgets/ram-viewer.cc:537 src/gui/widgets/ram-viewer.cc:538
 msgid "Grid Color Picker"
 msgstr "Відбірник кольору сітки"
 
-#: src/gui/widgets/ram-viewer.cc:579
+#: src/gui/widgets/ram-viewer.cc:548
 msgid "RAM Shader Editor"
 msgstr "Редактор RAM-шейдерів"
 
@@ -6019,7 +6029,7 @@ msgstr "Не вдалося створити дамп."
 msgid "Unable to write the whole SPD file."
 msgstr "Не вдалося створити дамп."
 
-#: src/gui/widgets/spulogger.cc:160 src/gui/widgets/spusamples.cc:499
+#: src/gui/widgets/spulogger.cc:160 src/gui/widgets/spusamples.cc:693
 #, fuzzy, c++-format
 msgid "Exported {} bytes."
 msgstr "Експортувати текст..."
@@ -6034,65 +6044,123 @@ msgid "Export SoundFont"
 msgstr ""
 
 #: src/gui/widgets/spusamples.cc:47
+#, fuzzy
+msgid "Export MIDI"
+msgstr "Експортувати текст..."
+
+#: src/gui/widgets/spusamples.cc:48
 msgid "Load replacement SoundFont"
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:138
+#: src/gui/widgets/spusamples.cc:81
+#, fuzzy
+msgid "Play"
+msgstr "Відтворити"
+
+#: src/gui/widgets/spusamples.cc:113
+#, fuzzy, c++-format
+msgid "Voice {}"
+msgstr "Голос"
+
+#: src/gui/widgets/spusamples.cc:203
 #, c++-format
 msgid ""
 "The samples at {:05x} ({}) and {:05x} ({}) have the same signature, {:016x}, "
 "but different loops; a SoundFont can only replace both with one."
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:213
+#: src/gui/widgets/spusamples.cc:293
 #, c++-format
 msgid ""
 "The {} samples need more spu-sample lines than a SoundFont comment holds. "
 "Clear the SPU logger and capture a shorter span."
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:313
+#: src/gui/widgets/spusamples.cc:344
+msgid "The SPU logger holds no note of these samples."
+msgstr ""
+
+#: src/gui/widgets/spusamples.cc:354
+#, c++-format
+msgid ""
+"Exported {} notes. Left out: {} in noise mode, {} of samples that are silent "
+"or gone."
+msgstr ""
+
+#: src/gui/widgets/spusamples.cc:356
+msgid " The notes start where the logger was last resumed, or a state loaded."
+msgstr ""
+
+#: src/gui/widgets/spusamples.cc:472
 msgid "The SPU is not initialized."
 msgstr "SPU не визначено."
 
-#: src/gui/widgets/spusamples.cc:320
+#: src/gui/widgets/spusamples.cc:479
 msgid "Auto refresh"
 msgstr "Автооновлення"
 
-#: src/gui/widgets/spusamples.cc:326
+#: src/gui/widgets/spusamples.cc:481
+#, fuzzy
+msgid "Show silent"
+msgstr "Показати запити пошуку"
+
+#: src/gui/widgets/spusamples.cc:483
+msgid ""
+"Also list the samples with no sound in them, such as the block libspu parks "
+"idle voices on. They are never exported."
+msgstr ""
+
+#: src/gui/widgets/spusamples.cc:492
 msgid ""
 "Sample starts come from key on events. Enable the SPU logger to collect them."
 msgstr ""
 "Запуски зразків надходять подіями при натисканні кнопок. Увімкни SPU-"
 "реєстратор для їх збору."
 
-#: src/gui/widgets/spusamples.cc:328
+#: src/gui/widgets/spusamples.cc:498
 #, c++-format
 msgid "{} samples"
 msgstr "{} зразків"
 
-#: src/gui/widgets/spusamples.cc:330
+#: src/gui/widgets/spusamples.cc:499
+#, c++-format
+msgid ", {} silent"
+msgstr ""
+
+#: src/gui/widgets/spusamples.cc:502
 #, fuzzy
 msgid "Export SoundFont..."
 msgstr "Експортувати текст..."
 
-#: src/gui/widgets/spusamples.cc:332
+#: src/gui/widgets/spusamples.cc:504
+#, fuzzy
+msgid "Export MIDI..."
+msgstr "Експортувати текст..."
+
+#: src/gui/widgets/spusamples.cc:506
+msgid ""
+"Writes the notes in the SPU logger as a MIDI file, one track per voice, at "
+"the time they were played. Programs are numbered like the presets of a "
+"SoundFont exported from the same list."
+msgstr ""
+
+#: src/gui/widgets/spusamples.cc:509
 msgid ""
 "Root keys come from each sample's fundamental at pitch 1000h (44100 Hz), "
 "with note 69 = 440 Hz = A4. The check column compares it with the pitches "
 "the game keyed the sample on with; a disagreement needs a human ear."
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:338
+#: src/gui/widgets/spusamples.cc:515
 msgid "Load replacements..."
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:341
+#: src/gui/widgets/spusamples.cc:518
 #, fuzzy
 msgid "Clear replacements"
 msgstr "Очистити точки зупинки"
 
-#: src/gui/widgets/spusamples.cc:348
+#: src/gui/widgets/spusamples.cc:525
 msgid ""
 "Load a SoundFont whose sample names are signatures, such as an edited "
 "export. Each key on of a sample with a matching signature plays the "
@@ -6102,96 +6170,105 @@ msgid ""
 "as the export measures it."
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:364
+#: src/gui/widgets/spusamples.cc:534
+#, fuzzy, c++-format
+msgid "Unable to play the sample: {}"
+msgstr "Не вдалося створити дамп."
+
+#: src/gui/widgets/spusamples.cc:544
+msgid "Original"
+msgstr ""
+
+#: src/gui/widgets/spusamples.cc:545
+#, fuzzy
+msgid "Replacement"
+msgstr "Замінити"
+
+#: src/gui/widgets/spusamples.cc:547
 msgid "End"
 msgstr "Кінець"
 
-#: src/gui/widgets/spusamples.cc:365
+#: src/gui/widgets/spusamples.cc:548
 msgid "Samples"
 msgstr "Зразки"
 
-#: src/gui/widgets/spusamples.cc:367
+#: src/gui/widgets/spusamples.cc:550
 msgid "Key ons"
 msgstr "Кнопки"
 
-#: src/gui/widgets/spusamples.cc:368
+#: src/gui/widgets/spusamples.cc:551
 msgid "Voices"
 msgstr "Голоси"
 
-#: src/gui/widgets/spusamples.cc:369
+#: src/gui/widgets/spusamples.cc:552
 #, fuzzy
 msgid "Signature"
 msgstr "Захопити"
 
-#: src/gui/widgets/spusamples.cc:370
+#: src/gui/widgets/spusamples.cc:553
 msgid "Root"
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:371
+#: src/gui/widgets/spusamples.cc:554
 msgid "Check"
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:372
-#, fuzzy
-msgid "Replaced"
-msgstr "Замінити"
-
-#: src/gui/widgets/spusamples.cc:391
+#: src/gui/widgets/spusamples.cc:582
 #, fuzzy
 msgid " (register)"
 msgstr "Регістри"
 
-#: src/gui/widgets/spusamples.cc:393
+#: src/gui/widgets/spusamples.cc:584
 msgid "repeat"
 msgstr "повтор"
 
-#: src/gui/widgets/spusamples.cc:395
+#: src/gui/widgets/spusamples.cc:586
 msgid "one shot"
 msgstr "1 кадр"
 
-#: src/gui/widgets/spusamples.cc:409
+#: src/gui/widgets/spusamples.cc:600
 msgid "no end"
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:422
+#: src/gui/widgets/spusamples.cc:613
 msgid "unpitched"
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:425
+#: src/gui/widgets/spusamples.cc:616
 msgid "key-ons dropped, content changed"
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:426
+#: src/gui/widgets/spusamples.cc:617
 msgid "no pitch logged"
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:429
+#: src/gui/widgets/spusamples.cc:620
 #, c++-format
 msgid "agrees ({:+.0f}c)"
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:432
+#: src/gui/widgets/spusamples.cc:623
 #, c++-format
 msgid "disagrees ({:+.0f}c)"
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:446
+#: src/gui/widgets/spusamples.cc:634
 msgid "Sample"
 msgstr "Зразок"
 
-#: src/gui/widgets/spusamples.cc:471
+#: src/gui/widgets/spusamples.cc:660
 #, fuzzy
 msgid "Not a SoundFont file."
 msgstr "Не GPU-дамп."
 
-#: src/gui/widgets/spusamples.cc:474
+#: src/gui/widgets/spusamples.cc:663
 #, c++-format
 msgid ""
 "{} replacements loaded, {} samples skipped for a name that is not a "
 "signature or no spu-sample line."
 msgstr ""
 
-#: src/gui/widgets/spusamples.cc:491
+#: src/gui/widgets/spusamples.cc:685
 msgid "No complete samples to export."
 msgstr ""
 
@@ -6698,12 +6775,12 @@ msgstr "Вибір кольору TPage-сітки"
 msgid "%d more"
 msgstr ""
 
-#: src/gui/widgets/zoomable-image.cc:129
+#: src/gui/widgets/zoomable-image.cc:146
 #, fuzzy
 msgid "Zoom out"
 msgstr "Масштабувати"
 
-#: src/gui/widgets/zoomable-image.cc:132
+#: src/gui/widgets/zoomable-image.cc:149
 #, fuzzy
 msgid "Zoom in"
 msgstr "Масштабувати"
@@ -6840,60 +6917,91 @@ msgstr ""
 "аудіопристрою впродовж тривалості одного періоду роботи.\n"
 "Зменш значення для зменшення затримки; збільш при тріску звуку."
 
-#: src/spu/debug.cc:597
+#: src/spu/debug.cc:608
 msgid "SPU Debug"
 msgstr "Налагодження SPU"
 
-#: src/spu/debug.cc:722
+#: src/spu/debug.cc:793
 msgid "SPU Voice Scopes"
 msgstr ""
 
-#: src/spu/debug.cc:738
+#: src/spu/debug.cc:809
 #, fuzzy
 msgid "Signal"
 msgstr "Захопити"
 
-#: src/spu/debug.cc:739
+#: src/spu/debug.cc:810
 msgid "Decoded, before envelope"
 msgstr ""
 
-#: src/spu/debug.cc:742
+#: src/spu/debug.cc:813
 msgid "After envelope"
 msgstr ""
 
-#: src/spu/debug.cc:745
+#: src/spu/debug.cc:816
 msgid "After volume"
 msgstr ""
 
-#: src/spu/debug.cc:750
+#: src/spu/debug.cc:821
 msgid "Split left/right"
 msgstr ""
 
-#: src/spu/debug.cc:755
+#: src/spu/debug.cc:826
 msgid "Trigger on rising edge"
 msgstr ""
 
-#: src/spu/debug.cc:757
+#: src/spu/debug.cc:828
 msgid "Automatic window"
 msgstr ""
 
-#: src/spu/debug.cc:759
+#: src/spu/debug.cc:830
 #, fuzzy, c-format
 msgid "%d samples"
 msgstr "{} зразків"
 
-#: src/spu/debug.cc:759
+#: src/spu/debug.cc:830
 #, fuzzy
 msgid "Window"
 msgstr "Текстурне вікно"
 
-#: src/spu/debug.cc:764
+#: src/spu/debug.cc:835
 msgid "Automatic columns"
 msgstr ""
 
-#: src/spu/debug.cc:770
+#: src/spu/debug.cc:841
 msgid "Gain"
 msgstr ""
+
+#: src/spu/debug.cc:955
+#, fuzzy
+msgid "Mute"
+msgstr "Притлумлено"
+
+#: src/spu/debug.cc:958
+msgid "Solo"
+msgstr ""
+
+#: src/spu/debug.cc:962
+#, fuzzy
+msgid "Open in SPU debug"
+msgstr "Відкрити GPU-дамп"
+
+#: src/spu/spu.cc:1291
+msgid "the sample has no end"
+msgstr ""
+
+#: src/spu/spu.cc:1321
+#, fuzzy
+msgid "the sample has no replacement"
+msgstr "Очистити точки зупинки"
+
+#: src/spu/spu.cc:1326
+msgid "the root key of the replacement is too far from the sample's note"
+msgstr ""
+
+#, fuzzy
+#~ msgid "Replaced"
+#~ msgstr "Замінити"
 
 #, fuzzy, c-format
 #~ msgid "Could not create the report file %s\n"
