@@ -24,10 +24,10 @@
 #include "core/gpu.h"
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
+#include "core/spu.h"
 #include "core/system.h"
 #include "gui/gui.h"
 #include "imgui.h"
-#include "spu/interface.h"
 #include "support/file.h"
 
 void PCSX::GUI::initMemoryEditors() {

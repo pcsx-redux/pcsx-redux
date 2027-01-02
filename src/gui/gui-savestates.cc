@@ -27,7 +27,7 @@
 #include "core/gpu.h"
 #include "core/psxemulator.h"
 #include "core/screenshot.h"
-#include "core/sstate.h"
+#include "core/sstate-api.h"
 #include "core/system.h"
 #include "fmt/format.h"
 #include "gui/gui.h"

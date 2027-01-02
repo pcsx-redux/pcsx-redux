@@ -19,7 +19,7 @@
 
 #include "gui/widgets/savestate_thumbnail.h"
 
-#include "core/sstate.h"
+#include "core/sstate-api.h"
 #include "support/file.h"
 
 void PCSX::Widgets::SaveStateThumbnail::tooltip(const std::filesystem::path& path) {

@@ -33,6 +33,7 @@
 #include "core/psxemulator.h"
 #include "core/psxhw.h"
 #include "core/r3000a.h"
+#include "core/sstate.h"
 #include "core/system.h"
 #include "fmt/format.h"
 #include "gtest/gtest.h"

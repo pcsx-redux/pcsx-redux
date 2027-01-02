@@ -25,6 +25,7 @@
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/spulogger.h"
+#include "core/sstate.h"
 #include "spu/externals.h"
 #include "spu/interface.h"
 #include "spu/registers.h"
@@ -52,7 +53,7 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     // Without a mixer thread the writes that are due are still queued.
     applyDueEvents();
     auto &late = spu.get<SaveStates::SPULateField>();
-    saveLateWrites(late.get<SaveStates::SPULateWrites>());
+    saveLateWrites(spu);
     late.get<SaveStates::SPUStopFrom>().value = m_stopFrom + 1;
     late.get<SaveStates::SPUWasOff>().value = m_wasOff;
     late.get<SaveStates::SPUWasOffBefore>().value = m_wasOffBefore;
@@ -152,7 +153,7 @@ void PCSX::SPU::impl::save(SaveStates::SPU &spu) {
     m_noise.saveTo(spu.get<SaveStates::SPUNoiseClock>(), spu.get<SaveStates::SPUNoiseCount>(),
                    spu.get<SaveStates::SPUNoiseVal>(), spu.get<SaveStates::SPUNoisePosition>());
 
-    saveEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
+    saveEnvelopeCheckpoints(spu);
     const Keys keys = m_keysPending ? m_keys : m_keySlot.pending ? m_keySlot.keys : Keys{};
     spu.get<SaveStates::SPUKeysOn>().value = keys.on[0] | uint32_t(keys.on[1] & 0xff) << 16;
     spu.get<SaveStates::SPUKeysOff>().value = keys.off[0] | uint32_t(keys.off[1] & 0xff) << 16;
@@ -206,7 +207,8 @@ uint16_t PCSX::SPU::impl::valueBefore(const LateWrite &write) const {
     return m_reverb.value(write.reg);
 }
 
-void PCSX::SPU::impl::saveLateWrites(SaveStates::SPULateWrites &field) const {
+void PCSX::SPU::impl::saveLateWrites(SaveStates::SPU &spu) const {
+    auto &field = spu.get<SaveStates::SPULateField>().get<SaveStates::SPULateWrites>();
     field.reset();
     for (const auto &write : m_late) {
         auto &out = field.value.emplace_back();
@@ -221,7 +223,8 @@ void PCSX::SPU::impl::saveLateWrites(SaveStates::SPULateWrites &field) const {
 }
 
 // After the registers have been written again. That was a sample or two early for these.
-void PCSX::SPU::impl::loadLateWrites(const SaveStates::SPULateWrites &field) {
+void PCSX::SPU::impl::loadLateWrites(const SaveStates::SPU &spu) {
+    const auto &field = spu.get<SaveStates::SPULateField>().get<SaveStates::SPULateWrites>();
     for (const auto &in : field.value) {
         LateWrite write{in.get<SaveStates::SPULateSample>().value, in.get<SaveStates::SPULateReg>().value,
                         in.get<SaveStates::SPULateValue>().value, in.get<SaveStates::SPULateVoices>().value};
@@ -445,7 +448,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     m_wasOff = m_wasOffBefore = spuCtrl & ControlFlags::Enable ? 0 : ~0u;
     // The replays above were queued: apply them now, with the mixer stopped.
     drainEventsNow();
-    loadLateWrites(spu.get<SaveStates::SPULateField>().get<SaveStates::SPULateWrites>());
+    loadLateWrites(spu);
     if (const uint32_t stopFrom = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUStopFrom>().value) {
         m_stopFrom = std::min<uint32_t>(stopFrom - 1, MAXCHAN);
         m_wasOff = spu.get<SaveStates::SPULateField>().get<SaveStates::SPUWasOff>().value;
@@ -483,7 +486,7 @@ void PCSX::SPU::impl::load(const SaveStates::SPU &spu) {
     }
     rebuildShadows();
     for (unsigned ch = 0; ch < MAXCHAN; ch++) publishVoiceStart(ch);
-    loadEnvelopeCheckpoints(spu.get<SaveStates::EnvelopeCheckpoints>());
+    loadEnvelopeCheckpoints(spu);
     // Older states have the start of the block for a voice that is about to start in the middle of it.
     for (unsigned ch = 0; ch < MAXCHAN; ch++) {
         auto &cp = m_envelopeCheckpoint[ch];
@@ -581,7 +584,8 @@ void PCSX::SPU::impl::reset() {
     if (running) SetupThread();
 }
 
-void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoints &checkpoints) {
+void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::SPU &spu) {
+    const auto &checkpoints = spu.get<SaveStates::EnvelopeCheckpoints>();
     // Offsets into sound RAM, or the value that says there is none: a damaged state must not point past it.
     auto offset = [](uint32_t value, uint32_t none) { return value < c_spuRamSize ? value & ~1 : none; };
     const uint64_t now = cycleToSample(PCSX::g_emulator->m_cpu->m_regs.cycle);
@@ -672,7 +676,8 @@ void PCSX::SPU::impl::loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoi
     }
 }
 
-void PCSX::SPU::impl::saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &checkpoints) {
+void PCSX::SPU::impl::saveEnvelopeCheckpoints(SaveStates::SPU &spu) {
+    auto &checkpoints = spu.get<SaveStates::EnvelopeCheckpoints>();
     for (unsigned i = 0; i < MAXCHAN; i++) {
         const auto &cp = m_envelopeCheckpoint[i];
         auto &out = checkpoints.value[i];

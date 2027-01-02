@@ -29,13 +29,13 @@
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/sio1.h"
-#include "core/sstate.h"
+#include "core/spu.h"
+#include "core/sstate-api.h"
 #include "gui/gui.h"
 #include "gui/shaders/crt-lottes.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imgui_stdlib.h"
-#include "spu/interface.h"
 #include "support/imgui-helpers.h"
 
 bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool& showOpenIsoFileDialog,
@@ -66,7 +66,7 @@ bool PCSX::GUI::drawMainMenuBar(ImGuiContext* context, ImGuiID dockspaceId, bool
             ImGui::Separator();
             if (ImGui::MenuItem(_("Dump save state proto schema"))) {
                 std::ofstream schema("sstate.proto");
-                SaveStates::ProtoFile::dumpSchema(schema);
+                SaveStates::dumpSchema(schema);
             }
 
             const auto globalSaveStateName = buildGlobalSaveStateFilename();

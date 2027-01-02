@@ -28,7 +28,6 @@
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
 #include "core/r3000a.h"
-#include "core/sstate.h"
 #include "json.hpp"
 #include "lua/luawrapper.h"
 #include "supportpsx/spusample.h"
@@ -46,6 +45,10 @@ class Preview {
     virtual bool isPlaying() = 0;
 };
 }  // namespace SPU
+
+namespace SaveStates {
+struct SPU;
+}
 
 class SPUInterface {
   public:

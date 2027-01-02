@@ -34,7 +34,6 @@
 
 #include "core/decode_xa.h"
 #include "core/spu.h"
-#include "core/sstate.h"
 #include "json.hpp"
 #include "spu/adsr.h"
 #include "spu/noise.h"
@@ -406,8 +405,8 @@ class impl final : public SPUInterface {
     bool applyMixVolume(uint32_t r, uint16_t val);
     // CPU-side shadows of state the mixer owns, rebuilt from the mixer's state after a load.
     void rebuildShadows();
-    void saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &);
-    void loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoints &);
+    void saveEnvelopeCheckpoints(SaveStates::SPU &);
+    void loadEnvelopeCheckpoints(const SaveStates::SPU &);
     uint16_t readCtrl();
     void decodeAdsrLow(AdsrEnvelope &adsr, uint16_t val);
     void decodeAdsrHigh(AdsrEnvelope &adsr, uint16_t val);
@@ -490,8 +489,8 @@ class impl final : public SPUInterface {
     void flushLateWrites();
     // For a save state: what the mixer goes by until the write counts, and the writes that wait in a loaded one.
     uint16_t valueBefore(const LateWrite &write) const;
-    void saveLateWrites(SaveStates::SPULateWrites &field) const;
-    void loadLateWrites(const SaveStates::SPULateWrites &field);
+    void saveLateWrites(SaveStates::SPU &) const;
+    void loadLateWrites(const SaveStates::SPU &);
     // The volume for what is heard at a sample.
     static void stepVolume(VoiceVolume &volume, uint64_t sample) {
         sample > kHeardAfter ? volume.step(sample - kHeardAfter) : volume.take();

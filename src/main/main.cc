@@ -41,7 +41,8 @@
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/sio.h"
-#include "core/sstate.h"
+#include "core/spu.h"
+#include "core/sstate-api.h"
 #include "core/ui.h"
 #include "fmt/chrono.h"
 #include "gui/gui.h"
@@ -49,7 +50,6 @@
 #include "lua/luawrapper.h"
 #include "main/terminalui.h"
 #include "main/textui.h"
-#include "spu/interface.h"
 #include "support/binpath.h"
 #include "support/uvfile.h"
 #include "support/version.h"
@@ -345,7 +345,7 @@ int pcsxMain(int argc, char **argv) {
 
     // This is an easy early-out.
     if (args.has("dumpproto")) {
-        PCSX::SaveStates::ProtoFile::dumpSchema(std::cout);
+        PCSX::SaveStates::dumpSchema(std::cout);
         return 0;
     }
 

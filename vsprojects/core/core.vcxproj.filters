@@ -228,6 +228,9 @@
     <ClInclude Include="..\..\src\core\system.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\core\sstate-api.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\core\sstate.h">
       <Filter>Header Files</Filter>
     </ClInclude>
