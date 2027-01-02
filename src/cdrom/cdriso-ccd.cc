@@ -26,7 +26,8 @@ bool PCSX::CDRIso::parseccd(const char *isofileString) {
     std::filesystem::path ccdname, isofile = MAKEU8(isofileString);
     IO<File> fi;
     char linebuf[256];
-    unsigned int t;
+    unsigned int t, pregapStart = 0;
+    bool hasPregap = false;
 
     m_numtracks = 0;
 
@@ -41,6 +42,11 @@ bool PCSX::CDRIso::parseccd(const char *isofileString) {
         i = {};
     }
 
+    auto endTrack = [this](unsigned track, uint32_t end) {
+        const uint32_t start = m_ti[track].start_offset / IEC60908b::FRAMESIZE_RAW;
+        m_ti[track].length = IEC60908b::MSF(end > start ? end - start : 0);
+    };
+
     while (fi->gets(linebuf, sizeof(linebuf))) {
         if (!strncmp(linebuf, "[TRACK", 6)) {
             if (m_numtracks + 1 >= MAXTRACKS) {
@@ -49,29 +55,33 @@ bool PCSX::CDRIso::parseccd(const char *isofileString) {
                 return false;
             }
             m_numtracks++;
+            hasPregap = false;
         } else if (m_numtracks == 0) {
             continue;
         } else if (!strncmp(linebuf, "MODE=", 5)) {
             if (sscanf(linebuf, "MODE=%u", &t) != 1) continue;
             m_ti[m_numtracks].type = ((t == 0) ? TrackType::CDDA : TrackType::DATA);
+        } else if (!strncmp(linebuf, "INDEX 0=", 8)) {
+            if (sscanf(linebuf, "INDEX 0=%u", &pregapStart) != 1) continue;
+            hasPregap = m_numtracks > 1;
         } else if (!strncmp(linebuf, "INDEX 1=", 8)) {
             if (sscanf(linebuf, "INDEX 1=%u", &t) != 1) continue;
             m_ti[m_numtracks].start = IEC60908b::MSF(t + 150);
-            m_ti[m_numtracks].start_offset = t * 2352;
+            // The image has the pregap too, and the length of a track includes its own.
+            const uint32_t pregap = hasPregap && (pregapStart < t) ? t - pregapStart : 0;
+            m_ti[m_numtracks].pregapInFile = pregap;
+            m_ti[m_numtracks].pregap = IEC60908b::MSF(pregap);
+            m_ti[m_numtracks].start_offset = (t - pregap) * 2352;
 
             // If we've already seen another track, this is its end
-            if (m_numtracks > 1) {
-                t = m_ti[m_numtracks].start.toLBA() - m_ti[m_numtracks - 1].start.toLBA();
-                m_ti[m_numtracks - 1].length = IEC60908b::MSF(t);
-            }
+            if (m_numtracks > 1) endTrack(m_numtracks - 1, t - pregap);
         }
     }
 
     // Fill out the last track's end based on size
     if (m_numtracks >= 1) {
         m_cdHandle->rSeek(0, SEEK_END);
-        t = m_cdHandle->rTell() / PCSX::IEC60908b::FRAMESIZE_RAW - m_ti[m_numtracks].start.toLBA() + 150;
-        m_ti[m_numtracks].length = IEC60908b::MSF(t);
+        endTrack(m_numtracks, m_cdHandle->rTell() / PCSX::IEC60908b::FRAMESIZE_RAW);
     }
 
     return true;

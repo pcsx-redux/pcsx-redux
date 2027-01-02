@@ -345,6 +345,7 @@
     <ClCompile Include="..\..\..\tests\modconv-layout.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc" />
     <ClCompile Include="..\..\..\tests\gui\gpulogger-filter.cc" />
+    <ClCompile Include="..\..\..\tests\gui\log-search.cc" />
     <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />
     <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc" />
@@ -401,6 +402,7 @@
     <ClCompile Include="..\..\..\tests\core\iso9660-index.cc" />
     <ClCompile Include="..\..\..\tests\core\cdrom-unlock.cc" />
     <ClCompile Include="..\..\..\tests\core\memorycard.cc" />
+    <ClCompile Include="..\..\..\tests\core\memorycard-files.cc" />
     <ClCompile Include="..\..\..\tests\core\memeditor-route.cc" />
     <ClCompile Include="..\..\..\tests\core\callstacks-paths.cc" />
     <ClCompile Include="..\..\..\tests\core\cdriso-isequivalent.cc" />

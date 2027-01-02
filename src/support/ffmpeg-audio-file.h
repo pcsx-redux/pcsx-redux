@@ -28,6 +28,8 @@ SOFTWARE.
 
 #include "support/file.h"
 
+struct AVFrame;
+
 namespace PCSX {
 
 class FFmpegAudioFile : public File {
@@ -64,6 +66,9 @@ class FFmpegAudioFile : public File {
     int getSampleFormat() const;
     unsigned getSampleSize() const;
     ssize_t decompSome(void* dest, ssize_t size);
+    bool openInput();
+    bool nextFrame();
+    bool resample(AVFrame* inFrame);
     IO<File> m_file;
     ssize_t m_filePtr = 0;
     ssize_t m_size = 0;

@@ -111,6 +111,7 @@ class Log {
     };
     ClassMap m_classes;
 
+    ImGuiTextFilter m_filter;
     bool m_scrollToBottom = false;
     ViewSettings& m_view;
     bool& m_follow = m_view.get<Follow>().value;
