@@ -15,8 +15,8 @@
 --   Free Software Foundation, Inc.,
 --   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
--- File viewers for the ISO browser: TIM images, raw pixel data with a
--- user-supplied geometry, and sounds. The ISO browser calls
+-- File viewers for the ISO browser: TIM images, fonts stored as TIM images,
+-- raw pixel data with a user-supplied geometry, text, and sounds. The ISO browser calls
 -- PCSX.FileViewers.open(file) when the user asks to view a file, then calls
 -- draw() on the returned object every frame inside its window, and close()
 -- once the window is closed.
@@ -175,19 +175,24 @@ local function timInfo(tim)
     return table.concat(lines, '\n')
 end
 
+-- The colours of one of the TIM's palettes, indexed by pixel value, or nil if
+-- it has no palette.
+local function timPalette(data, size, tim, palette)
+    if not tim.paletteSize then return nil end
+    local lut = {}
+    local base = tim.clut.offset + palette * tim.paletteSize * 2
+    for i = 0, tim.paletteSize - 1 do
+        local p = base + i * 2
+        lut[i] = p + 1 < size and psxColour(data[p] + data[p + 1] * 256) or 0
+    end
+    return lut
+end
+
 local function decodeTim(file, tim, palette)
     local data, size = readHead(file, tim.pix.offset + tim.pix.w * tim.pix.h * 2)
     local w, h = tim.width, tim.height
     local pix = ffi.new('uint32_t[?]', w * h)
-    local lut
-    if tim.paletteSize then
-        lut = {}
-        local base = tim.clut.offset + palette * tim.paletteSize * 2
-        for i = 0, tim.paletteSize - 1 do
-            local p = base + i * 2
-            lut[i] = p + 1 < size and psxColour(data[p] + data[p + 1] * 256) or 0
-        end
-    end
+    local lut = timPalette(data, size, tim, palette)
     readPixels(data, size, tim.pix.offset, tim.bpp, w * h, function(i, v)
         if lut then
             pix[i] = lut[v] or 0
@@ -530,6 +535,47 @@ local function readWholeFile(path)
     return data
 end
 
+-- The table file field of the viewers which use a PCSX.TextTable. Returns true
+-- when a table was just loaded into v.tbl.
+local function tableLoader(v)
+    local c, n = imgui.extra.InputText('table file', v.tablePath)
+    if c then v.tablePath = n end
+    imgui.SameLine()
+    local loaded = false
+    if imgui.Button('Load table') then
+        local src, err = readWholeFile(v.tablePath)
+        local tbl
+        if src then tbl, err = PCSX.TextTable.parse(src) end
+        v.tableErr = err
+        if tbl then
+            v.tbl = tbl
+            loaded = true
+        end
+    end
+    if v.tableErr then imgui.TextUnformatted('Error: ' .. v.tableErr) end
+    return loaded
+end
+
+-- The "save to" path and Save button of the viewers which were given no onSave.
+-- getData() returns the bytes to write.
+local function saveField(v, getData)
+    imgui.PushItemWidth(300)
+    local c, n = imgui.extra.InputText('save to', v.savePath)
+    imgui.PopItemWidth()
+    if c then v.savePath = n end
+    imgui.SameLine()
+    if imgui.Button('Save') and v.savePath ~= '' then
+        local data = getData()
+        local ok, err = writeReplacing(v.savePath, data)
+        if ok then
+            v.saveInfo = string.format('wrote %d bytes to %s', #data, v.savePath)
+        else
+            v.saveInfo = 'cannot write: ' .. tostring(err)
+        end
+    end
+    if v.saveInfo then imgui.TextUnformatted(v.saveInfo) end
+end
+
 -- Viewer that decodes the file's bytes to text through a PCSX.TextTable and
 -- lets the text be edited and encoded back. opts, all optional:
 --   table   a PCSX.TextTable to use instead of asking for a table file
@@ -558,22 +604,7 @@ function PCSX.FileViewers.textViewer(openFile, opts)
     end
     function v.draw()
         local c, n
-        if not opts.table then
-            c, n = imgui.extra.InputText('table file', v.tablePath)
-            if c then v.tablePath = n end
-            imgui.SameLine()
-            if imgui.Button('Load table') then
-                local src, err = readWholeFile(v.tablePath)
-                local tbl
-                if src then tbl, err = PCSX.TextTable.parse(src) end
-                v.tableErr = err
-                if tbl then
-                    v.tbl = tbl
-                    v.dirty = true
-                end
-            end
-            if v.tableErr then imgui.TextUnformatted('Error: ' .. v.tableErr) end
-        end
+        if not opts.table and tableLoader(v) then v.dirty = true end
         if not v.tbl then
             imgui.TextUnformatted('Load a table file to decode this file as text.')
             return
@@ -606,22 +637,7 @@ function PCSX.FileViewers.textViewer(openFile, opts)
                 imgui.SameLine()
                 if imgui.Button('Apply') then opts.onSave(v.encoded) end
             else
-                imgui.PushItemWidth(300)
-                c, n = imgui.extra.InputText('save to', v.savePath)
-                imgui.PopItemWidth()
-                if c then v.savePath = n end
-                imgui.SameLine()
-                if imgui.Button('Save') and v.savePath ~= '' then
-                    -- io rather than Support.File: its writes are synchronous,
-                    -- so an error is known before the result is shown.
-                    local ok, err = writeReplacing(v.savePath, v.encoded)
-                    if ok then
-                        v.saveInfo = string.format('wrote %d bytes to %s', #v.encoded, v.savePath)
-                    else
-                        v.saveInfo = 'cannot write: ' .. tostring(err)
-                    end
-                end
-                if v.saveInfo then imgui.TextUnformatted(v.saveInfo) end
+                saveField(v, function() return v.encoded end)
             end
         end
         c, n = imgui.extra.InputTextMultiline('##text', v.text, -1, -1)
@@ -634,6 +650,429 @@ function PCSX.FileViewers.textViewer(openFile, opts)
     return v
 end
 
+local sheetMethods = {}
+
+local function checkRange(name, v, max)
+    if type(v) ~= 'number' or v % 1 ~= 0 or v < 0 or v > max then
+        error(string.format('%s %s is not between 0 and %d', name, tostring(v), max), 3)
+    end
+end
+
+local function locatePixel(sheet, x, y)
+    local tim = sheet.tim
+    local row = tim.pix.offset + y * tim.pix.w * 2
+    if tim.bpp == 8 then return row + x, 0, 0xff end
+    return row + math.floor(x / 2), (x % 2) * 4, 0x0f
+end
+
+local function readPixel(sheet, buffer, x, y)
+    local p, shift, mask = locatePixel(sheet, x, y)
+    return (buffer.data[p] >> shift) & mask
+end
+
+local function writePixel(sheet, x, y, value)
+    local p, shift, mask = locatePixel(sheet, x, y)
+    local data = sheet._current.data
+    data[p] = (data[p] & ~(mask << shift)) | (value << shift)
+end
+
+local function cellPixel(sheet, cell, x, y)
+    checkRange('cell', cell, sheet:count() - 1)
+    checkRange('x', x, sheet.cellWidth - 1)
+    checkRange('y', y, sheet.cellHeight - 1)
+    return (cell % sheet.columns) * sheet.cellWidth + x, math.floor(cell / sheet.columns) * sheet.cellHeight + y
+end
+
+function sheetMethods:setLayout(cellWidth, cellHeight, firstCode)
+    self.cellWidth = math.max(1, math.floor(cellWidth))
+    self.cellHeight = math.max(1, math.floor(cellHeight))
+    self.firstCode = math.max(0, math.floor(firstCode))
+    self.columns = math.floor(self.tim.width / self.cellWidth)
+    self.rows = math.floor(self.tim.height / self.cellHeight)
+end
+
+function sheetMethods:setTable(tbl)
+    self._texts = {}
+    for _, e in ipairs(tbl and tbl.entries or {}) do
+        local text = e.pieces[1]
+        for k, kind in ipairs(e.params) do text = text .. '%' .. kind .. e.pieces[k] end
+        self._texts[e.bytes] = text
+    end
+end
+
+function sheetMethods:count() return self.columns * self.rows end
+
+function sheetMethods:get(cell, x, y)
+    local px, py = cellPixel(self, cell, x, y)
+    return readPixel(self, self._current, px, py)
+end
+
+function sheetMethods:set(cell, x, y, value)
+    local px, py = cellPixel(self, cell, x, y)
+    checkRange('value', value, self.tim.bpp == 4 and 15 or 255)
+    writePixel(self, px, py, value)
+    self._encoded = nil
+end
+
+function sheetMethods:code(cell)
+    checkRange('cell', cell, self:count() - 1)
+    return self.firstCode + cell
+end
+
+function sheetMethods:text(cell)
+    local code = self:code(cell)
+    local bytes = code > 0xff and string.char(code & 0xff, code >> 8) or string.char(code)
+    local text = self._texts[bytes]
+    if text or #bytes == 1 then return text end
+    local high, low = self._texts[bytes:sub(1, 1)], self._texts[bytes:sub(2)]
+    return high and low and high .. low
+end
+
+function sheetMethods:width(cell) return self._widths[self:code(cell)] end
+
+function sheetMethods:setWidth(cell, width) self._widths[self:code(cell)] = math.max(0, math.floor(width)) end
+
+function sheetMethods:widths()
+    return self._widths
+end
+
+local function isVisible(sheet, value)
+    local tim = sheet.tim
+    if not tim.paletteSize then return value ~= 0 end
+    local p = tim.clut.offset + value * 2
+    return sheet._current.data[p] ~= 0 or sheet._current.data[p + 1] ~= 0
+end
+
+function sheetMethods:widthProblem(cell)
+    local width = self:width(cell)
+    if not width then return nil end
+    local drawn = 0
+    for y = 0, self.cellHeight - 1 do
+        for x = self.cellWidth - 1, drawn, -1 do
+            if isVisible(self, self:get(cell, x, y)) then
+                drawn = x + 1
+                break
+            end
+        end
+    end
+    if drawn == 0 then return nil end
+    if width == 0 then return 'the glyph has pixels but its width is 0' end
+    if drawn > width + 1 then
+        return string.format('the glyph is drawn %d pixels wide, wider than its width of %d', drawn, width)
+    end
+end
+
+function sheetMethods:revert(cell)
+    local left, top = cellPixel(self, cell, 0, 0)
+    local first = self.tim.bpp == 4 and left - left % 2 or left
+    for py = top, top + self.cellHeight - 1 do
+        for px = first, left + self.cellWidth - 1 do
+            writePixel(self, px, py, readPixel(self, self._original, px, py))
+        end
+    end
+    self._encoded = nil
+    local code = self:code(cell)
+    self._widths[code] = self._originalWidths[code] or self._widths[code]
+end
+
+function sheetMethods:bytes()
+    self._encoded = self._encoded or tostring(self._current)
+    return self._encoded
+end
+
+local sheetMeta = { __index = sheetMethods }
+
+-- A font stored in a 4 or 8 bpp TIM, as a grid of glyph cells which can be read
+-- and edited a pixel at a time, by palette value. Cells are numbered from 0,
+-- left to right then down, and cell n has the character code firstCode + n.
+-- `tim` is what parseTim returned for `file`. opts, all optional:
+--   cellWidth, cellHeight   in pixels, 8 by default
+--   firstCode               code of cell 0, 0 by default
+--   table                   a PCSX.TextTable, for the text of each code
+--   widths                  glyph widths by code; edits go to a copy
+-- Returns nil and a message if the TIM cannot be used.
+function PCSX.FileViewers.fontSheet(file, tim, opts)
+    opts = opts or {}
+    if tim.bpp ~= 4 and tim.bpp ~= 8 then
+        return nil, string.format('a font needs a 4 or 8 bpp TIM, this one is %d bpp', tim.bpp)
+    end
+    if tim.truncated then return nil, 'the TIM is truncated' end
+    local data = file:readAt(file:size(), 0)
+    local sheet = setmetatable({
+        tim = tim,
+        _original = data,
+        _current = data,
+        _originalWidths = opts.widths or {},
+        _widths = {},
+    }, sheetMeta)
+    for code, width in pairs(opts.widths or {}) do
+        sheet._widths[code] = width
+    end
+    sheet:setLayout(opts.cellWidth or 8, opts.cellHeight or 8, opts.firstCode or 0)
+    sheet:setTable(opts.table)
+    return sheet
+end
+
+local MAX_CELL = 64
+
+local GRID_COLOUR = 0x80808080
+local SELECT_COLOUR = 0xff00ffff
+local WIDTH_COLOUR = 0xff0080ff
+local BACK_COLOUR = 0xff302020
+
+local function drawSheet(v)
+    local sheet, zoom = v.sheet, v.zoom
+    local w, h = sheet.tim.width * zoom, sheet.tim.height * zoom
+    local x0, y0 = imgui.GetCursorScreenPos()
+    imgui.InvisibleButton('##sheet', w, h)
+    if imgui.IsItemClicked(0) then
+        local mx, my = imgui.GetMousePos()
+        local col = math.floor((mx - x0) / (sheet.cellWidth * zoom))
+        local row = math.floor((my - y0) / (sheet.cellHeight * zoom))
+        if col >= 0 and col <= sheet.columns and row >= 0 and row < sheet.rows then
+            v.cell = row * sheet.columns + col
+        end
+    end
+    imgui.DrawList_AddRectFilled(x0, y0, x0 + w, y0 + h, BACK_COLOUR)
+    imgui.DrawList_AddImage(tonumber(v.texture.id), x0, y0, x0 + w, y0 + h)
+    local cw, ch = sheet.cellWidth * zoom, sheet.cellHeight * zoom
+    local right, bottom = x0 + sheet.columns * cw, y0 + sheet.rows * ch
+    for i = 0, sheet.columns do imgui.DrawList_AddLine(x0 + i * cw, y0, x0 + i * cw, bottom, GRID_COLOUR) end
+    for i = 0, sheet.rows do imgui.DrawList_AddLine(x0, y0 + i * ch, right, y0 + i * ch, GRID_COLOUR) end
+    if sheet:count() > 0 then
+        local x = x0 + (v.cell % sheet.columns) * cw
+        local y = y0 + math.floor(v.cell / sheet.columns) * ch
+        imgui.DrawList_AddRect(x, y, x + cw, y + ch, SELECT_COLOUR, 0, 2)
+    end
+end
+
+local function drawSwatch(x, y, size, colour)
+    if colour ~= 0 then
+        imgui.DrawList_AddRectFilled(x, y, x + size, y + size, colour)
+        return
+    end
+    imgui.DrawList_AddRectFilled(x, y, x + size, y + size, BACK_COLOUR)
+    imgui.DrawList_AddLine(x, y, x + size, y + size, GRID_COLOUR)
+    imgui.DrawList_AddLine(x + size, y, x, y + size, GRID_COLOUR)
+end
+
+local function drawStrip(v)
+    local count = v.sheet.tim.bpp == 4 and 16 or 256
+    local size = count == 16 and 18 or 14
+    imgui.TextUnformatted(string.format('Painting with value %d', v.value))
+    for i = 0, count - 1 do
+        if i % 16 ~= 0 then imgui.SameLine(0, 1) end
+        local x, y = imgui.GetCursorScreenPos()
+        if imgui.InvisibleButton('##value' .. i, size, size) then v.value = i end
+        drawSwatch(x, y, size, v.colours[i])
+        if v.value == i then imgui.DrawList_AddRect(x, y, x + size, y + size, SELECT_COLOUR, 0, 2) end
+    end
+end
+
+local function paint(v, x, y)
+    local sheet = v.sheet
+    local fromX, fromY = x, y
+    if v.last then fromX, fromY = v.last[1], v.last[2] end
+    local steps = math.max(math.abs(x - fromX), math.abs(y - fromY), 1)
+    local changed = false
+    for i = 0, steps do
+        local px = math.floor(fromX + (x - fromX) * i / steps + 0.5)
+        local py = math.floor(fromY + (y - fromY) * i / steps + 0.5)
+        if sheet:get(v.cell, px, py) ~= v.value then
+            local ix, iy = cellPixel(sheet, v.cell, px, py)
+            writePixel(sheet, ix, iy, v.value)
+            changed = true
+        end
+    end
+    v.last = { x, y }
+    return changed
+end
+
+local function drawGlyph(v)
+    local sheet = v.sheet
+    local cw, ch = sheet.cellWidth, sheet.cellHeight
+    local s = math.max(4, math.min(24, math.floor(320 / math.max(cw, ch))))
+    local x0, y0 = imgui.GetCursorScreenPos()
+    imgui.InvisibleButton('##glyph', cw * s, ch * s)
+    if imgui.IsItemActive() then
+        local mx, my = imgui.GetMousePos()
+        local x, y = math.floor((mx - x0) / s), math.floor((my - y0) / s)
+        if x >= 0 and x < cw and y >= 0 and y < ch then
+            if paint(v, x, y) then v.dirty = true end
+        else
+            v.last = nil
+        end
+    end
+    imgui.DrawList_AddRectFilled(x0, y0, x0 + cw * s, y0 + ch * s, BACK_COLOUR)
+    for y = 0, ch - 1 do
+        for x = 0, cw - 1 do
+            local colour = v.colours[sheet:get(v.cell, x, y)]
+            if colour ~= 0 then
+                imgui.DrawList_AddRectFilled(x0 + x * s, y0 + y * s, x0 + (x + 1) * s, y0 + (y + 1) * s, colour)
+            end
+        end
+    end
+    for x = 0, cw do imgui.DrawList_AddLine(x0 + x * s, y0, x0 + x * s, y0 + ch * s, GRID_COLOUR) end
+    for y = 0, ch do imgui.DrawList_AddLine(x0, y0 + y * s, x0 + cw * s, y0 + y * s, GRID_COLOUR) end
+    local width = sheet:width(v.cell)
+    if width and width <= cw then
+        imgui.DrawList_AddLine(x0 + width * s, y0, x0 + width * s, y0 + ch * s, WIDTH_COLOUR, 2)
+    end
+end
+
+local function drawCell(v, editableWidth)
+    local sheet = v.sheet
+    local code = sheet:code(v.cell)
+    imgui.TextUnformatted(string.format(code > 0xff and 'cell %d, code %04X' or 'cell %d, code %02X', v.cell, code))
+    if v.tbl then
+        imgui.TextUnformatted('text: ' .. (sheet:text(v.cell) or '(not in the table)'))
+    else
+        imgui.TextUnformatted('text: (no table loaded)')
+    end
+    drawGlyph(v)
+    drawStrip(v)
+    local width = sheet:width(v.cell)
+    if editableWidth then
+        imgui.PushItemWidth(120)
+        local c, n = imgui.InputInt(width and 'width' or 'width (not set)', width or 0, 1, 4)
+        imgui.PopItemWidth()
+        if c then sheet:setWidth(v.cell, n) end
+    else
+        imgui.TextUnformatted('width: ' .. (width or 'not set'))
+    end
+    local problem = sheet:widthProblem(v.cell)
+    if problem then imgui.TextUnformatted('Warning: ' .. problem) end
+    if imgui.Button('Revert glyph') then
+        sheet:revert(v.cell)
+    end
+end
+
+-- Editor for a font stored in a 4 or 8 bpp TIM. openFile() returns the file.
+-- opts are those of fontSheet, and:
+--   onSave(bytes, widths)   called with the whole file and the widths by code;
+--                           without it the viewer offers to write the file,
+--                           and the widths cannot be changed
+function PCSX.FileViewers.fontViewer(openFile, tim, opts)
+    opts = opts or {}
+    local function clampCell(n, max) return math.max(1, math.min(MAX_CELL, max, n)) end
+    local v = {
+        name = 'Font',
+        tbl = opts.table,
+        tablePath = '',
+        savePath = '',
+        cellWidth = clampCell(opts.cellWidth or 8, tim.width),
+        cellHeight = clampCell(opts.cellHeight or 8, tim.height),
+        firstCode = opts.firstCode or 0,
+        cell = 0,
+        value = 1,
+        palette = 0,
+        zoom = 2,
+        texture = newTexture(),
+    }
+    local function load()
+        local file = openFile()
+        local sheet, err = PCSX.FileViewers.fontSheet(file, tim, {
+            cellWidth = v.cellWidth,
+            cellHeight = v.cellHeight,
+            firstCode = v.firstCode,
+            table = v.tbl,
+            widths = opts.widths,
+        })
+        if not sheet then
+            v.err = err
+            return
+        end
+        v.sheet = sheet
+    end
+    local function loadColours()
+        local data = v.sheet._current.data
+        v.colours = timPalette(data, v.sheet._current.size, tim, v.palette)
+        if not v.colours then
+            v.colours = {}
+            local max = tim.bpp == 4 and 15 or 255
+            for i = 0, max do v.colours[i] = grey(i, max) end
+        end
+    end
+    local function upload()
+        local w, h = tim.width, tim.height
+        local pix = ffi.new('uint32_t[?]', w * h)
+        for y = 0, h - 1 do
+            for x = 0, w - 1 do pix[y * w + x] = v.colours[readPixel(v.sheet, v.sheet._current, x, y)] end
+        end
+        v.texture:upload(pix, w, h)
+    end
+    function v.draw()
+        if tim.truncated or tim.tooLarge then
+            imgui.TextUnformatted(timInfo(tim))
+            return
+        end
+        if not v.sheet and not v.err then
+            local ok, err = pcall(load)
+            if not ok then v.err = tostring(err) end
+            if v.sheet then
+                loadColours()
+                v.dirty = true
+            end
+        end
+        if v.err then
+            imgui.TextUnformatted('Error: ' .. v.err)
+            return
+        end
+        local sheet = v.sheet
+        if not opts.table and PCSX.TextTable and tableLoader(v) then sheet:setTable(v.tbl) end
+        imgui.PushItemWidth(120)
+        local cw, w = imgui.InputInt('cell width', v.cellWidth, 1, 8)
+        imgui.SameLine()
+        local ch, h = imgui.InputInt('cell height', v.cellHeight, 1, 8)
+        imgui.SameLine()
+        local hex = imgui.constant.InputTextFlags.CharsHexadecimal
+        local cf, f = imgui.InputInt('first code (hex)', v.firstCode, 1, 16, hex)
+        if cw then v.cellWidth = clampCell(w, tim.height) end
+        if ch then v.cellHeight = clampCell(h, tim.width) end
+        if cf then v.firstCode = math.max(0, math.min(0xffff, f)) end
+        if cw or ch or cf then sheet:setLayout(v.cellWidth, v.cellHeight, v.firstCode) end
+        if tim.palettes and tim.palettes > 1 then
+            local c, n = imgui.SliderInt('palette', v.palette, 0, tim.palettes - 1)
+            if c then
+                v.palette, v.dirty = n, true
+                loadColours()
+            end
+            imgui.SameLine()
+        end
+        local zc, z = imgui.SliderInt('zoom', v.zoom, 1, 8)
+        if zc then v.zoom = z end
+        imgui.PopItemWidth()
+        v.cell = math.max(0, math.min(v.cell, sheet:count() - 1))
+
+        imgui.TextUnformatted(string.format('%d bytes', #sheet:bytes()))
+        if opts.onSave then
+            if imgui.Button('Apply') then opts.onSave(sheet:bytes(), sheet:widths()) end
+        else
+            saveField(v, function() return sheet:bytes() end)
+        end
+
+        if v.dirty then
+            upload()
+            v.dirty = false
+        end
+        local availW, availH = imgui.GetContentRegionAvail()
+        local childW = math.min(tim.width * v.zoom + 20, math.max(200, availW * 0.6))
+        local childH = math.max(200, availH)
+        local scroll = imgui.constant.WindowFlags.HorizontalScrollbar
+        imgui.safe.BeginChild('sheet', childW, childH, 0, scroll, function() drawSheet(v) end)
+        imgui.SameLine()
+        imgui.safe.BeginChild('glyph', 0, childH, 0, scroll, function()
+            if sheet:count() == 0 then
+                imgui.TextUnformatted('The cells are larger than the image.')
+            else
+                drawCell(v, opts.onSave ~= nil)
+            end
+        end)
+    end
+    function v.close() v.texture:delete() end
+    return v
+end
+
 -- Entry point for the ISO browser. `file` is the LuaFile pointer it hands
 -- over. Returns an object with draw() and close().
 function PCSX.FileViewers.open(file)
@@ -642,6 +1081,7 @@ function PCSX.FileViewers.open(file)
     local viewers = {}
     local tim = PCSX.FileViewers.parseTim(file)
     if tim then viewers[#viewers + 1] = PCSX.FileViewers.timViewer(openFile, tim) end
+    if tim and tim.bpp <= 8 then viewers[#viewers + 1] = PCSX.FileViewers.fontViewer(openFile, tim) end
     viewers[#viewers + 1] = PCSX.FileViewers.rawViewer(openFile)
     if PCSX.TextTable then viewers[#viewers + 1] = PCSX.FileViewers.textViewer(openFile) end
     if PCSX.Adpcm and PCSX.SPU and PCSX.SPU.playAudio then
