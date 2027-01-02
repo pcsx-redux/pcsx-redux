@@ -18,7 +18,6 @@
  ***************************************************************************/
 
 #include "core/bus-timing.h"
-
 #include "gtest/gtest.h"
 
 // What the CPU can do while a DMA has the bus, as nugget's tests/dma/edges times it on the consoles

@@ -84,8 +84,8 @@ class impl final : public SPUInterface {
         std::lock_guard<std::mutex> lock(m_overlayMutex);
         return m_overlay;
     }
-    std::shared_ptr<Preview> previewSample(const SPUSample::Extent& extent, std::string& error) final;
-    std::shared_ptr<Preview> previewReplacement(uint64_t signature, uint32_t bytes, std::string& error) final;
+    std::shared_ptr<Preview> previewSample(const SPUSample::Extent &extent, std::string &error) final;
+    std::shared_ptr<Preview> previewReplacement(uint64_t signature, uint32_t bytes, std::string &error) final;
     std::optional<VoicePosition> getVoicePosition(unsigned voice) final;
     // Where in sound RAM the sample a voice plays, or played last, starts. UINT32_MAX if there is none.
     uint32_t voiceStart(unsigned voice) const { return m_voiceStarts[voice].load(std::memory_order_relaxed); }

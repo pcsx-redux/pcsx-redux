@@ -120,7 +120,7 @@ class SPULogger {
     // register file before that one, or zeros if no write was logged.
     struct Span {
         size_t first;
-        const std::array<uint16_t, 0x100>& registers;
+        const std::array<uint16_t, 0x100> &registers;
     };
     Span lastSpan() const {
         const uint64_t oldest = m_seen - m_count;
@@ -148,7 +148,7 @@ class SPULogger {
     void logInternal(Kind kind, uint32_t address, uint32_t length, uint32_t value, uint8_t voice,
                      uint32_t loop = c_noLoop);
     void captureBaseline(const uint16_t *registers);
-    void resume(const uint16_t* registers);
+    void resume(const uint16_t *registers);
 
     static constexpr uint32_t c_writeBlocks = SPD::c_spuRamSize / 16;
     std::vector<Event> m_events;
@@ -161,7 +161,7 @@ class SPULogger {
     bool m_baselineValid = false;
     bool m_interrupted = false;  // and nothing was logged since
     bool m_gap = false;
-    bool m_loaded = false;  // a state was loaded during the capture
+    bool m_loaded = false;     // a state was loaded during the capture
     uint64_t m_resumedAt = 0;  // m_seen after the last gap
     std::array<uint16_t, 0x100> m_baseline{};
     std::array<uint16_t, 0x100> m_registersAtStart{};

@@ -87,11 +87,11 @@ class SPUInterface {
     // Plays a sample of sound RAM through the audio output, at pitch 1000h, going round its loop
     // until stopped. The emulated voices aren't involved, and the emulation can be paused. Returns
     // nullptr, with the reason in `error`, when nothing can be played.
-    virtual std::shared_ptr<SPU::Preview> previewSample(const SPUSample::Extent&, std::string& error) = 0;
+    virtual std::shared_ptr<SPU::Preview> previewSample(const SPUSample::Extent &, std::string &error) = 0;
     // Same, for what the current overlay replaces that sample with, at the note the original has at
     // pitch 1000h.
     virtual std::shared_ptr<SPU::Preview> previewReplacement(uint64_t signature, uint32_t bytes,
-                                                             std::string& error) = 0;
+                                                             std::string &error) = 0;
     // Where a voice is reading: the address of its ADPCM block, and how many of the 28 samples of
     // that block it has taken. Nothing when it isn't playing. Follows the mixer, a chunk at a time.
     struct VoicePosition {

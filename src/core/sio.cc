@@ -774,7 +774,7 @@ void PCSX::SIO::eraseMcdFile(const McdBlock& block) {
         frame[i] = 0;
     }
     frame[8] = frame[9] = 0xff;  // No next block
-    frame[0x7f] = 0xa0;  // xor checksum of frame
+    frame[0x7f] = 0xa0;          // xor checksum of frame
 
     if (block.isErased()) {
         return;

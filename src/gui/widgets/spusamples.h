@@ -41,7 +41,7 @@ namespace PCSX {
 namespace SPU {
 class Overlay;
 class Preview;
-}
+}  // namespace SPU
 
 namespace Widgets {
 
