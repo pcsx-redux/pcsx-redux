@@ -83,6 +83,9 @@ class Memory {
     // word. Msan only checks the bytes set in byteMask (bit n = byte n of the word at address).
     // These are the guest's own accesses, but for a read with no byte set.
     uint32_t read32Masked(uint32_t address, uint32_t byteMask);
+    // Whether the guest changed the way the CPU loads from the ROM
+    bool romBusChanged() const;
+    uint32_t readROMInPieces(uint32_t address, unsigned size) const;
     uint32_t read32Preserved(uint32_t address);
     // The word SWL and SWR merge with, for a CPU which then stores the result with write32Masked
     uint32_t read32ForMerge(uint32_t address);

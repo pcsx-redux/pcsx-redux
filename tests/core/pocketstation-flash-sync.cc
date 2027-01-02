@@ -122,6 +122,7 @@ class PocketStationFlashSync : public ::testing::Test {
         m_sio = m_emulator->m_sio.get();
         m_sio->loadMcds(m_cardPath.u8string(), (m_dir / "card2.mcd").u8string());
         m_sio->togglePocketstationMode();
+        m_sio->writeMode16(0x000d);  // bytes of 8 bits
         m_card = m_sio->getMemoryCard(0);
         ASSERT_NE(m_card->getPocketstation(), nullptr);
 
@@ -164,7 +165,7 @@ class PocketStationFlashSync : public ::testing::Test {
             m_sio->write8(b);
             m_sio->transmitterCallback();  // starts the byte
             m_sio->transmitterCallback();  // and ends it
-            rx.push_back(m_sio->read8());
+            rx.push_back(m_sio->readData(false));
             run(c_byteCycles);
         }
         m_sio->writeCtrl16(0x0000);

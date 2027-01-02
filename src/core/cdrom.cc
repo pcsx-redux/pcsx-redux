@@ -846,6 +846,8 @@ class CDRomImpl final : public PCSX::CDRom {
                       High: Stereo
                       Low : Mono
                 */
+                // It is about the sound map.
+                if (!m_soundMapEnabled) break;
                 PCSX::g_system->log(PCSX::LogClass::CDROM, "CD-Rom: w1:2 not available yet\n");
                 PCSX::g_system->pause();
             } break;
@@ -982,6 +984,8 @@ class CDRomImpl final : public PCSX::CDRom {
                 // CLRBFWRDY and CLRBFEMPT clear interrupt statuses that are not emulated, so on their own
                 // they have nothing to clear. psyqo's CDRomDevice writes 18h for them before using the drive.
                 if ((value & ~0x18) == 0) return;
+                // Neither do the other three without an interrupt.
+                if (((value & ~0x1f) == 0) && m_responseFifo[0].valueEmpty()) return;
                 PCSX::g_system->log(PCSX::LogClass::CDROM, "CD-Rom: w3:1(%02x) not available yet\n", value);
                 PCSX::g_system->pause();
             } break;

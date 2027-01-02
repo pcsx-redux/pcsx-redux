@@ -391,6 +391,8 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     static bool isCartridge(uint32_t addr) { return ((addr & 0x1fffffff) - 0x1f000000) < 0x800000; }
     // A cartridge changes banks or answers with something else after a write, and the blocks stay.
     const void* directRead(uint32_t addr) {
+        // A store earlier in the same block can change the way the CPU loads from the ROM.
+        if ((addr & 0x1fc00000) == 0x1fc00000) return nullptr;
         return isCartridge(addr) ? nullptr : directAccess(addr, PCSX::g_emulator->m_mem->pointerRead(addr));
     }
     const void* directWrite(uint32_t addr, int size) {

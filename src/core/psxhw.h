@@ -40,6 +40,15 @@ class HW {
     // How much of the word on the bus the register at an address takes from a store narrower than that.
     enum class StoreWidth { Bytes, Halfword, Word };
     static StoreWidth storeWidth(uint32_t address);
+    // Where it matters which bytes of a word LWL, LWR, SWL and SWR want: the CD-ROM and the SPU get an access in
+    // pieces, and the data register of a serial port gives four bytes only to a load of the whole word. The mask has
+    // the wanted bytes of the word at `address`, and the value has them in their place.
+    static bool seesByteCount(uint32_t address);
+    uint32_t readBytes(uint32_t address, uint32_t byteMask);
+    void writeBytes(uint32_t address, uint32_t value, uint32_t byteMask);
+    // Two bits of the delay/size registers.
+    static constexpr uint32_t c_busIs16Bits = 0x1000;
+    static constexpr uint32_t c_busAutoIncrement = 0x2000;
     // The channel had the bus, for 1F8010F8h.
     void dmaServed(unsigned channel);
 
@@ -49,9 +58,11 @@ class HW {
     uint32_t readGPUPort(uint32_t hwadd);
     void writeSerial(uint32_t hwadd, uint32_t bus);
     uint32_t readDMAArbitration();
-    bool cdromAutoIncrement();
-    uint32_t readWideCDRom(uint32_t add, unsigned size);
-    void writeWideCDRom(uint32_t add, uint32_t value, unsigned size);
+    uint32_t readCDRom(uint32_t add, unsigned size);
+    void writeCDRom(uint32_t add, uint32_t value, unsigned size);
+    static uint32_t spuBus();
+    uint32_t readSPU(uint32_t add, unsigned size);
+    void writeSPU(uint32_t add, uint32_t value, unsigned size);
     void writeDPCR(uint32_t value);
     void dma0(uint32_t madr, uint32_t bcr, uint32_t chcr);
     bool dma0Waits() const;

@@ -330,6 +330,9 @@
     <ClCompile Include="..\..\..\tests\core\narrow-stores.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\bus-widths.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\core\counters.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

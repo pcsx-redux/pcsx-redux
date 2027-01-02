@@ -98,6 +98,12 @@ for _, address in ipairs { 0xbfc40000, 0x9fc7fffc } do
     end
 end
 
+-- On a 16-bit bus without auto increment, a word from the ROM is its first byte twice. The store that sets this is in
+-- the same block as the load. Its address comes from memory, as a store to a constant one of these ends the block.
+for _, loaded in ipairs { false, true } do
+    cases[#cases + 1] = { op = 'lw', address = 0xbfc00000, loaded = loaded, romWindow = 0x0013143f, answers = true }
+end
+
 local scratchpadCases = 0
 local function buildCase(n, case)
     local slot, record = FIRST + n * SLOT, RECORDS + 0x100 + n * RECORD
@@ -112,7 +118,12 @@ local function buildCase(n, case)
     elseif case.segment then
         case.address = case.segment + record + 0x38 - BASE
     end
-    if case.romWindow and not case.again then at = emit(at, store(ROM_WINDOW, case.romWindow)) end
+    if case.romWindow and case.answers then
+        at = emit(at, string.format('li $fp, %d\nli $t1, %d\nlw $t0, 0x1c($fp)\nnop\nsw $t1, 0($t0)', record,
+                                    case.romWindow))
+    elseif case.romWindow and not case.again then
+        at = emit(at, store(ROM_WINDOW, case.romWindow))
+    end
     if case.again then at = emit(at, 'li $t7, 1\nb 2\nnop\nnop') end
     local start = at
     at = emit(at, string.format([[
@@ -150,6 +161,7 @@ local function buildCase(n, case)
     for i = 0, RECORD / 4 - 1 do ram[r + i] = 0 end
     ram[r + 1] = case.address
     ram[r + 2] = LOADED
+    ram[r + 7] = ROM_WINDOW
     ram[r + 14] = MEMORY
 end
 
@@ -171,6 +183,9 @@ local function checkCase(n, case)
     local expected
     if case.answers then
         expected = { ran = 1, traps = 0, v0 = case.segment and (loads[case.op] or OLD) }
+        if case.romWindow then
+            expected.v0 = 0xff00ff00 + PCSX.getMemoryAsFile():readU8At(0x1fc00000) * 0x10001
+        end
         if case.segment == 0x1f800000 then
             actual.memory = scratchpad[(case.address - 0x1f800000) / 4]
         else

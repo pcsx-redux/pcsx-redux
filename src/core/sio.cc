@@ -219,7 +219,7 @@ bool PCSX::SIO::isTransmitReady() {
 }
 
 void PCSX::SIO::reset() {
-    m_rxFIFO.clear();
+    m_rxFIFO = {};
     m_padState = Pads::PAD_STATE_IDLE;
     m_regs.status = StatusFlags::TX_DATACLEAR | StatusFlags::TX_FINISHED;
     m_regs.mode = 0;
@@ -488,6 +488,8 @@ void PCSX::SIO::exchangeByte() {
 }
 
 void PCSX::SIO::receiveByte(uint8_t value) {
+    // The other bits of a short character stay 0.
+    value &= 0xff >> (3 - ((m_regs.mode >> 2) & 3));
     m_rxFIFO.push(value);
     updateFIFOStatus();
     g_emulator->m_mem->writeHardwareRegister<0x1040, uint8_t>(value);
@@ -602,17 +604,12 @@ uint32_t PCSX::SIO::baudTimerSum(uint16_t mode) const {
     return uint32_t(m_regs.baud) * c_factors[mode & 3];
 }
 
-uint8_t PCSX::SIO::read8() {
-    uint8_t ret = 0xFF;
-
-    if ((m_regs.status & StatusFlags::RX_FIFONOTEMPTY) && !m_rxFIFO.isEmpty()) {
-        ret = m_rxFIFO.pull();
-        updateFIFOStatus();
-    }
-
-    g_emulator->m_mem->writeHardwareRegister<0x1040, uint8_t>(ret);
-
-    return ret;
+uint32_t PCSX::SIO::readData(bool wholeWord) {
+    const uint32_t word = m_rxFIFO.peek();
+    m_rxFIFO.remove(wholeWord ? 4 : 1);
+    updateFIFOStatus();
+    g_emulator->m_mem->writeHardwareRegister<0x1040>(word);
+    return word;
 }
 
 uint32_t PCSX::SIO::readStatus32() {
