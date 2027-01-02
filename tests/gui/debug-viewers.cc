@@ -20,10 +20,12 @@
 // What the viewers of the debugger show when something else in the GUI sends them there.
 
 #include <memory>
+#include <string>
 
 #include "core/psxemulator.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
+#include "gui/widgets/hwregs.h"
 #include "gui/widgets/ram-viewer.h"
 #include "gui/widgets/vram-viewer.h"
 #include "imgui.h"
@@ -150,4 +152,21 @@ TEST_F(DebugViewers, AGoToInTheRAM) {
     viewer.focusOn(0x80010010, 4096);
     viewer.frame(c_wide);
     viewer.expectShown({0.0f, 32.0f / 1024.0f}, {1.0f, 35.0f / 1024.0f});
+}
+
+TEST_F(DebugViewers, TheClockOfATimer) {
+    const auto name = [](unsigned timer, unsigned source) {
+        return std::string(PCSX::Widgets::HWRegs::timerClockSource(timer, source));
+    };
+    EXPECT_EQ("System clock", name(0, 0));
+    EXPECT_EQ("Dot clock", name(0, 1));
+    EXPECT_EQ("System clock", name(0, 2));
+    EXPECT_EQ("Dot clock", name(0, 3));
+    EXPECT_EQ("System clock", name(1, 2));
+    EXPECT_EQ("HBlank", name(1, 3));
+    // The third timer divides with the other bit.
+    EXPECT_EQ("System clock", name(2, 0));
+    EXPECT_EQ("System clock", name(2, 1));
+    EXPECT_EQ("System clock / 8", name(2, 2));
+    EXPECT_EQ("System clock / 8", name(2, 3));
 }
