@@ -1826,8 +1826,8 @@ msgid ""
 "DynaRec Disassembler is not available in Interpreted CPU mode. Try enabling [Dynarec CPU]\n"
 "in Configuration->Emulation first."
 msgstr ""
-"DynaRec-disassembleraren är inte tillgänglig i tolkat CPU-läge. Aktivera "
-"[Dynarec CPU] under Configuration->Emulation först."
+"DynaRec-disassembleraren är inte tillgänglig i tolkat CPU-läge. Aktivera [Dynarec CPU]\n"
+"under Configuration->Emulation först."
 
 #: src/gui/gui-menubar.cc:283
 msgid "Show CPU Trace"
@@ -4955,7 +4955,8 @@ msgid ""
 "recomputed."
 msgstr ""
 "Skriver dataspåret (spår 1) till en ny fil,\n"
-"med synkroniseringsfältet, MSF, EDC och ECC omräknade för varje skadad sektor."
+"med synkroniseringsfältet, MSF, EDC och ECC omräknade\n"
+"för varje skadad sektor."
 
 #: src/gui/widgets/isobrowser.cc:740
 msgid "Repair sectors"
@@ -4984,7 +4985,8 @@ msgid ""
 "recomputed."
 msgstr ""
 "Skriver dataspåret (spår 1) till en ny fil,\n"
-"med synkroniseringsfältet och MSF omräknade för varje skadad sektor."
+"med synkroniseringsfältet och MSF omräknade\n"
+"för varje skadad sektor."
 
 #: src/gui/widgets/isobrowser.cc:756
 #, c-format
