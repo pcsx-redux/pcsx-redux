@@ -29,45 +29,45 @@ namespace PCSX {
 /* What each instruction costs with SettingBusTiming on, in place of a flat cost. Every instruction
    issues in one cycle, and the rest is waiting: for an instruction fetch, for the value of an earlier
    load, for room in the store queue, or for main RAM. The numbers are fitted to
-   nugget tests/cpu/bus-timing, which times each case on hardware. They hold for the delay registers a
-   boot without a disc leaves. */
+   nugget tests/cpu/bus-timing, which times each case on hardware. What the BIOS ROM, the SPU and the
+   CD-ROM controller take comes from their delay registers, at 1F801010h to 1F801020h. */
 class BusTiming {
   public:
     void reset() { *this = BusTiming(); }
 
     /* Runs before the instruction at pc executes, with the registers it will read. fillWords is how
        many words the i-cache fetched for it, 0 on a hit, and gteReady when the GTE is done with its
-       last command. isolation is null unless SR.IsC is set; an access it sends into the i-cache stays off the
+       last command. isolated is whether SR.IsC is set; an access it sends into the i-cache stays off the
        bus. Returns the cycle the instruction ends at. */
     uint64_t step(uint64_t cycle, uint32_t pc, uint32_t code, const uint32_t* gpr, uint32_t fillWords,
-                  uint64_t gteReady, const Memory* isolation) {
+                  uint64_t gteReady, const Memory& memory, bool isolated) {
         // The clock goes back when a save state is loaded.
         if (cycle < m_now) reset();
         m_now = cycle;
         settleLoad();
-        fetch(pc, fillWords);
+        fetch(pc, fillWords, memory);
         settleLoad();
         const uint32_t op = code >> 26;
         const uint32_t rs = (code >> 21) & 31;
         const uint32_t rt = (code >> 16) & 31;
         uint32_t address = gpr[rs] + int16_t(code);
         if (op < 0x20) {
-            if (loadIsLate() && names(code, m_load.reg)) waitForLoad(true);
+            if (m_load.pending && (loadIsLate() ? names(code, m_load.reg) : writes(code, m_load.reg)))
+                waitForLoad(true);
         } else if ((c_memoryOps >> (op - 0x20)) & 1) {
             const bool cop2 = op >= 0x30;
-            if (isolation) [[unlikely]] {
-                const bool isolated = (op & 8) ? isolation->isolatedStore(address) : isolation->isolatedLoad(address);
-                if (isolated) address = c_offTheBus;
+            if (isolated) [[unlikely]] {
+                if ((op & 8) ? memory.isolatedStore(address) : memory.isolatedLoad(address)) address = c_offTheBus;
             }
             if (loadIsLate() && ((m_load.reg == rs) || (!cop2 && (m_load.reg == rt)))) waitForLoad(true);
             if ((op & 8) == 0) {
                 // A load to $zero discards its value, so no later instruction waits on it.
-                load(address, c_widths[op & 7], (cop2 || rt == 0) ? 32 : rt, cop2);
+                load(address, c_widths[op & 7], (cop2 || rt == 0) ? 32 : rt, cop2, memory);
             } else {
                 // SWC2 waits for the GTE before it stores. The last cycle is left to its handler, which
                 // has GTE writes to land if it sees a wait.
                 if (op == 0x3a && gteReady > 2) waitUntil(gteReady - 2);
-                store(address, c_widths[op & 7]);
+                store(address, c_widths[op & 7], memory);
             }
         }
         m_now++;
@@ -106,34 +106,51 @@ class BusTiming {
         return (where == Region::ROM) || (where == Region::CDROM) || (where == Region::SPU);
     }
 
-    /* Cycles from a load's issue until an instruction reading its register can issue. */
-    static uint32_t loadLatency(Region where, uint32_t width) {
-        switch (where) {
-            case Region::RAM:
-                return 9;
-            case Region::ROM:
-                return width == 4 ? 29 : width == 2 ? 17 : 11;
-            case Region::CDROM:
-                return 6 + 6 * width;
-            case Region::SPU:
-                return width == 4 ? 43 : 23;
-            default:
-                return 7;
-        }
+    struct DeviceAccess {
+        uint32_t cycles;    // from chip select to the end of the last strobe
+        uint32_t recovery;  // the recovery time alone, at least one cycle
+        uint32_t after;     // from the last strobe until this device's next access can start
+    };
+
+    /* One access of an external device, made of as many transactions as its bus width asks for. The
+       device's own register has the length of the strobe, and bits 8 to 11 switch in the four values of
+       COM_DELAY: recovery, hold (stores), float (loads) and pre-strobe. nugget tests/bus/load-timings
+       changes each of them and times loads and stores. */
+    static DeviceAccess deviceAccess(Region where, uint32_t width, bool isStore, const Memory& memory) {
+        const uint32_t delay = where == Region::ROM   ? memory.readHardwareRegister<0x1010>()
+                               : where == Region::SPU ? memory.readHardwareRegister<0x1014>()
+                                                      : memory.readHardwareRegister<0x1018>();
+        const uint32_t common = memory.readHardwareRegister<0x1020>();
+        const uint32_t recovery = (delay & 0x100) ? common & 15 : 0;
+        const uint32_t release =
+            isStore ? ((delay & 0x200) ? (common >> 4) & 15 : 0) : ((delay & 0x400) ? (common >> 8) & 15 : 0);
+        const uint32_t preStrobe = (delay & 0x800) ? (common >> 12) & 15 : 0;
+        const uint32_t setup = 1 + preStrobe;
+        const uint32_t length = ((isStore ? delay : delay >> 4) & 15) + 1;
+        // The pre-strobe comes out of the strobe, which keeps one cycle.
+        const uint32_t strobe = length > preStrobe ? length - preStrobe : 1;
+        const uint32_t transactions = ((delay & 0x1000) && (width > 1)) ? width / 2 : width;
+        // A recovery on its own takes the place of one setup cycle.
+        const uint32_t gap = release + recovery + setup - ((recovery && !release) ? 1 : 0);
+        const uint32_t deselected = std::max(recovery, 1U);
+        return {setup + transactions * strobe + (transactions - 1) * gap, deselected, release + deselected};
     }
 
-    /* Cycles a store holds its bus, when the bus is idle and right behind another store. */
-    static uint32_t storeTime(Region where, uint32_t width, bool behind) {
-        switch (where) {
-            case Region::RAM:
-                return behind ? 2 : 6;
-            case Region::CDROM:
-                return 6 * width;
-            case Region::SPU:
-                return width == 4 ? 15 : 8;
-            default:
-                return behind ? 2 : 3;
-        }
+    /* Cycles from a load's issue until an instruction reading its register can issue. */
+    static uint32_t loadLatency(Region where) { return where == Region::RAM ? 9 : 7; }
+
+    /* Cycles a store holds the CPU's own bus, when the bus is idle and right behind another store. */
+    static uint32_t storeTime(Region where, bool behind) { return behind ? 2 : where == Region::RAM ? 6 : 3; }
+
+    // Whether an instruction that isn't a load or a store writes a register.
+    static bool writes(uint32_t code, uint32_t reg) {
+        const uint32_t op = code >> 26;
+        const uint32_t rt = (code >> 16) & 31;
+        if (op == 0) return ((code >> 11) & 31) == reg;
+        if (op == 1) return ((rt & 0x1e) == 0x10) && (reg == 31);
+        if (op < 8) return (op == 3) && (reg == 31);
+        if (op >= 0x10) return ((code & 0x03800000) == 0) && (rt == reg);
+        return rt == reg;
     }
 
     // Whether an instruction that isn't a load or a store reads or writes a register.
@@ -141,7 +158,8 @@ class BusTiming {
         const uint32_t op = code >> 26;
         const bool rs = ((code >> 21) & 31) == reg;
         const bool rt = ((code >> 16) & 31) == reg;
-        if (op == 0) return rs || rt || (((code >> 11) & 31) == reg);
+        if (writes(code, reg)) return true;
+        if (op == 0) return rs || rt;
         if (op == 1) return rs;
         if (op < 4) return false;
         // The moves of the coprocessors. In their commands and branches rt is something else.
@@ -151,7 +169,7 @@ class BusTiming {
 
     void waitUntil(uint64_t cycle) { m_now = std::max(m_now, cycle); }
 
-    // The instruction in the load's delay slot reads the old value and doesn't wait.
+    // The instruction in the load's delay slot reads the old value and doesn't wait, unless it writes the register.
     bool loadIsLate() const { return m_load.pending && (m_count - m_load.count > 1); }
 
     // A load that lands while other instructions run takes two cycles from them.
@@ -176,7 +194,7 @@ class BusTiming {
         m_load.pending = false;
     }
 
-    void fetch(uint32_t pc, uint32_t fillWords) {
+    void fetch(uint32_t pc, uint32_t fillWords, const Memory& memory) {
         const uint32_t segment = pc >> 29;
         // Through KUSEG and KSEG0, ROM words stay in the i-cache too. A miss fetches one.
         const bool rom = region(pc) == Region::ROM;
@@ -186,9 +204,18 @@ class BusTiming {
                 m_load.pending = false;
             }
             waitUntil(m_storesDone);
-            waitUntil(rom ? m_ramFree : ramReady(m_now));
-            m_now += rom ? 25 : 5;
-            if (!rom) m_ramFree = m_now;
+            if (rom) {
+                const DeviceAccess access = deviceAccess(Region::ROM, 4, false, memory);
+                waitUntil(m_ramFree);
+                if (m_device == Region::ROM) waitUntil(m_deviceFree);
+                m_device = Region::ROM;
+                m_deviceFree = m_now + access.cycles + access.after;
+                m_now += access.cycles + 2;
+            } else {
+                waitUntil(ramReady(m_now));
+                m_now += 5;
+                m_ramFree = m_now;
+            }
             m_row = c_noRow;
             return;
         }
@@ -223,7 +250,7 @@ class BusTiming {
         m_row = c_noRow;
     }
 
-    void load(uint32_t address, uint32_t width, uint32_t reg, bool blocking) {
+    void load(uint32_t address, uint32_t width, uint32_t reg, bool blocking, const Memory& memory) {
         const Region where = region(address);
         waitForLoad(reg < 32 && m_load.reg == reg);
         if (where == Region::Scratchpad) return;
@@ -233,10 +260,19 @@ class BusTiming {
         uint64_t start = m_now;
         const bool behindDMA = m_now < m_dmaLast;
         if (behindDMA) start = m_dmaLast;
-        if (usesRAM) start = where == Region::RAM ? ramReady(start) : std::max(start, m_ramFree);
+        uint32_t latency = loadLatency(where);
+        if (isExternal(where)) {
+            const DeviceAccess access = deviceAccess(where, width, false, memory);
+            latency = access.cycles + 6;
+            if (where == m_device) start = std::max(start, m_deviceFree);
+            if (where == Region::ROM) start = std::max(start, m_ramFree);
+            m_device = where;
+            m_deviceFree = start + access.cycles + access.after;
+        }
+        if (where == Region::RAM) start = ramReady(start);
         // Behind stores the load holds the CPU until it starts. Behind a line fill or a DMA it doesn't.
         if (!behindDMA && (!usesRAM || (m_now > m_fillLast))) m_now = start;
-        m_load = {start, m_count, loadLatency(where, width), reg, usesRAM, true};
+        m_load = {start, m_count, latency, reg, usesRAM, true};
         if (usesRAM) {
             m_ramFree = start + m_load.latency - 4;
             m_row = c_noRow;
@@ -266,7 +302,8 @@ class BusTiming {
             passed = 0;
             uint64_t until = store.busTo;
             if (external && store.external) {
-                until = where == Region::SPU ? store.done : store.done - std::min<uint64_t>(store.done, 4);
+                // A load from another device doesn't wait for the recovery.
+                until = where == region(store.address) ? store.done : store.done + 1 - store.recovery;
             } else if (store.ram && where != Region::RAM && where != Region::ROM) {
                 until -= std::min<uint64_t>(until, 3);
             }
@@ -286,11 +323,11 @@ class BusTiming {
             store.done += delay;
             if (store.ram) m_storesDone = std::max(m_storesDone, store.done);
             const bool nextIsExternal = m_queue[(m_next + i + 1) % c_queueDepth].external;
-            until = nextIsExternal ? store.done - std::min<uint64_t>(store.done, 6) : store.done;
+            until = nextIsExternal ? store.done - std::min<uint64_t>(store.done, store.recovery + 1) : store.done;
         }
     }
 
-    void store(uint32_t address, uint32_t width) {
+    void store(uint32_t address, uint32_t width, const Memory& memory) {
         const Region where = region(address);
         waitForLoad(false);
         if (where == Region::Scratchpad) return;
@@ -304,12 +341,23 @@ class BusTiming {
         uint64_t start = std::max({m_now, previous, m_dmaLast});
         if (where == Region::RAM) start = ramReady(start);
         const bool behind = (previous > m_now) && ((where != Region::RAM) || (m_queue[newest()].ram && (row == m_row)));
-        const uint64_t done = start + storeTime(where, width, behind);
-        Store& entry = m_queue[m_next];
-        entry = {address, start, done, done, external, where == Region::RAM, behind && where == Region::RAM};
+        uint64_t done = start + storeTime(where, behind);
+        uint64_t leaves = done;
+        uint32_t recovery = 1;
         if (external) {
-            // It leaves the CPU's bus before the device is done with it, and the next one can follow.
-            entry.busTo = std::max(m_now + 2, start - std::min<uint64_t>(start, 2));
+            const DeviceAccess access = deviceAccess(where, width, true, memory);
+            // It leaves the CPU's bus before the device is done with it, and the next one can follow. That is when the
+            // device is done with the store before it, except for the recovery.
+            const uint32_t before = m_queue[newest()].recovery;
+            leaves = std::max(m_now + 2 + before, start + 3) - before;
+            if (where == m_device) start = std::max(start, m_deviceFree);
+            done = start + access.cycles + access.after;
+            recovery = access.recovery;
+        }
+        Store& entry = m_queue[m_next];
+        entry = {
+            address, start, leaves, done, recovery, external, where == Region::RAM, behind && where == Region::RAM};
+        if (external) {
             entry.busFrom = previous > m_now ? entry.busTo - std::min<uint64_t>(entry.busTo, 4) : m_now;
         }
         m_next = (m_next + 1) % c_queueDepth;
@@ -341,7 +389,8 @@ class BusTiming {
         uint32_t address = 0;
         uint64_t busFrom = 0;  // when it holds the CPU's bus
         uint64_t busTo = 0;
-        uint64_t done = 0;  // when its place in the queue is free
+        uint64_t done = 0;      // when its place in the queue is free
+        uint32_t recovery = 1;  // what the device takes at the end of it
         bool external = false;
         bool ram = false;
         bool behind = false;  // in one burst with the store before it
@@ -366,7 +415,9 @@ class BusTiming {
     uint64_t m_storesDone = 0;
     unsigned m_next = 0;
     uint64_t m_ramFree = 0;
-    uint64_t m_dmaLast = 0;  // a DMA has the bus until then
+    uint64_t m_dmaLast = 0;         // a DMA has the bus until then
+    Region m_device = Region::ROM;  // the last external device a load or a fetch used, and when it can be used again
+    uint64_t m_deviceFree = 0;
     uint64_t m_lastRefresh = 0;
     uint32_t m_row = c_noRow;  // the RAM row of the last store, while nothing else used RAM
     uint32_t m_fillWord = 1;   // the first word of the last line fill, and when it and the last one came in
