@@ -14,8 +14,9 @@ Transfer phase (inside SEXE handler, no echo):
      For V2 and V3: after each chunk, Unirom sends "CHEK", we send the chunk checksum
      (4 bytes), Unirom sends "MORE" (ok) or "ERR!" (send the same chunk again)
 
-Newer versions of Unirom offer "OKV3" in place of "OKV2", answered with "UPV3". Its
-checksums are djb2 hashes instead of sums.
+Newer versions of Unirom offer "OKV3" in place of "OKV2", answered with "UPV3". The
+checksum in the metadata is a djb2 hash then. Those of the chunks stay sums, as in
+NOTPSXSERIAL's WriteBytes().
 
 After transfer: Unirom calls UnloadMe() and jumps to jumpAddr.
 
@@ -549,7 +550,7 @@ def upload_exe(port, filepath, baud=115200, pcdrv_base=None):
                 return False
             stash_program_bytes(pre, post)
 
-            ser.write(struct.pack('<I', calculate_checksum(chunk, protocol)))
+            ser.write(struct.pack('<I', calculate_checksum(chunk)))
 
             tok, pre, post = read_until_token(ser, [b'MORE', b'ERR!'], timeout=10)
             if tok is None:
