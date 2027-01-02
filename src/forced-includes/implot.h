@@ -19,7 +19,7 @@
 
 #pragma once
 
-#include "../forced-includes/imgui.h"
+#include "forced-includes/imgui.h"
 
 // ImPlot's IM_ASSERT_USER_ERROR sites do not return after asserting, so the
 // GUI's record-and-continue user error handler would let ImPlot go on to
