@@ -129,6 +129,10 @@ function TestFontSheet:testCodesAndText()
     -- Both bytes are in the table, the code is not.
     sheet = open(makeTim(4, clut16), { firstCode = 0x4d4e, table = tbl })
     lu.assertNil(sheet:text(0))
+    tbl = assert(PCSX.TextTable.parse('FFFF=WAIT %d!\n'))
+    sheet = open(makeTim(4, clut16), { firstCode = 0xffff, table = tbl })
+    lu.assertEquals(sheet:text(0), 'WAIT %d!')
+    lu.assertNil(sheet:text(1))
 end
 
 function TestFontSheet:testWidths()

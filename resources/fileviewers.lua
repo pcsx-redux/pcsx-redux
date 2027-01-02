@@ -696,7 +696,7 @@ function sheetMethods:setTable(tbl)
     self._texts = {}
     for _, e in ipairs(tbl and tbl.entries or {}) do
         local text = e.pieces[1]
-        for k, kind in ipairs(e.params) do text = text .. '%' .. kind .. e.pieces[k] end
+        for k, kind in ipairs(e.params) do text = text .. '%' .. kind .. e.pieces[k + 1] end
         self._texts[e.bytes] = text
     end
 end
@@ -721,6 +721,7 @@ end
 
 function sheetMethods:text(cell)
     local code = self:code(cell)
+    if code > 0xffff then return nil end
     local bytes = code > 0xff and string.char(code >> 8, code & 0xff) or string.char(code)
     return self._texts[bytes]
 end
