@@ -35,6 +35,32 @@ Checking the `Highlight on hover` checkbox will temporarily outline a primitive 
 
 Checking the second checkbox in a logger node will permanently highlight the corresponding primitive in the VRAM viewer. The `[B]` and `[E]` buttons will select the beginning and the end of a span of primitives, and highlight them in the VRAM viewer.
 
+## Finding the Commands Behind a Pixel
+
+`Filter by pixel` reduces the list to the commands that read or write one VRAM pixel. Its position can be typed in `Pixel location`, or picked with `Probe VRAM`: after pressing the button, the location follows the mouse over the VRAM viewer and the Output window, and a click keeps it. A cross marks the pixel on the Output window.
+
+Primitives are only listed for the pixels inside of the drawing area they were sent with, since the GPU clips the rest.
+
+A double buffered game displays one buffer while it draws in the other one, so the picture on screen was usually drawn by the commands of an earlier frame. The logger keeps those too, as well as the earlier commands of a picture which takes more than one frame to draw. The filter lists them first, under the number of their frame, and then the ones of the logged frame under `Logged frame`. The commands of earlier frames can be highlighted, but not replayed or edited.
+
+### Outlines on the Output Window
+
+With `Outlines on the Output window`, the edges of the logged primitives are drawn over the picture of the game:
+
+- `Off` - No outlines.
+- `Listed` - Outlines each command of the list, or only the ones left by the filter. When the picture on screen is the one of an earlier frame, its commands are outlined instead.
+- `Highlighted` - Only outlines the commands selected for highlighting, and the one under the mouse when `Highlight on hover` is checked.
+
+The outlines are green, and yellow for highlighted commands.
+
+`Output maps to` tells which part of VRAM the Output window stands for, both for the outlines and for the probe:
+
+- `Display area` - The buffer on screen.
+- `Drawing area` - The same spot in the buffer the game draws in. This is for looking at the logged frame before it is displayed: the outlines are then the ones of the next picture, over the current one.
+- `Auto` - The display area, as long as the logger has all the commands of the picture on screen, and the game hasn't drawn over it. Otherwise, the drawing area, unless it overlaps the displayed buffer. This is the default.
+
+If the logging was just turned on, the commands of the picture on screen are missing until the game has displayed a new one.
+
 ## Replay System
 
 Once a frame has been logged properly, and the emulator is paused, the replay system can be used to replay the frame. The replay system will constantly replay the frame as long as it is activated, and it will update the VRAM viewer accordingly. By default, all nodes in the logger will be selected for replaying. Unselecting the first checkbox in a node will prevent it from being replayed, and the VRAM viewer will show what happens when this primitive isn't executed, and potentially see what is underneath it. Clicking the `[T]` button of a node will select all nodes for replaying until this node, allowing to easily see the frame being built up to this point.
