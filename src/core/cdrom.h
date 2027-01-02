@@ -214,6 +214,9 @@ class CDRom {
     bool m_sectorReadSinceSeek = false;
     // The same for data and audio, and whether or not the drive has stopped since. For the drive status window.
     bool m_pastSector = false;
+    // The last sector known to have gone below the head, and when. It gives the angle of the disc at any time after.
+    uint32_t m_headPosition = 0;
+    uint64_t m_headCycle = 0;
     bool m_scexCountersReset = false;
     CDRomUnlock m_unlock;
     bool m_dataRequested = false;
