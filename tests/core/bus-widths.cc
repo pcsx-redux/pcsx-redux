@@ -1,5 +1,5 @@
 /***************************************************************************
- *   Copyright (C) 2026 PCSX-Redux authors                                 *
+ *   Copyright (C) 2027 PCSX-Redux authors                                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -252,6 +252,21 @@ TEST_F(BusWidths, LoadsFromTheROM) {
             EXPECT_EQ(load(c_accesses[i], 0xbfc00108) & mask, c_expected[s][i]) << s << ' ' << i;
         }
     }
+}
+
+// Past the end of the window, no load has an answer.
+TEST_F(BusWidths, LoadsFromPastTheROM) {
+    for (unsigned s = 0; s < 4; s++) {
+        mem().write32(0xbf801010, setup(0x0010243f, s));
+        for (const auto& access : c_accesses) {
+            for (const bool past : {false, true}) {
+                m_emulator->m_cpu->m_busErrorTaken = false;
+                load(access, past ? 0xbfc10000 : 0xbfc0fffc);
+                EXPECT_EQ(m_emulator->m_cpu->m_busErrorTaken, past) << s << ' ' << (&access - c_accesses);
+            }
+        }
+    }
+    m_emulator->m_cpu->m_busErrorTaken = false;
 }
 
 TEST_F(BusWidths, LoadsFromTheSPU) {

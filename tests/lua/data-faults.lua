@@ -98,6 +98,12 @@ for _, address in ipairs { 0xbfc40000, 0x9fc7fffc } do
     end
 end
 
+-- On a 16-bit bus without auto increment, a word from the ROM is its first byte twice. The store that sets this is in
+-- the same block as the load.
+for _, loaded in ipairs { false, true } do
+    cases[#cases + 1] = { op = 'lw', address = 0xbfc00000, loaded = loaded, romWindow = 0x0013143f, answers = true }
+end
+
 local scratchpadCases = 0
 local function buildCase(n, case)
     local slot, record = FIRST + n * SLOT, RECORDS + 0x100 + n * RECORD
@@ -171,6 +177,9 @@ local function checkCase(n, case)
     local expected
     if case.answers then
         expected = { ran = 1, traps = 0, v0 = case.segment and (loads[case.op] or OLD) }
+        if case.romWindow then
+            expected.v0 = 0xff00ff00 + PCSX.getMemoryAsFile():readU8At(0x1fc00000) * 0x10001
+        end
         if case.segment == 0x1f800000 then
             actual.memory = scratchpad[(case.address - 0x1f800000) / 4]
         else

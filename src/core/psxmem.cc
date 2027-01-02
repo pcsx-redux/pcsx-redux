@@ -747,7 +747,8 @@ uint32_t PCSX::Memory::read32Masked(uint32_t address, uint32_t byteMask) {
         return g_emulator->m_hw->readBytes(address, byteMask);
     }
     if ((byteMask != 0) && (byteMask != 0xf) && (((address >> 16) & 0x1fc0) == 0x1fc0) &&
-        (m_readLUT[address >> 16] != nullptr) && romBusChanged() && !isolatedLoad(address)) [[unlikely]] {
+        (m_readLUT[address >> 16] != nullptr) && romBusChanged() && !isolatedLoad(address) &&
+        !decodesBusError(address)) [[unlikely]] {
         g_emulator->m_cpu->m_regs.cycle += g_emulator->m_cpu->m_accessCycles;
         if (m_sandbox && sandboxBlocks(address)) return 0;
         const unsigned first = std::countr_zero(byteMask);
