@@ -22,6 +22,7 @@
 // and compares isInside() over all of VRAM against the pixels the soft renderer changed.
 
 #include <stdint.h>
+#include <string.h>
 
 #include <algorithm>
 #include <initializer_list>
@@ -61,6 +62,7 @@ class GPULoggerHitTest : public ::testing::Test {
         PCSX::g_emulator = m_emulator.get();
         m_emulator->m_cpu = PCSX::Cpus::Interpreted();
         ASSERT_NE(m_emulator->m_cpu, nullptr);
+        memset(&m_emulator->m_cpu->m_regs, 0, sizeof(m_emulator->m_cpu->m_regs));
         m_emulator->m_gpu = PCSX::GPU::getSoft();
         ASSERT_EQ(gpu()->init(nullptr), 0);
         gp0({0xe3000000, 0xe4000000 | (511 << 10) | 1023, 0xe5000000});
