@@ -207,13 +207,29 @@ bool DynaRecCPU::ownsItsLines(uint32_t index, bool overwritten) {
     return true;
 }
 
+void DynaRecCPU::dropStaleBlocks(uint32_t line) {
+    std::erase_if(m_staleBlocks, [this, line](const auto& stale) {
+        const uint32_t start = stale.first * 4;
+        if ((line < (start & ~15)) || (line >= start + m_blockWords[stale.first] * 4)) return false;
+        // Something else is there when the address was compiled again since.
+        auto& block = m_ramBlocks[stale.first];
+        if (block == m_enterStaleBlock) block = m_uncompiledBlock;
+        return true;
+    });
+}
+
 // Something wrote to the start of this block.
 void DynaRecCPU::invalidateBlock(uint32_t index) {
     DynarecCallback& block = m_ramBlocks[index];
     if ((block == m_uncompiledBlock) || (block == m_enterStaleBlock)) return;
     if (ownsItsLines(index, false)) {
         const uint32_t end = (index + m_blockWords[index]) * 4;
-        for (uint32_t line = index * 4 & ~15; line < end; line += 16) m_lineOwners[(line >> 4) & 0xff] |= OVERWRITTEN;
+        for (uint32_t line = index * 4 & ~15; line < end; line += 16) {
+            uint32_t& owner = m_lineOwners[(line >> 4) & 0xff];
+            // Without the bit, the line has been filled again since older blocks in it were set aside.
+            if (!(owner & OVERWRITTEN)) dropStaleBlocks(line);
+            owner |= OVERWRITTEN;
+        }
         m_staleBlocks[index] = block;
         block = m_enterStaleBlock;
     } else {
@@ -820,6 +836,14 @@ void DynaRecCPU::handleLinking(DynarecCallback* block) {
             return;
         }
         m_links[block] = nextBlockPointer;
+
+        // Events that are due go first, and the interrupts they raise.
+        gen.mov(rcx, qword[contextPointer + CYCLE_OFFSET]);
+        gen.cmp(rcx, qword[contextPointer + ((uintptr_t)&m_regs.lowestTarget - (uintptr_t)this)]);
+        gen.jae((void*)m_returnFromBlock);
+        loadAddress(rax, &PCSX::g_emulator->m_counters->m_psxNextCounter);
+        gen.cmp(rcx, qword[rax]);
+        gen.jae((void*)m_returnFromBlock);
 
         if (!compiled) {  // If the next block hasn't been compiled yet
             // Check that the block hasn't been invalidated/moved

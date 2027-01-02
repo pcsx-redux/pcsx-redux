@@ -154,6 +154,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     DynarecCallback m_enterStaleBlock;
     bool ownsItsLines(uint32_t index, bool overwritten);
     void invalidateBlock(uint32_t index);
+    void dropStaleBlocks(uint32_t line);
     DynarecCallback enterStaleBlock();
     void forgetLines();
 

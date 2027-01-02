@@ -30,6 +30,7 @@ SOFTWARE.
 #include "support/uvfile.h"
 
 #include <curl/curl.h>
+#include <stdlib.h>
 #include <uv.h>
 #include <zlib.h>
 
@@ -97,6 +98,12 @@ void PCSX::UvThreadOp::startThread() {
     if (s_threadRunning) throw std::runtime_error("UV thread already running");
     std::promise<void> barrier;
     auto f = barrier.get_future();
+#ifdef __linux__
+    // Before 1.49, libuv hands file operations to a kernel thread through io_uring, and can miss that the
+    // thread went to sleep. The operation then waits for the next one, which never comes when something waits
+    // for its result. https://github.com/libuv/libuv/issues/5408
+    setenv("UV_USE_IO_URING", "0", 0);
+#endif
     s_threadRunning = true;
     s_uvThread = std::thread([barrier = std::move(barrier)]() mutable -> void {
         if (curl_global_init(CURL_GLOBAL_ALL)) {

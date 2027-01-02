@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { startChrome } from './page.mjs';
 
 const programs = process.argv.length > 4 ? process.argv.slice(4) : [
-  'cop-branch', 'cpu', 'dcache', 'irq-branch-slot', 'isc-const', 'lwl-cases', 'gte', 'gte-write-to-use', 'libc', 'memcpy',
-  'memset', 'timers',
+  'cop-branch', 'cpu', 'dcache', 'irq-branch-slot', 'irq-loop', 'isc-const', 'lwl-cases', 'gte', 'gte-write-to-use', 'libc',
+  'memcpy', 'memset', 'timers',
   // For the software GPU, which draws on a thread of its own.
   'gpu-async-stress', 'gpu-vram-move',
 ];
