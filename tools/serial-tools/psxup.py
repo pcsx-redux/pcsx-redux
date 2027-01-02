@@ -11,8 +11,11 @@ Transfer phase (inside SEXE handler, no echo):
   3. Send 2048-byte PS-EXE header (discarded by Unirom)
   4. Send 16 bytes metadata: jumpAddr(4) + writeAddr(4) + size(4) + checksum(4)
   5. Send data in 2048-byte chunks
-     For V2: after each chunk, Unirom sends "CHEK", we send chunk checksum (4 bytes),
-     Unirom sends "MORE" (ok) or "ERR!" (retry)
+     For V2 and V3: after each chunk, Unirom sends "CHEK", we send the chunk checksum
+     (4 bytes), Unirom sends "MORE" (ok) or "ERR!" (send the same chunk again)
+
+Newer versions of Unirom offer "OKV3" in place of "OKV2", answered with "UPV3". Its
+checksums are djb2 hashes instead of sums.
 
 After transfer: Unirom calls UnloadMe() and jumps to jumpAddr.
 
@@ -34,6 +37,7 @@ import time
 import serial
 
 CHUNK_SIZE = 2048
+MAX_TRIES = 10
 
 OKAY = b'OKAY'
 NOPE = b'NOPE'
@@ -83,9 +87,14 @@ def read_until_token(ser, tokens, timeout=10):
     return None, buf, b''
 
 
-def calculate_checksum(data):
-    """Simple byte sum checksum (protocol V2)."""
-    return sum(data) & 0xFFFFFFFF
+def calculate_checksum(data, protocol=2):
+    """The sum of the bytes, or their djb2 hash (the xor variant) for protocol V3."""
+    if protocol < 3:
+        return sum(data) & 0xFFFFFFFF
+    checksum = 5381
+    for b in data:
+        checksum = ((checksum * 33) ^ b) & 0xFFFFFFFF
+    return checksum
 
 
 def log(msg):
@@ -198,7 +207,8 @@ class PCDrv:
 
     def open(self, name, flags):
         path = self._resolve(name)
-        fobj = open(path, 'r+b' if (flags & 1) else 'rb')
+        # 0 is for reading, 1 for writing, 2 for both.
+        fobj = open(path, 'r+b' if flags else 'rb')
         fd = self._alloc(fobj)
         log(f'[pcdrv] open {name!r} flags 0x{flags:x} -> fd {fd}')
         return fd
@@ -312,7 +322,8 @@ def handle_pcdrv_op(ser, reader, pcdrv):
             ser.write(OKAY + p32(r))
             ser.flush()
         elif operand == PC_SEEK:
-            pos = pcdrv.seek(a1, a2, a3)
+            offset = a2 - 0x100000000 if a2 & 0x80000000 else a2
+            pos = pcdrv.seek(a1, offset, a3)
             ser.write(OKAY + p32(pos))
             ser.flush()
         else:
@@ -360,9 +371,9 @@ def kd_dump(ser, reader, addr, size, timeout=2):
     ser.flush()
     data = reader.read_exact(size, timeout)
     checksum = reader.read_u32(timeout)
-    if (sum(data) & 0xFFFFFFFF) != checksum:
+    if checksum not in (calculate_checksum(data), calculate_checksum(data, 3)):
         log(f"[!] DUMP@0x{addr:08x}: checksum {checksum:#010x} != "
-            f"{sum(data) & 0xFFFFFFFF:#010x} (continuing)")
+            f"{calculate_checksum(data):#010x} (continuing)")
     return data
 
 
@@ -485,7 +496,7 @@ def upload_exe(port, filepath, baud=115200, pcdrv_base=None):
     jump_addr = struct.unpack_from('<I', data, 0x10)[0]
     base_addr = struct.unpack_from('<I', data, 0x18)[0]
     data_size = len(data) - 0x800
-    checksum = calculate_checksum(data[0x800:])
+    checksum = calculate_checksum(data[0x800:], protocol)
 
     log(f"[*] Upload: {data_size} bytes -> 0x{base_addr:08X}, jump 0x{jump_addr:08X}")
 
@@ -525,27 +536,37 @@ def upload_exe(port, filepath, baud=115200, pcdrv_base=None):
         chunk = data[i:chunk_end]
         chunk_num += 1
 
-        ser.write(bytes(chunk))
-        ser.flush()
+        for _ in range(MAX_TRIES):
+            ser.write(bytes(chunk))
+            ser.flush()
+            if protocol < 2:
+                break
 
-        if protocol >= 2:
             tok, pre, post = read_until_token(ser, [b'CHEK'], timeout=10)
-            if tok != b'CHEK':
+            if tok is None:
                 log(f"[!] Chunk {chunk_num}/{num_data_chunks}: CHEK timeout")
-                errors += 1
-                continue
+                ser.close()
+                return False
             stash_program_bytes(pre, post)
 
-            chunk_sum = calculate_checksum(chunk)
-            ser.write(struct.pack('<I', chunk_sum))
+            ser.write(struct.pack('<I', calculate_checksum(chunk, protocol)))
 
-            tok2, pre2, post2 = read_until_token(ser, [b'MORE', b'ERR!'], timeout=10)
-            if tok2 == b'ERR!':
-                log(f"[!] Chunk {chunk_num}/{num_data_chunks}: checksum error")
-                errors += 1
-            stash_program_bytes(pre2, post2)
+            tok, pre, post = read_until_token(ser, [b'MORE', b'ERR!'], timeout=10)
+            if tok is None:
+                log(f"[!] Chunk {chunk_num}/{num_data_chunks}: no answer to the checksum")
+                ser.close()
+                return False
+            stash_program_bytes(pre, post)
+            if tok == b'MORE':
+                break
+            log(f"[!] Chunk {chunk_num}/{num_data_chunks}: checksum error, sending it again")
+            errors += 1
+        else:
+            log(f"[!] Chunk {chunk_num}/{num_data_chunks}: giving up after {MAX_TRIES} tries")
+            ser.close()
+            return False
 
-    log(f"[*] Uploaded {chunk_num} chunks, {errors} errors. Executing.")
+    log(f"[*] Uploaded {chunk_num} chunks, {errors} sent again. Executing.")
 
     # === Read program output (serving PCDRV if enabled) ===
     pcdrv = None
