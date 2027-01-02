@@ -55,7 +55,7 @@ class Unirom:
                 self.damage.remove(index)
                 chunk[5] ^= 0xff
             self.out += b'CHEK'
-            if struct.unpack('<I', (yield 4))[0] == self.checksum(chunk):
+            if struct.unpack('<I', (yield 4))[0] == byte_sum(chunk):
                 self.memory += chunk
                 self.out += b'MORE'
             else:
