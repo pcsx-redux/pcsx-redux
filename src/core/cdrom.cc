@@ -647,6 +647,15 @@ class CDRomImpl final : public PCSX::CDRom {
         }
     }
 
+    // The read bit replaces the seek bit 2.4 to 4.7ms before the first sector comes (SCPH-7001 and SCPH-9002).
+    bool findsSector() const {
+        const auto &regs = PCSX::g_emulator->m_cpu->m_regs;
+        const unsigned read = static_cast<unsigned>(PCSX::Schedule::CDREAD);
+        return (m_readingState == ReadingState::Reading) && (m_readingType != ReadingType::Play) &&
+               (regs.scheduleMask & (1 << read)) &&
+               (regs.scheduleTargets[read] < (regs.cycle + PCSX::psxRegisters::durationToCycles(3ms)));
+    }
+
     uint8_t getStatus(bool resetLid = false) {
         bool lidOpen = isLidOpen();
         const bool spinning = isSpinning();
@@ -661,7 +670,7 @@ class CDRomImpl final : public PCSX::CDRom {
                 v567 = 0x20;
                 break;
             case Status::Seeking:
-                v567 = 0x40;
+                v567 = findsSector() ? 0x20 : 0x40;
                 break;
             case Status::PlayingCDDA:
                 v567 = 0x80;
@@ -1278,7 +1287,9 @@ class CDRomImpl final : public PCSX::CDRom {
     static constexpr double c_turnSlope = 0.00121;
     static double sectorsPerTurn(uint32_t lba) { return std::sqrt(c_turnBase + c_turnSlope * lba); }
     // The turns of the spiral from the start of the disc to a sector.
-    static double turnsBefore(uint32_t lba) { return 2.0 / c_turnSlope * (sectorsPerTurn(lba) - std::sqrt(c_turnBase)); }
+    static double turnsBefore(uint32_t lba) {
+        return 2.0 / c_turnSlope * (sectorsPerTurn(lba) - std::sqrt(c_turnBase));
+    }
 
     std::chrono::nanoseconds sectorPeriod() const { return m_speed == Speed::Simple ? 13333us : 6666us; }
 
@@ -1288,11 +1299,16 @@ class CDRomImpl final : public PCSX::CDRom {
         m_headCycle = PCSX::g_emulator->m_cpu->m_regs.cycle;
     }
 
+    // SeekL completes this many sectors before its target, and a read from there gives the target that much later: 26ms
+    // at single speed, 12.5ms at double speed, and whole turns of the disc after that, for over a second. SCPH-7001 and
+    // SCPH-9002.
+    static constexpr uint32_t c_sectorsBeforeSeekL = 2;
+
     // From a ReadN sent that many cycles ago to its first sector. Measured on a SCPH-7001 and a SCPH-9002 by nugget's
     // tests/cdrom/cd-seek-time, TURN rows, to 1/20 of a sector: a read of a sector that is about to come, less than
-    // a turn ahead, just goes on. Any other waits for the disc to bring the sector round. One that comes by too early is
-    // taken a turn later, and one that comes by while the head is settling two turns later. For the longer
-    // jumps, the time the head needs is a rough number: 3 us a sector.
+    // a turn ahead, just goes on. Any other waits for the disc to bring the sector round. One that comes by too early
+    // is taken a turn later, and one that comes by while the head is settling two turns later. For the longer jumps,
+    // the time the head needs is a rough number: 3 us a sector.
     std::chrono::nanoseconds firstSectorDelay(uint32_t sent = 0) {
         const auto &regs = PCSX::g_emulator->m_cpu->m_regs;
         const bool simple = m_speed == Speed::Simple;
@@ -1310,7 +1326,10 @@ class CDRomImpl final : public PCSX::CDRom {
         double turns = turnsBefore(to) - turnsBefore(m_headPosition) -
                        (since + travel) / (sectorsPerTurn(m_headPosition) * period);
         double ahead = (turns - std::floor(turns)) * turn;
-        if (ahead < (simple ? 27e6 : 20e6)) {
+        if (to == m_headPosition + c_sectorsBeforeSeekL) {
+            // The head stays there after a SeekL, and has nothing to settle from.
+            if (ahead < (simple ? 9.5e6 : 6e6)) ahead += turn;
+        } else if (ahead < (simple ? 27e6 : 20e6)) {
             ahead += turn;
         } else if (ahead < (simple ? 64.5e6 : 41.5e6)) {
             ahead += turn * 2;
@@ -2111,7 +2130,13 @@ class CDRomImpl final : public PCSX::CDRom {
             return true;
         }
         if (m_status == Status::Seeking) return false;
-        auto seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, type);
+        std::chrono::nanoseconds seekDelay = computeSeekDelay(m_currentPosition, m_seekPosition, type);
+        const int32_t distance = int32_t(m_seekPosition.toLBA()) - int32_t(m_headPosition);
+        if ((type == SeekType::DATA) && (std::abs(distance) <= 40) && reachesSector(m_seekPosition)) {
+            // Only the disc has to come round: 43 to 50ms for one sector back at double speed.
+            seekDelay =
+                std::max<std::chrono::nanoseconds>(firstSectorDelay() - sectorPeriod() * c_sectorsBeforeSeekL, 1ms);
+        }
         if (m_speedChanged) {
             m_speedChanged = false;
             seekDelay += 650ms;
@@ -2126,7 +2151,7 @@ class CDRomImpl final : public PCSX::CDRom {
         if (stillSeeking(start, SeekType::DATA)) return true;
         m_status = Status::Idle;
         m_currentPosition = m_seekPosition;
-        headPasses(m_currentPosition);
+        headPasses(m_currentPosition - PCSX::IEC60908b::MSF{c_sectorsBeforeSeekL});
         m_sectorReadSinceSeek = false;
         m_pastSector = false;
         unsigned track = m_iso->getTrack(m_seekPosition);
