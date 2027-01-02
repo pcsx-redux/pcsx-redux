@@ -211,7 +211,9 @@ void DynaRecCPU::dropStaleBlocks(uint32_t line) {
     std::erase_if(m_staleBlocks, [this, line](const auto& stale) {
         const uint32_t start = stale.first * 4;
         if ((line < (start & ~15)) || (line >= start + m_blockWords[stale.first] * 4)) return false;
-        m_ramBlocks[stale.first] = m_uncompiledBlock;
+        // Something else is there when the address was compiled again since.
+        auto& block = m_ramBlocks[stale.first];
+        if (block == m_enterStaleBlock) block = m_uncompiledBlock;
         return true;
     });
 }
