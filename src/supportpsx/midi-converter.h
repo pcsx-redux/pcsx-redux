@@ -331,7 +331,12 @@ inline void MidiFile::parseTrack(PCSX::IO<PCSX::File> track) {
                 ev.textData = track->readString(metaLen);
                 events.push_back(ev);
             } else if (metaType == MIDI_META_END_OF_TRACK) {
-                // End of track
+                // The song is as long as its longest track, rests at the end included.
+                MidiEvent ev = {};
+                ev.absoluteTick = absTick;
+                ev.type = MIDI_META;
+                ev.data1 = MIDI_META_END_OF_TRACK;
+                events.push_back(ev);
                 break;
             } else {
                 track->skip(metaLen);
@@ -533,6 +538,20 @@ inline bool vabCenterShift(uint32_t sampleRate, int rootKey, int transpose, int 
     if (fineTuneCents < -128) fineTuneCents = -128;
     if (fineTuneCents > 127) fineTuneCents = 127;
     return exact;
+}
+
+// What a region's initial attenuation leaves of the volume, 0 to 1. The SoundFont has it in
+// centibels, and tsf stores a hundredth of that. The Sound Blaster cards only apply 40% of it, and
+// banks are made to sound right that way: the piano of a General MIDI bank can have 150 here.
+inline float sf2AttenuationGain(const tsf_region* region) {
+    const float centibels = region->attenuation * 100.0f * 0.4f;
+    return powf(10.0f, -centibels / 200.0f);
+}
+
+// The cents to add to a region's tuning when it plays this note, for a scale tuning other than the
+// usual 100 cents per key. With 0, every key plays the sample at the pitch of its root key.
+inline int keytrackCents(const tsf_region* region, int note) {
+    return (note - (int)region->pitch_keycenter) * (region->pitch_keytrack - 100);
 }
 
 // How alignLoop will rebuild a loop of loopLen samples on blocks of blockSize samples: the unroll
