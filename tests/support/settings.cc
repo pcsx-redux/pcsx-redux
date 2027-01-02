@@ -95,7 +95,8 @@ TEST(Settings, ColorFromLua) {
     L.close();
 }
 
-// A path holds whatever bytes the file system has: this one is in Shift JIS.
+// A path holds whatever bytes the file system has: this one is in Shift JIS. Windows has UTF-16 there.
+#ifndef _WIN32
 TEST(Settings, PathThatIsNotUtf8IsSaved) {
     typedef SettingPath<TYPESTRING("Path")> Path;
     Settings<Show, Path> settings;
@@ -107,3 +108,4 @@ TEST(Settings, PathThatIsNotUtf8IsSaved) {
     EXPECT_EQ(loaded["Show"], false);
     EXPECT_EQ(loaded["Path"].get<std::string>().substr(0, 7), "/games/");
 }
+#endif
