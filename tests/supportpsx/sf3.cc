@@ -385,6 +385,10 @@ TEST(MidiConverterFit, VabFitSkipsSamplesWhoseCenterOverflows) {
     EXPECT_TRUE(
         PCSX::MidiConverter::pickFitCandidate(&low.font, sampleMap, samples, decimate, true, key, factor, share));
     EXPECT_EQ(factor, 2);
+    // Not if one of its keys plays it 58 semitones lower than the key itself.
+    samples[0].keytrackTune = -5800;
+    EXPECT_FALSE(
+        PCSX::MidiConverter::pickFitCandidate(&low.font, sampleMap, samples, decimate, true, key, factor, share));
 }
 
 // Review finding 5: midi2spd uploads the sample body padded to 64 bytes and refuses the song when
@@ -466,7 +470,8 @@ TEST(MidiConverterFit, HighBandShareIgnoresThePostLoopTail) {
     EXPECT_NEAR(sa, sb, 1e-9) << "post-loop tail moved the score from " << sa << " to " << sb;
 }
 
-// MidiFile is tested here too: midi-converter.h builds TinySoundFont, so only one file of the tests can include it.
+// MidiFile is tested here too: midi-converter.h builds TinySoundFont, so a second file of the tests can only include
+// it with TSF_STATIC.
 
 // A format 0 file with the given division, one tempo event of the given value, one note, and the end of the track.
 static bool parseMidi(PCSX::MidiConverter::MidiFile& midi, uint16_t division, uint32_t tempo) {
@@ -486,7 +491,7 @@ TEST(MidiFile, TicksPerQuarterNote) {
     PCSX::MidiConverter::MidiFile midi;
     ASSERT_TRUE(parseMidi(midi, 480, 600000));
     EXPECT_EQ(midi.tpqn, 480);
-    ASSERT_EQ(midi.events.size(), 3u);
+    ASSERT_EQ(midi.events.size(), 4u);
     EXPECT_EQ(midi.events[0].data1, PCSX::MidiConverter::MIDI_META_TEMPO);
     EXPECT_EQ(midi.events[0].tempo, 600000u);
 }
@@ -504,6 +509,6 @@ TEST(MidiFile, RefusesZeroDivision) {
 TEST(MidiFile, IgnoresZeroTempo) {
     PCSX::MidiConverter::MidiFile midi;
     ASSERT_TRUE(parseMidi(midi, 480, 0));
-    ASSERT_EQ(midi.events.size(), 2u);
+    ASSERT_EQ(midi.events.size(), 3u);
     EXPECT_EQ(midi.events[0].type, PCSX::MidiConverter::MIDI_NOTE_ON);
 }

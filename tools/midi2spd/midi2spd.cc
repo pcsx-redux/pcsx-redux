@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,14 +50,15 @@ struct VoiceSlot {
     uint8_t velocity;
     uint32_t startTick;
     int exclusiveGroup;  // SF2 exclusive group (0 = none)
+    int presetIndex;     // the preset the group is in
     // Per-voice pitch state for pitch bend
-    int baseMidiNote;      // the MIDI note being played
-    uint32_t sampleRate;   // sample rate of the assigned sample
-    int rootKey;           // root key of the assigned sample
-    int transpose;         // SF2 transpose
-    int tuneCents;         // SF2 fine tune
-    float sf2Pan;          // SF2 region pan (-0.5 to +0.5)
-    float sf2Attenuation;  // SF2 initial attenuation (centibels)
+    int baseMidiNote;     // the MIDI note being played
+    uint32_t sampleRate;  // sample rate of the assigned sample
+    int rootKey;          // root key of the assigned sample
+    int transpose;        // SF2 transpose
+    int tuneCents;        // SF2 fine tune
+    float sf2Pan;         // SF2 region pan (-0.5 to +0.5)
+    float sf2Gain;        // what the SF2 initial attenuation leaves of the volume
 };
 
 struct VoiceAllocator {
@@ -117,12 +119,12 @@ struct VoiceAllocator {
         return bestVoice;
     }
 
-    // Kill all active voices in a given exclusive group, returning bitmask of killed voices
-    uint32_t killExclusiveGroup(int group) {
+    // Kill all active voices in a given exclusive group of a preset, returning bitmask of killed voices
+    uint32_t killExclusiveGroup(int presetIndex, int group) {
         if (group == 0) return 0;
         uint32_t mask = 0;
         for (unsigned i = 0; i < maxVoices; i++) {
-            if (voices[i].active && voices[i].exclusiveGroup == group) {
+            if (voices[i].active && voices[i].presetIndex == presetIndex && voices[i].exclusiveGroup == group) {
                 voices[i].active = false;
                 voices[i].sustainHeld = false;
                 mask |= (1 << i);
@@ -244,6 +246,9 @@ struct MacroDef {
     std::vector<RegWrite> writes;  // offsets are voice-0-relative
 };
 
+// The player drops the macros past this many.
+static constexpr size_t MAX_MACROS = 256;
+
 // Key for deduplicating macros: the set of register values they write
 struct MacroKey {
     uint16_t adsrLo;
@@ -312,21 +317,13 @@ static int combinePan(int midiPan, float sf2Pan) {
 }
 
 // Compute left and right volume from velocity, channel state, and optional SF2 region pan.
-// sf2Pan is the region's pan value (-0.5 to +0.5), sf2Attenuation is in centibels (0 = none).
+// sf2Pan is the region's pan value (-0.5 to +0.5), sf2Gain is what its attenuation leaves of the volume.
 static void computeVolumes(int velocity, uint8_t chanVolume, uint8_t chanExpression, int pan, float sf2Pan,
-                           float sf2Attenuation, uint16_t& volL, uint16_t& volR) {
+                           float sf2Gain, uint16_t& volL, uint16_t& volR) {
     // Apply GM velocity curve
     int vel = velocityCurve(velocity);
 
-    // Apply SF2 initial attenuation (centibels, 0 = full volume, higher = quieter)
-    // Convert to a gain multiplier: gain = 10^(-attenuation_cB / 200)
-    float attnGain = 1.0f;
-    if (sf2Attenuation > 0.0f) {
-        attnGain = powf(10.0f, -sf2Attenuation / 200.0f);
-        if (attnGain < 0.0f) attnGain = 0.0f;
-    }
-
-    int vol = (int)(vel * chanVolume * chanExpression * attnGain) / (127 * 127);
+    int vol = (int)(vel * chanVolume * chanExpression * sf2Gain) / (127 * 127);
 
     // Combine MIDI pan with SF2 region pan
     int effectivePan = combinePan(pan, sf2Pan);
@@ -399,17 +396,15 @@ struct ChannelState {
           rpnMSB(0x7F),
           rpnLSB(0x7F) {}
 
+    // CC#121, as the MIDI Association's RP-015 has it: volume, pan, the effect sends, program,
+    // bank and the pitch bend range stay.
     void reset() {
-        volume = 100;
-        pan = 64;
         expression = 127;
         pitchBend = 0;
         sustainOn = false;
         modulation = 0;
-        reverbSend = 40;
         rpnMSB = 0x7F;
         rpnLSB = 0x7F;
-        // Note: program and bank are NOT reset by CC#121
     }
 };
 
@@ -433,11 +428,13 @@ struct ConvertContext {
     std::vector<MacroDef> macroDefs;
     std::map<MacroKey, uint16_t> macroMap;  // key -> macro index
 
-    uint16_t getOrCreateMacro(uint16_t adsrLo, uint16_t adsrHi, uint16_t sampleStart8) {
+    // Nothing once the player has no room for another macro.
+    std::optional<uint16_t> getOrCreateMacro(uint16_t adsrLo, uint16_t adsrHi, uint16_t sampleStart8) {
         MacroKey key = {adsrLo, adsrHi, sampleStart8};
         auto it = macroMap.find(key);
         if (it != macroMap.end()) return it->second;
 
+        if (macroDefs.size() >= MAX_MACROS) return {};
         uint16_t idx = (uint16_t)macroDefs.size();
         MacroDef macro;
         // Voice-0-relative offsets
@@ -537,13 +534,25 @@ void ConvertContext::generateStream() {
         return (uint32_t)(ticksPerSec * 65536.0);  // 16.16 fixed point
     };
 
-    // Emit initial tick rate
-    {
+    auto emitTickRate = [&]() {
         StreamEvent ev;
         ev.type = StreamEvent::TICK_RATE;
         ev.tickRate = computeTickRate();
         stream.push_back(ev);
-    }
+    };
+
+    // The player comes back here from the end of the song, with the tick rate and the registers
+    // it has there: what follows can't rely on any of them.
+    auto emitLoopPoint = [&]() {
+        StreamEvent ev;
+        ev.type = StreamEvent::LOOP_POINT;
+        stream.push_back(ev);
+        emitTickRate();
+        initRegCache();
+        loopPointEmitted = true;
+    };
+
+    emitTickRate();
 
     // Emit reverb setup registers if a reverb preset is active
     uint32_t reverbOnMask = 0;  // per-voice reverb enable bitmask
@@ -580,18 +589,23 @@ void ConvertContext::generateStream() {
     }
 
     // If no loop marker found, emit loop point at start
-    if (loopPointTick < 0) {
-        StreamEvent ev;
-        ev.type = StreamEvent::LOOP_POINT;
-        stream.push_back(ev);
-        loopPointEmitted = true;
-    }
+    if (loopPointTick < 0) emitLoopPoint();
 
     // Tick-level accumulation
     StreamEvent tickRegs;
     tickRegs.type = StreamEvent::REG_WRITES;
     uint32_t tickKeyOn = 0;
     uint32_t tickKeyOff = 0;
+
+    // The key offs of a tick are written before its key ons, so a voice only gets the last one.
+    auto keyOff = [&](uint32_t mask) {
+        tickKeyOn &= ~mask;
+        tickKeyOff |= mask;
+    };
+    auto keyOn = [&](uint32_t mask) {
+        tickKeyOff &= ~mask;
+        tickKeyOn |= mask;
+    };
 
     auto flushTick = [&](uint32_t waitTicks) {
         bool hasContent = tickKeyOff || !tickRegs.writes.empty() || tickKeyOn || waitTicks;
@@ -640,7 +654,7 @@ void ConvertContext::generateStream() {
             if (slot.active && slot.midiChannel == ch) {
                 uint16_t volL, volR;
                 computeVolumes(slot.velocity, chanState.volume, chanState.expression, chanState.pan, slot.sf2Pan,
-                               slot.sf2Attenuation, volL, volR);
+                               slot.sf2Gain, volL, volR);
                 cachedWrite(tickRegs, (uint16_t)SPU_VOL_LEFT(v), volL);
                 cachedWrite(tickRegs, (uint16_t)SPU_VOL_RIGHT(v), volR);
             }
@@ -726,12 +740,7 @@ void ConvertContext::generateStream() {
         }
 
         // Check if we need to emit the loop point at this tick
-        if (!loopPointEmitted && loopPointTick >= 0 && (int32_t)mev.absoluteTick >= loopPointTick) {
-            StreamEvent ev;
-            ev.type = StreamEvent::LOOP_POINT;
-            stream.push_back(ev);
-            loopPointEmitted = true;
-        }
+        if (!loopPointEmitted && loopPointTick >= 0 && (int32_t)mev.absoluteTick >= loopPointTick) emitLoopPoint();
 
         if (mev.type == MIDI_META && mev.data1 == MIDI_META_TEMPO) {
             // Bank the seconds elapsed under the old tempo before switching, so the vibrato LFO
@@ -740,10 +749,7 @@ void ConvertContext::generateStream() {
             accumulatedSeconds += (double)(mev.absoluteTick - lastTempoTick) / oldTicksPerSec;
             lastTempoTick = mev.absoluteTick;
             currentTempo = mev.tempo;
-            StreamEvent ev;
-            ev.type = StreamEvent::TICK_RATE;
-            ev.tickRate = computeTickRate();
-            stream.push_back(ev);
+            emitTickRate();
             continue;
         }
 
@@ -797,8 +803,7 @@ void ConvertContext::generateStream() {
                     } else {
                         // Sustain off: release all held voices on this channel
                         chanState.sustainOn = false;
-                        uint32_t releasedMask = allocator.releaseSustainedVoices(mev.channel);
-                        tickKeyOff |= releasedMask;
+                        keyOff(allocator.releaseSustainedVoices(mev.channel));
                     }
                     break;
 
@@ -827,7 +832,7 @@ void ConvertContext::generateStream() {
                     // Kill all active voices on this channel
                     for (unsigned v = 0; v < maxVoices; v++) {
                         if (allocator.voices[v].active && allocator.voices[v].midiChannel == mev.channel) {
-                            tickKeyOff |= (1 << v);
+                            keyOff(1 << v);
                             allocator.release((int)v);
                         }
                     }
@@ -838,6 +843,7 @@ void ConvertContext::generateStream() {
 
                 case MIDI_CC_RESET_ALL:
                     chanState.reset();
+                    keyOff(allocator.releaseSustainedVoices(mev.channel));
                     updateChannelVolumes(mev.channel);
                     updateChannelPitch(mev.channel);
                     break;
@@ -882,8 +888,7 @@ void ConvertContext::generateStream() {
             // Check all regions since different layers may belong to different groups.
             for (auto* region : regions) {
                 if (region->group != 0) {
-                    uint32_t killedMask = allocator.killExclusiveGroup((int)region->group);
-                    tickKeyOff |= killedMask;
+                    keyOff(allocator.killExclusiveGroup(presetIndex, (int)region->group));
                 }
             }
 
@@ -907,30 +912,18 @@ void ConvertContext::generateStream() {
                 slot.tuneCents = sample.tune;
                 slot.exclusiveGroup = (int)region->group;
                 slot.sf2Pan = region->pan;
-                slot.sf2Attenuation = region->attenuation;
+                slot.presetIndex = presetIndex;
+                slot.sf2Gain = sf2AttenuationGain(region);
 
                 uint16_t volL, volR;
                 computeVolumes(velocity, chanState.volume, chanState.expression, chanState.pan, region->pan,
-                               region->attenuation, volL, volR);
+                               slot.sf2Gain, volL, volR);
 
                 // Apply pitch keytrack: default is 100 (cents per key), meaning standard tuning.
-                // Non-100 values scale the pitch deviation from the root key.
-                int tuneCents = sample.tune;
-                int transpose = sample.transpose;
-                if (region->pitch_keytrack != 100) {
-                    // Recompute effective transposition with keytrack scaling
-                    // Standard: each semitone = 100 cents. With keytrack K:
-                    // effective cents from root = (note - rootKey) * K
-                    // We achieve this by adjusting the tune offset
-                    double standardCents = (note - (int)sample.rootKey) * 100.0;
-                    double trackedCents = (note - (int)sample.rootKey) * region->pitch_keytrack;
-                    double correction = trackedCents - standardCents;
-                    tuneCents += (int)correction;
-                    // Update the voice slot too for pitch bend recalculation
-                    slot.tuneCents = tuneCents;
-                }
+                // Other values scale the pitch deviation from the root key.
+                slot.tuneCents += keytrackCents(region, note);
 
-                uint16_t pitch = computeSpuPitch(note, sample.sampleRate, sample.rootKey, transpose, tuneCents,
+                uint16_t pitch = computeSpuPitch(note, slot.sampleRate, slot.rootKey, slot.transpose, slot.tuneCents,
                                                  chanState.pitchBend, chanState.pitchBendRange, modCents);
 
                 uint16_t adsrLo, adsrHi;
@@ -945,9 +938,13 @@ void ConvertContext::generateStream() {
                 if (alIdx < 0x100 && (!regCacheValid[alIdx] || regCache[alIdx] != adsrLo)) needMacro = true;
                 if (ahIdx < 0x100 && (!regCacheValid[ahIdx] || regCache[ahIdx] != adsrHi)) needMacro = true;
 
-                if (needMacro) {
-                    uint16_t macroIdx = getOrCreateMacro(adsrLo, adsrHi, sampleStart8);
-                    tickRegs.writes.push_back({(uint16_t)(MACRO_INVOKE_BASE | macroIdx), (uint16_t)voice});
+                auto macroIdx = needMacro ? getOrCreateMacro(adsrLo, adsrHi, sampleStart8) : std::optional<uint16_t>();
+                if (needMacro && !macroIdx) {
+                    cachedWrite(tickRegs, (uint16_t)SPU_SAMPLE_START(voice), sampleStart8);
+                    cachedWrite(tickRegs, (uint16_t)SPU_ADSR_LO(voice), adsrLo);
+                    cachedWrite(tickRegs, (uint16_t)SPU_ADSR_HI(voice), adsrHi);
+                } else if (needMacro) {
+                    tickRegs.writes.push_back({(uint16_t)(MACRO_INVOKE_BASE | *macroIdx), (uint16_t)voice});
                     if (ssIdx < 0x100) {
                         regCache[ssIdx] = sampleStart8;
                         regCacheValid[ssIdx] = true;
@@ -966,7 +963,7 @@ void ConvertContext::generateStream() {
                 cachedWrite(tickRegs, (uint16_t)SPU_VOL_RIGHT(voice), volR);
                 cachedWrite(tickRegs, (uint16_t)SPU_PITCH(voice), pitch);
 
-                tickKeyOn |= (1 << voice);
+                keyOn(1 << voice);
 
                 // Update reverb enable mask for this voice based on channel CC#91
                 if (reverbPreset > 0 && chanState.reverbSend > 0) {
@@ -994,7 +991,7 @@ void ConvertContext::generateStream() {
                     if (channels[mev.channel].sustainOn) {
                         allocator.holdSustain((int)v);
                     } else {
-                        tickKeyOff |= (1 << v);
+                        keyOff(1 << v);
                         allocator.release((int)v);
                     }
                 }
@@ -1003,15 +1000,16 @@ void ConvertContext::generateStream() {
         }
     }
 
+    // Notes that never end would sound on through the next round of the song.
+    for (unsigned v = 0; v < maxVoices; v++) {
+        if (allocator.voices[v].active) keyOff(1 << v);
+    }
+
     // Flush any remaining events from the last tick
     flushTick(0);
 
     // If loop point was never emitted (loopPointTick past end of song), emit at end
-    if (!loopPointEmitted) {
-        StreamEvent ev;
-        ev.type = StreamEvent::LOOP_POINT;
-        stream.push_back(ev);
-    }
+    if (!loopPointEmitted) emitLoopPoint();
 
     // End of pattern
     {

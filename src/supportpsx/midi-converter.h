@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -127,6 +128,7 @@ struct SpuSample {
     bool hasLoop;
     uint32_t loopStartByte;  // byte offset within ADPCM data where loop starts
     std::vector<uint8_t> adpcmData;
+    std::optional<int> keytrackTune;  // the lowest keytrackCents() of the VAB tones made of it
 };
 
 // Key for deduplicating SF2 samples. Two regions share one SPU sample only when the
@@ -331,7 +333,12 @@ inline void MidiFile::parseTrack(PCSX::IO<PCSX::File> track) {
                 ev.textData = track->readString(metaLen);
                 events.push_back(ev);
             } else if (metaType == MIDI_META_END_OF_TRACK) {
-                // End of track
+                // The song is as long as its longest track, rests at the end included.
+                MidiEvent ev = {};
+                ev.absoluteTick = absTick;
+                ev.type = MIDI_META;
+                ev.data1 = MIDI_META_END_OF_TRACK;
+                events.push_back(ev);
                 break;
             } else {
                 track->skip(metaLen);
@@ -535,6 +542,20 @@ inline bool vabCenterShift(uint32_t sampleRate, int rootKey, int transpose, int 
     return exact;
 }
 
+// What a region's initial attenuation leaves of the volume, 0 to 1. The SoundFont has it in
+// centibels, and tsf stores a hundredth of that. The Sound Blaster cards only apply 40% of it, and
+// banks are made to sound right that way: the piano of a General MIDI bank can have 150 here.
+inline float sf2AttenuationGain(const tsf_region* region) {
+    const float centibels = region->attenuation * 100.0f * 0.4f;
+    return powf(10.0f, -centibels / 200.0f);
+}
+
+// The cents to add to a region's tuning when it plays this note, for a scale tuning other than the
+// usual 100 cents per key. With 0, every key plays the sample at the pitch of its root key.
+inline int keytrackCents(const tsf_region* region, int note) {
+    return (note - (int)region->pitch_keycenter) * (region->pitch_keytrack - 100);
+}
+
 // How alignLoop will rebuild a loop of loopLen samples on blocks of blockSize samples: the unroll
 // count and the block count it picks, and the pitch change in cents that the resampling causes.
 inline double alignLoopPlan(size_t loopLen, size_t blockSize, size_t& bestUnroll, size_t& bestBlocks) {
@@ -558,7 +579,7 @@ inline double alignLoopPlan(size_t loopLen, size_t blockSize, size_t& bestUnroll
 // Fit mode: pick the sample whose next halving (down to a quarter of its rate) loses the least
 // energy above the new Nyquist. Returns false when no sample can be halved again. With vabPitch,
 // a sample is only halved while its VAB center and shift can still hold its pitch, checked with
-// the tuning the halved sample will store.
+// the tuning the halved sample will store and the lowest of its tones.
 inline bool pickFitCandidate(tsf* sf2, const std::map<SampleKey, size_t>& sampleMap,
                              const std::vector<SpuSample>& samples, const std::map<SampleKey, int>& decimate,
                              bool vabPitch, SampleKey& bestKey, int& bestFactor, double& bestShare) {
@@ -572,7 +593,7 @@ inline bool pickFitCandidate(tsf* sf2, const std::map<SampleKey, size_t>& sample
             // and the tuning is the one the halved pass will store: the region tune plus the loop
             // correction alignLoop makes on blocks of 28 * next samples.
             const SpuSample& s = samples[idx];
-            int tune = key.tune;
+            int tune = key.tune + s.keytrackTune.value_or(0);
             if (key.hasLoop) {
                 size_t unroll, blocks;
                 // tsf's loop_end is inclusive.

@@ -24,8 +24,12 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "args/args.hxx"
@@ -149,16 +153,21 @@ static constexpr uint32_t kVabHdrBytes = 32;
 static constexpr uint32_t kProgAtrBytes = 16;
 static constexpr uint32_t kVagAtrBytes = 32;
 
+static constexpr size_t kMaxVags = 254;
+
 // ============================================================================
 // Channel State (minimal - player handles volumes/pitch/sustain)
 // ============================================================================
 
 struct ChannelState {
-    int program;
-    uint8_t bankMSB;
-    uint8_t bankLSB;
-
-    ChannelState() : program(0), bankMSB(0), bankLSB(0) {}
+    int program = 0;
+    uint8_t bankMSB = 0;
+    uint8_t bankLSB = 0;
+    // What the player has for the controllers and the pitch bend, by event type.
+    std::map<uint8_t, uint32_t> controllers = {
+        {PSM_PITCH_BEND, 0}, {PSM_CC_VOLUME, 100},   {PSM_CC_PAN, 64},    {PSM_CC_EXPRESSION, 127},
+        {PSM_CC_SUSTAIN, 0}, {PSM_CC_MODULATION, 0}, {PSM_CC_REVERB, 40},
+    };
 };
 
 // ============================================================================
@@ -167,10 +176,10 @@ struct ChannelState {
 
 using FilePtr = PCSX::IO<PCSX::File>;
 
-struct ProgramBuildInfo {
-    uint8_t toneCount = 0;
-    // Map from region index within the tsf_preset to tone index within this program
-    std::map<int, uint8_t> regionToTone;
+// A tone of the VAB: program and index in it.
+struct ToneIndex {
+    uint8_t program;
+    uint8_t tone;
 };
 
 struct ConvertContext {
@@ -187,9 +196,12 @@ struct ConvertContext {
     ChannelState channels[16];
 
     // VAB building
-    ProgramBuildInfo programBuild[128];
     int numPrograms;
-    std::map<int, uint8_t> presetToProgram;  // tsf preset index -> VAB program index
+    // tsf preset index -> the VAB program its next tone goes to. A preset with more regions than the
+    // 16 tones of a program takes several.
+    std::map<int, uint8_t> presetToProgram;
+    // tsf preset index, region index in it, and note for a region that needs a tone per note, or -1
+    std::map<std::tuple<int, int, int>, ToneIndex> toneMap;
     ProgAtr progAtrs[128];
     VagAtr vagAtrs[128 * 16];  // max possible (compacted on write)
 
@@ -218,8 +230,10 @@ struct ConvertContext {
     bool writePsm(const char* filename);
 
     void emitEvent(uint8_t type, uint8_t channel, uint32_t data, uint32_t absTick);
-    uint8_t getOrAssignProgram(int presetIndex);
-    uint8_t getOrAssignTone(uint8_t programIdx, int presetIndex, struct tsf_region* region);
+    void emitController(uint8_t type, uint8_t channel, uint32_t data, uint32_t absTick);
+    void emitLoopPoint(uint32_t absTick, uint32_t tickRate);
+    std::optional<uint8_t> addProgram(int presetIndex);
+    std::optional<ToneIndex> getOrAssignTone(int presetIndex, struct tsf_region* region, int note);
 };
 
 void ConvertContext::emitEvent(uint8_t type, uint8_t channel, uint32_t data, uint32_t absTick) {
@@ -247,13 +261,56 @@ void ConvertContext::emitEvent(uint8_t type, uint8_t channel, uint32_t data, uin
     psmEvents.push_back(ev);
 }
 
-uint8_t ConvertContext::getOrAssignProgram(int presetIndex) {
-    auto it = presetToProgram.find(presetIndex);
-    if (it != presetToProgram.end()) return it->second;
+void ConvertContext::emitController(uint8_t type, uint8_t channel, uint32_t data, uint32_t absTick) {
+    channels[channel].controllers[type] = data;
+    emitEvent(type, channel, data, absTick);
+}
 
+// The player comes back here from the end of the song, with the tick rate and the controllers it
+// has there. Put back the rate, and the controllers that change after this point.
+void ConvertContext::emitLoopPoint(uint32_t absTick, uint32_t tickRate) {
+    emitEvent(PSM_LOOP_POINT, 0, 0, absTick);
+    emitEvent(PSM_TEMPO_CHANGE, 0, tickRate, absTick);
+    std::set<std::pair<uint8_t, uint8_t>> changed;
+    for (auto& mev : midi.events) {
+        if (mev.absoluteTick <= absTick) continue;
+        if (mev.type == MIDI_PITCH_BEND) changed.insert({mev.channel, PSM_PITCH_BEND});
+        if (mev.type != MIDI_CONTROL_CHANGE) continue;
+        switch (mev.data1) {
+            case MIDI_CC_VOLUME:
+                changed.insert({mev.channel, PSM_CC_VOLUME});
+                break;
+            case MIDI_CC_PAN:
+                changed.insert({mev.channel, PSM_CC_PAN});
+                break;
+            case MIDI_CC_EXPRESSION:
+                changed.insert({mev.channel, PSM_CC_EXPRESSION});
+                break;
+            case MIDI_CC_SUSTAIN:
+            case MIDI_CC_ALL_SOUND_OFF:
+            case MIDI_CC_ALL_NOTES_OFF:
+                changed.insert({mev.channel, PSM_CC_SUSTAIN});
+                break;
+            case MIDI_CC_MODULATION:
+                changed.insert({mev.channel, PSM_CC_MODULATION});
+                break;
+            case MIDI_CC_REVERB_SEND:
+                changed.insert({mev.channel, PSM_CC_REVERB});
+                break;
+            case MIDI_CC_RESET_ALL:
+                for (uint8_t type : {PSM_CC_EXPRESSION, PSM_CC_SUSTAIN, PSM_CC_MODULATION, PSM_PITCH_BEND}) {
+                    changed.insert({mev.channel, type});
+                }
+                break;
+        }
+    }
+    for (auto& [channel, type] : changed) emitEvent(type, channel, channels[channel].controllers[type], absTick);
+}
+
+std::optional<uint8_t> ConvertContext::addProgram(int presetIndex) {
     if (numPrograms >= 128) {
-        fmt::print(stderr, "Warning: exceeded 128 VAB programs, reusing program 127\n");
-        return 127;
+        fmt::print(stderr, "Warning: the song needs more than the 128 programs of a VAB, a note is left out\n");
+        return {};
     }
 
     uint8_t idx = (uint8_t)numPrograms++;
@@ -271,25 +328,26 @@ uint8_t ConvertContext::getOrAssignProgram(int presetIndex) {
     return idx;
 }
 
-uint8_t ConvertContext::getOrAssignTone(uint8_t programIdx, int presetIndex, struct tsf_region* region) {
+std::optional<ToneIndex> ConvertContext::getOrAssignTone(int presetIndex, struct tsf_region* region, int note) {
     // Compute region index within the tsf_preset
     struct tsf_preset* preset = &sf2->presets[presetIndex];
     int regionIdx = (int)(region - &preset->regions[0]);
 
-    auto& build = programBuild[programIdx];
-    auto it = build.regionToTone.find(regionIdx);
-    if (it != build.regionToTone.end()) return it->second;
+    // The pitch of a VAB tone always goes up a semitone per key, so a region with another scale
+    // tuning gets a tone for each note it plays.
+    const bool tonePerNote = region->pitch_keytrack != 100;
+    const std::tuple<int, int, int> key = {presetIndex, regionIdx, tonePerNote ? note : -1};
+    auto known = toneMap.find(key);
+    if (known != toneMap.end()) return known->second;
 
-    if (build.toneCount >= 16) {
-        fmt::print(stderr, "Warning: program {} exceeded 16 tones, reusing tone 15\n", programIdx);
-        return 15;
+    auto current = presetToProgram.find(presetIndex);
+    if (current == presetToProgram.end() || progAtrs[current->second].get<ProgTones>().value >= 16) {
+        if (!addProgram(presetIndex)) return {};
+        current = presetToProgram.find(presetIndex);
     }
-
-    uint8_t toneIdx = build.toneCount++;
-    build.regionToTone[regionIdx] = toneIdx;
-
-    // Update ProgAtr tone count
-    progAtrs[programIdx].get<ProgTones>().value = build.toneCount;
+    const uint8_t programIdx = current->second;
+    const uint8_t toneIdx = progAtrs[programIdx].get<ProgTones>().value++;
+    toneMap[key] = {programIdx, toneIdx};
 
     // Extract and encode the sample
     size_t sampleIdx = extractAndEncode(sf2, region, samples, sampleMap, nextSpuAddr, SPU_RAM_SIZE, false, &decimate);
@@ -302,13 +360,7 @@ uint8_t ConvertContext::getOrAssignTone(uint8_t programIdx, int presetIndex, str
     va.get<VagMode>().value = 0;
 
     // Apply SF2 attenuation to tone volume
-    float attnGain = 1.0f;
-    if (region->attenuation > 0.0f) {
-        attnGain = powf(10.0f, -region->attenuation / 200.0f);
-        if (attnGain < 0.0f) attnGain = 0.0f;
-        if (attnGain > 1.0f) attnGain = 1.0f;
-    }
-    va.get<VagVol>().value = (uint8_t)(attnGain * 127.0f + 0.5f);
+    va.get<VagVol>().value = (uint8_t)(sf2AttenuationGain(region) * 127.0f + 0.5f);
 
     // Map SF2 pan (-0.5 to +0.5) to VAB pan (0-127, 64 = center)
     int pan = (int)(64.0f + region->pan * 128.0f);
@@ -320,15 +372,22 @@ uint8_t ConvertContext::getOrAssignTone(uint8_t programIdx, int presetIndex, str
     // so the player can assume 44100 Hz and just compute freq(note)/freq(center)*0x1000
     SpuSample& sample = samples[sampleIdx];
     int centerNote, fineTuneCents;
-    PCSX::MidiConverter::vabCenterShift(sample.sampleRate, (int)sample.rootKey, sample.transpose, sample.tune,
-                                        centerNote, fineTuneCents);
+    const int keytrackTune = keytrackCents(region, note);
+    sample.keytrackTune = std::min(keytrackTune, sample.keytrackTune.value_or(keytrackTune));
+    if (!PCSX::MidiConverter::vabCenterShift(sample.sampleRate, (int)sample.rootKey, sample.transpose,
+                                             sample.tune + keytrackTune, centerNote, fineTuneCents)) {
+        fmt::print(stderr,
+                   "  Warning: sample {} plays out of tune at note {}: its center note would be outside of the 0 to 127 "
+                   "of a VAB\n",
+                   sampleIdx, note);
+    }
 
     va.get<VagCenter>().value = (uint8_t)centerNote;
     va.get<VagShift>().value = (uint8_t)(int8_t)fineTuneCents;
 
     // Key range from SF2 region
-    va.get<VagMin>().value = (uint8_t)region->lokey;
-    va.get<VagMax>().value = (uint8_t)region->hikey;
+    va.get<VagMin>().value = (uint8_t)(tonePerNote ? note : region->lokey);
+    va.get<VagMax>().value = (uint8_t)(tonePerNote ? note : region->hikey);
 
     // Vibrato/portamento: zero (player handles CC#1 modulation)
     va.get<VagVibW>().value = 0;
@@ -358,7 +417,7 @@ uint8_t ConvertContext::getOrAssignTone(uint8_t programIdx, int presetIndex, str
     // Player can use this for pitch computation if it needs the actual rate
     va.get<VagReserved2>()[0].value = (int16_t)(sample.sampleRate >> 4);  // fits in 16 bits up to ~500 kHz
 
-    return toneIdx;
+    return ToneIndex{programIdx, toneIdx};
 }
 
 void ConvertContext::generate() {
@@ -395,7 +454,7 @@ void ConvertContext::generate() {
 
     // If no loop marker found, emit loop point at start
     if (loopPointTick < 0) {
-        emitEvent(PSM_LOOP_POINT, 0, 0, 0);
+        emitLoopPoint(0, computeTickRate());
         loopPointEmitted = true;
     }
 
@@ -414,7 +473,7 @@ void ConvertContext::generate() {
 
         // Emit loop point if we've reached its tick
         if (!loopPointEmitted && loopPointTick >= 0 && (int32_t)mev.absoluteTick >= loopPointTick) {
-            emitEvent(PSM_LOOP_POINT, 0, 0, (uint32_t)loopPointTick);
+            emitLoopPoint((uint32_t)loopPointTick, computeTickRate());
             loopPointEmitted = true;
         }
 
@@ -462,22 +521,22 @@ void ConvertContext::generate() {
         if (mev.type == MIDI_CONTROL_CHANGE) {
             switch (mev.data1) {
                 case MIDI_CC_VOLUME:
-                    emitEvent(PSM_CC_VOLUME, mev.channel, mev.data2, mev.absoluteTick);
+                    emitController(PSM_CC_VOLUME, mev.channel, mev.data2, mev.absoluteTick);
                     break;
                 case MIDI_CC_PAN:
-                    emitEvent(PSM_CC_PAN, mev.channel, mev.data2, mev.absoluteTick);
+                    emitController(PSM_CC_PAN, mev.channel, mev.data2, mev.absoluteTick);
                     break;
                 case MIDI_CC_EXPRESSION:
-                    emitEvent(PSM_CC_EXPRESSION, mev.channel, mev.data2, mev.absoluteTick);
+                    emitController(PSM_CC_EXPRESSION, mev.channel, mev.data2, mev.absoluteTick);
                     break;
                 case MIDI_CC_SUSTAIN:
-                    emitEvent(PSM_CC_SUSTAIN, mev.channel, mev.data2, mev.absoluteTick);
+                    emitController(PSM_CC_SUSTAIN, mev.channel, mev.data2, mev.absoluteTick);
                     break;
                 case MIDI_CC_MODULATION:
-                    emitEvent(PSM_CC_MODULATION, mev.channel, mev.data2, mev.absoluteTick);
+                    emitController(PSM_CC_MODULATION, mev.channel, mev.data2, mev.absoluteTick);
                     break;
                 case MIDI_CC_REVERB_SEND:
-                    emitEvent(PSM_CC_REVERB, mev.channel, mev.data2, mev.absoluteTick);
+                    emitController(PSM_CC_REVERB, mev.channel, mev.data2, mev.absoluteTick);
                     break;
                 case MIDI_CC_BANK_MSB:
                     channels[mev.channel].bankMSB = mev.data2;
@@ -490,7 +549,7 @@ void ConvertContext::generate() {
                     // Emit as sustain off + let the player handle it
                     // The player sees NOTE_OFF for each active note, but for panic CCs
                     // we can emit a sustain-off to release held voices
-                    emitEvent(PSM_CC_SUSTAIN, mev.channel, 0, mev.absoluteTick);
+                    emitController(PSM_CC_SUSTAIN, mev.channel, 0, mev.absoluteTick);
                     // Also emit NOTE_OFF for all tracked active notes on this channel
                     for (auto it2 = activeNotes.begin(); it2 != activeNotes.end();) {
                         if (it2->channel == mev.channel) {
@@ -503,14 +562,11 @@ void ConvertContext::generate() {
                     }
                     break;
                 case MIDI_CC_RESET_ALL:
-                    // Reset channel CCs to defaults
-                    emitEvent(PSM_CC_VOLUME, mev.channel, 100, mev.absoluteTick);
-                    emitEvent(PSM_CC_PAN, mev.channel, 64, mev.absoluteTick);
-                    emitEvent(PSM_CC_EXPRESSION, mev.channel, 127, mev.absoluteTick);
-                    emitEvent(PSM_CC_SUSTAIN, mev.channel, 0, mev.absoluteTick);
-                    emitEvent(PSM_CC_MODULATION, mev.channel, 0, mev.absoluteTick);
-                    emitEvent(PSM_CC_REVERB, mev.channel, 40, mev.absoluteTick);
-                    emitEvent(PSM_PITCH_BEND, mev.channel, 0, mev.absoluteTick);
+                    // As the MIDI Association's RP-015 has it: volume, pan and the effect sends stay.
+                    emitController(PSM_CC_EXPRESSION, mev.channel, 127, mev.absoluteTick);
+                    emitController(PSM_CC_SUSTAIN, mev.channel, 0, mev.absoluteTick);
+                    emitController(PSM_CC_MODULATION, mev.channel, 0, mev.absoluteTick);
+                    emitController(PSM_PITCH_BEND, mev.channel, 0, mev.absoluteTick);
                     break;
                 case MIDI_CC_LOOP_POINT:
                     // Already handled in pre-scan
@@ -524,7 +580,7 @@ void ConvertContext::generate() {
         if (mev.type == MIDI_PITCH_BEND) {
             int bend = ((int)mev.data2 << 7 | mev.data1) - 8192;
             // Pack as signed 16-bit in lower 16 bits of data
-            emitEvent(PSM_PITCH_BEND, mev.channel, (uint32_t)(uint16_t)(int16_t)bend, mev.absoluteTick);
+            emitController(PSM_PITCH_BEND, mev.channel, (uint32_t)(uint16_t)(int16_t)bend, mev.absoluteTick);
             continue;
         }
 
@@ -545,19 +601,14 @@ void ConvertContext::generate() {
                 regions.resize(maxLayers);
             }
 
-            // Get or assign VAB program
-            uint8_t vabProg = getOrAssignProgram(presetIndex);
-
             int layerCount = 0;
             for (auto* region : regions) {
-                // Get or assign tone within the program
-                uint8_t toneIdx = getOrAssignTone(vabProg, presetIndex, region);
+                auto tone = getOrAssignTone(presetIndex, region, note);
+                if (!tone) continue;
 
                 // Pack NOTE_ON data: note | velocity | program | toneIndex
-                uint32_t data = (uint32_t)note |
-                                ((uint32_t)velocity << 8) |
-                                ((uint32_t)vabProg << 16) |
-                                ((uint32_t)toneIdx << 24);
+                uint32_t data = (uint32_t)note | ((uint32_t)velocity << 8) | ((uint32_t)tone->program << 16) |
+                                ((uint32_t)tone->tone << 24);
                 emitEvent(PSM_NOTE_ON, ch, data, mev.absoluteTick);
                 layerCount++;
             }
@@ -595,6 +646,8 @@ void ConvertContext::generate() {
     // End marker
     {
         uint32_t endTick = midi.events.empty() ? 0 : midi.events.back().absoluteTick;
+        // Notes that never end would sound on through the next round of the song.
+        for (auto& active : activeNotes) emitEvent(PSM_NOTE_OFF, active.channel, active.note, endTick);
         emitEvent(PSM_END, 0, 0, endTick);
     }
 }
@@ -824,6 +877,11 @@ Usage: {} input.mid -s soundfont.sf2 -o output.psm -b output.vab [-i output.vb] 
     if (ctx.nextSpuAddr > SPU_RAM_SIZE) {
         fmt::print(stderr, "Error: sample data ends at {}, past the {} bytes of SPU RAM\n", ctx.nextSpuAddr,
                    SPU_RAM_SIZE);
+        tsf_close(ctx.sf2);
+        return -1;
+    }
+    if (ctx.samples.size() > kMaxVags) {
+        fmt::print(stderr, "Error: the song uses {} samples, and a VAB holds {}\n", ctx.samples.size(), kMaxVags);
         tsf_close(ctx.sf2);
         return -1;
     }
