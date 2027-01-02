@@ -273,6 +273,9 @@
     <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\lua-inspector.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\spu\mix.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -379,6 +382,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\core\memory-ramsize.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\core\cart-flash.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\..\..\tests\core\spu-dma-stale.cc">

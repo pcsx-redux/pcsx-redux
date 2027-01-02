@@ -349,6 +349,7 @@
     <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />
     <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc" />
+    <ClCompile Include="..\..\..\tests\gui\lua-inspector.cc" />
     <ClCompile Include="..\..\..\tests\spu\mix.cc" />
     <ClCompile Include="..\..\..\tests\spu\overlay.cc" />
     <ClCompile Include="..\..\..\tests\modconv-stretch.cc" />
@@ -385,6 +386,7 @@
     <ClCompile Include="..\..\..\tests\core\posixfile-getc.cc" />
     <ClCompile Include="..\..\..\tests\core\i18n.cc" />
     <ClCompile Include="..\..\..\tests\core\memory-ramsize.cc" />
+    <ClCompile Include="..\..\..\tests\core\cart-flash.cc" />
     <ClCompile Include="..\..\..\tests\core\spu-dma-stale.cc" />
     <ClCompile Include="..\..\..\tests\core\luawrapper-displaystack.cc" />
     <ClCompile Include="..\..\..\tests\core\pocketstation-flash-sync.cc" />

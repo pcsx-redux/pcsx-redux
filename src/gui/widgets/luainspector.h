@@ -43,6 +43,8 @@ class LuaInspector {
 
     LuaInspector(bool& show, ViewSettings& view) : m_show(show), m_view(view) {}
     void draw(const char* title, Lua L, GUI* gui);
+    // What the window shows, without the window.
+    void drawTree(Lua L);
 
     bool& m_show;
 
