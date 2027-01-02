@@ -821,6 +821,14 @@ void DynaRecCPU::handleLinking(DynarecCallback* block) {
         }
         m_links[block] = nextBlockPointer;
 
+        // Events that are due go first, and the interrupts they raise.
+        gen.mov(rcx, qword[contextPointer + CYCLE_OFFSET]);
+        gen.cmp(rcx, qword[contextPointer + ((uintptr_t)&m_regs.lowestTarget - (uintptr_t)this)]);
+        gen.jae((void*)m_returnFromBlock);
+        loadAddress(rax, &PCSX::g_emulator->m_counters->m_psxNextCounter);
+        gen.cmp(rcx, qword[rax]);
+        gen.jae((void*)m_returnFromBlock);
+
         if (!compiled) {  // If the next block hasn't been compiled yet
             // Check that the block hasn't been invalidated/moved
             // The value will be patched later. Since all code is within the same 32MB segment,
