@@ -105,7 +105,7 @@ class PIOCart {
             void softwareDataProtectEnablePageWrite() {
                 m_dataProtectEnabled = true;
                 m_pageWriteEnabled = true;
-                // To-do: Grab address/page from next write?
+                m_targetWritePage = -1;
             }
 
             void softwareDataProtectDisable() { m_dataProtectEnabled = false; }
@@ -132,6 +132,7 @@ class PIOCart {
                 resetCommandBuffer();
                 m_dataProtectEnabled = true;
                 m_pageWriteEnabled = false;
+                m_targetWritePage = -1;
             }
 
             void setLUTNormal();
@@ -151,6 +152,7 @@ class PIOCart {
             bool m_dataProtectEnabled = true;
             bool m_pageWriteEnabled = false;
             int32_t m_targetWritePage = -1;
+            uint64_t m_lastPageWrite = 0;
         };
 
         FlashMemory m_flashMemory;

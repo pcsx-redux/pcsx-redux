@@ -23,6 +23,7 @@
 
 #include "core/psxemulator.h"
 #include "core/psxmem.h"
+#include "core/r3000a.h"
 
 static constexpr bool between(uint32_t val, uint32_t beg, uint32_t end) {
     return (beg > end) ? false : (val >= beg && val <= end);
@@ -230,12 +231,21 @@ void PCSX::PIOCart::PAL::write8(uint32_t address, uint8_t value) {
 }
 
 void PCSX::PIOCart::PAL::FlashMemory::write8(uint32_t address, uint8_t value) {
-    const uint32_t offset = address & 0x3ffff;
+    // The chip, an SST29EE020, starts programming once no byte has come for 200us, however many it has by then.
+    constexpr uint64_t c_pageLoadTimeout = Emulator::m_psxClockSpeed / 5000;
+    const uint64_t cycle = g_emulator->m_cpu->m_regs.cycle;
+    if (m_pageWriteEnabled && (m_targetWritePage != -1) && ((cycle - m_lastPageWrite) > c_pageLoadTimeout)) {
+        m_pageWriteEnabled = false;
+        m_targetWritePage = -1;
+    }
 
     if (m_pageWriteEnabled) {
         if (m_targetWritePage == -1) {
             m_targetWritePage = address / 128;
+            // The whole page is programmed, and the bytes that don't come are 0xff.
+            memset(g_emulator->m_mem->m_exp1 + m_targetWritePage * 128, 0xff, 128);
         }
+        m_lastPageWrite = cycle;
 
         if ((address / 128) == m_targetWritePage) {
             g_emulator->m_mem->m_exp1[address] = value;
