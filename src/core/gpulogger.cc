@@ -324,9 +324,10 @@ void PCSX::GPULogger::dropFramesBefore(uint64_t frame) {
     if (m_list.empty()) startNewFrame();
 }
 
-void PCSX::GPULogger::startNewPicture() {
-    // A move with nothing drawn since the last one, such as a shaking screen, still shows the same picture.
-    if (m_keepEarlier && (m_pictureFrames == 0)) return;
+void PCSX::GPULogger::startNewPicture(bool reset) {
+    // A move with nothing drawn since the last one, such as a shaking screen, still shows the same picture. After a
+    // reset, it is the one at the start of VRAM.
+    if (!reset && m_keepEarlier && (m_pictureFrames == 0)) return;
     m_picture++;
     m_pictureFrames = 0;
     m_shownComplete = m_keepEarlier;
@@ -347,21 +348,36 @@ void PCSX::GPULogger::retire(GPU::Logged* node) {
     }
 }
 
-bool PCSX::GPULogger::hasPictureOnScreen() const {
+bool PCSX::GPULogger::hasPictureOnScreen() {
     if (!m_shownComplete) return false;
     auto& display = gpu()->m_display;
     const bool depth24 = display.info.depth == GPU::CtrlDisplayMode::CD_24BITS;
     const int x = display.start.x(), y = display.start.y();
     const int right = x + (depth24 ? display.size.x() * 3 / 2 : display.size.x()), bottom = y + display.size.y();
+    // Whether the pixels from x0, y0 up to x1, y1, without these, are on the display. It wraps around the right edge of
+    // VRAM.
+    const auto shown = [&](int x0, int y0, int x1, int y1) {
+        const auto overlaps = [&](int dx) { return (x0 < right + dx) && (x + dx < x1); };
+        return (overlaps(0) || overlaps(-1024)) && (y0 < bottom) && (y < y1);
+    };
     bool found = false;
     for (auto list : {&m_earlier, &m_list}) {
-        for (const auto& node : *list) {
+        for (auto& node : *list) {
             if (isOnScreen(node)) found = true;
-            // Fills and transfers keep all of VRAM as their area, and don't tell where the game draws.
-            if (!node.draws || (node.picture != m_picture) || node.area.unclipped()) continue;
-            // The display wraps around the right edge of VRAM.
-            const auto overlaps = [&](int dx) { return (node.area.x0 < right + dx) && (x + dx <= node.area.x1); };
-            if ((overlaps(0) || overlaps(-1024)) && (node.area.y0 < bottom) && (y <= node.area.y1)) return false;
+            if (!node.draws || (node.picture != m_picture)) continue;
+            bool over = false;
+            if (node.area.unclipped()) {
+                // Fills and transfers have no drawing area, only the pixels they write.
+                node.getVertices(
+                    [&](auto v1, auto v2, auto v3) {
+                        over = over || shown(std::min({v1.x(), v2.x(), v3.x()}), std::min({v1.y(), v2.y(), v3.y()}),
+                                             std::max({v1.x(), v2.x(), v3.x()}), std::max({v1.y(), v2.y(), v3.y()}));
+                    },
+                    GPU::Logged::PixelOp::WRITE);
+            } else {
+                over = shown(node.area.x0, node.area.y0, node.area.x1 + 1, node.area.y1 + 1);
+            }
+            if (over) return false;
         }
     }
     return found;

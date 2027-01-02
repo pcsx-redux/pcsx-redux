@@ -1430,6 +1430,59 @@ TEST_F(GPULoggerPicture, DrawnOverTheShownPicture) {
     }
 }
 
+// The same with a fill and with an upload, which have no drawing area. Next to the picture they don't count.
+TEST_F(GPULoggerPicture, FilledOverTheShownPicture) {
+    for (const bool upload : {false, true}) {
+        for (const unsigned row : {c_height, c_height - 1}) {
+            SCOPED_TRACE(std::string(upload ? "upload" : "fill") + " at row " + std::to_string(row));
+            show(1);
+            setBuffer(0);
+            vsync();
+            drawBackground(0x4080c0);
+            vsync();
+            show(0);
+            ASSERT_TRUE(logger()->hasPictureOnScreen());
+            if (upload) {
+                gp0({0xa0000000, xy(0, row), xy(2, 1), 0x12345678});
+            } else {
+                gp0({0x02123456, xy(0, row), xy(16, 1)});
+            }
+            EXPECT_EQ(logger()->hasPictureOnScreen(), row == c_height);
+        }
+    }
+}
+
+// With 1MB of VRAM, row 512 is row 0, and setting it is no move.
+TEST_F(GPULoggerPicture, MoveToTheSameRow) {
+    show(1);
+    setBuffer(0);
+    vsync();
+    drawBackground(0x4080c0);
+    vsync();
+    show(0);
+    setBuffer(1);
+    drawBackground(0x204060);
+    gpu()->writeStatus(0x05000000 | (512 << 10));
+    EXPECT_TRUE(logger()->hasPictureOnScreen());
+    EXPECT_EQ(probe(10, 10).color, 0x4080c0u);
+    for (auto& node : logger()->frameLog()) EXPECT_FALSE(logger()->isOnScreen(node));
+}
+
+// Nothing was drawn since the display start moved, and the picture still isn't the one on screen after a reset.
+TEST_F(GPULoggerPicture, ResetAfterAMove) {
+    show(1);
+    show(0);
+    setBuffer(1);
+    vsync();
+    drawBackground(0x4080c0);
+    vsync();
+    show(1);
+    ASSERT_TRUE(logger()->hasPictureOnScreen());
+    logger()->addNode(PCSX::GPU::CtrlReset(), PCSX::GPU::Logged::Origin::CTRLWRITE, 0, 1);
+    EXPECT_FALSE(logger()->hasPictureOnScreen());
+    for (auto& node : logger()->earlierLog()) EXPECT_FALSE(logger()->isOnScreen(node));
+}
+
 // A reset moves the display start to 0, 0.
 TEST_F(GPULoggerPicture, ResetMovesTheDisplayStart) {
     for (bool whole : {false, true}) {

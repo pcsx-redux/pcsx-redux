@@ -105,7 +105,7 @@ class GPULogger {
     // brought on screen.
     bool isOnScreen(const GPU::Logged& node) const { return node.draws && (node.picture + 1 == m_picture); }
     // Whether the log has all the commands of the picture on screen, and the game hasn't drawn over it since.
-    bool hasPictureOnScreen() const;
+    bool hasPictureOnScreen();
     void clearFrameLog() {
         m_list.destroyAll();
         m_earlier.destroyAll();
@@ -125,7 +125,7 @@ class GPULogger {
         if constexpr (std::is_same_v<T, GPU::CtrlDisplayStart>) {
             // A game flips buffers by moving the display start, so counting the moves gives its framerate.
             // 480i games that keep displaying the same buffer are counted from the draw environment below.
-            moveDisplayStart(data.x | (data.y << 16));
+            moveDisplayStart(data.x | (gpu()->resolveVramY(data.y) << 16));
         }
         // A 480i game can keep displaying the buffer it draws into, so its display start never moves. It still
         // sets up its draw environment at the start of each frame, so a drawing area or offset write that follows
@@ -148,7 +148,7 @@ class GPULogger {
             m_primitivesSinceDrawEnv = true;
         }
         if constexpr (std::is_same_v<T, GPU::CtrlReset>) {
-            moveDisplayStart(0);
+            moveDisplayStart(0, true);
             m_interlaced480 = false;
             m_primitivesSinceDrawEnv = false;
             m_frameStartPending = false;
@@ -162,11 +162,11 @@ class GPULogger {
         }
     }
     // Called when the display start is set, by a command or by a reset.
-    void moveDisplayStart(uint32_t start) {
+    void moveDisplayStart(uint32_t start, bool reset = false) {
         if (start == m_lastDisplayStart) return;
         m_lastDisplayStart = start;
         m_displayStartChanges++;
-        startNewPicture();
+        startNewPicture(reset);
     }
     // Called before the first row of a GP0(A0h) upload is written ahead of its last word. The upload is logged
     // when that word arrives, so a frame starting before then starts from the VRAM as it is now.
@@ -252,7 +252,7 @@ class GPULogger {
     void clearFrameIfRequested();
     void startNewFrame();
     void dropFramesBefore(uint64_t frame);
-    void startNewPicture();
+    void startNewPicture(bool reset);
     // Takes a command out of the logged frame, and keeps it if it can be part of a picture still to be seen.
     void retire(GPU::Logged* node);
     void addNodeInternal(GPU::Logged* node, GPU::Logged::Origin, uint32_t value, uint32_t length, OverdrawKind kind);
