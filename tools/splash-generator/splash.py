@@ -23,7 +23,7 @@ print("// Generated using tools/splash-generator/splash.py")
 
 # First 2 u32s are the splash screen's width and height
 # The rest of the array is the pixel data in little endian RGBA8888
-print("static const uint32_t s_splashImageData[] = {{")
+print("static const uint32_t s_splashImageData[] = {")
 print(f"    {width}, {height},", end=" ")
 
 for i, val in enumerate(data):
