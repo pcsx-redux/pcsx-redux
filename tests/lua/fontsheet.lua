@@ -126,6 +126,9 @@ function TestFontSheet:testCodesAndText()
     lu.assertEquals(sheet:text(1), '<END>')
     lu.assertEquals(sheet:code(4), 0x102)
     lu.assertEquals(sheet:text(4), 'ő')
+    -- Both bytes are in the table, the code is not.
+    sheet = open(makeTim(4, clut16), { firstCode = 0x4d4e, table = tbl })
+    lu.assertNil(sheet:text(0))
 end
 
 function TestFontSheet:testWidths()
@@ -143,6 +146,13 @@ function TestFontSheet:testWidths()
     lu.assertEquals(sheet:width(0), 6)
     lu.assertNil(sheet:widthProblem(0))
     lu.assertEquals(widths, { [0x4d] = 4, [0x4e] = 0 })
+    -- One column too many, and a value with the colour of 0.
+    sheet:setWidth(0, 5)
+    lu.assertIsString(sheet:widthProblem(0))
+    sheet:set(0, 5, 7, 5)
+    lu.assertIsString(sheet:widthProblem(0))
+    sheet:set(0, 5, 7, 0)
+    lu.assertNil(sheet:widthProblem(0))
 end
 
 function TestFontSheet:testRevertPutsOneGlyphBack()
@@ -155,6 +165,14 @@ function TestFontSheet:testRevertPutsOneGlyphBack()
     sheet:revert(0)
     lu.assertEquals({ sheet:get(0, 0, 0), sheet:get(0, 8, 7), sheet:width(0) }, { pixelAt(0, 0), pixelAt(8, 7), 5 })
     lu.assertEquals({ sheet:get(1, 0, 0), sheet:get(1, 8, 7), sheet:width(1) }, { 14, 14, 7 })
+    -- Cell 1 starts on the second pixel of a byte, the first one is cell 0's.
+    sheet:set(0, 8, 7, 6)
+    sheet:revert(1)
+    lu.assertEquals(sheet:get(0, 8, 7), 6)
+    -- A width that wasn't there goes away again.
+    sheet:setWidth(2, 7)
+    sheet:revert(2)
+    lu.assertNil(sheet:width(2))
 end
 
 function TestFontSheet:testRefusesOtherDepths()

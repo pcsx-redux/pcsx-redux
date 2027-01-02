@@ -674,6 +674,7 @@ local function writePixel(sheet, x, y, value)
     local p, shift, mask = locatePixel(sheet, x, y)
     local data = sheet._current.data
     data[p] = (data[p] & ~(mask << shift)) | (value << shift)
+    sheet._encoded = nil
 end
 
 local function cellPixel(sheet, cell, x, y)
@@ -711,7 +712,6 @@ function sheetMethods:set(cell, x, y, value)
     local px, py = cellPixel(self, cell, x, y)
     checkRange('value', value, self.tim.bpp == 4 and 15 or 255)
     writePixel(self, px, py, value)
-    self._encoded = nil
 end
 
 function sheetMethods:code(cell)
@@ -722,10 +722,7 @@ end
 function sheetMethods:text(cell)
     local code = self:code(cell)
     local bytes = code > 0xff and string.char(code >> 8, code & 0xff) or string.char(code)
-    local text = self._texts[bytes]
-    if text or #bytes == 1 then return text end
-    local high, low = self._texts[bytes:sub(1, 1)], self._texts[bytes:sub(2)]
-    return high and low and high .. low
+    return self._texts[bytes]
 end
 
 function sheetMethods:width(cell) return self._widths[self:code(cell)] end
@@ -736,20 +733,13 @@ function sheetMethods:widths()
     return self._widths
 end
 
-local function isVisible(sheet, value)
-    local tim = sheet.tim
-    if not tim.paletteSize then return value ~= 0 end
-    local p = tim.clut.offset + value * 2
-    return sheet._current.data[p] ~= 0 or sheet._current.data[p + 1] ~= 0
-end
-
 function sheetMethods:widthProblem(cell)
     local width = self:width(cell)
     if not width then return nil end
     local drawn = 0
     for y = 0, self.cellHeight - 1 do
         for x = self.cellWidth - 1, drawn, -1 do
-            if isVisible(self, self:get(cell, x, y)) then
+            if self:get(cell, x, y) ~= 0 then
                 drawn = x + 1
                 break
             end
@@ -757,22 +747,20 @@ function sheetMethods:widthProblem(cell)
     end
     if drawn == 0 then return nil end
     if width == 0 then return 'the glyph has pixels but its width is 0' end
-    if drawn > width + 1 then
+    if drawn > width then
         return string.format('the glyph is drawn %d pixels wide, wider than its width of %d', drawn, width)
     end
 end
 
 function sheetMethods:revert(cell)
     local left, top = cellPixel(self, cell, 0, 0)
-    local first = self.tim.bpp == 4 and left - left % 2 or left
     for py = top, top + self.cellHeight - 1 do
-        for px = first, left + self.cellWidth - 1 do
+        for px = left, left + self.cellWidth - 1 do
             writePixel(self, px, py, readPixel(self, self._original, px, py))
         end
     end
-    self._encoded = nil
     local code = self:code(cell)
-    self._widths[code] = self._originalWidths[code] or self._widths[code]
+    self._widths[code] = self._originalWidths[code]
 end
 
 function sheetMethods:bytes()
@@ -802,10 +790,11 @@ function PCSX.FileViewers.fontSheet(file, tim, opts)
         tim = tim,
         _original = file:readAt(size, 0),
         _current = file:readAt(size, 0),
-        _originalWidths = opts.widths or {},
+        _originalWidths = {},
         _widths = {},
     }, sheetMeta)
     for code, width in pairs(opts.widths or {}) do
+        sheet._originalWidths[code] = width
         sheet._widths[code] = width
     end
     sheet:setLayout(opts.cellWidth or 8, opts.cellHeight or 8, opts.firstCode or 0)
@@ -829,7 +818,7 @@ local function drawSheet(v)
         local mx, my = imgui.GetMousePos()
         local col = math.floor((mx - x0) / (sheet.cellWidth * zoom))
         local row = math.floor((my - y0) / (sheet.cellHeight * zoom))
-        if col >= 0 and col <= sheet.columns and row >= 0 and row < sheet.rows then
+        if col >= 0 and col < sheet.columns and row >= 0 and row < sheet.rows then
             v.cell = row * sheet.columns + col
         end
     end
@@ -902,6 +891,8 @@ local function drawGlyph(v)
         else
             v.last = nil
         end
+    else
+        v.last = nil
     end
     imgui.DrawList_AddRectFilled(x0, y0, x0 + cw * s, y0 + ch * s, BACK_COLOUR)
     for y = 0, ch - 1 do
@@ -944,6 +935,7 @@ local function drawCell(v, editableWidth)
     if problem then imgui.TextUnformatted('Warning: ' .. problem) end
     if imgui.Button('Revert glyph') then
         sheet:revert(v.cell)
+        v.dirty = true
     end
 end
 
@@ -1027,8 +1019,8 @@ function PCSX.FileViewers.fontViewer(openFile, tim, opts)
         imgui.SameLine()
         local hex = imgui.constant.InputTextFlags.CharsHexadecimal
         local cf, f = imgui.InputInt('first code (hex)', v.firstCode, 1, 16, hex)
-        if cw then v.cellWidth = clampCell(w, tim.height) end
-        if ch then v.cellHeight = clampCell(h, tim.width) end
+        if cw then v.cellWidth = clampCell(w, tim.width) end
+        if ch then v.cellHeight = clampCell(h, tim.height) end
         if cf then v.firstCode = math.max(0, math.min(0xffff, f)) end
         if cw or ch or cf then sheet:setLayout(v.cellWidth, v.cellHeight, v.firstCode) end
         if tim.palettes and tim.palettes > 1 then
