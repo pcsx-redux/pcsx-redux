@@ -557,6 +557,20 @@ class Memory {
         return (address < c_dmaWindow) || (msanInitialized() && inMsanRange(address));
     }
 
+    // A DMA2 linked list ends at FFFFFFh, and with a bus error at any other address outside the window that
+    // RAM_SIZE sets, which is 8MB as the BIOS leaves it. The second half of a 16MB window has no RAM and reads as
+    // ones (nugget tests/dma/list-end-window with 2, 4, 8 and 16MB, SCPH-1000, 1001, 5501, 5903, 7001 and 9002).
+    // RAM_SIZE reads 0 until the BIOS sets it.
+    bool dmaListEnds(uint32_t address) const {
+        if (msanInitialized() && inMsanRange(address)) return false;
+        if (address == 0xffffff) return true;
+        const uint32_t ramSizeRegister = readHardwareRegister<0x1060>();
+        return address >= (ramSizeRegister ? ramWindow(ramSizeRegister) : c_dmaWindow);
+    }
+    bool inMissingBank(uint32_t address) const {
+        return (address >= c_dmaWindow) && !(msanInitialized() && inMsanRange(address));
+    }
+
     // Calls f(pointer, address, words) for each stretch of host memory covered by a DMA of that many
     // words going up from address. A stretch stays inside one LUT page, so a transfer goes from the end
     // of RAM into its mirror, and never past the buffer. Unmapped pages are skipped. Returns false if

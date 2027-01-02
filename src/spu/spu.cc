@@ -1321,12 +1321,17 @@ std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewReplacement(uint64_t
         error = _("the sample has no replacement");
         return nullptr;
     }
+    const auto rate = entry->soundRate();
+    if (!rate) {
+        error = _("the root key of the replacement is too far from the sample's note");
+        return nullptr;
+    }
     std::vector<int16_t> pcm;
     pcm.reserve(entry->pcm.size());
     for (float v : entry->pcm) pcm.push_back(int16_t(std::clamp(v, -32768.0f, 32767.0f)));
     SDLAudio::SoundDescriptor descriptor;
     descriptor.format = SDLAudio::SoundDescriptor::Format::PCM;
-    descriptor.rate = unsigned(std::clamp(std::lround(entry->previewRate()), 1l, 384000l));
+    descriptor.rate = *rate;
     if (entry->loops) {
         descriptor.loopStart = size_t(entry->loopStart);
         descriptor.loopEnd = size_t(entry->loopEnd);

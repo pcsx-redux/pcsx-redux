@@ -145,7 +145,7 @@ class GPU {
     bool m_neverDeinterlace = false;
     // How many rows of [y0, y1) are drawn when rows of parity skipParity are skipped (-1: none).
     static uint32_t drawnRows(int y0, int y1, int skipParity);
-    // Returns true when the transfer stopped part way, with MADR and BCR already set.
+    // Returns true when MADR and BCR are already set.
     bool dma(uint32_t madr, uint32_t bcr, uint32_t chcr);
     static void gpuInterrupt();
 
@@ -283,6 +283,8 @@ class GPU {
     void directDMAWrite(const uint32_t *feed, int transferSize, uint32_t hwAddr);
     void directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr);
     uint32_t chainedDMAWrite(uint32_t hwAddr, bool oneNode = false);
+    void finishList(uint32_t end);
+    void resumeDMA();
     void writeStatus(uint32_t gdata);
     virtual void setOpenGLContext() {}
 
@@ -594,6 +596,8 @@ class GPU {
         virtual ~Command() {}
         virtual void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length);
         virtual void reset() {}
+        // GP1(00h) and GP1(01h) end a command whose words haven't all come. value is the GP1 word.
+        virtual void cut(uint32_t value) { reset(); }
         void setActive() { m_gpu->m_processor = this; }
 
       protected:
@@ -1199,6 +1203,17 @@ class GPU {
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         // Drawing time in CPU cycles, for GPUSTAT.26.
         uint32_t drawCycles() const;
+        // The GPU draws a poly-line's segments as their vertices come, so those stay after a GP1(01h) (nugget
+        // tests/gpu/dma-dreq, SCPH-1000, 5501 and 7001). GP1(00h) is taken to do the same.
+        void cut(uint32_t value) override {
+            if constexpr (lineType == LineType::Poly) {
+                if (x.size() >= 2) {
+                    colors.resize(x.size());
+                    finish(Logged::Origin::CTRLWRITE, value, 1);
+                }
+            }
+            reset();
+        }
         void reset() override {
             m_state = READ_COLOR;
             if constexpr (lineType == LineType::Simple) {
@@ -1229,6 +1244,7 @@ class GPU {
         DrawingOffset offset;
 
       private:
+        void finish(Logged::Origin origin, uint32_t origvalue, uint32_t length);
         GPUStats stats;
         struct Empty {};
         POLYFILL_NO_UNIQUE_ADDRESS
@@ -1615,7 +1631,7 @@ class GPU {
     uint32_t m_drawingOffsetRaw = 0;
     bool m_vram2MBGateOpen = false;  // GP1(09h).0: 1 opens the upper 1MB bank
     uint32_t m_dmaDirection = 0;     // GP1(04h).0-1
-    // DMA2 busy without a DREQ: what is left of it is in MADR and BCR until GP1(04h) gives it one.
+    // DMA2 busy without a DREQ: what is left of it is in MADR and BCR until a GP1 write gives it one.
     bool m_dma2Waiting = false;
     // With SettingGpuDrawTiming on, the CPU cycle at which the GPU finishes drawing what it has
     // been sent. GPUSTAT.26 reads 0 until then. Commands are still executed at once; only the

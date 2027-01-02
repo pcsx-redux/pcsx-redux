@@ -744,10 +744,7 @@ void PCSX::SoftGPU::impl::write1(CtrlReset *) {
     m_softDisplay.Interlaced = false;
 }
 
-void PCSX::SoftGPU::impl::write1(CtrlClearFifo *) {
-    m_queue.sync();
-    invalidateClutCache();
-}
+void PCSX::SoftGPU::impl::write1(CtrlClearFifo *) {}
 
 void PCSX::SoftGPU::impl::write1(CtrlIrqAck *) { acknowledgeIRQ1(); }
 

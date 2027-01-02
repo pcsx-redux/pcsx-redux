@@ -223,44 +223,12 @@ void PCSX::Widgets::RAMViewer::focusOn(uint32_t address, uint32_t size) {
         address &= 0x1fffff;
     }
 
-    // Convert to pixel coordinates in the 2048-wide layout
-    uint32_t endAddr = address + size;
-    float x1 = float(address % 2048);
-    float y1 = float(address / 2048);
-    float x2 = float(endAddr % 2048);
-    float y2 = float(endAddr / 2048);
-
-    // If the range spans multiple rows, show the full row width
-    if (y2 > y1) {
-        x1 = 0.0f;
-        x2 = 2048.0f;
-    }
-
-    // Add some padding around the focus area
-    float padX = (x2 - x1) * 0.2f + 4.0f;
-    float padY = (y2 - y1) * 0.2f + 4.0f;
-    x1 -= padX;
-    y1 -= padY;
-    x2 += padX;
-    y2 += padY;
-
-    // Set the view to show this region
-    float viewW = x2 - x1;
-    float viewH = y2 - y1;
-
-    // Maintain aspect ratio with the window
-    if (m_resolution.x > 0 && m_resolution.y > 0) {
-        float windowAspect = m_resolution.x / m_resolution.y;
-        float regionAspect = viewW / viewH;
-        if (regionAspect > windowAspect) {
-            viewH = viewW / windowAspect;
-        } else {
-            viewW = viewH * windowAspect;
-        }
-    }
-
-    m_cornerTL = {x1 * m_DPI, y1 * m_DPI};
-    m_cornerBR = {(x1 + viewW) * m_DPI, (y1 + viewH) * m_DPI};
+    // A range over several rows shows them whole.
+    const uint32_t last = address + std::max(size, 1u) - 1;
+    const bool oneRow = address / 2048 == last / 2048;
+    const ImVec2 topLeft = {oneRow ? float(address % 2048) : 0.0f, float(address / 2048)};
+    const ImVec2 bottomRight = {oneRow ? float(last % 2048 + 1) : 2048.0f, float(last / 2048 + 1)};
+    showArea(topLeft / defaultViewSize(), bottomRight / defaultViewSize());
 }
 
 ImVec2 PCSX::Widgets::RAMViewer::defaultViewSize() const {
@@ -393,6 +361,7 @@ void PCSX::Widgets::RAMViewer::drawRAM(GUI *gui) {
     }
 
     m_resolution = imageAreaSize();
+    applyArea();
     m_origin = ImGui::GetCursorScreenPos();
     m_mousePos = ImGui::GetIO().MousePos;
 

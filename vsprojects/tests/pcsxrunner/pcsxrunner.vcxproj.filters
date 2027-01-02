@@ -276,6 +276,9 @@
     <ClCompile Include="..\..\..\tests\gui\themes.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\debug-viewers.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

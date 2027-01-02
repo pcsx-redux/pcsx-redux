@@ -303,6 +303,23 @@ TEST(SPUOverlay, PreviewRateMatchesTheVoice) {
     EXPECT_NEAR(entry.previewRate(), 22050 * std::exp2(-7.0 / 12.0), 0.01);
     entry.originalNote = 72.0;
     EXPECT_NEAR(entry.previewRate(), 22050 * std::exp2(5.0 / 12.0), 0.01);
+    EXPECT_EQ(entry.soundRate(), 29433u);
+}
+
+// At another rate it would play at another pitch.
+TEST(SPUOverlay, NoPreviewAtARateTheOutputCannotPlay) {
+    auto a = ramp("0000000000000001", 100);
+    a.sampleRate = 44100;
+    a.rootKey = 36;
+    auto overlay = pack({a});
+    ASSERT_NE(overlay, nullptr);
+    PCSX::SPU::Overlay::Entry entry = *overlay->find(1, 16);
+    entry.originalNote = 72.0;
+    EXPECT_EQ(entry.soundRate(), 352800u);
+    entry.originalNote = 84.0;
+    EXPECT_EQ(entry.soundRate(), std::nullopt);
+    entry.originalNote = -200.0;
+    EXPECT_EQ(entry.soundRate(), std::nullopt);
 }
 
 TEST(SPUSamplePitch, SilentSamples) {

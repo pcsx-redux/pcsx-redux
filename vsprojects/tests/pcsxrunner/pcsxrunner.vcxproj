@@ -350,6 +350,7 @@
     <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />
     <ClCompile Include="..\..\..\tests\gui\themes.cc" />
+    <ClCompile Include="..\..\..\tests\gui\debug-viewers.cc" />
     <ClCompile Include="..\..\..\tests\gui\zoomable-image.cc" />
     <ClCompile Include="..\..\..\tests\gui\lua-inspector.cc" />
     <ClCompile Include="..\..\..\tests\spu\mix.cc" />
