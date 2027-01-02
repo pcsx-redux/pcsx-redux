@@ -34,7 +34,6 @@
 #include "gui/widgets/vram-viewer.h"
 #include "imgui.h"
 #include "imgui_internal.h"
-#include "support/imgui-helpers.h"
 
 static const GLchar *s_defaultVertexShader = GL_SHADER_VERSION R"(
 precision highp float;
@@ -429,6 +428,7 @@ void PCSX::Widgets::VRAMViewer::drawVRAM(GUI *gui, GLuint textureID) {
     }
     m_textureID = textureID;
     m_resolution = imageAreaSize();
+    applyArea();
     m_origin = ImGui::GetCursorScreenPos();
     auto viewport = ImGui::GetWindowViewport();
     auto monitor = ImGui::GetViewportPlatformMonitor(viewport);
@@ -773,30 +773,7 @@ void PCSX::Widgets::VRAMViewer::modeChanged() {
     m_cornerBR.x = m_cornerTL.x + newX;
 }
 
-void PCSX::Widgets::VRAMViewer::moveTo(ImVec2 pos) {
-    pos /= {-1024.0, -1024.0};
-    ImVec2 dimensions = m_cornerBR - m_cornerTL;
-    ImVec2 texTL = ImVec2(0.0f, 0.0f) - m_cornerTL / dimensions;
-    ImVec2 texBR = ImVec2(1.0f, 1.0f) - (m_cornerBR - m_resolution) / dimensions;
-    ImVec2 texSpan = texBR - texTL;
-
-    m_cornerTL = pos * m_resolution / texSpan;
-    m_cornerBR = m_cornerTL + dimensions;
-}
-
 void PCSX::Widgets::VRAMViewer::focusOn(ImVec2 topLeft, ImVec2 bottomRight) {
-    m_cornerTL = {0.0f, 0.0f};
-    ImVec2 dimensions = bottomRight - topLeft + ImVec2{1.0f, 1.0f};
-    float r = dimensions.y / dimensions.x;
-    if (r > 2.0f) {
-        dimensions.x = dimensions.y / 2.0f;
-    } else {
-        dimensions.y = dimensions.x * 2.0f;
-    }
-    dimensions = m_resolution / dimensions;
-    ImGuiHelpers::normalizeDimensions(dimensions, RATIOS[m_vramMode]);
-    m_cornerBR = ImVec2(512.0f / RATIOS[m_vramMode], 1024.0f) * std::max(dimensions.x, dimensions.y);
-    moveTo(topLeft);
-    ImVec2 center = (topLeft + (bottomRight - topLeft) / 2) / ImVec2(1024.0f, 1024.0f);
-    zoom(0.9f, center);
+    const ImVec2 size = {1024.0f, 1024.0f};
+    showArea(topLeft / size, (bottomRight + ImVec2{1.0f, 1.0f}) / size);
 }
