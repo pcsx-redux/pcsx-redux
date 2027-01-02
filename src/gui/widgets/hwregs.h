@@ -31,6 +31,8 @@ class HWRegs {
   public:
     HWRegs(bool& show) : m_show(show) {}
     void draw(GUI* gui, Memory* memory, const char* title);
+    // The name of what bits 8 and 9 of a timer's mode select.
+    static const char* timerClockSource(unsigned timer, unsigned source);
 
     bool& m_show;
 };

@@ -76,7 +76,6 @@ class VRAMViewer : public ZoomableImage {
 
   private:
     void drawEditor(GUI *gui);
-    void moveTo(ImVec2 pos);
     static inline const float RATIOS[] = {0.125f, 0.25f, 0.5f, 0.75f};
     void drawVRAM(GUI *gui, GLuint textureID);
     void compileShader(GUI *gui);

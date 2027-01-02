@@ -18,6 +18,9 @@
  ***************************************************************************/
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
 
 #include "gtest/gtest.h"
 #include "support/uvfile.h"
@@ -48,3 +51,26 @@ TEST(UvThread, ExitWhileRunningDoesNotTerminate) {
         },
         testing::ExitedWithCode(3), "");
 }
+
+#ifdef __linux__
+// A libuv before 1.49 makes an io_uring with a kernel thread for its file operations, and can miss a wakeup of it.
+// The kernel lists that thread among ours. In a process of its own, as libuv only looks at the setting once.
+TEST(UvThread, NoKernelThreadForFiles) {
+    testing::FLAGS_gtest_death_test_style = "threadsafe";
+    EXPECT_EXIT(
+        {
+            unsetenv("UV_USE_IO_URING");
+            PCSX::UvThreadOp::UvThread uvThread;
+            int threads = 0;
+            int found = 0;
+            for (auto& task : std::filesystem::directory_iterator("/proc/self/task")) {
+                std::string name;
+                std::getline(std::ifstream(task.path() / "comm"), name);
+                threads++;
+                if (name.starts_with("iou-sqp")) found++;
+            }
+            std::_Exit(threads < 2 ? 2 : found);
+        },
+        testing::ExitedWithCode(0), "");
+}
+#endif
