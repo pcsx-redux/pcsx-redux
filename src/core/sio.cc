@@ -328,6 +328,10 @@ void PCSX::SIO::writePad(uint8_t value) {
                 return;
             }
             break;
+
+        case Pads::PAD_STATE_BAD_COMMAND:
+            m_buffer[m_bufferIndex] = 0xff;
+            break;
     }
 
     if (m_padState == Pads::PAD_STATE_BAD_COMMAND) {

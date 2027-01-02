@@ -44,6 +44,8 @@ PCSX::ShmDisplay::ShmDisplay() : m_listener(g_system->m_eventBus) {
         m_header->hostMouseDX[port] = 0;
         m_header->hostMouseDY[port] = 0;
         m_header->hostMouseButtons[port] = 0;
+        m_header->hostAimX[port] = -1;
+        m_header->hostAimY[port] = -1;
     }
     m_listener.listen<Events::GPU::VSync>([this](const auto& event) { publish(); });
 }
@@ -107,4 +109,14 @@ void PCSX::ShmDisplay::hostMouse(int port, int8_t& dx, int8_t& dy, uint32_t& but
     dx = take(m_header->hostMouseDX[port]);
     dy = take(m_header->hostMouseDY[port]);
     buttons = m_header->hostMouseButtons[port].load(std::memory_order_relaxed);
+}
+
+bool PCSX::ShmDisplay::hostAim(int port, float& x, float& y) const {
+    if (!hostInput()) return false;
+    const int32_t aimX = m_header->hostAimX[port].load(std::memory_order_relaxed);
+    const int32_t aimY = m_header->hostAimY[port].load(std::memory_order_relaxed);
+    if (aimX < 0 || aimX > 65535 || aimY < 0 || aimY > 65535) return false;
+    x = aimX / 65536.0f;
+    y = aimY / 65536.0f;
+    return true;
 }

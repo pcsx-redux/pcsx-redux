@@ -232,6 +232,11 @@ ImVec2 PCSX::GUI::getMouseMotion() {
     return SDL_GetWindowRelativeMouseMode(m_window) ? m_capturedMotion : ImGui::GetIO().MouseDelta;
 }
 
+ImVec2 PCSX::GUI::getMouseOnPicture() const {
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    return ImVec2((mouse.x - m_picturePos.x) / m_pictureSize.x, (mouse.y - m_picturePos.y) / m_pictureSize.y);
+}
+
 void PCSX::GUI::openDroppedFiles() {
     if (m_droppedFiles.empty()) return;
     // One file is opened. Of several, that is the sheet that names the others. A .ccd isn't one: Redux finds it
