@@ -87,8 +87,15 @@ class GPULoggerHitTest : public ::testing::Test {
         return std::vector<uint16_t>(p, p + 1024 * 512);
     }
     void setOffset(int x, int y) { gp0({0xe5000000 | ((uint32_t(y) & 0x7ff) << 11) | (uint32_t(x) & 0x7ff)}); }
+    // The corners are both inside the area.
+    void setDrawingArea(unsigned x0, unsigned y0, unsigned x1, unsigned y1) {
+        gp0({0xe3000000 | (y0 << 10) | x0, 0xe4000000 | (y1 << 10) | x1});
+    }
     // Fast fill ignores the drawing offset and area. Two halves, because a height of 512 does not fit.
     void clearVram() { gp0({0x02000000, xy(0, 0), xy(1023, 256), 0x02000000, xy(0, 256), xy(1023, 256)}); }
+
+    // Clears the left half, which leaves a texture at 640, 0.
+    void clearLeftOfTexture() { gp0({0x02000000, xy(0, 0), xy(512, 256)}); }
 
     // Sends one primitive and returns how its isInside() compares to the pixels it changed.
     Coverage measure(std::initializer_list<uint32_t> words) { return measure(std::vector<uint32_t>(words)); }
@@ -138,6 +145,12 @@ class GPULoggerHitTest : public ::testing::Test {
     static void expectExact(const Coverage& c) {
         expectCovers(c);
         EXPECT_EQ(c.extras, 0u) << "first undrawn pixel the filter lists: " << c.firstExtra;
+    }
+
+    void expectNotDrawn(const std::vector<uint32_t>& words) {
+        const auto c = measure(words);
+        EXPECT_EQ(c.drawnCount, 0u);
+        EXPECT_EQ(c.extras, 0u) << "first pixel the filter lists: " << c.firstExtra;
     }
 
     // The triangles of the last primitive's footprint, and its statistics.
@@ -1065,4 +1078,118 @@ TEST_F(GPULoggerHitTest, ReplayKeepsTheRowsOfAnUnfinishedUpload) {
     const auto after = vram();
     EXPECT_EQ(after[20 * 1024 + 200], 0x1111);
     EXPECT_EQ(after[22 * 1024 + 201], 0x3333);
+}
+
+// The drawing area clips polygons, lines and rectangles. Its bottom right corner is inside. Each primitive sticks
+// out of one edge or corner of it, covers it, or misses it.
+TEST_F(GPULoggerHitTest, DrawingAreaClips) {
+    constexpr int left = 100, top = 80, right = 199, bottom = 159;
+    // A white texture, as large as a texture page.
+    gp0({0x02000000 | c_white, xy(640, 0), xy(256, 256)});
+    gp0({0xe1000000 | 10 | (2 << 7)});
+    setDrawingArea(left, top, right, bottom);
+    struct Arm {
+        const char* name;
+        // The box the primitives fill, last column and row excluded.
+        int x0, y0, x1, y1;
+        // A pixel on the edge and its neighbour past it.
+        int inX, inY, outX, outY;
+    };
+    const Arm arms[] = {
+        {"left", left - 20, top + 20, left + 20, top + 50, left, top + 30, left - 1, top + 30},
+        {"top", left + 20, top - 20, left + 50, top + 20, left + 30, top, left + 30, top - 1},
+        {"right", right - 20, top + 20, right + 20, top + 50, right, top + 30, right + 1, top + 30},
+        {"bottom", left + 20, bottom - 20, left + 50, bottom + 20, left + 30, bottom, left + 30, bottom + 1},
+        {"top left", left - 20, top - 20, left + 20, top + 20, left, top, left - 1, top - 1},
+        {"bottom right", right - 20, bottom - 20, right + 20, bottom + 20, right, bottom, right + 1, bottom + 1},
+        {"all", left - 20, top - 20, right + 20, bottom + 20, left, bottom, left - 1, bottom},
+    };
+    for (const auto& arm : arms) {
+        const auto a = xy(arm.x0, arm.y0), b = xy(arm.x1, arm.y0), c = xy(arm.x0, arm.y1), d = xy(arm.x1, arm.y1);
+        const auto size = xy(arm.x1 - arm.x0, arm.y1 - arm.y0);
+        constexpr uint32_t page = (10 | (2 << 7)) << 16;
+        const struct {
+            const char* name;
+            std::vector<uint32_t> words;
+        } boxes[] = {
+            {"quad", {0x28000000 | c_white, a, b, c, d}},
+            {"textured quad", {0x2c808080, a, 0, b, page | 63, c, 63 << 8, d, (63 << 8) | 63}},
+            {"rectangle", {0x60000000 | c_white, a, size}},
+            {"textured rectangle", {0x64808080, a, 0, size}},
+        };
+        for (const auto& box : boxes) {
+            SCOPED_TRACE(std::string(box.name) + ", " + arm.name);
+            clearLeftOfTexture();
+            const auto cover = measure(box.words);
+            EXPECT_TRUE(cover.drawn[arm.inY * 1024 + arm.inX]);
+            EXPECT_FALSE(cover.drawn[arm.outY * 1024 + arm.outX]);
+            expectExact(cover);
+        }
+        const struct {
+            const char* name;
+            std::vector<uint32_t> words;
+        } others[] = {
+            {"triangle", {0x20000000 | c_white, a, b, d}},
+            {"line", {0x40000000 | c_white, a, d}},
+            {"polyline", {0x48000000 | c_white, a, d, b, c, 0x55555555}},
+        };
+        for (const auto& other : others) {
+            SCOPED_TRACE(std::string(other.name) + ", " + arm.name);
+            clearLeftOfTexture();
+            expectExact(measure(other.words));
+        }
+    }
+    // Entirely outside, and an area that ends before it starts.
+    expectNotDrawn({0x28000000 | c_white, xy(0, 0), xy(50, 0), xy(0, 50), xy(50, 50)});
+    expectNotDrawn({0x40000000 | c_white, xy(0, 0), xy(50, 40)});
+    expectNotDrawn({0x60000000 | c_white, xy(right + 1, top), xy(50, 50)});
+    setDrawingArea(right, top, left, bottom);
+    expectNotDrawn({0x28000000 | c_white, xy(90, 70), xy(220, 70), xy(90, 180), xy(220, 180)});
+    expectNotDrawn({0x40000000 | c_white, xy(90, 70), xy(220, 180)});
+    expectNotDrawn({0x60000000 | c_white, xy(90, 70), xy(130, 110)});
+    expectNotDrawn({0x64808080, xy(90, 70), 0, xy(130, 110)});
+}
+
+// The clip comes after the wrap of the pixel address: a vertex at -1500 draws at 548.
+TEST_F(GPULoggerHitTest, DrawingAreaClipsWrappedPixels) {
+    setDrawingArea(560, 20, 599, 39);
+    setOffset(-500, 0);
+    expectExact(measure({0x28000000 | c_white, xy(-1000, 10), xy(-900, 10), xy(-1000, 60), xy(-900, 60)}));
+    clearVram();
+    expectExact(measure({0x60000000 | c_white, xy(-1000, 10), xy(100, 50)}));
+}
+
+// Fills and transfers ignore the drawing area.
+TEST_F(GPULoggerHitTest, DrawingAreaDoesNotClipFillsAndTransfers) {
+    setDrawingArea(100, 80, 109, 89);
+    expectExact(measure({0x02000000 | c_white, xy(96, 70), xy(64, 32)}));
+    expectExact(measure({0x80000000, xy(96, 70), xy(300, 200), xy(40, 20)}));
+    expectExact(measure(upload(400, 75, 16, 8)));
+}
+
+// Each primitive keeps the drawing area it was sent with.
+TEST_F(GPULoggerHitTest, DrawingAreaMovesInTheFrame) {
+    const std::vector<uint32_t> rect = {0x60000000 | c_white, xy(0, 0), xy(300, 300)};
+    logger()->clearFrameLog();
+    setDrawingArea(10, 10, 19, 19);
+    for (auto w : rect) gpu()->writeData(w);
+    setDrawingArea(200, 200, 209, 209);
+    for (auto w : rect) gpu()->writeData(w);
+    std::vector<PCSX::GPU::Logged*> nodes;
+    for (auto& node : logger()->frameLog()) {
+        if (node.getName() == "Rectangle") nodes.push_back(&node);
+    }
+    ASSERT_EQ(nodes.size(), 2u);
+    EXPECT_TRUE(nodes[0]->isInside(15, 15));
+    EXPECT_FALSE(nodes[0]->isInside(205, 205));
+    EXPECT_FALSE(nodes[1]->isInside(15, 15));
+    EXPECT_TRUE(nodes[1]->isInside(205, 205));
+}
+
+// A reset leaves a drawing area of one pixel, from 0, 0 to 0, 0.
+TEST_F(GPULoggerHitTest, ResetClearsTheDrawingArea) {
+    gpu()->reset();
+    auto c = measure({0x60000000 | c_white, xy(0, 0), xy(50, 50)});
+    EXPECT_EQ(c.drawnCount, 1u);
+    expectExact(c);
 }

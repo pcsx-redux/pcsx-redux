@@ -51,7 +51,9 @@ class impl final : public GPU, private SoftRenderer {
     void clearVRAM() override;
     void resetBackend() override {
         clearVRAM();
-        m_display.reset();
+        // The renderer has its own copy of the drawing area and the other GP0(E1h) to GP0(E6h) settings.
+        CtrlReset reset;
+        write1(&reset);
     }
     void drainRenderer() override { m_queue.sync(); }
     void vramConfigChanged() override {

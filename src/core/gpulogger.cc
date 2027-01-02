@@ -325,7 +325,7 @@ void PCSX::GPULogger::dropFramesBefore(uint64_t frame) {
 }
 
 void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin origin, uint32_t value, uint32_t length,
-                                      bool clipped, OverdrawKind kind) {
+                                      OverdrawKind kind) {
     auto frame = m_frameCounter;
 
     bool gotNewFrame = std::exchange(m_pendingNewFrame, false);
@@ -363,7 +363,7 @@ void PCSX::GPULogger::addNodeInternal(GPU::Logged* node, GPU::Logged::Origin ori
     // The heatmaps count how many times each pixel is touched during the current frame.
     if (gotNewFrame) publishHeatmaps();
 
-    accumulateOverdraw(node, clipped, kind);
+    accumulateOverdraw(node, kind);
 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldFBO);
     g_emulator->m_gpu->setOpenGLContext();
@@ -400,7 +400,7 @@ void PCSX::GPULogger::drawFootprint(GPU::Logged* node, GPU::Logged::PixelOp op) 
     flush();
 }
 
-void PCSX::GPULogger::accumulateOverdraw(GPU::Logged* node, bool clipped, OverdrawKind kind) {
+void PCSX::GPULogger::accumulateOverdraw(GPU::Logged* node, OverdrawKind kind) {
     // The OpenGL renderer caches its blend state, so put back exactly what it had set.
     const bool blendWasEnabled = glIsEnabled(GL_BLEND);
     GLint srcRGB, dstRGB, srcAlpha, dstAlpha, eqRGB, eqAlpha;
@@ -424,12 +424,9 @@ void PCSX::GPULogger::accumulateOverdraw(GPU::Logged* node, bool clipped, Overdr
     auto unmask = []() { glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); };
 
     OpenGL::setViewport(m_writtenAccumTex.width(), m_writtenAccumTex.height());
-    if (clipped) {
-        int w = int(m_drawingAreaX1) - int(m_drawingAreaX0) + 1;
-        int h = int(m_drawingAreaY1) - int(m_drawingAreaY0) + 1;
-        OpenGL::enableScissor();
-        OpenGL::setScissor(m_drawingAreaX0, m_drawingAreaY0, std::max(w, 0), std::max(h, 0));
-    }
+    const auto& area = node->area;
+    OpenGL::enableScissor();
+    OpenGL::setScissor(area.x0, area.y0, std::max(area.x1 - area.x0 + 1, 0), std::max(area.y1 - area.y0 + 1, 0));
     m_writtenAccumFB.bind(OpenGL::DrawFramebuffer);
     unmask();
     drawFootprint(node, GPU::Logged::PixelOp::WRITE);
@@ -513,19 +510,20 @@ PCSX::GPU* PCSX::GPULogger::gpu() const { return m_owner ? m_owner : g_emulator-
 void PCSX::GPULogger::clearFrameIfRequested() {
     const auto& cam = g_emulator->m_gte->m_freeCamera;
     if (!m_followEmulator || !cam.enabled || !cam.clearFrame) return;
-    if (m_drawingAreaX1 < m_drawingAreaX0 || m_drawingAreaY1 < m_drawingAreaY0) return;
+    const auto area = gpu()->drawingArea();
+    if (area.empty()) return;
     GPU::FastFill fill(gpu());
     auto channel = [](float c) { return uint32_t(std::clamp(c, 0.0f, 1.0f) * 255.0f + 0.5f); };
     const auto& rgb = cam.clearColor;
     fill.color = channel(rgb[0]) | (channel(rgb[1]) << 8) | (channel(rgb[2]) << 16);
-    fill.x = m_drawingAreaX0;
-    fill.y = m_drawingAreaY0;
+    fill.x = area.x0;
+    fill.y = area.y0;
     fill.wrapHeight = gpu()->vram2MBGateOpen() ? 1024 : 512;
     // A fill rounds its width up to 16 pixels, so round down to stay inside the drawing area.
-    fill.w = (m_drawingAreaX1 - m_drawingAreaX0 + 1) & ~15u;
+    fill.w = (area.x1 - area.x0 + 1) & ~15u;
     // Primitives stop at the last row of the drawable VRAM, so the clear must not wrap past it either.
     if (fill.y >= fill.wrapHeight) return;
-    fill.h = std::min<unsigned>(m_drawingAreaY1 - m_drawingAreaY0 + 1, fill.wrapHeight - fill.y);
+    fill.h = std::min<unsigned>(area.y1 - area.y0 + 1, fill.wrapHeight - fill.y);
     if (fill.w == 0) return;
     // This clear is not a GP0(02h) the game sent: its rectangle is already resolved and never wraps.
     // The soft renderer widens a 1023-row fill to 1024 rows, so a 1023-row area is cleared in two fills.

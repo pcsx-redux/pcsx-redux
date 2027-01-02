@@ -138,23 +138,16 @@ class GPULogger {
             if (std::exchange(m_frameStartPending, false)) clearFrameIfRequested();
             m_primitivesSinceDrawEnv = true;
         }
-        // Track the drawing area even while disabled, so the heatmap clips correctly as soon as it is enabled.
-        if constexpr (std::is_same_v<T, GPU::DrawingAreaStart>) {
-            m_drawingAreaX0 = data.x;
-            m_drawingAreaY0 = data.y;
-        } else if constexpr (std::is_same_v<T, GPU::DrawingAreaEnd>) {
-            m_drawingAreaX1 = data.x;
-            m_drawingAreaY1 = data.y;
-        } else if constexpr (std::is_same_v<T, GPU::CtrlReset>) {
-            m_drawingAreaX0 = m_drawingAreaY0 = m_drawingAreaX1 = m_drawingAreaY1 = 0;
+        if constexpr (std::is_same_v<T, GPU::CtrlReset>) {
             m_interlaced480 = false;
             m_primitivesSinceDrawEnv = false;
             m_frameStartPending = false;
         }
         if (m_enabled) {
+            auto node = new T(data);
             // Only primitives are clipped to the drawing area; fills and blits ignore it.
-            constexpr bool clipped = requires { data.offset; };
-            addNodeInternal(new T(data), origin, value, length, clipped, overdrawKindOf<T>());
+            if constexpr (requires { data.offset; }) node->area = gpu()->drawingArea();
+            addNodeInternal(node, origin, value, length, overdrawKindOf<T>());
         }
     }
     // Called before the first row of a GP0(A0h) upload is written ahead of its last word. The upload is logged
@@ -236,18 +229,16 @@ class GPULogger {
     void clearFrameIfRequested();
     void startNewFrame();
     void dropFramesBefore(uint64_t frame);
-    void addNodeInternal(GPU::Logged* node, GPU::Logged::Origin, uint32_t value, uint32_t length, bool clipped,
-                         OverdrawKind kind);
+    void addNodeInternal(GPU::Logged* node, GPU::Logged::Origin, uint32_t value, uint32_t length, OverdrawKind kind);
     void checkVramBreakpoints(GPU::Logged* node);
     unsigned scanVramBreakpoints(GPU::Logged* node, GPU::Logged::PixelOp op);
     void triggerVramBreakpoint(GPU::Logged* node, unsigned hit, const char* what);
     void publishHeatmaps();
-    void accumulateOverdraw(GPU::Logged* node, bool clipped, OverdrawKind kind);
+    void accumulateOverdraw(GPU::Logged* node, OverdrawKind kind);
     void drawFootprint(GPU::Logged* node, GPU::Logged::PixelOp op);
     void readOverdraw(OpenGL::Framebuffer& fb, OverdrawStats& stats, std::vector<float>& pixels);
 
     EventBus::Listener m_listener;
-    unsigned m_drawingAreaX0 = 0, m_drawingAreaY0 = 0, m_drawingAreaX1 = 0, m_drawingAreaY1 = 0;
     const bool m_followEmulator;
     GPU* m_owner = nullptr;
     bool m_enabled = false;
