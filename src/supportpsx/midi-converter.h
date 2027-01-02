@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -127,6 +128,7 @@ struct SpuSample {
     bool hasLoop;
     uint32_t loopStartByte;  // byte offset within ADPCM data where loop starts
     std::vector<uint8_t> adpcmData;
+    std::optional<int> keytrackTune;  // the lowest keytrackCents() of the VAB tones made of it
 };
 
 // Key for deduplicating SF2 samples. Two regions share one SPU sample only when the
@@ -577,7 +579,7 @@ inline double alignLoopPlan(size_t loopLen, size_t blockSize, size_t& bestUnroll
 // Fit mode: pick the sample whose next halving (down to a quarter of its rate) loses the least
 // energy above the new Nyquist. Returns false when no sample can be halved again. With vabPitch,
 // a sample is only halved while its VAB center and shift can still hold its pitch, checked with
-// the tuning the halved sample will store.
+// the tuning the halved sample will store and the lowest of its tones.
 inline bool pickFitCandidate(tsf* sf2, const std::map<SampleKey, size_t>& sampleMap,
                              const std::vector<SpuSample>& samples, const std::map<SampleKey, int>& decimate,
                              bool vabPitch, SampleKey& bestKey, int& bestFactor, double& bestShare) {
@@ -591,7 +593,7 @@ inline bool pickFitCandidate(tsf* sf2, const std::map<SampleKey, size_t>& sample
             // and the tuning is the one the halved pass will store: the region tune plus the loop
             // correction alignLoop makes on blocks of 28 * next samples.
             const SpuSample& s = samples[idx];
-            int tune = key.tune;
+            int tune = key.tune + s.keytrackTune.value_or(0);
             if (key.hasLoop) {
                 size_t unroll, blocks;
                 // tsf's loop_end is inclusive.

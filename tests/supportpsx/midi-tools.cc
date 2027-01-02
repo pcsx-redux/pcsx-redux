@@ -462,6 +462,19 @@ TEST(MidiTools, ScaleTuning) {
     }
 }
 
+// A pitch that is too low for its key doesn't fit in a tone: two semitones under the sample at key 127 would take
+// center note 129.
+TEST(MidiTools, WarnsAboutPitchesAVabCannotHold) {
+    const Bytes font = makeFont({{0, 0, {{0, 127, {{GEN_SCALE, 0}, {51, -2}}}}}});
+    for (int key : {100, 127}) {
+        testing::internal::CaptureStderr();
+        const auto psm = midi2psm(Song().at(0, {0x90, key, 100}).finish(96), font);
+        const std::string errors = testing::internal::GetCapturedStderr();
+        EXPECT_EQ(psm.result, 0);
+        EXPECT_EQ(errors.find("out of tune") != std::string::npos, key == 127) << errors;
+    }
+}
+
 // The end of the track is the end of the song, and a rest before it is part of it.
 TEST(MidiTools, RestAtTheEnd) {
     const Bytes font = makeFont({c_plain});
@@ -603,6 +616,7 @@ TEST(MidiTools, ResetAllControllers) {
     ASSERT_FALSE(spd.keyOffs.empty());
     EXPECT_EQ(spd.keyOffs[0].first, 96u);
     const auto psm = midi2psm(song, font);
+    ASSERT_EQ(psm.result, 0);
     for (auto& e : psm.events) {
         if (e.tick != 96) continue;
         EXPECT_NE(e.type, Midi2Psm::PSM_CC_VOLUME);

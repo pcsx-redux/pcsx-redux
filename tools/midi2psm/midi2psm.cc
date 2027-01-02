@@ -372,8 +372,15 @@ std::optional<ToneIndex> ConvertContext::getOrAssignTone(int presetIndex, struct
     // so the player can assume 44100 Hz and just compute freq(note)/freq(center)*0x1000
     SpuSample& sample = samples[sampleIdx];
     int centerNote, fineTuneCents;
-    PCSX::MidiConverter::vabCenterShift(sample.sampleRate, (int)sample.rootKey, sample.transpose,
-                                        sample.tune + keytrackCents(region, note), centerNote, fineTuneCents);
+    const int keytrackTune = keytrackCents(region, note);
+    sample.keytrackTune = std::min(keytrackTune, sample.keytrackTune.value_or(keytrackTune));
+    if (!PCSX::MidiConverter::vabCenterShift(sample.sampleRate, (int)sample.rootKey, sample.transpose,
+                                             sample.tune + keytrackTune, centerNote, fineTuneCents)) {
+        fmt::print(stderr,
+                   "  Warning: sample {} plays out of tune at note {}: its center note would be outside of the 0 to 127 "
+                   "of a VAB\n",
+                   sampleIdx, note);
+    }
 
     va.get<VagCenter>().value = (uint8_t)centerNote;
     va.get<VagShift>().value = (uint8_t)(int8_t)fineTuneCents;

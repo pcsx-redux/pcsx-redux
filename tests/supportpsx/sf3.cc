@@ -385,6 +385,10 @@ TEST(MidiConverterFit, VabFitSkipsSamplesWhoseCenterOverflows) {
     EXPECT_TRUE(
         PCSX::MidiConverter::pickFitCandidate(&low.font, sampleMap, samples, decimate, true, key, factor, share));
     EXPECT_EQ(factor, 2);
+    // Not if one of its keys plays it 58 semitones lower than the key itself.
+    samples[0].keytrackTune = -5800;
+    EXPECT_FALSE(
+        PCSX::MidiConverter::pickFitCandidate(&low.font, sampleMap, samples, decimate, true, key, factor, share));
 }
 
 // Review finding 5: midi2spd uploads the sample body padded to 64 bytes and refuses the song when
