@@ -721,7 +721,7 @@ end
 
 function sheetMethods:text(cell)
     local code = self:code(cell)
-    local bytes = code > 0xff and string.char(code & 0xff, code >> 8) or string.char(code)
+    local bytes = code > 0xff and string.char(code >> 8, code & 0xff) or string.char(code)
     local text = self._texts[bytes]
     if text or #bytes == 1 then return text end
     local high, low = self._texts[bytes:sub(1, 1)], self._texts[bytes:sub(2)]
