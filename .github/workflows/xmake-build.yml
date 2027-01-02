@@ -139,7 +139,7 @@ jobs:
       - name: Build the test programs
         run: |
           make -C src/mips/tests -j 4 PCSX_TESTS=true all/cpu/cop-branch all/cpu/cpu all/cpu/dcache all/cpu/irq-branch-slot \
-            all/cpu/isc-const all/cpu/lwl-cases all/gte/gte all/gte/write-to-use all/libc/libc all/libc/memcpy \
+            all/cpu/irq-loop all/cpu/isc-const all/cpu/lwl-cases all/gte/gte all/gte/write-to-use all/libc/libc all/libc/memcpy \
             all/libc/memset all/timers/timers \
             all/gpu/async-stress all/gpu/vram-move
           mkdir guest-tests
