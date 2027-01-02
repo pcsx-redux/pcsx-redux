@@ -97,8 +97,21 @@ class GPULogger {
     bool isLogging() const { return m_enabled; }
     size_t loggedCount() const { return m_list.size(); }
     GPU::LoggedList& frameLog() { return m_list; }
+    // The commands of the frames before the logged one that drew the picture on screen, and those that have drawn
+    // part of the next one, oldest first. A double buffered game shows one buffer and draws in the other, so the
+    // commands behind what it shows are here, and not in the logged frame.
+    GPU::LoggedList& earlierLog() { return m_earlier; }
+    // Whether the command was sent between the last two moves of the display start, so for the picture the last one
+    // brought on screen.
+    bool isOnScreen(const GPU::Logged& node) const { return node.draws && (node.picture + 1 == m_picture); }
+    // Whether the log has all the commands of the picture on screen, and the game hasn't drawn over it since.
+    bool hasPictureOnScreen();
     void clearFrameLog() {
         m_list.destroyAll();
+        m_earlier.destroyAll();
+        m_keepEarlier = false;
+        m_shownComplete = false;
+        m_pictureFrames = 0;
         // The next command starts a new frame for the heatmaps, so nothing drawn before the clear is counted
         // or published by the next setFrame().
         m_pendingNewFrame = true;
@@ -112,11 +125,7 @@ class GPULogger {
         if constexpr (std::is_same_v<T, GPU::CtrlDisplayStart>) {
             // A game flips buffers by moving the display start, so counting the moves gives its framerate.
             // 480i games that keep displaying the same buffer are counted from the draw environment below.
-            uint32_t start = data.x | (data.y << 16);
-            if (start != m_lastDisplayStart) {
-                m_lastDisplayStart = start;
-                m_displayStartChanges++;
-            }
+            moveDisplayStart(data.x | (gpu()->resolveVramY(data.y) << 16));
         }
         // A 480i game can keep displaying the buffer it draws into, so its display start never moves. It still
         // sets up its draw environment at the start of each frame, so a drawing area or offset write that follows
@@ -139,16 +148,25 @@ class GPULogger {
             m_primitivesSinceDrawEnv = true;
         }
         if constexpr (std::is_same_v<T, GPU::CtrlReset>) {
+            moveDisplayStart(0, true);
             m_interlaced480 = false;
             m_primitivesSinceDrawEnv = false;
             m_frameStartPending = false;
         }
         if (m_enabled) {
             auto node = new T(data);
+            node->draws = writesVram<T>();
             // Only primitives are clipped to the drawing area; fills and blits ignore it.
             if constexpr (requires { data.offset; }) node->area = gpu()->drawingArea();
             addNodeInternal(node, origin, value, length, overdrawKindOf<T>());
         }
+    }
+    // Called when the display start is set, by a command or by a reset.
+    void moveDisplayStart(uint32_t start, bool reset = false) {
+        if (start == m_lastDisplayStart) return;
+        m_lastDisplayStart = start;
+        m_displayStartChanges++;
+        startNewPicture(reset);
     }
     // Called before the first row of a GP0(A0h) upload is written ahead of its last word. The upload is logged
     // when that word arrives, so a frame starting before then starts from the VRAM as it is now.
@@ -224,11 +242,19 @@ class GPULogger {
         if constexpr (IsLine<T>::value) return OverdrawKind::Lines;
         return OverdrawKind::Transfers;
     }
+    template <typename T>
+    static constexpr bool writesVram() {
+        return IsPoly<T>::value || IsRect<T>::value || IsLine<T>::value || std::is_same_v<T, GPU::FastFill> ||
+               std::is_same_v<T, GPU::BlitVramVram> || std::is_same_v<T, GPU::BlitRamVram>;
+    }
     // Fills the drawing area with the clear color at the start of a frame when the free camera asks for it, so
     // the parts of the screen the game never draws show that color instead of older frames.
     void clearFrameIfRequested();
     void startNewFrame();
     void dropFramesBefore(uint64_t frame);
+    void startNewPicture(bool reset);
+    // Takes a command out of the logged frame, and keeps it if it can be part of a picture still to be seen.
+    void retire(GPU::Logged* node);
     void addNodeInternal(GPU::Logged* node, GPU::Logged::Origin, uint32_t value, uint32_t length, OverdrawKind kind);
     void checkVramBreakpoints(GPU::Logged* node);
     unsigned scanVramBreakpoints(GPU::Logged* node, GPU::Logged::PixelOp op);
@@ -265,7 +291,17 @@ class GPULogger {
     std::vector<float> m_writtenOverdrawPixels, m_readOverdrawPixels;
     std::deque<OverdrawFrame> m_overdrawHistory;
     unsigned m_overdrawGeneration = 0;
-    GPU::LoggedList m_list;
+    GPU::LoggedList m_list, m_earlier;
+    // The picture being drawn.
+    uint32_t m_picture = 0;
+    // A game that hasn't moved the display start for this many frames with drawing in them draws in the buffer it
+    // shows, and nothing is kept until the next move. 16 is a picture every quarter of a second.
+    static constexpr unsigned c_maxPictureFrames = 16;
+    unsigned m_pictureFrames = 0;
+    uint64_t m_lastPictureFrame = 0;
+    // Whether everything drawn since the last move is in the log, and the same for the picture on screen.
+    bool m_keepEarlier = false;
+    bool m_shownComplete = false;
     Slice m_vram;
     // The VRAM before an upload still in progress.
     Slice m_uploadVram;
@@ -293,6 +329,7 @@ class GPULogger {
     OpenGL::VertexBuffer m_vbo;
     OpenGL::Program m_program;
 
+    void addHighlighted(GPU::Logged::PixelOp op);
     void addTri(OpenGL::ivec2& v1, OpenGL::ivec2& v2, OpenGL::ivec2& v3);
     void flush();
 

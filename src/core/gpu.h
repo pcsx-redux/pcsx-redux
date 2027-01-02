@@ -210,6 +210,8 @@ class GPU {
     struct DrawingArea {
         uint16_t x0 = 0, y0 = 0, x1 = 1023, y1 = 1023;
         bool empty() const { return (x1 < x0) || (y1 < y0); }
+        // What a command that ignores the drawing area has.
+        bool unclipped() const { return (x0 == 0) && (y0 == 0) && (x1 == 1023) && (y1 == 1023); }
         bool contains(unsigned x, unsigned y) const { return (x >= x0) && (x <= x1) && (y >= y0) && (y <= y1); }
     };
     DrawingArea drawingArea() const {
@@ -432,6 +434,8 @@ class GPU {
         Logged(const Logged &other)
             : LoggedList::Node(other),
               frame(other.frame),
+              picture(other.picture),
+              draws(other.draws),
               value(other.value),
               length(other.length),
               pc(other.pc),
@@ -443,6 +447,8 @@ class GPU {
         Logged &operator=(const Logged &other) {
             LoggedList::Node::operator=(other);
             frame = other.frame;
+            picture = other.picture;
+            draws = other.draws;
             value = other.value;
             length = other.length;
             pc = other.pc;
@@ -506,6 +512,10 @@ class GPU {
         static uint32_t encodeXY(int x, int y) { return (uint32_t(x) & 0x7ff) | ((uint32_t(y) & 0x7ff) << 16); }
 
         uint64_t frame;
+        // Counts the moves of the display start: what is drawn between two of them is one picture.
+        uint32_t picture = 0;
+        // Whether the command can write VRAM.
+        bool draws = false;
         uint32_t value, length;
         uint32_t pc;
 

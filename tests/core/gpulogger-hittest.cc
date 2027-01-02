@@ -1193,3 +1193,326 @@ TEST_F(GPULoggerHitTest, ResetClearsTheDrawingArea) {
     EXPECT_EQ(c.drawnCount, 1u);
     expectExact(c);
 }
+
+// A game with two buffers, one above the other. It draws one while it shows the other.
+class GPULoggerPicture : public GPULoggerHitTest {
+  protected:
+    static constexpr unsigned c_height = 240;
+    void SetUp() override {
+        GPULoggerHitTest::SetUp();
+        setDisplay();
+        show(0);
+        clearVram();
+        logger()->clearFrameLog();
+    }
+    void setDisplay() {
+        gpu()->writeStatus(0x08000001);
+        gpu()->writeStatus(0x06000000 | (0xc60 << 12) | 0x260);
+        gpu()->writeStatus(0x07000000 | (0x100 << 10) | 0x10);
+        ASSERT_EQ(gpu()->m_display.size.x(), 320);
+        ASSERT_EQ(gpu()->m_display.size.y(), int(c_height));
+    }
+    void show(unsigned buffer) { gpu()->writeStatus(0x05000000 | ((buffer * c_height) << 10)); }
+    void vsync() { logger()->setFrame(++m_frame); }
+    void setBuffer(unsigned buffer) {
+        setDrawingArea(0, buffer * c_height, 319, (buffer + 1) * c_height - 1);
+        setOffset(0, buffer * c_height);
+    }
+    void drawBackground(uint32_t color) { gp0({0x60000000 | color, xy(0, 0), xy(320, 240)}); }
+    void drawSprite(uint32_t color) { gp0({0x60000000 | color, xy(100, 100), xy(16, 16)}); }
+
+    struct Named {
+        uint64_t frame = ~uint64_t(0);
+        uint32_t color = 0;
+        unsigned commands = 0;
+    };
+    // The last command of the log that covers a pixel of the display, and how many do.
+    Named probe(unsigned x, unsigned y) {
+        auto& start = gpu()->m_display.start;
+        Named named;
+        for (auto list : {&logger()->earlierLog(), &logger()->frameLog()}) {
+            for (auto& node : *list) {
+                if (!node.isInside(start.x() + x, start.y() + y)) continue;
+                using Rect = PCSX::GPU::Rect<PCSX::GPU::Size::Variable, PCSX::GPU::Textured::No, PCSX::GPU::Blend::Off,
+                                             PCSX::GPU::Modulation::On>;
+                auto rect = dynamic_cast<Rect*>(&node);
+                if (!rect) {
+                    ADD_FAILURE() << "a " << node.getName() << " covers the pixel";
+                    continue;
+                }
+                named.frame = node.frame;
+                named.color = rect->color;
+                named.commands++;
+            }
+        }
+        return named;
+    }
+    uint16_t shownPixel(unsigned x, unsigned y) {
+        auto& start = gpu()->m_display.start;
+        return vram()[(start.y() + y) * 1024 + start.x() + x];
+    }
+    // The command the log names for a pixel is the one that drew what is there.
+    void expectNamed(uint32_t sprite, uint32_t background, uint64_t frame, unsigned commands = 2) {
+        auto to555 = [](uint32_t c) { return ((c >> 3) & 0x1f) | ((c >> 6) & 0x3e0) | ((c >> 9) & 0x7c00); };
+        ASSERT_EQ(shownPixel(105, 105), to555(sprite));
+        ASSERT_EQ(shownPixel(10, 10), to555(background));
+        auto named = probe(105, 105);
+        EXPECT_EQ(named.color, sprite);
+        EXPECT_EQ(named.frame, frame);
+        EXPECT_EQ(named.commands, commands);
+        named = probe(10, 10);
+        EXPECT_EQ(named.color, background);
+        EXPECT_EQ(named.frame, frame);
+        EXPECT_EQ(named.commands, commands - 1);
+    }
+    static uint32_t spriteColor(unsigned i) { return 0x0000f8 - i * 8; }
+    static uint32_t backgroundColor(unsigned i) { return 0xf80000 - i * 0x080000; }
+
+    uint64_t m_frame = 0;
+};
+
+// One picture per vsync. The log is looked at right after the vsync, in the middle of the next frame, and at its end.
+TEST_F(GPULoggerPicture, ProbeNamesTheCommandsOfTheShownBuffer) {
+    for (unsigned i = 0; i < 6; i++) {
+        vsync();
+        // The picture of frame i - 1, drawn after vsync i - 1, is still to be shown.
+        if (i >= 2) expectNamed(spriteColor(i - 2), backgroundColor(i - 2), m_frame - 2);
+        show((i + 1) & 1);
+        if (i >= 1) expectNamed(spriteColor(i - 1), backgroundColor(i - 1), m_frame - 1);
+        setBuffer(i & 1);
+        drawBackground(backgroundColor(i));
+        if (i >= 1) {
+            expectNamed(spriteColor(i - 1), backgroundColor(i - 1), m_frame - 1);
+            EXPECT_TRUE(logger()->hasPictureOnScreen());
+        }
+        drawSprite(spriteColor(i));
+        if (i >= 1) expectNamed(spriteColor(i - 1), backgroundColor(i - 1), m_frame - 1);
+        // The logged frame holds its own commands only.
+        for (auto& node : logger()->frameLog()) EXPECT_EQ(node.frame, m_frame);
+        unsigned earlier = 0;
+        for (auto& node : logger()->earlierLog()) {
+            earlier++;
+            EXPECT_TRUE(logger()->isOnScreen(node));
+        }
+        EXPECT_EQ(earlier, i ? 2u : 0u);
+    }
+}
+
+// A picture takes three vsyncs, and is drawn in the first two.
+TEST_F(GPULoggerPicture, PictureOfSeveralFrames) {
+    uint64_t lastSprite = 0;
+    for (unsigned i = 0; i < 5; i++) {
+        for (unsigned part = 0; part < 3; part++) {
+            vsync();
+            if (part == 0) {
+                show((i + 1) & 1);
+                setBuffer(i & 1);
+                drawBackground(backgroundColor(i));
+            } else if (part == 1) {
+                drawSprite(spriteColor(i));
+            } else {
+                // Commands that draw nothing aren't kept.
+                gp0({0xe1000000});
+            }
+            if (i < 1) continue;
+            SCOPED_TRACE("picture " + std::to_string(i) + ", part " + std::to_string(part));
+            // The first move of the display start comes after the first picture has begun.
+            const auto named = probe(105, 105);
+            EXPECT_EQ(named.color, spriteColor(i - 1));
+            EXPECT_EQ(named.frame, lastSprite);
+            EXPECT_EQ(named.commands, 2u);
+            EXPECT_EQ(probe(10, 10).color, backgroundColor(i - 1));
+            EXPECT_TRUE(logger()->hasPictureOnScreen());
+            EXPECT_LE(logger()->earlierLog().size(), 4u);
+        }
+        lastSprite = m_frame - 1;
+    }
+}
+
+// Without a move of the display start, the logged frame is the one on screen, and the log doesn't grow.
+TEST_F(GPULoggerPicture, SingleBuffer) {
+    setBuffer(0);
+    for (unsigned i = 0; i < 20; i++) {
+        vsync();
+        drawBackground(backgroundColor(i));
+        drawSprite(spriteColor(i));
+        expectNamed(spriteColor(i), backgroundColor(i), m_frame);
+        EXPECT_EQ(logger()->earlierLog().size(), 0u);
+        EXPECT_FALSE(logger()->hasPictureOnScreen());
+    }
+    // A game that stops moving it.
+    show(1);
+    show(0);
+    for (unsigned i = 0; i < 40; i++) {
+        vsync();
+        drawBackground(0x123456);
+        EXPECT_FALSE(logger()->hasPictureOnScreen());
+        EXPECT_LE(logger()->earlierLog().size(), 18u);
+    }
+    EXPECT_EQ(logger()->earlierLog().size(), 0u);
+}
+
+// A picture stays in the log for as long as it is shown and nothing new is drawn.
+TEST_F(GPULoggerPicture, StillPicture) {
+    show(1);
+    show(0);
+    setBuffer(1);
+    vsync();
+    drawBackground(0x4080c0);
+    drawSprite(0xc08040);
+    const auto frame = m_frame;
+    vsync();
+    show(1);
+    for (unsigned i = 0; i < 100; i++) {
+        vsync();
+        if (i & 1) gpu()->writeStatus(0x02000000);
+    }
+    expectNamed(0xc08040, 0x4080c0, frame);
+    EXPECT_TRUE(logger()->hasPictureOnScreen());
+    logger()->clearFrameLog();
+    EXPECT_EQ(probe(105, 105).commands, 0u);
+    EXPECT_FALSE(logger()->hasPictureOnScreen());
+}
+
+// What the log has of a picture that was being drawn when it was cleared isn't all of it.
+TEST_F(GPULoggerPicture, PartOfAPicture) {
+    show(1);
+    show(0);
+    setBuffer(1);
+    vsync();
+    drawBackground(0x4080c0);
+    logger()->clearFrameLog();
+    drawSprite(0xc08040);
+    vsync();
+    show(1);
+    EXPECT_EQ(probe(105, 105).color, 0xc08040u);
+    EXPECT_FALSE(logger()->hasPictureOnScreen());
+    setBuffer(0);
+    drawBackground(0x4080c0);
+    drawSprite(0xc08040);
+    vsync();
+    show(0);
+    expectNamed(0xc08040, 0x4080c0, m_frame - 1);
+    EXPECT_TRUE(logger()->hasPictureOnScreen());
+}
+
+// A shaking screen moves the display start without drawing, and still shows the same picture.
+TEST_F(GPULoggerPicture, MoveWithoutDrawing) {
+    show(1);
+    setBuffer(0);
+    vsync();
+    drawBackground(0x4080c0);
+    drawSprite(0xc08040);
+    vsync();
+    show(0);
+    for (unsigned i = 0; i < 4; i++) {
+        vsync();
+        gpu()->writeStatus(0x05000000 | ((i & 1) ? 0 : 2 << 10));
+        EXPECT_TRUE(logger()->hasPictureOnScreen());
+    }
+    expectNamed(0xc08040, 0x4080c0, 1);
+}
+
+// Drawing over the picture on screen is remembered after its frame.
+TEST_F(GPULoggerPicture, DrawnOverTheShownPicture) {
+    show(1);
+    setBuffer(0);
+    vsync();
+    drawBackground(0x4080c0);
+    vsync();
+    show(0);
+    EXPECT_TRUE(logger()->hasPictureOnScreen());
+    drawSprite(0xc08040);
+    for (unsigned i = 0; i < 4; i++) {
+        EXPECT_FALSE(logger()->hasPictureOnScreen());
+        EXPECT_EQ(probe(105, 105).color, 0xc08040u);
+        vsync();
+    }
+}
+
+// The same with a fill and with an upload, which have no drawing area. Next to the picture they don't count.
+TEST_F(GPULoggerPicture, FilledOverTheShownPicture) {
+    for (const bool upload : {false, true}) {
+        for (const unsigned row : {c_height, c_height - 1}) {
+            SCOPED_TRACE(std::string(upload ? "upload" : "fill") + " at row " + std::to_string(row));
+            show(1);
+            setBuffer(0);
+            vsync();
+            drawBackground(0x4080c0);
+            vsync();
+            show(0);
+            ASSERT_TRUE(logger()->hasPictureOnScreen());
+            if (upload) {
+                gp0({0xa0000000, xy(0, row), xy(2, 1), 0x12345678});
+            } else {
+                gp0({0x02123456, xy(0, row), xy(16, 1)});
+            }
+            EXPECT_EQ(logger()->hasPictureOnScreen(), row == c_height);
+        }
+    }
+}
+
+// With 1MB of VRAM, row 512 is row 0, and setting it is no move.
+TEST_F(GPULoggerPicture, MoveToTheSameRow) {
+    show(1);
+    setBuffer(0);
+    vsync();
+    drawBackground(0x4080c0);
+    vsync();
+    show(0);
+    setBuffer(1);
+    drawBackground(0x204060);
+    gpu()->writeStatus(0x05000000 | (512 << 10));
+    EXPECT_TRUE(logger()->hasPictureOnScreen());
+    EXPECT_EQ(probe(10, 10).color, 0x4080c0u);
+    for (auto& node : logger()->frameLog()) EXPECT_FALSE(logger()->isOnScreen(node));
+}
+
+// Nothing was drawn since the display start moved, and the picture still isn't the one on screen after a reset.
+TEST_F(GPULoggerPicture, ResetAfterAMove) {
+    show(1);
+    show(0);
+    setBuffer(1);
+    vsync();
+    drawBackground(0x4080c0);
+    vsync();
+    show(1);
+    ASSERT_TRUE(logger()->hasPictureOnScreen());
+    logger()->addNode(PCSX::GPU::CtrlReset(), PCSX::GPU::Logged::Origin::CTRLWRITE, 0, 1);
+    EXPECT_FALSE(logger()->hasPictureOnScreen());
+    for (auto& node : logger()->earlierLog()) EXPECT_FALSE(logger()->isOnScreen(node));
+}
+
+// A reset moves the display start to 0, 0.
+TEST_F(GPULoggerPicture, ResetMovesTheDisplayStart) {
+    for (bool whole : {false, true}) {
+        SCOPED_TRACE(whole ? "emulator reset" : "GP1(00h)");
+        show(1);
+        show(0);
+        setBuffer(1);
+        vsync();
+        drawBackground(0x4080c0);
+        vsync();
+        show(1);
+        ASSERT_TRUE(logger()->hasPictureOnScreen());
+        if (whole) {
+            gpu()->reset();
+        } else {
+            // Logged only, as in ReplayKeepsIrqFlagAndDisplay.
+            drawSprite(0xc08040);
+            logger()->addNode(PCSX::GPU::CtrlReset(), PCSX::GPU::Logged::Origin::CTRLWRITE, 0, 1);
+        }
+        unsigned onScreen = 0;
+        for (auto& node : logger()->earlierLog()) onScreen += logger()->isOnScreen(node);
+        EXPECT_EQ(onScreen, 0u);
+        // The same start as before the reset is a move again.
+        setBuffer(1);
+        drawBackground(0x204060);
+        show(1);
+        EXPECT_EQ(probe(10, 10).color, 0x204060u);
+        unsigned shown = 0;
+        for (auto& node : logger()->frameLog()) shown += logger()->isOnScreen(node);
+        EXPECT_EQ(shown, 1u);
+        setDisplay();
+    }
+}

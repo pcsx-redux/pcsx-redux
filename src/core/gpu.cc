@@ -1043,7 +1043,9 @@ void PCSX::GPU::resetDrawState() {
 }
 
 void PCSX::GPU::clearLog() {
-    if (m_logger) m_logger->clearFrameLog();
+    if (!m_logger) return;
+    m_logger->clearFrameLog();
+    m_logger->moveDisplayStart(0, true);
 }
 
 bool PCSX::GPU::vram2MBFitted() const { return g_emulator->settings.get<Emulator::Setting2MBVRAM>(); }
