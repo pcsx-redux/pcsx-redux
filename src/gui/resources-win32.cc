@@ -22,8 +22,8 @@
 #include <stdint.h>
 #include <windows.h>
 
-#include "../../resources/resource.h"
 #include "gui/resources.h"
+#include "resources/resource.h"
 
 static BOOL CALLBACK EnumResNameProc(HMODULE instance, LPCTSTR type, LPTSTR name, LONG_PTR param) {
     HRSRC res = FindResource(instance, name, type);
