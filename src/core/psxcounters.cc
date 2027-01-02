@@ -338,6 +338,7 @@ void PCSX::Counters::startLine() {
     auto &gpu = PCSX::g_emulator->m_gpu;
     if (m_lastLine) {
         m_lastLine = false;
+        m_frameEnd = FrameEnd::Normal;
         m_hSyncCount = 0;
         if (!m_framePresented) PCSX::g_emulator->vsync();
         m_framePresented = false;
@@ -347,22 +348,27 @@ void PCSX::Counters::startLine() {
 
     const uint32_t mode = gpu->getStatusControl(8);
     const bool pal = mode & 0x08;
+    const uint32_t shortField = pal ? 312 : 262;
+    const bool interlaced = (mode & 0x20) && (m_frameEnd == FrameEnd::Normal);
     uint32_t length = pal ? 314 : 263;
-    if (mode & 0x20) length = (pal ? 312 : 262) + (gpu->m_fieldFlag ? 1 : 0);
+    if (interlaced) length = shortField + (gpu->m_fieldFlag ? 1 : 0);
+    if (m_frameEnd == FrameEnd::Missed) length = 1024;
     if (m_hSyncCount + 1 >= length) {
         m_lastLine = true;
-        if (mode & 0x20) gpu->m_fieldFlag = !gpu->m_fieldFlag;
+        if (interlaced) gpu->m_fieldFlag = !gpu->m_fieldFlag;
     }
 
     // Vblank sets at Y2 and clears at Y1. With Y1 == Y2 the clear wins, and the IRQ never comes:
-    // Y1=Y2=0 and Y1=Y2=80h raise none (measured on v2).
+    // Y1=Y2=0 and Y1=Y2=80h raise none (measured on v2). The extra line of the long field matches no Y2: a Y2 of 106h
+    // in NTSC or 138h in PAL raises no IRQ in either field (nugget tests/gpu/display-limits, v0 and v2).
     const auto [y1, y2] = gpu->verticalRange();
     if ((m_hSyncCount == y1) && m_inVBlank) {
         m_inVBlank = false;
         blankingEnds(1, m_rcnts[3].cycleStart);
         set();
     }
-    if ((m_hSyncCount == y2) && (y2 != y1) && !m_inVBlank) {
+    const bool extraLine = interlaced && (m_hSyncCount >= shortField);
+    if ((m_hSyncCount == y2) && (y2 != y1) && !m_inVBlank && !extraLine) {
         m_inVBlank = true;
         vblankEdge();
     }
@@ -619,8 +625,46 @@ uint32_t PCSX::Counters::scanline() {
     return m_hSyncCount;
 }
 
+// Switching interlace near the end of a frame. Measured to about half a line on SCPH-1000, 3000, 7001, 9002 and
+// DTL-H2700, without a change between NTSC and PAL in the same write.
+void PCSX::Counters::displayModeWritten(uint32_t value) {
+    update();
+    auto &gpu = PCSX::g_emulator->m_gpu;
+    const uint32_t old = gpu->getStatusControl(8);
+    const bool on = value & 0x20;
+    if ((on == bool(old & 0x20)) || ((old ^ value) & 0x08)) return;
+    const bool pal = value & 0x08;
+    const uint64_t sinceHblank = PCSX::g_emulator->m_cpu->m_regs.cycle - m_rcnts[3].cycleStart;
+    const uint32_t half = sinceHblank * 2 >= m_rcnts[3].cycle ? 1 : 0;
+    if (on) {
+        // The line counter can miss the end of the frame. After that window the frame ends as a progressive one.
+        if (m_frameEnd != FrameEnd::Normal) return;
+        static constexpr struct {
+            uint32_t from, to;
+        } kHalfLines[2][2] = {{{2 * 261, 2 * 261 + 1}, {2 * 261 + 1, 2 * 262}},
+                              {{2 * 311, 2 * 312 + 1}, {2 * 311 + 1, 2 * 313}}};
+        const auto window = kHalfLines[pal ? 1 : 0][gpu->m_fieldFlag ? 1 : 0];
+        const uint32_t now = m_hSyncCount * 2 + half;
+        if (now < window.from) return;
+        m_frameEnd = now < window.to ? FrameEnd::Missed : FrameEnd::Progressive;
+        if (m_frameEnd == FrameEnd::Missed) m_lastLine = false;
+    } else {
+        // This frame ends as a progressive one. The field flag keeps the type of the frame up to the middle of line
+        // 261, or 311 in PAL, and has the one of the next frame after that.
+        const uint32_t decides = pal ? 311 : 261;
+        if ((m_hSyncCount < decides) || (m_hSyncCount >= (pal ? 313 : 262))) return;
+        if ((m_frameEnd == FrameEnd::Normal) && (m_hSyncCount == decides)) {
+            const bool longField = !m_lastLine;
+            gpu->m_fieldFlag = half ? !longField : longField;
+        }
+        m_frameEnd = FrameEnd::Normal;
+        m_lastLine = false;
+    }
+}
+
 void PCSX::Counters::gpuReset() {
     update();
+    m_frameEnd = FrameEnd::Normal;
     m_rcnts[3].target = nextLineLength();
     writeCounterInternal(3, 0);
     m_hSyncCount = 262;
@@ -718,6 +762,7 @@ void PCSX::Counters::init() {
 
     m_hSyncCount = 0;
     m_lastLine = false;
+    m_frameEnd = FrameEnd::Normal;
     m_inVBlank = true;
     m_framePresented = false;
     m_audioFrames = PCSX::g_emulator->m_spu->getCurrentFrames();

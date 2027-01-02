@@ -866,7 +866,8 @@ void PCSX::Counters::serialize(SaveStateWrapper* w) {
     }
     counters.get<HSyncCount>().value = m_hSyncCount;
     counters.get<PSXNextCounter>().value = m_psxNextCounter;
-    counters.get<CountersBeam>().value = 1 | (m_lastLine ? 2 : 0) | (m_inVBlank ? 4 : 0) | (m_framePresented ? 8 : 0);
+    counters.get<CountersBeam>().value = 1 | (m_lastLine ? 2 : 0) | (m_inVBlank ? 4 : 0) |
+                                         (m_framePresented ? 8 : 0) | (static_cast<uint32_t>(m_frameEnd) << 4);
     counters.get<LineRemainder>().value = m_lineRemainder;
 }
 
@@ -1403,6 +1404,7 @@ void PCSX::Counters::deserialize(const SaveStateWrapper* w) {
     m_hSyncCount = counters.get<HSyncCount>().value;
     m_psxNextCounter = counters.get<PSXNextCounter>().value;
     const uint32_t beam = counters.get<CountersBeam>().value;
+    m_frameEnd = static_cast<FrameEnd>(std::min((beam >> 4) & 3, static_cast<uint32_t>(FrameEnd::Missed)));
     if (beam & 1) {
         m_lastLine = beam & 2;
         m_inVBlank = beam & 4;

@@ -508,7 +508,8 @@ typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("psx_next_counter"), 4> PSX
 // read only from states without CountersBeam. DO NOT REUSE FIELD NUMBER 5 in Counters.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("field_count"), 5> FieldCount;
 typedef Protobuf::Field<Protobuf::UInt64, TYPESTRING("line_remainder"), 6> LineRemainder;
-// Bit 0: present. Bit 1: on the frame's last line. Bit 2: in vblank. Bit 3: the emulator's frame ran.
+// Bit 0: present. Bit 1: on the frame's last line. Bit 2: in vblank. Bit 3: the emulator's frame ran. Bits 4
+// and 5: Counters::FrameEnd.
 typedef Protobuf::Field<Protobuf::UInt32, TYPESTRING("beam"), 7> CountersBeam;
 typedef Protobuf::Message<TYPESTRING("Counters"), Rcnts, HSyncCount, PSXNextCounter, FieldCount, LineRemainder,
                           CountersBeam>
