@@ -1,0 +1,18 @@
+name: Serial tools
+
+on:
+  pull_request:
+    paths:
+      - 'tools/serial-tools/**'
+      - '.github/workflows/serial-tools.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/serial-tools/test_psxup.py
