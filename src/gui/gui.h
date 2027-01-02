@@ -468,6 +468,7 @@ class GUI final : public UI {
     ImVec2 m_outputWindowSize = ImVec2(1, 1);
 
     bool &m_fullscreen = {settings.get<Fullscreen>().value};
+    bool m_inFullscreen = false;
 
     bool &m_fullWindowRender = {settings.get<FullWindowRender>().value};
     bool &m_showMenu = {settings.get<ShowMenu>().value};
