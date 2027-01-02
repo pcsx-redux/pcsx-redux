@@ -4535,7 +4535,8 @@ msgid ""
 "GPU stall per frame."
 msgstr ""
 "Räknar hur många gånger varje VRAM-bildpunkt skrevs till under föregående "
-"bildruta, med samma buffertar som värmekartan för överritning."
+"bildruta, med samma buffertar som värmekartan för överritning. Att läsa "
+"tillbaka dem medför ett GPU-stopp per bildruta."
 
 #: src/gui/widgets/gpulogger.cc:481
 #, c-format
