@@ -205,6 +205,10 @@ class CDRom {
     // Set by the command that starts the motor. Until m_spinUpUntil it isn't at speed, and GetStat reads 00.
     bool m_motorOn = false;
     uint64_t m_spinUpUntil = 0;
+    // The controller looks at the disc until then, after a Reset.
+    uint64_t m_discCheckUntil = 0;
+    // A newer command was sent while m_commandExecuting still owed its second response.
+    bool m_completeLost = false;
     // When the response in slot 0 was announced, and the earliest time for the one after it.
     uint64_t m_raisedAt = 0;
     uint64_t m_nextResponseAt = 0;
@@ -214,6 +218,9 @@ class CDRom {
     bool m_sectorReadSinceSeek = false;
     // The same for data and audio, and whether or not the drive has stopped since. For the drive status window.
     bool m_pastSector = false;
+    // The last sector known to have gone below the head, and when. It gives the angle of the disc at any time after.
+    uint32_t m_headPosition = 0;
+    uint64_t m_headCycle = 0;
     bool m_scexCountersReset = false;
     CDRomUnlock m_unlock;
     bool m_dataRequested = false;

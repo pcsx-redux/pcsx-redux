@@ -109,7 +109,11 @@ class HW {
                 events.record(HWEvents::DMAStart, n, madr, mem->template getBCR<n>(), written);
             }
             // The others can wait for their device first, and count when they move something.
-            if constexpr (n == 3) dmaServed(n);
+            if constexpr (n == 3) {
+                // The trigger bit clears as the burst begins.
+                mem->setCHCR<n>(chcr & ~0x10000000);
+                dmaServed(n);
+            }
             if constexpr (n == 6) {
                 if (chcr & 0x10000000) dmaServed(n);
             }
@@ -194,6 +198,11 @@ class HW {
                 if ((madr & 0x800000) && ((madr & 0xffffff) != 0xffffff)) {
                     mem->dmaInterruptError();
                 }
+            } else if ((n == 3) && (mode == 0)) {
+                // A burst leaves MADR and BCR as they were written, unless it's chopped (SCPH-1000, 1001, 5501, 7001 and
+                // 9002).
+                if (!(chcr & 0x100)) return;
+                madr += blockSize * 4;
             } else {
                 uint32_t size = Memory::dmaCount(bcr >> 16) * blockSize;
                 madr = madr + size * 4;
