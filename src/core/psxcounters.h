@@ -139,12 +139,17 @@ class Counters {
 
     // The scanline the beam is on, 0 at the top of the frame. A frame is 263 lines in NTSC and 314
     // in PAL, GP1(08h).3; with the interlace bit, GP1(08h).5, it is 262 or 312 lines plus the field
-    // flag, which then toggles on its last line. Vblank is a level, set when the line reaches
-    // GP1(07h) Y2 and cleared when it reaches Y1; the IRQ is its rising edge, so a Y2 past the last
-    // line raises none. Measured on v0 and v2 GPUs, NTSC and PAL.
+    // flag, which then toggles on its last line. A frame that misses its end goes on to line 1023, see
+    // FrameEnd. Vblank is a level, set when the line reaches GP1(07h) Y2 and cleared when it reaches
+    // Y1; the IRQ is its rising edge, so a Y2 past the last line raises none, and neither does one on
+    // the extra line of an interlaced long field. Measured on v0 and v2 GPUs, NTSC and PAL.
     uint32_t m_hSyncCount = 0;
     // The current line is the frame's last: the next hblank starts line 0.
     bool m_lastLine = false;
+    // How the current frame ends when interlace was switched on near its end: as a progressive one, or not before
+    // the line counter wraps at 1023. The field flag doesn't toggle in either case.
+    enum class FrameEnd : uint8_t { Normal, Progressive, Missed };
+    FrameEnd m_frameEnd = FrameEnd::Normal;
     bool m_inVBlank = true;
     // The emulator's frame (Emulator::vsync()) ran this frame. It runs at the vblank IRQ, or when a
     // frame without one ends, so the display keeps updating whatever the guest does with Y2.
@@ -207,6 +212,8 @@ class Counters {
     // Brings the scanline position up to date, then returns the current line. Only call from the
     // CPU side: it can raise the vblank IRQ.
     uint32_t scanline();
+    // To call before GP1(08h) is written.
+    void displayModeWritten(uint32_t value);
     // GP1(00h): the line restarts, a line before line 0, so the next vblank IRQ comes Y2 + 1 lines
     // later; a reset outside vblank enters it and raises the IRQ at once. Measured on v0 and v2.
     void gpuReset();

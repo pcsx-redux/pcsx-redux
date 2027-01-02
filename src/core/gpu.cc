@@ -1072,6 +1072,8 @@ void PCSX::GPU::writeStatus(uint32_t value) {
     if (!m_detached && events.armed(HWEvents::Source::GPU)) [[unlikely]] {
         events.record(HWEvents::GPUControl, value);
     }
+    // Can start a frame, which the dumper has to see before the write.
+    if ((cmd == 8) && !m_detached && !m_replayingGP1) g_emulator->m_counters->displayModeWritten(value);
     if (m_dumper) m_dumper->gp1(value);
     m_statusControl[cmd] = value;
     // GP1(11h..1Fh) act as GP1(10h), and so do GP1(50h), GP1(90h) and GP1(D0h).

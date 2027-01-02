@@ -144,3 +144,148 @@ TEST_F(RootCounters, NoHblanksAfterALoad) {
     toLine(13);
     EXPECT_EQ(m_counters->readCounter(1), count);
 }
+
+namespace {
+
+class Interlace : public RootCounters {
+  protected:
+    static constexpr uint32_t kNever = 2000;
+
+    void range(uint32_t y1, uint32_t y2) { m_emulator->m_gpu->writeStatus(0x07000000 | y1 | (y2 << 10)); }
+    bool vblankIrq() {
+        const uint32_t istat = m_emulator->m_mem->readHardwareRegister<Memory::ISTAT>();
+        m_emulator->m_mem->writeHardwareRegister<Memory::ISTAT>(istat & ~1);
+        return istat & 1;
+    }
+    // Lines to the next vblank IRQ.
+    uint32_t toIrq() {
+        vblankIrq();
+        uint32_t line = m_counters->scanline();
+        for (uint32_t lines = 0; lines < kNever;) {
+            step(100);
+            if (m_counters->scanline() != line) {
+                line = m_counters->scanline();
+                lines++;
+            }
+            if (vblankIrq()) return lines;
+        }
+        return kNever;
+    }
+    // A reset makes the field flag "long", and interlace comes on at a quarter of a line of the second frame after it.
+    void switchAt(uint32_t mode, uint32_t quarter, bool longField) {
+        m_emulator->m_gpu->writeStatus(0);
+        m_emulator->m_gpu->writeStatus(0x08000000 | mode);
+        if (!longField) {
+            m_emulator->m_gpu->writeStatus(0x08000024 | mode);
+            toLine(5);
+            toLine(4);
+            m_emulator->m_gpu->writeStatus(0x08000000 | mode);
+        }
+        ASSERT_EQ(m_emulator->m_gpu->m_fieldFlag, longField);
+        toLine(0);
+        toLine(quarter / 4);
+        step((quarter % 4) * 538 + 20);
+        m_emulator->m_gpu->writeStatus(0x08000024 | mode);
+        m_line = m_counters->scanline();
+    }
+    uint32_t m_line = 0;
+};
+
+}  // namespace
+
+// The extra line of the long field has no Y2 to match.
+TEST_F(Interlace, NoVblankOnTheExtraLine) {
+    for (const bool pal : {false, true}) {
+        const uint32_t last = pal ? 311 : 261;
+        m_emulator->m_gpu->writeStatus(pal ? 0x0800002c : 0x08000024);
+        range(16, last);
+        toIrq();
+        const uint32_t first = toIrq(), second = toIrq();
+        EXPECT_EQ(first + second, 2 * last + 3) << pal;
+        EXPECT_EQ(std::max(first, second), last + 2) << pal;
+        range(16, last + 1);
+        toLine(20);
+        EXPECT_EQ(toIrq(), kNever) << pal;
+    }
+}
+
+// Where the frame that interlace is switched on in ends, with both states of the field flag.
+TEST_F(Interlace, SwitchedOnNearTheEndOfAFrame) {
+    struct {
+        bool pal, longField;
+        uint32_t quarter;
+        uint32_t lines;  // In the frame
+    } const cases[] = {
+        {false, true, 4 * 250, 263},      {false, true, 4 * 261 + 1, 263},  {false, true, 4 * 261 + 3, 1024},
+        {false, true, 4 * 262 + 1, 263},  {false, false, 4 * 260 + 3, 262}, {false, false, 4 * 261 + 1, 1024},
+        {false, false, 4 * 261 + 3, 263}, {false, false, 4 * 262 + 1, 263}, {true, true, 4 * 311 + 1, 313},
+        {true, true, 4 * 311 + 3, 1024},  {true, true, 4 * 312 + 3, 1024},  {true, true, 4 * 313 + 1, 314},
+        {true, false, 4 * 310 + 3, 312},  {true, false, 4 * 311 + 1, 1024}, {true, false, 4 * 312 + 1, 1024},
+        {true, false, 4 * 312 + 3, 314},
+    };
+    for (const auto& c : cases) {
+        switchAt(c.pal ? 8 : 0, c.quarter, c.longField);
+        uint32_t line = m_line;
+        if (line + 1 < c.lines) toLine(c.lines - 1);
+        line = m_counters->scanline();
+        while (m_counters->scanline() == line) step(8);
+        EXPECT_EQ(m_counters->scanline(), 0u) << c.pal << c.longField << " at " << c.quarter;
+        // A frame that ended as an interlaced one has toggled the flag.
+        const bool toggled = c.lines == (c.pal ? 312u : 262u) + (c.longField ? 1 : 0) && (c.quarter / 4 < c.lines - 1);
+        EXPECT_EQ(m_emulator->m_gpu->m_fieldFlag, c.longField != toggled)
+            << c.pal << c.longField << " at " << c.quarter;
+    }
+}
+
+// Interlace off at a quarter of a line of a frame with a known field: the frame has the progressive length, and the
+// flag holds its type, or the next one's.
+TEST_F(Interlace, SwitchedOffNearTheEndOfAFrame) {
+    struct {
+        bool pal, longField;
+        uint32_t quarter;
+        bool held;
+    } const cases[] = {
+        {false, true, 4 * 250, true},      {false, true, 4 * 261 + 1, true},   {false, true, 4 * 261 + 3, false},
+        {false, true, 4 * 262 + 1, false}, {false, false, 4 * 261 + 1, false}, {false, false, 4 * 261 + 3, true},
+        {true, true, 4 * 311 + 1, true},   {true, true, 4 * 311 + 3, false},   {true, true, 4 * 312 + 1, false},
+        {true, false, 4 * 311 + 1, false}, {true, false, 4 * 311 + 3, true},
+    };
+    for (const auto& c : cases) {
+        const uint32_t mode = c.pal ? 8 : 0;
+        for (const bool onAgain : {false, true}) {
+            m_emulator->m_gpu->writeStatus(0);
+            m_emulator->m_gpu->writeStatus(0x08000024 | mode);
+            toLine(5);
+            if (!c.longField) toLine(4);
+            ASSERT_EQ(m_emulator->m_gpu->m_fieldFlag, c.longField);
+            toLine(c.quarter / 4);
+            step((c.quarter % 4) * 538 + 20);
+            m_emulator->m_gpu->writeStatus(0x08000000 | mode);
+            EXPECT_EQ(m_emulator->m_gpu->m_fieldFlag, c.held) << c.pal << c.longField << " at " << c.quarter;
+            // On again right after: the windows are the ones of the flag held now.
+            const uint32_t from = c.pal ? (c.held ? 4 * 311 + 2 : 4 * 311) : (c.held ? 4 * 261 + 2 : 4 * 261);
+            const uint32_t to = c.pal ? (c.held ? 4 * 313 : 4 * 312 + 2) : (c.held ? 4 * 262 : 4 * 261 + 2);
+            uint32_t lines = c.pal ? 314 : 263;
+            if (onAgain) {
+                m_emulator->m_gpu->writeStatus(0x08000024 | mode);
+                if ((c.quarter >= from) && (c.quarter < to)) lines = 1024;
+                if (c.quarter < from) lines = (c.pal ? 312 : 262) + (c.held ? 1 : 0);
+            }
+            const uint32_t now = m_counters->scanline();
+            if (now != lines - 1) toLine(lines - 1);
+            while (m_counters->scanline() == lines - 1) step(8);
+            EXPECT_EQ(m_counters->scanline(), 0u) << c.pal << c.longField << onAgain << " at " << c.quarter;
+        }
+    }
+}
+
+// Up to 1023, a Y2 past the end of the frame raises the IRQ on such a frame, before a save state or after it.
+TEST_F(Interlace, VblankOnTheLinesOfAMissedEnd) {
+    switchAt(0, 4 * 261 + 3, true);
+    range(980, 1000);
+    toLine(700);
+    ASSERT_TRUE(SaveStates::load(SaveStates::save()));
+    EXPECT_EQ(toIrq(), 300u);
+    range(16, 256);
+    EXPECT_EQ(toIrq(), 24u + 256u);
+}
