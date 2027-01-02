@@ -80,6 +80,7 @@
 #include "lua/luawrapper.h"
 #include "spu/overlay.h"
 #include "support/imgui-helpers.h"
+#include "support/json-text.h"
 #include "support/mem4g.h"
 #include "support/strings-helpers.h"
 #include "supportpsx/binloader.h"
@@ -956,7 +957,7 @@ void PCSX::GUI::saveCfg() {
         j["gui"] = settings.serialize();
         j["loggers"] = m_log.serialize();
         j["pads"] = PCSX::g_emulator->m_pads->getCfg();
-        cfg << std::setw(2) << j << std::endl;
+        cfg << jsonText(j, 2) << std::endl;
         if (!cfg) {
             g_system->log(LogClass::UI, "Couldn't write %s, the settings aren't saved\n", cfgTmpPath.string());
             return;

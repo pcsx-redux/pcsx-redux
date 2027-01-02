@@ -52,6 +52,7 @@
 #include "lua/luawrapper.h"
 #include "support/file.h"
 #include "support/hashtable.h"
+#include "support/json-text.h"
 #include "support/strings-helpers.h"
 #include "supportpsx/iso9660-builder.h"
 #include "uriparser/Uri.h"
@@ -208,25 +209,7 @@ class AssemblyExecutor : public PCSX::WebExecutor {
             if (function.compare("upload") == 0) {
                 auto& body = request.body;
                 PCSX::IO<PCSX::File> file = new PCSX::BufferFile(std::move(body));
-                while (file && !file->failed() && !file->eof()) {
-                    auto line = file->gets();
-                    auto tokens = PCSX::StringsHelpers::split(std::string_view(line), " ");
-                    if (tokens.size() != 2) {
-                        continue;
-                    }
-                    auto addressStr = tokens[0];
-                    auto name = tokens[1];
-                    if ((addressStr.size() >= 2) && (addressStr[0] == '0') &&
-                        ((addressStr[1] == 'x') || (addressStr[1] == 'X'))) {
-                        addressStr.remove_prefix(2);
-                    }
-                    const char* addressEnd = addressStr.data() + addressStr.size();
-                    uint32_t address = 0;
-                    auto result = std::from_chars(addressStr.data(), addressEnd, address, 16);
-                    if ((result.ec != std::errc{}) || (result.ptr != addressEnd)) continue;
-
-                    cpu->m_symbols[address] = name;
-                }
+                PCSX::R3000Acpu::loadSymbols(file, cpu->m_symbols);
                 client->write("HTTP/1.1 200 OK\r\n\r\n");
                 return true;
             }
@@ -822,7 +805,7 @@ std::multimap<std::string, std::optional<std::string>> PCSX::WebExecutor::parseQ
 }
 
 void PCSX::WebExecutor::write200(PCSX::WebClient* client, const nlohmann::json& j) {
-    std::string json = j.dump();
+    std::string json = jsonText(j);
     std::string message = std::string(
                               "HTTP/1.1 200 OK\r\n"
                               "Content-Type: application/json\r\n"

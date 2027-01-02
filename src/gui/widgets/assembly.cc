@@ -22,9 +22,7 @@
 #include <GL/gl3w.h>
 
 #include <algorithm>
-#include <fstream>
 #include <functional>
-#include <iostream>
 
 #include "core/debug.h"
 #include "core/disr3000a.h"
@@ -37,6 +35,7 @@
 #include "gui/memeditor-route.h"
 #include "imgui.h"
 #include "imgui_stdlib.h"
+#include "support/file.h"
 #include "support/gnu-c++-demangler.h"
 
 static ImVec4 s_constantColor = ImColor(0x03, 0xda, 0xc6);
@@ -531,6 +530,7 @@ bool PCSX::Widgets::Assembly::draw(GUI* gui, psxRegisters* registers, Memory* me
             openSymbolsDialog = ImGui::MenuItem(_("Load symbols map"));
             if (ImGui::MenuItem(_("Reset symbols map"))) {
                 cpu->m_symbols.clear();
+                rebuildSymbolsCache();
             }
             ImGui::EndMenu();
         }
@@ -1186,61 +1186,53 @@ if not success then return msg else return nil end
         changed = true;
         std::vector<PCSX::u8string> filesToOpen = m_symbolsFileDialog.selected();
         for (auto fileName : filesToOpen) {
-            std::ifstream file;
-            // oh the irony
-            file.open(reinterpret_cast<const char*>(fileName.c_str()));
-            if (!file) continue;
-            while (!file.eof()) {
-                std::string addressString;
-                std::string name;
-                file >> addressString >> name;
-                char* endPtr;
-                uint32_t address = strtoul(addressString.c_str(), &endPtr, 16);
-                bool addressValid = addressString[0] && !*endPtr;
-                if (!addressValid) continue;
-                cpu->m_symbols[address] = name;
-            }
+            IO<File> file = new PosixFile(fileName);
+            R3000Acpu::loadSymbols(file, cpu->m_symbols);
         }
+        rebuildSymbolsCache();
     }
 
-    if (m_showSymbols) {
-        if (ImGui::Begin(_("Symbols"), &m_showSymbols)) {
-            if (ImGui::Button(_("Refresh"))) rebuildSymbolsCache();
-            ImGui::SameLine();
-            ImGui::InputText(_("Filter"), &m_symbolFilter);
-            ImGui::BeginChild("symbolsList");
-            auto up = [](const std::string& in) -> std::string {
-                std::string str = in;
-                std::transform(str.begin(), str.end(), str.begin(), ::toupper);
-                return str;
-            };
-            std::string filter = up(m_symbolFilter);
-            bool empty = filter.empty();
-            for (auto& symbol : m_symbolsCache) {
-                std::string display = displaySymbol(symbol.first);
-                int pos = up(display).find(filter);
-                if (pos < 0) pos = up(symbol.first).find(filter);
-                bool found = pos >= 0;
-                if (empty || found) {
-                    std::string label = fmt::format("{} - {:08x}", display, symbol.second);
-                    std::string codeLabel = fmt::format(f_("Code##{}{:08x}"), symbol.first, symbol.second);
-                    std::string dataLabel = fmt::format(f_("Data##{}{:08x}"), symbol.first, symbol.second);
-                    if (ImGui::Button(codeLabel.c_str())) {
-                        m_jumpToPC = symbol.second;
-                    }
-                    ImGui::SameLine();
-                    if (ImGui::Button(dataLabel.c_str())) {
-                        jumpToMemory(symbol.second, 1);
-                    }
-                    ImGui::SameLine();
-                    ImGui::TextUnformatted(label.c_str());
-                }
-            }
-            ImGui::EndChild();
-        }
-        ImGui::End();
-    }
+    drawSymbols();
     return changed;
+}
+
+void PCSX::Widgets::Assembly::drawSymbols() {
+    if (!m_showSymbols) return;
+    if (ImGui::Begin(_("Symbols"), &m_showSymbols)) {
+        if (ImGui::Button(_("Refresh")) || ImGui::IsWindowAppearing()) rebuildSymbolsCache();
+        ImGui::SameLine();
+        ImGui::InputText(_("Filter"), &m_symbolFilter);
+        ImGui::BeginChild("symbolsList");
+        auto up = [](const std::string& in) -> std::string {
+            std::string str = in;
+            std::transform(str.begin(), str.end(), str.begin(), ::toupper);
+            return str;
+        };
+        std::string filter = up(m_symbolFilter);
+        bool empty = filter.empty();
+        for (auto& symbol : m_symbolsCache) {
+            std::string display = displaySymbol(symbol.first);
+            int pos = up(display).find(filter);
+            if (pos < 0) pos = up(symbol.first).find(filter);
+            bool found = pos >= 0;
+            if (empty || found) {
+                std::string label = fmt::format("{} - {:08x}", display, symbol.second);
+                std::string codeLabel = fmt::format(f_("Code##{}{:08x}"), symbol.first, symbol.second);
+                std::string dataLabel = fmt::format(f_("Data##{}{:08x}"), symbol.first, symbol.second);
+                if (ImGui::Button(codeLabel.c_str())) {
+                    m_jumpToPC = symbol.second;
+                }
+                ImGui::SameLine();
+                if (ImGui::Button(dataLabel.c_str())) {
+                    jumpToMemory(symbol.second, 1);
+                }
+                ImGui::SameLine();
+                ImGui::TextUnformatted(label.c_str());
+            }
+        }
+        ImGui::EndChild();
+    }
+    ImGui::End();
 }
 
 std::string PCSX::Widgets::Assembly::selectionAsText() {
@@ -1285,5 +1277,4 @@ void PCSX::Widgets::Assembly::rebuildSymbolsCache() {
     for (auto& symbol : cpu->m_symbols) {
         m_symbolsCache.insert(std::pair(symbol.second, symbol.first));
     }
-    m_symbolsCacheValid = true;
 }

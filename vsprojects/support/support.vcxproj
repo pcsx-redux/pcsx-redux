@@ -172,6 +172,7 @@
     <ClInclude Include="..\..\src\support\stream-file.h" />
     <ClInclude Include="..\..\src\support\ansi-sgr.h" />
     <ClInclude Include="..\..\src\support\strings-helpers.h" />
+    <ClInclude Include="..\..\src\support\json-text.h" />
     <ClInclude Include="..\..\src\support\tool-args.h" />
     <ClInclude Include="..\..\src\support\tool-output.h" />
     <ClInclude Include="..\..\src\support\protobuf.h" />

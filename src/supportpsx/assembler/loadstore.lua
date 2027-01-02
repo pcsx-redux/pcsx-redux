@@ -65,8 +65,8 @@ PCSX.Assembler.Internals.loadAndStoreInstructions = {
                 error('lwl takes a label as its second argument when given two arguments')
             end
             return {
-                { base = 0x3c000000, rt = checkGPR(args[1]), hi16 = args[2] },
-                { base = 0x88000000, rt = checkGPR(args[1]), lo16 = args[2], rs = checkGPR(args[1]) },
+                { base = 0x3c000000, rt = 1, hi16 = args[2] },
+                { base = 0x88000000, rt = checkGPR(args[1]), lo16 = args[2], rs = 1 },
             }
         end
         if type(args[2]) == 'string' then
@@ -133,8 +133,8 @@ PCSX.Assembler.Internals.loadAndStoreInstructions = {
                 error('lwr takes a label as its second argument when given two arguments')
             end
             return {
-                { base = 0x3c000000, rt = checkGPR(args[1]), hi16 = args[2] },
-                { base = 0x98000000, rt = checkGPR(args[1]), lo16 = args[2], rs = checkGPR(args[1]) },
+                { base = 0x3c000000, rt = 1, hi16 = args[2] },
+                { base = 0x98000000, rt = checkGPR(args[1]), lo16 = args[2], rs = 1 },
             }
         end
         if type(args[2]) == 'string' then
@@ -219,7 +219,7 @@ PCSX.Assembler.Internals.loadAndStoreInstructions = {
             end
             return {
                 { base = 0x3c000000, rt = 1, hi16 = args[2] },
-                { base = 0xb0000000, rt = checkGPR(args[1]), lo16 = args[2], rs = 1 },
+                { base = 0xb8000000, rt = checkGPR(args[1]), lo16 = args[2], rs = 1 },
             }
         end
         if type(args[2]) == 'string' then

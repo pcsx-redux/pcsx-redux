@@ -84,6 +84,7 @@ local gpr = {
     gp = 28,
     sp = 29,
     fp = 30,
+    s8 = 30,
     ra = 31,
 }
 
@@ -162,64 +163,33 @@ local cop0Registers = {
     bda = 5,
     dcic = 7,
     badv = 8,
+    badvaddr = 8,
     bdam = 9,
     bpcm = 11,
     sr = 12,
+    status = 12,
     cause = 13,
     epc = 14,
     prid = 15,
 }
 
-PCSX.Assembler.Internals.checks.gpr = function(reg)
-    if type(reg) == 'number' then
-        if reg < 0 or reg > 31 then error('Invalid GPR: ' .. reg) end
-        return reg
+-- A register is a number, or a string with its name or its number, as in $12.
+local function checker(kind, names)
+    return function(reg)
+        local number = reg
+        if type(reg) == 'string' then
+            local name = reg:lower():gsub('^%$', '')
+            number = names[name] or (name:match('^%d+$') and tonumber(name))
+        end
+        if type(number) ~= 'number' then error('Unknown ' .. kind .. ': ' .. tostring(reg)) end
+        if number < 0 or number > 31 then error('Invalid ' .. kind .. ': ' .. reg) end
+        return number
     end
-    if type(reg) == 'string' then
-        reg = reg:lower()
-        if reg:sub(1, 1) == '$' then reg = reg:sub(2) end
-    end
-    if gpr[reg] ~= nil then return gpr[reg] end
-    error('Unknown GPR: ' .. reg)
 end
 
-PCSX.Assembler.Internals.checks.cop0 = function(reg)
-    if type(reg) == 'number' then
-        if reg < 0 or reg > 31 then error('Invalid COP0 register: ' .. reg) end
-        return reg
-    end
-    if type(reg) == 'string' then
-        reg = reg:lower()
-        if reg:sub(1, 1) == '$' then reg = reg:sub(2) end
-    end
-    if cop0Registers[reg] ~= nil then return cop0Registers[reg] end
-    error('Unknown COP0 register: ' .. reg)
-end
-
-PCSX.Assembler.Internals.checks.gte0 = function(reg)
-    if type(reg) == 'number' then
-        if reg < 0 or reg > 31 then error('Invalid GTE register: ' .. reg) end
-        return reg
-    end
-    if type(reg) == 'string' then
-        reg = reg:lower()
-        if reg:sub(1, 1) == '$' then reg = reg:sub(2) end
-    end
-    if gteRegistersSet0[reg] ~= nil then return gteRegistersSet0[reg] end
-    error('Unknown GTE register: ' .. reg)
-end
-
-PCSX.Assembler.Internals.checks.gte1 = function(reg)
-    if type(reg) == 'number' then
-        if reg < 0 or reg > 31 then error('Invalid GTE register: ' .. reg) end
-        return reg
-    end
-    if type(reg) == 'string' then
-        reg = reg:lower()
-        if reg:sub(1, 1) == '$' then reg = reg:sub(2) end
-    end
-    if gteRegistersSet1[reg] ~= nil then return gteRegistersSet1[reg] end
-    error('Unknown GTE register: ' .. reg)
-end
+PCSX.Assembler.Internals.checks.gpr = checker('GPR', gpr)
+PCSX.Assembler.Internals.checks.cop0 = checker('COP0 register', cop0Registers)
+PCSX.Assembler.Internals.checks.gte0 = checker('GTE register', gteRegistersSet0)
+PCSX.Assembler.Internals.checks.gte1 = checker('GTE register', gteRegistersSet1)
 
 -- )EOF"

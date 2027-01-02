@@ -210,6 +210,21 @@ function TestCompression:test_sixteen_bit_literals_roundtrip()
     end
 end
 
+-- Packing into something the caller has gives the same data as a new slice.
+function TestCompression:test_ucl_destinations()
+    local text = string.rep('the quick brown fox jumps over the lazy dog. ', 1000)
+    local packed = tostring(PCSX.Misc.uclPack(text))
+    local slice = Support.File.createEmptySlice()
+    slice:resize(16)
+    lu.assertEquals(PCSX.Misc.uclPack(text, slice), #packed)
+    lu.assertEquals(tostring(slice), packed)
+    local buffer = Support.NewLuaBuffer(#text * 2)
+    lu.assertEquals(PCSX.Misc.uclPack(text, buffer), #packed)
+    lu.assertEquals(tostring(buffer), packed)
+    lu.assertEquals(PCSX.Misc.uclUnpack(packed, #text, slice), #text)
+    lu.assertEquals(tostring(slice), text)
+end
+
 function TestCompression:test_ucl_overlap_margin()
     local text = string.rep('the quick brown fox jumps over the lazy dog. ', 1000)
     local packed = PCSX.Misc.uclPack(text)

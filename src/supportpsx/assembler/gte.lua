@@ -48,12 +48,18 @@ PCSX.Assembler.Internals.gteInstructions = {
 
     lwc2 = function(args)
         if #args ~= 3 then error('lwc2 takes three arguments') end
-        return { base = 0xc8000000, rt = checkGTE0(args[1]), imm16 = checkImm16(args[2]), rs = checkGPR(args[3]) }
+        if type(args[2]) == 'string' then
+            return { base = 0xc8000000, rt = checkGTE0(args[1]), lo16 = args[2], rs = checkGPR(args[3]) }
+        end
+        return { base = 0xc8000000, rt = checkGTE0(args[1]), imm16 = checkImm16(args[2], 2), rs = checkGPR(args[3]) }
     end,
 
     swc2 = function(args)
         if #args ~= 3 then error('swc2 takes three arguments') end
-        return { base = 0xe8000000, rt = checkGTE0(args[1]), imm16 = checkImm16(args[2]), rs = checkGPR(args[3]) }
+        if type(args[2]) == 'string' then
+            return { base = 0xe8000000, rt = checkGTE0(args[1]), lo16 = args[2], rs = checkGPR(args[3]) }
+        end
+        return { base = 0xe8000000, rt = checkGTE0(args[1]), imm16 = checkImm16(args[2], 2), rs = checkGPR(args[3]) }
     end,
 
     rtps = function(args)
@@ -102,37 +108,37 @@ PCSX.Assembler.Internals.gteInstructions = {
 
     ncds = function(args)
         if #args ~= 0 then error('ncds takes no arguments') end
-        return { base = 0x4a180013 }
+        return { base = 0x4a180413 }
     end,
 
     cdp = function(args)
         if #args ~= 0 then error('cdp takes no arguments') end
-        return { base = 0x4a180014 }
+        return { base = 0x4a180414 }
     end,
 
     ncdt = function(args)
         if #args ~= 0 then error('ncdt takes no arguments') end
-        return { base = 0x4a180016 }
+        return { base = 0x4a180416 }
     end,
 
     nccs = function(args)
         if #args ~= 0 then error('nccs takes no arguments') end
-        return { base = 0x4a18001b }
+        return { base = 0x4a18041b }
     end,
 
     cc = function(args)
         if #args ~= 0 then error('cc takes no arguments') end
-        return { base = 0x4a18001c }
+        return { base = 0x4a18041c }
     end,
 
     ncs = function(args)
         if #args ~= 0 then error('ncs takes no arguments') end
-        return { base = 0x4a18001e }
+        return { base = 0x4a18041e }
     end,
 
     nct = function(args)
         if #args ~= 0 then error('nct takes no arguments') end
-        return { base = 0x4a180020 }
+        return { base = 0x4a180420 }
     end,
 
     sqr = function(args)
@@ -177,7 +183,7 @@ PCSX.Assembler.Internals.gteInstructions = {
 
     ncct = function(args)
         if #args ~= 0 then error('ncct takes no arguments') end
-        return { base = 0x4a18003f }
+        return { base = 0x4a18043f }
     end,
 }
 

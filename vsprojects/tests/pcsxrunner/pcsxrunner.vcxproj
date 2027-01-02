@@ -346,6 +346,9 @@
     <ClCompile Include="..\..\..\tests\modconv-layout.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-export.cc" />
     <ClCompile Include="..\..\..\tests\gui\gpulogger-filter.cc" />
+    <ClCompile Include="..\..\..\tests\gui\assembly-symbols.cc" />
+    <ClCompile Include="..\..\..\tests\gui\shader-editor.cc" />
+    <ClCompile Include="..\..\..\tests\gui\zep-lua.cc" />
     <ClCompile Include="..\..\..\tests\gui\log-search.cc" />
     <ClCompile Include="..\..\..\tests\gui\host-code-listing.cc" />
     <ClCompile Include="..\..\..\tests\gui\spusamples-loops.cc" />

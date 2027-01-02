@@ -292,6 +292,22 @@ function TestWebServer:test_unhandled_request_is_404()
     lu.assertNil(state:find('404', 1, true))
 end
 
+-- The label of a disc is whatever bytes were written there: this one is in Shift JIS.
+function TestWebServer:test_disc_label_that_is_not_utf8()
+    local out = Support.File.buffer()
+    local builder = PCSX.isoBuilder(out)
+    builder:writeLicense()
+    builder:setSystemIdent('PLAYSTATION')
+    builder:setVolumeIdent('\x83\x51\x81\x5b\x83\x80')
+    builder:createRoot(1)
+    builder:close()
+    PCSX.CDRom.setIso(out)
+    local reply = exchange('GET /api/v1/cd/info HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
+    PCSX.CDRom.ejectIso()
+    lu.assertEquals(reply:sub(1, 15), 'HTTP/1.1 200 OK')
+    lu.assertNotNil(reply:find('"label":', 1, true))
+end
+
 -- Symbol upload accepts an optional 0x prefix and skips addresses that are not 32-bit hex numbers.
 function TestWebServer:test_symbol_upload_validates_address()
     local function plain(path, body)

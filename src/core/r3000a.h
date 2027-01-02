@@ -371,6 +371,8 @@ class R3000Acpu {
     static const std::pair<const uint32_t, std::string> *findContainingSymbol(
         const std::map<uint32_t, std::string> &symbols, uint32_t addr);
     std::string *getSymbolAt(uint32_t addr);
+    // Adds the symbols of a map: a line each, an address in hexadecimal and a name.
+    static void loadSymbols(IO<File> file, std::map<uint32_t, std::string> &symbols);
 
     static int psxInit();
     virtual bool isDynarec() = 0;

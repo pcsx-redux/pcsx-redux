@@ -264,6 +264,15 @@
     <ClCompile Include="..\..\..\tests\gui\gpulogger-filter.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\assembly-symbols.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\shader-editor.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\tests\gui\zep-lua.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\gui\log-search.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

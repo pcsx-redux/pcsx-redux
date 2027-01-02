@@ -23,6 +23,7 @@
 
 #include "gtest/gtest.h"
 #include "lua/luawrapper.h"
+#include "support/json-text.h"
 
 using namespace PCSX;
 
@@ -93,3 +94,18 @@ TEST(Settings, ColorFromLua) {
     EXPECT_EQ(settings.serialize()["Viewer"]["GridColor"], "#01020304");
     L.close();
 }
+
+// A path holds whatever bytes the file system has: this one is in Shift JIS. Windows has UTF-16 there.
+#ifndef _WIN32
+TEST(Settings, PathThatIsNotUtf8IsSaved) {
+    typedef SettingPath<TYPESTRING("Path")> Path;
+    Settings<Show, Path> settings;
+    settings.get<Path>().value = "/games/\x83\x51\x81\x5b\x83\x80";
+    std::string text;
+    ASSERT_NO_THROW(text = jsonText(settings.serialize(), 2));
+    const auto loaded = nlohmann::json::parse(text, nullptr, false);
+    ASSERT_FALSE(loaded.is_discarded());
+    EXPECT_EQ(loaded["Show"], false);
+    EXPECT_EQ(loaded["Path"].get<std::string>().substr(0, 7), "/games/");
+}
+#endif

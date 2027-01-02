@@ -30,6 +30,7 @@
 #include "fmt/format.h"
 #include "gui/gui.h"
 #include "lua/luawrapper.h"
+#include "support/json-text.h"
 #include "support/opengl.h"
 
 lua_Number PCSX::Widgets::ShaderEditor::s_index = 0;
@@ -471,6 +472,7 @@ PCSX::OpenGL::Status PCSX::Widgets::ShaderEditor::compile(GUI *gui,
                 }
             } catch (...) {
             }
+            dropState(settings);
             L.fromJson(settings);
 
             // and remember the newest Lua code
@@ -499,6 +501,12 @@ PCSX::OpenGL::Status PCSX::Widgets::ShaderEditor::compile(GUI *gui,
     m_shaderProgram = shaderProgram;
     m_shaderProjMtxLoc = glGetUniformLocation(m_shaderProgram, "u_projMatrix");
     return OpenGL::Status::makeOk();
+}
+
+void PCSX::Widgets::ShaderEditor::dropState(json &settings) {
+    if (!settings.is_object()) return;
+    settings.erase("shaderProgramID");
+    settings.erase("configureme");
 }
 
 void PCSX::Widgets::ShaderEditor::persist(std::filesystem::path f, const char *extension, const std::string &text,
@@ -640,14 +648,11 @@ void PCSX::Widgets::ShaderEditor::configure(GUI *gui) {
                         bool changed = L.toboolean(top + 1);
                         if (changed) {
                             auto j = L.toJson(-2);
-                            if (j.is_object()) {
-                                auto i = j.find("shaderProgramID");
-                                if (i != j.end()) j.erase(i);
-                            }
+                            dropState(j);
                             std::filesystem::path f = resolveBase(m_baseFilename);
                             f.replace_extension("json");
                             std::ofstream out(f, std::ofstream::out);
-                            out << std::setw(2) << j << std::endl;
+                            out << jsonText(j, 2) << std::endl;
                         }
                     }
                 } catch (...) {

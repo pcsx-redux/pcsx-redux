@@ -50,3 +50,18 @@ end
 function TestBinary:test_regionPAL() lu.assertEquals(load('E').region, 'PAL') end
 
 function TestBinary:test_regionUnknown() lu.assertNil(load(nil).region) end
+
+-- Each output of ps1-packer has its option here too.
+function TestBinary:test_packOptions()
+    local function start(options)
+        local src = Support.File.buffer()
+        src:write(string.rep('\0', 4096))
+        local dest = Support.File.buffer()
+        PCSX.Binary.pack(src, dest, 0x80010000, 0x80010000, 0, 0, options)
+        return tostring(dest:readAt(64, 0))
+    end
+    lu.assertEquals(start({}):sub(1, 8), 'PS-X EXE')
+    lu.assertEquals(start({ cpe = true }):sub(1, 3), 'CPE')
+    lu.assertStrContains(start({ rom = true }), 'flash cart ro')
+    lu.assertStrContains(start({ datel = true }), 'flash cart ro')
+end

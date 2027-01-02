@@ -76,16 +76,14 @@ local function connect()
     lu.assertNil(coroutine.yield())
 end
 
--- Sends one packet and returns the payload of the reply.
-local function request(payload)
-    connect()
-    client:write('$' .. payload .. '#' .. checksum(payload))
+-- Waits for a packet, and returns its payload.
+local function reply(payload)
     while true do
-        local reply = buffer:match('^%+*%$([^#]*)#%x%x')
-        if reply then
+        local got = buffer:match('^%+*%$([^#]*)#%x%x')
+        if got then
             buffer = buffer:gsub('^%+*%$[^#]*#%x%x', '', 1)
             client:write('+')
-            return reply
+            return got
         end
         local co = coroutine.running()
         local timer = luv.new_timer()
@@ -101,6 +99,25 @@ local function request(payload)
         timer:close()
         lu.assertFalse(timedOut, 'no reply to ' .. payload)
     end
+end
+
+-- Sends one packet and returns the payload of the reply.
+local function request(payload)
+    connect()
+    client:write('$' .. payload .. '#' .. checksum(payload))
+    return reply(payload)
+end
+
+-- Runs a monitor command, and returns what it printed.
+local function monitor(cmd)
+    local out = ''
+    local got = request('qRcmd,' .. cmd:gsub('.', function(c) return string.format('%02x', c:byte()) end))
+    while got ~= 'OK' do
+        lu.assertEquals(got:sub(1, 1), 'O')
+        out = out .. got:sub(2):gsub('%x%x', function(h) return string.char(tonumber(h, 16)) end)
+        got = reply(cmd)
+    end
+    return out
 end
 
 local function le32(value)
@@ -286,6 +303,29 @@ function TestGdbServer:test_qxfer_offset_past_end()
     lu.assertEquals(doc:sub(1, 1), 'l')
     lu.assertEquals(request('qXfer:threads:read::' .. string.format('%x', #doc - 1) .. ',1000'), 'l')
     lu.assertEquals(request('qXfer:threads:read::1000,100'), 'l')
+end
+
+-- Removing a watchpoint leaves the others on the same address alone.
+function TestGdbServer:test_remove_leaves_overlapping_watchpoints()
+    lu.assertEquals(request('Z2,80000200,10'), 'OK')
+    lu.assertEquals(request('Z2,80000200,4'), 'OK')
+    lu.assertEquals(request('z2,80000200,4'), 'OK')
+    lu.assertEquals(storeAndStop(0x8000), 'T05watch:80000200;')
+    lu.assertEquals(request('z2,80000200,10'), 'OK')
+end
+
+-- The path given to mountcd goes to the end of the line.
+function TestGdbServer:test_mountcd_path_with_spaces()
+    local path = os.tmpname()
+    os.remove(path)
+    path = path .. ' a disc.bin'
+    local file = assert(io.open(path, 'wb'))
+    file:write(string.rep('\0', 2352 * 32))
+    file:close()
+    lu.assertEquals(monitor('mountcd ' .. path), 'Mounting CD image\n')
+    lu.assertFalse(PCSX.getCurrentIso():failed())
+    lu.assertEquals(monitor('mountcd'), 'Usage: mountcd <path>\n')
+    os.remove(path)
 end
 
 -- This one runs with a log file, which gets the same lines.

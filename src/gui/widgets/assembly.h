@@ -67,6 +67,8 @@ class Assembly : private Disasm {
         memset(m_jumpAddressString, 0, sizeof(m_jumpAddressString));
     }
     bool draw(GUI* gui, psxRegisters* registers, Memory* memory, const char* title);
+    // The list of the symbols, in a window of its own
+    void drawSymbols();
 
     bool& m_show;
 
@@ -128,8 +130,8 @@ class Assembly : private Disasm {
         uint32_t addr;
     };
 
-    std::map<std::string, uint32_t> m_symbolsCache;
-    bool m_symbolsCacheValid = false;
+    // Several symbols can have the same name: functions that are static to their file, for one.
+    std::multimap<std::string, uint32_t> m_symbolsCache;
 
     void rebuildSymbolsCache();
     void addMemoryEditorContext(uint32_t addr, int size);

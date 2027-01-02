@@ -96,6 +96,7 @@ PCSX.Binary.pack = function(src, dest, addr, pc, gp, sp, options)
     opts.raw = options.raw and true or false
     opts.rom = options.rom and true or false
     opts.cpe = options.cpe and true or false
+    opts.datel = options.datel and true or false
     C.ps1PackerPack(src._wrapper, dest._wrapper, addr, pc, gp, sp, opts)
 end
 
@@ -190,8 +191,8 @@ PCSX.Misc.uclPack = function(src, dest)
         destPtr = ffi.cast('uint8_t*', dest.data)
         dest:resize(bufferSize)
     elseif type(dest) == 'table' and dest._type == 'Slice' then
-        destPtr = dest.mutable
         dest:resize(bufferSize)
+        destPtr = dest.mutable
     else
         error('Expected a File object, string, LuaBuffer, or Slice as second argument')
     end
