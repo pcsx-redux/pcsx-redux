@@ -205,6 +205,9 @@ class PadsImpl : public PCSX::Pads {
         // Turns the host's pad word into the Densha de GO! controller's. stick is the gamepad's Y axis, when
         // there's a gamepad to read.
         void applyDensha(std::optional<int16_t> stick);
+        // The buttons of a GunCon, which are Circle, Start and Cross of a pad, and the place it points at.
+        static constexpr uint16_t c_gunTrigger = 1 << 13, c_gunA = 1 << 3, c_gunB = 1 << 14;
+        void applyGuncon();
         // The pad word the guest reads.
         uint16_t guestButtons() const;
         struct GamepadState {
@@ -939,6 +942,40 @@ void PadsImpl::Pad::applyDensha(std::optional<int16_t> stick) {
     m_data.buttonStatus = denshaHandleWord(m_denshaPosition, buttons);
 }
 
+// The gun's position goes where a pad has its sticks. It counts X in 8 MHz clocks from the horizontal sync and Y in
+// lines from the vertical sync, so the picture's place in the video signal counts too, GP1(06h) and GP1(07h).
+// Pointed elsewhere, or at a screen that is off, it answers 1 and 10.
+void PadsImpl::Pad::applyGuncon() {
+    if (m_activeType != PadType::Guncon) return;
+    bool lit = false;
+    float aimX = 0.0f, aimY = 0.0f;
+    auto& shmDisplay = PCSX::g_emulator->m_shmDisplay;
+    if (m_port >= 0 && shmDisplay && shmDisplay->hostInput()) {
+        lit = shmDisplay->hostAim(m_port, aimX, aimY);
+    } else if (PCSX::g_gui && PCSX::g_gui->isMouseOverOutput()) {
+        const ImVec2 mouse = PCSX::g_gui->getMouseOnPicture();
+        aimX = mouse.x;
+        aimY = mouse.y;
+        lit = aimX >= 0.0f && aimX < 1.0f && aimY >= 0.0f && aimY < 1.0f;
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_data.buttonStatus &= ~c_gunTrigger;
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) m_data.buttonStatus &= ~c_gunA;
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) m_data.buttonStatus &= ~c_gunB;
+    }
+    auto& gpu = PCSX::g_emulator->m_gpu;
+    uint16_t x = 1, y = 10;
+    if (lit && !(gpu->readStatus() & (1 << 23))) {
+        const auto& display = gpu->m_display;
+        const bool pal = display.info.mode == PCSX::GPU::CtrlDisplayMode::VM_PAL;
+        const double clocks = display.x1 + aimX * (display.x2 - display.x1);
+        x = static_cast<uint16_t>(std::max(clocks, 0.0) * 8000000.0 / (pal ? 53203425.0 : 53693182.0));
+        y = static_cast<uint16_t>(std::max(display.y1 + aimY * (display.y2 - display.y1), 0.0f));
+    }
+    m_data.rightJoyX = x & 0xff;
+    m_data.rightJoyY = x >> 8;
+    m_data.leftJoyX = y & 0xff;
+    m_data.leftJoyY = y >> 8;
+}
+
 uint16_t PadsImpl::Pad::guestButtons() const {
     const uint16_t buttons = m_data.buttonStatus & m_data.overrides;
     // applyDensha has already turned these into the handle and its buttons.
@@ -973,6 +1010,7 @@ void PadsImpl::Pad::getButtons() {
         pad.buttonStatus = getKeyboardButtons();
         pad.leftJoyX = pad.rightJoyX = pad.leftJoyY = pad.rightJoyY = 0x80;
         applyDensha(std::nullopt);
+        applyGuncon();
         return;
     }
 
@@ -1025,6 +1063,7 @@ void PadsImpl::Pad::getButtons() {
 
         pad.leftJoyX = pad.rightJoyX = pad.leftJoyY = pad.rightJoyY = 0x80;
         applyDensha(std::nullopt);
+        applyGuncon();
         return;
     }
 
@@ -1091,6 +1130,7 @@ void PadsImpl::Pad::getButtons() {
 
     pad.buttonStatus = result ^ 0xffff;  // Controls are inverted, so 0 = pressed
     applyDensha(SDL_GetGamepadAxis(m_gamepad, SDL_GAMEPAD_AXIS_LEFTY));
+    applyGuncon();
 }
 
 bool PadsImpl::hasMultitap(Port port) {
@@ -1254,7 +1294,8 @@ uint8_t PadsImpl::Pad::poll(uint8_t value, uint32_t& padState) {
             m_cmd = magic_enum::enum_integer(PadCommands::Idle);
             m_bufferLen = 0;
             padState = PAD_STATE_BAD_COMMAND;  // Tell the SIO class we're in an invalid state
-            return 0xff;
+            // A GunCon's id goes out all the same.
+            return m_activeType == PadType::Guncon ? 0x63 : 0xff;
         }
     } else if (m_currentByte >= m_bufferLen) {
         return 0xff;
@@ -1449,6 +1490,19 @@ uint8_t PadsImpl::Pad::read() {
             m_bufferLen = 8;
             return 0x23;
             break;
+        case PadType::Guncon:  // npc103; applyGuncon puts the position in the sticks' bytes
+            m_analogpar[0] = 0x63;
+            buttonStatus |= ~(c_gunTrigger | c_gunA | c_gunB);
+            m_analogpar[2] = buttonStatus & 0xff;
+            m_analogpar[3] = buttonStatus >> 8;
+            m_analogpar[4] = pad.rightJoyX;
+            m_analogpar[5] = pad.rightJoyY;
+            m_analogpar[6] = pad.leftJoyX;
+            m_analogpar[7] = pad.leftJoyY;
+
+            memcpy(m_buf, m_analogpar, 8);
+            m_bufferLen = 8;
+            return 0x63;
         case PadType::Analog:  // scph1110, scph1150
             if (m_analogMode || m_configMode) {
                 m_analogpar[0] = 0x73;
@@ -1704,13 +1758,8 @@ bool PadsImpl::Pad::configure() {
         []() { return "←"; },
     };
     static std::function<const char*()> const c_controllerTypes[] = {
-        l_("Digital"),
-        l_("Analog"),
-        l_("Mouse"),
-        l_("Negcon (Unimplemented)"),
-        l_("Gun (Unimplemented)"),
-        l_("Guncon (Unimplemented)"),
-        l_("Densha de GO!"),
+        l_("Digital"), l_("Analog"),        l_("Mouse"), l_("Negcon (Unimplemented)"), l_("Gun (Unimplemented)"),
+        l_("GunCon"),  l_("Densha de GO!"),
     };
 
     bool changed = false;
@@ -1744,7 +1793,8 @@ bool PadsImpl::Pad::configure() {
     {
         const char* currentType = c_controllerTypes[static_cast<int>(m_type)]();
         if (ImGui::BeginCombo(_("Controller Type"), currentType)) {
-            for (auto type : {PadType::Digital, PadType::Analog, PadType::Mouse, PadType::DenshaDeGo}) {
+            for (auto type :
+                 {PadType::Digital, PadType::Analog, PadType::Mouse, PadType::Guncon, PadType::DenshaDeGo}) {
                 if (ImGui::Selectable(c_controllerTypes[static_cast<int>(type)]())) {
                     changed = true;
                     m_type = type;

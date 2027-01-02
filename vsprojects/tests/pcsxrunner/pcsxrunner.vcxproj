@@ -313,6 +313,7 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-timing.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-dma-chain.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\bus-timing.cc" />
+    <ClCompile Include="..\..\..\tests\pcsxrunner\guncon.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gte-latency.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\timers.cc" />
     <ClCompile Include="..\..\..\tests\pcsxrunner\gpu-command.cc" />

@@ -111,6 +111,9 @@
     <ClCompile Include="..\..\..\tests\pcsxrunner\bus-timing.cc">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\..\tests\pcsxrunner\guncon.cc">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\..\tests\pcsxrunner\gte-latency.cc">
       <Filter>Source Files</Filter>
     </ClCompile>

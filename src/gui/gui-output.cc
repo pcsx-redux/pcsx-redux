@@ -33,6 +33,7 @@ void PCSX::GUI::drawOutputWindow(ImGuiContext* context, ImGuiID dockspaceId, ImG
         ImGui::SetNextWindowDockID(dockspaceId);
     }
     m_outputWindowFocused = false;
+    m_mouseOverOutput = false;
     if (m_fullWindowRender) {
         ImTextureID texture = m_offscreenBuffers.getTexture();
         const auto basePos = ImGui::GetMainViewport()->Pos;
@@ -55,8 +56,10 @@ void PCSX::GUI::drawOutputWindow(ImGuiContext* context, ImGuiID dockspaceId, ImG
             m_outputShaderEditor.renderWithImgui(this, texture, m_renderSize, logicalRenderSize);
         }
         // This window takes no inputs, so the mouse is over the image whenever no other window wants it.
-        m_gpuLogger.drawOutputOverlay(g_emulator->m_gpuLogger.get(), imagePos, logicalRenderSize,
-                                      !ImGui::GetIO().WantCaptureMouse);
+        m_mouseOverOutput = !ImGui::GetIO().WantCaptureMouse;
+        m_picturePos = imagePos;
+        m_pictureSize = logicalRenderSize;
+        m_gpuLogger.drawOutputOverlay(g_emulator->m_gpuLogger.get(), imagePos, logicalRenderSize, m_mouseOverOutput);
         ImGui::End();
         ImGui::PopStyleVar(2);
     } else {
@@ -88,8 +91,10 @@ void PCSX::GUI::drawOutputWindow(ImGuiContext* context, ImGuiID dockspaceId, ImG
             } else {
                 m_outputShaderEditor.renderWithImgui(this, texture, m_renderSize, textureSize);
             }
-            m_gpuLogger.drawOutputOverlay(g_emulator->m_gpuLogger.get(), imagePos, textureSize,
-                                          ImGui::IsWindowHovered());
+            m_mouseOverOutput = ImGui::IsWindowHovered();
+            m_picturePos = imagePos;
+            m_pictureSize = textureSize;
+            m_gpuLogger.drawOutputOverlay(g_emulator->m_gpuLogger.get(), imagePos, textureSize, m_mouseOverOutput);
         }
         ImGui::End();
         if (!outputWindowShown) {

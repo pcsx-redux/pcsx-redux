@@ -363,6 +363,10 @@ class GUI final : public UI {
     void setRawMouseMotion();
     // How far the mouse moved this frame, without the window's edges getting in the way of a captured mouse.
     ImVec2 getMouseMotion();
+    // Whether the mouse is over the picture's window, and where it is on the picture: 0 to 1 from left to right and
+    // from top to bottom, or outside of that.
+    bool isMouseOverOutput() const { return m_mouseOverOutput; }
+    ImVec2 getMouseOnPicture() const;
     // For a frame of the emulation that comes without an update(): it must not see motion again that was read.
     void spendMouseMotion() { m_mouseMotionSpent = m_mouseMotionRead; }
     bool addLog(LogClass logClass, const std::string &msg) {
@@ -488,6 +492,9 @@ class GUI final : public UI {
     Widgets::FreeCamera m_freeCamera = {m_showFreeCamera};
     bool m_turboEnabled = false;
     bool m_outputWindowFocused = false;
+    bool m_mouseOverOutput = false;
+    ImVec2 m_picturePos = ImVec2(0, 0);
+    ImVec2 m_pictureSize = ImVec2(1, 1);
     Widgets::Log m_log = {settings.get<ShowLog>().value, view<LogView>()};
     struct MemoryEditorWrapper {
         MemoryEditorWrapper(GUI *gui, bool &show, size_t &offsetAddr, MemoryEditorOptions::ViewSettings &view,

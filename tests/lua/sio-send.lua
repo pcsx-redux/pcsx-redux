@@ -18,13 +18,18 @@ local bytes = ffi.cast('uint8_t*', PCSX.getMemPtr())
 
 -- Sends the given bytes to the selected port through SIO0 and stores the replies at base.
 -- A -1 in the list drops and raises the select line, which starts a new transfer; reset
--- also empties the receive FIFO first.
-local function guestCode(send, base, reset)
+-- also empties the receive FIFO first. gp1, if given, is a list of words for GP1, sent before all this.
+local function guestCode(send, base, reset, gp1)
     local lines = {}
     local function asm(fmt, ...) lines[#lines + 1] = string.format(fmt, ...) end
     asm('lui $t0, 0x1f80')
     asm('lui $t3, 0x%x', bit.rshift(base, 16))
     asm('ori $t3, $t3, 0x%x', bit.band(base, 0xffff))
+    for _, word in ipairs(gp1 or {}) do
+        asm('lui $t1, 0x%x', bit.rshift(word, 16))
+        asm('ori $t1, $t1, 0x%x', bit.band(word, 0xffff))
+        asm('sw $t1, 0x1814($t0)')
+    end
     if reset then
         asm('ori $t1, $zero, 0x40')
         asm('sh $t1, 0x104a($t0)')
@@ -54,8 +59,8 @@ local function guestCode(send, base, reset)
     return table.concat(lines, '\n')
 end
 
-local function plant(send, base, reset)
-    PCSX.Assembler.New():parse(guestCode(send, base, reset)):compileToMemory(PCSX.getMemPtr(), 0x80100000, 0x80000000)
+local function plant(send, base, reset, gp1)
+    PCSX.Assembler.New():parse(guestCode(send, base, reset, gp1)):compileToMemory(PCSX.getMemPtr(), 0x80100000, 0x80000000)
     PCSX.invalidateCache()
     PCSX.pauseEmulator()
     local timer = luv.new_timer()

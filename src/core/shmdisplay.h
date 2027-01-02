@@ -60,9 +60,13 @@ namespace PCSX {
 //   hostMouseButtons[port]: bit 0 left button, bit 1 right button, 1 = pressed.
 // For a Mouse, the buttons and motion come from these fields, and not from the host's mouse, while
 // hostInput is non-zero.
+// Version 3 adds, at the end:
+//   hostAimX[port], hostAimY[port]: where a Guncon on that port points, as a fraction of the shown picture,
+//     0 to 65535 from left to right and from top to bottom. With any other value in either, as at power-on,
+//     it sees no light. Its buttons are in hostPads: Circle is the trigger, Start is A, Cross is B.
 struct ShmDisplayHeader {
     static constexpr uint32_t c_magic = 0x44535850;  // "PXSD"
-    static constexpr uint32_t c_version = 2;
+    static constexpr uint32_t c_version = 3;
     static constexpr uint32_t c_slotEmpty = 0xffffffff;
 
     uint32_t magic;
@@ -83,6 +87,9 @@ struct ShmDisplayHeader {
     std::atomic<int32_t> hostMouseDX[2];
     std::atomic<int32_t> hostMouseDY[2];
     std::atomic<uint32_t> hostMouseButtons[2];
+    // version 3
+    std::atomic<int32_t> hostAimX[2];
+    std::atomic<int32_t> hostAimY[2];
 };
 static_assert(std::atomic<uint32_t>::is_always_lock_free && sizeof(std::atomic<uint32_t>) == 4);
 static_assert(std::atomic<int32_t>::is_always_lock_free && sizeof(std::atomic<int32_t>) == 4);
@@ -97,7 +104,9 @@ static_assert(offsetof(ShmDisplayHeader, hostDevice) == 100);
 static_assert(offsetof(ShmDisplayHeader, hostMouseDX) == 108);
 static_assert(offsetof(ShmDisplayHeader, hostMouseDY) == 116);
 static_assert(offsetof(ShmDisplayHeader, hostMouseButtons) == 124);
-static_assert(sizeof(ShmDisplayHeader) == 132);
+static_assert(offsetof(ShmDisplayHeader, hostAimX) == 132);
+static_assert(offsetof(ShmDisplayHeader, hostAimY) == 140);
+static_assert(sizeof(ShmDisplayHeader) == 148);
 
 class ShmDisplay {
   public:
@@ -116,6 +125,8 @@ class ShmDisplay {
     int hostDevice(int port) const;
     // Takes the accumulated motion; buttons as in hostMouseButtons.
     void hostMouse(int port, int8_t& dx, int8_t& dy, uint32_t& buttons);
+    // As fractions of the shown picture, from 0 to 1; false when the gun points elsewhere.
+    bool hostAim(int port, float& x, float& y) const;
 
   private:
     void publish();
