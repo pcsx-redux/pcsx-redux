@@ -4270,7 +4270,11 @@ msgid ""
 "will select all commands for replay from the top and until this command."
 msgstr ""
 "När det här är aktiverat ritas bildbufferten om kontinuerligt med de valda "
-"kommandona, så att resultatet visas direkt."
+"kommandona, så att resultatet visas direkt. Det är inte meningsfullt att "
+"aktivera detta när (1) processorn körs och (2) GPU-loggningen inte är "
+"aktiverad. Välj vilka kommandon som ska spelas upp igen med den första "
+"kryssrutan i loggvyn nedan. Knappen [T] väljer alla kommandon från början "
+"till och med det här kommandot för uppspelning."
 
 #: src/gui/widgets/gpulogger.cc:212
 msgid "Show origins"
