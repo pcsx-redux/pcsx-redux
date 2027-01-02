@@ -20,6 +20,17 @@
 #include "gui/gui.h"
 
 void PCSX::GUI::applyTheme(int theme) {
+    // The themes only change what they need, and ImGui's own only have colors: without this, the sizes of
+    // the previous theme would stay. The font's size isn't the theme's.
+    auto& style = ImGui::GetStyle();
+    ImGuiStyle defaults;
+    defaults.FontSizeBase = style.FontSizeBase;
+    defaults.FontScaleMain = style.FontScaleMain;
+    defaults.FontScaleDpi = style.FontScaleDpi;
+    defaults._MainScale = style._MainScale;
+    defaults._NextFrameFontSizeBase = style._NextFrameFontSizeBase;
+    style = defaults;
+
     switch (theme) {
         case 0:
             ImGui::StyleColorsDark();

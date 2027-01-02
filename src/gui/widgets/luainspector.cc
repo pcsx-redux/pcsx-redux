@@ -26,6 +26,19 @@
 #include "imgui.h"
 #include "lua/luawrapper.h"
 
+// Tables, functions and the like have no text, and need a name that isn't the same for all of them.
+static std::string textOf(PCSX::Lua L, int i) {
+    switch (L.type(i)) {
+        case LUA_TTABLE:
+        case LUA_TFUNCTION:
+        case LUA_TTHREAD:
+        case LUA_TUSERDATA:
+        case LUA_TLIGHTUSERDATA:
+            return fmt::format("{}: {}", L.typestring(i), fmt::ptr(L.topointer(i)));
+    }
+    return L.tostring(i);
+}
+
 void PCSX::Widgets::LuaInspector::dumpTree(const std::string& label, Lua L, int i) {
     if (L.istable(i)) {
         if (!ImGui::TreeNode(label.c_str())) return;
@@ -68,7 +81,7 @@ void PCSX::Widgets::LuaInspector::dumpTree(const std::string& label, Lua L, int 
                 case LUA_TNUMBER:
                     break;
                 default:
-                    dumpTree(L.tostring(-2), L, L.gettop());
+                    dumpTree(textOf(L, -2), L, L.gettop());
                     break;
             }
             L.pop();
@@ -76,7 +89,7 @@ void PCSX::Widgets::LuaInspector::dumpTree(const std::string& label, Lua L, int 
         ImGui::TreePop();
     } else {
         std::string typestring = fmt::format("({})", L.typestring(i));
-        std::string entry = fmt::format("{:40} {:15} {}", label, typestring, L.tostring(i));
+        std::string entry = fmt::format("{:40} {:15} {}", label, typestring, textOf(L, i));
         ImGui::Indent(ImGui::GetTreeNodeToLabelSpacing());
         ImGui::TextUnformatted(entry.c_str());
         ImGui::Unindent(ImGui::GetTreeNodeToLabelSpacing());
@@ -106,6 +119,13 @@ void PCSX::Widgets::LuaInspector::draw(const char* title, Lua L, PCSX::GUI* gui)
 
     ImGui::BeginChild("tree");
     gui->useMonoFont();
+    drawTree(L);
+    ImGui::PopFont();
+    ImGui::EndChild();
+    ImGui::End();
+}
+
+void PCSX::Widgets::LuaInspector::drawTree(Lua L) {
     switch (m_display) {
         case Display::GLOBALS:
             dumpTree("_G", L, LUA_GLOBALSINDEX);
@@ -115,11 +135,8 @@ void PCSX::Widgets::LuaInspector::draw(const char* title, Lua L, PCSX::GUI* gui)
             break;
         case Display::STACK: {
             int n = L.gettop();
-            for (int i = 0; i < n; i++) dumpTree(fmt::format("{}", i), L, i);
+            for (int i = 1; i <= n; i++) dumpTree(fmt::format("{}", i), L, i);
             break;
         }
     }
-    ImGui::PopFont();
-    ImGui::EndChild();
-    ImGui::End();
 }

@@ -193,7 +193,7 @@ void pcsxThorVGLog(bool error, const char* tag, const char* file, int line, cons
 }
 
 void PCSX::GUI::setFullscreen(bool fullscreen) {
-    m_fullscreen = fullscreen;
+    m_fullscreen = m_inFullscreen = fullscreen;
     if (fullscreen) {
         // At startup, the window manager may still be placing the window.
         SDL_SyncWindow(m_window);
@@ -1165,8 +1165,18 @@ void PCSX::GUI::startFrame() {
     }
     m_offscreenBuffers.bind();
 
-    // If kiosk mode is enabled, ignore hotkeys
-    if (g_emulator->settings.get<Emulator::SettingKioskMode>().value) return;
+    // A Lua script changed the setting.
+    if (m_fullscreen != m_inFullscreen) setFullscreen(m_fullscreen);
+
+    // Kiosk mode has the fullscreen keys of a game and no other hotkeys.
+    if (g_emulator->settings.get<Emulator::SettingKioskMode>().value) {
+#ifndef __EMSCRIPTEN__
+        const bool toggle = (io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Enter, false)) ||
+                            ImGui::IsKeyPressed(ImGuiKey_F11, false);
+        if (toggle || (m_fullscreen && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) setFullscreen(!m_fullscreen);
+#endif
+        return;
+    }
 
     // Check hotkeys (TODO: Make configurable)
     // Not when a text box or an editor has a use for the key.

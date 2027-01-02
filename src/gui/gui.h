@@ -468,6 +468,7 @@ class GUI final : public UI {
     ImVec2 m_outputWindowSize = ImVec2(1, 1);
 
     bool &m_fullscreen = {settings.get<Fullscreen>().value};
+    bool m_inFullscreen = false;
 
     bool &m_fullWindowRender = {settings.get<FullWindowRender>().value};
     bool &m_showMenu = {settings.get<ShowMenu>().value};
@@ -671,12 +672,14 @@ class GUI final : public UI {
     bool reportGLErrors() { return m_reportGLErrors; }
     bool hasCoreProfile() { return m_hasCoreProfile; }
 
+    // Sets the colors and sizes of the current ImGui context to those of a theme.
+    static void applyTheme(int theme);
+
   private:
-    void applyTheme(int theme);
-    void cherryTheme();
-    void monoTheme();
-    void draculaTheme();
-    void oliveTheme();
+    static void cherryTheme();
+    static void monoTheme();
+    static void draculaTheme();
+    static void oliveTheme();
 
     Notifier m_notifier = {l_("Notification")};
     PassiveNotifier m_passiveNotifier;
