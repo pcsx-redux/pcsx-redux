@@ -553,12 +553,17 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
         SDL_GL_SetSwapInterval(m_idleSwapInterval);
         SDL_SetWindowRelativeMouseMode(m_window, false);
     });
+    // There is no iso while the listeners of IsoMounted run for the one that was taken out.
+    auto discPath = []() {
+        const auto iso = g_emulator->m_cdrom->getIso();
+        return iso ? iso->getIsoPath() : std::filesystem::path();
+    };
     // A hard reset clears VRAM, but while paused nothing presents it, so the last frame would linger.
-    m_listener.listen<Events::ExecutionFlow::Reset>([this](const auto& event) {
+    m_listener.listen<Events::ExecutionFlow::Reset>([this, discPath](const auto& event) {
         if (event.hard) m_presentAfterHardReset = true;
         // The samples of the previous game would otherwise stay listed. A disc swapped while a game runs
         // is still that game, so another disc only counts once the machine restarts on it.
-        const auto disc = g_emulator->m_cdrom->getIso()->getIsoPath();
+        const auto disc = discPath();
         if (event.hard || !m_exeToLoad.empty() || (m_startedDisc && *m_startedDisc != disc)) {
             m_spuSamplesWidget.clear(g_emulator->m_spuLogger.get());
         }
@@ -569,9 +574,9 @@ void PCSX::GUI::init(std::function<void()> applyArguments) {
             fmt::format(f_("This state uses a different BIOS: {} replaces {}"), event.stateBios, event.currentBios),
             NoticeKind::Warning);
     });
-    m_listener.listen<Events::ExecutionFlow::Run>([this](const auto& event) {
+    m_listener.listen<Events::ExecutionFlow::Run>([this, discPath](const auto& event) {
         m_enableSplashScreen = false;
-        if (!m_startedDisc) m_startedDisc = g_emulator->m_cdrom->getIso()->getIsoPath();
+        if (!m_startedDisc) m_startedDisc = discPath();
 
 #ifdef __EMSCRIPTEN__
         // In a browser the swap interval picks the main loop's scheduler: 0 is setTimeout(0),
