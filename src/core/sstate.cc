@@ -507,6 +507,8 @@ PCSX::SaveStates::SaveState PCSX::SaveStates::Access::constructSaveState() {
             CDHasPendingSector{},
             CDHeadPosition{cd->m_headPosition},
             CDHeadCycle{cd->m_headCycle},
+            CDDiscCheckUntil{cd->m_discCheckUntil},
+            CDCompleteLost{cd->m_completeLost},
         },
         PocketStationSlot{},
         PocketStationSlot{},

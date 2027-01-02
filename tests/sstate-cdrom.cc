@@ -96,6 +96,8 @@ struct State {
     uint32_t newestsectorsize = 0;
     uint32_t headposition = 0;
     uint64_t headcycle = 0;
+    uint64_t disccheckuntil = 0;
+    bool completelost = false;
 };
 
 CDRom bind(State& s) {
@@ -191,6 +193,8 @@ CDRom bind(State& s) {
         CDHasPendingSector{},
         CDHeadPosition{s.headposition},
         CDHeadCycle{s.headcycle},
+        CDDiscCheckUntil{s.disccheckuntil},
+        CDCompleteLost{s.completelost},
     };
 }
 
@@ -292,6 +296,8 @@ void fill(State& s) {
     s.newestsectorsize = 0x80000000u + 628374;
     s.headposition = 0x80000000u + 628381;
     s.headcycle = 0x1122334455877253ull;
+    s.disccheckuntil = 0x1122334455998877ull;
+    s.completelost = true;
     s.firstsectorplayed = true;
     s.skipcommands = 300;
     s.skipcommandcycle = 0x0123456789abcdefull;
@@ -415,6 +421,8 @@ TEST(SaveStateCDRom, EveryFieldRoundTrips) {
     EXPECT_EQ(out.newestsectorsize, in.newestsectorsize) << "newestsectorsize";
     EXPECT_EQ(out.headposition, in.headposition) << "headposition";
     EXPECT_EQ(out.headcycle, in.headcycle) << "headcycle";
+    EXPECT_EQ(out.disccheckuntil, in.disccheckuntil) << "disccheckuntil";
+    EXPECT_EQ(out.completelost, in.completelost) << "completelost";
     EXPECT_EQ(out.firstsectorplayed, in.firstsectorplayed) << "firstsectorplayed";
     EXPECT_EQ(out.skipcommands, in.skipcommands) << "skipcommands";
     EXPECT_EQ(out.skipcommandcycle, in.skipcommandcycle) << "skipcommandcycle";

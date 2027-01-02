@@ -205,6 +205,10 @@ class CDRom {
     // Set by the command that starts the motor. Until m_spinUpUntil it isn't at speed, and GetStat reads 00.
     bool m_motorOn = false;
     uint64_t m_spinUpUntil = 0;
+    // The controller looks at the disc until then, after a Reset.
+    uint64_t m_discCheckUntil = 0;
+    // A newer command was sent while m_commandExecuting still owed its second response.
+    bool m_completeLost = false;
     // When the response in slot 0 was announced, and the earliest time for the one after it.
     uint64_t m_raisedAt = 0;
     uint64_t m_nextResponseAt = 0;
