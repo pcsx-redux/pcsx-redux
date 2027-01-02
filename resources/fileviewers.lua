@@ -797,11 +797,11 @@ function PCSX.FileViewers.fontSheet(file, tim, opts)
         return nil, string.format('a font needs a 4 or 8 bpp TIM, this one is %d bpp', tim.bpp)
     end
     if tim.truncated then return nil, 'the TIM is truncated' end
-    local data = file:readAt(file:size(), 0)
+    local size = file:size()
     local sheet = setmetatable({
         tim = tim,
-        _original = data,
-        _current = data,
+        _original = file:readAt(size, 0),
+        _current = file:readAt(size, 0),
         _originalWidths = opts.widths or {},
         _widths = {},
     }, sheetMeta)
