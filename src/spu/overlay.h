@@ -23,6 +23,7 @@
 
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -50,6 +51,14 @@ class Overlay {
         double originalNote = 60.0;
         // Bytes of sound RAM the original's signature covers, from its record.
         uint32_t bytes = 0;
+        // The rate, in Hz, that plays pcm at the original's note at pitch 1000h.
+        double previewRate() const { return 44100.0 * ratio * std::exp2((originalNote - 60.0) / 12.0); }
+        // The same as SDLAudio::SoundDescriptor takes it, or nothing if it is out of its range.
+        std::optional<uint32_t> soundRate() const {
+            const double rate = std::round(previewRate());
+            if (!(rate >= 1.0 && rate <= 384000.0)) return std::nullopt;
+            return uint32_t(rate);
+        }
     };
 
     // Samples whose name is not exactly 16 hex digits, or with no record in the bank's comment,

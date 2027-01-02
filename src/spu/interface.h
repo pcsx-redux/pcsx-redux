@@ -25,13 +25,15 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "core/decode_xa.h"
 #include "core/spu.h"
-#include "core/sstate.h"
 #include "json.hpp"
 #include "spu/adsr.h"
 #include "spu/noise.h"
@@ -82,6 +84,11 @@ class impl final : public SPUInterface {
         std::lock_guard<std::mutex> lock(m_overlayMutex);
         return m_overlay;
     }
+    std::shared_ptr<Preview> previewSample(const SPUSample::Extent& extent, std::string& error) final;
+    std::shared_ptr<Preview> previewReplacement(uint64_t signature, uint32_t bytes, std::string& error) final;
+    std::optional<VoicePosition> getVoicePosition(unsigned voice) final;
+    // Where in sound RAM the sample a voice plays, or played last, starts. UINT32_MAX if there is none.
+    uint32_t voiceStart(unsigned voice) const { return m_voiceStarts[voice].load(std::memory_order_relaxed); }
     uint32_t getTransferAddr() final { return spuAddr; }
     uint16_t getCtrl() final { return readCtrl(); }
     bool getDMAWaiting() final { return m_dmaWaiting; }
@@ -398,8 +405,8 @@ class impl final : public SPUInterface {
     bool applyMixVolume(uint32_t r, uint16_t val);
     // CPU-side shadows of state the mixer owns, rebuilt from the mixer's state after a load.
     void rebuildShadows();
-    void saveEnvelopeCheckpoints(SaveStates::EnvelopeCheckpoints &);
-    void loadEnvelopeCheckpoints(const SaveStates::EnvelopeCheckpoints &);
+    void saveEnvelopeCheckpoints(SaveStates::SPU &);
+    void loadEnvelopeCheckpoints(const SaveStates::SPU &);
     uint16_t readCtrl();
     void decodeAdsrLow(AdsrEnvelope &adsr, uint16_t val);
     void decodeAdsrHigh(AdsrEnvelope &adsr, uint16_t val);
@@ -482,8 +489,8 @@ class impl final : public SPUInterface {
     void flushLateWrites();
     // For a save state: what the mixer goes by until the write counts, and the writes that wait in a loaded one.
     uint16_t valueBefore(const LateWrite &write) const;
-    void saveLateWrites(SaveStates::SPULateWrites &field) const;
-    void loadLateWrites(const SaveStates::SPULateWrites &field);
+    void saveLateWrites(SaveStates::SPU &) const;
+    void loadLateWrites(const SaveStates::SPU &);
     // The volume for what is heard at a sample.
     static void stepVolume(VoiceVolume &volume, uint64_t sample) {
         sample > kHeardAfter ? volume.step(sample - kHeardAfter) : volume.take();
@@ -510,6 +517,15 @@ class impl final : public SPUInterface {
     std::atomic<bool> m_mixerWaiting = false;
     std::atomic<bool> m_cpuWaiting = false;
     std::mutex m_syncMutex;
+    // What getVoicePosition returns, written by the mixer thread after each chunk: the block address
+    // times 256, plus the samples taken, plus kVoicePlaying.
+    static constexpr uint32_t kVoicePlaying = 1u << 31;
+    std::atomic<uint32_t> m_voicePositions[MAXCHAN] = {};
+    void publishVoicePosition(int ch);
+    // Where each voice's sound started, as an offset into sound RAM, or UINT32_MAX. The start register
+    // may already hold the next one's.
+    std::atomic<uint32_t> m_voiceStarts[MAXCHAN] = {};
+    void publishVoiceStart(int ch);
     // Set from the UI thread, read by the mixer at key-on.
     std::mutex m_overlayMutex;
     std::shared_ptr<const Overlay> m_overlay;
@@ -896,6 +912,17 @@ class impl final : public SPUInterface {
     bool m_scopeAutoColumns = true;
     int m_scopeColumns = 4;
     float m_scopeGain = 1.0f;
+    std::optional<double> scopeRoot(unsigned ch);
+    // Each voice's sample as last looked up, looked up again after a while or on another address.
+    struct ScopeRoot {
+        uint32_t start = UINT32_MAX;
+        std::chrono::steady_clock::time_point expires;
+        std::optional<double> note;
+    };
+    ScopeRoot m_scopeRoots[MAXCHAN];
+    std::vector<uint8_t> m_scopeRam;  // a copy of sound RAM to look samples up in
+    // Fundamentals, by signature and loop offset, or ~0u when there is no loop.
+    std::map<std::pair<uint64_t, uint32_t>, std::optional<double>> m_scopeFundamentals;
 };
 
 }  // namespace SPU

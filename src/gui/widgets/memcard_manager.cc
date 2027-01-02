@@ -248,7 +248,11 @@ bool PCSX::Widgets::MemcardManager::draw(GUI* gui, const char* title) {
         initTextures();
     }
 
-    static const auto draw = [this, gui](int card, int othercard) {
+    const auto copyError = [](int card, const SIO::McdBlock& block) -> std::string {
+        if (!g_emulator->m_sio->hasMcdFile(card, block)) return _("Error while copying save file");
+        return _("The other card already has this save. Erase it there first to replace it.");
+    };
+    const auto draw = [this, gui, &copyError](int card, int othercard) {
         static constexpr ImGuiTableFlags flags =
             ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable |
             ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersV | ImGuiTableFlags_SizingStretchProp;
@@ -320,7 +324,7 @@ bool PCSX::Widgets::MemcardManager::draw(GUI* gui, const char* title) {
                         auto latest = getLatest();
                         bool success = g_emulator->m_sio->copyMcdFile(block);
                         if (!success) {
-                            gui->addNotice("Error while copying save file", GUI::NoticeKind::Error);
+                            gui->addNotice(copyError(othercard, block), GUI::NoticeKind::Error);
                         } else {
                             saveUndoBuffer(
                                 std::move(latest),
@@ -342,7 +346,7 @@ bool PCSX::Widgets::MemcardManager::draw(GUI* gui, const char* title) {
                         auto latest = getLatest();
                         bool success = g_emulator->m_sio->copyMcdFile(block);
                         if (!success) {
-                            gui->addNotice("Error while copying save file", GUI::NoticeKind::Error);
+                            gui->addNotice(copyError(othercard, block), GUI::NoticeKind::Error);
                         } else {
                             g_emulator->m_sio->eraseMcdFile(block);
                             saveUndoBuffer(

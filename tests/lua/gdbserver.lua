@@ -327,3 +327,17 @@ function TestGdbServer:test_mountcd_path_with_spaces()
     lu.assertEquals(monitor('mountcd'), 'Usage: mountcd <path>\n')
     os.remove(path)
 end
+
+-- This one runs with a log file, which gets the same lines.
+function TestGdbServer:test_log_lines_reach_the_client()
+    local debug = PCSX.settings.emulator.Debug
+    local saved = debug.GdbLog
+    debug.GdbLog = 'All'
+    -- They start with the first continue.
+    rawExchange('$c#63', '%+')
+    PCSX.log('a line for gdb')
+    local hex = ('LUA>a line for gdb'):gsub('.', function(c) return string.format('%02X', c:byte()) end)
+    rawExchange('+', hex)
+    PCSX.pauseEmulator()
+    debug.GdbLog = saved
+end

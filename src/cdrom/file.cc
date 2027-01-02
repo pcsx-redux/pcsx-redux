@@ -19,6 +19,7 @@
 
 #include "cdrom/file.h"
 
+#include <limits>
 #include <magic_enum/magic_enum_all.hpp>
 
 #include "cdrom/cdriso.h"
@@ -112,43 +113,13 @@ PCSX::CDRIsoFile::CDRIsoFile(std::shared_ptr<CDRIso> iso, uint32_t lba, int32_t 
 
 ssize_t PCSX::CDRIsoFile::rSeek(ssize_t pos, int wheel) {
     if (m_failed) return -1;
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrR = pos;
-            break;
-
-        case SEEK_CUR:
-            m_ptrR += pos;
-            break;
-
-        case SEEK_END:
-            m_ptrR = m_size + pos;
-            break;
-    }
-    if (m_ptrR < 0) m_ptrR = 0;
-
-    if (m_ptrR > m_size) m_ptrR = m_size;
-
+    m_ptrR = seekTarget(m_ptrR, m_size, pos, wheel, m_size);
     return m_ptrR;
 }
 
 ssize_t PCSX::CDRIsoFile::wSeek(ssize_t pos, int wheel) {
     if (m_failed) return -1;
-    switch (wheel) {
-        case SEEK_SET:
-            m_ptrW = pos;
-            break;
-
-        case SEEK_CUR:
-            m_ptrW += pos;
-            break;
-
-        case SEEK_END:
-            m_ptrW = m_size + pos;
-            break;
-    }
-    if (m_ptrW < 0) m_ptrW = 0;
-
+    m_ptrW = seekTarget(m_ptrW, m_size, pos, wheel, std::numeric_limits<uint32_t>::max());
     if (m_ptrW > m_size) m_size = m_ptrW;
 
     return m_ptrW;

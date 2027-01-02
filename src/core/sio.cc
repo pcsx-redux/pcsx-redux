@@ -655,11 +655,17 @@ void PCSX::SIO::getMcdBlockInfo(int mcd, int block, McdBlock& info) {
     ptr += 2;
     int x = 0;
 
-    for (int i = 0; i < 48; i++) {
+    // 64 bytes at most, which are 32 characters in Shift-JIS
+    const uint8_t* const titleEnd = ptr + 64;
+    while ((ptr < titleEnd) && *ptr) {
         uint8_t b = *ptr++;
         ts += b;
         uint16_t c = b;
-        if (b & 0x80) {
+        if ((b >= 0x20) && (b < 0x7f)) {
+            ta += b;
+            continue;
+        }
+        if ((b & 0x80) && (ptr < titleEnd)) {
             c <<= 8;
             b = *ptr++;
             ts += b;
@@ -730,6 +736,8 @@ void PCSX::SIO::getMcdBlockInfo(int mcd, int block, McdBlock& info) {
     // Check if the block is marked as free in the directory frame and adjust the name/filename if so
     if (info.isErased()) {
         info.reset();
+        info.number = block;
+        info.mcd = mcd;
         info.allocState = 0xa0;
         info.titleAscii = "Free Block";
         info.titleSjis = "Free Block";
@@ -765,6 +773,7 @@ void PCSX::SIO::eraseMcdFile(const McdBlock& block) {
     for (auto i = 1; i < 0x7f; i++) {  // Zero the rest of the frame
         frame[i] = 0;
     }
+    frame[8] = frame[9] = 0xff;  // No next block
     frame[0x7f] = 0xa0;  // xor checksum of frame
 
     if (block.isErased()) {
@@ -825,15 +834,35 @@ int PCSX::SIO::findFirstFree(int mcd) {
     return -1;
 }
 
+// Whether a card has a file of the same name. The kernel goes by that, so it would never get to a second one.
+bool PCSX::SIO::hasMcdFile(int mcd, const McdBlock& file) {
+    McdBlock block;
+    for (int i = 1; i < 16; i++) {
+        getMcdBlockInfo(mcd, i, block);
+        if (!block.isErased() && !block.isChained() && (block.id == file.id) && (block.name == file.name)) return true;
+    }
+    return false;
+}
+
 bool PCSX::SIO::copyMcdFile(McdBlock block) {
     auto other = otherMcd(block);
     if (getFreeSpace(other) < getFileBlockCount(block)) {
         return false;
     }
+    if (hasMcdFile(other, block)) return false;
+    // Nothing is written unless all of the file can be.
+    std::bitset<16> walked;
+    McdBlock next = block;
+    while (next.nextBlock != -1) {
+        const int number = next.nextBlock;
+        if ((number < 1) || (number > 15) || (number == block.number) || walked.test(number)) return false;
+        walked.set(number);
+        getMcdBlockInfo(block.mcd, number, next);
+        if (next.isErased()) return false;
+    }
     const auto data = getMcdData(block);
     const auto otherData = getMcdData(other);
 
-    std::bitset<16> walked;
     int prevBlock = -1;
 
     while (true) {
@@ -863,13 +892,6 @@ bool PCSX::SIO::copyMcdFile(McdBlock block) {
         if (block.nextBlock == -1) {
             return true;
         }
-        if ((block.nextBlock < 1) || (block.nextBlock > 15)) {
-            return false;
-        }
-        if (walked.test(block.nextBlock)) {
-            return false;
-        }
-        walked.set(block.nextBlock);
         getMcdBlockInfo(block.mcd, block.nextBlock, block);
     }
 }

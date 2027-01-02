@@ -365,8 +365,8 @@ class Emulator {
     bool applyPendingBackendSwap();
 
     // Rewind: ring of in-memory snapshots taken every RewindInterval frames, bounded to
-    // RewindCount entries. Entries are SaveStates::capture()d messages, restored with
-    // SaveStates::restore(), so neither direction goes through the protobuf encoding.
+    // RewindCount entries. Entries are SaveStates::Snapshots, so neither direction goes
+    // through the protobuf encoding.
     // rewindState() steps back right away when nothing of the emulation is on the stack, and
     // queues the step for the main loop otherwise, like SaveStates::loadSafe(). Either way it
     // returns whether there was a snapshot to step back to. rewindStateNow() is the unsafe half

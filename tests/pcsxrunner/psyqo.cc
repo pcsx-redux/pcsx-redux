@@ -137,11 +137,10 @@ void checkReport(const char* core) {
     std::filesystem::remove_all(dir, ec);
     ASSERT_FALSE(ec) << "cannot clear " << dir.string() << ": " << ec.message();
     std::filesystem::create_directories(dir);
-    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode",
-                        (std::string("-") + core).c_str(), "-loadexe",
-                        "src/mips/tests/psyqo/report-fixture/report-fixture.ps-exe", "-pcdrv", "-pcdrvbase",
-                        dir.string().c_str(), "-guestarg=--reporter", "-guestarg=xml", "-guestarg=--out",
-                        "-guestarg=report.xml");
+    MainInvoker invoker(
+        "-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", (std::string("-") + core).c_str(),
+        "-loadexe", "src/mips/tests/psyqo/report-fixture/report-fixture.ps-exe", "-pcdrv", "-pcdrvbase",
+        dir.string().c_str(), "-guestarg=--reporter", "-guestarg=xml", "-guestarg=--out", "-guestarg=report.xml");
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 1);
 

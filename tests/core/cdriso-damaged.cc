@@ -368,6 +368,71 @@ TEST_F(DiscImage, PbpReadsItsSectors) {
     }
 }
 
+// What the console gets goes through readTrack and getBuffer, in compressed images too.
+TEST_F(DiscImage, PpfOfACompressedImage) {
+    const uint32_t data = 24 + 3 * 4;
+    const uint32_t stored = 0x80000000;
+    write("disc.ppf", "PPF10" + std::string(1, '\0') + std::string(50, ' ') + le32(2352 + 100) + "\x01\xaa");
+    const auto cbin = write("disc.cbn", ciso(2 * 2352, 2352) + le32(data | stored) + le32((data + 2352) | stored) +
+                                            le32(data + 2 * 2352) + sectors(2));
+    for (const auto& image : {write("disc.bin", sectors(2)), cbin}) {
+        SCOPED_TRACE(image.string());
+        PCSX::CDRIso iso(image);
+        for (unsigned i = 0; i < 2; i++) {
+            ASSERT_TRUE(iso.readTrack(MSF(150)));
+            EXPECT_EQ(iso.getBuffer()[100 - 12], 0);
+            ASSERT_TRUE(iso.readTrack(MSF(151)));
+            EXPECT_EQ(iso.getBuffer()[99 - 12], 1);
+            EXPECT_EQ(iso.getBuffer()[100 - 12], 0xaa);
+        }
+    }
+}
+
+// 128 raw sectors are also 147 of 2048 bytes, and audio has no sync pattern that says which it is.
+TEST_F(DiscImage, AudioOfAnySize) {
+    write("disc.cue", "FILE \"disc.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n");
+    for (unsigned count : {127u, 128u}) {
+        SCOPED_TRACE(count);
+        PCSX::CDRIso iso(write("disc.bin", std::string(count * 2352, '\x41')));
+        ASSERT_EQ(iso.getTrackType(1), TrackType::CDDA);
+        std::string got(2352, '\0');
+        EXPECT_TRUE(iso.readCDDA(MSF(150 + 20), reinterpret_cast<unsigned char*>(got.data())));
+        EXPECT_EQ(got, std::string(2352, '\x41'));
+    }
+}
+
+// The same disc, once with each sheet.
+TEST_F(DiscImage, PregapsInACcd) {
+    write("a.cue",
+          "FILE \"a.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"
+          "  TRACK 02 AUDIO\n    INDEX 00 00:00:20\n    INDEX 01 00:00:30\n"
+          "  TRACK 03 AUDIO\n    INDEX 00 00:00:50\n    INDEX 01 00:00:55\n");
+    write("b.ccd",
+          "[TRACK 1]\nMODE=2\nINDEX 1=0\n[TRACK 2]\nMODE=0\nINDEX 0=20\nINDEX 1=30\n"
+          "[TRACK 3]\nMODE=0\nINDEX 0=50\nINDEX 1=55\n");
+    PCSX::CDRIso cue(write("a.bin", sectors(70))), ccd(write("b.img", sectors(70)));
+    ASSERT_EQ(cue.getTN(), 3u);
+    ASSERT_EQ(ccd.getTN(), 3u);
+    for (unsigned track = 0; track <= 3; track++) {
+        SCOPED_TRACE(track);
+        EXPECT_EQ(cue.getTD(track).toLBA(), ccd.getTD(track).toLBA());
+        EXPECT_EQ(cue.getLength(track).toLBA(), ccd.getLength(track).toLBA());
+        EXPECT_EQ(cue.getPregap(track).toLBA(), ccd.getPregap(track).toLBA());
+    }
+    for (unsigned lba = 150; lba < 150 + 72; lba++) {
+        SCOPED_TRACE(lba);
+        uint8_t a[8] = {}, b[8] = {};
+        EXPECT_EQ(cue.getTrack(MSF(lba)), ccd.getTrack(MSF(lba)));
+        cue.getLocP(MSF(lba), a);
+        ccd.getLocP(MSF(lba), b);
+        EXPECT_EQ(memcmp(a, b, 8), 0);
+        std::string x(2352, '\0'), y(2352, '\0');
+        EXPECT_EQ(cue.readCDDA(MSF(lba), reinterpret_cast<unsigned char*>(x.data())),
+                  ccd.readCDDA(MSF(lba), reinterpret_cast<unsigned char*>(y.data())));
+        EXPECT_EQ(x, y);
+    }
+}
+
 // A plain image has no end of file marks in its sectors, so a file of unknown size has none to find.
 TEST_F(DiscImage, FileWithoutAnEndMark) {
     auto iso = std::make_shared<PCSX::CDRIso>(write("disc.iso", std::string(32 * 2048, '\x41')));
@@ -399,6 +464,56 @@ TEST_F(DiscImage, SectorThatCanNotBeRead) {
 }
 
 // A volume descriptor whose root directory has the given size, and whatever is at sector 20 as its contents.
+// A length for extended attributes says what comes ahead of the file's data, not how long its record is.
+TEST_F(DiscImage, DirectoryRecords) {
+    std::string iso(40 * 2048, '\0');
+    auto record = [&iso](size_t at, uint32_t lba, uint32_t size, char flags, std::string_view name, char extended) {
+        const size_t length = 33 + name.size() + (name.size() + 1) % 2;
+        iso[at] = char(length);
+        iso[at + 1] = extended;
+        iso.replace(at + 2, 4, le32(lba));
+        iso.replace(at + 10, 4, le32(size));
+        iso[at + 25] = flags;
+        iso[at + 32] = char(name.size());
+        iso.replace(at + 33, name.size(), name);
+        return at + length;
+    };
+    iso.replace(16 * 2048, 7, "\1CD001\1", 7);
+    record(16 * 2048 + 156, 20, 2048, 2, std::string_view("\0", 1), 0);
+    iso.replace(17 * 2048, 7,
+                "\xff"
+                "CD001\1",
+                7);
+    size_t at = record(20 * 2048, 20, 2048, 2, std::string_view("\0", 1), 0);
+    at = record(at, 20, 2048, 2, "\1", 0);
+    at = record(at, 21, 2048, 2, "DATA", 0);
+    at = record(at, 30, 4, 0, "FIRST.TXT;1", 1);
+    record(at, 32, 4, 0, "SECOND.TXT;1", 0);
+    record(21 * 2048, 33, 4, 0, "THIRD.TXT;1", 0);
+    iso.replace(31 * 2048, 4, "ONE.");
+    iso.replace(32 * 2048, 4, "TWO.");
+    iso.replace(33 * 2048, 4, "3...");
+    PCSX::ISO9660Reader reader(std::make_shared<PCSX::CDRIso>(write("disc.iso", iso)));
+    ASSERT_FALSE(reader.failed());
+    auto contents = [&reader](std::string_view name) -> std::string {
+        PCSX::IO<PCSX::File> file(reader.open(name));
+        return file->failed() ? "failed" : file->readString(4);
+    };
+    EXPECT_EQ(contents("FIRST.TXT;1"), "ONE.");
+    EXPECT_EQ(contents("SECOND.TXT;1"), "TWO.");
+    EXPECT_EQ(contents("DATA/THIRD.TXT;1"), "3...");
+    EXPECT_EQ(contents("DATA/DATA"), "failed");
+}
+
+TEST_F(DiscImage, SeekingAheadOfAFile) {
+    PCSX::CDRIsoFile file(std::make_shared<PCSX::CDRIso>(write("disc.bin", sectors(10))), 1, 100,
+                          PCSX::IEC60908b::SectorMode::M2_FORM1);
+    EXPECT_EQ(file.rSeek(-5, SEEK_SET), 0);
+    EXPECT_EQ(file.rSeek(-101, SEEK_END), 0);
+    EXPECT_EQ(file.wSeek(-5, SEEK_SET), 0);
+    EXPECT_EQ(file.size(), 100u);
+}
+
 TEST_F(DiscImage, DirectoryWithAnImpossibleSize) {
     for (uint32_t size : {0xffffffffu, 0x7fffffffu}) {
         for (char fill : {'\0', '\1'}) {

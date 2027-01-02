@@ -95,7 +95,7 @@ class HW {
         // The same for a DMA2 burst that has begun, and for a list whose end marker MADR already holds.
         if constexpr (n == 2) {
             const uint32_t mode = chcr & 0x01000600;
-            const bool ended = (mode == 0x01000400) && ((mem->getMADR<2>() & 0xff800000) == 0x00800000);
+            const bool ended = (mode == 0x01000400) && mem->dmaListEnds(mem->getMADR<2>());
             if ((oldMode == mode) && ((mode == 0x01000000) || ended) &&
                 g_emulator->m_cpu->isScheduled(Schedule::GPUDMA)) {
                 mem->setCHCR<n>(chcr & ~0x10000000);

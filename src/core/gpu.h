@@ -145,7 +145,7 @@ class GPU {
     bool m_neverDeinterlace = false;
     // How many rows of [y0, y1) are drawn when rows of parity skipParity are skipped (-1: none).
     static uint32_t drawnRows(int y0, int y1, int skipParity);
-    // Returns true when the transfer stopped part way, with MADR and BCR already set.
+    // Returns true when MADR and BCR are already set.
     bool dma(uint32_t madr, uint32_t bcr, uint32_t chcr);
     static void gpuInterrupt();
 
@@ -204,6 +204,19 @@ class GPU {
     uint32_t getDrawingStartRaw() const { return m_drawingStartRaw; }
     uint32_t getDrawingEndRaw() const { return m_drawingEndRaw; }
     uint32_t getDrawingOffsetRaw() const { return m_drawingOffsetRaw; }
+
+    // Polygons, lines and rectangles are clipped to this area, set with GP0(E3h) and GP0(E4h). Both corners are
+    // inside it, and it's empty if it ends before it starts.
+    struct DrawingArea {
+        uint16_t x0 = 0, y0 = 0, x1 = 1023, y1 = 1023;
+        bool empty() const { return (x1 < x0) || (y1 < y0); }
+        bool contains(unsigned x, unsigned y) const { return (x >= x0) && (x <= x1) && (y >= y0) && (y <= y1); }
+    };
+    DrawingArea drawingArea() const {
+        const auto x = [](uint32_t raw) { return uint16_t(raw & c_Coord10Mask); };
+        const auto y = [](uint32_t raw) { return uint16_t((raw >> c_DrawingAreaYShift) & c_Coord10Mask); };
+        return {x(m_envRaw[3]), y(m_envRaw[3]), x(m_envRaw[4]), y(m_envRaw[4])};
+    }
 
     bool m_showCfg = false;
     bool m_showDebug = false;
@@ -270,6 +283,8 @@ class GPU {
     void directDMAWrite(const uint32_t *feed, int transferSize, uint32_t hwAddr);
     void directDMARead(uint32_t *dest, int transferSize, uint32_t hwAddr);
     uint32_t chainedDMAWrite(uint32_t hwAddr, bool oneNode = false);
+    void finishList(uint32_t end);
+    void resumeDMA();
     void writeStatus(uint32_t gdata);
     virtual void setOpenGLContext() {}
 
@@ -422,6 +437,7 @@ class GPU {
               pc(other.pc),
               origin(other.origin),
               field(other.field),
+              area(other.area),
               enabled(other.enabled),
               highlight(other.highlight) {}
         Logged &operator=(const Logged &other) {
@@ -432,6 +448,7 @@ class GPU {
             pc = other.pc;
             origin = other.origin;
             field = other.field;
+            area = other.area;
             enabled = other.enabled;
             highlight = other.highlight;
             overlay.reset();
@@ -496,6 +513,9 @@ class GPU {
         // GPUSTAT.31 when the command was logged in NTSC 480i, where the renderers skip the rows of that field.
         // -1 in the other modes.
         int8_t field = -1;
+        // The drawing area a polygon, line or rectangle was sent with. The other commands ignore it, and keep all of
+        // VRAM here.
+        DrawingArea area;
 
         bool enabled = true;
         bool highlight = false;
@@ -517,9 +537,11 @@ class GPU {
             return (std::abs(x2 - x1) >= 1024) || (std::abs(y2 - y1) >= 512);
         }
         // The pixel address wraps modulo 2048 on both axes, and vertex plus offset sums range over
-        // -2048..2046, so VRAM pixel x, y is also reached by a primitive covering x - 2048 or y - 2048.
+        // -2048..2046, so VRAM pixel x, y is also reached by a primitive covering x - 2048 or y - 2048. The clip to
+        // the drawing area comes after the wrap.
         template <typename Test>
-        static bool isInsideWrapped(unsigned x, unsigned y, Test &&test) {
+        bool isInsideWrapped(unsigned x, unsigned y, Test &&test) const {
+            if (!area.contains(x, y)) return false;
             const int ix = int(x), iy = int(y);
             return test(ix, iy) || test(ix - 2048, iy) || test(ix, iy - 2048) || test(ix - 2048, iy - 2048);
         }
@@ -574,6 +596,8 @@ class GPU {
         virtual ~Command() {}
         virtual void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length);
         virtual void reset() {}
+        // GP1(00h) and GP1(01h) end a command whose words haven't all come. value is the GP1 word.
+        virtual void cut(uint32_t value) { reset(); }
         void setActive() { m_gpu->m_processor = this; }
 
       protected:
@@ -1179,6 +1203,17 @@ class GPU {
         void processWrite(Buffer &, Logged::Origin, uint32_t value, uint32_t length) override;
         // Drawing time in CPU cycles, for GPUSTAT.26.
         uint32_t drawCycles() const;
+        // The GPU draws a poly-line's segments as their vertices come, so those stay after a GP1(01h) (nugget
+        // tests/gpu/dma-dreq, SCPH-1000, 5501 and 7001). GP1(00h) is taken to do the same.
+        void cut(uint32_t value) override {
+            if constexpr (lineType == LineType::Poly) {
+                if (x.size() >= 2) {
+                    colors.resize(x.size());
+                    finish(Logged::Origin::CTRLWRITE, value, 1);
+                }
+            }
+            reset();
+        }
         void reset() override {
             m_state = READ_COLOR;
             if constexpr (lineType == LineType::Simple) {
@@ -1209,6 +1244,7 @@ class GPU {
         DrawingOffset offset;
 
       private:
+        void finish(Logged::Origin origin, uint32_t origvalue, uint32_t length);
         GPUStats stats;
         struct Empty {};
         POLYFILL_NO_UNIQUE_ADDRESS
@@ -1595,7 +1631,7 @@ class GPU {
     uint32_t m_drawingOffsetRaw = 0;
     bool m_vram2MBGateOpen = false;  // GP1(09h).0: 1 opens the upper 1MB bank
     uint32_t m_dmaDirection = 0;     // GP1(04h).0-1
-    // DMA2 busy without a DREQ: what is left of it is in MADR and BCR until GP1(04h) gives it one.
+    // DMA2 busy without a DREQ: what is left of it is in MADR and BCR until a GP1 write gives it one.
     bool m_dma2Waiting = false;
     // With SettingGpuDrawTiming on, the CPU cycle at which the GPU finishes drawing what it has
     // been sent. GPUSTAT.26 reads 0 until then. Commands are still executed at once; only the

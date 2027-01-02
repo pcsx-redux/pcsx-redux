@@ -115,7 +115,6 @@ class CDRIso {
     ImageFiles m_files;
     typedef ssize_t (CDRIso::*read_func_t)(IO<File> f, unsigned int base, void* dest, int sector);
 
-    bool m_useCompressed = false;
     z_stream m_zstr;
 
     IO<File> m_cdHandle;

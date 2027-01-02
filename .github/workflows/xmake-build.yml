@@ -117,7 +117,8 @@ jobs:
         run: |
           . "$EMSDK/emsdk_env.sh"
           xmake f -p wasm -m release -y
-          xmake -y -j 4
+          # Six files of the GUI take about 5 GB each to compile, and the runner has 16.
+          xmake -y -j 2
       - name: Stage bundle
         run: |
           mkdir -p dist

@@ -41,7 +41,8 @@
 #include "core/psxemulator.h"
 #include "core/r3000a.h"
 #include "core/sio.h"
-#include "core/sstate.h"
+#include "core/spu.h"
+#include "core/sstate-api.h"
 #include "core/ui.h"
 #include "fmt/chrono.h"
 #include "gui/gui.h"
@@ -49,7 +50,6 @@
 #include "lua/luawrapper.h"
 #include "main/terminalui.h"
 #include "main/textui.h"
-#include "spu/interface.h"
 #include "support/binpath.h"
 #include "support/uvfile.h"
 #include "support/version.h"
@@ -85,7 +85,7 @@ class SystemImpl final : public PCSX::System {
         if (m_args.isGUILogsEnabled()) s_ui->addNotification(s.c_str());
         if (s_ui->addLog(PCSX::LogClass::UI, s)) {
             if (m_args.isStdoutEnabled()) writeStdout(s);
-            if (m_logfile) m_logfile->write(std::move(s));
+            if (m_logfile) m_logfile->write(PCSX::Slice(s));
             m_eventBus->signal(PCSX::Events::LogMessage{PCSX::LogClass::UI, s});
         }
     }
@@ -95,7 +95,7 @@ class SystemImpl final : public PCSX::System {
             if (!s_ui->addLog(logClass, s)) return;
         }
         if (m_args.isStdoutEnabled()) writeStdout(s);
-        if (m_logfile) m_logfile->write(std::move(s));
+        if (m_logfile) m_logfile->write(PCSX::Slice(s));
         m_eventBus->signal(PCSX::Events::LogMessage{logClass, s});
     }
 
@@ -104,7 +104,7 @@ class SystemImpl final : public PCSX::System {
             if (!s_ui->addLog(PCSX::LogClass::UNCATEGORIZED, s)) return;
         }
         if (m_args.isStdoutEnabled()) writeStdout(s);
-        if (m_logfile) m_logfile->write(std::move(s));
+        if (m_logfile) m_logfile->write(PCSX::Slice(s));
         m_eventBus->signal(PCSX::Events::LogMessage{PCSX::LogClass::UNCATEGORIZED, s});
     }
 
@@ -345,7 +345,7 @@ int pcsxMain(int argc, char **argv) {
 
     // This is an easy early-out.
     if (args.has("dumpproto")) {
-        PCSX::SaveStates::ProtoFile::dumpSchema(std::cout);
+        PCSX::SaveStates::dumpSchema(std::cout);
         return 0;
     }
 

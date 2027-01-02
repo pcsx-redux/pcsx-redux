@@ -97,52 +97,42 @@ local function withOtherSamples(slice)
 end
 
 local steps = {
-    function() setup(true) plant(read(1)) end,
-    function() return check('slot A', 'ff 41 5a ff ff') and plant(read(2)) end,
+    function()
+        setup(true)
+        plant(read(1))
+    end, function() return check('slot A', 'ff 41 5a ff ff') and plant(read(2)) end,
     function() return check('slot B', 'ff 41 5a ff bf') and plant(read(3)) end,
     function() return check('slot C', 'ff ff ff ff ff') and plant(read(4)) end,
-    function() return check('slot D', 'ff 73 5a f7 ff') and plant(longRead) end,
-    function()
+    function() return check('slot D', 'ff 73 5a f7 ff') and plant(longRead) end, function()
         return check('long read', 'ff 41 5a ff ff ff 80 5a 41 5a ff ff ff ff ff ff 41 5a ff bf ff ff ff ff ' ..
                          'ff ff ff ff ff ff ff ff 73 5a f7 ff 80 80 80 80') and
                    (slots[2].getButton(BUTTON.CROSS) and not slots[1].getButton(BUTTON.CROSS) or PCSX.quit(2)) and
                    plant(cut)
-    end,
-    function()
+    end, function()
         state = PCSX.createSaveState()
         plant(rest, true)
-    end,
-    function() return check('rest of the long read', 'ff 80 80 80 80') and plant(read(1)) end,
-    function() plant(rest, true) end,
-    function()
+    end, function() return check('rest of the long read', 'ff 80 80 80 80') and plant(read(1)) end,
+    function() plant(rest, true) end, function()
         -- What was cut short is gone, so the check after the load says something.
         if sio.replies(BASE, count) == 'ff 80 80 80 80' then PCSX.quit(3) end
         PCSX.loadSaveState(state)
-    end,
-    function() plant(rest, true) end,
-    function()
-        return check('rest of the long read after a load', 'ff 80 80 80 80') and plant(cutEarly)
-    end,
-    function()
+    end, function() plant(rest, true) end,
+    function() return check('rest of the long read after a load', 'ff 80 80 80 80') and plant(cutEarly) end, function()
         state = withOtherSamples(PCSX.createSaveState())
         plant(restEarly, true)
-    end,
-    function()
-        return check('slots B to D of the long read', '41 5a ff bf ff ff ff ff ff ff ff ff ff ff ff ff ' ..
-                         '73 5a f7 ff 80 80 80 80') and PCSX.loadSaveState(state)
-    end,
-    function() plant(restEarly, true) end,
-    function()
-        return check('slots B to D of the long read after a load', '41 5a ff 3f ff ff ff ff ff ff ff ff ff ff ff ff ' ..
-                         '73 5a f7 ff 01 02 03 04') and plant(read(1))
-    end,
-    function()
+    end, function()
+        return check('slots B to D of the long read',
+                     '41 5a ff bf ff ff ff ff ff ff ff ff ff ff ff ff ' .. '73 5a f7 ff 80 80 80 80') and
+                   PCSX.loadSaveState(state)
+    end, function() plant(restEarly, true) end, function()
+        return check('slots B to D of the long read after a load',
+                     '41 5a ff 3f ff ff ff ff ff ff ff ff ff ff ff ff ' .. '73 5a f7 ff 01 02 03 04') and plant(read(1))
+    end, function()
         -- A mouse, with no GUI to take the host's from.
         pads[4].DeviceType, pads[4].Connected = 'Mouse', true
         slots[3].map()
         plant(read(3))
-    end,
-    function() return check('mouse in slot C', 'ff 12 5a ff fc') and (setup(false) or plant(read(2))) end,
+    end, function() return check('mouse in slot C', 'ff 12 5a ff fc') and (setup(false) or plant(read(2))) end,
     function() return check('slot B without a tap', 'ff ff ff ff ff') and PCSX.quit(0) end,
 }
 
