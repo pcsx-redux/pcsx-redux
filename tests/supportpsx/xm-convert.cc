@@ -23,6 +23,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -75,7 +76,72 @@ bool convert(PCSX::IO<PCSX::File> mod, std::string& song) {
     return true;
 }
 
+// A song of one channel and two patterns of one row, each given as its note and instrument. The sample is made for
+// 33452 Hz, two octaves up.
+PCSX::IO<PCSX::File> makeXM(std::vector<std::pair<uint8_t, uint8_t>> rows, unsigned restart) {
+    PCSX::IO<PCSX::File> file(new PCSX::BufferFile(PCSX::FileOps::READWRITE));
+    auto zeroes = [&](unsigned count) {
+        while (count--) file->write<uint8_t>(0);
+    };
+    file->write("Extended Module: ", 17);
+    zeroes(20);
+    file->write<uint8_t>(0x1a);
+    zeroes(20);
+    file->write<uint16_t>(0x0104);
+    file->write<uint32_t>(20 + 256);
+    for (unsigned v : {unsigned(rows.size()), restart, 1u, unsigned(rows.size()), 1u, 1u, 6u, 125u}) {
+        file->write<uint16_t>(v);
+    }
+    for (unsigned i = 0; i < 256; i++) file->write<uint8_t>(i < rows.size() ? i : 0);
+    for (auto [note, instrument] : rows) {
+        file->write<uint32_t>(9);
+        file->write<uint8_t>(0);
+        file->write<uint16_t>(1);
+        file->write<uint16_t>(3);
+        file->write<uint8_t>(0x83);
+        file->write<uint8_t>(note);
+        file->write<uint8_t>(instrument);
+    }
+    file->write<uint32_t>(263);
+    zeroes(23);
+    file->write<uint16_t>(1);
+    file->write<uint32_t>(40);
+    zeroes(263 - 33);
+    constexpr unsigned length = 2800;
+    file->write<uint32_t>(length);
+    zeroes(8);
+    file->write<uint8_t>(64);
+    file->write<int8_t>(0);
+    file->write<uint8_t>(0);
+    file->write<uint8_t>(128);
+    file->write<int8_t>(24);
+    zeroes(23);
+    for (unsigned i = 0; i < length; i++) file->write<int8_t>(i & 32 ? 4 : -4);
+    return file;
+}
+
+// By how many octaves the rate of the only sample went down.
+int rateShift(std::vector<std::pair<uint8_t, uint8_t>> rows, unsigned restart = 0) {
+    std::string song;
+    if (!convert(makeXM(std::move(rows), restart), song)) return -1;
+    auto byte = [&](size_t at) -> unsigned { return uint8_t(song.at(at)); };
+    const size_t samples = byte(40) | (byte(41) << 8) | (byte(42) << 16);
+    return byte(samples + 23);
+}
+
 }  // namespace
+
+TEST(XMConvert, HighNotesOfTheInstrumentBefore) {
+    constexpr uint8_t middle = 49, high = middle + 36;
+    EXPECT_EQ(rateShift({{middle, 1}, {middle, 1}}), 0);
+    EXPECT_EQ(rateShift({{middle, 1}, {high, 1}}), 1);
+    // The note has no instrument of its own, and plays the one of the pattern before.
+    EXPECT_EQ(rateShift({{middle, 1}, {high, 0}}), 1);
+    // The same, once the song starts over.
+    EXPECT_EQ(rateShift({{high, 0}, {middle, 1}}), 1);
+    // And where it starts over after that note, nothing plays it.
+    EXPECT_EQ(rateShift({{high, 0}, {middle, 1}}, 1), 0);
+}
 
 TEST(XMConvert, FLT8StoresPatternsInHalves) {
     std::string plain, startrekker;

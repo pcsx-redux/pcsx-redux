@@ -663,10 +663,11 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
 
     // Highest note each sample is played at, to decide how many octaves its rate has to drop so that the
     // pitch register stays under its ceiling. Effects can push higher still; those clamp in the player.
-    for (unsigned o : orders) {
-        if (o >= patterns.size()) continue;
+    // A channel keeps its instrument from one pattern to the next, and from the end of the song to where it goes on.
+    std::vector<unsigned> current(channels, 0);
+    auto play = [&](unsigned o) {
+        if (o >= patterns.size()) return;
         auto& p = patterns[o];
-        std::vector<unsigned> current(channels, 0);
         for (unsigned r = 0; r < p.rows; r++) {
             for (unsigned c = 0; c < channels; c++) {
                 const Cell& cell = p.cells[r * channels + c];
@@ -677,7 +678,9 @@ bool PCSX::XMConvert::convert(IO<File> file, std::string_view name, IO<File> son
                 samples[s].maxRealNote = std::max(samples[s].maxRealNote, int(cell.note) - 1 + samples[s].relnote);
             }
         }
-    }
+    };
+    for (unsigned o : orders) play(o);
+    for (unsigned i = restart < songLength ? restart : 0; i < songLength; i++) play(orders[i]);
     auto frequency = [](const Sample& s) {
         return 8363.0 * std::pow(2.0, (s.maxRealNote - 48 + s.finetune / 128.0) / 12.0);
     };
