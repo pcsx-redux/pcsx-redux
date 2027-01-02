@@ -462,12 +462,27 @@ bool PCSX::Emulator::applyBackendSettings() {
     return applyPendingBackendSwap();
 }
 
-bool PCSX::Emulator::backendSwapReady() const { return m_backendSwapPending && m_cpu->canRelease(); }
+bool PCSX::Emulator::backendSwapReady() const {
+    if (!m_cpu->canRelease()) return false;
+    // The interpreter looks at a kernel call as it jumps there, and the recompilers as they start the block there, so
+    // the same call would be seen twice.
+    const uint32_t pc = m_cpu->m_regs.pc & 0x1fffffff;
+    if (!m_cpu->isDynarec() && ((pc == 0xa0) || (pc == 0xb0) || (pc == 0xc0))) return false;
+    if (m_backendSwapPending) return true;
+    // A replay for the debugger ends on the cpu it started on.
+    if (m_debug->replaying()) return false;
+    if (m_cpu->cop0Armed()) return m_cpu->isDynarec();
+    // After a reset the cycles start over, and the difference is a huge one.
+    return m_cop0Interpreter && (m_cpu->m_regs.cycle - m_lastDCICWrite > m_psxClockSpeed / 4);
+}
 
 bool PCSX::Emulator::applyPendingBackendSwap() {
-    m_backendSwapPending = false;
-    const bool dynarec = settings.get<SettingDynarec>();
+    // Without it the guest's breakpoints are the reason, which can come and go often.
+    const bool asked = std::exchange(m_backendSwapPending, false);
+    m_cop0Interpreter = settings.get<SettingDynarec>() && m_cpu->cop0Armed();
+    const bool dynarec = settings.get<SettingDynarec>() && !m_cop0Interpreter;
     if (m_cpu->fitsSetting(dynarec)) return true;
+    const bool wasDynarec = m_cpu->isDynarec();
 
     // The SPU's thread raises its interrupt in the registers of the cpu being replaced.
     m_spu->settleAt(m_cpu->m_regs.cycle);
@@ -485,12 +500,14 @@ bool PCSX::Emulator::applyPendingBackendSwap() {
     }
     m_cpu->psxSetPGXPMode(m_config.PGXP_Mode);
     m_cpu->adopt(std::move(handoff));
+    // And the other way around nobody would see it, see backendSwapReady().
+    if (wasDynarec && !m_cpu->isDynarec()) m_cpu->InterceptBIOS(m_cpu->m_regs.pc);
 
     if (m_cpu->isDynarec()) {
         // Only the interpreter feeds these two.
         if (m_profiler->running()) m_profiler->stop();
         m_allocTracker->reset();
-        if (m_cpu->m_stackBounds.active) {
+        if (asked && m_cpu->m_stackBounds.active) {
             g_system->printf("%s", _("The dynarec does not check the stack bounds the guest has set.\n"));
         }
     } else {
@@ -498,7 +515,7 @@ bool PCSX::Emulator::applyPendingBackendSwap() {
         m_callStacks->setTracking(false);
         m_callStacks->setTracking(true);
     }
-    g_system->printf(_("CPU type: %s\n"), m_cpu->getName().c_str());
+    if (asked) g_system->printf(_("CPU type: %s\n"), m_cpu->getName().c_str());
     return m_cpu->fitsSetting(dynarec);
 }
 

@@ -804,6 +804,11 @@ inline void InterpretedCPU::MTC0(int reg, uint32_t val) {
             psxTestSWInts();
             break;
 
+        case 7:  // DCIC
+            m_regs.CP0.n.DCIC = val;
+            PCSX::g_emulator->m_lastDCICWrite = m_regs.cycle;
+            break;
+
         default:
             m_regs.CP0.r[reg] = val;
             break;

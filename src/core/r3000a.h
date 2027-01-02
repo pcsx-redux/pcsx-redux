@@ -404,6 +404,12 @@ class R3000Acpu {
     // True while compiled code is in the middle of a block. It would write its registers and its next PC over those of
     // a reset, and go on in what the reset freed, so the reset has to wait until Execute() has returned.
     virtual bool insideCompiledBlock() const { return false; }
+    // Whether the guest has its COP0 breakpoints on. Same test as in Debug::checkBP: TR and DE set, plus kernel or
+    // user mode enabled.
+    static constexpr bool cop0Armed(uint32_t dcic) {
+        return ((dcic & 0x80800000) == 0x80800000) && (dcic & 0x60000000);
+    }
+    bool cop0Armed() const { return cop0Armed(m_regs.CP0.n.DCIC); }
 
   protected:
     // Held by what the recompilers call between two blocks and which can run a listener.
@@ -414,6 +420,11 @@ class R3000Acpu {
         const bool previous;
     };
     bool m_betweenBlocks = false;
+    // Called by the recompilers right after a guest's write to DCIC, as the last thing in the block. They don't have
+    // the COP0 breakpoints, so Execute() returns, for Emulator::backendSwapReady() to see.
+    static void leaveIfCop0Armed(R3000Acpu *that) {
+        if (that->cop0Armed()) that->m_frameDone = true;
+    }
 
   private:
     void branchTestEvents();
@@ -531,7 +542,8 @@ class R3000Acpu {
     float m_scheduleScales[static_cast<unsigned>(Schedule::SIOTX) + 1] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
                                                                           1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     bool m_shellStarted = false;
-    // Set by Emulator::vsync(), consumed by hasToRun(). It makes Execute()
+    // Set by Emulator::dispatchVSync(), consumed by hasToRun(), or by the
+    // recompilers as their Execute() returns. It makes Execute()
     // RETURN once per emulated frame rather than only when the emulator is
     // paused. Frames were always rendered on this boundary - what was missing
     // is control coming back to the caller on it, which is what an

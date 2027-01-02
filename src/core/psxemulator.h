@@ -360,9 +360,13 @@ class Emulator {
     // main loop does it with applyPendingBackendSwap() once backendSwapReady(); the return value
     // then only says it was queued. Otherwise it returns false if the core could not be replaced,
     // and the machine keeps running on the one it had.
+    // The recompilers don't have the guest's COP0 breakpoints. So the interpreter takes over while those are on, with
+    // the setting left alone, and the main loop sees to that the same way. The way back takes longer than a frame on
+    // some machines, and waits until the guest has left DCIC alone for a quarter of a second.
     bool applyBackendSettings();
     bool backendSwapReady() const;
     bool applyPendingBackendSwap();
+    uint64_t m_lastDCICWrite = 0;  // the cycle, on the interpreter only
 
     // Rewind: ring of in-memory snapshots taken every RewindInterval frames, bounded to
     // RewindCount entries. Entries are SaveStates::Snapshots, so neither direction goes
@@ -446,6 +450,7 @@ class Emulator {
   private:
     PcsxConfig m_config;
     bool m_backendSwapPending = false;
+    bool m_cop0Interpreter = false;  // on the interpreter for the COP0 breakpoints only
     std::atomic<int> m_turboFactor{1};
     bool m_frameStepPending = false;
     // Bumped by each frameStep(), never 0 for a requested step.

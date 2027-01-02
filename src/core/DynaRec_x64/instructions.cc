@@ -1610,6 +1610,22 @@ void DynaRecCPU::recMTC0(uint32_t code) {
     if (_Rd_ == 12 || _Rd_ == 13) {
         testSoftwareInterrupt<true>();
     }
+    if (_Rd_ == 7) emitCop0ArmedCheck(code);
+}
+
+// The guest may have turned its COP0 breakpoints on, which are for the interpreter. Ends the block, and if they are on,
+// the dispatcher returns from Execute() before the next instruction.
+void DynaRecCPU::emitCop0ArmedCheck(uint32_t code) {
+    if (m_gprs[_Rt_].isConst() && !cop0Armed(m_gprs[_Rt_].val)) return;
+    if (!m_pcWrittenBack) {
+        gen.mov(dword[contextPointer + PC_OFFSET], m_pc);
+        m_pcWrittenBack = true;
+    }
+    m_stopCompiling = true;
+    m_linkedPC = std::nullopt;
+    prepareForCall();
+    loadThisPointer(arg1.cvt64());
+    call(leaveIfCop0Armed);
 }
 
 void DynaRecCPU::recRFE(uint32_t code) {
