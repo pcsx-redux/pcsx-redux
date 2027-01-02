@@ -196,7 +196,7 @@ ssize_t PCSX::CDRIso::cdread_compressed(IO<File> f, unsigned int base, void *des
     m_compr_img->current_block = block;
 
 finish:
-        memcpy(dest, m_compr_img->buff_raw[m_compr_img->sector_in_blk], IEC60908b::FRAMESIZE_RAW);
+    memcpy(dest, m_compr_img->buff_raw[m_compr_img->sector_in_blk], IEC60908b::FRAMESIZE_RAW);
     return IEC60908b::FRAMESIZE_RAW;
 }
 
@@ -219,7 +219,7 @@ ssize_t PCSX::CDRIso::cdread_2048(IO<File> f, unsigned int base, void *dest_, in
     return ret;
 }
 
-uint8_t* PCSX::CDRIso::getBuffer() { return m_cdbuffer + 12; }
+uint8_t *PCSX::CDRIso::getBuffer() { return m_cdbuffer + 12; }
 
 void PCSX::CDRIso::printTracks() {
     for (int i = 1; i <= m_numtracks; i++) {

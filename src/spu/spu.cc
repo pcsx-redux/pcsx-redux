@@ -1250,8 +1250,8 @@ long PCSX::SPU::impl::close(void) {
 }
 
 void PCSX::SPU::impl::publishVoicePosition(int ch) {
-    const auto& voice = s_chan[ch];
-    const uint8_t* block = voice.adpcm.block();
+    const auto &voice = s_chan[ch];
+    const uint8_t *block = voice.adpcm.block();
     uint32_t position = 0;
     if (voice.data.get<Chan::On>().value && block) {
         position = kVoicePlaying | uint32_t(block - spuRamBase) << 8 | uint32_t(voice.adpcm.position());
@@ -1260,7 +1260,7 @@ void PCSX::SPU::impl::publishVoicePosition(int ch) {
 }
 
 void PCSX::SPU::impl::publishVoiceStart(int ch) {
-    const uint8_t* start = s_chan[ch].adpcm.start();
+    const uint8_t *start = s_chan[ch].adpcm.start();
     m_voiceStarts[ch].store(start ? uint32_t(start - spuRamBase) : UINT32_MAX, std::memory_order_relaxed);
 }
 
@@ -1275,7 +1275,7 @@ namespace {
 
 class SoundPreview final : public PCSX::SPU::Preview {
   public:
-    SoundPreview(std::shared_ptr<PCSX::SPU::SDLAudio::Sound>&& sound) : m_sound(std::move(sound)) {}
+    SoundPreview(std::shared_ptr<PCSX::SPU::SDLAudio::Sound> &&sound) : m_sound(std::move(sound)) {}
     void stop() override { m_sound->stop(); }
     bool isPlaying() override { return m_sound->isPlaying(); }
 
@@ -1285,8 +1285,8 @@ class SoundPreview final : public PCSX::SPU::Preview {
 
 }  // namespace
 
-std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewSample(const SPUSample::Extent& extent,
-                                                                   std::string& error) {
+std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewSample(const SPUSample::Extent &extent,
+                                                                   std::string &error) {
     if (!spuRamBase || extent.truncated || extent.end > c_spuRamSize || extent.start >= extent.end) {
         error = _("the sample has no end");
         return nullptr;
@@ -1314,9 +1314,9 @@ std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewSample(const SPUSamp
 }
 
 std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewReplacement(uint64_t signature, uint32_t bytes,
-                                                                        std::string& error) {
+                                                                        std::string &error) {
     const auto overlay = getOverlay();
-    const auto* entry = overlay ? overlay->find(signature, bytes) : nullptr;
+    const auto *entry = overlay ? overlay->find(signature, bytes) : nullptr;
     if (!entry || entry->pcm.empty()) {
         error = _("the sample has no replacement");
         return nullptr;
@@ -1336,7 +1336,7 @@ std::shared_ptr<PCSX::SPU::Preview> PCSX::SPU::impl::previewReplacement(uint64_t
         descriptor.loopStart = size_t(entry->loopStart);
         descriptor.loopEnd = size_t(entry->loopEnd);
     }
-    auto sound = m_audioOut.playSound(reinterpret_cast<const uint8_t*>(pcm.data()), pcm.size() * sizeof(int16_t),
+    auto sound = m_audioOut.playSound(reinterpret_cast<const uint8_t *>(pcm.data()), pcm.size() * sizeof(int16_t),
                                       descriptor, error);
     if (!sound) return nullptr;
     return std::make_shared<SoundPreview>(std::move(sound));

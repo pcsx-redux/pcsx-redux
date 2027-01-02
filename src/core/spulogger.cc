@@ -43,7 +43,7 @@ void PCSX::SPULogger::logInternal(Kind kind, uint32_t address, uint32_t length, 
     ev.loop = loop;
 
     if (m_count == c_capacity) {
-        const Event& dropped = m_events[m_head];
+        const Event &dropped = m_events[m_head];
         if (m_gap && m_seen - m_count == m_resumedAt) m_registersAtStart = m_registersAtResume;
         if (dropped.kind == Kind::RegWrite && dropped.address / 2 < m_registersAtStart.size()) {
             m_registersAtStart[dropped.address / 2] = uint16_t(dropped.value);
