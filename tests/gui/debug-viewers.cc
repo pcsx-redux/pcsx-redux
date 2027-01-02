@@ -21,14 +21,19 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "core/psxemulator.h"
+#include "core/psxmem.h"
 #include "core/system.h"
 #include "gtest/gtest.h"
+#include "gui/gui.h"
 #include "gui/widgets/hwregs.h"
+#include "gui/widgets/msan_viewer.h"
 #include "gui/widgets/ram-viewer.h"
 #include "gui/widgets/vram-viewer.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "tests/test-system.h"
 
 namespace {
@@ -104,6 +109,38 @@ class DebugViewers : public ::testing::Test {
 using Vram = Viewer<PCSX::Widgets::VRAMViewer>;
 using Ram = Viewer<PCSX::Widgets::RAMViewer>;
 
+class Msan : public PCSX::Widgets::MsanViewer {
+  public:
+    Msan() : MsanViewer(m_shown, m_settings) {}
+    // Whether there is a tooltip, with the mouse there in the map.
+    bool tooltipAt(PCSX::GUI* gui, PCSX::Memory* memory, ImVec2 offset) {
+        auto& io = ImGui::GetIO();
+        bool ret = false;
+        ImVec2 map = {0.0f, 0.0f};
+        for (unsigned i = 0; i < 4; i++) {
+            io.DeltaTime = 1.0f / 60.0f;
+            io.AddMousePosEvent(map.x + offset.x, map.y + offset.y);
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos({0.0f, 0.0f});
+            ImGui::SetNextWindowSize({800.0f, 600.0f});
+            ImGui::Begin("msan");
+            // The map is below the slider.
+            map = ImGui::GetCursorScreenPos();
+            map.y += ImGui::GetFrameHeightWithSpacing();
+            drawBitmapVisualization(gui, memory);
+            ImGui::End();
+            const auto* tooltip = ImGui::FindWindowByName("##Tooltip_00");
+            ret = tooltip && tooltip->Active;
+            ImGui::EndFrame();
+        }
+        return ret;
+    }
+
+  private:
+    bool m_shown = true;
+    ViewSettings m_settings;
+};
+
 constexpr ImVec2 c_wide = {1000.0f, 500.0f};
 constexpr ImVec2 c_tall = {400.0f, 900.0f};
 
@@ -169,4 +206,23 @@ TEST_F(DebugViewers, TheClockOfATimer) {
     EXPECT_EQ("System clock", name(2, 1));
     EXPECT_EQ("System clock / 8", name(2, 2));
     EXPECT_EQ("System clock / 8", name(2, 3));
+}
+
+TEST_F(DebugViewers, TheMapOfTheSanitizerSaysWhatIsUnderTheMouse) {
+    ASSERT_EQ(m_emulator->m_mem->init(), 0);
+    m_emulator->m_mem->initMsan(false);
+    // At 64 bytes for 2 pixels, this is a few rows of the map.
+    m_emulator->m_mem->msanAlloc(256 * 1024);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {800.0f, 600.0f};
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    std::vector<std::string> favorites;
+    {
+        PCSX::GUI gui(favorites);
+        Msan viewer;
+        EXPECT_TRUE(viewer.tooltipAt(&gui, m_emulator->m_mem.get(), {100.0f, 5.0f}));
+        EXPECT_FALSE(viewer.tooltipAt(&gui, m_emulator->m_mem.get(), {100.0f, 400.0f}));
+    }
+    m_emulator->m_mem->shutdown();
 }

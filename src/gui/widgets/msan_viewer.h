@@ -45,7 +45,8 @@ class MsanViewer {
 
     bool& m_show;
 
-  private:
+    // The tests derive from this class.
+  protected:
     static constexpr uint32_t c_msanStart = 0x20000000;
 
     // Hex editor for MSAN memory
