@@ -91,28 +91,15 @@ static constexpr const char* dmaSyncMode(unsigned mode) {
     }
 }
 
-static constexpr const char* timerClockSource(unsigned timer, unsigned src) {
-    if (timer == 0) {
-        switch (src & 1) {
-            case 0:
-                return "System clock";
-            case 1:
-                return "Dot clock";
-        }
-    } else if (timer == 1) {
-        switch (src & 1) {
-            case 0:
-                return "System clock";
-            case 1:
-                return "HBlank";
-        }
-    } else {
-        switch (src & 1) {
-            case 0:
-                return "System clock";
-            case 1:
-                return "System clock / 8";
-        }
+const char* PCSX::Widgets::HWRegs::timerClockSource(unsigned timer, unsigned source) {
+    switch (timer) {
+        case 0:
+            return source & 1 ? "Dot clock" : "System clock";
+        case 1:
+            return source & 1 ? "HBlank" : "System clock";
+        case 2:
+            // Its other bit counts.
+            return source & 2 ? "System clock / 8" : "System clock";
     }
     return "?";
 }

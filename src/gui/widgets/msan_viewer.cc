@@ -235,6 +235,7 @@ void PCSX::Widgets::MsanViewer::drawBitmapVisualization(GUI* gui, Memory* memory
     ImVec2 canvasSize(columns * 2.0f, rows * 2.0f);
 
     ImGui::InvisibleButton("bitmap_canvas", canvasSize);
+    const bool hovered = ImGui::IsItemHovered();
     ImDrawList* drawList = ImGui::GetWindowDrawList();
 
     // Color legend
@@ -283,7 +284,7 @@ void PCSX::Widgets::MsanViewer::drawBitmapVisualization(GUI* gui, Memory* memory
     }
 
     // Tooltip on hover
-    if (ImGui::IsItemHovered()) {
+    if (hovered) {
         ImVec2 mousePos = ImGui::GetMousePos();
         int col = (int)((mousePos.x - canvasPos.x) / 2.0f);
         int row = (int)((mousePos.y - canvasPos.y) / 2.0f);

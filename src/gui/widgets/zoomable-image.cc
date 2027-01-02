@@ -38,7 +38,7 @@ void PCSX::Widgets::ZoomableImage::zoom(float factor, ImVec2 centerUV) {
         ZoomableImage::resetView();
         return;
     }
-    // The view can be past a limit already, after focusOn(). Then it only zooms back.
+    // The view can be past a limit already, after applyArea(). Then it only zooms back.
     factor = std::clamp(factor, std::min(c_smallest / current, 1.0f), std::max(c_largest / current, 1.0f));
     ImVec2 newDimensions = dimensions * factor;
     ImVec2 dimensionsDiff = newDimensions - dimensions;
@@ -54,6 +54,23 @@ void PCSX::Widgets::ZoomableImage::resetView() {
 void PCSX::Widgets::ZoomableImage::moveTo(ImVec2 pos) {
     ImVec2 dimensions = m_cornerBR - m_cornerTL;
     m_cornerTL = pos;
+    m_cornerBR = m_cornerTL + dimensions;
+}
+
+void PCSX::Widgets::ZoomableImage::showArea(ImVec2 topLeft, ImVec2 bottomRight) {
+    m_areaTL = topLeft;
+    m_areaBR = bottomRight;
+    m_hasArea = true;
+}
+
+void PCSX::Widgets::ZoomableImage::applyArea() {
+    if (!m_hasArea) return;
+    m_hasArea = false;
+    const ImVec2 area = (m_areaBR - m_areaTL) * defaultViewSize();
+    if (!(area.x > 0.0f) || !(area.y > 0.0f)) return;
+    // Leaves a margin around it.
+    const ImVec2 dimensions = defaultViewSize() * (0.9f * std::min(m_resolution.x / area.x, m_resolution.y / area.y));
+    m_cornerTL = m_resolution * 0.5f - (m_areaTL + m_areaBR) * 0.5f * dimensions;
     m_cornerBR = m_cornerTL + dimensions;
 }
 

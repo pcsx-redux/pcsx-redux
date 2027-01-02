@@ -34,6 +34,9 @@ class ZoomableImage {
     void zoom(float factor, ImVec2 centerUV);
     virtual void resetView();
     void moveTo(ImVec2 pos);
+    // Shows this part of the image in the middle of the view, as large as it fits. In
+    // texture coordinates. It happens at the next applyArea().
+    void showArea(ImVec2 topLeft, ImVec2 bottomRight);
 
     // Subclasses override to provide their natural dimensions
     virtual ImVec2 defaultViewSize() const = 0;
@@ -46,6 +49,9 @@ class ZoomableImage {
     // Call from the draw method after setting up the image. Handles scroll zoom and drag pan.
     // dimensions: current m_cornerBR - m_cornerTL
     void handlePanZoom(const ImGuiIO &io, ImVec2 dimensions);
+
+    // Call once m_resolution is set, and before using the corners.
+    void applyArea();
 
     // Size left for the image item: the available content region minus the
     // scrollbars and zoom bar that drawViewControls places around it.
@@ -66,6 +72,12 @@ class ZoomableImage {
     bool m_dragging = false;
 
     bool m_firstShown = false;
+
+  private:
+    // The area to show next, when there is one.
+    bool m_hasArea = false;
+    ImVec2 m_areaTL;
+    ImVec2 m_areaBR;
 
   public:
     bool &m_show;
