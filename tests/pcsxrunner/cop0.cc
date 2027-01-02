@@ -26,3 +26,21 @@ TEST(COP0, Interpreter) {
     int ret = invoker.invoke();
     EXPECT_EQ(ret, 0);
 }
+
+TEST(COP0, Dynarec) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-luacov",
+                        "-loadexe", "src/mips/tests/cpu/cop0/cop0.ps-exe");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
+
+TEST(COP0, BreakpointsInterpreter) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-interpreter",
+                        "-dofile", "tests/lua/cop0-guest-breakpoints.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}
+
+TEST(COP0, BreakpointsDynarec) {
+    MainInvoker invoker("-no-ui", "-run", "-bios", "src/mips/openbios/openbios.bin", "-testmode", "-dynarec", "-dofile",
+                        "tests/lua/cop0-guest-breakpoints.lua");
+    EXPECT_EQ(invoker.invoke(), 0);
+}

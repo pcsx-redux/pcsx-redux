@@ -233,6 +233,8 @@ void DynaRecCPU::emitDispatcher() {
     gen.Mov(runningPointer, (uintptr_t)PCSX::g_system->quittingPtr());  // Load pointer to "quitting" variable
     gen.Ldrb(w0, MemOperand(runningPointer));                           // Check if PCSX::g_system->quitting is true
     gen.Cbnz(w0, &done);                                                // If it is, return
+    gen.Ldrb(w0, MemOperand(contextPointer, FRAME_DONE_OFFSET));        // Check if Execute() has to return
+    gen.Cbnz(w0, &done);                                                // If so, return
     emitBlockLookup(misaligned);                                        // Otherwise, look up next block
 
     gen.align();

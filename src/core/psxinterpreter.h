@@ -133,11 +133,6 @@ class InterpretedCPU : public PCSX::R3000Acpu {
     virtual bool Init() override;
     virtual void Reset() override;
     virtual void Execute() override;
-    // Same arming test Debug::checkBP applies: TR and DE set, plus kernel or user mode enabled.
-    bool cop0Armed() const {
-        const uint32_t dcic = m_regs.CP0.n.DCIC;
-        return ((dcic & 0x80800000) == 0x80800000) && (dcic & 0x60000000);
-    }
     virtual RunUntilResult RunUntil(uint32_t stopPC, uint64_t cycleBudget) override;
     virtual RunSliceResult RunSlice(uint64_t cycleBudget, bool sandbox, uint64_t& spent, uint64_t& violations,
                                     bool& clean) override;

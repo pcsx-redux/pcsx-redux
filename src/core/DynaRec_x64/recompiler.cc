@@ -257,6 +257,8 @@ void DynaRecCPU::emitDispatcher() {
     gen.mov(runningPointer, (uintptr_t)PCSX::g_system->quittingPtr());  // Load pointer to "quitting" variable
     gen.test(Xbyak::util::byte[runningPointer], 1);                     // Check if PCSX::g_system->running is true
     gen.jnz(done);                                                      // If it is, return
+    gen.cmp(Xbyak::util::byte[contextPointer + FRAME_DONE_OFFSET], 0);  // Check if Execute() has to return
+    gen.jne(done);                                                      // If so, return
     emitBlockLookup(misaligned);                                        // Otherwise, look up next block
 
     gen.align(16);

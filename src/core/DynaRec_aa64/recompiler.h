@@ -42,6 +42,7 @@
 #define GPR_OFFSET(x) ((uintptr_t) & m_regs.GPR.r[(x)] - (uintptr_t)this)
 #define COP0_OFFSET(x) ((uintptr_t) & m_regs.CP0.r[(x)] - (uintptr_t)this)
 #define PC_OFFSET ((uintptr_t) & m_regs.pc - (uintptr_t)this)
+#define FRAME_DONE_OFFSET ((uintptr_t) & m_frameDone - (uintptr_t)this)
 #define LO_OFFSET ((uintptr_t) & m_regs.GPR.n.lo - (uintptr_t)this)
 #define HI_OFFSET ((uintptr_t) & m_regs.GPR.n.hi - (uintptr_t)this)
 #define CYCLE_OFFSET ((uintptr_t) & m_regs.cycle - (uintptr_t)this)
@@ -448,6 +449,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     virtual void Execute() final {
         ZoneScoped;         // Tell the Tracy profiler to do its thing
         (*m_dispatcher)();  // Jump to assembly dispatcher
+        m_frameDone = false;
     }
     virtual void Clear(uint32_t Addr, uint32_t Size) final {
         // DMAs can hand us any MADR (masked to 24 bits, so RAM mirrors included) and any length. RAM wraps in
@@ -691,6 +693,7 @@ class DynaRecCPU final : public PCSX::R3000Acpu {
     void recLWR(uint32_t code);
     void recMFC0(uint32_t code);
     void emitCop0BreakpointCheck(uint32_t code);
+    void emitCop0ArmedCheck(uint32_t code);
     static void cop0BreakpointWrapper(uint32_t code, uint32_t pc, uint32_t value);
     void recMFC2(uint32_t code);
     void recMFHI(uint32_t code);
